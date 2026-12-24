@@ -1,0 +1,4 @@
+/* A channel amount fills in its channel's colour. */
+.tinted-track [data-slider-range] {
+  background: var(--track-tint);
+}

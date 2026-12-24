@@ -13,6 +13,8 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { FrameDialogFooter } from './FrameDialogFooter';
+import { FRAME_SHEET_WIDTH_CLASS, SizeMiniature, usePhotoThumbnail } from './FrameMiniature';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 import { SizeFacts } from './SizeFacts';
 import {
   displayInUnit, isPrintUnit, MAX_SIZE_DPI, pixelsPerUnit, readSizeEntry, RESAMPLE_ITEMS, resampleSentence, resolutionForPrint, scaleText,
@@ -52,12 +54,22 @@ export function SizeOnlyDialog(props: SizeOnlyDialogProps) {
   return <SizeOnlyBody {...props} document={document} key={[visit, document.id, document.width, document.height].join(':')} />;
 }
 
+const SCALE_PERCENTS = [25, 50, 75, 100, 150, 200];
+
+function scaledSize(size: FrameSize, percent: string): FrameSize {
+  const side = (px: number) => Math.max(1, Math.round((px * Number.parseFloat(percent)) / 100));
+  return { height: side(size.height), width: side(size.width) };
+}
+
 type Axis = keyof FrameSize;
 type Field = Axis | 'resolution';
 
 function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnlyDialogProps & { document: Document }) {
   const formId = useId();
   const widthInputRef = useRef<HTMLInputElement>(null);
+  const sheetStyle = usePhotoSheetStyle(open);
+  // A content-aware scale keeps the subject's shape, which a stretched copy would not show; it draws the two sizes alone.
+  const thumbnail = usePhotoThumbnail(open && kind === 'image');
   const deviceMax = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
   const maxPx = Math.min(MAX_PROJECT_DIMENSION, deviceMax ?? MAX_PROJECT_DIMENSION);
   const photoRatio = document.width / document.height;
@@ -128,6 +140,12 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
       />
     );
   };
+  const scaleTo = (percent: string) => {
+    setNotice(null);
+    setTyping(null);
+    setPrinted({ dpi: printed.dpi, size: scaledSize(document, percent) });
+    if (ratio !== null) setRatio(photoRatio);
+  };
   const resample = (on: boolean) => {
     setResamples(on);
     setNotice(null);
@@ -142,9 +160,11 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
   const copy = SIZE_ONLY_COPY[kind];
   return (
     <Dialog
+      dismissable={false}
+      escapeDismissable
       footer={(
         <FrameDialogFooter
-          actionLabel={sameSize && !unchanged ? SIZE_ONLY_COPY.resolution : copy.action}
+          actionLabel={sameSize ? (unchanged ? copy.action : SIZE_ONLY_COPY.resolution) : `${copy.action} to ${dimensionText(shown.size.width, shown.size.height, '')}`}
           atStart={unchanged && resamples && method === 'smooth' && ratio === (kind === 'image' ? photoRatio : null)}
           disabledReason={disabledReason}
           formId={formId}
@@ -163,6 +183,9 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
       onOpenChange={onOpenChange}
       open={open}
       subtitle={`${document.name.trim() || 'Untitled'} · ${dimensionText(document.width, document.height)}`}
+      overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
+      surfaceStyle={sheetStyle}
+      surfaceWidthClass={FRAME_SHEET_WIDTH_CLASS}
       title={copy.title}
       tone="tool"
     >
@@ -209,6 +232,24 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
               </TooltipIconButton>
               {sideField('height')}
             </div>
+            {resamples ? (
+              <div className="grid"><ToggleGroup
+                items={SCALE_PERCENTS.map((percent) => {
+                  const fits = Math.max(document.width, document.height) * percent / 100 <= maxPx;
+                  return {
+                    ariaLabel: `Scale to ${String(percent)}%`, disabled: !fits,
+                    disabledReason: `This device allows up to ${maxPx.toLocaleString('en-US')} px a side`,
+                    label: `${String(percent)}%`, value: `${String(percent)}%`,
+                  };
+                })}
+                label="Scale"
+                onValueChange={scaleTo}
+                value={SCALE_PERCENTS.map((percent) => `${String(percent)}%`).find((percent) => {
+                  const scaled = scaledSize(document, percent);
+                  return scaled.width === shown.size.width && scaled.height === shown.size.height;
+                }) ?? ''}
+              /></div>
+            ) : null}
             {kind === 'image' ? (
               <div className="w-[200px]"><DraftNumberInput
                 aria-label="Resolution in pixels per inch"
@@ -238,7 +279,8 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
           </div>
         ) : null}
         {/* Always drawn, at the photo's own size too, so the dialog holds still while a figure is typed. */}
-        <div aria-label="New size" className="space-y-1.5 rounded-floating bg-control-fill px-3 py-2.5" role="group">
+        <div aria-label="New size" className="space-y-2.5 rounded-floating bg-control-fill p-3" role="group">
+          <SizeMiniature height={96} photo={document} target={shown.size} thumbnail={thumbnail} width={344} />
           <div aria-live="polite" className="numeric flex items-baseline justify-between gap-3 text-[12px] leading-4 text-primary">
             <span className="font-medium">
               {sameSize ? dimensionText(document.width, document.height)

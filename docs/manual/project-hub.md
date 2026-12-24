@@ -122,11 +122,10 @@ The sample project's suggested look works without downloading the look model, be
 backgrounds. Two short tips show on it, one after the drafts are ready (**See Them Together** opens Review with the most
 different first) and one after the export. Each goes away for good once you use or dismiss it.
 
-**More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
-Canvas…**, **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
-picker), the **Quick Canvas** card and canvas presets, **Make Marketplace-Ready Images…**, **Prepare
-Image Sizes…** and **Open Sample Document**, a layered demo. It is closed by default and remembers
-whether you left it open on this device.
+**More ways to start** is the **…** menu at the end of the drop area's buttons. It holds **New Project…**,
+**Import from Photos…** (desktop app only), **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
+picker), **Blank Canvas** (**Quick Canvas** and the preset sizes), **Make Marketplace-Ready Images…**, **Prepare
+Image Sizes…** and **Open Sample Document**, a layered demo.
 
 **Search.** A search box sits in the header and appears only once your library has content
 — at least one project or one recent file. Below 640 px it collapses to a magnifier icon
@@ -225,8 +224,8 @@ Reach it by choosing **Projects** in the rail, or from the Pro **Project** panel
 the Projects browser** button, which opens the hub directly on that project.
 
 **The toolbar** sits above the grid, and only over the grid — never over a project's detail
-view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the color-tag filter chips, a **Sort** control once there are two projects (named *Sort projects* for screen readers), **New Project…**,
-**Import Folder…** (the one filled button), a divider, then **Brand Kits** and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
+view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the color-tag filter chips, a **Sort projects** menu once there are two projects, **Brand Kits**, **Storage**, in a hosted build with a signed-in account a **Refresh cloud projects** button, then **New Project…** and
+**Import Folder…** (the one filled button). All but the last are icons; rest the pointer on one to read its name.
 Once a color filter narrows the grid the count follows it (*"2 of 12"*), and a signed-in
 account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). The
 **Storage** drive icon just after **Brand Kits** shows how much this app has stored here and about how much is left,
@@ -559,7 +558,8 @@ The tile's action row offers:
   the existing tab and works even when no new tab can be added. Its edits may differ from the saved
   Library source. The Hub closes only after activation is confirmed and this navigation still owns
   the view. A failed or uncertain activation leaves a visible outcome.
-- **Open in Editor** — opens the document in a new tab. It reads **Open Saved Version** when a linked session is already open. The hub closes after success if you are still
+- **Open in Editor** — opens the document in a new tab. When the photo is already open, this reads **Open Saved Version** and opens
+  the saved photo in a second tab; every other way of opening the photo shows the tab it already has. The hub closes after success if you are still
   viewing the same project and section. Navigating elsewhere while opening continues keeps
   your chosen destination. Snapshot documents reopen from their stored snapshot; File documents
   reopen the original after a read-permission re-grant. A successful head open links the tab before
@@ -726,7 +726,8 @@ sort order. **Export Selected…** exports them the same way as Export Shown.
 You can apply or clear a rating, set Pick or Reject, or clear flags across the set.
 
 **Open Selected…** reviews up to 24 selected local snapshot heads in the captured order, including
-hidden selections. **Open Tabs** opens them one at a time while keeping the Hub visible. Linked-file
+hidden selections. **Open Tabs** opens them one at a time while keeping the Hub visible. A photo that is
+already open keeps its own tab, with its unsaved edits, instead of opening twice. Linked-file
 originals and missing-source placeholders require their individual Open or recovery route; they are
 never silently omitted from a selected set.
 

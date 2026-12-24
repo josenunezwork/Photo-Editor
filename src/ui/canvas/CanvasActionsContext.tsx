@@ -1,4 +1,4 @@
-import type { NotificationAction, ShowNotification } from '@/lib/platform/notifications';
+import type { NotificationAction, NotificationTone, ShowNotification } from '@/lib/platform/notifications';
 import type { AskSetReferenceStatistics, AskSetMode, AskSetPreview, KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import type { AskSetFullSizeApplyRequest } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
@@ -19,6 +19,7 @@ import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ClipboardCopyScope, ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
+import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
 import type {
   TransientDocumentPreviewActionResult,
   TransientDocumentPreviewRequest,
@@ -210,7 +211,7 @@ export interface OpenFileListOptions {
   executionGateAlreadyOwned?: boolean;
 }
 
-export type ToastTone = 'info' | 'success' | 'error';
+export type ToastTone = NotificationTone;
 
 /** A human-facing, render-only history image. It never enters editor state. */
 export interface HistoryScrubPreview {
@@ -482,6 +483,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   extractImagePalette: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   previewLayerBlendMode: (request: LayerBlendModePreviewRequest) => boolean;
   previewLookPreset: (request: LookPresetPreviewRequest) => boolean;
+  /** Lends the renderer for small off-screen pictures of the photo (`requestSmallPhotoPictures`). Null until it is ready. */
+  smallPhotoSource?: () => SmallPhotoSource | null;
   previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
   /**
    * Shows one caller-supplied speculative `Document` on the live canvas, or

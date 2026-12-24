@@ -629,7 +629,7 @@ function createRenderCanvas(width: number, height: number): HTMLCanvasElement | 
  * Deliberately not allocated inside `paintAlignedStroke`, which runs once per
  * shape: a multi-shape sidecar with N outside-stroked shapes would allocate N
  * full-document canvases, sequentially, on every vector edit — ~96 MB of backing
- * store each on a 6000x4000 document. The Properties panel says outright that
+ * store each on a 6000x4000 document. The Adjust panel says outright that
  * its controls "edit the first shape only", so multi-shape content is expected
  * rather than exotic.
  *

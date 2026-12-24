@@ -1,6 +1,7 @@
 import type { WholePhotoRoute } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { GeneralImageExtraData, GeneralImageExtraKind } from './generalImageSendDisclosure';
+import type { KeptMarkReason, MarkScope } from './useKeptMark';
 
 const plusReferences = (count: number) => count > 0 ? `, plus ${countNoun(count, 'reference photo')}` : '';
 /** One shared sentence for everything extra: a second line would cover the price in a short window. */
@@ -10,6 +11,19 @@ const plusExtra = (extra: readonly GeneralImageExtraKind[]) => {
   return looks ? ' Also the names and descriptions of your saved Looks.' : edits ? ' Also steps from earlier edits.' : '';
 };
 const joinWords = (words: readonly string[]) => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+const KEPT_MARK: Readonly<Record<KeptMarkReason, string>> = {
+  changed: 'The marked area changed since the edit you kept.',
+  pointed: 'In the edit you kept, your mark only pointed at what to remove.',
+};
+/** Where the whole photo goes the sentence names the button, so it stays true beside the words-only one. */
+const MARK_SCOPE: Readonly<Record<MarkScope, string>> = {
+  area: 'This request is for the area marked now.',
+  outside: 'This request is for everything outside the area marked now.',
+  mask: 'This request is for the area of the mask image you added.',
+  points: 'Here the mark points at what to remove: Ask looks for it, so “Send with photo” sends the whole photo.',
+  unused: 'This request does not use the mark, so “Send with photo” sends the whole photo.',
+  none: 'Nothing is marked now, so “Send with photo” sends the whole photo.',
+};
 const NONE: readonly GeneralImageExtraKind[] = [];
 const serviceInstruction = (references: number) =>
   `sometimes with an outline of where to edit${plusReferences(references)}, and an instruction based on your words. For a removal, it can name the object and up to three things near it.`;
@@ -29,6 +43,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   deviceCannot: 'Ask can’t do this on this device, so it needs the image engine.',
   markArea: 'Mark the area',
   markAreaHint: 'Point at or brush what should change before sending.',
+  /** On a card that stopped a follow-up to a kept edit: why it stopped, then what this request is limited to. */
+  markNote: (reason: KeptMarkReason, scope: MarkScope) => `${reason === 'pointed' ? KEPT_MARK.pointed : KEPT_MARK.changed} ${MARK_SCOPE[scope]}`,
   /** Alt text for the larger preview of the marked area, shown so the person can confirm the target before sending. */
   areaPreviewAlt: 'The marked area on your photo',
   areaMarked: (count: number) => `${countNoun(count, 'area')} marked`,

@@ -11,7 +11,7 @@ import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import type { ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore, type CullExitAction, type CullRequest } from '@/state/libraryStore';
-import { inProjectTurn } from '@/state/projectChangeOrder';
+import { inProjectTurn } from '@/state/projectUndoStack';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { IconButton } from '@/ui/primitives/IconButton';

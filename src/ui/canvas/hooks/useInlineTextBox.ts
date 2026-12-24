@@ -9,7 +9,7 @@ import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
 import { dropCanvasDrag } from '@/lib/shell/canvasDraftUndo';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
-import { createTextDraftSession, redoTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
+import { createTextDraftSession, redoTextDraft, resizeTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
 import { readableTextInk } from '@/lib/text/textInk';
 import { textLayerNameFromContent } from '@/lib/text/textLayerName';
 import { partialTextRange, textStyleSummary, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
@@ -20,6 +20,7 @@ import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { textLayerGoneMessage } from '@/ui/canvas/textEditCopy';
 
 import type { InlineTextEditState } from './interactionTypes';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 interface Ports {
   editRef: MutableRefObject<InlineTextEditState | null>;
@@ -62,7 +63,9 @@ const STREAMED: Readonly<Partial<Record<keyof TextDraftLayout, string>>> = {
 /** What a patch streams, or null when it is a single choice; only changes of one kind share an Undo step. */
 function streamOf(patch: TextDraftLayout): string | null {
   const kinds = new Set((Object.keys(patch) as Array<keyof TextDraftLayout>).map(key => STREAMED[key] ?? null));
-  return kinds.size === 1 ? [...kinds][0]! : null;
+  if (kinds.size === 1) return [...kinds][0]!;
+  // A left or top handle moves the origin with the edge it holds.
+  return [...kinds].every(kind => kind === 'box' || kind === 'origin') ? 'box' : null;
 }
 
 const sameText = (a: TextContent, b: TextContent) => [...new Set([...Object.keys(a), ...Object.keys(b)])]
@@ -73,41 +76,52 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, readUnder,
   // The session a streamed change produced. Typing, Undo, Redo or another change replaces the
   // session object, so the next drag can never fold into a step it did not start.
   const lastStream = useRef<{ readonly at: number; readonly kind: string; readonly session: TextDraftSession } | null>(null);
-  const changeLayout = useCallback((patch: TextDraftLayout, drag?: TextBoxDragMark) => {
+  const change = useCallback((kind: string | null, drag: TextBoxDragMark | undefined, apply: (session: TextDraftSession, joins: boolean) => TextDraftSession) => {
     const edit = editRef.current;
     if (!edit || !sessionRef.current || sessionRef.current.composition) return;
     const session = atLiveSelection(sessionRef.current, inputRef?.current);
-    const { content } = session.current.currentText;
     const now = performance.now();
-    const kind = streamOf(patch);
     if (drag === 'start') lastStream.current = null;
     const previous = lastStream.current;
     const joins = previous !== null && previous.kind === kind && previous.session === session
       && (drag === 'move' || (drag === undefined && now - previous.at <= STREAM_GAP_MS));
-    const next = updateTextDraftLayout(session, patch, {
-      coalesce: joins, onRefused: onStyleRefused, range: partialTextRange(content, session.current.selection),
-    });
+    const next = apply(session, joins);
     if (next === session) return;
     lastStream.current = kind ? { at: now, kind, session: next } : null;
     sessionRef.current = next;
     setEdit({ ...edit, currentText: next.current.currentText, draft: next.current.currentText.content });
-  }, [editRef, inputRef, onStyleRefused, sessionRef, setEdit]);
+  }, [editRef, inputRef, sessionRef, setEdit]);
+  const changeLayout = useCallback((patch: TextDraftLayout, drag?: TextBoxDragMark) => {
+    change(streamOf(patch), drag, (session, joins) => updateTextDraftLayout(session, patch, {
+      coalesce: joins, onRefused: onStyleRefused, range: partialTextRange(session.current.currentText.content, session.current.selection),
+    }));
+  }, [change, onStyleRefused]);
+  /** A corner of the frame scales every letter, whatever is selected. */
+  const resizeText = useCallback((text: TextContent, drag?: TextBoxDragMark) => {
+    change('scale', drag, (session, joins) => resizeTextDraft(session, text, joins));
+  }, [change]);
+
+  /** Puts back a drag of the frame or the text that is still held; false when none is. */
+  const dropDrag = useCallback((): boolean => {
+    const edit = editRef.current;
+    const session = sessionRef.current;
+    if (!edit || !session || !dropCanvasDrag()) return false;
+    // The handle put the text back as part of the drag's own step, which now changes nothing: it goes too.
+    const put = sessionRef.current;
+    const earlier = put?.past.at(-1)?.currentText;
+    if (put && put !== session && earlier && sameText(earlier, put.current.currentText)) {
+      sessionRef.current = { ...put, past: put.past.slice(0, -1) };
+      setEdit({ ...editRef.current ?? edit });
+    }
+    return true;
+  }, [editRef, sessionRef, setEdit]);
 
   /** Moves one step through the draft's own history: typing, style and box changes alike. */
   const stepHistory = useCallback((intent: 'undo' | 'redo') => {
     const edit = editRef.current;
     const session = sessionRef.current;
     if (!edit || !session) return;
-    if (intent === 'undo' && dropCanvasDrag()) {
-      // The handle put the text back as part of the drag's own step, which now changes nothing: it goes too.
-      const put = sessionRef.current;
-      const earlier = put?.past.at(-1)?.currentText;
-      if (put && put !== session && earlier && sameText(earlier, put.current.currentText)) {
-        sessionRef.current = { ...put, past: put.past.slice(0, -1) };
-        setEdit({ ...editRef.current ?? edit });
-      }
-      return;
-    }
+    if (intent === 'undo' && dropDrag()) return;
     const before = atLiveSelection(session, inputRef?.current);
     const next = intent === 'undo' ? undoTextDraft(before) : redoTextDraft(before);
     if (next === before) return;
@@ -115,7 +129,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, readUnder,
     const { currentText, selection, spliceCount } = next.current;
     // A fresh object each step: the input re-applies the caret only when this identity changes.
     setEdit({ ...edit, currentText, draft: currentText.content, restoreSelection: { ...selection }, splices: next.splices.slice(0, spliceCount) });
-  }, [editRef, inputRef, sessionRef, setEdit]);
+  }, [dropDrag, editRef, inputRef, sessionRef, setEdit]);
 
   /** The same change the options bar's Bold and Italic buttons make: the selected letters, or all of them, and the default for new text. */
   const toggleStyle = useCallback((style: 'bold' | 'italic') => {
@@ -164,7 +178,8 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, readUnder,
     const text: TextContent = {
       ...createTextContent(document.width, document.height),
       align: options.textAlign, bold: options.textBold, color,
-      content: options.textContent, fontFamily: options.textFontFamily,
+      // Nothing to clear first: the placeholder shows until a letter is typed, and an untouched box leaves nothing behind.
+      content: '', fontFamily: options.textFontFamily,
       fontSize,
       fontWeight: options.textBold ? 700 : 400,
       italic: options.textItalic, letterSpacing: options.textLetterSpacing, lineHeight: options.textLineHeight,
@@ -178,7 +193,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, readUnder,
       expectedDocument: document, draft: text.content, layerId: layer.id, original: text.content, splices: [], newLayer: layer });
   }, [readUnder, sessionRef, setEdit]);
 
-  return { beginPlacement, changeLayout, stepHistory, toggleStyle };
+  return { beginPlacement, changeLayout, dropDrag, resizeText, stepHistory, toggleStyle };
 }
 
 /** Tells the options bar and the Inspector the draft's style and which letters are selected, as either changes. */
@@ -278,12 +293,14 @@ export function useInlineTextFocus({ active, inputRef, onHistoryIntent }: {
       inputRef.current?.focus({ preventScroll: true });
     };
     const onPointerDown = () => { returnPending.current = false; };
-    window.addEventListener('keydown', onKeyDown, true);
+    const removeKeyDown = addCanvasKeyListener(window, 'keydown', onKeyDown, {
+      capture: true, runsBehindHub: 'forgets a pending focus return on every key; it moves focus only when the Hub is closed',
+    });
     window.addEventListener('focusin', onFocusIn);
     window.addEventListener('pointerdown', onPointerDown, true);
     return () => {
       returnPending.current = false;
-      window.removeEventListener('keydown', onKeyDown, true);
+      removeKeyDown();
       window.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('pointerdown', onPointerDown, true);
     };

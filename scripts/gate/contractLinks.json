@@ -263,7 +263,7 @@
     },
     {
       "test": "src/ui/canvas/hubKeyFence.test.ts",
-      "reason": "Scans src/ui/canvas/ production sources so window keydown handlers honor the hub key fence.",
+      "reason": "Scans src/ui/canvas/ production sources so every window or document key listener goes through addCanvasKeyListener, fenced from the Hub.",
       "include": ["^src/ui/canvas/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["fast", "gate"]

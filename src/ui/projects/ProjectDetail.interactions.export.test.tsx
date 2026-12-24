@@ -12,7 +12,7 @@ import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/pr
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { clearProjectChanges, newestProjectChange, newestTakenBackChange, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
+import { clearProjectChanges, newestProjectChange, newestTakenBackChange, recordedWrite, takeBackProjectChange } from '@/state/projectUndoStack';
 import { getProjectSyncBackend, registerProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';

@@ -13,7 +13,7 @@
  * on one side and not the other fails there rather than at runtime with an undefined label.
  */
 export interface WholeLayerFilterCatalogEntry {
-  /** History-row label in the words the menu row shows (`plainMenuLabels.ts`), before `photoActionHistoryLabel` appends any non-default parameters. */
+  /** History-row label in the words the menu row shows (`plainMenuLabels.ts`), before `filterHistoryLabel` appends any non-default parameters. */
   readonly label: string;
   readonly successMsg: string;
   readonly noLayerMsg: string;

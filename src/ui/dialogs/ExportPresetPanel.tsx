@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { Save } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
-import { exportScaleLabel } from '@/lib/export/workspace';
+import { exportScaleLabel } from '@/lib/export/exportSizePresets';
 import type { ExportPresetInventory } from '@/lib/export/exportPresetInventory';
 import { Select, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';

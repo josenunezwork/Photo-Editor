@@ -20,6 +20,8 @@ interface ProjectDocumentOpenTarget {
   readonly versionId?: string;
   readonly versionIdentity?: string;
   readonly versionDescription?: string;
+  /** Open Saved Version: a retry must open the saved copy again, not show the photo's open tab. */
+  readonly savedCopy?: boolean;
 }
 
 export interface ProjectDocumentOpenAttempt {
@@ -83,7 +85,8 @@ export function useProjectDocumentOpenWorkflow(projectId: string) {
     };
   }, [projectId]);
 
-  const begin = (project: LibraryProject, ref: LibraryDocumentRef, version?: LibraryDocumentVersion, versionDescription?: string) => {
+  const begin = (project: LibraryProject, ref: LibraryDocumentRef, version?: LibraryDocumentVersion, versionDescription?: string,
+    savedCopy = false) => {
     if (!mountedRef.current || attemptRef.current?.pending) return null;
     attemptRef.current?.unsubscribe();
     const target: ProjectDocumentOpenTarget = {
@@ -94,6 +97,7 @@ export function useProjectDocumentOpenWorkflow(projectId: string) {
       refIdentity: refIdentity(ref),
       ...(ref.source.kind === 'handle' ? { handleWitness: new WeakRef(ref.source.handle) } : {}),
       ...(version ? { versionId: version.id, versionIdentity: versionIdentity(version), versionDescription } : {}),
+      ...(savedCopy ? { savedCopy } : {}),
     };
     const shown = isShown(project.id);
     const attempt: ProjectDocumentOpenAttempt = {
@@ -179,7 +183,7 @@ export function useProjectDocumentOpenWorkflow(projectId: string) {
       setStatus({ target, phase: 'unavailable', reason: PROJECT_DETAIL_COPY.openTargetUnavailable });
       return null;
     }
-    return { project, ref, version, versionDescription: target.versionDescription };
+    return { project, ref, version, versionDescription: target.versionDescription, savedCopy: target.savedCopy === true };
   };
 
   return { begin, report, opened, finish, dismiss, resolveRetry, status: status?.target.projectId === projectId ? status : null };

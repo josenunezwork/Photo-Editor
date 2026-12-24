@@ -8,18 +8,28 @@ import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TRIM_COPY } from '@/ui/canvas/trimCopy';
-import { Checkbox, Dialog, DraftNumberInput, Slider, ToggleGroup } from '@/ui/primitives';
+import { Checkbox, Dialog, DraftNumberInput, Slider, ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { FrameDialogFooter } from './FrameDialogFooter';
-import { FrameMiniature, usePhotoThumbnail } from './FrameMiniature';
+import { FRAME_SHEET_WIDTH_CLASS, FrameMiniature, usePhotoThumbnail } from './FrameMiniature';
+import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
+import { FrameOnPhoto } from './PhotoFramePreview';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 import { useDialogVisit } from './useDialogVisit';
 
-const BASIS_ITEMS: Array<{ label: string; value: TrimBasis }> = [
-  { label: 'Transparent pixels', value: 'transparent' },
-  { label: 'Top-left color', value: 'top-left' },
-  { label: 'Bottom-right color', value: 'bottom-right' },
-];
+/** Each corner shows the color it was read as, so the choice is made by eye. */
+function basisItems(scan: TrimScan | null | undefined): ToggleGroupItem[] {
+  const corner = (value: 'bottom-right' | 'top-left') => {
+    const [red, green, blue, alpha] = scan?.corners[value] ?? [0, 0, 0, 0];
+    return <FillSwatch style={alpha === 0 ? TRANSPARENT_SWATCH : { background: `rgb(${String(red)} ${String(green)} ${String(blue)})` }} />;
+  };
+  return [
+    { ariaLabel: 'Transparent pixels', icon: <FillSwatch style={TRANSPARENT_SWATCH} />, label: 'Transparent', tooltip: 'Transparent pixels', value: 'transparent' },
+    { ariaLabel: 'Top-left color', icon: corner('top-left'), label: 'Top left', tooltip: 'The color in the top-left corner', value: 'top-left' },
+    { ariaLabel: 'Bottom-right color', icon: corner('bottom-right'), label: 'Bottom right', tooltip: 'The color in the bottom-right corner', value: 'bottom-right' },
+  ];
+}
 const SIDE_ITEMS: ReadonlyArray<{ label: string; side: FrameSide }> = [
   { label: 'Top', side: 'top' }, { label: 'Bottom', side: 'bottom' }, { label: 'Left', side: 'left' }, { label: 'Right', side: 'right' },
 ];
@@ -63,6 +73,7 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
   const actions = useCanvasActions();
   const scan = useTrimScan(document, open);
   const thumbnail = usePhotoThumbnail(open);
+  const sheetStyle = usePhotoSheetStyle(open);
   const [draft, setDraft] = useState(START);
   /** The margin as typed so far, shown on the photo before it is committed. */
   const [typedMargin, setTypedMargin] = useState<number | null>(null);
@@ -84,10 +95,14 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
   };
 
   return (
+    <>
+    {open && rect && !refusal ? <FrameOnPhoto cuts={false} frame={rect} photo={document} /> : null}
     <Dialog
+      dismissable={false}
+      escapeDismissable
       footer={(
         <FrameDialogFooter
-          actionLabel={TRIM_COPY.action}
+          actionLabel={rect && !refusal ? `Trim to ${dimensionText(rect.width, rect.height, '')}` : TRIM_COPY.action}
           atStart={draft === START}
           disabledReason={refusal}
           formId={formId}
@@ -100,20 +115,22 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
       onOpenChange={onOpenChange}
       open={open}
       subtitle={`${document.name.trim() || 'Untitled'} · ${dimensionText(document.width, document.height)}`}
-      surfaceWidthClass="w-[min(520px,calc(100vw-24px))]"
+      overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
+      surfaceStyle={sheetStyle}
+      surfaceWidthClass={FRAME_SHEET_WIDTH_CLASS}
       title={TRIM_COPY.title}
       tone="tool"
     >
       <form className="space-y-4" id={formId} onSubmit={(event) => { event.preventDefault(); submit(); }}>
         <div className="space-y-2">
-          <div className="grid place-items-center">
+          <div className="grid place-items-center rounded-floating bg-control-fill p-3">
             <FrameMiniature
               cuts={false}
               frame={rect ?? { height: document.height, width: document.width, x: 0, y: 0 }}
-              height={190}
+              height={140}
               photo={document}
               thumbnail={thumbnail}
-              width={420}
+              width={344}
             />
           </div>
           <div aria-live="polite" className="min-h-4 text-center text-[12px] leading-4 text-secondary">
@@ -125,10 +142,10 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
           </div>
         </div>
         <div className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-2 gap-y-3">
-          <span className="text-[12px] text-secondary">Based on</span>
-          <ToggleGroup items={BASIS_ITEMS} label="Based on" onValueChange={(value) => change({ basis: value as TrimBasis })} value={basis} />
+          <span className="col-span-2 -mb-1.5 text-[12px] text-secondary">Trim away</span>
+          <div className="col-span-2 grid"><ToggleGroup items={basisItems(scan)} label="Based on" onValueChange={(value) => change({ basis: value as TrimBasis })} value={basis} /></div>
           <span className="text-[12px] text-secondary">Sides</span>
-          <div aria-label="Sides to trim" className="flex flex-wrap gap-x-5" role="group">
+          <div aria-label="Sides to trim" className="flex justify-between" role="group">
             {SIDE_ITEMS.map(({ label, side }) => (
               <Checkbox
                 checked={draft.sides[side]}
@@ -167,5 +184,6 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
+    </>
   );
 }

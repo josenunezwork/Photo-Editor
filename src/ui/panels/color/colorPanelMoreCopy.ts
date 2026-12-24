@@ -3,6 +3,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 /** Copy for the Color panel's Essentials "More" disclosure and the one-line empty sections inside it. */
 export const COLOR_PANEL_MORE_COPY = {
   label: 'More',
+  inside: 'Numbers, contrast, palettes',
   regionLabel: 'More color controls',
   contents: 'RGB and HSV fields, contrast, captured-color comparison, saved picks, and palettes',
   pinnedEmpty: 'Use the Color Picker on the canvas, then save the pick here.',

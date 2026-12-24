@@ -1,7 +1,8 @@
 import type { ExportFormat } from '@/lib/export/encode';
 import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import type { ExportWorkspacePreset } from '@/lib/export/workspace';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
+import type { ExportWorkspacePreset } from '@/lib/export/exportSizePresets';
 import { exportLimitText } from '@/lib/export/exportByteText';
 import { exportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
@@ -91,7 +92,6 @@ export const EXPORT_WORKSPACE_COPY = {
   retainedHint: 'Review the per-file outcomes in Export details before closing.',
   noMetadata: 'No author or copyright',
   planned: 'Size',
-  privacySimple: 'Location and camera details are always removed. To add an author or copyright, choose More export options.',
   scale: 'Scale %',
   width: 'Width',
   height: 'Height',
@@ -106,10 +106,11 @@ export const exportSelectedCount = (selected: number, queued: number) =>
 export const exportSelectedActionLabel = (selected: number) => 'Export ' + countNoun(selected, 'File');
 export const exportSelectedFileSummary = (selected: number, queued: number, fileName: string | null) =>
   exportSelectedCount(selected, queued) + (selected === 1 && fileName ? ' · ' + fileName : '');
-// The simple form with one file says only its name and **Export Image**; any other count, or the full form, keeps the counts.
+// The simple form with one file says only its name ; any other count, or the full form, keeps the counts.
 const exportSimpleSingle = (simple: boolean, selected: number, queued: number) => simple && selected === 1 && queued === 1;
-export const exportPrimaryActionLabel = (simple: boolean, selected: number, queued: number) =>
-  exportSimpleSingle(simple, selected, queued) ? 'Export Image' : exportSelectedActionLabel(selected);
+/** One file says what it will be and, once measured, how large; several say how many. */
+export const exportPrimaryActionLabel = (selected: number, format: ExportFormat, size: string | null) =>
+  selected === 1 ? 'Export ' + EXPORT_IMAGE_COPY.formatNames[format] + (size ? ', ' + size : '') : exportSelectedActionLabel(selected);
 /** Names the place before the press; the web says where the files are headed, never that they were saved. */
 export const exportFooterSummary = (simple: boolean, selected: number, queued: number, fileName: string | null) =>
   (savesGoStraightToDownloads() ? 'Saves to Downloads' : 'Goes to your browser’s downloads') + ' · '

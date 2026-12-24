@@ -4,8 +4,8 @@ const recentAssetsMock = vi.hoisted(() => vi.fn(async () => true));
 const clearStoredRecentFilesMock = vi.hoisted(() => vi.fn(() => true));
 
 vi.mock('@/lib/library/libraryDb', () => ({ clearRecentAssets: recentAssetsMock }));
-vi.mock('@/lib/recent/recent', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/recent/recent')>()),
+vi.mock('@/lib/recent/recentFiles', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/recent/recentFiles')>()),
   clearRecentFiles: clearStoredRecentFilesMock,
 }));
 

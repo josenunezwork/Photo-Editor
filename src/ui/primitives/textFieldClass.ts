@@ -1,8 +1,9 @@
 /**
  * A field is always `:focus-visible`, even when clicked, so the 2 px keyboard ring shouted at every click into one. The
- * caret already says where the keys go: a hairline in the same ink is enough. More contrast keeps the full ring.
+ * caret already says where the keys go: a hairline in the same ink is enough. More contrast keeps the full ring. A number
+ * field takes it too.
  */
-const FIELD_FOCUS = '[@media(prefers-contrast:no-preference)]:focus-visible:!outline-1 [@media(prefers-contrast:no-preference)]:focus-visible:!-outline-offset-1 focus-visible:bg-control-fill-hover '
+export const FIELD_FOCUS_CLASS = '[@media(prefers-contrast:no-preference)]:focus-visible:!outline-1 [@media(prefers-contrast:no-preference)]:focus-visible:!-outline-offset-1 focus-visible:bg-control-fill-hover '
   + 'aria-[invalid=true]:focus-visible:!outline-danger ';
 
 /**
@@ -11,7 +12,7 @@ const FIELD_FOCUS = '[@media(prefers-contrast:no-preference)]:focus-visible:!out
  * `:read-only` also matches a disabled field, so its dimming is limited to an enabled one.
  */
 const FIELD_FACE =
-  FIELD_FOCUS + 'control-field focus-ring min-w-0 rounded border-0 bg-control-fill text-primary transition-colors duration-150 ease-pro '
+  FIELD_FOCUS_CLASS + 'control-field focus-ring min-w-0 rounded border-0 bg-control-fill text-primary transition-colors duration-150 ease-pro '
   + 'placeholder:text-muted hover:bg-control-fill-hover '
   + 'enabled:read-only:cursor-default enabled:read-only:opacity-70 enabled:read-only:hover:bg-control-fill '
   + 'disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] '

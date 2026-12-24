@@ -17,7 +17,7 @@ import { historyBookmarkReturnReviewLabel } from './historyBookmarkReturnReviewC
 import { HistoryPanel } from './HistoryPanel';
 import {
   HISTORY_JUMP_WOULD_CLEAR_REDO,
-  HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
+  HISTORY_BOOKMARK_JUMP_REFUSED_NOTICE,
   HISTORY_TIMELINE_RETURN_REFUSED,
   HISTORY_TIMELINE_RETURN_UNCERTAIN,
 } from './historyPanelCopy';
@@ -144,11 +144,11 @@ describe('HistoryPanel jumps over spilled history and active drafts', () => {
     expect(history.redoStack).toHaveLength(0);
   });
 
-  // DEFECT (src/ui/panels/useHistorySnapshotWorkflow.ts:194-205):
+  // DEFECT (src/ui/panels/useHistoryBookmarkWorkflow.ts:194-205):
   // Clicking a saved History Bookmark whose path crosses a spilled command
   // calls jumpToHistory() synchronously and immediately checks
   // `final.entryIndex !== currentHistoryIndex(after.history)`. Because hydration
-  // is async, it immediately shows HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE even
+  // is async, it immediately shows HISTORY_BOOKMARK_JUMP_REFUSED_NOTICE even
   // though the jump finishes right after hydration resolves.
   it('does not report a Bookmark jump as refused when the target step is loading from disk', async () => {
     const step1 = spilledStep();
@@ -175,7 +175,7 @@ describe('HistoryPanel jumps over spilled history and active drafts', () => {
     fireEvent.click(bookmarkButton!);
     expect(step2.hydrate).toHaveBeenCalled();
 
-    expect(screen.queryByText((content) => content.includes(HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE))).toBeNull();
+    expect(screen.queryByText((content) => content.includes(HISTORY_BOOKMARK_JUMP_REFUSED_NOTICE))).toBeNull();
 
     act(() => {
       step2.finish();

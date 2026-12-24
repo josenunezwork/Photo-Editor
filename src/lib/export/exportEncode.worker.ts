@@ -3,7 +3,7 @@ import { encodeExportSample } from './previewEstimate';
 import { exportResamplePlan, resampleExportPixels } from './exportResample';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './encoding';
+import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './exportEncoders';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
 import type { PixelBuffer } from './encode';
 import { installSizePackWorker } from './pngSizePack/sizePack.worker';
@@ -29,7 +29,7 @@ let mozjpegImportFailed = false;
  * High-compression JPEG is opt-in: the MozJPEG glue (a separate on-demand chunk, never install-precached) is fetched
  * only for a JPEG request that asks for it. `import()` is cached by the module system, so the glue and its pinned WASM load once.
  * A load failure (offline, Data Saver, a 404 on the hashed chunk) never fails the export: no encoder is registered, so
- * encoding.ts falls back to the standard JPEG encoders, and the failure is logged once and latched for this worker session.
+ * exportEncoders.ts falls back to the standard JPEG encoders, and the failure is logged once and latched for this worker session.
  */
 async function ensureMozjpegRegistered(options: EncoderRequest['options']): Promise<void> {
   if (options.format !== 'jpeg' || mozjpegImportFailed) return;

@@ -65,12 +65,14 @@ const AGENT_WORKSPACE_LEDGER_KEY = 'gimpshop:agentWorkspaceLedgerOpen';
 const AGENT_WORKSPACE_SHARED_WIDTH_KEY = 'gimpshop:agentWorkspaceSharedWidth';
 const AGENT_WORKSPACE_DOCK_BESIDE_ASK_KEY = 'gimpshop:agentWorkspaceDockBesideAsk';
 
+/** Script twin of `--toolbar-w`; the same in Essentials and Pro. */
+export const TOOL_RAIL_WIDTH = 52;
+
 /*
  * Ask and the panel dock share a desktop row when the photo keeps a usable width:
  * rail | canvas | 4 px | Ask | 4 px | dock. The separate shared-width preference
  * keeps resizing this row from overwriting the ordinary column's width.
- * At 1280 px, a 360 px Ask and 240 px dock leave 620 px in Essentials (52 px rail)
- * or 584 px in Pro (88 px rail). Wider panels fall back to the single column
+ * At 1280 px, a 360 px Ask and 240 px dock leave 620 px for the photo. Wider panels fall back to the single column
  * whenever they would leave less than 560 px for the photo.
  */
 export const AGENT_WORKSPACE_SHARED_ROW_MIN_VIEWPORT_WIDTH = 1280;
@@ -88,7 +90,7 @@ export function clampAgentWorkspaceSharedWidth(width: number, max = AGENT_WORKSP
 
 export interface AgentWorkspaceSharedRowInput {
   readonly viewportWidth: number;
-  /** The tool rail's width: 52 px, or 88 px for Pro's two-column rail. */
+  /** The tool rail's width (`TOOL_RAIL_WIDTH`). */
   readonly toolbarWidth: number;
   /** The dock's own (persisted) width. */
   readonly dockWidth: number;

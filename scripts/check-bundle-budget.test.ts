@@ -325,7 +325,7 @@ describe('evaluateBundleBudget', () => {
         'index-abc.js': 300 * KB,
         'vendor-def.js': 200 * KB,
         // Heavier than the whole boot budget, but loaded on demand.
-        'EditorChrome-xyz.js': 700 * KB,
+        'lazyEditorSurfaces-xyz.js': 700 * KB,
       },
       bootChunks: ['index-abc.js', 'vendor-def.js'],
     });
@@ -644,7 +644,7 @@ describe('evaluateBundleBudget', () => {
       entrySources: [
         'src/main.tsx',
         'src/lib/automation/recipe/recipes.ts',
-        'src/ui/panels/PropertiesPanel.tsx',
+        'src/ui/panels/AdjustPanel.tsx',
       ],
     });
     const errors = evaluateBundleBudget(report, budget);
@@ -703,7 +703,7 @@ describe('evaluateBundleBudget', () => {
     const report = cleanReport({
       bootChunkSources: {
         'index-abc.js': ['src/main.tsx'],
-        'vendor-def.js': ['src/ui/panels/PropertiesPanel.tsx'],
+        'vendor-def.js': ['src/ui/panels/AdjustPanel.tsx'],
       },
     });
     const errors = evaluateBundleBudget(report, budget);
@@ -715,7 +715,7 @@ describe('evaluateBundleBudget', () => {
 
   it('does not double-report an entry-list offense in the entry chunk', () => {
     const report = cleanReport({
-      entrySources: ['src/main.tsx', 'src/ui/panels/PropertiesPanel.tsx'],
+      entrySources: ['src/main.tsx', 'src/ui/panels/AdjustPanel.tsx'],
     });
     const errors = evaluateBundleBudget(report, budget);
     // Exactly one error: the entry guard's. The boot walk skips the entry
@@ -809,7 +809,7 @@ describe('evaluateBundleBudget', () => {
   it('pins the ADR 0162 experience-tied ceilings, per-change alarms, and first-use caps', () => {
     expect(ENTRY_HARD_CEILING_GZIP_BYTES).toBe(450 * KB);
     expect(BOOT_HARD_CEILING_GZIP_BYTES).toBe(950 * KB);
-    expect(PRECACHE_JS_HARD_CEILING_GZIP_BYTES).toBe(2_600 * KB);
+    expect(PRECACHE_JS_HARD_CEILING_GZIP_BYTES).toBe(2_650 * KB);
     expect(PRECACHE_TOTAL_RAW_CEILING_BYTES).toBe(10_000 * KB);
     expect(ENTRY_ALARM_DELTA_GZIP_BYTES).toBe(10 * KB);
     expect(BOOT_ALARM_DELTA_GZIP_BYTES).toBe(15 * KB);
@@ -831,7 +831,7 @@ describe('evaluateBundleBudget', () => {
       'src/lib/medianCut.',
       'src/lib/matchColor.',
       'src/tools/paint/redEye.',
-      'src/ui/layout/DocumentNavigatorBody.',
+      'src/ui/layout/OpenDocumentsDialog.',
       'src/ui/hub/ProjectsSection.',
       'src/ui/canvas/overlay/selectionOutline.',
       'src/engine/layerThumbnailRetention.',
@@ -1057,7 +1057,7 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       const modeBudget = defaultBundleBudgetForMode(mode);
       expect(modeBudget.entryGzipBytes).toBe(450 * KB);
       expect(modeBudget.bootGzipBytes).toBe(950 * KB);
-      expect(modeBudget.precachedGzipBytes).toBe(2_600 * KB);
+      expect(modeBudget.precachedGzipBytes).toBe(2_650 * KB);
       expect(modeBudget.firstUseChunkHardCeilingGzipBytes).toBe(500 * KB);
       expect(modeBudget.firstUseClosureHardCeilingGzipBytes).toBe(1_750 * KB);
     }

@@ -17,7 +17,7 @@ import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
 } from './useCanvasInteraction';
 import { FileOpenRefusal } from './fileOpenRefusal';
-import { guideDragText } from '@/ui/canvas/canvasHudText';
+import { guideDragText } from '@/ui/canvas/photoReadoutText';
 import { onGuideEditRequest } from '@/ui/canvas/overlay/guideEditRequest';
 
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso
@@ -703,10 +703,13 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     expect(crop(canvas)).toMatchObject({ rect: box, drawHorizon: false, horizon: false });
   });
 
-  it('turns the photo from outside a corner or off the photo, keeps the box, and Escape puts the angle back', () => {
+  it('turns the photo from anywhere outside the box, keeps the box, and Escape puts the angle back', () => {
     const canvas = openCrop({ rect: box });
+    // Above the box and on the photo: a drag there turns it too, and Command draws a new box instead.
     pointer(canvas, 'pointermove', [50, 5]);
-    expect(canvas.dataset.cursor).not.toContain('cursor-rotate-');
+    expect(canvas.dataset.cursor).toContain('cursor-rotate-');
+    pointer(canvas, 'pointermove', [50, 5], { metaKey: true });
+    expect(canvas.dataset.cursor).toBe('cursor-crosshair');
     for (const [start, cursor] of [[[95, 90], 'cursor-rotate-45'], [[120, 50], 'cursor-rotate-0']] as const) {
       pointer(canvas, 'pointermove', start);
       expect(canvas.dataset.cursor).toContain(cursor);

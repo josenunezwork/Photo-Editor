@@ -14,6 +14,8 @@ interface TooltipProps {
   content: ReactNode;
   /** One quiet line under the name: what the control does. Only the first clause of a longer hint is shown. */
   detail?: string;
+  /** A quieter line under `detail`, shown whole: what else the control offers (the tools behind a held button). */
+  more?: string;
   /** Optional keyboard shortcut, shown as a chip after the text (for example "Ctrl+Z"). Text ending in "(Esc)" or "(Cmd+Z)" gets the same chip. */
   shortcut?: string;
   /** The text may end in a one-letter key, "Keep (K)". Never set it on text ending in a name a person typed. */
@@ -76,7 +78,7 @@ export function Tooltip(props: TooltipProps) {
   return useContext(ProviderPresent) ? <TooltipRoot {...props} /> : <TooltipProvider><TooltipRoot {...props} /></TooltipProvider>;
 }
 
-function TooltipRoot({ children, content, detail, letterKeys = false, onOpenChange, open, shortcut, side = 'right' }: TooltipProps) {
+function TooltipRoot({ children, content, detail, letterKeys = false, more, onOpenChange, open, shortcut, side = 'right' }: TooltipProps) {
   const written = !shortcut && typeof content === 'string' ? splitTooltipShortcut(content, letterKeys) : null;
   const silent = content === null || content === undefined || content === '' || content === false;
   const words = written?.text ?? content;
@@ -202,6 +204,7 @@ function TooltipRoot({ children, content, detail, letterKeys = false, onOpenChan
             </span>
           ) : content}
           {detail ? <span className="mt-0.5 block text-secondary">{firstClause(detail)}</span> : null}
+          {more ? <span className="mt-0.5 block text-muted">{more}</span> : null}
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>}
     </TooltipPrimitive.Root>

@@ -20,12 +20,12 @@ const SCANNED = ['engine', 'lib/export', 'model', 'tools'];
 
 const CONTEXT_2D_ALLOWLIST: Readonly<Record<string, string>> = {
   'engine/CompositorReadback.ts': 'Readback flip of an already-composited frame for a 2D snapshot; no compositing.',
-  'lib/export/encoding.ts': 'Browser image encoders (AVIF/JPEG/WebP/PNG) accept only a canvas; this is the encode edge.',
+  'lib/export/exportEncoders.ts': 'Browser image encoders (AVIF/JPEG/WebP/PNG) accept only a canvas; this is the encode edge.',
   'lib/export/exportEncode.worker.ts': 'The same encode edge, inside the export worker (OffscreenCanvas).',
 };
 
 const ROUND_TRIP_ALLOWLIST: Readonly<Record<string, string>> = {
-  'lib/export/encoding.ts': 'putImageData then convertToBlob/toBlob is how the browser encoders are fed.',
+  'lib/export/exportEncoders.ts': 'putImageData then convertToBlob/toBlob is how the browser encoders are fed.',
 };
 
 const CONTEXT_2D = /getContext\(\s*['"`]2d['"`]/;

@@ -1,5 +1,5 @@
 import { isRecord } from '@/lib/guards';
-import { MAX_EXPORT_QUEUE_ITEMS } from '@/lib/export/workspace';
+import { MAX_EXPORT_QUEUE_ITEMS } from '@/lib/export/exportSizePresets';
 import { freezeExportFileDescriptor, type ExportFileDescriptor } from './exportFormatSetModel';
 import type { ExportRunRecord } from './exportWorkspaceModel';
 

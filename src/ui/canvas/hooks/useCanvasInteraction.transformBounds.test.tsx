@@ -11,7 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import {
   quadCentroid, rotateAround, transformCorners, transformRotateHandles, type LocalPoint,
 } from '@/ui/canvas/geometry/rectTransform';
-import { rotationAngleText } from '@/ui/canvas/canvasHudText';
+import { rotationAngleText } from '@/ui/canvas/photoReadoutText';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
 } from './useCanvasInteraction';

@@ -3,7 +3,7 @@
 **Quick start:** open **Edit ▸ Preferences…** to change the workspace, use **Window ▸ Reset Workspace** only when the saved layout is unusable, and treat handoff text and notifications as summaries rather than project files.
 
 Four small surfaces that the rest of the manual only mentions in passing: the **Preferences**
-dialog, the **contextual action bar** that floats over the canvas in Essentials, the **Editor
+dialog, the **next-steps strip** that floats over the canvas in Essentials, the **Editor
 Handoff Pack** behind **Shift+Cmd/Ctrl+H**, and the **notification center** behind the bell in the
 bottom-right corner.
 
@@ -147,7 +147,7 @@ screen, the same one **Settings…** and the engine panel's **Power…** open.
 | Workspace (Essentials / Pro) | Yes — saved locally |
 | Appearance | Yes — saved locally |
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
-| The hidden state of the Essentials contextual action bar | Yes — saved locally |
+| The hidden state of the Essentials next-steps strip | Yes — saved locally |
 | Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |
 | Show Ask when a photo opens | Yes — saved locally |
 | Allow paid images | Yes — saved locally |
@@ -158,7 +158,7 @@ project file, and nothing here is uploaded. See
 
 ---
 
-## The Essentials contextual action bar
+## The Essentials next-steps strip
 
 A small floating strip over the canvas, one control row high, just above the status bar,
 offering up to **three** suggested next commands (its accessible name is **Suggested canvas actions**). It exists
@@ -354,7 +354,7 @@ message is announced once.
 
 At most two notifications are shown at once: errors first, then those with a button, then the newest.
 The rest wait in the bell's list. The same message again refreshes its card instead of adding another. Nothing is lost: every notification is in the bell's history either way. The stack
-also sits below the selection HUD and the zoom readout, so a toast no longer covers their buttons.
+also sits below the selection bar and the zoom readout, so a toast no longer covers their buttons.
 
 Each toast has a **✕** to dismiss it, whose accessible name includes the message text. Some carry an
 action button — for example an error that could not open the New Canvas setup offers **Try
@@ -432,7 +432,7 @@ zoom or higher — the switch says so: *Visible at 800% zoom and higher.*
 locally, while guides visibility, guide snapping, annotations visibility, the Performance HUD, Zen
 mode, and Before/After comparison are session settings and return to their defaults on reload.
 
-**"The contextual action bar vanished."** Several states hide it, and only one of them is a problem: you
+**"The next-steps strip vanished."** Several states hide it, and only one of them is a problem: you
 switched to **Pro** (where it does not exist), no document is open, Zen mode is on, the command
 center is open, the **Crop** or **Transform** tool is active, **Ask** is open without editor panels
 visible or an Ask draft or engine result is waiting over the photo, or the current state produced no
@@ -479,7 +479,7 @@ deliberate, so a failure cannot scroll past unread. Dismiss it with its **✕**.
 - Nothing in this chapter needs a network. Preferences, the action bar, the handoff pack, and the
   diagnostic log all work in a fully offline build, and none of them upload anything.
 - The handoff command and **Shift+Cmd/Ctrl+H** work in both workspaces.
-- The **contextual action bar** is Essentials-only in the opposite direction — it does not exist in
+- The **next-steps strip** is Essentials-only in the opposite direction — it does not exist in
   Pro.
 - Preferences values are stored per browser profile on this device. They are not part of any project
   file and are not synchronized anywhere.

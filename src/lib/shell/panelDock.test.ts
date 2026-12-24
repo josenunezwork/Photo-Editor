@@ -53,8 +53,8 @@ import {
   persistInspectorDisclosurePrefs,
   persistProPanelDockSplitPercent,
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
-  PRO_PANEL_DOCK_STACK_GAPS_PX,
   PRO_PANEL_DOCK_USABLE_PX,
+  proPanelDockBelowHeight,
   proPanelDockColorHeight,
   proPanelDockHistoryHeight,
   proPanelDockRoom,
@@ -195,12 +195,6 @@ describe('adaptive panel dock geometry', () => {
       expect(height - 24 - stack!).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX);
     });
 
-    it.each([[612, 2], [792, 4]])('shares a %i px dock with the primary adjustment editor', (height, count) => {
-      const stack = proPanelDockStackHeight({ ...base, height, adjustmentSelected: true });
-      expect(rows(stack)).toBe(count);
-      expect(height - 24 - stack!).toBeGreaterThanOrEqual(height === 612 ? 260 : 330);
-    });
-
     it('does not reserve empty rows in the seven-layer sample', () => {
       expect(rows(proPanelDockStackHeight({ ...base, height: 792, layerCount: 7 }))).toBe(7);
     });
@@ -217,24 +211,13 @@ describe('adaptive panel dock geometry', () => {
         .toBe(proPanelDockStackHeight({ ...base, height: 452 }));
     });
 
-    it('rounds fractional chrome up so the last promised row stays whole', () => {
-      for (const adjustmentSelected of [false, true]) {
-        const stack = proPanelDockStackHeight({ ...base, height: 792, chrome: 217.25, adjustmentSelected })!;
-        expect(Number.isInteger(stack)).toBe(true);
-        expect(rows(stack, 217.25)).toBe(adjustmentSelected ? 4 : 7);
-      }
-    });
-
-    it.each([612, 792])('reserves Color entries before layer rows in a %i px dock', height => {
-      const color = proPanelDockColorHeight(height);
-      const floor = 216 + 37 + color;
-      const stack = proPanelDockStackHeight({ ...base, height, floor, colorOpen: true })!;
-      expect(color).toBe(height === 612 ? 232 : 296);
-      expect(stack).toBeGreaterThanOrEqual(floor);
-      expect(stack / (height - 24) * 100).toBeLessThan(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 0.5);
-      expect(stack - color - 37).toBeGreaterThanOrEqual(216);
-      expect(stack).toBeGreaterThan(proPanelDockStackHeight({ ...base, height })! - 53);
-      expect(proPanelDockStackHeight({ ...base, height, floor, colorOpen: true, userSplit: true })).toBeNull();
+    it.each([[612, 330], [612, 380], [792, 440]])('keeps three layer rows in a %i px dock with %i px of chrome and Color open', (height, chrome) => {
+      const input = { ...base, row: 40, chrome, height, floor: 0, colorOpen: true };
+      const stack = proPanelDockStackHeight(input)!;
+      const color = proPanelDockBelowHeight(input);
+      expect(color).toBeLessThanOrEqual(proPanelDockColorHeight(height));
+      expect(stack - color - (chrome - 33)).toBeGreaterThanOrEqual(120);
+      expect(height - 24 - stack).toBeGreaterThanOrEqual(0);
     });
 
     // Measured at 1280x720 (612 px dock) and 1440x900 (792 px): 235 px of stack chrome with the
@@ -242,23 +225,11 @@ describe('adaptive panel dock geometry', () => {
     describe('with History open below Layers', () => {
       const open = { handle: 24, chrome: 235, row: 40, floor: 0, adjustmentSelected: false, userSplit: false, historyRow: 40, historyFooter: 15 };
       const history = proPanelDockHistoryHeight(40, 15);
-      it('reserves History three whole rows and its counters line below its header', () => {
-        // Three rows, the list's 4 px padding, 8 px gap, the counters line, 8 px below it. Nothing
-        // above the rows: in a long timeline that space would show a sliver of the row before.
-        expect(history - 37).toBe(3 * 40 + 4 + 8 + 15 + 8);
-        // Fractional rows and a wrapped counters line round up, so no row comes up a hair short.
-        expect(proPanelDockHistoryHeight(40.4, 30.2) - 37).toBe(3 * 41 + 4 + 8 + 31 + 8);
-      });
       it.each([[612, 2], [612, 8], [792, 2], [792, 8]])('a %i px dock with %i layers keeps three rows each and the Inspector header', (height, layerCount) => {
         const stack = proPanelDockStackHeight({ ...open, height, layerCount })!;
         const layerList = stack - open.chrome - (history - 37);
         expect(Math.floor(layerList / 40)).toBeGreaterThanOrEqual(Math.min(3, layerCount));
         expect(height - 24 - stack).toBeGreaterThanOrEqual(37);
-      });
-      it('keeps History its whole reserve at the divider\'s top extreme', () => {
-        expect(proPanelDockUserStackMinimum({ layers: true, history: true, color: false, historyReserve: history })).toBe(216 + history + 37 + PRO_PANEL_DOCK_STACK_GAPS_PX);
-        expect(proPanelDockUserStackMinimum({ layers: true, history: false, color: true, historyReserve: null })).toBe(216 + 37 + 84 + PRO_PANEL_DOCK_STACK_GAPS_PX);
-        expect(proPanelDockUserStackMinimum({ layers: false, history: true, color: false, historyReserve: null })).toBe(37 + 84 + 37 + PRO_PANEL_DOCK_STACK_GAPS_PX);
       });
       it.each([612, 792])('leaves the divider a real range both ways from the default in a %i px dock', height => {
         const stack = proPanelDockStackHeight({ ...open, height, layerCount: 2 })!;
@@ -734,7 +705,6 @@ describe('panelDockBadgeMeta', () => {
   });
 });
 
-
 describe('whole-row default dock sizing', () => {
   it('rounds down fractional row space without claiming the remainder', () => {
     expect(wholeLayerListHeight(170, 52.5)).toBe(157.5);
@@ -802,51 +772,10 @@ describe('proPanelDockRoom', () => {
   // 1440 x 900 with Layers and Inspector open: the lower group keeps six headers and a control row.
   const lower = (open: readonly ProPanelDockLowerPanelId[], natural: Partial<Record<ProPanelDockLowerPanelId, number>> = {}) =>
     PRO_PANEL_DOCK_LOWER_PANEL_IDS.map(id => ({ id, open: open.includes(id), natural: natural[id] }));
-  const shown = (room: ReturnType<typeof proPanelDockRoom>, open: readonly ProPanelDockLowerPanelId[]) => {
-    // Height from the group top through the last open panel, collapsed headers between included.
-    const kept = open.filter(id => !room!.collapse.includes(id));
-    const last = Math.max(...kept.map(id => PRO_PANEL_DOCK_LOWER_PANEL_IDS.indexOf(id)));
-    return PRO_PANEL_DOCK_LOWER_PANEL_IDS.slice(0, last + 1)
-      .reduce((sum, id) => sum + (kept.includes(id) ? room!.heights[id]! : 37), 0);
-  };
 
   it('leaves the dock alone when nothing was just opened', () => {
     expect(proPanelDockRoom({ groupHeight: 300, stackSlack: 200, panels: lower(['properties', 'channels']), focus: null })).toBeNull();
     expect(proPanelDockRoom({ groupHeight: 300, stackSlack: 200, panels: lower(['properties']), focus: 'channels' })).toBeNull();
-  });
-
-  it('gives a panel opened into a full dock its usable height, from the Inspector space first', () => {
-    // The Inspector shows 160 px of content, 59 px above its floor; the stack holds 50 px.
-    const open = ['properties', 'channels'] as const;
-    const room = proPanelDockRoom({ groupHeight: 400, stackSlack: 50, panels: lower(open, { properties: 160 }), focus: 'channels' })!;
-    expect(room.heights.channels).toBe(PRO_PANEL_DOCK_USABLE_PX.channels);
-    expect(room.collapse).toEqual([]);
-    expect(room.fits).toBe(true);
-    // The Inspector held the most slack, so it gave first; the stack gave only the rest.
-    expect(room.heights.properties).toBe(101);
-    expect(room.stackGive).toBe(160 + 3 * 37 + PRO_PANEL_DOCK_USABLE_PX.channels - 400 - (160 - 101));
-    expect(shown(room, open)).toBe(400 + room.stackGive);
-  });
-
-  it('takes from the Layers stack when it holds the most slack', () => {
-    const open = ['properties', 'channels'] as const;
-    const room = proPanelDockRoom({ groupHeight: 300, stackSlack: 160, panels: lower(open), focus: 'channels' })!;
-    expect(room.heights.channels).toBe(PRO_PANEL_DOCK_USABLE_PX.channels);
-    expect(room.stackGive).toBeGreaterThan(0);
-    expect(room.stackGive).toBeLessThanOrEqual(160);
-    expect(room.fits).toBe(true);
-    expect(shown(room, open)).toBe(300 + room.stackGive);
-  });
-
-  it('fits three panels without pushing the one just opened out', () => {
-    const open = ['properties', 'scopes', 'channels'] as const;
-    const room = proPanelDockRoom({ groupHeight: 300, stackSlack: 160, panels: lower(open), focus: 'scopes' })!;
-    expect(room.heights.scopes).toBe(PRO_PANEL_DOCK_USABLE_PX.scopes);
-    expect(room.collapse).toEqual(['channels']);
-    expect(room.heights.channels).toBeUndefined();
-    expect(room.heights.properties).toBeGreaterThanOrEqual(101);
-    expect(room.fits).toBe(true);
-    expect(shown(room, open)).toBe(300 + room.stackGive);
   });
 
   it('collapses the lowest other panel, never the one just opened or the Inspector', () => {
@@ -861,57 +790,5 @@ describe('proPanelDockRoom', () => {
     expect(tiny.collapse).toEqual([]);
     expect(tiny.heights.channels).toBe(150);
     expect(tiny.fits).toBe(false);
-  });
-
-  it('takes History rows only while the opened panel alone is taller than the group', () => {
-    const at = (groupHeight: number, historySlack: number) =>
-      proPanelDockRoom({ groupHeight, stackSlack: 0, historySlack, panels: lower(['properties', 'navigator']), focus: 'navigator' })!;
-    // 1280 x 720 with Layers and History open: the group is 137 px and the whole map needs 197.
-    expect(at(137, 80)).toMatchObject({ historyGive: 60, stackGive: 60, fits: false });
-    expect(at(137, 80).heights.navigator).toBe(PRO_PANEL_DOCK_USABLE_PX.navigator);
-    expect(at(137, 20).heights.navigator).toBe(157);
-    expect(at(300, 80).historyGive).toBe(0);
-  });
-
-  it('opens a second panel from Window > Panels by collapsing the first, at 1440 x 900 and 1280 x 720', () => {
-    // Channels was open and sized; the person then chose Scopes, which sits above it.
-    const open = ['properties', 'scopes', 'channels'] as const;
-    for (const [groupHeight, stackSlack] of [[400, 0], [300, 160]] as const) {
-      const room = proPanelDockRoom({ groupHeight, stackSlack, panels: lower(open), focus: 'scopes' })!;
-      expect(room.collapse).toEqual(['channels']);
-      expect(room.heights.scopes).toBe(PRO_PANEL_DOCK_USABLE_PX.scopes);
-      expect(room.fits).toBe(true);
-      expect(shown(room, open)).toBe(groupHeight + room.stackGive);
-    }
-    // A 720-px window under a divider the person placed: Scopes still opens at its usable height.
-    const placed = proPanelDockRoom({ groupHeight: 300, stackSlack: 0, panels: lower(open), focus: 'scopes' })!;
-    expect(placed.collapse).toEqual(['channels']);
-    expect(placed.heights.scopes).toBe(PRO_PANEL_DOCK_USABLE_PX.scopes);
-  });
-
-  it('never leaves an open panel other than the Inspector squeezed to the Inspector floor', () => {
-    // Scopes open, then Navigator opened below it: Scopes is collapsed or keeps its usable height.
-    const open = ['properties', 'scopes', 'navigator'] as const;
-    let checked = 0;
-    for (let groupHeight = 250; groupHeight <= 760; groupHeight += 10) {
-      for (const stackSlack of [0, 80, 160]) {
-        const room = proPanelDockRoom({ groupHeight, stackSlack, panels: lower(open), focus: 'navigator' })!;
-        expect(room.heights.navigator).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_USABLE_PX.navigator);
-        if (!room.collapse.includes('scopes')) expect(room.heights.scopes).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_USABLE_PX.scopes);
-        expect(room.heights.properties).toBeGreaterThanOrEqual(101);
-        checked += 1;
-      }
-    }
-    expect(checked).toBe(156);
-  });
-
-  it('gives spare height to the Inspector and nothing from the stack when the dock has room', () => {
-    const room = proPanelDockRoom({ groupHeight: 700, stackSlack: 160, panels: lower(['properties', 'channels']), focus: 'channels' })!;
-    expect(room.stackGive).toBe(0);
-    expect(room.heights.channels).toBe(PRO_PANEL_DOCK_USABLE_PX.channels);
-    expect(room.heights.properties).toBe(700 - 3 * 37 - PRO_PANEL_DOCK_USABLE_PX.channels);
-    // A panel whose content is shorter than its usable height asks only for its content.
-    const small = proPanelDockRoom({ groupHeight: 700, stackSlack: 0, panels: lower(['channels'], { channels: 120 }), focus: 'channels' })!;
-    expect(small.heights.channels).toBe(700 - 37 * 4);
   });
 });

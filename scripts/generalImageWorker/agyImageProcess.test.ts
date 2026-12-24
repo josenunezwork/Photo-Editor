@@ -73,15 +73,64 @@ describe('agy image call', () => {
   });
 
   const refused = (status: string, code: number) => `process.stderr.write('AGY_ERROR: {"status":"${status}","error_code":${String(code)}}\\n'); reply('', { status: 'ERROR' });`;
-  it('asks again after a capacity refusal only while the gate has let no picture through', async () => {
+  /** What agy 1.6.4 writes when its image tool has no room: exit 0, status SUCCESS, the error only in the reply. */
+  const NO_ROOM = `reply('Waiting for the subagent.\\nimage failed to generate: transport error (Unavailable, HTTP 503): No capacity available for model gemini-nano-banana-3');`;
+  it('asks again after a 503 that agy only writes in its reply, and returns the picture', async () => {
+    const agy = await fakeAgy(`edits(); if (call === 1) { ${NO_ROOM} } else if (call === 2) reply('Waiting for the subagent.\\n{"message": "No capacity available",\\n"code": 503}'); else reply(make());`);
+    expect(Buffer.from(await agy.run()).toString()).toBe('picture');
+    expect(await agy.calls()).toBe(3);
+    // Four of them: what the app knows is that no picture came, not why.
+    const never = await fakeAgy(`edits(); ${NO_ROOM}`);
+    await expect(never.run()).rejects.toMatchObject({ reason: 'no-picture', sent: true });
+    expect(await never.calls()).toBe(4);
+  });
+
+  it('takes a reply for a reason to ask again only when one image call was let through and left no picture', async () => {
+    for (const [body, failure] of [
+      [`gate('invoke_subagent', agent()); ${NO_ROOM}`, { reason: 'no-image', sent: false }],
+      [`edits(); make('a.jpg'); make('b.jpg'); ${NO_ROOM}`, { reason: 'no-image', sent: true }],
+      [`edits(); fs.appendFileSync('.agents/gate.jsonl', '"allowed generate_image"\\n'); ${NO_ROOM}`, { reason: 'unconfirmed', sent: true }],
+      [`edits(); ${NO_ROOM} process.exitCode = 1;`, { reason: 'failed', sent: true }],
+      [`edits(); reply('503 No capacity available', { conversation_id: '../other' });`, { reason: 'no-image', sent: true }],
+      [`edits(); reply('429 RESOURCE_EXHAUSTED: your quota is used up');`, { reason: 'no-image', sent: true }],
+      [`edits(); reply('401 UNAUTHENTICATED: you are not signed in');`, { reason: 'no-image', sent: true }],
+    ] as const) {
+      const agy = await fakeAgy(body);
+      expect({ body, failure: await agy.run().catch((error: unknown) => error) }).toMatchObject({ body, failure });
+      expect({ body, calls: await agy.calls() }).toEqual({ body, calls: 1 });
+    }
+    const picture = await fakeAgy(`edits(); make(); ${NO_ROOM}`);
+    expect(Buffer.from(await picture.run()).toString()).toBe('picture');
+    expect(await picture.calls()).toBe(1);
+  });
+
+  it('asks up to four times while there is time, and never forgets that a picture was sent', async () => {
     const busy = await fakeAgy(refused('UNAVAILABLE', 503));
     await expect(busy.run()).rejects.toMatchObject({ reason: 'capacity', sent: false });
-    expect(await busy.calls()).toBe(2);
+    expect(await busy.calls()).toBe(4);
     const briefly = await fakeAgy(`if (call === 1) { ${refused('UNAVAILABLE', 503)} } else { edits(); reply(make()); }`);
     expect(Buffer.from(await briefly.run()).toString()).toBe('picture');
     const after = await fakeAgy(`edits(); ${refused('UNAVAILABLE', 503)}`);
     await expect(after.run()).rejects.toMatchObject({ reason: 'capacity', sent: true });
-    expect(await after.calls()).toBe(1);
+    expect(await after.calls()).toBe(4);
+    const made = await fakeAgy(`edits(); make(); ${refused('UNAVAILABLE', 503)}`);
+    await expect(made.run()).rejects.toMatchObject({ reason: 'capacity', sent: true });
+    expect(await made.calls()).toBe(1);
+    // Under 45 seconds left: no second try.
+    const late = await fakeAgy(refused('UNAVAILABLE', 503));
+    await expect(late.run(undefined, { wallMs: 44_000 })).rejects.toMatchObject({ reason: 'capacity' });
+    expect(await late.calls()).toBe(1);
+    // The first try may have sent a picture; the second was refused before it did, or never started.
+    const usedUp = await fakeAgy(`if (call === 1) { edits(); ${NO_ROOM} } else { ${refused('RESOURCE_EXHAUSTED', 429)} }`);
+    await expect(usedUp.run()).rejects.toMatchObject({ reason: 'quota', sent: true });
+    expect(await usedUp.calls()).toBe(2);
+    const stop = new AbortController(), paused = await fakeAgy(`edits(); ${NO_ROOM}`);
+    const running = paused.run(stop.signal, { retryWaitMs: 60_000 }).catch((error: unknown) => error);
+    while (await paused.calls().catch(() => 0) === 0) await new Promise(resolve => setTimeout(resolve, 5));
+    await new Promise(resolve => setTimeout(resolve, 500));
+    stop.abort();
+    expect(await running).toMatchObject({ reason: 'stopped', sent: true });
+    expect(await paused.calls()).toBe(1);
     for (const [body, sent] of [[refused('RESOURCE_EXHAUSTED', 429), false], [`edits(); ${refused('RESOURCE_EXHAUSTED', 429)}`, true]] as const) {
       const used = await fakeAgy(body);
       await expect(used.run()).rejects.toMatchObject({ reason: 'quota', sent });
@@ -114,10 +163,12 @@ describe('agy image call', () => {
   });
 
   it('finds the words that name a file on this device, and lets ordinary words with a slash through', () => {
-    for (const place of ['/Volumes/a/b.jpg', '../../../Volumes/a/b.jpg', './../a/b.jpg', '//Volumes/a/b.jpg', '/./Volumes/a/b.jpg', '$HOME/b.jpg', '${HOME}/b.jpg', '$(pwd)', '~/b.jpg', '~a/b.jpg', '(~a/b)', 'a\\b.jpg', 'FILE:/x', '/System/Volumes/Data/b.jpg', '/Network/x.png', 'a/b.jpg']) {
+    for (const place of ['/Volumes/a/b.jpg', '../../../Volumes/a/b.jpg', './../a/b.jpg', '//Volumes/a/b.jpg', '/./Volumes/a/b.jpg', '$HOME/b.jpg', '${HOME}/b.jpg', '$(pwd)', '~/b.jpg', '~a/b.jpg', '(~a/b)', 'a\\b.jpg', 'FILE:/x', '/System/Volumes/Data/b.jpg', '/Network/x.png', 'a/b.jpg',
+      '/etc', '(/etc)', '"/etc/hosts"', '"OPEN"/etc', '/Users', '/Users/dev/x', '/tmp', '/private', '~/x', '$HOME/x', '../x', '//x', 'file:/x', '\\x', '/.ssh', '/notes.txt', '/some/folder', '"/some/folder"', '"OPEN"/sign.png']) {
       expect({ place, found: agyImagePromptNamesFile(`Blend in ${place} here`) }).toEqual({ place, found: true });
     }
-    for (const words of ['Make it 50/50 warm and cool', 'white w/ shadow', 'and/or', '12/24/2026', 'A 1/2 inch gap', 'black/white tiles', 'f/2.8 blur', '24/7 sign', 'km/h', 'N/A', 'T-shirt / jeans', '~2 cm lower', 'about ~50% lighter', 'profile: soft', 'the $5 tag', 'the "a.b" label']) {
+    for (const words of ['Make it 50/50 warm and cool', 'white w/ shadow', 'and/or', '12/24/2026', 'A 1/2 inch gap', 'black/white tiles', 'f/2.8 blur', '24/7 sign', 'km/h', 'N/A', 'T-shirt / jeans', '~2 cm lower', 'about ~50% lighter', 'profile: soft', 'the $5 tag', 'the "a.b" label',
+      'red /blue', '"OPEN"/CLOSED', '“OPEN”/CLOSED', '(left)/right', '(left)/centre/right', '50%/half', 'red /blue.', 'a /variable and /optional trim']) {
       expect({ words, found: agyImagePromptNamesFile(words) }).toEqual({ words, found: false });
     }
   });

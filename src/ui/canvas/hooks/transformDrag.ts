@@ -10,7 +10,7 @@ import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import { layerSourceSize, type Layer } from '@/model/Layer';
-import { frameSizeText, moveDistanceText, rotationAngleText } from '@/ui/canvas/canvasHudText';
+import { frameSizeText, moveDistanceText, rotationAngleText } from '@/ui/canvas/photoReadoutText';
 import {
   cornersRotated, cornersScaledFromHandle, cornersTranslated, cornersWithMovedCorner, quadCentroid, snappedRotation,
   type LocalPoint, type TransformCorners,

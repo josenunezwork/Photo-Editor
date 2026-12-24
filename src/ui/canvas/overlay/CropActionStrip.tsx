@@ -11,7 +11,7 @@ import { BUTTON_GHOST, BUTTON_ICON, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/u
 import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { leaveGhost } from '@/ui/primitives/motion';
 import { CropGeometryInput } from './CropGeometryInput';
-import { rotationAngleText } from '@/ui/canvas/canvasHudText';
+import { rotationAngleText } from '@/ui/canvas/photoReadoutText';
 import { cropActionStripCopy } from './cropActionStripCopy';
 
 export interface CropPreviewCompletion {

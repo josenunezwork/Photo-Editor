@@ -310,8 +310,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   typedOutside.current = { text, onChange };
   // The caret goes after a character typed from outside once React has written it into the box.
   const caretToEnd = useRef(false);
-  // `/` reaches the field from anywhere that takes no typing, and any printable key on the photo or the panel starts the
-  // request with that character; the chords also work anywhere inside the Ask panel.
+  // `/` reaches the field from anywhere that takes no typing, and any printable key on the panel starts the request with
+  // that character. On the photo a letter picks a tool, so the photo is not one of `surfaces`. The chords also work
+  // anywhere inside the Ask panel.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -324,7 +325,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         return;
       }
       if (useEditorStore.getState().hubOpen) return;
-      const focus = askComposerFocusKey(event, field, { surfaces: [panel, document.getElementById('canvas-workspace')], draftShowing: canvasDraftPresent() });
+      const focus = askComposerFocusKey(event, field, { surfaces: [panel], draftShowing: canvasDraftPresent() });
       if (!focus) return;
       event.preventDefault();
       if (focus.character === null) {

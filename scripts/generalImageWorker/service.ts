@@ -175,7 +175,7 @@ import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, SAM31_MAX_WIRE_
 
 export interface GeneralImageWorkerBackend extends Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
   readonly orderedImageProviders?: true;
-  status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
+  status(signal: AbortSignal, approvedService?: GeneralImageWorkerStatus['imageService']): Promise<GeneralImageWorkerStatus>;
   /** Readies a local model tool before the first request, with nothing about a photo or request; never rejects. */
   warmup?(): Promise<void>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
@@ -982,8 +982,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const requiresNamedImageService = (imageService: GeneralImageWorkerStatus['imageService']) =>
     options.backend.orderedImageProviders || imageService?.provider !== 'openai';
   const setEngineProblem = (response: ServerResponse, problem: GeneralImageEngineProblem): void => { response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader({ ...problem, ...options.restart })); };
-  const routingPolicy = async (signal: AbortSignal): Promise<Readonly<{ policy: GeneralImageModelRoutingPolicy; imageService: GeneralImageWorkerStatus['imageService']; originalReference:GeneralImageOriginalReferenceCapability|null }> | null> => {
-    const status = await options.backend.status(signal);
+  const routingPolicy = async (signal: AbortSignal, approvedService?: GeneralImageWorkerStatus['imageService']): Promise<Readonly<{ policy: GeneralImageModelRoutingPolicy; imageService: GeneralImageWorkerStatus['imageService']; originalReference:GeneralImageOriginalReferenceCapability|null }> | null> => {
+    const status = await options.backend.status(signal, approvedService);
     const policy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
     if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
     if (!status.providerReady) throw new GeneralImageModelTurnError('model-provider-unavailable', null, null, null, undefined, generalImageEngineProblemForStatus(status, true));
@@ -2411,13 +2411,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const reviewedTurn = turn;
         if(reviewedTurn.qualityEvidence&&(!source||!candidate||!await runWorkerRaster(opSignal, () => verifyWorkerQualityReview(reviewedTurn,source,candidate,qualityCurrent))||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
       }
-      const policy = turn ? await routingPolicy(opSignal) : null;
+      const policy = turn ? await routingPolicy(opSignal, grants.get(turn.taskId)?.imageService) : null;
       if (turn && (!policy || turn.routingPolicyId !== policy.policy.policyId)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       releaseSlot = turn ? await scheduler.acquireModel(opSignal) : path === '/v1/image-edit' ? await scheduler.acquireImage(controller.signal) : path === '/v1/experiment' ? null : await scheduler.acquireNative(controller.signal);
       if (!beforeDeadline(operation.taskId ? grants.get(operation.taskId) : undefined)) throw new Error('cancelled');
       let currentPolicy = policy;
       if (turn) {
-        currentPolicy = await routingPolicy(opSignal);
+        currentPolicy = await routingPolicy(opSignal, grants.get(turn.taskId)?.imageService);
         if (!beforeDeadline(operation.taskId ? grants.get(operation.taskId) : undefined)) throw new Error('cancelled');
         if (!currentPolicy || JSON.stringify(currentPolicy.policy) !== JSON.stringify(policy?.policy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       }
@@ -2521,7 +2521,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const continuationKind=getVerifiedContinuationReview(providerRequest)?.kind;
         const localContinuation=continuationKind==='reviewed-local-integration'||continuationKind==='accepted-current-region';
         if (workingReview) {
-          const dispatchPolicy=await routingPolicy(opSignal);
+          const dispatchPolicy=await routingPolicy(opSignal, grant.imageService);
           if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || (!localContinuation||dispatchPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'routing-policy-changed'},origin); return; }
         }
         const {repairReviewVersion:_repairReviewVersion, glassFallbackPending:_glassFallbackPending, assignmentId:_brokerAssignmentId, assignmentAllowanceMicros:_brokerImageAllowance,
@@ -2626,7 +2626,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'region and variant routes are retired');
           }
           if (workingReview) {
-            const reviewedPolicy=await routingPolicy(opSignal);
+            const reviewedPolicy=await routingPolicy(opSignal, grant.imageService);
             if (!reviewedPolicy || grant.modelPolicy!==JSON.stringify(reviewedPolicy.policy) || (!localContinuation||reviewedPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(reviewedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); send(response,409,{code:'working-input-unavailable'},origin); return; }
           }
           for (const diagnostic of receipt.proposalDiagnostics ?? []) {
@@ -2907,7 +2907,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
       }
       operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-      const status = await options.backend.status(controller.signal);
+      const status = await options.backend.status(controller.signal, grant.imageService);
       const currentPlannerPolicy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
       if (!currentPlannerPolicy || status.provider !== currentPlannerPolicy.plannerProvider || grant.modelPolicy !== JSON.stringify(currentPlannerPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
@@ -2988,7 +2988,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       }
       if ((parsed.workingInput||parsed.repairInput) && (!currentPixels || child || grant.working!==inputRegistry || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant)) { send(response,409,{code:'working-input-unavailable'},origin); return; }
       if (parsed.workingInput||parsed.repairInput) {
-        const dispatchPolicy=await routingPolicy(controller.signal);
+        const dispatchPolicy=await routingPolicy(controller.signal, grant.imageService);
         if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'task-unavailable'},origin); return; }
       }
       let writeMask = effectiveMask;

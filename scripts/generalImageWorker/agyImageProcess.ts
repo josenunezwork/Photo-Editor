@@ -14,6 +14,9 @@ export const AGY_IMAGE_WALL_MS = 180_000;
 export const AGY_IMAGE_MAX_RESULT_BYTES = 16 * 1024 * 1024;
 /** The agent that only relays the request; the picture itself is made by agy's image tool. */
 export const AGY_IMAGE_AGENT_MODEL = 'gemini-4-hydrogen-low';
+/** How often one edit may ask agy, all inside the same time limit; a try starts only with this much of it left. */
+const MAX_TRIES = 4;
+const MIN_TRY_MS = 45_000;
 const RETRY_WAIT_MS = 5_000;
 const KILL_GRACE_MS = 1_500;
 const MAX_OUTPUT_CHARACTERS = 1024 * 1024;
@@ -28,9 +31,10 @@ export const AGY_IMAGE_SESSION_SETTINGS = JSON.stringify({
   permissions: { allow: [], deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'mcp(*)'] },
 });
 
-export type AgyImageFailureReason = 'capacity' | 'quota' | 'signed-out' | 'no-image' | 'stopped' | 'timeout' | 'failed' | 'unconfirmed';
+export type AgyImageFailureReason = 'capacity' | 'quota' | 'signed-out' | 'no-image' | 'no-picture' | 'stopped' | 'timeout' | 'failed' | 'unconfirmed';
 export class AgyImageFailure extends Error {
-  constructor(readonly reason: AgyImageFailureReason, readonly sent: boolean, message: string) {
+  /** `again`: the same request may be tried once more. */
+  constructor(readonly reason: AgyImageFailureReason, readonly sent: boolean, message: string, readonly again = false) {
     super(message);
     this.name = 'AgyImageFailure';
   }
@@ -50,13 +54,21 @@ export interface AgyImageCall {
   readonly resultRoot?: string;
 }
 
+const FILE_WORDS: readonly RegExp[] = [
+  // A backslash, `~/`, `$HOME/`, `$(`, `file:/`, `./`, `../`, `//`, or a path that ends in a picture's name.
+  /\\|(?:^|[^\p{L}\p{N}])~[\p{L}\p{N}_.-]*\/|\$(?:\(|\{?[\p{L}_]\w*\}?\/)|file:\/|\.\.?\/|\/\/|\/\S*\.(?:jpe?g|png|webp|heic|gif|tiff?)\b/iu,
+  // A folder at the top of a Mac's disk, whatever stands before the slash unless it is a letter or a digit.
+  /(?:^|[^\p{L}\p{N}])\/(?:applications|bin|cores|dev|etc|home|library|mnt|network|opt|private|proc|sbin|srv|system|tmp|users|usr|var|volumes)(?![\p{L}\p{N}])/iu,
+  // Any other path from the root: a hidden name, a folder with something in it, or a name with an ending. A slash right
+  // after a closed word, as in `"OPEN"/CLOSED`, `(left)/right` and `50%/half`, joins words.
+  /(?<![\p{L}\p{N}]|[\p{L}\p{N}][)\]"'”’»%]{1,2})\/(?:[_.]|[\p{L}\p{N}_-]+(?:\/|\.[\p{L}\p{N}]))/iu,
+];
 /**
- * Whether an instruction names a file on this device: a backslash, a path that starts at the root, at `~`, at a `$`
- * variable or with dots, `file:/`, or a path that ends in a picture's name. Ordinary words with a slash, such as "50/50",
- * pass. This is the cheap first check; the gate below is what holds the image tool to the given pictures.
+ * Whether an instruction names a file on this device. Ordinary words with a slash, such as "50/50" and "red /blue", pass.
+ * This is the cheap first check; the gate below is what holds the image tool to the given pictures.
  */
 export function agyImagePromptNamesFile(prompt: string): boolean {
-  return /\\|(?:^|[^\p{L}\p{N}])~[\p{L}\p{N}_.-]*\/|\$(?:\(|\{?[\p{L}_]\w*\}?\/)|file:\/|\.\.?\/|\/\/|(?:^|[^\p{L}\p{N}])\/(?=[\p{L}_.])|\/\S*\.(?:jpe?g|png|webp|heic|gif|tiff?)\b/iu.test(prompt);
+  return FILE_WORDS.some(words => words.test(prompt));
 }
 
 const GATE_FOLDER = '.agents', GATE_RECORD = 'gate.jsonl';
@@ -211,7 +223,7 @@ async function runChild(call: Readonly<{ path: string; args: readonly string[]; 
  * Why agy refused, from its status and error code only: its `AGY_ERROR` line and its result envelope. Its words are never
  * read, because they can repeat the instruction or a sign in the photo.
  */
-function refusal(stderr: string, envelope: unknown, sent: boolean): AgyImageFailure | null {
+function refusal(stderr: string, envelope: unknown, sent: boolean, again: boolean): AgyImageFailure | null {
   const reports = [envelope];
   for (const [, report] of stderr.matchAll(/^AGY_ERROR: (\{.*\})\s*$/gm)) {
     try { reports.push(JSON.parse(report!)); } catch { /* Not a report. */ }
@@ -219,18 +231,23 @@ function refusal(stderr: string, envelope: unknown, sent: boolean): AgyImageFail
   const says = (code: number, status: string) => reports.some(report => isRecord(report) && (Number(report.error_code) === code || report.status === status));
   if (says(401, 'UNAUTHENTICATED')) return new AgyImageFailure('signed-out', sent, AGY_IMAGE_SIGNED_OUT);
   if (says(429, 'RESOURCE_EXHAUSTED')) return new AgyImageFailure('quota', sent, 'agy has reached its image limit for now.');
-  if (says(503, 'UNAVAILABLE')) return new AgyImageFailure('capacity', sent, 'agy has no image capacity right now.');
+  if (says(503, 'UNAVAILABLE')) return new AgyImageFailure('capacity', sent, 'agy has no image capacity right now.', again);
   return null;
 }
 export const AGY_IMAGE_UNCHECKED = GENERAL_IMAGE_SERVICE_FAILURE_COPY['unchecked-send'];
 export const AGY_IMAGE_SIGNED_OUT = 'agy is not signed in. Open agy, sign in, and try again.';
 
 const noImage = (message: string) => new AgyImageFailure('no-image', true, message);
+/**
+ * What agy's image tool answers when it has no room: agy then ends well, with the error only in its reply. Those words can
+ * also come from the photo or the instruction, so they mean "try again" and nothing else.
+ */
+const saysNoRoom = (reply: string) => /\b503\b/.test(reply) && /\b(?:no capacity|unavailable|overloaded)\b/i.test(reply);
 
 const pictureNames = async (directory: string) => (await readdir(directory).catch(() => [])).filter(name => IMAGE_NAME.test(name));
-/** Whether this conversation's own folder holds any picture. */
-const madePicture = async (conversationId: unknown, resultRoot: string) =>
-  typeof conversationId === 'string' && CONVERSATION_ID.test(conversationId) && (await pictureNames(join(resultRoot, conversationId))).length > 0;
+/** How many pictures this conversation's own folder holds; null when agy did not say which conversation it was. */
+const picturesMade = async (conversationId: unknown, resultRoot: string) =>
+  typeof conversationId === 'string' && CONVERSATION_ID.test(conversationId) ? (await pictureNames(join(resultRoot, conversationId))).length : null;
 
 /**
  * Reads the one picture this conversation made. The reply is never followed: a path it names must be in this
@@ -302,16 +319,23 @@ async function attempt(call: AgyImageCall, deadline: number): Promise<Uint8Array
 /** `sent` is the gate's answer. It comes before anything agy reports, whatever the outcome. */
 async function readOutcome(outcome: ChildOutcome, sent: boolean | null, startedAt: number, resultRoot: string): Promise<Uint8Array> {
   const envelope = streamResult(outcome.stdout), result = isRecord(envelope) ? envelope : {};
-  if (sent === null || !sent && await madePicture(result.conversation_id, resultRoot)) throw new AgyImageFailure('unconfirmed', true, AGY_IMAGE_UNCHECKED);
+  const made = await picturesMade(result.conversation_id, resultRoot);
+  if (sent === null || !sent && made) throw new AgyImageFailure('unconfirmed', true, AGY_IMAGE_UNCHECKED);
   if (outcome.ended === 'stopped') throw new AgyImageFailure('stopped', sent, 'The image edit was stopped.');
   if (outcome.ended === 'timeout') throw new AgyImageFailure('timeout', sent, 'agy did not finish the image in time.');
   if (outcome.ended === 'output-limit') throw new AgyImageFailure('failed', sent, 'agy’s reply was too long.');
-  const refused = refusal(outcome.stderr, envelope, sent);
+  // A second try may not follow a picture: either none was sent, or the one call that was let through left none.
+  const again = !sent || made === 0;
+  const refused = refusal(outcome.stderr, envelope, sent, again);
   // agy can exit 0 with an error envelope.
   if (outcome.code !== 0 || result.status !== 'SUCCESS') throw refused ?? new AgyImageFailure('failed', sent, 'agy could not run the image request.');
   if (!sent) throw refused ?? new AgyImageFailure('no-image', false, 'agy did not use its image tool, so no picture was sent.');
-  try { return await readAgyImageResult(result.conversation_id, typeof result.response === 'string' ? result.response : '', startedAt, resultRoot); }
-  catch (failure) { throw refused ?? failure; }
+  const reply = typeof result.response === 'string' ? result.response : '';
+  try { return await readAgyImageResult(result.conversation_id, reply, startedAt, resultRoot); }
+  catch (failure) {
+    if (refused) throw refused;
+    throw made === 0 && saysNoRoom(reply) ? new AgyImageFailure('no-image', true, 'agy made no image.', true) : failure;
+  }
 }
 
 const SCRATCH_PREFIX = 'gimpshop-agy-image-';
@@ -330,16 +354,27 @@ export async function sweepAgyImageFolders(parent = tmpdir()): Promise<void> {
   }
 }
 
-/** One image edit. A capacity refusal is tried once more inside the same time limit, only while no picture was sent. */
+/**
+ * One image edit. When Google has no room, the same pictures and words go to the same agy again, up to four times inside
+ * the same time limit. A try that may have sent a picture counts for the whole edit, whatever the later ones did.
+ */
 export async function runAgyImageCall(call: AgyImageCall): Promise<Uint8Array> {
-  const stopped = () => new AgyImageFailure('stopped', false, 'The image edit was stopped.');
-  if (call.signal.aborted) throw stopped();
-  const deadline = performance.now() + (call.wallMs ?? AGY_IMAGE_WALL_MS);
-  try { return await attempt(call, deadline); }
-  catch (error) { if (!(error instanceof AgyImageFailure) || error.reason !== 'capacity' || error.sent) throw error; }
-  await pause(call.retryWaitMs ?? RETRY_WAIT_MS, call.signal);
-  if (call.signal.aborted) throw stopped();
-  return attempt(call, deadline);
+  const deadline = performance.now() + (call.wallMs ?? AGY_IMAGE_WALL_MS), wait = call.retryWaitMs ?? RETRY_WAIT_MS;
+  let sent = false;
+  for (let tries = 1; ; tries += 1) {
+    if (call.signal.aborted) throw new AgyImageFailure('stopped', sent, 'The image edit was stopped.');
+    try { return await attempt(call, deadline); }
+    catch (error) {
+      if (!(error instanceof AgyImageFailure)) throw error;
+      sent ||= error.sent;
+      if (!error.again || tries === MAX_TRIES || deadline - performance.now() - wait < MIN_TRY_MS) {
+        // Several clean tries without a picture is the app's own count, not agy's words.
+        if (error.again && error.reason === 'no-image' && tries > 1) throw new AgyImageFailure('no-picture', sent, `agy made no image in ${String(tries)} tries.`);
+        throw new AgyImageFailure(error.reason, sent, error.message);
+      }
+    }
+    await pause(wait, call.signal);
+  }
 }
 
 /** Asks agy whether it is signed in; no credential is read here. */

@@ -1,0 +1,105 @@
+import { wholeTextStyle } from '@/lib/text/textRunFormatting';
+import type { Document } from '@/model/Document';
+import { createId, findLayerById, type TextContent } from '@/model/Layer';
+import type { VectorShape } from '@/model/VectorContent';
+import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
+
+interface EditRun {
+  readonly field: string;
+  readonly layerId: string;
+  readonly undoDocument: Document;
+  readonly key: string;
+  /** The run's one History step; null while the layer looks as it did at the start. */
+  command: Command | null;
+  startShape: VectorShape | null;
+  /** The document was too large for a tick: the rest of the drag asks no more, so the notice comes once. */
+  refused: boolean;
+  keep?: () => void;
+}
+
+/**
+ * Live edits of one layer from the options row. Every tick between two `end` calls shows on the photo and all of them
+ * are one History step, whose Undo gives back the layer as it was before the first. A run that ends where it began, or
+ * whose layer is no longer the active one, leaves no step. `keep` runs once, for a run that stays.
+ */
+export function createOneStepLayerEdit() {
+  let run: EditRun | null = null;
+  const state = useEditorStore.getState;
+  const newest = () => state().history.undoStack.at(-1) ?? null;
+  // A rectangle rebuilt from its box differs from the drawn one in the last binary digits.
+  const written = (shape: VectorShape) => JSON.stringify(shape, (_key, value: unknown) => (typeof value === 'number' ? Math.round(value * 1e6) / 1e6 : value));
+  const sameShape = (a: VectorShape, b: VectorShape) => written(a) === written(b);
+
+  const takeBack = (command: Command | null) => {
+    if (command === null || newest() !== command) return;
+    // Choosing another layer replaces the document without a step, and then only the plain Undo knows the command.
+    if (state().undoExpectedCommand(command, { refusePendingEdits: true }).code === 'refused' && newest() === command) state().undo();
+  };
+
+  const open = (layerId: string, field: string): EditRun | null => {
+    if (run?.field === field) {
+      // The layer changed under a drag that is still down: its next ticks must not land on the new one.
+      if (run.layerId !== layerId) return null;
+      if (run.command === null || run.command === newest()) return run;
+    }
+    // A stroke still being saved is its own step, and the run's Undo must not reach behind it.
+    flushPendingRasterCommit();
+    const undoDocument = state().document;
+    run = undoDocument && { command: null, field, key: createId('options-row'), layerId, refused: false, startShape: null, undoDocument };
+    return run;
+  };
+
+  return {
+    /** `change` gets the shape as it was when the run began. */
+    shape(layerId: string, label: string, change: (shape: VectorShape) => VectorShape, keep?: () => void): void {
+      const held = open(layerId, label);
+      const shape = findLayerById(state().document?.layers, layerId)?.vector?.shapes[0];
+      if (!held || held.refused || !shape) return;
+      held.startShape ??= shape;
+      const next = change(held.startShape);
+      held.keep = keep;
+      if (sameShape(next, shape)) return;
+      const before = newest();
+      state().updateVectorContent(layerId, { shapes: [next] }, label, { coalesceKey: held.key, undoDocument: held.undoDocument });
+      if (newest() === before) held.refused = true;
+      else held.command = newest();
+    },
+    /** Text keeps its earlier pixels per step and cannot merge steps, so each tick takes the last one's place. */
+    text(layerId: string, field: string, change: Partial<TextContent>, keep?: () => void): void {
+      const held = open(layerId, field);
+      if (!held || held.refused) return;
+      takeBack(held.command);
+      if (held.command !== null && newest() === held.command) return;
+      held.command = null;
+      held.keep = keep;
+      const text = findLayerById(state().document?.layers, layerId)?.text;
+      if (!text) return;
+      const before = newest();
+      const warning = state().documentByteAdmissionWarning;
+      state().setTextContent(layerId, wholeTextStyle(text, change));
+      if (newest() !== before) held.command = newest();
+      else if (state().documentByteAdmissionWarning !== warning) held.refused = true;
+    },
+    end(): void {
+      const done = run;
+      run = null;
+      if (!done) return;
+      if (done.command === null) {
+        // Too large to change here, but the next shape or text still takes the choice.
+        if (done.refused) done.keep?.();
+        return;
+      }
+      const shape = findLayerById(state().document?.layers, done.layerId)?.vector?.shapes[0];
+      if (state().activeLayerId !== done.layerId || (done.startShape && shape && sameShape(shape, done.startShape))) takeBack(done.command);
+      else done.keep?.();
+    },
+    cancel(): void {
+      const dropped = run;
+      run = null;
+      takeBack(dropped?.command ?? null);
+    },
+  };
+}
+
+export type OneStepLayerEdit = ReturnType<typeof createOneStepLayerEdit>;

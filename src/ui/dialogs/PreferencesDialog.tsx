@@ -1,7 +1,7 @@
 import { AccountsDialogWait } from './accounts/AccountsDialogWait';
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import { KeyRound, RotateCcw } from 'lucide-react';
+import { KeyRound, Monitor, Moon, RotateCcw, Sun } from 'lucide-react';
 import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 
 import {
@@ -19,7 +19,8 @@ import {
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
-import { Dialog, Switch, ToggleGroup } from '@/ui/primitives';
+import { Dialog, ToggleGroup } from '@/ui/primitives';
+import { SwitchFace } from '@/ui/primitives/Switch';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { estimateBrowserStorage, storageMeterMeta, type StorageMeterMeta } from '@/lib/library/storageUsage';
@@ -28,6 +29,13 @@ import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFER
 
 // Desktop only: loads when a person opens it, never in the web build's path.
 const DesktopAccountsDialog = lazy(() => import('./accounts/DesktopAccountsDialog'));
+
+const THEME_ICONS = {
+  dark: <Moon aria-hidden="true" size={13} />, light: <Sun aria-hidden="true" size={13} />, system: <Monitor aria-hidden="true" size={13} />,
+} as const;
+
+/** Every row: words on the left, the control on the right edge. The floor fits a name and a line of help. */
+const ROW_CLASS = 'flex min-h-12 items-center justify-between gap-3 px-3 py-1.5';
 
 /** The button at a row's right edge: Reset Workspace and Power… look the same. */
 const ROW_BUTTON_CLASS = `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
@@ -191,12 +199,13 @@ export function PreferencesDialog({
               <span className="sr-only" id="preferences-experience-parity">{COPY.modeParity}</span>
             </PreferenceRow>
             <PreferenceRow
-              description={appearance.theme === 'system' ? COPY.themeFollowing(resolvedSystemTheme) : undefined}
+              description={appearance.theme === 'system' ? COPY.themeFollowing(resolvedSystemTheme) : COPY.themeFixed[appearance.theme]}
               label={COPY.appearance}
             >
               <ToggleGroup
                 coarse="floor"
                 items={(['system', 'light', 'dark'] as const).map((mode) => ({
+                  icon: THEME_ICONS[mode],
                   label: COPY.themes[mode],
                   value: mode,
                 }))}
@@ -247,8 +256,10 @@ export function PreferencesDialog({
               onChange={() => usePaidImageGenerationPreference.getState().setChoice(!paidImageGeneration)}
             /> : null}
             {desktopAccounts ? (
-              <div className="flex items-center justify-between gap-3 px-3 py-2">
-                <p className="min-w-0 text-[12px] text-secondary">{ACCOUNTS_PREFERENCE_COPY.description}</p>
+              <PreferenceRow
+                description={ACCOUNTS_PREFERENCE_COPY.description}
+                label={ACCOUNTS_PREFERENCE_COPY.label}
+              >
                 <button
                   className={ROW_BUTTON_CLASS}
                   onClick={openAccountsFromPreferences}
@@ -258,7 +269,7 @@ export function PreferencesDialog({
                   <KeyRound aria-hidden="true" focusable="false" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
                   {ACCOUNTS_PREFERENCE_COPY.open}
                 </button>
-              </div>
+              </PreferenceRow>
             ) : null}
           </div>
         </section>
@@ -292,8 +303,7 @@ function PreferenceRow({
   label: string;
 }) {
   return (
-    // The floor fits a name and a line of help, so a line that comes and goes never moves the rows below.
-    <div className="flex min-h-12 items-center justify-between gap-3 px-3 py-1.5">
+    <div className={ROW_CLASS}>
       <div className="min-w-0">
         <div className="text-[12px] text-primary">{label}</div>
         {description ? <p className="text-[11px] leading-snug text-muted" id={descriptionId}>{description}</p> : null}
@@ -331,10 +341,7 @@ function StorageSection() {
   );
 }
 
-/**
- * A row like `PreferenceRow`, with a switch at its right edge. The switch keeps its own `<label>`, so its name is still
- * the click target; the words below are not, because one of them describes paid images.
- */
+/** A row like `PreferenceRow` that is one switch: a press anywhere on it flips the setting. */
 function PreferenceCheck({
   checked,
   description,
@@ -342,20 +349,27 @@ function PreferenceCheck({
   onChange,
 }: {
   checked: boolean;
-  description?: string;
+  description: string;
   label: string;
   onChange: () => void;
 }) {
+  const labelId = useId();
+  const descriptionId = useId();
   return (
-    <div className="flex min-h-12 items-center px-3 py-1.5">
-      <Switch
-        checked={checked}
-        className="relative w-full [&>span]:-mt-[3px] [&>span]:pb-0 [&>span]:pl-0 [&>span]:pr-14 [&>span]:text-muted [&_input]:absolute [&_input]:right-0 [&_input]:top-1/2 [&_input]:-translate-y-1/2"
-        description={description}
-        label={label}
-        onChange={onChange}
-        rowClassName="-mt-[3px] min-h-6 w-full pr-14 hover:!bg-transparent"
-      />
-    </div>
+    <button
+      aria-checked={checked}
+      aria-describedby={descriptionId}
+      aria-labelledby={labelId}
+      className={`${ROW_CLASS} focus-ring w-full cursor-pointer text-left transition-colors duration-[var(--motion-fast)] first:rounded-t-floating last:rounded-b-floating hover:bg-control-fill-hover`}
+      onClick={onChange}
+      role="switch"
+      type="button"
+    >
+      <span className="block min-w-0">
+        <span className="block text-[12px] text-primary" id={labelId}>{label}</span>
+        <span className="block text-[11px] leading-snug text-muted" id={descriptionId}>{description}</span>
+      </span>
+      <SwitchFace on={checked} />
+    </button>
   );
 }

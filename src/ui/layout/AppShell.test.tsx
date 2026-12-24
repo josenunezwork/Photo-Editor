@@ -185,7 +185,7 @@ import { setActiveAutomationJobInTab } from '@/automationRuntime/automationJobCo
 import { registerExportDepartureGuard } from '@/lib/shell/exportDepartureGuard';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { consumeEngineOfferFromLocation } from '@/lib/shell/engineOffer';
-import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
+import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/NextStepsStrip';
 import { publishGroupEngineBoard } from '@/ui/projects/group-engine/groupEngineBoard';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -1067,7 +1067,7 @@ describe('AppShell agent sheet peek', () => {
     render(<AppShell />);
 
     const shell = await screen.findByTestId('mock-agent-workspace-shell');
-    const portal = () => document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID);
+    const portal = () => document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID);
     // Ask idle: no card, the strip's seat is shown.
     expect(portal()?.hidden).toBe(false);
     const original = portal();
@@ -1092,7 +1092,7 @@ describe('AppShell agent sheet peek', () => {
     const shell = await screen.findByTestId('mock-agent-workspace-shell');
     fireEvent.click(harnessButton(shell, 'Request peek'));
     await waitFor(() => expect(shell.dataset.sheetMode).toBe('peek'));
-    expect(document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID)?.hidden).toBe(false);
+    expect(document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID)?.hidden).toBe(false);
   });
 
   it('ignores a standing peek request on a wide viewport and clears the inset', async () => {
@@ -2252,8 +2252,8 @@ describe('AppShell editor-chrome Suspense seats', () => {
     resolve(import.meta.dirname, 'AppShell.tsx'),
     'utf8',
   );
-  const EDITOR_CHROME_SOURCE = readFileSync(
-    resolve(import.meta.dirname, 'EditorChrome.tsx'),
+  const LAZY_EDITOR_SURFACES_SOURCE = readFileSync(
+    resolve(import.meta.dirname, 'lazyEditorSurfaces.ts'),
     'utf8',
   );
 
@@ -2270,7 +2270,7 @@ describe('AppShell editor-chrome Suspense seats', () => {
     ({ component, seat }) => {
       expect(APP_SHELL_SOURCE).toMatch(
         new RegExp(
-          `<Suspense fallback=\\{<EditorChromeSkeleton seat="${seat}" />\\}>\\s*\\n\\s*<${component}\\b[^>]* />`,
+          `<Suspense fallback=\\{<EditorSurfacesSkeleton seat="${seat}" />\\}>\\s*\\n\\s*<${component}\\b[^>]* />`,
         ),
       );
     },
@@ -2293,18 +2293,18 @@ describe('AppShell editor-chrome Suspense seats', () => {
 
   it('keeps the skeleton in the boot chunk instead of behind the chunk it covers', () => {
     // A Suspense fallback cannot be lazy: it has to be resident before the
-    // boundary suspends. Importing it from the `EditorChrome` barrel would pull
+    // boundary suspends. Importing it from the `lazyEditorSurfaces` barrel would pull
     // the whole chrome graph — the panel graph included — back into every cold
     // boot, which is the exact cost that barrel exists to avoid.
     expect(APP_SHELL_SOURCE).toContain(
-      "import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';",
+      "import { EditorSurfacesSkeleton } from '@/ui/layout/EditorSurfacesSkeleton';",
     );
-    expect(EDITOR_CHROME_SOURCE).not.toContain('EditorChromeSkeleton');
+    expect(LAZY_EDITOR_SURFACES_SOURCE).not.toContain('EditorSurfacesSkeleton');
   });
 
   it('warms editor chrome on editor entry intent without scheduling it at Hub mount', () => {
-    expect(APP_SHELL_SOURCE).toContain('registerEditorEntryWarmup(warmEditorChromeSurfaces)');
-    expect(APP_SHELL_SOURCE).not.toMatch(/(?:requestIdleCallback|setTimeout)\(warmEditorChromeSurfaces\b/);
+    expect(APP_SHELL_SOURCE).toContain('registerEditorEntryWarmup(warmEditorSurfaces)');
+    expect(APP_SHELL_SOURCE).not.toMatch(/(?:requestIdleCallback|setTimeout)\(warmEditorSurfaces\b/);
   });
 });
 
@@ -2340,7 +2340,7 @@ describe('automatic photo presentation', () => {
       render(<AppShell />);
       expect(finish).toBeDefined();
       expect(useAgentWorkspaceStore.getState().open).toBe(false);
-      const contextualPortal = document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID);
+      const contextualPortal = document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID);
       expect(contextualPortal?.hidden).toBe(true);
       if (outcome === 'replaced') act(() => useEditorStore.setState({ document: createBlankDocument(100, 100) }));
       if (outcome === 'hub') act(() => useEditorStore.setState({ hubOpen: true }));

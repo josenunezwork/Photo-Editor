@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { exportPresetDelivery } from './exportDeliveryPreset';
 import { editExportPresetInventory, readExportPresetInventory, type ScopedExportPreset } from './exportPresetInventory';
-import { createExportWorkspacePreset, EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, type ExportWorkspacePreset } from './workspace';
+import { createExportWorkspacePreset, EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, type ExportWorkspacePreset } from './exportSizePresets';
 
 const preset: ExportWorkspacePreset = {
   name: 'Delivery', format: 'jpeg', background: 'white', previewBackdrop: 'transparent', quality: 0.82,

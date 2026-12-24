@@ -1,7 +1,11 @@
-import { forwardRef, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
+import { forwardRef, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowLeftRight, ClipboardPaste, Copy, MoreHorizontal, Pin, Plus, RefreshCw, Undo2, X } from 'lucide-react';
+import { ArrowLeftRight, MoreHorizontal, Pin, RefreshCw, X } from 'lucide-react';
+import { ColorsFromPhoto, Harmony, SaveColor } from '@/ui/icons/glyphs/correct';
+import { Tints } from '@/ui/icons/glyphs/color';
+import { Copy } from '@/ui/icons/glyphs/file';
+import { Undo } from '@/ui/icons/glyphs/history';
 import { Contrast } from '@/ui/icons/moreIcons';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Pipette } from '@/ui/icons/toolIcons';
@@ -11,7 +15,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { maskPaintActive, paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard } from '@/lib/clipboard/clipboardText';
-import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/platform/eyeDropper';
+import { PHOTO_PICK_CONTROL } from '@/lib/color/photoColorSource';
 import {
   colorContrastCopyText,
   colorContrastCssTokensText,
@@ -20,7 +24,8 @@ import {
   type ColorContrastRating,
 } from '@/lib/color/colorContrast';
 import { colorContrastReadoutMeta } from '@/lib/color/colorContrastReadout';
-import { colorHarmonySwatches, type ColorHarmonySwatch } from '@/lib/color/colorHarmony';
+import { colorHarmonySwatches } from '@/lib/color/colorHarmony';
+import { colorName } from '@/lib/shell/colorName';
 import {
   hueControlMeta,
   hueFromUnit,
@@ -30,11 +35,12 @@ import {
   saturationValueToUnit,
   unitFromOffset,
 } from '@/lib/color/colorPickerControls';
-import { colorToneSwatches, type ColorToneSwatch } from '@/lib/color/colorTones';
+import { colorToneSwatches } from '@/lib/color/colorTones';
+import { clearTriedColor, tryColor, useTriedColor } from '@/lib/shell/triedColor';
 import type { ColorSamplerDocumentContext, ColorSamplerReadout, PinnedColorSampler } from '@/lib/color/colorSamplers';
 import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
-import { RECENT_COLORS_EMPTY, recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchMeta } from '@/lib/recent/recentColorsCopy';
+import { RECENT_COLORS_EMPTY, recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchLabel } from '@/lib/recent/recentColorsCopy';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteCssTokensText } from '@/lib/shell/savedColors';
 import {
   generatedPaletteSaveMeta,
@@ -47,11 +53,9 @@ import {
 } from '@/lib/shell/savedPaletteCopy';
 import {
   colorChannelInputMeta,
-  colorHexCopyLabel,
   colorHexInputMeta,
-  colorHexPasteLabel,
   colorSwatchActionLabel,
-  colorSwatchSelectMeta,
+  colorSwatchLabel,
   toolbarColorTargetAriaLabel,
   toolbarColorTargetTooltip,
   toolbarResetColorsAriaLabel,
@@ -59,10 +63,10 @@ import {
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
 } from '@/lib/shell/toolbarColorLabels';
-import { ConfirmDialog, Dropdown, IconButton, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
+import { ConfirmDialog, Dropdown, IconButton, ToggleGroup, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
-import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
+import { clamp01, hexToRgba, hsvToRgb, lumaSrgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
 import { isPartialColorText, parseColorText } from '@/lib/color/colorText';
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
@@ -77,7 +81,10 @@ import { colorEntryColor, useColorEntryWorkflow, type ColorSpectrumEntry } from 
 import { ExtractedPaletteLauncher } from '@/ui/panels/color/ExtractedPaletteLauncher';
 import { useExtractedPaletteWorkflow } from '@/ui/panels/color/useExtractedPaletteWorkflow';
 import { colorPickerCopy } from '@/ui/primitives/ColorPickerPopover';
-import { useBrandKitColors } from '@/ui/primitives/useBrandKitColors';
+import { COLOR_SQUARE_CLASS, COLOR_STRIP_CLASS, COLOR_THUMB_CLASS, colorSquareStyle, HUE_TRACK } from '@/ui/primitives/colorField';
+import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
+import { useBrandKitColors, useColorPick, type ColorPickSource } from '@/ui/primitives/useBrandKitColors';
+import { useDocumentColors } from '@/ui/primitives/useDocumentColors';
 import { ColorPanelMore } from '@/ui/panels/color/ColorPanelMore';
 import { COLOR_PANEL_MORE_COPY, colorPanelMoreSummary } from '@/ui/panels/color/colorPanelMoreCopy';
 import { loadColorPanelMoreOpen, saveColorPanelMoreOpen } from '@/ui/panels/color/colorPanelMoreState';
@@ -104,6 +111,9 @@ type ColorTarget = 'foreground' | 'background';
 /** While a mask is the edit target the panel shows the black and white pair painting uses. */
 export const COLOR_PANEL_MASK_NOTE = 'Painting a mask: colors are black and white.';
 
+/** Sections share the panel's own surface and one left edge; space divides them, not boxes. */
+const SECTION_CLASS = 'pt-1';
+
 const COLOR_SWATCHES = [
   '#000000',
   '#404040',
@@ -122,6 +132,32 @@ const COLOR_SWATCHES = [
   '#92400e',
   '#1e3a8a',
 ];
+
+// When the body under the header is shorter than `COMPACT_BODY_PX` the full-size field fills it and
+// pushes the hue strip out of sight. A compact panel sizes the field so the field and the hue both show whole, with
+// the colour chips beside them; the rest of the panel scrolls below.
+const COMPACT_BODY_PX = 180;
+// The hue's 24 px hit box, its 6 px gap above, the 4 px top padding and a 6 px peek of the row below.
+const COMPACT_FIELD_ALLOWANCE_PX = 40;
+const COMPACT_FIELD_MIN_PX = 32;
+
+function useCompactFieldHeight(root: HTMLElement | null, enabled: boolean): number | null {
+  const [height, setHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const body = enabled ? root?.closest<HTMLElement>('[data-pro-dock-scroll]') : null;
+    if (!body || typeof ResizeObserver === 'undefined') { setHeight(null); return; }
+    // The dock sizes this body from its flex share, not from what is inside, so measuring it cannot loop.
+    const measure = () => {
+      const available = body.clientHeight;
+      setHeight(available > 0 && available < COMPACT_BODY_PX ? Math.max(COMPACT_FIELD_MIN_PX, available - COMPACT_FIELD_ALLOWANCE_PX) : null);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [enabled, root]);
+  return height;
+}
 
 // ── 2. Color Panel Closure ────────────────────────────────────────────────────
 
@@ -145,6 +181,9 @@ function ColorPanelBody() {
   const backgroundColor = useEditorStore(paintBackgroundColor);
   const maskPainting = useEditorStore(maskPaintActive);
   const hasDocument = useEditorStore((state) => state.document !== null);
+  const documentRevision = useEditorStore((state) => state.document && state.document.id + ':' + state.document.revision.toString());
+  const layerThumbnails = useEditorStore((state) => state.layerThumbnails);
+  const documentColors = useDocumentColors(16, useMemo(() => [documentRevision, layerThumbnails], [documentRevision, layerThumbnails]));
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
   const savedPaletteUndo = useEditorStore((state) => state.savedPaletteUndo);
@@ -163,22 +202,19 @@ function ColorPanelBody() {
   const swapColors = useEditorStore((state) => state.swapColors);
   const experienceMode: ExperienceMode = useEditorStore((state) => state.experienceMode);
   const essentials = experienceMode === 'essentials';
+  const [panelRoot, setPanelRoot] = useState<HTMLDivElement | null>(null);
+  const compactFieldHeight = useCompactFieldHeight(panelRoot, !essentials);
   const [moreOpen, setMoreOpen] = useState(loadColorPanelMoreOpen);
   const resetColors = useEditorStore((state) => state.resetColors);
   const activeColor = activeColorTarget === 'foreground' ? foregroundColor : backgroundColor;
   const setActiveColor = activeColorTarget === 'foreground' ? setForegroundColor : setBackgroundColor;
-  const activeColorName = activeColorTarget === 'foreground' ? 'Foreground' : 'Background';
   const parsedHexDraft = parseColorText(hexDraft);
   const hexInvalid = hexDraft.trim().length > 0 && parsedHexDraft === null && (hexTried || !isPartialColorText(hexDraft));
   const hsv = effectiveColorEntryHsv(activeColor, colorEntry.hints[activeColorTarget]);
   const hexInputMeta = colorHexInputMeta(activeColorTarget, activeColor);
-  const copyHexLabel = colorHexCopyLabel(activeColorTarget, activeColor);
-  const pasteHexLabel = colorHexPasteLabel(activeColorTarget);
   const hexErrorId = 'color-panel-active-hex-error';
   const contrast = useMemo(() => colorContrastSummary(foregroundColor, backgroundColor), [backgroundColor, foregroundColor]);
   const readableForegroundSuggestion = useMemo(() => readableForegroundSuggestionMeta(backgroundColor), [backgroundColor]);
-  const harmonySwatches = useMemo(() => colorHarmonySwatches(activeColor), [activeColor]);
-  const toneSwatches = useMemo(() => colorToneSwatches(activeColor), [activeColor]);
   const moreSummary = colorPanelMoreSummary({
     lastPickHex: lastPickedColor?.hex ?? null,
     pinnedCount: pinnedColorSamplers.length,
@@ -207,6 +243,15 @@ function ColorPanelBody() {
     setHexDraft(activeColor);
     setHexTried(false);
   }, [activeColor, activeColorTarget]);
+
+  // A new color, another target or a closing panel ends a try; the swatch it began on may be gone without a leave event.
+  useLayoutEffect(() => clearTriedColor, [activeColor, activeColorTarget, maskPainting]);
+  const trySwatchAt = (node: EventTarget) => {
+    const color = node instanceof Element ? node.closest<HTMLElement>('[data-try-color]')?.dataset.tryColor : undefined;
+    if (!color) { clearTriedColor(); return; }
+    // A mask takes only black or white, so a click would give the nearer one.
+    tryColor(activeColorTarget, maskPainting ? lumaSrgb(hexToRgba(color)) >= 0.5 ? '#ffffff' : '#000000' : color);
+  };
 
   const selectColorTarget = (target: ColorTarget) => {
     if (selectedColorTargetRef.current !== target) {
@@ -248,21 +293,15 @@ function ColorPanelBody() {
     return true;
   };
 
-  const supportsEyeDropper = eyeDropperSupported();
-  // One tooltip at a time in the value row: the HEX field's focus hint steps aside while a hover or
-  // focus tooltip is open on Pick / Paste / Copy, and returns when that one closes. The hint text
-  // stays available to assistive tech through `hexHintId` either way.
-  const [hexTipWanted, setHexTipWanted] = useState(false);
-  const [actionTipOpen, setActionTipOpen] = useState(null as string | null);
+  const eyedropper = useColorPick();
   const hexHintId = 'color-panel-active-hex-hint';
-  const actionTipHandler = (id: string) => (open: boolean) => setActionTipOpen((current) => (open ? id : current === id ? null : current));
-  const pickHexLabel = 'Pick ' + activeColorTarget + ' color from screen';
+  const pickHexLabel = colorPickerCopy.eyedropper[eyedropper.source ?? 'photo'];
 
-  const pickActiveColorFromScreen = async () => {
+  const pickActiveColor = async (from: ColorPickSource) => {
     const target = selectedColorTargetRef.current;
     const intent = ++colorInputIntentRef.current;
     try {
-      const picked = await pickScreenColor();
+      const picked = await eyedropper.run(from, activeColor);
 
       if (!picked || !isCurrentColorInput(target, intent)) {
         return;
@@ -275,8 +314,8 @@ function ColorPanelBody() {
         const shown = colorEntryColor(useEditorStore.getState(), target);
         setHexDraft(shown);
       }
-    } catch (error) {
-      if (isCurrentColorInput(target, intent) && !isEyeDropperAbort(error)) {
+    } catch {
+      if (isCurrentColorInput(target, intent)) {
         actions?.showToast('Could not pick a screen color.', 'error');
       }
     }
@@ -373,8 +412,8 @@ function ColorPanelBody() {
     if (outcome.status === 'unconfirmed') throw new Error(PALETTE_REVIEW_COPY.unconfirmed);
   };
 
-  const saveGeneratedPalette = (label: string, colors: readonly string[]) => {
-    paletteReview.controller.begin(label === 'harmony' ? 'harmony' : 'tones', colors);
+  const saveGeneratedPalette = (kind: RelatedColorKind, colors: readonly string[]) => {
+    paletteReview.controller.begin(RELATED_COLORS[kind].save, colors);
   };
 
   const copyGeneratedPalette = async (label: string, colors: readonly string[]) => {
@@ -467,8 +506,7 @@ function ColorPanelBody() {
   // Pro shows every section in reading order. Essentials keeps the field, targets, HEX, and
   // swatches in view and puts the rest behind one remembered disclosure; the status lines that
   // report a refused entry or a palette outcome stay outside it.
-  // The entry rows sit in line with what is inside the cards around them.
-  const entryRowsClass = essentials ? 'space-y-3' : 'space-y-1 px-2';
+  const entryRowsClass = 'space-y-1';
   const channelFields = (
     <div className={entryRowsClass}>
       <div className="grid grid-cols-3 gap-2">
@@ -516,8 +554,6 @@ function ColorPanelBody() {
         readableForegroundSuggestion={readableForegroundSuggestion}
       />
 
-      <CapturedColorComparisonLauncher />
-
       <PinnedColorReadouts
         lastPickedColor={lastPickedColor}
         lastPickedColorContext={lastPickedColorContext}
@@ -531,8 +567,31 @@ function ColorPanelBody() {
       />
     </>
   );
+  const recentGrid = (
+    <RecentColorGrid
+      activeColor={activeColor}
+      colors={recentColors}
+      onClear={() => clearRecentPalette()}
+      onCopy={() => void copyRecentPalette()}
+      onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
+      onSaveAll={saveRecentPalette}
+      onSelect={setActiveColor}
+      target={activeColorTarget}
+    />
+  );
   const swatchGrid = (
     <>
+      {documentColors.length > 0 ? (
+        <ColorSwatchGrid
+          activeColor={activeColor}
+          colors={documentColors}
+          label={colorPickerCopy.document}
+          onSelect={setActiveColor}
+          sourceLabel={() => 'photo color'}
+          target={activeColorTarget}
+        />
+      ) : null}
+      {recentGrid}
       <ColorSwatchGrid
         activeColor={activeColor}
         colors={COLOR_SWATCHES}
@@ -580,189 +639,137 @@ function ColorPanelBody() {
         undoAvailable={savedPaletteUndo !== null}
       />
 
-      <RecentColorGrid
+      <RelatedColorGrid
         activeColor={activeColor}
-        colors={recentColors}
-        onClear={() => clearRecentPalette()}
-        onCopy={() => void copyRecentPalette()}
-        onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
-        onSaveAll={saveRecentPalette}
+        onCopyAll={(kind, colors) => void copyGeneratedPalette(kind, colors)}
+        onCopyCssTokens={(kind, colors) => void copyGeneratedPaletteCssTokens(kind, colors)}
+        onSaveAll={saveGeneratedPalette}
         onSelect={setActiveColor}
-        target={activeColorTarget}
-      />
-
-      <ColorHarmonyGrid
-        activeColor={activeColor}
-        onCopyAll={(colors) => void copyGeneratedPalette('harmony', colors)}
-        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('harmony', colors)}
-        onSaveAll={(colors) => saveGeneratedPalette('harmony', colors)}
-        onSelect={setActiveColor}
-        swatches={harmonySwatches}
-        target={activeColorTarget}
-      />
-
-      <ColorToneGrid
-        activeColor={activeColor}
-        onCopyAll={(colors) => void copyGeneratedPalette('tone', colors)}
-        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('tone', colors)}
-        onSaveAll={(colors) => saveGeneratedPalette('tone', colors)}
-        onSelect={setActiveColor}
-        swatches={toneSwatches}
         target={activeColorTarget}
       />
     </>
   );
 
+  const targetChips = <ColorTargetChips active={activeColorTarget} backgroundColor={backgroundColor} foregroundColor={foregroundColor} onSelect={selectColorTarget} />;
   return (
-    <div className={essentials ? 'space-y-3 p-3' : 'space-y-1 p-1'}>
-      <div className="grid grid-cols-1">
-        {/* No overlapping well in either mode: the FG/BG buttons below already show and select the target, so the spectrum takes the width. */}
-        <ColorSpectrumControl
-          hsv={hsv}
-          onBegin={colorEntryController.beginSpectrum}
-          onCancel={colorEntryController.cancelSpectrum}
-          onChange={colorEntryController.changeSpectrum}
-          onCommit={colorEntryController.commitSpectrum}
-          target={activeColorTarget}
-        />
-      </div>
-
-      <div className="flex items-center justify-between rounded-floating bg-control-fill px-2 py-1">
-        <div className="flex items-center gap-1">
-          <ColorTargetButton
-            active={activeColorTarget === 'foreground'}
-            ariaLabel={toolbarColorTargetAriaLabel('foreground', foregroundColor)}
-            color={foregroundColor}
-            label="FG"
-            onClick={() => selectColorTarget('foreground')}
-            tooltip={toolbarColorTargetTooltip('foreground', foregroundColor, activeColorTarget === 'foreground')}
+    <div
+      className={essentials ? 'space-y-3 p-3' : 'space-y-2 px-3 pb-3 pt-1'}
+      onBlur={clearTriedColor}
+      onDragStart={clearTriedColor}
+      onFocus={(event: FocusEvent) => { if (event.target.matches(':focus-visible')) trySwatchAt(event.target); }}
+      onPointerLeave={clearTriedColor}
+      onPointerOver={(event) => { if (event.pointerType !== 'touch') trySwatchAt(event.target); }}
+      ref={setPanelRoot}
+    >
+      <div className={compactFieldHeight === null ? 'grid grid-cols-1' : 'flex items-start gap-2.5'}>
+        {compactFieldHeight === null ? null : targetChips}
+        <div className="min-w-0 flex-1">
+          <ColorSpectrumControl
+            fieldHeight={compactFieldHeight}
+            hsv={hsv}
+            onBegin={colorEntryController.beginSpectrum}
+            onCancel={colorEntryController.cancelSpectrum}
+            onChange={colorEntryController.changeSpectrum}
+            onCommit={colorEntryController.commitSpectrum}
+            target={activeColorTarget}
           />
-          <ColorTargetButton
-            active={activeColorTarget === 'background'}
-            ariaLabel={toolbarColorTargetAriaLabel('background', backgroundColor)}
-            color={backgroundColor}
-            label="BG"
-            onClick={() => selectColorTarget('background')}
-            tooltip={toolbarColorTargetTooltip('background', backgroundColor, activeColorTarget === 'background')}
-          />
-        </div>
-        <div className="flex items-center gap-1">
-          <Tooltip content={toolbarSwapColorsTooltip(SHORTCUTS.swapColors)} letterKeys side="bottom">
-            <IconButton
-              aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
-              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
-              onClick={() => { colorEntryController.replace(); swapColors(); }}
-              size="sm"
-            >
-              <ArrowLeftRight aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
-          </Tooltip>
-          <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors)} letterKeys side="bottom">
-            <IconButton
-              aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
-              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}
-              onClick={() => { colorEntryController.replace(); resetColors(); }}
-              size="sm"
-            >
-              <Contrast aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
-          </Tooltip>
         </div>
       </div>
 
-      <div className="text-[11px] text-secondary" hidden={!essentials}>{activeColorName}</div>
-      <div className={entryRowsClass}>
-      <div
-        className={clsx(
-          'grid items-center gap-2 text-[11px] text-secondary',
-          // `1fr` is `minmax(auto,1fr)`: the track refuses to go below the input's intrinsic
-          // ~146px, so the row measured ~340px inside a 264px dock and drew its last two actions
-          // past the edge. The dock cannot scroll sideways to reach them (index.css:94-103), so
-          // Copy hex and Copy CSS token did not exist for the user. `minmax(0,…)` lets the value
-          // field pay for the row instead of the actions.
-          supportsEyeDropper
-            ? 'grid-cols-[42px_minmax(0,1fr)_auto_auto_auto]'
-            : 'grid-cols-[42px_minmax(0,1fr)_auto_auto]',
-        )}
-      >
-        <label className="text-muted" htmlFor="color-panel-active-hex">{hexInputMeta.label}</label>
-        <Tooltip
-          content={<span className="block max-w-[216px] whitespace-normal break-words">{hexInputMeta.tooltip}</span>}
-          onOpenChange={setHexTipWanted}
-          open={hexTipWanted && actionTipOpen === null}
-          side="bottom"
-        >
-          <input
-            aria-describedby={hexInvalid ? hexHintId + ' ' + hexErrorId : hexHintId}
-            aria-invalid={hexInvalid || undefined}
-            aria-label={hexInputMeta.ariaLabel}
-            // The invalid state rides the edge (3:1 floor), never the typed value, whose red would miss the 4.5:1 text
-            // floor. `aria-invalid` and the error line below carry it without colour.
-            className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS + ' uppercase'}
-            id="color-panel-active-hex"
-            onBlur={() => commitHexDraft('revert')}
-            onChange={(event) => updateHexDraft(event.currentTarget.value)}
-            onFocus={() => { suppressNextColorBlur.current = false; }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                if (commitHexDraft('flag')) {
-                  event.currentTarget.blur();
-                } else {
+      <div className="flex items-center gap-2.5">
+        {compactFieldHeight === null ? targetChips : null}
+        <div className="grid min-w-0 flex-1 gap-1">
+          <div className="flex h-6 items-center gap-1">
+            <ColorTargetName color={activeColor} target={activeColorTarget} />
+            <Tooltip content={toolbarSwapColorsTooltip(SHORTCUTS.swapColors)} letterKeys side="bottom">
+              <IconButton
+                aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
+                className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
+                onClick={() => { colorEntryController.replace(); swapColors(); }}
+                size="sm"
+              >
+                <ArrowLeftRight aria-hidden="true" className="h-3.5 w-3.5" />
+              </IconButton>
+            </Tooltip>
+            <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors)} letterKeys side="bottom">
+              <IconButton
+                aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
+                className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}
+                onClick={() => { colorEntryController.replace(); resetColors(); }}
+                size="sm"
+              >
+                <Contrast aria-hidden="true" className="h-3.5 w-3.5" />
+              </IconButton>
+            </Tooltip>
+          </div>
+          <div className="flex items-center gap-1">
+            <input
+              aria-describedby={hexInvalid ? hexHintId + ' ' + hexErrorId : hexHintId}
+              aria-invalid={hexInvalid || undefined}
+              aria-label={hexInputMeta.ariaLabel}
+              // The invalid state rides the edge (3:1 floor), never the typed value, whose red would miss the 4.5:1 text
+              // floor. `aria-invalid` and the error line below carry it without colour.
+              className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS + ' uppercase !text-left'}
+              id="color-panel-active-hex"
+              onBlur={() => commitHexDraft('revert')}
+              onChange={(event) => updateHexDraft(event.currentTarget.value)}
+              onFocus={() => { suppressNextColorBlur.current = false; }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  if (commitHexDraft('flag')) {
+                    event.currentTarget.blur();
+                  } else {
+                    event.preventDefault();
+                  }
+                }
+
+                if (event.key === 'Escape') {
+                  colorInputIntentRef.current += 1;
+                  setHexDraft(activeColor);
+                  setHexTried(false);
+                  suppressNextColorBlur.current = true;
                   event.preventDefault();
                 }
-              }
-
-              if (event.key === 'Escape') {
-                colorInputIntentRef.current += 1;
-                setHexDraft(activeColor);
-                setHexTried(false);
-                suppressNextColorBlur.current = true;
+              }}
+              onPaste={(event) => {
+                const parsed = parseColorText(event.clipboardData.getData('text'));
+                if (!parsed) return;
                 event.preventDefault();
-              }
-            }}
-            onPaste={(event) => {
-              const parsed = parseColorText(event.clipboardData.getData('text'));
-              if (!parsed) return;
-              event.preventDefault();
-              colorEntryController.interrupt();
-              colorInputIntentRef.current += 1;
-              if (colorEntryController.replaceColor(activeColorTarget, parsed)) {
-                setHexDraft(colorEntryColor(useEditorStore.getState(), activeColorTarget));
-                setHexTried(false);
-                suppressNextColorBlur.current = true;
-              }
-            }}
-            spellCheck={false}
-            value={hexDraft}
-          />
-        </Tooltip>
-        {supportsEyeDropper ? (
-          <Tooltip content={pickHexLabel} onOpenChange={actionTipHandler('pick')} side="bottom">
-            <IconButton label={pickHexLabel} onClick={() => void pickActiveColorFromScreen()} size="sm">
-              <Pipette aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
-          </Tooltip>
-        ) : null}
-        <Tooltip content={pasteHexLabel} onOpenChange={actionTipHandler('paste')} side="bottom">
-          <IconButton label={pasteHexLabel} onClick={() => void pasteActiveHex()} size="sm">
-            <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
-          </IconButton>
-        </Tooltip>
-        <Tooltip content={copyHexLabel} onOpenChange={actionTipHandler('copy')} side="bottom">
-          <IconButton label={copyHexLabel} onClick={() => void copyActiveHex()} size="sm">
-            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-          </IconButton>
-        </Tooltip>
-        <span className="sr-only" id={hexHintId}>{hexInputMeta.tooltip}</span>
-        {hexInvalid ? (
-          <div className="col-span-full -mt-1 text-[11px] leading-4 text-primary" id={hexErrorId}>
-            {hexInputMeta.error}
+                colorEntryController.interrupt();
+                colorInputIntentRef.current += 1;
+                if (colorEntryController.replaceColor(activeColorTarget, parsed)) {
+                  setHexDraft(colorEntryColor(useEditorStore.getState(), activeColorTarget));
+                  setHexTried(false);
+                  suppressNextColorBlur.current = true;
+                }
+              }}
+              spellCheck={false}
+              value={hexDraft}
+            />
+            {eyedropper.source ? (
+              <Tooltip content={pickHexLabel} side="bottom">
+                <IconButton {...{ [PHOTO_PICK_CONTROL]: '' }} active={eyedropper.active} label={pickHexLabel} onClick={() => void pickActiveColor(eyedropper.source ?? 'screen')} size="sm">
+                  <Pipette aria-hidden="true" className="h-3.5 w-3.5" />
+                </IconButton>
+              </Tooltip>
+            ) : null}
+            <TooltipIconButton label="Copy hex" onClick={() => void copyActiveHex()} side="bottom" size="sm" tooltip="Copy hex">
+              <Copy aria-hidden="true" className="h-4 w-4" />
+            </TooltipIconButton>
+            <ColorSetMenu
+              items={[
+                { label: 'Paste Color', onSelect: () => void pasteActiveHex() },
+                ...(eyedropper.screenToo ? [{ label: 'Pick from Screen', onSelect: () => void pickActiveColor('screen') }] : []),
+              ]}
+              label="More ways to set this color"
+            />
           </div>
-        ) : null}
+        </div>
+        <span className="sr-only" id={hexHintId}>{hexInputMeta.tooltip}</span>
       </div>
-      </div>
+      {hexInvalid ? <p className="text-[11px] leading-4 text-primary" id={hexErrorId}>{hexInputMeta.error}</p> : null}
       {essentials ? (
         <>
           {entryStatus}
@@ -912,7 +919,7 @@ function PinnedColorReadouts({
   };
 
   return (
-    <section aria-labelledby={headingId} className="rounded-floating bg-control-fill p-2.5" ref={sectionRef}>
+    <section aria-labelledby={headingId} className={SECTION_CLASS} ref={sectionRef}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <div className={DIALOG_SECTION_LABEL_CLASS + ' outline-none'} id={headingId} ref={headingRef} tabIndex={-1}>Saved picks</div>
@@ -928,16 +935,6 @@ function PinnedColorReadouts({
         </div>
         <div className="flex items-center gap-1">
           <TooltipIconButton
-            disabled={records.length === 0}
-            label="Clear all saved picks"
-            onClick={onClear}
-            side="bottom"
-            size="sm"
-            tooltip={records.length === 0 ? 'No saved picks to clear' : 'Clear all saved picks'}
-          >
-            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton
             data-saved-pick-save=""
             disabled={!lastPickedColor}
             label="Save the last pick"
@@ -948,6 +945,12 @@ function PinnedColorReadouts({
           >
             <Pin aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
+          {records.length > 0 ? (
+            <ColorSetMenu
+              items={[{ label: 'Clear Saved Picks\u2026', opensDialog: true, tone: 'danger', onSelect: withRememberedDialogOpener(onClear) }]}
+              label="More saved pick actions"
+            />
+          ) : null}
         </div>
       </div>
 
@@ -975,11 +978,8 @@ function PinnedColorReadouts({
                 </div>
               </div>
             </div>
-            <p className="mt-1 break-words text-[11px] leading-4 text-muted">
-              {pickSourceLine(lastPickedColor, lastPickedColorContext)}
-            </p>
             <SampleColorActions context={pickerCaptureDescription(lastPickedColor, lastPickedColorContext)} hex={lastPickedColor.hex}
-              name={PALETTE_REVIEW_COPY.lastPick} onReview={onReviewSample} />
+              name={PALETTE_REVIEW_COPY.lastPick} onReview={onReviewSample} source={pickSourceLine(lastPickedColor, lastPickedColorContext)} />
           </div>
         ) : null}
       </>}
@@ -1096,8 +1096,7 @@ function PinnedColorReadoutRow({
           </TooltipIconButton>
         </div>
       </div>
-      <p className="mt-1 break-words text-[11px] leading-4 text-muted">{pickSourceLine(record, record)}</p>
-      <SampleColorActions context={pickerCaptureDescription(record, record)} hex={record.hex} name={record.name} onReview={onReviewSample} />
+      <SampleColorActions context={pickerCaptureDescription(record, record)} hex={record.hex} name={record.name} onReview={onReviewSample} source={pickSourceLine(record, record)} />
     </li>
   );
 }
@@ -1108,6 +1107,7 @@ const SPECTRUM_NAVIGATION_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 
 const SPECTRUM_KEY_RUN_IDLE_MS = 700;
 
 function ColorSpectrumControl({
+  fieldHeight,
   hsv,
   onBegin,
   onCancel,
@@ -1115,6 +1115,8 @@ function ColorSpectrumControl({
   onCommit,
   target,
 }: {
+  /** A compact panel's field height in px; `null` keeps the full-size field. */
+  fieldHeight: number | null;
   hsv: HsvColor;
   onBegin: (target: ColorTarget, input: HTMLButtonElement) => ColorSpectrumEntry | null;
   onCancel: (entry: ColorSpectrumEntry) => void;
@@ -1306,7 +1308,7 @@ function ColorSpectrumControl({
   };
 
   return (
-    <div aria-label="Color spectrum with saturation, value, and hue controls" className="rounded-floating bg-control-fill p-2.5" role="group">
+    <div aria-label="Color spectrum with saturation, value, and hue controls" role="group">
       <Tooltip content={saturationValueMeta.tooltip} side="bottom">
         <button
           aria-label={saturationValueMeta.ariaLabel}
@@ -1314,7 +1316,7 @@ function ColorSpectrumControl({
           aria-valuemin={0}
           aria-valuenow={saturationPercent}
           aria-valuetext={`Saturation ${saturationPercent}%, brightness ${valuePercent}%`}
-          className="focus-ring relative h-[clamp(32px,calc(31.11vh-192px),88px)] w-full [[data-experience-mode=essentials]_&]:h-28 cursor-crosshair rounded border border-strong touch-none"
+className={clsx(COLOR_SQUARE_CLASS, 'h-[clamp(76px,calc(28vh-124px),176px)] [[data-experience-mode=essentials]_&]:h-44')}
           onKeyDown={adjustSaturationValueWithKeyboard}
           onKeyUp={scheduleKeyRunEnd}
           onBlur={finishKeyRun}
@@ -1324,23 +1326,13 @@ function ColorSpectrumControl({
           onLostPointerCapture={cancelDrag}
           onPointerUp={endDrag}
           role="slider"
-          style={{
-            background:
-              'linear-gradient(to top, #000 0%, rgba(0,0,0,0) 100%), linear-gradient(to right, #fff 0%, rgba(255,255,255,0) 100%), ' +
-              hueColor,
-          }}
+          style={fieldHeight === null ? colorSquareStyle(hueColor) : { ...colorSquareStyle(hueColor), height: fieldHeight }}
           type="button"
         >
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute h-2.5 w-2.5 rounded-full border border-white"
-            style={{
-              backgroundColor: activeColor,
-              boxShadow: '0 0 0 1px rgba(0,0,0,0.85)',
-              left: String(saturationValuePoint.x * 100) + '%',
-              top: String(saturationValuePoint.y * 100) + '%',
-              transform: 'translate(-50%, -50%)',
-            }}
+            className={COLOR_THUMB_CLASS}
+            style={{ backgroundColor: activeColor, left: String(saturationValuePoint.x * 100) + '%', top: String(saturationValuePoint.y * 100) + '%' }}
           />
         </button>
       </Tooltip>
@@ -1351,13 +1343,8 @@ function ColorSpectrumControl({
           aria-valuemin={0}
           aria-valuenow={hue}
           aria-valuetext={hue.toString() + ' degrees'}
-          // UX9 G4 class 6: the rail measured 161x12 on a fine pointer, under the 24px target
-          // floor. The button is now a 24px hit box and the painted band is an inner span, so the
-          // visible rail keeps its 12px desktop density inside a target that clears the floor. On
-          // a coarse pointer the box is still 24 and the band fills it, which is byte-identical to
-          // what shipped — the coarse tier already cleared the floor and raising it further would
-          // push the panel's lower controls toward the fold.
-          className="focus-ring relative mt-2 flex h-6 w-full cursor-ew-resize items-center touch-none"
+          // A 24px hit box around a 14px band; the band is what the picker's own strip looks like.
+          className="group/field focus-ring relative mt-1.5 flex h-6 w-full cursor-ew-resize items-center touch-none"
           onKeyDown={adjustHueWithKeyboard}
           onKeyUp={scheduleKeyRunEnd}
           onBlur={finishKeyRun}
@@ -1369,24 +1356,9 @@ function ColorSpectrumControl({
           role="slider"
           type="button"
         >
-          <span
-            aria-hidden="true"
-            className="pointer-events-none h-3 w-full rounded border border-strong bg-[linear-gradient(90deg,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)] [@media(pointer:coarse)]:h-6"
-          />
-          {/* The rail is the only keyboard-free way to set hue, and it shipped 161x12 on the
-              1024 touch tablet — the 44px coarse floor this file already honours for the saved
-              swatch's delete badge never reached it. The fine-pointer path is byte-identical;
-              only the coarse clauses are new. */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 h-4 w-1.5 rounded-full border border-white [@media(pointer:coarse)]:h-7 [@media(pointer:coarse)]:w-2"
-            style={{
-              backgroundColor: hueColor,
-              boxShadow: '0 0 0 1px rgba(0,0,0,0.85)',
-              left: String(hueUnit * 100) + '%',
-              transform: 'translate(-50%, -50%)',
-            }}
-          />
+          <span aria-hidden="true" className={clsx(COLOR_STRIP_CLASS, 'pointer-events-none [@media(pointer:coarse)]:h-6')} style={{ background: HUE_TRACK }}>
+            <span className={clsx(COLOR_THUMB_CLASS, 'top-1/2')} style={{ backgroundColor: hueColor, left: String(hueUnit * 100) + '%' }} />
+          </span>
         </button>
       </Tooltip>
     </div>
@@ -1440,9 +1412,9 @@ function ContrastReadout({
     // ("Foreground … on background … contrast 4.6:1, AA") was discarded. The group
     // role both restores that name and gives the buttons inside it a named
     // container to be entered from.
-    // The readout and two 28px actions share one line at the default dock width; `flex-wrap` lets
+    // The readout and three 28px actions share one line at the default dock width; `flex-wrap` lets
     // the actions drop to a second line in a narrower dock instead of covering the chips.
-    <div aria-label={meta.ariaLabel} className="flex min-h-8 flex-wrap items-center justify-between gap-y-1 rounded-floating bg-control-fill px-2 py-1 text-[11px]" role="group">
+    <div aria-label={meta.ariaLabel} className="flex min-h-8 flex-wrap items-center justify-between gap-y-1 text-[11px]" role="group">
       <Tooltip content={meta.tooltip} side="bottom">
         <div className="flex min-w-0 items-center gap-2">
           <span className="shrink-0 text-muted">Contrast</span>
@@ -1462,8 +1434,9 @@ function ContrastReadout({
           size="sm"
           tooltip={readableForegroundSuggestion.tooltip}
         >
-          <Contrast aria-hidden="true" className="h-3.5 w-3.5" />
+          <Contrast aria-hidden="true" className="h-4 w-4" />
         </TooltipIconButton>
+        <CapturedColorComparisonLauncher />
         <ColorSetMenu
           items={[
             { label: 'Copy Contrast Summary', onSelect: onCopyContrast },
@@ -1523,7 +1496,7 @@ function ColorSwatchGrid({
   target,
 }: {
   activeColor: string;
-  colors: string[];
+  colors: readonly string[];
   emptyLabel?: string;
   label: string;
   onSelect: (color: string) => void;
@@ -1534,26 +1507,26 @@ function ColorSwatchGrid({
   const roving = useSwatchGridRoving(colors, activeColor, 8);
 
   return (
-    <div className="rounded-floating bg-control-fill p-2.5">
+    <div className={SECTION_CLASS}>
       <div className={'mb-2 ' + DIALOG_SECTION_LABEL_CLASS}>{label}</div>
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color, index) => {
-            const swatchMeta = colorSwatchSelectMeta(sourceLabel(color), color, target);
+            const swatchLabel = colorSwatchLabel(sourceLabel(color), color, target);
 
             return (
-              <Tooltip content={swatchMeta.tooltip} key={color} side="bottom">
+              <SwatchTooltip activeColor={activeColor} color={color} key={color}>
                 <ColorSwatch
                   active={color === activeColor}
                   color={color}
-                  label={swatchMeta.label}
+                  label={swatchLabel}
                   onFocus={() => roving.setActiveKey(color)}
                   onKeyDown={(event) => roving.handleKeyDown(index, event)}
                   onSelect={() => onSelect(color)}
                   ref={roving.registerRef(color)}
                   tabIndex={color === roving.rovingKey ? 0 : -1}
                 />
-              </Tooltip>
+              </SwatchTooltip>
             );
           })}
         </div>
@@ -1591,10 +1564,10 @@ function RecentColorGrid({
   const saveMeta = recentColorsActionMeta('save', colors.length);
   const clearMeta = recentColorsActionMeta('clear', colors.length);
   const countMeta = recentColorsCountMeta(colors.length);
-  const roving = useSwatchGridRoving(colors, activeColor, 8);
+  const roving = useSwatchGridRoving(colors, activeColor, 12);
 
   return (
-    <div className="rounded-floating bg-control-fill p-2.5">
+    <div className={SECTION_CLASS}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <div className={DIALOG_SECTION_LABEL_CLASS}>Recent</div>
@@ -1608,7 +1581,7 @@ function RecentColorGrid({
         </div>
         <div className="flex items-center gap-1">
           <TooltipIconButton disabled={!canUseRecentColors} label={saveMeta.label} onClick={onSaveAll} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            <SaveColor aria-hidden="true" className="h-4 w-4" />
           </TooltipIconButton>
           <ColorSetMenu
             items={[
@@ -1622,23 +1595,23 @@ function RecentColorGrid({
         </div>
       </div>
       {colors.length > 0 ? (
-        <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
+        <div className="grid grid-cols-12 gap-1 [&>button]:h-[18px] [&>button]:rounded-sm [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2 [@media(pointer:coarse)]:[&>button]:h-11">
           {colors.map((color, index) => {
-            const swatchMeta = recentColorSwatchMeta(color, index, target);
+            const swatchLabel = recentColorSwatchLabel(color, index, target);
 
             return (
-              <Tooltip content={swatchMeta.tooltip} key={color} side="bottom">
+              <SwatchTooltip activeColor={activeColor} color={color} key={color}>
                 <ColorSwatch
                   active={color === activeColor}
                   color={color}
-                  label={swatchMeta.label}
+                  label={swatchLabel}
                   onFocus={() => roving.setActiveKey(color)}
                   onKeyDown={(event) => roving.handleKeyDown(index, event)}
                   onSelect={() => onSelect(color)}
                   ref={roving.registerRef(color)}
                   tabIndex={color === roving.rovingKey ? 0 : -1}
                 />
-              </Tooltip>
+              </SwatchTooltip>
             );
           })}
         </div>
@@ -1711,7 +1684,7 @@ function SavedColorGrid({
     target?.focus();
   }, [colors, roving.refs]);
 
-  // Undo that empties the palette unmounts its own row; hand a focused Undo to the menu beside it.
+  // Undo leaves once it is used; hand a focused Undo to the menu beside it.
   const undoHadFocus = useRef(false);
   useLayoutEffect(() => {
     const hadFocus = undoHadFocus.current;
@@ -1793,20 +1766,6 @@ function SavedColorGrid({
     </IconButton>
   ), []);
   const moreItems: DropdownItem[] = [
-    {
-      label: EXTRACTED_PALETTE_WORKFLOW_COPY.launch + '\u2026',
-      disabled: !canExtract,
-      disabledReason: canExtract ? undefined : 'Open an image to extract its colors',
-      // The review is a dialog the menu's own close would pull focus out of; the workflow takes the
-      // "..." trigger as its opener once the menu has closed, so Cancel returns focus there.
-      managesFocusOnClose: true,
-      opensDialog: true,
-      onSelect: () => {
-        window.setTimeout(() => {
-          if (moreTriggerRef.current) onExtract(moreTriggerRef.current);
-        }, 0);
-      },
-    },
     { label: pasteMeta.label, opensDialog: true, onSelect: withRememberedDialogOpener(onPaste) },
     { label: copyMeta.label, disabled: !canCopy, disabledReason: canCopy ? undefined : copyMeta.tooltip, onSelect: onCopy },
     { label: copyCssTokensMeta.label, disabled: !canCopy, disabledReason: canCopy ? undefined : copyCssTokensMeta.tooltip, onSelect: onCopyCssTokens },
@@ -1816,10 +1775,7 @@ function SavedColorGrid({
   ];
 
   return (
-    <div className="rounded-floating bg-control-fill p-2.5">
-      {/* Two 28px actions (Add swatch and the "More palette actions" menu) and one 4px gap are 60px,
-          so they share a line with the SAVED eyebrow and the capacity badge (~80) in 246px of card.
-          The other six actions live in the menu; `flex-wrap` stays as the safety net. */}
+    <div className={SECTION_CLASS}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <div className={DIALOG_SECTION_LABEL_CLASS}>Palette</div>
@@ -1837,8 +1793,33 @@ function SavedColorGrid({
           </Tooltip>
         </div>
         <div className="ml-auto flex items-center gap-1">
+          {undoAvailable ? (
+            <Tooltip content={SAVED_PALETTE_UNDO_COPY.action} detail={SAVED_PALETTE_UNDO_COPY.available} side="bottom">
+              <IconButton
+                label={SAVED_PALETTE_UNDO_COPY.label}
+                onClick={(event) => {
+                  undoHadFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
+                  onUndo();
+                }}
+                ref={undoButtonRef}
+                size="sm"
+              >
+                <Undo aria-hidden="true" className="h-4 w-4" />
+              </IconButton>
+            </Tooltip>
+          ) : null}
+          <TooltipIconButton
+            disabled={!canExtract}
+            label={EXTRACTED_PALETTE_WORKFLOW_COPY.launch}
+            onClick={(event) => onExtract(event.currentTarget)}
+            side="bottom"
+            size="sm"
+            tooltip={canExtract ? EXTRACTED_PALETTE_WORKFLOW_COPY.launch : 'Open an image to extract its colors'}
+          >
+            <ColorsFromPhoto aria-hidden="true" className="h-4 w-4" />
+          </TooltipIconButton>
           <TooltipIconButton disabled={activeSaved} label={saveMeta.label} onClick={onAdd} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            <SaveColor aria-hidden="true" className="h-4 w-4" />
           </TooltipIconButton>
           <Dropdown
             align="end"
@@ -1848,27 +1829,10 @@ function SavedColorGrid({
           />
         </div>
       </div>
-      {colors.length === 0 && !undoAvailable ? null : <Tooltip content={undoAvailable ? SAVED_PALETTE_UNDO_COPY.available : SAVED_PALETTE_UNDO_COPY.unavailable} side="bottom">
-        <button
-          aria-disabled={!undoAvailable || undefined}
-          aria-label={SAVED_PALETTE_UNDO_COPY.label}
-          className={clsx('btn btn-ghost focus-ring mo-press mb-2 flex min-h-7 w-full min-w-0 items-center justify-start gap-1.5 rounded px-1.5 py-1 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11')}
-          onClick={(event) => {
-            if (!undoAvailable) return;
-            undoHadFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
-            onUndo();
-          }}
-          ref={undoButtonRef}
-          type="button"
-        >
-          <Undo2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          {SAVED_PALETTE_UNDO_COPY.action}
-        </button>
-      </Tooltip>}
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color, index) => {
-            const swatchMeta = colorSwatchSelectMeta('saved color', color, target);
+            const swatchLabel = colorSwatchLabel('saved color', color, target);
             const isRoving = color === roving.rovingKey;
 
             return (
@@ -1897,19 +1861,19 @@ function SavedColorGrid({
                   endSwatchDrag();
                 }}
               >
-                <Tooltip content={swatchMeta.tooltip} side="bottom">
+                <SwatchTooltip activeColor={activeColor} color={color}>
                   <ColorSwatch
                     active={color === activeColor}
                     color={color}
                     describedBy={colors.length > 1 ? moveHintId : undefined}
-                    label={swatchMeta.label}
+                    label={swatchLabel}
                     onFocus={() => roving.setActiveKey(color)}
                     onKeyDown={(event) => handleSavedSwatchKeyDown(color, index, event)}
                     onSelect={() => onSelect(color)}
                     ref={roving.registerRef(color)}
                     tabIndex={isRoving ? 0 : -1}
                   />
-                </Tooltip>
+                </SwatchTooltip>
                 {/*
                   * A touch device has no hover, and the focus reveal arrives
                   * only AFTER the tap that was meant to hit the badge — so
@@ -1966,127 +1930,86 @@ function SavedColorGrid({
 
 // ── 7. Harmony and Tone Suggestions ───────────────────────────────────────────
 
-function ColorHarmonyGrid({
+type RelatedColorKind = 'harmony' | 'tone';
+
+const RELATED_COLORS = {
+  harmony: { grid: 'grid-cols-5', columns: 5, heading: 'Harmony', more: 'More harmony actions', save: 'harmony', swatches: colorHarmonySwatches },
+  tone: { grid: 'grid-cols-6', columns: 6, heading: 'Tints & Shades', more: 'More tint and shade actions', save: 'tones', swatches: colorToneSwatches },
+} as const;
+
+const RELATED_COLOR_ITEMS = [
+  { icon: <Harmony aria-hidden="true" className="h-3.5 w-3.5" />, iconOnly: true, label: RELATED_COLORS.harmony.heading, value: 'harmony' },
+  { icon: <Tints aria-hidden="true" className="h-3.5 w-3.5" />, iconOnly: true, label: RELATED_COLORS.tone.heading, value: 'tone' },
+];
+
+/** Kept while the app is open, so closing the panel or changing the dock does not turn the row back. */
+let lastRelatedKind: RelatedColorKind = 'harmony';
+
+/** One row of colors made from the active one: those that go with it, or its lighter and darker versions. */
+function RelatedColorGrid({
   activeColor,
   onCopyAll,
   onCopyCssTokens,
   onSaveAll,
   onSelect,
-  swatches,
   target,
 }: {
   activeColor: string;
-  onCopyAll: (colors: string[]) => void;
-  onCopyCssTokens: (colors: string[]) => void;
-  onSaveAll: (colors: string[]) => void;
+  onCopyAll: (kind: RelatedColorKind, colors: string[]) => void;
+  onCopyCssTokens: (kind: RelatedColorKind, colors: string[]) => void;
+  onSaveAll: (kind: RelatedColorKind, colors: string[]) => void;
   onSelect: (color: string) => void;
-  swatches: ColorHarmonySwatch[];
   target: ColorTarget;
 }) {
-  const saveMeta = generatedPaletteSaveMeta('harmony', swatches.length);
+  const [kind, setKind] = useState(lastRelatedKind);
+  const set = RELATED_COLORS[kind];
+  const swatches = useMemo(() => set.swatches(activeColor), [activeColor, set]);
+  const saveMeta = generatedPaletteSaveMeta(set.save, swatches.length);
   const swatchColors = swatches.map((swatch) => swatch.color);
   const swatchKeys = swatches.map((swatch) => swatch.id);
   const preferredKey = swatches.find((swatch) => swatch.color === activeColor)?.id ?? null;
-  const roving = useSwatchGridRoving(swatchKeys, preferredKey, 5);
+  const roving = useSwatchGridRoving(swatchKeys, preferredKey, set.columns);
 
   return (
-    <div className="rounded-floating bg-control-fill p-2.5">
+    <div className={SECTION_CLASS}>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className={DIALOG_SECTION_LABEL_CLASS}>Harmony</div>
-        <div className="flex items-center gap-1">
-          <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+        <div className={'min-w-0 truncate ' + DIALOG_SECTION_LABEL_CLASS}>{set.heading}</div>
+        <div className="flex shrink-0 items-center gap-1">
+          <ToggleGroup
+            items={RELATED_COLOR_ITEMS}
+            label="Colors made from this one"
+            onValueChange={(next) => { lastRelatedKind = next === 'tone' ? 'tone' : 'harmony'; setKind(lastRelatedKind); }}
+            value={kind}
+          />
+          <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(kind, swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
+            <SaveColor aria-hidden="true" className="h-4 w-4" />
           </TooltipIconButton>
           <ColorSetMenu
             items={[
-              { ...COLOR_SET_MENU.copy, onSelect: () => onCopyAll(swatchColors) },
-              { ...COLOR_SET_MENU.css, onSelect: () => onCopyCssTokens(swatchColors) },
+              { ...COLOR_SET_MENU.copy, onSelect: () => onCopyAll(kind, swatchColors) },
+              { ...COLOR_SET_MENU.css, onSelect: () => onCopyCssTokens(kind, swatchColors) },
             ]}
-            label="More harmony actions"
+            label={set.more}
           />
         </div>
       </div>
-      <div className="grid grid-cols-5 gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2">
+      <div className={clsx('grid gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2', set.grid)}>
         {swatches.map((swatch, index) => {
-          const swatchMeta = colorSwatchSelectMeta(swatch.label + ' color', swatch.color, target);
+          const swatchLabel = colorSwatchLabel(swatch.label + ' color', swatch.color, target);
 
           return (
-            <Tooltip content={swatchMeta.tooltip} key={swatch.id} side="bottom">
+            <SwatchTooltip activeColor={activeColor} color={swatch.color} key={swatch.id}>
               <ColorSwatch
                 active={swatch.color === activeColor}
                 color={swatch.color}
-                label={swatchMeta.label}
+                label={swatchLabel}
                 onFocus={() => roving.setActiveKey(swatch.id)}
                 onKeyDown={(event) => roving.handleKeyDown(index, event)}
                 onSelect={() => onSelect(swatch.color)}
                 ref={roving.registerRef(swatch.id)}
                 tabIndex={swatch.id === roving.rovingKey ? 0 : -1}
               />
-            </Tooltip>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function ColorToneGrid({
-  activeColor,
-  onCopyAll,
-  onCopyCssTokens,
-  onSaveAll,
-  onSelect,
-  swatches,
-  target,
-}: {
-  activeColor: string;
-  onCopyAll: (colors: string[]) => void;
-  onCopyCssTokens: (colors: string[]) => void;
-  onSaveAll: (colors: string[]) => void;
-  onSelect: (color: string) => void;
-  swatches: ColorToneSwatch[];
-  target: ColorTarget;
-}) {
-  const saveMeta = generatedPaletteSaveMeta('tones', swatches.length);
-  const swatchColors = swatches.map((swatch) => swatch.color);
-  const swatchKeys = swatches.map((swatch) => swatch.id);
-  const preferredKey = swatches.find((swatch) => swatch.color === activeColor)?.id ?? null;
-  const roving = useSwatchGridRoving(swatchKeys, preferredKey, 6);
-
-  return (
-    <div className="rounded-floating bg-control-fill p-2.5">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className={DIALOG_SECTION_LABEL_CLASS}>Tints & Shades</div>
-        <div className="flex items-center gap-1">
-          <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <ColorSetMenu
-            items={[
-              { ...COLOR_SET_MENU.copy, onSelect: () => onCopyAll(swatchColors) },
-              { ...COLOR_SET_MENU.css, onSelect: () => onCopyCssTokens(swatchColors) },
-            ]}
-            label="More tint and shade actions"
-          />
-        </div>
-      </div>
-      <div className="grid grid-cols-6 gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2">
-        {swatches.map((swatch, index) => {
-          const swatchMeta = colorSwatchSelectMeta(swatch.label + ' color', swatch.color, target);
-
-          return (
-            <Tooltip content={swatchMeta.tooltip} key={swatch.id} side="bottom">
-              <ColorSwatch
-                active={swatch.color === activeColor}
-                color={swatch.color}
-                label={swatchMeta.label}
-                onFocus={() => roving.setActiveKey(swatch.id)}
-                onKeyDown={(event) => roving.handleKeyDown(index, event)}
-                onSelect={() => onSelect(swatch.color)}
-                ref={roving.registerRef(swatch.id)}
-                tabIndex={swatch.id === roving.rovingKey ? 0 : -1}
-              />
-            </Tooltip>
+            </SwatchTooltip>
           );
         })}
       </div>
@@ -2121,71 +2044,117 @@ function ColorSetMenu({ items, label }: { items: DropdownItem[]; label: string }
   );
 }
 
-interface ColorSwatchProps {
+/** Names a swatch and lays it beside the color it would replace, which may be scrolled out of sight. */
+function SwatchTooltip({ activeColor, children, color }: { activeColor: string; children: ReactElement; color: string }) {
+  return (
+    <Tooltip
+      content={(
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="flex h-3.5 w-7 shrink-0 overflow-hidden rounded-sm shadow-[0_0_0_1px_var(--hairline)]">
+            <span className="flex-1" style={{ backgroundColor: activeColor }} />
+            <span className="flex-1" style={{ backgroundColor: color }} />
+          </span>
+          <span className="font-medium">{colorName(color)}</span>
+          <span className="numeric text-secondary">{color.toUpperCase()}</span>
+        </span>
+      )}
+      side="bottom"
+    >
+      {children}
+    </Tooltip>
+  );
+}
+
+interface ColorSwatchProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'color' | 'onSelect'> {
   active: boolean;
   color: string;
   describedBy?: string;
   label?: string;
-  onFocus?: FocusEventHandler<HTMLButtonElement>;
-  onKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
   onSelect: () => void;
-  tabIndex?: number;
 }
 
+/** `trigger` carries what the tooltip around it hands down; without it no swatch would ever show its tooltip. */
 const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function ColorSwatch(
-  { active, color, describedBy, label, onFocus, onKeyDown, onSelect, tabIndex },
+  { active, 'aria-describedby': tooltipId, color, describedBy, label, onClick, onSelect, ...trigger },
   ref,
 ) {
   return (
     <button
-      aria-describedby={describedBy}
+      {...trigger}
+      aria-describedby={clsx(describedBy, tooltipId) || undefined}
       aria-label={label ?? colorSwatchActionLabel('Use color', color)}
       aria-pressed={active}
       className={clsx(
         'focus-ring h-6 w-full rounded border transition-[border-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11',
-        active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border',
+        active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border hover:shadow-[0_0_0_1px_var(--border-control)]',
       )}
-      onClick={onSelect}
-      onFocus={onFocus}
-      onKeyDown={onKeyDown}
+      data-try-color={color}
+      onClick={(event) => { onClick?.(event); onSelect(); }}
       ref={ref}
       style={{ backgroundColor: color }}
-      tabIndex={tabIndex}
       type="button"
     />
   );
 });
 
-function ColorTargetButton({
-  active,
-  ariaLabel,
-  color,
-  label,
-  onClick,
-  tooltip,
-}: {
-  active: boolean;
-  ariaLabel: string;
-  color: string;
-  label: string;
-  onClick: () => void;
-  tooltip: string;
-}) {
+/** Which color the panel edits and what a person would call it; while a swatch is tried, the swatch's name. */
+function ColorTargetName({ color, target }: { color: string; target: ColorTarget }) {
+  const tried = useTriedColor(target);
   return (
-    <Tooltip content={tooltip} side="bottom">
+    <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary">
+      {target === 'foreground' ? 'Foreground' : 'Background'}
+      <span className="ml-1.5 font-normal text-secondary">{colorName(tried ?? color)}</span>
+    </span>
+  );
+}
+
+const CHIP_STEP = { x: 22, y: 18 } as const;
+
+/** The two paint colors, stacked as on the tool rail. A press picks which one the panel edits; a swap turns them round each other. */
+function ColorTargetChips({ active, backgroundColor, foregroundColor, onSelect }: {
+  active: ColorTarget;
+  backgroundColor: string;
+  foregroundColor: string;
+  onSelect: (target: ColorTarget) => void;
+}) {
+  const chips = useRef<Record<ColorTarget, HTMLButtonElement | null>>({ background: null, foreground: null });
+  const shown = useRef({ backgroundColor, foregroundColor });
+  const tried: Record<ColorTarget, string | null> = { background: useTriedColor('background'), foreground: useTriedColor('foreground') };
+  useLayoutEffect(() => {
+    const before = shown.current;
+    shown.current = { backgroundColor, foregroundColor };
+    if (foregroundColor === backgroundColor || before.foregroundColor !== backgroundColor || before.backgroundColor !== foregroundColor || motionStill()) return;
+    const { x, y } = CHIP_STEP;
+    const turn = (chip: HTMLElement | null, sign: 1 | -1) => chip?.animate?.([
+      { transform: `translate(${sign * x}px, ${sign * y}px)` },
+      { transform: `translate(${sign * x * 0.7}px, ${sign * y * -0.3}px)`, offset: 0.4 },
+      { transform: 'none' },
+    ], { duration: MOTION_MS.move, easing: MOTION_EASE.out });
+    turn(chips.current.foreground, 1);
+    turn(chips.current.background, -1);
+  }, [backgroundColor, foregroundColor]);
+
+  const chip = (target: ColorTarget, color: string, seat: string) => (
+    <Tooltip content={toolbarColorTargetTooltip(target, color, active === target)} side="bottom">
       <button
-        aria-label={ariaLabel}
-        aria-pressed={active}
+        aria-label={toolbarColorTargetAriaLabel(target, color)}
+        aria-pressed={active === target}
         className={clsx(
-          'btn btn-ghost focus-ring mo-press flex h-7 items-center gap-1.5 rounded px-2 text-[12px] [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center font-medium transition-colors duration-150 ease-pro',
-          active ? 'bg-accent-surface-strong text-primary' : 'text-secondary hover:bg-button-fill hover:text-primary',
+          'focus-ring absolute h-9 w-9 rounded',
+          seat,
+          active === target ? 'z-10 shadow-[inset_0_0_0_1px_var(--hairline),0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent)]' : 'shadow-[inset_0_0_0_1px_var(--hairline),0_0_0_2px_var(--bg-panel)]',
         )}
-        onClick={onClick}
+        onClick={() => onSelect(target)}
+        ref={(node) => { chips.current[target] = node; }}
+        style={{ backgroundColor: tried[target] ?? color }}
         type="button"
-      >
-        <span aria-hidden="true" className="h-3 w-3 rounded-sm border border-border" style={{ backgroundColor: color }} />
-        {label}
-      </button>
+      />
     </Tooltip>
+  );
+  return (
+    <div className="relative m-1 h-[54px] w-[58px] shrink-0">
+      {chip('background', backgroundColor, 'bottom-0 right-0')}
+      {chip('foreground', foregroundColor, 'left-0 top-0')}
+    </div>
   );
 }

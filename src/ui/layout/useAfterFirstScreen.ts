@@ -7,6 +7,28 @@ export const FIRST_SCREEN_WAIT_MS = 1000;
 /** Animation frames stop in a background tab, where an automation client still needs the bridge. */
 export const FIRST_PAINT_WAIT_MS = 250;
 
+const waitingToWarm: Array<() => Promise<unknown>> = [];
+let isFirstScreenDrawn = false;
+let isWarming = false;
+
+function warmNextWhenIdle(): void {
+  const load = waitingToWarm.shift();
+  isWarming = load !== undefined;
+  if (!load) return;
+  const warm = () => { void load().catch(() => undefined).finally(warmNextWhenIdle); };
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warm, { timeout: 2000 });
+  else window.setTimeout(warm, 50);
+}
+
+/**
+ * Fetches and runs a late surface's code once the first screen is drawn, one surface per idle moment, so its first
+ * open is as quick as its second. Loads that fail stay quiet: the open itself tries again and explains.
+ */
+export function warmAfterFirstScreen(load: () => Promise<unknown>): void {
+  waitingToWarm.push(load);
+  if (isFirstScreenDrawn && !isWarming) warmNextWhenIdle();
+}
+
 /**
  * False until the first screen has had the main thread to itself: the Hub's library read has settled (it decides what
  * the Hub shows) and one frame has been painted since. Never returns to false. For code that must run on every visit
@@ -17,7 +39,12 @@ export function useAfterFirstScreen(hubOpen: boolean): boolean {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     if (ready) return;
-    const start = () => setReady(true);
+    const start = () => {
+      setReady(true);
+      if (isFirstScreenDrawn) return;
+      isFirstScreenDrawn = true;
+      warmNextWhenIdle();
+    };
     if (!settled) {
       const timer = window.setTimeout(start, FIRST_SCREEN_WAIT_MS);
       return () => window.clearTimeout(timer);

@@ -4,7 +4,6 @@ dynamic src/ui/layout/PanelDock.tsx -> src/ui/panels/AutomationPanel.tsx
 dynamic src/ui/layout/ScheduledRunsSeat.tsx -> src/ui/projects/scheduledRunStart.ts
 dynamic src/ui/layout/askAreaHint.ts -> src/ui/automation/agentRun/creative/partner/area/askAreaSelectorDownload.ts
 dynamic src/ui/layout/askAreaHint.ts -> src/ui/automation/agentRun/creative/partner/area/askAreaState.ts
-value src/ui/layout/DocumentNavigatorHost.tsx -> src/ui/projects/projectCollectionSaveState.ts
 value src/ui/layout/DocumentTabStrip.tsx -> src/ui/projects/projectCollectionSaveState.ts
 value src/ui/layout/DocumentTabStrip.tsx -> src/ui/projects/projectDocumentLinkState.ts
 value src/ui/layout/MenuBar.tsx -> src/ui/automation/shared/EditorCommandRegistry.tsx
@@ -16,6 +15,7 @@ value src/ui/layout/MenuBar.tsx -> src/ui/projects/imageSizePackCopy.ts
 value src/ui/layout/MenuBar.tsx -> src/ui/projects/projectDocumentLinkState.ts
 value src/ui/layout/MenuBar.tsx -> src/ui/projects/projectLinkedCopy.ts
 value src/ui/layout/MenuBar.tsx -> src/ui/projects/projectUndoMenu.ts
+value src/ui/layout/OpenDocumentsHost.tsx -> src/ui/projects/projectCollectionSaveState.ts
 value src/ui/layout/StatusBar.tsx -> src/ui/projects/projectCollectionSaveState.ts
 value src/ui/layout/StatusBar.tsx -> src/ui/projects/projectCollectionSaveStatus.ts
 value src/ui/layout/StatusBar.tsx -> src/ui/projects/projectDocumentLinkState.ts
