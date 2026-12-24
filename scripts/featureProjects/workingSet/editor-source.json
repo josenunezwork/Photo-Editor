@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "420d26c0be15187f673d417d02d25ea504fa2618",
-  "editorRevision": "420d26c0be15187f673d417d02d25ea504fa2618",
+  "qualifiedBase": "b61297fffdc3b0dd6976aaa7de4c5f888e28f7a2",
+  "editorRevision": "b61297fffdc3b0dd6976aaa7de4c5f888e28f7a2",
   "files": [
     {
       "path": "index.html",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "12c27faa2cfe17efe983df0fcac58556612876e88a9fb9236f1b30a39a17fbf5",
-      "bytes": 118877
+      "sha256": "cc4e8a468cb6a53e2f1340197e8ffbfb4b4bbfc35de22bf5064c79b6e4a5baf0",
+      "bytes": 118958
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
@@ -7366,8 +7366,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCandidate.ts",
-      "sha256": "c5518e98fa7ec712e115dcd6c2b293a88e389ebe79be5e8f53b71636dbf40836",
-      "bytes": 16432
+      "sha256": "0933d8c7d277d249070ed25b48d229e1eb8fe735718add6abf370775d8585e35",
+      "bytes": 16519
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCandidateCodec.ts",
@@ -7446,8 +7446,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodResultResources.ts",
-      "sha256": "30842f04acaa1b2183e3044f0f2be7e38f986d592714808accddc77e0cd76850",
-      "bytes": 9213
+      "sha256": "4637ae4979af55fe8ef19b7369acc90dd561849abe7cd372aa42f2697b1d96c9",
+      "bytes": 9340
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodReviewRasters.ts",
@@ -11626,8 +11626,8 @@
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
-      "sha256": "a88e438d1ed843496591192a216c24bcc8257f2c968261ce43621cdcc26a2ece",
-      "bytes": 131919
+      "sha256": "eb98a5e9bf7220d9d79abff0f7aa69e4bf38a8d4f309025fec84a91cbb7d579f",
+      "bytes": 132322
     },
     {
       "path": "src/lib/selection/subjectMask.ts",
@@ -23236,8 +23236,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts",
-      "sha256": "2762898d883a9bc06488114ae0ea582a614d705ed8ddea578f068e0c0b558063",
-      "bytes": 26765
+      "sha256": "d43f94740aa638690e0621f733d335599e441e3566fc79ece5d566cb8154be0d",
+      "bytes": 26787
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeepMyEditCopy.ts",
