@@ -397,3 +397,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2072 | [Draft ADR — the Mac app gives project work one memory budget from the Mac's real RAM](2072-draft-adr-the-mac-app-gives-project-work-one-memory-budget.md) |
 | 2073 | [Draft ADR mb-er-shops-backdrop: a kept shadow is whole or left out, and backdrop is never kept as product](2073-draft-adr-mb-er-shops-backdrop-a-kept-shadow-is-whole-or.md) |
 | 2074 | [Draft ADR: a long cast shadow does not decide where the product stands](2074-draft-adr-a-long-cast-shadow-does-not-decide-where-the.md) |
+| 2075 | [Draft ADR: a named reviewer may answer for stuck batch photos](2075-draft-adr-a-named-reviewer-may-answer-for-stuck-batch-photos.md) |
