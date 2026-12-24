@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e743444d046e72f57c0d1cd57e9e8c62efaeed0d",
-  "editorRevision": "e743444d046e72f57c0d1cd57e9e8c62efaeed0d",
+  "qualifiedBase": "1bbd4739f5a566e0a1463652bdeab9e109ddac60",
+  "editorRevision": "1bbd4739f5a566e0a1463652bdeab9e109ddac60",
   "files": [
     {
       "path": "index.html",
@@ -3071,8 +3071,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "1534ca372b145a7c75de832a3b989ae4e0017c750839ca143153a746d939d817",
-      "bytes": 363693
+      "sha256": "423f84f6591d1ec122ae208aeff56fc76031aea58f4296eb6e7da0a8ef759bb2",
+      "bytes": 364132
     },
     {
       "path": "src/engine/CompositorReadback.ts",
