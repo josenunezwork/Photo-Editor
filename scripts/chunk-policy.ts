@@ -138,6 +138,50 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/ui/projects/projectDocumentLinkage.ts',
 ] as const);
 
+/**
+ * Optional parts the worker stores in the background (`menu-rare-lazy/*` in offline-plan.ts), each behind its own
+ * `import()`. The search words have their own chunk because Ask reads them and must not load the palette for them.
+ */
+export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
+  'menu-rare-command-words': [
+    'src/lib/command/commandAliases.ts',
+    'src/lib/command/commandPalette.ts',
+    'src/lib/command/commandPaletteCopy.ts',
+    'src/lib/shell/askWorkspaceDraft.ts',
+  ],
+  'menu-rare-palette': [
+    'src/lib/command/commandPaletteRequestProbe.ts',
+    'src/lib/command/commandPaletteSearch.ts',
+    'src/lib/shell/favoriteCommands.ts',
+    'src/ui/layout/CommandPalette.tsx',
+    'src/ui/layout/commandPaletteAgentOffer.ts',
+    'src/ui/layout/commandPaletteNavigation.ts',
+  ],
+  'menu-rare-tiff': [
+    'src/lib/image/tiffDecoder.ts',
+    'src/lib/image/tiffLayers.ts',
+  ],
+  'menu-rare-tool-hint': [
+    'src/ui/canvas/editor-coach-lazy/GestureDrawing.tsx',
+    'src/ui/canvas/editor-coach-lazy/ToolHint.tsx',
+    'src/ui/canvas/editor-coach-lazy/toolHintLessons.ts',
+  ],
+  'menu-rare-layered-export': [
+    'src/ui/dialogs/LayeredExportDialog.tsx',
+    'src/ui/dialogs/LayeredExportReportComparison.tsx',
+    'src/ui/dialogs/layeredExportCopy.ts',
+    'src/ui/dialogs/layeredExportReportReference.ts',
+    'src/ui/dialogs/useLayeredExportWorkflow.ts',
+  ],
+} as const);
+
+/** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
+export const AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS = Object.freeze([
+  ...AUTOMATION_RUNTIME_SOURCE_PATHS.map((path) => ({ chunk: 'AutomationRoot', match: 'exact' as const, path })),
+  ...Object.entries(BACKGROUND_FEATURE_SOURCE_PATHS).flatMap(([chunk, paths]) =>
+    paths.map((path) => ({ chunk, match: 'exact' as const, path }))),
+]);
+
 /** Rendering loads with Compositor before a document opens; strokes and Undo never await these modules. */
 export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/Compositor.lazyBackupTiles.ts',
@@ -227,8 +271,8 @@ export const FORM_CONTROLS_SOURCE_PATHS = Object.freeze([
  * The keyboard-shortcuts sheet's rows, and the per-screen key hints those screens also print.
  */
 export const SHORTCUT_SHEET_SOURCE_PATHS = Object.freeze([
-  'src/lib/command/commandPaletteCopy.ts',
   'src/lib/shell/askShortcutHints.ts',
+  'src/lib/shell/commandPaletteShortcutHints.ts',
   'src/lib/shell/cullShortcutHints.ts',
   'src/lib/shell/shortcutContexts.ts',
   'src/lib/shell/shortcutHelp.ts',
