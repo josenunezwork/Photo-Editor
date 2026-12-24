@@ -471,6 +471,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const focusedLookPresetIdRef = useRef<string | null>(null);
   const focusedLookPresetRef = useRef<OpPreset | null>(null);
   const suppressLookFocusPreviewRef = useRef(false);
+  const lookPressPointRef = useRef('');
   const [lookStrengthPercent, setLookStrengthPercent] = useState(100);
   const lookStrengthPercentRef = useRef(100);
   /** The look Strength shows while it moves: the last one tried and not yet applied. */
@@ -1048,7 +1049,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       : { documentId: document.id, layerId: activeLayer.id, nodeId: selectedEffectId });
   };
   const handleLookPresetPointerEnter = (preset: OpPreset, event: PointerEvent<HTMLButtonElement>) => {
-    if ((event.pointerType !== 'mouse' && event.pointerType !== 'pen') || event.buttons !== 0) {
+    // Undo slides the tile back under a pointer that has not moved since its press: that is not a hover.
+    if ((event.pointerType !== 'mouse' && event.pointerType !== 'pen') || event.buttons !== 0 || lookPressPointRef.current === `${event.clientX},${event.clientY}`) {
       return;
     }
 
@@ -1058,6 +1060,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   };
   const handleLookPresetPointerLeave = endLookPresetHover;
   const handleLookPresetPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+    lookPressPointRef.current = `${event.clientX},${event.clientY}`;
     suppressLookFocusPreviewRef.current = true;
 
     if (event.pointerType === 'touch') {
