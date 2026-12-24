@@ -1,4 +1,4 @@
-# Draft ADR: the brush starts at Flow 100%
+# ADR 2085 — Draft ADR: the brush starts at Flow 100%
 
 Decided 2026-12-24 by the design advisor of the 2026-12-23 UI round, under the owner's delegation of design choices.
 A changed default: it lands alone, with the full gate.
