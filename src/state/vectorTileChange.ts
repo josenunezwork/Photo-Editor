@@ -9,6 +9,7 @@ import type { LayerResourceBridge } from './layerResourceBridge';
 const TILE_SIZE = 128;
 /** A shape change is worked through in blocks of 8 by 8 tiles, so its temporary memory has a fixed ceiling. */
 const BLOCK_SIZE = 8 * TILE_SIZE;
+const TILES_PER_BLOCK = 8 * 8;
 
 /**
  * The most one block holds at once, per pixel, beyond the tiles kept for Undo. S is what a tile read back takes:
@@ -30,6 +31,7 @@ interface KeptTile {
 }
 interface TileStep { readonly before: KeptTile; readonly after: KeptTile }
 interface Box { x: number; y: number; w: number; h: number }
+interface Rect { x: number; y: number; width: number; height: number }
 type TileBridge = LayerResourceBridge & Required<Pick<LayerResourceBridge,
   'captureDrawableTiles' | 'restoreDrawableTilesChecked' | 'installLayerPixelsChecked' | 'readLayerPixelBounds'>>;
 
@@ -93,6 +95,99 @@ function wholeTile({ tile, inRuns, words }: KeptTile): RawTextureTileSnapshot {
   }
   const { buffer } = pixels;
   return { ...tile, data: step === 2 ? new Uint16Array(buffer) : step === 4 ? new Float32Array(buffer) : new Uint8Array(buffer) };
+}
+
+/** What the layer's own storage holds for each drawn colour. It is asked of the canvas once per colour, never worked out here. */
+interface StoredColours {
+  readonly tile: Pick<RawTextureTileSnapshot, 'role' | 'storage'>;
+  readonly step: number;
+  readonly words: Map<number, Uint32Array>;
+}
+const storedColours = new WeakMap<LayerResourceBridge, StoredColours>();
+const MAX_STORED_COLOURS = 65_536;
+
+/** Runs drawn pixels through the canvas's own conversion on a layer of their own size, and reads `rects` of it back. */
+function convertPixels(bridge: TileBridge, layer: Layer, stageId: string, bytes: Uint8Array, w: number, h: number, rects: readonly Rect[]) {
+  try {
+    if (!bridge.installLayerPixelsChecked({ ...layer, id: stageId, size: { w, h }, sourceSize: { w, h } }, w, h, bytes)) {
+      throw new Error('Vector pixels could not be drawn beside their layer.');
+    }
+    return bridge.captureDrawableTiles(stageId, 'layer', stageId, rects, { preferHalfFloat: true });
+  } finally {
+    bridge.disposeBackup(stageId);
+  }
+}
+
+function learnColours(bridge: TileBridge, layer: Layer, stageId: string, colours: Iterable<number>): StoredColours {
+  let known = storedColours.get(bridge);
+  const missing = [...colours].filter(colour => !known?.words.has(colour));
+  for (let from = 0; from < missing.length; from += 1024) {
+    const part = Uint32Array.from(missing.slice(from, from + 1024));
+    const [read] = convertPixels(bridge, layer, stageId, new Uint8Array(part.buffer), part.length, 1, [{ x: 0, y: 0, width: part.length, height: 1 }]);
+    const { role, storage, data } = read!;
+    const step = data.BYTES_PER_ELEMENT;
+    const words = new Uint32Array(data.slice().buffer);
+    known ??= { tile: { role, storage }, step, words: new Map() };
+    part.forEach((colour, at) => known!.words.set(colour, words.slice(at * step, (at + 1) * step)));
+  }
+  if (!known) throw new Error('No colour was asked for.');
+  storedColours.set(bridge, known);
+  return known;
+}
+
+/** Runs of [how many, drawn colour] in a tile's own order, bottom row first; null where `keepTile` would keep every pixel. */
+function drawnRuns(pixels: Uint32Array, stride: number, rect: Rect, step: number): Uint32Array | null {
+  const limit = Math.ceil((rect.width * rect.height * step - 1 - step) / (1 + step)) * 2;
+  if (runScratch.length < limit + 2) runScratch = new Uint32Array(limit + 2);
+  let end = 0;
+  let colour = 0;
+  let count = 0;
+  for (let row = rect.y + rect.height - 1; row >= rect.y; row -= 1) {
+    const stop = row * stride + rect.x + rect.width;
+    for (let at = stop - rect.width; at < stop; at += 1) {
+      const pixel = pixels[at]!;
+      if (pixel === colour) { count += 1; continue; }
+      if (count > 0) {
+        if (end >= limit) return null;
+        runScratch[end] = count;
+        runScratch[end + 1] = colour;
+        end += 2;
+      }
+      colour = pixel;
+      count = 1;
+    }
+  }
+  if (end >= limit) return null;
+  runScratch[end] = count;
+  runScratch[end + 1] = colour;
+  return runScratch.slice(0, end + 2);
+}
+
+/** The tiles of one freshly drawn block as the layer will store them. Plain colours are looked up; only the rest is converted whole. */
+function storeDrawn(bridge: TileBridge, layer: Layer, stageId: string, drawn: Uint8ClampedArray, block: Rect, rects: readonly Rect[]): KeptTile[] {
+  const pixels = new Uint32Array(drawn.buffer, drawn.byteOffset, drawn.byteLength >>> 2);
+  const local = rects.map(rect => ({ ...rect, x: rect.x - block.x, y: rect.y - block.y }));
+  if ((storedColours.get(bridge)?.words.size ?? 0) > MAX_STORED_COLOURS) storedColours.delete(bridge);
+  const { step } = learnColours(bridge, layer, stageId, storedColours.has(bridge) ? [] : [0]);
+  const runs = local.map(rect => drawnRuns(pixels, block.width, rect, step));
+  const used = new Set<number>();
+  for (const run of runs) if (run) for (let at = 1; at < run.length; at += 2) used.add(run[at]!);
+  const { tile, words } = learnColours(bridge, layer, stageId, used);
+  const rest = local.filter((_, index) => !runs[index]);
+  const converted = rest.length === 0 ? [] : convertPixels(bridge, layer, stageId,
+    new Uint8Array(drawn.buffer, drawn.byteOffset, drawn.byteLength), block.width, block.height, rest);
+  const height = layerSourceSize(layer).h;
+  return rects.map((rect, index) => {
+    const place = { ...rect, glY: rawTileGlY(height, rect.y, rect.height) };
+    const run = runs[index];
+    if (!run) return keepTile({ ...converted.shift()!, ...place });
+    const kept = new Uint32Array(run.length / 2 * (1 + step));
+    for (let at = 0, to = 0; at < run.length; at += 2, to += 1 + step) {
+      kept[to] = run[at]!;
+      kept.set(words.get(run[at + 1]!)!, to + 1);
+    }
+    return { tile: { ...tile, ...place }, inRuns: true, words: kept };
+  });
 }
 
 const sameTile = (a: KeptTile, b: KeptTile) => a.inRuns === b.inRuns && a.words.length === b.words.length
@@ -160,18 +255,7 @@ export function prepareVectorTileChange({ bridge, layer, next, base, stageId, ad
     working = Math.max(working, width * height * VECTOR_BLOCK_BYTES_PER_PIXEL);
     if (!admit(bytes, working)) return null;
     const drawn = renderVectorToPixels(next, width, height, { x, y });
-    let after: KeptTile[];
-    try {
-      if (!bridge.installLayerPixelsChecked({ ...layer, id: stageId, size: { w: width, h: height }, sourceSize: { w: width, h: height } },
-        width, height, new Uint8Array(drawn.buffer, drawn.byteOffset, drawn.byteLength))) {
-        throw new Error('Vector pixels could not be drawn beside their layer.');
-      }
-      after = bridge.captureDrawableTiles(stageId, 'layer', stageId,
-        rects.map(rect => ({ ...rect, x: rect.x - x, y: rect.y - y })), { preferHalfFloat: true })
-        .map(tile => keepTile({ ...tile, x: tile.x + x, y: tile.y + y, glY: rawTileGlY(size.h, tile.y + y, tile.height) }));
-    } finally {
-      bridge.disposeBackup(stageId);
-    }
+    const after = storeDrawn(bridge, layer, stageId, drawn, { x, y, width, height }, rects);
     const live = new Map(base?.shown);
     const unread = rects.filter(rect => !live.has(tileKey(rect)));
     if (unread.length > 0) {
@@ -193,16 +277,18 @@ export function prepareVectorTileChange({ bridge, layer, next, base, stageId, ad
   return { content: next, steps, firstSteps, shown, box, bytes: tileBytes(steps, shown.values()) };
 }
 
-/** Writes one side of the tiles into the layer, block by block; on any failure the blocks already written go back. */
+/** Writes one side of the tiles into the layer, a block's worth at a time; on any failure those already written go back. */
 export function writeVectorTiles(bridge: LayerResourceBridge, layerId: string, steps: readonly TileStep[], to: 'before' | 'after'): void {
   if (!canChangeVectorTiles(bridge)) throw new Error('Vector history requires checked tile restoration.');
   const from = to === 'after' ? 'before' : 'after';
   const write = (block: readonly TileStep[], side: typeof to, expected: typeof to) => {
     bridge.restoreDrawableTilesChecked(layerId, 'layer', block.map(step => wholeTile(step[side])), block.map(step => wholeTile(step[expected])));
   };
-  const written: TileStep[][] = [];
+  const written: (readonly TileStep[])[] = [];
   try {
-    for (const block of blocksOf(steps.map(step => ({ x: step.before.tile.x, y: step.before.tile.y, step }))).map(tiles => tiles.map(({ step }) => step))) {
+    // As many tiles at once as a block has, wherever they lie: an outline's are far apart, and each write waits for the canvas.
+    for (let at = 0; at < steps.length; at += TILES_PER_BLOCK) {
+      const block = steps.slice(at, at + TILES_PER_BLOCK);
       write(block, to, from);
       written.push(block);
     }

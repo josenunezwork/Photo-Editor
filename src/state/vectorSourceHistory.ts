@@ -80,7 +80,7 @@ export function createVectorSourceHistory(ports: VectorSourceHistoryPorts) {
     };
   };
 
-  const prepareLayerCopy = (initialBridge: LayerResourceBridge, { layer, previousLayer, next, undoDocument }: VectorEdit): VectorSource | 'refused' => {
+  const prepareLayerCopy = (initialBridge: LayerResourceBridge, { layer, previousLayer, undoDocument }: VectorEdit): VectorSource | 'refused' => {
     const { w, h } = layerSourceSize(layer);
     const pixelCount = w * h;
     // Kept: an 8 B/px copy for Undo and the 4 B/px drawn result for Redo.

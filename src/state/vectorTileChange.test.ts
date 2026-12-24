@@ -14,14 +14,14 @@ const shape = (x: number, y: number, w: number, h: number, level: number): Vecto
   id: 'shape', path: shapePathFromRect('rect', { x, y, w, h }), fill: createVectorFill({ alpha: level / 255 }), stroke: createVectorStroke(),
 }] });
 
-/** A canvas that holds only the pixels a test wrote, so a layer of any size costs nothing. */
+/** A canvas that holds only the pixels a test wrote, so a layer of any size costs nothing. Tiles read bottom row first. */
 function sparseCanvas() {
   const layers = new Map<string, Map<string, number>>();
   const read = (id: string, rect: { x: number; y: number; width: number; height: number }): RawTextureTileSnapshot => {
     const pixels = layers.get(id);
     const data = new Uint16Array(rect.width * rect.height * 4);
     if (pixels?.size) for (let at = 0; at < data.length; at += 4) {
-      data.fill(pixels.get(`${rect.x + (at / 4) % rect.width},${rect.y + Math.floor(at / 4 / rect.width)}`) ?? 0, at, at + 4);
+      data.fill(pixels.get(`${rect.x + (at / 4) % rect.width},${rect.y + rect.height - 1 - Math.floor(at / 4 / rect.width)}`) ?? 0, at, at + 4);
     }
     return { role: 'resource-color', storage: 'rgba16f-half', ...rect, glY: 0, data };
   };
@@ -40,7 +40,7 @@ function sparseCanvas() {
       const pixels = layers.get(id) ?? new Map<string, number>();
       for (const tile of expected) expect(read(id, { x: tile.x, y: tile.y, width: tile.width, height: tile.height }).data).toEqual(tile.data);
       for (const tile of desired) for (let at = 0; at < tile.data.length; at += 4) {
-        const key = `${tile.x + (at / 4) % tile.width},${tile.y + Math.floor(at / 4 / tile.width)}`;
+        const key = `${tile.x + (at / 4) % tile.width},${tile.y + tile.height - 1 - Math.floor(at / 4 / tile.width)}`;
         if (tile.data[at]) pixels.set(key, tile.data[at]!); else pixels.delete(key);
       }
       layers.set(id, pixels);
