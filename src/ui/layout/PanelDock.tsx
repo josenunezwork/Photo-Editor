@@ -97,6 +97,7 @@ import { AdjustPanel as AdjustPanelBody } from '@/ui/panels/AdjustPanel';
 import { channelBadgeDetail, channelBadgeLabel } from '@/lib/shell/channelsMeta';
 import { ChannelsPanel as ChannelsPanelBody } from '@/ui/panels/ChannelsPanel';
 import { ScopesPanel as ScopesPanelBody } from '@/ui/panels/ScopesPanel';
+import { useStartingPointPicture } from '@/ui/panels/useStartingPointPicture';
 import { Panel as PanelFrame, Tooltip } from '@/ui/primitives';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { afterDockFold, DockFoldMotion } from '@/ui/primitives/layoutMotion';
@@ -201,6 +202,7 @@ export function PanelDock({
   consumeAutomationShow?: (surface: 'wide' | 'narrow') => boolean;
   automationShowSurface?: 'wide' | 'narrow';
 }) {
+  useStartingPointPicture();
   const experienceMode = useEditorStore((state) => state.experienceMode);
   // The dock renders badges out of a handful of scalars, so it subscribes to those
   // scalars and nothing else. Subscribing to whole `document` / `history` / `viewport` /
