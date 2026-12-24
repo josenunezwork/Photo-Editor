@@ -1,0 +1,56 @@
+/*
+ * The drawing of Curves and Levels: the same white thumb as `slider.css`, whose dark mark is the value. A point has two
+ * values, so its mark is a cross; one that still stands where it began shows a dot. A Levels handle is that thumb with a
+ * point, and its ink is the tone it sets.
+ *
+ * `data-tone-glide` is on while a change comes from a click, a key or Undo, and off while a hand holds the value: then
+ * nothing here may lag behind it.
+ */
+.tone-graph [data-curve-point-id]{outline:none}
+.tone-point{pointer-events:none}
+.tone-body{fill:color-mix(in srgb,white 88%,black);stroke:var(--bg-panel);stroke-width:1.5;filter:drop-shadow(0 1px 1px rgb(0 0 0/.35));transition:fill var(--mo-hover),transform var(--mo-press) var(--ease-out)}
+.tone-mark{fill:none;stroke:black;stroke-opacity:.6;stroke-linecap:round;transition:transform var(--mo-press) var(--ease-out),stroke-opacity var(--mo-press)}
+.tone-mark[data-dot]{stroke-opacity:.8}
+.tone-ring{fill:none;opacity:0;transform:scale(.6);transition:opacity var(--mo-press),transform var(--mo-swap) var(--ease-out)}
+.tone-point[data-curve-point-dot=selected] .tone-ring{opacity:1;transform:none}
+.tone-point[data-curve-point-dot=selected] .tone-body,[data-curve-point-id]:hover+.tone-point .tone-body{fill:white;transform:scale(1.12)}
+.tone-point[data-held] .tone-body{transform:scale(.94)}
+.tone-point[data-held] .tone-mark{stroke-opacity:.9;transform:scale(1.2)}
+.tone-point[data-leaving]{opacity:.45}
+.tone-point[data-leaving] .tone-body{transform:scale(.72)}
+.tone-point[data-leaving] .tone-ring{opacity:0}
+[data-curve-point-id]:focus-visible+.tone-point .tone-ring,[data-mo-keys] [data-curve-point-id]:focus+.tone-point .tone-ring{opacity:1;transform:none;stroke:var(--accent-hover)}
+.tone-pop{animation:tone-pop var(--mo-swap) var(--ease-out)}
+@keyframes tone-pop{from{opacity:0;transform:scale(.3)}}
+
+[data-tone-glide] .tone-point{transition:transform var(--mo-move) var(--ease-out)}
+[data-tone-glide] .tone-line{transition:d var(--mo-move) var(--ease-out)}
+[data-tone-glide] .tone-shade{transition:x var(--mo-move) var(--ease-out),width var(--mo-move) var(--ease-out)}
+[data-tone-glide] .tone-handle{transition:left var(--mo-move) var(--ease-out)}
+
+/* The threshold's tones flow too; they are not scaled, so they need no more than this. */
+.tone-tones{transition:d var(--mo-enter) var(--ease-out)}
+
+/* The tones under an editor stay behind its one strong line. New counts flow into the old ones. */
+.tone-bins path{vector-effect:non-scaling-stroke;transition:d var(--mo-enter) var(--ease-out),opacity var(--mo-hover);transform-box:fill-box;transform-origin:50% 100%;animation:tone-rise var(--mo-enter) var(--ease-out)}
+.tone-bins[data-behind] path[fill=none]{opacity:.5}
+.tone-bins[data-behind] path[data-quiet]{opacity:.22}
+@keyframes tone-rise{from{transform:scaleY(0)}}
+
+.tone-plate{position:absolute;left:0;top:0;z-index:1;display:flex;align-items:center;gap:4px;padding:2px 7px 2px 5px;border-radius:6px;background:var(--text-primary);color:var(--bg-panel);font-size:11px;font-weight:500;line-height:16px;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none;opacity:0;transition:opacity var(--mo-exit)}
+.tone-plate[data-shown]{opacity:1;transition-duration:var(--mo-hover)}
+.tone-chip{width:14px;height:10px;border-radius:3px;box-shadow:0 0 0 1px color-mix(in srgb,var(--bg-panel) 35%,transparent)}
+.tone-seat{position:absolute;left:0;top:0;pointer-events:none;opacity:0;transition:opacity var(--mo-exit)}
+.tone-seat[data-shown]{opacity:1;transition-duration:var(--mo-hover)}
+
+.tone-handle{outline:none}
+.tone-handle svg{overflow:visible;transform-origin:50% 0;filter:drop-shadow(0 1px 1px rgb(0 0 0/.35));transition:transform var(--mo-press) var(--ease-out)}
+.tone-handle:hover svg{transform:scale(1.1)}
+.tone-handle[data-held] svg{transform:scale(.86,1.1)}
+.tone-handle-edge{fill:none;stroke:var(--text-secondary);transition:stroke var(--mo-hover)}
+.tone-handle:is(:hover,[data-held]) .tone-handle-edge{stroke:var(--text-primary)}
+.tone-handle:focus-visible .tone-handle-edge,[data-mo-keys] .tone-handle:focus .tone-handle-edge{stroke:var(--accent-hover);stroke-width:2.5}
+
+/* A dot under a channel that has been changed. */
+.tone-channel-mark{transform-box:fill-box;transform-origin:center;opacity:0;transform:scale(0);transition:opacity var(--mo-hover),transform var(--mo-move) var(--ease-out)}
+.tone-channel-mark[data-on]{opacity:1;transform:none}
