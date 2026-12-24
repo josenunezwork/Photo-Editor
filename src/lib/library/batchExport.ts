@@ -2,7 +2,7 @@
  * Project "Export all photos" batch. Snapshots are encoded as PNG; linked
  * files retain their original bytes and an admitted suffix from File.name.
  * Each document has its own download, without a zip dependency. Each file goes
- * through the shared {@link import('@/lib/export/encode').downloadBlob} helper.
+ * through the shared {@link import('@/lib/export/exportFormats').downloadBlob} helper.
  *
  * Turning titles into safe, de-collided filenames lives in `batchExportNames.ts`
  * (re-exported here). Preserving document order and aggregating per-document

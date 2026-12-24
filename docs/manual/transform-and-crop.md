@@ -117,8 +117,9 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
 - **Arrow keys** nudge by 1 px; **Shift+Arrow** nudges by 10 px. These are committed as
   **Nudge layer** / **Nudge group**. Arrow-key nudge works with Move and Free Transform, and it
   refuses on a locked layer or an adjustment layer.
-- **Right-click** on the photo offers Select Subject, Select All, Deselect, Copy, Paste and Ask About
-  This Area…. When two or more visible raster layers are under the cursor, they follow under
+- **Right-click** on the photo names what is under the pointer — the photo, a layer, text, a shape, a
+  selection, a guide — and lists the commands that fit it, such as Free Transform, Duplicate, Select
+  Subject, Copy, Paste and Ask About This Area…. When two or more visible raster layers are under the cursor, they follow under
   **Select Layer**, topmost first, so you can pick one directly. While Ask is open, a right-click
   marks the area for Ask instead.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
@@ -361,14 +362,17 @@ Both require an unlocked raster layer.
 
 **Tool:** Crop (`C`).
 
-1. Drag on the canvas to draw a crop box. The area outside is dimmed, a rule-of-thirds grid is drawn
+1. Picking Crop puts a frame round the whole photo, or as much of it as the chosen ratio allows. Nothing
+   has changed yet, so nothing needs canceling. Pull a handle, or drag inside the frame to draw a box of
+   your own. The area outside is dimmed, a rule-of-thirds grid is drawn
    inside, and a `W × H px` badge follows the box.
-2. Refine it. Drag the box to move it; drag any of the eight edge/corner handles to resize it. The box
+2. Refine it. Drag the box to move it; drag any of the eight edge/corner handles to resize it. Hold
+   **Cmd/Ctrl** and drag to draw a new box from anywhere. The box
    is always clamped inside the document.
 3. Apply.
 
-**Tool options bar (Crop):** a **Crop aspect ratio** select with `Free`, `Square`, `4:3`, `4:5`,
-`3:2`, `16:9`, `9:16`, `Original` and `Custom`. Custom opens two fields for the sides of your own ratio. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
+**Tool options bar (Crop):** the ratios as shapes — `Free`, `Original`, `1:1`, `4:5`, `4:3`,
+`3:2`, `16:9` and `Custom` — with a button that turns the ratio on its side, so `16:9` becomes `9:16`. Custom opens two fields for the sides of your own ratio. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
 below, and the bar used to echo it in fragments cut mid-word.
 
 The strip's bottom line names the ratio the box is locked to.
@@ -379,17 +383,14 @@ photo turns, a finer grid is always drawn to level it against.
 Picking another tool puts the open box away, so that tool never works under it; **Hand** and **Zoom** leave it up. Come
 back to Crop and the box is there as you left it, unless the photo has changed.
 
-**Straighten** in the crop strip turns the crop up to 45° either way. Dragging just outside a corner of the box, or
-anywhere off the photo, turns it by hand (**Shift** stops every 15°). Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
-strong verticals on this device, **Draw horizon** lets you draw along one (the photo turns when you let go), and **Avoid empty corners**
+**Straighten** in the crop strip turns the crop up to 45° either way. Dragging anywhere outside the box turns it by hand (**Shift** stops every 15°). Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
+strong verticals on this device. Under **More crop settings** (`…`), **Draw horizon** lets you draw along one (the photo turns when you let go), and **Avoid empty corners**
 keeps the turned box inside the photo. The mask of a look or group is cut to the new frame where it
 shows, even after you moved it, so Straighten works with masked looks and groups too.
 
-For precise entry without drawing first, choose **Start from → Whole photo** or **Start from → Selection**.
-Over an open box, either one replaces it: Whole photo keeps the straighten angle, and Selection, which
-frames the box around an active selection, starts unturned. Choosing another ratio reshapes the open box
-where it is, and **Free** lets go of the ratio without changing the box. **Flip** turns the ratio on its
-side; choosing a ratio from the list always gives it the way it is written. Starting a
+Under **Frame**, **Reset the crop frame** goes back to the whole photo, straight, and **Start from selection**
+puts the box around the active selection. Choosing another ratio reshapes the open box
+where it is, and **Free** lets go of the ratio without changing the box.  Starting a
 preview changes no document pixels or History; **Apply crop** remains the committing action.
 
 ### Crop presets from Ask or Search Commands
@@ -407,13 +408,14 @@ before choosing **Apply crop**; starting a preset changes no document pixels or 
   shape. A chosen ratio always holds: Shift does not break it.
 - **Alt** while drawing or dragging a handle works from the center outward.
 - **Arrow keys** move the box by 1 px, **Shift+Arrow** by 10 px, clamped to the document.
-- **Enter** on the Canvas, or a double-click inside the box, applies the crop. **Esc** cancels it. Enter on a focused button keeps that button's action, including document navigation and captured-color controls.
+- **Enter** on the Canvas, or a double-click inside the box, applies the crop. After typing a size or position, the first
+  Enter shows the frame and the next one crops. **Esc** puts the starting frame back. Enter on a focused button keeps that button's action, including document navigation and captured-color controls.
 
-**The floating crop bar.** As soon as the crop box has area — during the first drag, not only after
-you release the pointer — a small bar appears beside the box with **X**, **Y**, **W**, and **H**
-number fields plus two buttons: **Apply** (tooltip *"Apply crop (Enter)"*) and **Cancel** (tooltip
-*"Cancel crop (Esc)"*). Typing into the fields updates the
-live preview. Complete all four fields before applying: an unfinished value keeps the crop open
+**The floating crop bar.** A small bar floats over the canvas, clear of the photo's place, with **W** and **H**
+number fields, **Straighten**, **Auto** and **More crop settings** (which holds **X** and **Y**), plus two buttons: **Apply** (tooltip *"Apply crop (Enter)"*) and **Cancel** (tooltip
+*"Cancel crop (Esc)"*). While the frame is still the whole photo, Apply is dimmed and says
+*Nothing to crop yet*. Typing into the fields updates the
+live preview. Complete every field before applying: an unfinished value keeps the crop open
 and explains what needs attention, including when Enter is pressed from another field. The last
 valid preview remains visible while you finish typing.
 
@@ -464,7 +466,7 @@ through the same commit path — layer pixels outside the new canvas are preserv
 
 **Menu:** Image ▸ Trim… Action button: **Trim**.
 
-Trim removes the empty border around a photo. The dialog shows the frame that would be left, dims what
+Trim removes the empty border around a photo. The dialog stands beside the photo, draws the frame that would be left on it, dims what
 would go, and gives the new size as you change the settings.
 
 - **Based on** decides what counts as empty: **Transparent pixels**, or anything that matches the

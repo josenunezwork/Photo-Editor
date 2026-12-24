@@ -19,7 +19,7 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'people-check'; frame: { width: number; height: number; rgba: Uint8Array } }
 );
 export type SubjectCutoutWorkerResponse = { id: number } & (
-  | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; refusalReason?: SubjectCutoutRefusalReason | null; busyScene?: BusySubjectSceneEvidence; personMatte?: Uint8Array | null }
+  | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; faceUnchecked?: true; refusalReason?: SubjectCutoutRefusalReason | null; busyScene?: BusySubjectSceneEvidence; personMatte?: Uint8Array | null }
   | { ok: true; kind: 'point-object'; pick: PointObjectJobResult | 'sample-missing' }
   | { ok: true; kind: 'point-object-prepare'; prepared: boolean }
   | { ok: true; kind: 'people-check'; verdict: 'detected' | 'clear' }
@@ -186,6 +186,7 @@ export function runSubjectCutoutWorker(
   onBusyScene?: (scene: BusySubjectSceneEvidence) => void,
   onPersonMatte?: (matte: Uint8Array | null) => void,
   litBackdrop?: boolean,
+  onFaceUnchecked?: () => void,
 ): Promise<SubjectCutoutResult> {
   return post<SubjectCutoutResult>(cutoutLane, (id, wasmUrl) => ({
     request: source
@@ -210,6 +211,7 @@ export function runSubjectCutoutWorker(
     if ('kind' in data) { reject(new Error('subject-cutout-unavailable')); return; }
     const reported = data.result ? null : (data.refusalReason ?? null);
     onFaceGrid?.(data.faceGrid ?? data.result?.faceGrid ?? null);
+    if (data.faceUnchecked) onFaceUnchecked?.();
     onRefusalReason?.(reported);
     if (data.busyScene) onBusyScene?.(data.busyScene);
     onPersonMatte?.(data.personMatte ?? null);

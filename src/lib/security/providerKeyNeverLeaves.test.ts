@@ -12,7 +12,7 @@ import {
   type AutomationRunResult,
 } from '@/lib/automation/recipe/runtime';
 import { automationRunReportMarkdown } from '@/lib/automation/recipe/automationRunReports';
-import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
+import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import {
   createProjectSyncApi,
   projectArchiveSha256,

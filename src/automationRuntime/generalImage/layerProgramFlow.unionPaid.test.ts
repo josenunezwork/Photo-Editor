@@ -287,7 +287,7 @@ it.each(['union', 'veto'] as const)('journals the real task %s dispatch, reserva
   expect(summaries.indexOf(PAID_JOURNAL.reserved(150_000))).toBeLessThan(summaries.indexOf(PAID_JOURNAL.settled(48_000, 'actual', 150_000)));
   expect(summaries.filter(text => mode === 'veto' ? text.startsWith(PAID_JOURNAL.unionRejected('')) : text === PAID_JOURNAL.unionAccepted)).toHaveLength(1);
   if (mode === 'veto') {
-    expect(snapshot.journal.filter(row => row.summary.includes('detail-retention veto'))).toMatchObject([{ event: 'refused' }]);
+    expect(snapshot.journal.filter(row => row.summary.includes('detail-retention veto'))).toMatchObject([{ event: 'image-edit-unused' }]);
     expect(snapshot.layerProgram?.attempts.some(attempt => attempt.outcome === 'superseded' && attempt.reason?.includes('detail-retention veto'))).toBe(true);
   } else {
     expect(snapshot.journal.filter(row => row.summary === PAID_JOURNAL.unionAccepted)).toMatchObject([{ event: 'incumbent' }]);

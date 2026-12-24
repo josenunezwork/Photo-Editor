@@ -10,6 +10,7 @@ import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
+import { ArrivingPhoto } from './overlay/ArrivingPhoto';
 import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
 import { documentToFrame, idsToFrame } from './overlay/triedLayerFrame';
 import { useMaskTintStore } from '@/lib/layer/maskTint';
@@ -29,6 +30,7 @@ import { useTransformSelectionOpen } from './transformSelectionState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
+import { copyForRedo } from './hooks/useDrawableTarget';
 import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
@@ -75,7 +77,7 @@ import { Sparkles } from '@/ui/icons/startupIcons';
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { canvasCursor } from './cursors/canvasCursors';
 import { preciseCursorOn, usePreciseCursor } from './cursors/preciseCursor';
-import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand } from './overlay/brushRing';
+import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand } from './overlay/brushRingShapes';
 import { paintBrushRing } from './overlay/brushRingPainter';
 import { readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
@@ -127,7 +129,8 @@ import {
 } from './engineErrorCopy';
 import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
-import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen, type PreparedContextReopen } from './hooks/contextRestoreSource';
+import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
+import type { PreparedContextReopen } from './hooks/contextRestoreSource';
 import { pruneSavedRevertFiles, REVERT_COPY } from './hooks/savedRevertSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
@@ -138,7 +141,7 @@ import {
   recoveryCheckpointWitnessFromOffer,
   recoverySavepointCovers,
   type StoredSession,
-} from '@/lib/platform/sessionRecovery';
+} from '@/lib/platform/lazySessionRecovery';
 import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/platform/recoveryDeparture';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -221,7 +224,7 @@ import {
 // The Hub shell stays resident; Projects waits for a resolved landing destination or explicit navigation.
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
-import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
+import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { closeOversizedFileReview, useOversizedFileStore } from '@/ui/dialogs/oversizedFileStore';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { canvasPointer } from '@/state/canvasPointerStore';
@@ -232,7 +235,7 @@ import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documen
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
-import { documentShowsUnsaved, documentTabHasUnsavedWork, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentShowsUnsaved, documentTabHasUnsavedWork, noteSaveLeftMaskOut, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
   clearHubOpenTransitionFrame,
@@ -261,7 +264,7 @@ import {
   type NotificationLifetime,
 } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
-import { brushRingMetrics, brushInHand, brushRingMark } from '@/lib/shell/brushRingMetrics';
+import { brushRingMetrics, brushInHand, brushRingMark } from '@/lib/shell/brushCursorRing';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, numberText } from '@/lib/shell/copyFormat';
@@ -271,7 +274,7 @@ import {
   type RemoveBackgroundReviewBinding,
 } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { checkedRgba8BufferByteLength, MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
@@ -296,7 +299,6 @@ import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntr
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
-import { CanvasGuideStrips } from '@/ui/canvas/overlay/CanvasGuideStrips';
 import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
 import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
@@ -308,6 +310,7 @@ import { useOpenDocumentCloseLauncher } from './hooks/useOpenDocumentCloseLaunch
 import { OpenDocumentCloseReviewHost } from './OpenDocumentCloseReviewHost';
 import type { InlineTextEditState, InlineTextPress, LayerPickerState } from './hooks/interactionTypes';
 import { OPEN_FILE_INPUT_ACCEPT, useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
+import { usePhotoAtSave } from './hooks/usePhotoAtSave';
 import { useProjectSaveFeedback } from '@/ui/canvas/hooks/useProjectSaveFeedback';
 import {
   createLayerBlendPreview,
@@ -389,6 +392,7 @@ import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
 import type { LutAsset } from '@/model/LutAsset';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
+import type { PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
@@ -408,7 +412,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { NotificationCenterHost } from './overlay/NotificationCenterHost';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
-import { CanvasViewBar } from './overlay/CanvasViewBar';
+import { CanvasGuideStrips, CanvasViewBar, CloseDocumentDialog, SelectionBar } from './overlay/lazyPhotoControls';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
 import { drawMoveOutlines, drawSnapGaps, drawSnapLines } from './overlay/moveMarkPainters';
 import { moveOutlines } from './hooks/gestureGeometry';
@@ -422,7 +426,6 @@ import { drawTransformQuad } from './overlay/transformFramePainter';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { SelectionBar } from './SelectionBar';
 import { useMadeFrame } from './useMadeFrame';
 import { hitMadeFrame, madeFrame } from './madeFrame';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
@@ -2636,13 +2639,14 @@ export function CanvasView() {
           compositor.installLayerMaskCheckedAsync(layer, width, height, alpha8, options),
         deleteMask: (layerId) => compositor.deleteMaskResource(layerId),
         maskPixelToken: (layerId) => compositor.getMaskPixelRevisionToken(layerId),
-        copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
+        copyLayer: (sourceId, targetId) => compositor.copyLayerForUndo(sourceId, targetId),
         stageLayerBackup: (sourceId, targetId) => compositor.stageLayerBackup(sourceId, targetId),
         beginLazyLayerBackup: (sourceId, targetId) => compositor.beginLazyLayerBackup(sourceId, targetId),
-        restoreLayer: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
+        restoreLayer: (sourceId, targetId) => compositor.restoreLayerForUndo(sourceId, targetId),
         copyLayerChecked: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
-        restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
-        replaceLayer: (sourceId, targetId) => compositor.replaceLayerTexture(sourceId, targetId),
+        // An edit refused after it wrote the layer rolls back through this, on the very card that had no room.
+        restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerForUndo(sourceId, targetId),
+        replaceLayer: (sourceId, targetId, maskSourceId) => compositor.replaceLayerTexture(sourceId, targetId, maskSourceId),
         copyMask: (layerId, targetId) => compositor.copyMaskTexture(layerId, targetId),
         beginLazyMaskBackup: (layerId, targetId) => compositor.beginLazyMaskBackup(layerId, targetId),
         restoreMask: (sourceId, layerId) => compositor.restoreMaskTexture(sourceId, layerId),
@@ -6212,7 +6216,7 @@ export function CanvasView() {
           // A byte-identical result keeps the existing full-layer command so the
           // action still publishes exactly one history state and commit witness.
           const finalId = createId('fill-final');
-          resourceBridge.copyLayer(layer.id, finalId);
+          copyForRedo(() => resourceBridge.copyLayer(layer.id, finalId));
           witness = commitCompletedResourceCommand(
             label,
             () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
@@ -7029,7 +7033,7 @@ export function CanvasView() {
     beginWandBusyOverlay, setSubjectSelectionPreview);
   const { select: selectSubject } = subjectSelection;
   const [backdropReview, setBackdropReview] = useState<{
-    source: EditorDocument; bridge: LayerResourceBridge; layerId: string; selection: Selection | null; existingMask: boolean;
+    source: EditorDocument; bridge: LayerResourceBridge; target: PhotoMaskTarget; selection: Selection | null;
   } | null>(null);
   const closeBackdropReview = useCallback(() => {
     backdropPreviewRef.current = null;
@@ -7040,47 +7044,53 @@ export function CanvasView() {
   useEffect(() => {
     if (backdropReview && (document !== backdropReview.source || useEditorStore.getState().resourceBridge !== backdropReview.bridge)) closeBackdropReview();
   }, [backdropReview, canvasGeneration, closeBackdropReview, document]);
-  const reviewBackdrop = useCallback((source: EditorDocument, selection: Selection | null) => {
-    const state = useEditorStore.getState();
-    const layer = activeRasterLayer(source);
-    if (state.document !== source || !state.resourceBridge || !layer || layer.clipToBelow
-      || (layer.hasMask ? !layer.maskEnabled : !selection?.bounds)) return false;
-    backdropPreviewRef.current = {
-      source,
-      spec: { layerId: layer.id, subjectSelection: selection, color: '#ffffff' },
-    };
-    setBackdropReview({ source, bridge: state.resourceBridge, layerId: layer.id, selection, existingMask: layer.hasMask });
+  const reviewBackdrop = useCallback((source: EditorDocument, target: PhotoMaskTarget, selection: Selection | null) => {
+    const { document: live, resourceBridge: bridge } = useEditorStore.getState();
+    if (live !== source || !bridge) return;
+    backdropPreviewRef.current = { source, spec: { layerId: target.layer.id, target, subjectSelection: selection, color: '#ffffff' } };
+    setBackdropReview({ source, bridge, target, selection });
     setSubjectSelectionPreview(null);
     dirtyRef.current = true;
-    return true;
   }, []);
   const previewBackdropColor = useCallback((color: string | null) => {
     if (!backdropReview) return;
-    backdropPreviewRef.current = {
-      source: backdropReview.source,
-      spec: { layerId: backdropReview.layerId, subjectSelection: backdropReview.selection, color },
-    };
+    const { source, target, selection } = backdropReview;
+    backdropPreviewRef.current = { source, spec: { layerId: target.layer.id, target, subjectSelection: selection, color } };
     dirtyRef.current = true;
   }, [backdropReview]);
-  const openBackgroundReplacement = useCallback(() => {
+  const openBackgroundReplacement = useCallback(async () => {
     const { document } = useEditorStore.getState();
-    const layer = activeRasterLayer(document);
-    if (!document || !layer || layer.clipToBelow || (layer.hasMask && !layer.maskEnabled)
-      || guideWorkflowEditIsActive() || hasPendingRasterCommit()) return;
+    if (!document || guideWorkflowEditIsActive() || hasPendingRasterCommit()) return;
     const pending = fullResolutionBlockReason(document.id);
     if (pending) { showToast(pending, 'info'); return; }
-    if (layer.hasMask || document.selection?.bounds) {
-      if (!reviewBackdrop(document, layer.hasMask ? null : document.selection)) showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'info');
-      return;
-    }
-    void selectSubject('subject', 'replace', true, {
-      accept: reviewBackdrop, label: BACKGROUND_REPLACEMENT_COPY.continue,
-    });
+    try {
+      const { findCutOutPhoto, findPhotoMaskTarget } = await import('./photoMask');
+      if (useEditorStore.getState().document !== document || guideWorkflowEditIsActive()) return;
+      const cutOut = findCutOutPhoto(document, showToast);
+      if (cutOut) reviewBackdrop(document, cutOut, null);
+      if (cutOut !== undefined) return;
+      // A refusal has said why itself, so the subject counts as taken either way.
+      const accept = (source: EditorDocument, selection: Selection) => {
+        const target = findPhotoMaskTarget(source, selection, compositorRef.current, showToast);
+        if (target) reviewBackdrop(source, target, selection);
+        return true;
+      };
+      if (document.selection?.bounds) accept(document, document.selection);
+      else await selectSubject('subject', 'replace', true, { accept, label: BACKGROUND_REPLACEMENT_COPY.continue });
+    } catch { showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'); }
   }, [guideWorkflowEditIsActive, reviewBackdrop, selectSubject, showToast]);
+  const maskPhotoToSelection = useCallback(async () => {
+    const { document } = useEditorStore.getState();
+    if (guideWorkflowEditIsActive() || hasPendingRasterCommit()) return false;
+    const photo = await import('./photoMask');
+    if (useEditorStore.getState().document !== document) return true;
+    return photo.maskPhotoToSelection(compositorRef.current, showToast);
+  }, [guideWorkflowEditIsActive, showToast]);
   const keepBackdrop = useCallback((color: string | null) => {
     if (!backdropReview || guideWorkflowEditIsActive()) return false;
     try {
-      return useEditorStore.getState().replaceLayerBackground(backdropReview.source, backdropReview.bridge, backdropReview.selection, color);
+      const { source, bridge, selection, target } = backdropReview;
+      return useEditorStore.getState().replaceLayerBackground(source, bridge, selection, color, target);
     } catch { return false; }
   }, [backdropReview, guideWorkflowEditIsActive]);
 
@@ -7638,9 +7648,11 @@ export function CanvasView() {
     showToast,
     snapshotRgbaToMask,
   });
-  const projectSavePorts = useMemo(() => ({ captureLibrarySnapshot, snapshotComposite, showToast,
+  const photoAtSave = usePhotoAtSave({ activeDocumentTabIdRef, compositorRef, hasDocument: document !== null,
+    noteMaskLeftOut: noteSaveLeftMaskOut, showToast, sourceDocumentEditIsActive });
+  const projectSavePorts = useMemo(() => ({ captureLibrarySnapshot, capturePhotoAtSave: photoAtSave, snapshotComposite, showToast,
     saveProject: projectSaveFeedback.save, readProjectSaveDestination }),
-  [captureLibrarySnapshot, snapshotComposite, showToast, projectSaveFeedback.save, readProjectSaveDestination]);
+  [captureLibrarySnapshot, photoAtSave, snapshotComposite, showToast, projectSaveFeedback.save, readProjectSaveDestination]);
   const projectSaveReady = useCallback(() => !sourceDocumentEditIsActive() && !tabOperationBusyRef.current && deferHeavyWorkRef.current.size === 0,
     [sourceDocumentEditIsActive, tabOperationBusyRef]);
   saveLinkedProjectRef.current = (doc, link) => saveLinkedProjectDocument(doc, link, projectSavePorts, projectSaveReady);
@@ -7996,7 +8008,8 @@ export function CanvasView() {
       readActiveLayerPixels,
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
-      openBackgroundReplacement,
+      openBackgroundReplacement: () => void openBackgroundReplacement(),
+      maskPhotoToSelection,
       addContactShadow,
       openSamSelection,
       requestLocalSelectionCandidatePreview,
@@ -8034,7 +8047,7 @@ export function CanvasView() {
   });
   // The canvas interaction opens images only for Cmd/Ctrl+V; a pasted image has no file to reopen.
   const openPastedImageInDocumentTab = useCallback(
-    (file: File, mode?: FilePickerMode) => openImageInDocumentTab(file, mode, { recordRecent: false }),
+    (file: File, mode?: FilePickerMode) => openImageInDocumentTab(file, mode, { recordRecent: false, pasted: true }),
     [openImageInDocumentTab],
   );
   const canvasInteractionHandlers = useCanvasInteraction({
@@ -8594,22 +8607,7 @@ export function CanvasView() {
         key={`webgl-canvas-${canvasGeneration.toString()}`}
         ref={canvasRef}
       />
-      {!hubOpen && document && hubOpenTransitionFrame ? (
-        <img
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute z-[1] select-none"
-          data-hub-open-preview="true"
-          draggable={false}
-          src={hubOpenTransitionFrame.src}
-          style={{
-            left: hubOpenTransitionFrame.viewport?.panX ?? viewport.panX,
-            top: hubOpenTransitionFrame.viewport?.panY ?? viewport.panY,
-            width: (hubOpenTransitionFrame.width || document.width) * (hubOpenTransitionFrame.viewport?.zoom ?? viewport.zoom),
-            height: (hubOpenTransitionFrame.height || document.height) * (hubOpenTransitionFrame.viewport?.zoom ?? viewport.zoom),
-          }}
-        />
-      ) : null}
+      {!hubOpen && document && hubOpenTransitionFrame ? <ArrivingPhoto document={document} frame={hubOpenTransitionFrame} viewport={viewport} /> : null}
       {historyScrubPreview ? (
         <img
           alt=""
@@ -9018,12 +9016,14 @@ export function CanvasView() {
               }
               showDocumentEditSuccess(showToast, `${label} applied as an editable selection.`, state);
               if (next === 'remove-background') {
-                const prepared = prepareRemoveBackgroundReview(useEditorStore.getState().document, canvasGeneration, useEditorStore.getState().resourceBridge);
-                if (prepared.status === 'ready') {
-                  setRemoveBackgroundReview(prepared.binding);
-                } else {
-                  showToast(prepared.reason, 'info');
-                }
+                void import('./photoMask').then(({ findPhotoMaskTarget }) => {
+                  const now = useEditorStore.getState();
+                  const target = now.document?.selection?.bounds ? findPhotoMaskTarget(now.document, now.document.selection, compositorRef.current, showToast) : undefined;
+                  if (target === null) return;
+                  const prepared = prepareRemoveBackgroundReview(now.document, canvasGeneration, now.resourceBridge, target);
+                  if (prepared.status === 'ready') setRemoveBackgroundReview(prepared.binding);
+                  else showToast(prepared.reason, 'info');
+                }).catch(() => showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'));
               }
               return true;
             }}
@@ -9053,7 +9053,7 @@ export function CanvasView() {
         open={removeBackgroundReview !== null}
         title="Remove Background"
       >
-        <p className="text-[12px] leading-5 text-secondary">Keep the reviewed Subject visible on the active pixel layer and hide everything outside it with a new layer mask?</p>
+        <p className="text-[12px] leading-5 text-secondary">Keep the subject and hide the rest of the photo with a layer mask?</p>
         <div className={DIALOG_FOOTER_CLASS}>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setRemoveBackgroundReview(null)} type="button">Cancel</button>
           <button
@@ -9070,7 +9070,7 @@ export function CanvasView() {
                 // A save or tab transition owns the document mutation gate.
                 // Keep this reviewed confirmation available while it settles.
                 state.assertDocumentTransitionIdle();
-                state.addLayerMask('selection');
+                state.replaceLayerBackground(binding.document, binding.resourceBridge, binding.selection, null, binding.target, BACKGROUND_REPLACEMENT_COPY.removeHistory);
               } catch (error) {
                 if (error instanceof Error && error.message === 'A document tab is still loading; wait before changing the editor document.') {
                   showToast('A document tab is still loading. Wait before turning this reviewed selection into a mask.', 'info');
@@ -9080,7 +9080,7 @@ export function CanvasView() {
                 return;
               }
               const published = useEditorStore.getState().document;
-              if (published?.layers.some((layer) => layer.id === binding.layer.id && layer.hasMask)) {
+              if (published?.layers.some((layer) => layer.id === binding.target.layer.id && layer.hasMask)) {
                 setRemoveBackgroundReview(null);
                 showDocumentEditSuccess(showToast, 'Added a reversible background-removal mask from the reviewed Subject selection.', state);
               } else {
@@ -9098,7 +9098,7 @@ export function CanvasView() {
       <OversizedFileSeat />
       {backdropReview && (
         <Suspense fallback={null}>
-          <BackgroundReplacementDialog existingMask={backdropReview.existingMask} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
+          <BackgroundReplacementDialog existingMask={backdropReview.target.layer.hasMask} grouped={backdropReview.target.document !== backdropReview.source} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
         </Suspense>
       )}
       {matchColorReview && (

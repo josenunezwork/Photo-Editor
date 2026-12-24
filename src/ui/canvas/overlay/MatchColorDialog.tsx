@@ -349,6 +349,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
           <Slider
             disabled={!asset}
             label={COPY.strength}
+            defaultValue={100}
             max={100}
             min={0}
             onChange={changeStrength}

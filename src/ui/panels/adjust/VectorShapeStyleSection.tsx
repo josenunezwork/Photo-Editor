@@ -4,6 +4,7 @@ import { clsx } from 'clsx';
 import { InspectorMetricCell } from './InspectorMetricCell';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
+import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
 import { vectorSectionDisabledReason } from '@/lib/shell/adjustPanelNotes';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
 import {
@@ -246,7 +247,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                           (target) => { if (target.fill.gradient?.kind === 'linear') target.fill.gradient.angleDeg = angle % 360; },
                           COPY.editGradientAngle,
                           gesture,
-                        ))}
+                        ), target.takeBack)}
                         defaultValue={0}
                         disabled={editDisabled}
                         label={COPY.gradientAngle + ' dial'}
@@ -488,14 +489,22 @@ function VectorStyleToggle({
   );
 }
 
-/** One drag of the gradient's dial: every tick is live on the photo and joins one History step; ending where it began leaves none. */
-function angleGesture(start: number, write: (angle: number, gesture: VectorStyleGesture) => void): DialGesture | null {
+/** The dial's last run of step keys: the angle it began on, for the taps that join it. */
+let angleKeyRun: { readonly key: string; readonly start: number } | null = null;
+
+/** One drag of the gradient's dial, or one run of taps: every tick is live on the photo and joins one History step; ending where it began leaves none. */
+function angleGesture(start: number, write: (angle: number, gesture: VectorStyleGesture) => void, undoStep: typeof undoColorPick): DialGesture | null {
   const undoDocument = useEditorStore.getState().document;
   if (!undoDocument) return null;
-  const key = createId('vector-angle-gesture');
+  const stepKeys = heldStepKeyRun();
+  const key = stepKeys ?? createId('vector-angle-gesture');
+  const joins = stepKeys !== undefined && angleKeyRun?.key === stepKeys
+    && useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey === stepKeys;
+  if (stepKeys !== undefined && !joins) angleKeyRun = { key: stepKeys, start };
+  const runStart = joins ? angleKeyRun!.start : start;
   let last = start;
   let written: Document | null = null;
-  const cancel = () => undoColorPick(written && { key, document: written });
+  const takeBack = () => undoStep(written && { key, document: written });
   return {
     preview: (angle) => {
       const { document, history } = useEditorStore.getState();
@@ -506,8 +515,9 @@ function angleGesture(start: number, write: (angle: number, gesture: VectorStyle
       last = angle;
       return true;
     },
-    commit: () => { if (last === start) cancel(); },
-    cancel,
+    commit: () => { if (last === runStart) takeBack(); },
+    // The run's earlier taps are already kept; only this one goes back.
+    cancel: () => { if (joins && start !== runStart) write(start, { key, undoDocument }); else takeBack(); },
   };
 }
 

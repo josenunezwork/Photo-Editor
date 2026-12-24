@@ -90,6 +90,7 @@ function HistoryRowBase({
   const phase = historyEntryPhase(index, currentIndex);
   const actionLabel = historyEntryActionLabel(index, currentIndex);
   const current = phase === 'current';
+  const nowMark = <span aria-hidden="true" className="ml-auto shrink-0 text-[11px] font-medium text-primary">{HISTORY_NOW_LABEL}</span>;
   const spoken = figure ? label + ' ' + figure : label;
 
   return (
@@ -144,10 +145,13 @@ function HistoryRowBase({
           className={clsx('h-3.5 w-3.5 shrink-0', current ? 'text-accent' : 'text-muted')}
           data-history-ask-step={ask ? '' : undefined}
         />
-        <span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-[12px]">
-          <span className={clsx('min-w-0 truncate', current && 'font-medium')}>{label}</span>
+        {/* One line tall and wrapping: the name keeps about twelve letters (all of a shorter one), and what no longer fits
+            beside it wraps out of sight whole, from the end, instead of cutting the name. The row's name and tooltip say it all. */}
+        <span className="flex h-4 min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 gap-y-1 overflow-hidden text-[12px] leading-4">
+          <span className={clsx('min-w-0 max-w-max flex-[1_1_5.25rem] truncate', current && 'font-medium')}>{label}</span>
           {figure ? <span className={clsx('numeric shrink-0', current && 'font-medium')} data-history-figure="">{figure}</span> : null}
           {runDetail ? <span className={clsx('numeric shrink-0 text-[11px]', current ? 'text-secondary' : 'text-muted')}>{runDetail}</span> : null}
+          {current && runDetail ? nowMark : null}
         </span>
         {bookmarked ? <Bookmark aria-hidden="true" className="h-3 w-3 shrink-0 fill-current text-secondary" data-history-row-bookmark="" /> : null}
         {annotation ? (
@@ -160,7 +164,7 @@ function HistoryRowBase({
           </span>
         ) : null}
         {/* One word marks the place; every other row is numbered. A folded run gives the seat to its toggle. */}
-        {current ? <span aria-hidden="true" className="shrink-0 text-[11px] font-medium text-primary">{HISTORY_NOW_LABEL}</span>
+        {current ? runDetail ? null : nowMark
           : runStart === undefined ? <span aria-hidden="true" className="numeric shrink-0 text-[11px] text-muted">{index + 2}</span> : null}
         <HistoryPhaseBadge phase={phase} />
       </button>

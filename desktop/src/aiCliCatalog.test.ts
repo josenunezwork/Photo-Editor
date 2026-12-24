@@ -471,7 +471,8 @@ describe('CLIs installed with a version manager', () => {
     const list = async () => (await createCliAccounts({ ...nodeCliAccountsDeps(nodePath.join(person, 'data')), home: person, refusedAt: id => accountRefusal(id, person),
       stat: path => (path.startsWith(person) ? nodeCliAccountsDeps(nodePath.join(person, 'data')).stat(path) : Promise.resolve(null)) }).list()).clis;
     const agy = put('.local/bin/agy', says('1.5.29'));
-    expect((await list()).find(cli => cli.id === 'agy')).toEqual({ id: 'agy', installed: true, version: '1.5.29', signedIn: 'unknown' });
+    // A launcher script's answer is not the version of what it starts next, so none is given.
+    expect((await list()).find(cli => cli.id === 'agy')).toEqual({ id: 'agy', installed: true, signedIn: 'unknown' });
     chmodSync(nodePath.dirname(agy), 0o775);
     const refused = (await list()).find(cli => cli.id === 'agy');
     expect(refused).toEqual({ id: 'agy', installed: false, signedIn: 'unknown', refusedAt: '~/.local/bin' });
@@ -719,6 +720,7 @@ function fake(): Fake {
   f.deps = {
     home: HOME,
     refusedAt: () => null,
+    isNative: async () => true,
     stat: path => Promise.resolve(f.installed.get(path) ?? null),
     version: path => (f.versions.has(path) ? Promise.resolve(f.versions.get(path)!) : Promise.reject(new Error('no'))),
     sandboxed: (path, args) => {

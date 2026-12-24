@@ -12,6 +12,8 @@ import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/cover
 import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 
+import { copyForRedo } from './useDrawableTarget';
+
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
 /** How long changes from the options bar or a color picker gather before they redraw the gradient. */
@@ -146,6 +148,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
       reverse: toolOptions.gradientReverse,
       dither: toolOptions.gradientDither,
       stops: toolOptions.gradientStops,
+      maskInverted: target.kind === 'mask' && target.layer.maskProperties?.inverted === true,
     };
     const selection = document?.selection ?? null;
     const clipShift = selection ? selectionClipTexelShift(target.layer, target.width, target.height) : null;
@@ -207,6 +210,16 @@ export function useGradientEdit(ports: GradientEditPorts) {
     return true;
   }, []);
 
+  /** Copies the pixels under the gradient, which leaves the layer only once the copy's memory is certain. */
+  const copyUnder = useCallback((target: DrawableTarget, session: GradientSession | null, backupId: string) => {
+    const { copyTarget, restoreTarget } = portsRef.current;
+    copyTarget(target, backupId);
+    if (!session) return;
+    restoreTarget(target, session.backupId);
+    // Into the same memory, so this one cannot be refused.
+    copyTarget(target, backupId);
+  }, []);
+
   const previewLineRef = useRef<GradientLine | null>(null);
   /** Shows the gradient on the layer. The first call paints at once; later ones paint once per frame. */
   const previewLine = useCallback((next: GradientLine, pointerId: number) => {
@@ -225,7 +238,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
       frameRef.current = window.requestAnimationFrame(repaint);
       return;
     }
-    const { blocked, copyTarget, getDrawableTarget, restoreTarget } = portsRef.current;
+    const { blocked, getDrawableTarget } = portsRef.current;
     const target = getDrawableTarget();
     if (!target || blocked) return;
     const session = dragRef.current ? liveSession() : null;
@@ -233,14 +246,13 @@ export function useGradientEdit(ports: GradientEditPorts) {
     const backupId = createId('gradient-backup');
     let staged = false;
     const outcome = paint(target, next, true, () => {
-      if (session) restoreTarget(target, session.backupId);
-      copyTarget(target, backupId);
+      copyUnder(target, session, backupId);
       staged = true;
     });
     if (!staged) return;
     previewRef.current = { pointerId, target, backupId, cancelId: session?.finalId ?? backupId };
     if (outcome === null) cancelPreview();
-  }, [cancelPreview, endSession, liveSession, paint]);
+  }, [cancelPreview, copyUnder, endSession, liveSession, paint]);
 
   /**
    * Writes the gradient as one History step, or replaces the session's step. The replaced step frees
@@ -255,10 +267,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
     let staged = false;
     const stage = () => {
       if (preview) restoreTarget(target, backupId);
-      else {
-        if (session) restoreTarget(target, session.backupId);
-        copyTarget(target, backupId);
-      }
+      else copyUnder(target, session, backupId);
       staged = true;
     };
     const outcome = paint(target, next, false, stage);
@@ -284,7 +293,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
       if (discardUnchanged(target, backupId, written)) return;
     }
     const finalId = createId('gradient-final');
-    copyTarget(target, finalId);
+    const hasFinal = copyForRedo(() => copyTarget(target, finalId));
     const key = session?.key ?? createId('gradient-edit');
     const startContext = session?.startContext ?? useEditorStore.getState().documentStartContext;
     // The replaced step carried the blank canvas back on Undo; its replacement must too.
@@ -299,7 +308,8 @@ export function useGradientEdit(ports: GradientEditPorts) {
       { coalesceKey: key, consumesFreshCanvas: target.kind === 'layer' },
     );
     const store = useEditorStore.getState();
-    if (!store.document || !store.resourceBridge || store.history.undoStack.at(-1)?.coalesceKey !== key) {
+    // Without the final copy a cancelled handle drag could not put this gradient back, so it is finished as it stands.
+    if (!hasFinal || !store.document || !store.resourceBridge || store.history.undoStack.at(-1)?.coalesceKey !== key) {
       endSession();
       return;
     }
@@ -310,7 +320,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
       key, backupId, finalId, paintKey: gradientPaintKey(portsRef.current), startContext,
     };
     setLine(next);
-  }, [endSession, paint]);
+  }, [copyUnder, endSession, paint]);
 
   const rewrite = useCallback((next: GradientLine) => {
     const session = liveSession();
@@ -320,7 +330,13 @@ export function useGradientEdit(ports: GradientEditPorts) {
       if (session) setLine(session.line);
       return;
     }
-    write(target, next, session);
+    try {
+      write(target, next, session);
+    } catch (error) {
+      // Refused: the old gradient is still on the layer, so its handles go back to it.
+      setLine(session.line);
+      throw error;
+    }
   }, [cancelPreview, liveSession, write]);
 
   /** The release of a new gradient's drag. */

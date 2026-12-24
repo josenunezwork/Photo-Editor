@@ -28,6 +28,9 @@ describe('askRouteLine', () => {
     expect(askRouteLine({ ...base, imageService: 'Gemini' })).toBe('Image engine · usually a few minutes');
   });
   it('omits the cost when the cap is unknown or zero', () => {
+    expect(askRouteLine({ ...base, minutes: 3, imageCapMicros: 2_000_000, imageService: 'Google, through your Antigravity sign-in', agyPlan: true })).toBe('Image engine · about 3 minutes · pictures use your Antigravity plan');
+    expect(askTurnRouteLine({ route: 'engine', imageAllowanceMicros: 2_000_000, agyPlan: true })).toBe('Sent to the image engine · pictures use your Antigravity plan');
+    expect(askTurnRouteLine({ route: 'engine', imageAllowanceMicros: 0, agyPlan: true })).toBe('Sent to the image engine · paid images off');
     expect(askRouteLine({ ...base, imageCapMicros: 0 })).toBe('Image engine · usually a few minutes');
     expect(askRouteLine({ ...base, imageCapMicros: Number.NaN })).toBe('Image engine · usually a few minutes');
   });

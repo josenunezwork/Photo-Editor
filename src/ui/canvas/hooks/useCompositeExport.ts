@@ -56,7 +56,7 @@ export interface ExportPreviewPixelsRequest {
 }
 
 export interface CompositeExportActions {
-  readonly readExportPreviewPixels: (request: ExportPreviewPixelsRequest) => Promise<import('@/lib/export/encode').PixelBuffer | null>;
+  readonly readExportPreviewPixels: (request: ExportPreviewPixelsRequest) => Promise<import('@/lib/export/exportFormats').PixelBuffer | null>;
   readonly runCompositeExport: (request: InteractiveExportRequest) => Promise<void>;
   readonly exportComposite: (request: ExportRequest) => Promise<void>;
   readonly exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<ExportDeliveryOutcome>;

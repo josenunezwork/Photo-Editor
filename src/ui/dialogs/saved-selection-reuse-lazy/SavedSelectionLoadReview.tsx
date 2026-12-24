@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useRef, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, MousePointerSquareDashed, TriangleAlert } from 'lucide-react';
+import { MousePointerSquareDashed, TriangleAlert } from 'lucide-react';
 
 import {
   decodeSavedSelectionCoverage,
   EMPTY_SAVED_SELECTIONS,
-  savedSelectionSummary,
   type SavedSelection,
 } from '@/model/SavedSelection';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 import { Checkbox, Select, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DialogChecklist, DialogDetails, DialogEmptyState, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { SAVED_SELECTION_DIALOG_COPY, savedSelectionSlotAddressLine } from '@/ui/dialogs/savedSelectionDialogCopy';
 import { SAVED_SELECTION_LOAD_REVIEW_COPY as COPY } from './savedSelectionLoadReviewCopy';
 import type { LoadRow } from './savedSelectionLoadReviewModel';
@@ -24,6 +23,7 @@ export interface SavedSelectionLoadReviewProps {
   actions: HTMLElement | null;
   admit: () => boolean;
   renewed: (request: SavedSelectionDialogRequest) => void;
+  loaded: () => void;
 }
 
 const PREVIEW_W = 144;
@@ -45,11 +45,6 @@ function parseDimensionsFromLabel(label: string): string | null {
   if (!afterDash) return null;
   const dims = afterDash.split(' · ')[0]?.trim();
   return dims || null;
-}
-
-function parseSummaryFromLabel(label: string): string | null {
-  const afterDash = label.split(' — ')[1]?.trim();
-  return afterDash || null;
 }
 
 function formatOptionLabel(row: LoadRow, entry: SavedSelection | undefined): string {
@@ -235,7 +230,7 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
   // empty state says why and how to store one, and Apply is not offered.
   const hasRows = view.rows.length > 0;
 
-  // The host focuses Done while this review loads. Enter should load the selection, so hand that focus to Apply
+  // The host focuses Cancel while this review loads. Enter should load the selection, so hand that focus to Apply
   // once it exists; focus the person has moved since stays where they put it.
   const applyRef = useRef<HTMLButtonElement>(null);
   const handedFocusRef = useRef(false);
@@ -265,32 +260,8 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
       ? COPY.empty
       : COPY.none;
 
-  const storageSummary = selectedEntry
-    ? savedSelectionSummary(selectedEntry)
-    : selected
-      ? parseSummaryFromLabel(selected.label)
-      : null;
-
-  const detailFacts: DialogFact[] = [];
-  if (selected) {
-    detailFacts.push({ label: COPY.slotLabel, value: COPY.slotValue(selected.slot), tone: 'muted' });
-  }
-  if (storageSummary) {
-    detailFacts.push({ label: COPY.storageLabel, value: storageSummary, tone: 'muted' });
-  }
-  detailFacts.push({
-    label: view.ready ? COPY.currentBoundsLabel : COPY.lastReviewedBoundsLabel,
-    value: view.bounds
-      ? COPY.boundsCompact(view.bounds.x, view.bounds.y, view.bounds.w, view.bounds.h)
-      : view.hasSelection
-        ? COPY.empty
-        : COPY.none,
-    tone: 'muted',
-  });
-
   const hasStatus = Boolean(view.applyOutcome || view.message);
   const statusIsWarn = !view.ready && Boolean(view.message);
-  const statusIsSuccess = view.ready && Boolean(view.applyOutcome) && !view.message;
 
   return (
     <div className="space-y-4">
@@ -357,12 +328,9 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
           />
 
           <DialogDetails summary={COPY.detailsSummary}>
-            <div className="space-y-2">
-              <DialogChecklist facts={detailFacts} label={COPY.detailsFactsLabel} />
-              <div className="space-y-1 px-1 text-[11px] leading-4 text-muted">
-                {selected ? <p className="break-words">{savedSelectionSlotAddressLine(selected.slot)}</p> : null}
-                <p>{SAVED_SELECTION_DIALOG_COPY.continuingLoadDescription}</p>
-              </div>
+            <div className="space-y-1 px-1 text-[11px] leading-4 text-muted">
+              <p>{SAVED_SELECTION_DIALOG_COPY.loadDescription}</p>
+              {selected ? <p className="break-words">{savedSelectionSlotAddressLine(selected.slot)}</p> : null}
             </div>
           </DialogDetails>
         </>
@@ -375,23 +343,16 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
         className={
           hasStatus
             ? 'flex items-start gap-2 rounded-floating px-3 py-2 text-[12px] leading-5 text-primary ' +
-              (statusIsWarn ? 'bg-warn-surface' : statusIsSuccess ? 'bg-success-surface' : 'bg-control-fill')
+              (statusIsWarn ? 'bg-warn-surface' : 'bg-control-fill')
             : '!mt-0 sr-only'
         }
         role="status"
       >
         {statusIsWarn ? (
           <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
-        ) : statusIsSuccess ? (
-          <Check aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" strokeWidth={2} />
         ) : null}
         <div className="min-w-0 flex-1 break-words">
-          {view.applyOutcome ? (
-            <div>
-              <h3 className="text-[11px] font-medium text-secondary">{COPY.latestApply}</h3>
-              <p>{view.applyOutcome}</p>
-            </div>
-          ) : null}
+          {view.applyOutcome ? <p>{view.applyOutcome}</p> : null}
           {view.message ? <p>{view.message}</p> : null}
         </div>
       </div>

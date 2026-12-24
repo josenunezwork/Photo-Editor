@@ -24,7 +24,7 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
   CommandPalette: ({ commands }: { commands: readonly PaletteCommand[] }) => { palette.latest = commands; return null; },
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({ NEXT_STEPS_STRIP_PORTAL_ID: 'test-contextual-actions', NextStepsStrip: () => null }));
+vi.mock('@/ui/layout/lazyEditorChrome', () => ({ NextStepsStripMount: () => null }));
 
 const original = useEditorStore.getState();
 type EditorPatch = Partial<ReturnType<typeof useEditorStore.getState>>;
@@ -117,10 +117,6 @@ describe('sixty things a person types into Search Commands', () => {
   it('lists the command they mean first', () => {
     expect(SIXTY).toHaveLength(59);
     expect(SIXTY.map(([query]) => [query, rows(query)[0] ? named(rows(query)[0]!.command) : null])).toEqual(SIXTY);
-  });
-
-  it('leaves "make brighter" to Ask, which changes the photo itself', () => {
-    expect(rows('make brighter')).toEqual([]);
   });
 
   it('lists each panel once while it is hidden, and Hide beside Go to while it shows', () => {

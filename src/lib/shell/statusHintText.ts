@@ -2,7 +2,7 @@ import { type SelectionToolId, isSelectionTool } from '@/lib/selection/selection
 import { shortcutAccessibleLabel } from '@/lib/shell/shortcutAria';
 import { shortcutGlyphLabel, SHORTCUTS, currentPlatformLabel, shortcutPlatform, altKeyName, TOOL_SHORTCUTS } from '@/lib/shell/shortcutLabels';
 import { AskAreaHintMode, AskAreaFinderState, StatusHintContext, QUICK_MASK_REFUSAL_HINT, GRADIENT_TARGET_REQUIRED_HINT, ToolTooltipMeta, StatusHintMeta } from '@/lib/shell/statusHints';
-import { type ToolId, toolHasFamily, TOOL_LABELS, toolsInFamily } from '@/model/toolRegistry';
+import { type ToolId, type ToolIdInFamily, toolHasFamily, TOOL_LABELS, toolsInFamily } from '@/model/toolRegistry';
 
 
 export const WAND_TOOL_HINT = 'Click to select similar pixels; hover to preview.';
@@ -38,19 +38,17 @@ export function askAreaHintText(
   return 'Drag to add · ' + key + '-drag to take away · Esc finishes';
 }
 /** What a drag does with each effect brush, whichever of its modes is on. */
-function effectBrushAction(tool: ToolId, platform: string): string {
+function effectBrushAction(tool: ToolIdInFamily<'effect-brush'>, platform: string): string {
   switch (tool) {
     case 'blurSharpen': return 'Drag to blur or sharpen (' + altKeyName(platform) + ' swaps them), Shift-click for a line';
     case 'dodgeBurn': return 'Drag to lighten or darken, Shift-click for a line';
     case 'smudge': return 'Drag to smear color, Shift-click for a line';
     case 'sponge': return 'Drag to add or remove color, Shift-click for a line';
-    default: return 'Drag to apply the effect';
   }
 }
-/** The `maskState` of a layer's own mask. Off wins: a disabled mask shows no stroke, inverted or not. */
-
-export function maskHintState(layer: { maskEnabled: boolean; maskProperties?: { inverted?: boolean; }; } | null): StatusHintContext['maskState'] {
-  return !layer ? undefined : !layer.maskEnabled ? 'off' : layer.maskProperties?.inverted ? 'inverted' : undefined;
+/** The `maskState` of a layer's own mask: a disabled mask shows no stroke. */
+export function maskHintState(layer: { maskEnabled: boolean } | null): StatusHintContext['maskState'] {
+  return layer && !layer.maskEnabled ? 'off' : undefined;
 }
 function canEditRasterLayer(context: StatusHintContext): boolean {
   return context.activeLayer?.type === 'raster' && !context.activeLayer.locked;
@@ -168,10 +166,9 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
       if (context.maskState === 'off') {
         return 'This mask is off: strokes change it, but show only once you enable it.';
       }
-      const inverted = context.maskState === 'inverted';
       const result = activeTool === 'eraser'
-        ? 'Drag to ' + (inverted ? 'reveal' : 'hide')
-        : inverted ? 'Black reveals, white hides, ' + SHORTCUTS.swapColors + ' swaps' : 'Black hides, white reveals, ' + SHORTCUTS.swapColors + ' swaps';
+        ? 'Drag to hide'
+        : 'Black hides, white reveals, ' + SHORTCUTS.swapColors + ' swaps';
       return result + '; Shift-click draws a line, Esc resets it; ' + sizes;
     }
 
@@ -291,7 +288,8 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     return 'Drag to pan; Space pans from most tools; double-click the Hand tool to fit.';
   }
 
-  return 'Choose a tool or command to continue editing.';
+  // A new tool stops the type check here until it has a hint.
+  return activeTool satisfies never;
 }
 
 export function toolTooltipMeta(tool: ToolId, context: StatusHintContext): ToolTooltipMeta {

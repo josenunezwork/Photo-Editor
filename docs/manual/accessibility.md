@@ -111,7 +111,8 @@ currently active tool, and **↑ / ↓** move between tools with **Home** and **
 Moving with the arrows explores tools without changing the active tool or abandoning an unfinished
 path. **Enter** or **Space** chooses the focused tool. **Escape** returns to the visible canvas
 with the current tool unchanged. The Essentials **More tools** trigger opens a menu; Escape within
-that menu first returns to its trigger. In Pro every stop is a tool. Focused tools are revealed
+that menu first returns to its trigger. In Pro every stop is a tool; where
+related tools share a button, **→** opens the others. Focused tools are revealed
 within the rail without scrolling the page.
 
 In Layers, Tab from an unfinished opacity slider reaches **Finish Opacity** and **Cancel Opacity**.
@@ -258,7 +259,7 @@ on its × as it opens, the × tooltip stays hidden until your first key press or
 the dialog, so it never covers the title; hovering the × or tabbing back to it shows the tooltip as
 usual. A dialog opens with its
 first meaningful field focused and its existing value selected, so the first thing you type replaces
-it rather than being appended. Confirmations are the deliberate exception: Close Document and the
+it rather than being appended. Confirmations are the deliberate exception: Close Photo and the
 other destructive confirmations open on **Cancel**.
 
 Clear History identifies the reviewed document and timeline and opens on Cancel. A changed timeline

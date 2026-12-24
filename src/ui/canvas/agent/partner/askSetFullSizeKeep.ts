@@ -4,6 +4,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePartner/documentUnits';
 import type { CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
+import type { CutoutOpeningPlan } from '@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte';
 import type { SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutGrid';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import type { AskSetBackgroundFillIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
@@ -42,6 +43,12 @@ export interface AskSetWorkingCutoutSeed {
   readonly seedGrid: SubjectCutoutGrid | null;
   readonly details: CutoutDetailMask | null;
   readonly hasFace: boolean;
+  /** The face check could not run: `hasFace` false does not mean there is nobody. */
+  readonly faceUnchecked?: boolean;
+  /** `litBackdropCutout` ran and kept enclosed areas, so the release never opens them. */
+  readonly litBackdropChecked?: boolean;
+  /** Enclosed openings decided once on the fixed 512-px grid for both draft and full-size Keep. */
+  readonly openings?: CutoutOpeningPlan;
   readonly matteConfidence: 'high' | 'low' | 'none';
   readonly sourceBorderContact: number;
 }
@@ -169,6 +176,20 @@ async function computeFullSizeBackgroundFillRgba(
     for (let i = 0; i < fullAlpha.length; i += 1) {
       if (tightenedFull[i] === 0 && fullAlpha[i]! <= 44) fullAlpha[i] = 0;
     }
+  }
+  // The working matte is smoothed and enlarged, and the refinement reaches only a few working pixels: the backdrop it
+  // carried (the wall inside a handle, a band along the outline) comes along. Enclosed openings are decided once on the
+  // fixed 512-px grid (shared with the draft), while the edge itself is refined at full size. Arms and hair around a
+  // face enclose skin-toned and blurred background that colour cannot settle.
+  if (!cutout.sourceAlphaCutout && !cutout.hasFace && !cutout.faceUnchecked) {
+    const { NO_CUTOUT_OPENINGS, planCutoutOpenings, releaseBackdropInMatte } = await import('@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte');
+    const openings = cutout.openings
+      ?? (cutout.litBackdropChecked
+        ? NO_CUTOUT_OPENINGS
+        : validWorkingPixels
+          ? planCutoutOpenings(cutout.workingWidth, cutout.workingHeight, validWorkingPixels, cutout.workingAlpha)
+          : planCutoutOpenings(width, height, fullRgba, fullAlpha));
+    releaseBackdropInMatte(width, height, fullRgba, fullAlpha, openings);
   }
   if (shadowWorking) {
     const shadowFull = upsampleAlpha8Bilinear(
@@ -430,7 +451,9 @@ export async function renderAskSetInspectionPair(
       cutoutAlpha: request.cutout?.workingAlpha,
       cutoutWidth: request.cutout?.workingWidth, cutoutHeight: request.cutout?.workingHeight,
       sourceAlphaCutout: request.cutout?.sourceAlphaCutout,
-      hasFace: request.cutout?.hasFace, matteConfidence: request.cutout?.matteConfidence ?? 'none',
+      hasFace: request.cutout?.hasFace, faceUnchecked: request.cutout?.faceUnchecked,
+      litBackdropChecked: request.cutout?.litBackdropChecked, cutoutOpenings: request.cutout?.openings,
+      matteConfidence: request.cutout?.matteConfidence ?? 'none',
       sourceBorderContact: request.cutout?.sourceBorderContact ?? 0,
       backgroundFill: request.backgroundFill, toneAdjustment: request.toneAdjustment,
       operations: request.operations, geometrySize: request.geometrySize ?? document, previewMaxEdge: maxEdge,

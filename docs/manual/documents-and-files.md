@@ -297,18 +297,21 @@ opened from, and where it is saved. A document opened from a project photo also 
 
 ### Closing
 
-Close with the tab's **×** (tooltip **Close Document**, or **Close Document (unsaved changes)** when
-dirty), by middle-clicking the tab, or via **File ▸ Close Document** — which is classed as a
+In the Mac app **Cmd+W** (**File ▸ Close Photo** in the system menu bar) closes the photo and **Shift+Cmd+W** the
+window; with no photo open Cmd+W closes the window.
+
+Close with the tab's **×** (tooltip **Close Photo**, or **Close Photo (unsaved changes)** when
+dirty), by middle-clicking the tab, or via **File ▸ Close Photo** — which is classed as a
 *destructive* command because it discards the document with its layers and undo history.
 
-Right-click a tab, or press **Shift+F10** on it, for **Close Document**, **Close Others**, **Close to the
+Right-click a tab, or press **Shift+F10** on it, for **Close Photo**, **Close Others**, **Close to the
 Right**, **Close Saved** and **Duplicate**, plus **Show in “&lt;project&gt;”** for a project photo. The rows that
 close several tabs close them one at a time, each with its own question when it has unsaved changes;
 **Cancel** on any of them leaves that tab and the rest open. **Duplicate** opens an unsaved copy in a new tab,
 with its own History and no link to the original's file or project. **File ▸ Duplicate Document** does the same for
 the open document. **Show in “&lt;project&gt;”** opens the project at that photo.
 
-A dirty tab raises the **Close Document** dialog: *“&lt;title&gt;” has unsaved changes. They will be
+A dirty tab raises the **Close Photo** dialog: *“&lt;title&gt;” has unsaved changes. They will be
 lost if you close without saving.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
 
 **Save and Close** appears only for a project opened from a file on this device through the File
@@ -675,7 +678,8 @@ A DNG named `.tif` is read as the RAW it is.
 ### Quick Export and Quick Export PNG
 
 **File ▸ Quick Export** (`Alt+Shift+Cmd/Ctrl+E`) repeats your last **Export Image** settings (or
-opens **Export Image** when none are remembered or the remembered scope no longer applies).
+opens **Export Image** when none are remembered or the remembered scope no longer applies). When the file is smaller than the photo, the notice gives its size.
+The first export starts at the photo's own size; later ones start from your last settings.
 **File ▸ Quick Export PNG** encodes the visible document composite as a lossless PNG at native size
 and downloads it immediately. No dialog, no options.
 
@@ -684,16 +688,16 @@ and downloads it immediately. No dialog, no options.
 **File ▸ Export Image…** opens the **Export Image** dialog. In Search Commands the same
 command also answers to the alias **Export As** (`editor.file.export-as`).
 
-In the Essentials workspace it opens in a simple form: the preview with its **File size**, the
-file name, format, quality where the format has one, scale or width and height, and **Cancel** and **Export Image**. One **More export options** control switches to the full form described below, and the
-choice is remembered; in Pro the dialog always opens in the full form. When the simple form hides an
-active setting (a queued size, an extra format, a size limit, a non-Document scope and so on), one *“Also exporting: …”* line names it, and the export still writes exactly what the full form would.
+It opens on the preview, the presets, the file name, the format, quality with the file size where the format
+has one, and the export size. **More options** unfolds the rest, described below, and the
+choice is remembered; Pro also always shows the background, the bit depth and **Show preview on**. When a folded section holds an
+active setting (a queued size, an extra format, a size limit, a non-Document scope and so on), one *“Also exporting: …”* line names it, and the export still uses it.
 
-The full form has a live preview on the left (with a **Show preview on** choice of **Grid**, **White**,
-or **Black**, and a **File size** readout) and the controls on the right. On a viewport at least 768 px wide and 640 px tall the preview stays in view while the
+The live preview is on the left (**Show preview on** offers **Grid**, **White**
+or **Black**) and the controls are on the right. On a viewport at least 768 px wide and 640 px tall the preview stays in view while the
 settings column scrolls, so the picture you are judging does not leave the screen.
 
-**Export scope.** Under **Source and Color** in the full form; the Width and Height of every queued size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a
+**Export scope.** Under **More options**, in **Source and Color**; the Width and Height of every queued size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a
 remembered scope no longer applies the dialog falls back and says so: *"Selection export was remembered, but
 this document has no active selection. Using the whole image instead."* and the equivalent for Layer.
 
@@ -881,7 +885,7 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 - `quick export` → Quick Export and Quick Export PNG
 - `recovery` or `autosave` → Review Recovery Copies…
 - `openraster` or `photoshop` → the Export Layered File formats
-- `close document` → Close Document
+- `close photo` → Close Photo
 - `duplicate document` → Duplicate Document
 - `revert`, `restore original` → Revert to Saved
 - `document info` → Document Info…
@@ -907,7 +911,7 @@ but it could not be decoded.
 **"“`<name>`” is too large to open, even in part. The file is unchanged."** — No layer fits, or the file breaks
 a limit that a copy cannot get around.
 
-**"“`<name>`” needs more graphics memory than this device has free. The file is unchanged. Close other documents, then open it again."** — The
+**"“`<name>`” needs more graphics memory than this device has free. The file is unchanged. Close other photos, then open it again."** — The
 copy was stopped rather than opened with blank layers.
 
 **"This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy."** — A hard refusal. Save a smaller copy from Photoshop.

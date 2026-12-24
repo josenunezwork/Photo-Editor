@@ -3043,6 +3043,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     minutes: estimate.minutes,
     imageCapMicros: engineSetup?.allowImageServices ? engineSetup.maxImageCostMicros : null,
     imageService: approvedImageServiceDisplayName(engineSetup?.imageServiceName, connection.worker),
+    agyPlan: (connection.worker?.imageService?.provider ?? engineSetup?.imageServiceName?.split(' / ')[0]) === 'agy',
   });
   // Where the latest request actually ran, held in memory only (never stored with the thread). It becomes 'device' only
   // once Ask's own session runs that request with its local route, and 'other' for good once that request reaches a

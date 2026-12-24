@@ -25,7 +25,7 @@ import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, rea
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
-import { exportFileNameDraft, saveTextFile, sourcePhotoExportFormat, type ExportFormat } from '@/lib/export/encode';
+import { exportFileNameDraft, saveTextFile, sourcePhotoExportFormat, type ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
@@ -130,7 +130,7 @@ import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/w
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
-import { NextStepsStripMount } from '@/ui/canvas/overlay/NextStepsStripMount';
+import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,
@@ -226,14 +226,12 @@ const importCommandAliases = () => import('@/lib/command/commandAliases');
 /** A logo lands as a mark on the photo, not over it: this share of its width or height, whichever fills first. */
 const BRAND_LOGO_SHARE = 0.4;
 
-// The recipe catalog (~105 kB source) is menu-action data, not menu chrome:
-// only the copy/download recipe-pack and LLM-prompt actions read it. Loading
-// it inside those callbacks keeps `src/lib/automation/recipe/recipes` out of
-// the entry chunk (the automation workspace chunk still owns it at runtime).
-// The service worker precaches every chunk, so the awaited import resolves
-// from cache well inside the browser's transient-activation window for
-// clipboard writes.
-const importAutomationRecipes = () => import('@/lib/automation/recipe/recipes');
+// The recipes and the tool manifest are menu-action data, not menu chrome: only
+// the copy/download recipe-pack and LLM-prompt actions read them, inside their
+// callbacks. They sit in the automation bridge's chunk, which every visit loads
+// after the first screen, so the awaited import resolves well inside the
+// browser's transient-activation window for clipboard writes.
+const importRecipePackText = () => import('./menuBar/recipePackText');
 
 // ── 2. Catalog metadata and helpers ──────────────────────────────────────────
 
@@ -1762,44 +1760,32 @@ export function MenuBar() {
 
     copyEditorHandoffText(payload.text);
   }, [copyEditorHandoffText]);
-	  const automationRecipePackText = useCallback(async () => {
-	    const { AUTOMATION_LLM_TOOL_MANIFEST, BUILT_IN_AUTOMATION_RECIPES, loadCustomAutomationRecipes } = await importAutomationRecipes();
-	    return JSON.stringify(
-	      {
-	        recipes: [...BUILT_IN_AUTOMATION_RECIPES, ...loadCustomAutomationRecipes()],
-	        toolManifest: AUTOMATION_LLM_TOOL_MANIFEST,
-	      },
-      null,
-      2,
-    );
-  }, []);
   const copyAutomationRecipePack = useCallback(() => {
-    void automationRecipePackText()
-      .then((text) => copyTextToClipboard(text))
+    void importRecipePackText()
+      .then(({ recipePackText }) => copyTextToClipboard(recipePackText()))
       .then(() => actions?.showToast('Copied recipes', 'success'))
       .catch((error: unknown) => {
         actions?.showToast(clipboardErrorMessage(error, 'Could not copy recipes.'), 'error');
       });
-  }, [actions, automationRecipePackText]);
+  }, [actions]);
   const copyLlmAutomationPrompt = useCallback(() => {
-    void importAutomationRecipes()
-      .then(({ AUTOMATION_LLM_TOOL_MANIFEST, automationLlmPrompt }) =>
-        copyTextToClipboard(automationLlmPrompt() + '\n\n' + JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST, null, 2)))
+    void importRecipePackText()
+      .then(({ aiPromptText }) => copyTextToClipboard(aiPromptText()))
       .then(() => actions?.showToast('Copied AI prompt', 'success'))
       .catch((error: unknown) => {
         actions?.showToast(clipboardErrorMessage(error, 'Could not copy AI prompt.'), 'error');
       });
   }, [actions]);
   const downloadAutomationRecipePack = useCallback(() => {
-    void automationRecipePackText()
-      .then((text) => {
-        saveTextFile('gimpshop-automation-recipes.json', text);
+    void importRecipePackText()
+      .then(({ recipePackText }) => {
+        saveTextFile('gimpshop-automation-recipes.json', recipePackText());
         actions?.showToast('Downloaded recipes', 'success');
       })
       .catch(() => {
         actions?.showToast(EDITOR_ERROR.downloadRecipes, 'error');
       });
-  }, [actions, automationRecipePackText]);
+  }, [actions]);
   const copyActiveLayerStatus = useCallback(() => {
     const state = useEditorStore.getState();
     const currentDocument = state.document;

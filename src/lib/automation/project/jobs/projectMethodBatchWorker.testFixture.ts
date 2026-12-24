@@ -5,7 +5,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { sampleTestProof, sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { LibraryProject } from '@/lib/library/types';
 import { AutomationJobCoordinator } from './coordinator';
 import { AutomationJobsDatabase } from './database';

@@ -5,7 +5,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
 import type { LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import { catalogueKeepAllEndToast } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
 import { ProjectMethodInspector } from '@/ui/projects/project-methods-lazy/ProjectMethodInspector';
 import { createLookTimer } from './lookTimer';
@@ -127,8 +127,8 @@ export function ResultWalk(props: ResultWalkProps): ReactElement | null {
     void import('@/ui/projects/catalogue-flow/catalogueKeepAllReady')
       .then(({ keepAllReadyOnPage }) => keepAllReadyOnPage(actions, project, job.id, { onlyOrdinals: new Set([ordinal]) }))
       .then(result => result && result.requested === 1 && result.kept === 1 ? null
-        : catalogueKeepAllEndToast(result, false, null) ?? { message: CATALOGUE_BAND_COPY.keepUnavailable, tone: 'error' as const },
-      () => ({ message: CATALOGUE_BAND_COPY.keepUnavailable, tone: 'error' as const }))
+        : catalogueKeepAllEndToast(result, false, null) ?? { message: PROJECT_STATUS_BAND_COPY.keepUnavailable, tone: 'error' as const },
+      () => ({ message: PROJECT_STATUS_BAND_COPY.keepUnavailable, tone: 'error' as const }))
       .then(refusal => {
         keepingRef.current = false;
         if (!mounted.current) return;

@@ -8,12 +8,10 @@ import {
   DEFAULT_PANEL_DOCK_LAYOUT,
   defaultProPanelDockStackHeight,
   dispatchAutomationPanelCommand,
-  ESSENTIAL_PANEL_DOCK_PANEL_IDS,
   essentialPanelDockPanelLabel,
   hasSavedProPanelDockSplit,
   isAutomationPanelCommandEventDetail,
   isAutomationPanelVisibilityEventDetail,
-  isEssentialPanelDockPanelId,
   isNarrowPanelDockWorkspace,
   loadAutomationPanelCollapsed,
   loadPanelDockLayoutPrefs,
@@ -22,9 +20,7 @@ import {
   PANEL_DOCK_MAX_WIDTH,
   PANEL_DOCK_MIN_WIDTH,
   PANEL_DOCK_NARROW_MAX_WIDTH,
-  PANEL_DOCK_PANEL_IDS,
   type PanelDockBadgeInput,
-  type PanelDockPanelId,
   panelDockRestoreLabel,
   panelDockRestoreTooltip,
   persistPanelDockLayoutPrefs,
@@ -36,7 +32,6 @@ import {
   PRO_PANEL_DOCK_LOWER_PANEL_IDS,
   type ProPanelDockLowerPanelId,
   resetPanelDockAuxiliaryPrefs,
-  visiblePanelDockPanelIds,
   wholeLayerListHeight,
   PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
 } from './panelDock';
@@ -105,34 +100,6 @@ describe('panel dock restore copy', () => {
     expect(panelDockRestoreLabel()).toBe('Show panels');
     expect(panelDockRestoreTooltip()).toBe('Show Layers, Adjust, History, Color, Automation, Scopes, and Navigator panels');
     expect(panelDockRestoreTooltip('essentials')).toBe('Show the Essentials panels: Layers, Adjust, History and Color');
-  });
-});
-
-describe('mode-visible panel ids', () => {
-  it('keeps Essentials focused on core panels and Pro on the complete dock', () => {
-    expect(visiblePanelDockPanelIds('essentials')).toBe(ESSENTIAL_PANEL_DOCK_PANEL_IDS);
-    expect(visiblePanelDockPanelIds('essentials')).toEqual(['layers', 'properties', 'history', 'color']);
-    expect(visiblePanelDockPanelIds('pro')).toBe(PANEL_DOCK_PANEL_IDS);
-    expect(visiblePanelDockPanelIds('pro')).toEqual([
-      'layers',
-      'properties',
-      'history',
-      'color',
-      'scopes',
-      'navigator',
-      'channels',
-      'project',
-    ]);
-  });
-
-  it('recognizes only the four Essentials panel ids', () => {
-    for (const panel of ESSENTIAL_PANEL_DOCK_PANEL_IDS) {
-      expect(isEssentialPanelDockPanelId(panel)).toBe(true);
-    }
-
-    expect(isEssentialPanelDockPanelId('scopes')).toBe(false);
-    expect(isEssentialPanelDockPanelId('navigator')).toBe(false);
-    expect(isEssentialPanelDockPanelId(null)).toBe(false);
   });
 });
 
@@ -549,7 +516,7 @@ describe('panelDockBadgeShowsLabel', () => {
     styleCount: 0,
     visibleLayerCount: 0,
   };
-  const shows = (panel: PanelDockPanelId, overrides: Partial<PanelDockBadgeInput> = {}) =>
+  const shows = (panel: Parameters<typeof panelDockBadgeMeta>[0], overrides: Partial<PanelDockBadgeInput> = {}) =>
     panelDockBadgeShowsLabel(panelDockBadgeMeta(panel, { ...input, ...overrides }));
 
   it('hides a badge with nothing to say', () => {

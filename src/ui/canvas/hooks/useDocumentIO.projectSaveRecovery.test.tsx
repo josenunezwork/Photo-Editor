@@ -20,6 +20,7 @@ import {
 } from '@/ui/projects/projectDocumentLinkage';
 import { noteSaveLeftMaskOut } from '@/ui/projects/projectCollectionSaveState';
 import { saveCurrentDocument } from '@/ui/projects/saveLinkedProjectDocument';
+import { photoWhileOpen } from '@/ui/projects/savePhotoWhileOpen';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 
@@ -101,6 +102,7 @@ beforeEach(async () => {
     captureLibrarySnapshot: vi.fn(async () => ({ tileDocumentId: `saved-${(nextTile += 1).toString()}`, fidelity: 'editable' as const, estimatedBytes: 16 })),
     showToast: vi.fn(),
     saveProject: vi.fn(),
+    capturePhotoAtSave: (taken: Document) => photoWhileOpen(taken, actions),
   } as unknown as typeof actions;
   mountLifecycle();
 });

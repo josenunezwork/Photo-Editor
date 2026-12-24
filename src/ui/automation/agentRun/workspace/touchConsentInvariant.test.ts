@@ -62,7 +62,7 @@ function reviewSurface(relativePath: string): string {
 
 /** Every review surface the invariant covers, keyed by repo-relative name. */
 const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
-  ['agentRun/workspace/AgentWorkspaceShell.tsx', reviewSurface('agentRun/workspace/AgentWorkspaceShell.tsx')],
+  ['agentRun/workspace/AskPanel.tsx', reviewSurface('agentRun/workspace/AskPanel.tsx')],
   ['agentRun/workspace/AgentWorkspacePeekContext.tsx', reviewSurface('agentRun/workspace/AgentWorkspacePeekContext.tsx')],
   ['../canvas/editor-coach-lazy/EditorGuardLine.tsx', reviewSurface('../canvas/editor-coach-lazy/EditorGuardLine.tsx')],
   ['agentRun/creative/partner/AskCanvasStatus.tsx', reviewSurface('agentRun/creative/partner/AskCanvasStatus.tsx')],
@@ -86,7 +86,7 @@ const surface = (name: string): string => {
 const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   'agentRun/creative/partner/AskCanvasStatus.tsx': ['onClick=', 'onStop='],
   'agentRun/creative/partner/AskDecisionSlot.tsx': ['onClick='],
-  'agentRun/workspace/AgentWorkspaceShell.tsx': ['onClose=', 'onRequestSheetMode='],
+  'agentRun/workspace/AskPanel.tsx': ['onClose=', 'onRequestSheetMode='],
   'agentRun/workspace/AgentWorkspacePeekContext.tsx': [],
   '../canvas/editor-coach-lazy/EditorGuardLine.tsx': ['onBlur=', 'onClick=', 'onFocus=', 'onKeyDown=', 'onPointerDown=', 'onPointerEnter=', 'onPointerLeave='],
 };
@@ -126,7 +126,7 @@ describe('the touch-consent invariant (clause 1: no gesture vocabulary)', () => 
 
 describe('the touch-consent invariant (clause 9: the second peek owner asks, it never acts)', () => {
   const CONTEXT = 'agentRun/workspace/AgentWorkspacePeekContext.tsx';
-  const SHELL = 'agentRun/workspace/AgentWorkspaceShell.tsx';
+  const SHELL = 'agentRun/workspace/AskPanel.tsx';
 
   it('gives the run-history owner identity and nothing else', () => {
     const source = surface(CONTEXT);

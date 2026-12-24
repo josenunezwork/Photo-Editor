@@ -1,6 +1,6 @@
 import { MAX_IMAGE_DATA_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 
-import type { ExportFormat } from './encode';
+import type { ExportFormat } from './exportFormats';
 import { exportOutputDimensions } from './exportOptions';
 import { clampExportScale, MAX_EXPORT_SCALE, MAX_WEBP_DIMENSION, MIN_EXPORT_SCALE } from './resolution';
 

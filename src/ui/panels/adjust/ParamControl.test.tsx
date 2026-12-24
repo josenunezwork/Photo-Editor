@@ -6,6 +6,7 @@ import { getOpDefinition, type ParamSpec } from '@/engine/ops/registry';
 import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
+import { colorPickerCopy } from '@/ui/primitives/ColorPickerPopover';
 import { ParamControl } from './ParamControl';
 import { useEffectDraftGesture } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY } from './adjustmentControlCopy';
@@ -23,7 +24,7 @@ beforeEach(() => {
   });
   useEditorStore.getState().setDocument(null);
 });
-afterEach(() => { cleanup(); useEditorStore.getState().setDocument(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); useEditorStore.getState().setDocument(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' | 'photo-filter' | 'oil-paint' = 'exposure') {
   const store = useEditorStore.getState();
@@ -67,15 +68,28 @@ describe('property slider native history gestures', () => {
     act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.25);
     act(() => useEditorStore.getState().redo()); expect(control.value()).toBe(0.3);
   });
-  it('groups held-key repeat into one transaction and starts a new one for the next press', () => {
+  it('makes a held key and the taps after it one step, and a pause starts the next', () => {
+    vi.useFakeTimers();
     const control = fixture(); control.slider().focus();
     for (let index = 0; index < 3; index++) fireEvent.keyDown(control.slider(), { key: 'ArrowRight', repeat: index > 0 });
     expect(control.value()).toBe(0.4); expect(historySize()).toBe(0); expect(control.begin).toHaveBeenCalledOnce();
     fireEvent.keyUp(control.slider(), { key: 'ArrowRight' });
     expect(historySize()).toBe(1); expect(control.commit).toHaveBeenCalledOnce();
     fireEvent.keyDown(control.slider(), { key: 'ArrowLeft' }); fireEvent.keyUp(control.slider(), { key: 'ArrowLeft' });
+    expect(control.value()).toBe(0.35); expect(historySize()).toBe(1);
+    act(() => { vi.advanceTimersByTime(1100); });
+    fireEvent.keyDown(control.slider(), { key: 'ArrowRight' }); fireEvent.keyUp(control.slider(), { key: 'ArrowRight' });
     expect(historySize()).toBe(2);
-    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.4);
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.35);
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.25);
+    act(() => useEditorStore.getState().redo()); expect(control.value()).toBe(0.35);
+  });
+  it('leaves no step when the taps come back to where they began', () => {
+    const control = fixture(); control.slider().focus();
+    const tap = (key: string) => { fireEvent.keyDown(control.slider(), { key }); fireEvent.keyUp(control.slider(), { key }); };
+    tap('ArrowRight'); tap('ArrowLeft');
+    expect(control.value()).toBe(0.25); expect(historySize()).toBe(0); expect(useEditorStore.getState().effectDraft).toBeNull();
+    tap('ArrowLeft'); expect(historySize()).toBe(1);
     act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.25);
   });
   it('settles a changed keyboard gesture on focus loss but does not begin one on focus or navigation', async () => {
@@ -86,16 +100,22 @@ describe('property slider native history gestures', () => {
     expect(historySize()).toBe(1); expect(useEditorStore.getState().effectDraft).toBeNull();
     fireEvent.keyUp(control.slider(), { key: 'ArrowRight' }); expect(control.commit).toHaveBeenCalledOnce();
   });
-  it('covers Home/End and Page keys, including a no-change endpoint', () => {
+  it('keeps Home and End as steps of their own, and an end stop that changes nothing as none', () => {
     const control = fixture(); control.slider().focus();
     fireEvent.keyDown(control.slider(), { key: 'PageUp' }); fireEvent.keyUp(control.slider(), { key: 'PageUp' });
     expect(control.value()).toBe(0.75); expect(historySize()).toBe(1);
+    // Page keys only step further, so a tap beside one is the same run.
+    fireEvent.keyDown(control.slider(), { key: 'ArrowRight' }); fireEvent.keyUp(control.slider(), { key: 'ArrowRight' });
+    expect(control.value()).toBe(0.8); expect(historySize()).toBe(1);
     fireEvent.keyDown(control.slider(), { key: 'End' }); fireEvent.keyUp(control.slider(), { key: 'End' });
     expect(control.value()).toBe(8); expect(historySize()).toBe(2);
     fireEvent.keyDown(control.slider(), { key: 'ArrowRight' }); fireEvent.keyUp(control.slider(), { key: 'ArrowRight' });
-    expect(historySize()).toBe(2); expect(control.begin).toHaveBeenCalledTimes(2);
+    expect(historySize()).toBe(2); expect(control.begin).toHaveBeenCalledTimes(3);
     fireEvent.keyDown(control.slider(), { key: 'Home' }); fireEvent.keyUp(control.slider(), { key: 'Home' });
     expect(control.value()).toBe(-8); expect(historySize()).toBe(3);
+    fireEvent.keyDown(control.slider(), { key: 'ArrowRight' }); fireEvent.keyUp(control.slider(), { key: 'ArrowRight' });
+    expect(historySize()).toBe(4);
+    for (const value of [-8, 8, 0.8, 0.25]) { act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(value); }
   });
   it('groups pointer track jump and drag together without overwriting the original undo value', () => {
     const control = fixture();
@@ -346,8 +366,13 @@ describe('effect colour picker history', () => {
     const control = fixture('photo-filter');
     const before = control.value() as string;
     const input = screen.getByLabelText(control.spec.label);
-    pick(input, ['#110000', '#220000']);
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Hex' }), { key: 'Escape' });
+    // Tried on the square, not typed and entered: Enter would confirm it.
+    fireEvent.click(input);
+    const square = screen.getByRole('slider', { name: colorPickerCopy.square });
+    fireEvent.keyDown(square, { key: 'PageDown' });
+    fireEvent.keyDown(square, { key: 'PageDown' });
+    expect(control.value()).not.toBe(before);
+    fireEvent.keyDown(square, { key: 'Escape' });
     expect(screen.queryByRole('textbox', { name: 'Hex' })).toBeNull();
     expect(control.value()).toBe(before);
     pick(input, ['#110000', before]); closePicker(input);

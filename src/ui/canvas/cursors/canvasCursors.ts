@@ -203,6 +203,8 @@ const REFUSED: CursorGlyph = {
 
 /** What a tool holds over the photo when it could act there. */
 function heldGlyph(tool: ToolId | null): CursorGlyph {
+  if (tool === null) return CROSSHAIR;
+  if (toolHasFamily(tool, 'brush-cursor')) return BRUSH_CENTER;
   switch (tool) {
     case 'lasso': return LASSO;
     case 'magneticLasso': return MAGNET;
@@ -212,7 +214,9 @@ function heldGlyph(tool: ToolId | null): CursorGlyph {
     case 'pen': return PEN;
     case 'gradient': return GRADIENT;
     case 'shape': return SHAPE;
-    default: return tool && toolHasFamily(tool, 'brush-cursor') ? BRUSH_CENTER : CROSSHAIR;
+    case 'move': case 'transform': case 'marquee': case 'text': case 'directSelect': case 'picker': case 'zoom': case 'hand':
+      return CROSSHAIR;
+    default: return tool satisfies never;
   }
 }
 

@@ -16,6 +16,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { AdjustPanel } from '@/ui/panels/AdjustPanel';
 import { TooltipProvider } from '@/ui/primitives';
+import { colorPickerCopy } from '@/ui/primitives/ColorPickerPopover';
 
 import { undoColorPick } from './undoColorPick';
 import { VECTOR_STYLE_COPY as COPY } from './vectorSectionCopy';
@@ -120,8 +121,13 @@ describe('Vector colour pick history', () => {
   it('leaves no entry when Escape cancels the pick, and the control is ready for the next one', () => {
     renderShapeInspector();
     const before = labels();
-    pickTicks(input(COPY.fillColor), ['#110000', '#220000']);
-    act(() => { fireEvent.keyDown(screen.getByRole('textbox', { name: 'Hex' }), { key: 'Escape' }); });
+    // Tried on the square, not typed and entered: Enter would confirm it.
+    act(() => { fireEvent.click(input(COPY.fillColor)); });
+    const square = screen.getByRole('slider', { name: colorPickerCopy.square });
+    act(() => { fireEvent.keyDown(square, { key: 'PageDown' }); });
+    act(() => { fireEvent.keyDown(square, { key: 'PageDown' }); });
+    expect(shape().fill.color).not.toBe('#ff0000');
+    act(() => { fireEvent.keyDown(square, { key: 'Escape' }); });
     expect(screen.queryByRole('textbox', { name: 'Hex' })).toBeNull();
     expect(shape().fill.color).toBe('#ff0000');
     expect(labels()).toEqual(before);
@@ -277,4 +283,24 @@ describe('Vector colour pick history', () => {
     expect(shape().fill.color).toBe('#ff0000');
     expect(labels().length).toBe(before);
   });
+});
+
+it('makes taps on the gradient dial one step, and none when they come back, without losing the dial', () => {
+  renderShapeInspector(true);
+  const dial = () => screen.getByRole('slider', { name: COPY.gradientAngle + ' dial' });
+  const tap = (key: string) => { fireEvent.keyDown(dial(), { key }); fireEvent.keyUp(dial(), { key }); };
+  const angle = () => { const gradient = shape().fill.gradient; return gradient?.kind === 'linear' ? gradient.angleDeg : null; };
+  const start = angle()!;
+  const depth = useEditorStore.getState().history.undoStack.length;
+  const added = () => useEditorStore.getState().history.undoStack.length - depth;
+  act(() => { dial().focus(); });
+  const element = dial();
+  tap('ArrowRight'); tap('ArrowRight');
+  expect([angle(), added()]).toEqual([start + 2, 1]);
+  tap('ArrowLeft'); tap('ArrowLeft');
+  expect([angle(), added()]).toEqual([start, 0]);
+  // A rebuilt dial would drop the focus, and the next arrow would nudge the layer.
+  expect(document.activeElement).toBe(element);
+  tap('ArrowRight');
+  expect([angle(), added()]).toEqual([start + 1, 1]);
 });

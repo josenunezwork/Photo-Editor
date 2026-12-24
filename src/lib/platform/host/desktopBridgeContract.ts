@@ -38,6 +38,24 @@ export const DESKTOP_MAX_IMAGE_EDGE = 65_535;
 /** Longest engine pairing token. */
 export const DESKTOP_MAX_TOKEN_LENGTH = 512;
 
+/** The agy versions `engine.configure` lets make pictures: `AGY_IMAGE_VERSIONS` in `agyPlan.ts`, which the shell may not import (`agyPlan.test.ts` holds them equal). */
+export const DESKTOP_AGY_IMAGE_VERSIONS: readonly string[] = Object.freeze(['1.6.4']);
+/** How long agy may take to say its version. The shell and the engine use this one limit, so neither calls an agy unreadable that the other reads. */
+export const DESKTOP_AGY_VERSION_WAIT_MS = 15_000;
+/**
+ * What the shell asks the engine it started, over the private message channel between the two processes: `{ ask, id }`,
+ * answered with `{ answer, id, pictures: DesktopPicturesReport | 'checking' }`. Nothing else on this computer can ask.
+ */
+export const ENGINE_PICTURES_QUESTION = 'pictures-in-use';
+/**
+ * Whether these first four bytes begin a compiled program (Mach-O, one or several architectures, or ELF). The version a
+ * launcher script prints says nothing about what it starts next, so only a compiled agy counts as checked.
+ */
+export function isNativeProgramStart(start: Uint8Array): boolean {
+  const word = [...start.subarray(0, 4)].reduce((value, byte) => value * 256 + byte, 0);
+  return start.length >= 4 && [0xcffaedfe, 0xcefaedfe, 0xcafebabe, 0xcafebabf, 0x7f454c46].includes(word);
+}
+
 export const DESKTOP_ERROR_CODES = Object.freeze([
   'bad-request', 'bad-reply', 'unavailable', 'cancelled', 'denied', 'not-found', 'exists',
   'too-large', 'not-configured', 'port-busy', 'failed',
@@ -216,10 +234,20 @@ export const DESKTOP_ENGINE_PLANNERS = Object.freeze(['claude-cli', 'codex-cli',
 export type DesktopEnginePlanner = (typeof DESKTOP_ENGINE_PLANNERS)[number];
 /**
  * What may make pictures for the engine, in the order the Power screen lists them; `none` keeps only the free tools on
- * this Mac. A new source is one entry here plus its words in `PICTURE_SOURCES` (accountsCopy.ts).
+ * this Mac, and `agy` is the Antigravity the person signed in to themselves: no key, and only ever their own choice. A new
+ * source is one entry here plus its words in `PICTURE_SOURCES` (accountsCopy.ts).
  */
-export const DESKTOP_ENGINE_PICTURES = Object.freeze(['gemini', 'openai', 'none'] as const);
+export const DESKTOP_ENGINE_PICTURES = Object.freeze(['gemini', 'openai', 'agy', 'none'] as const);
 export type DesktopEnginePictures = (typeof DESKTOP_ENGINE_PICTURES)[number];
+export type DesktopPictureService = Exclude<DesktopEnginePictures, 'none'>;
+/**
+ * The running engine's own answer. `uses`: what it would make a picture with now, in the order it tries them, wherever it
+ * got the key. `holds`: those, and an Antigravity it had ready since it started but may not use any more, one of whose pictures may
+ * still be finishing. Names only. A service that is resting after a refusal, or whose account is signed out, is still in `uses`.
+ */
+export interface DesktopPicturesReport { readonly uses: readonly DesktopPictureService[]; readonly holds: readonly DesktopPictureService[] }
+/** `checking`: the engine is starting, or has not decided. `unknown`: it gave no answer this app can read. */
+export type DesktopPicturesInUse = DesktopPicturesReport | 'checking' | 'unknown';
 export const DESKTOP_ENGINE_RUNTIMES = Object.freeze(['bundled', 'repo', 'missing'] as const);
 export const DESKTOP_ENGINE_SANDBOXES = Object.freeze(['ready', 'stopped', 'image-missing', 'not-installed'] as const);
 export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-configured'] as const);
@@ -230,11 +258,14 @@ export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-co
  *
  * `pictures` (absent from an older main process): `saved` is the person's choice, null until they make one, when the key
  * switches alone decide as before. `chosen` is what the next start uses: null when nothing can make pictures and nobody
- * chose that, which includes a saved key that is gone or switched off. `choices` lists every source this shell can run,
+ * chose that, which includes a saved key that is gone or switched off, and a saved `agy` that is not installed. `choices` lists every source this shell can run,
  * ready or not.
  *
  * `keysInUse`: the providers whose key the running engine was started with, empty when none runs. A key switched off or
  * forgotten since is still in it, until the engine restarts. Absent from an older main process.
+ *
+ * `picturesInUse`: what the running engine answered when it was asked what makes pictures now, never worked out by the shell.
+ * Null when no engine runs. Compare it with `pictures.chosen`: a choice, a key or a tool can change while an engine runs.
  */
 export interface DesktopEngineSetup {
   readonly runtime: (typeof DESKTOP_ENGINE_RUNTIMES)[number];
@@ -243,6 +274,7 @@ export interface DesktopEngineSetup {
   readonly pictures?: { readonly chosen: DesktopEnginePictures | null; readonly choices: readonly DesktopEnginePictures[]; readonly saved: DesktopEnginePictures | null };
   readonly keyUse: { readonly openai: boolean; readonly gemini: boolean };
   readonly keysInUse?: readonly DesktopKeyProvider[];
+  readonly picturesInUse?: DesktopPicturesInUse | null;
   readonly nativeModels: (typeof DESKTOP_ENGINE_NATIVE_MODELS)[number];
 }
 /**
@@ -511,8 +543,17 @@ function isEnginePlanner(value: unknown): value is DesktopEnginePlanner {
   return isOneOf(DESKTOP_ENGINE_PLANNERS, value);
 }
 
+const isPictureService = (value: unknown): value is DesktopPictureService => isEnginePictures(value) && value !== 'none';
 function isEnginePictures(value: unknown): value is DesktopEnginePictures {
   return isOneOf(DESKTOP_ENGINE_PICTURES, value);
+}
+const isServiceList = (value: unknown): value is readonly DesktopPictureService[] => arrayOf(value, DESKTOP_ENGINE_PICTURES.length, isPictureService) && new Set(value).size === value.length;
+/** What the engine says it makes pictures with, or undefined when it is not such an answer. */
+export function parsePicturesReport(value: unknown): DesktopPicturesReport | 'checking' | undefined {
+  if (value === 'checking') return value;
+  if (!hasExactKeys(value, ['uses', 'holds']) || !isServiceList(value.uses) || !isServiceList(value.holds)) return undefined;
+  const { uses, holds } = value;
+  return uses.every(id => holds.includes(id)) ? { uses: [...uses], holds: [...holds] } : undefined;
 }
 
 /** Undefined when malformed: `chosen` must be a listed choice, and a key may be chosen only while its switch is on. */
@@ -545,7 +586,7 @@ const accountListRequest: Parse<DesktopAccountListRequest> = input => (
 );
 
 const engineSetup: Parse<DesktopEngineSetup> = input => {
-  if (!hasExactKeys(input, ['runtime', 'sandbox', 'planner', 'keyUse', 'nativeModels'], ['pictures', 'keysInUse'])) return undefined;
+  if (!hasExactKeys(input, ['runtime', 'sandbox', 'planner', 'keyUse', 'nativeModels'], ['pictures', 'keysInUse', 'picturesInUse'])) return undefined;
   const { runtime, sandbox, planner, keyUse, nativeModels } = input;
   if (!isOneOf(DESKTOP_ENGINE_RUNTIMES, runtime) || !isOneOf(DESKTOP_ENGINE_SANDBOXES, sandbox)) return undefined;
   if (!isOneOf(DESKTOP_ENGINE_NATIVE_MODELS, nativeModels)) return undefined;
@@ -564,12 +605,16 @@ const engineSetup: Parse<DesktopEngineSetup> = input => {
   const inUse = input.keysInUse;
   const hasInUse = Object.prototype.hasOwnProperty.call(input, 'keysInUse');
   if (hasInUse && !(arrayOf(inUse, DESKTOP_KEY_PROVIDERS.length, isKeyProvider) && new Set(inUse).size === inUse.length)) return undefined;
+  const hasPicturesInUse = Object.prototype.hasOwnProperty.call(input, 'picturesInUse');
+  const picturesInUse = input.picturesInUse === null || input.picturesInUse === 'unknown' ? input.picturesInUse : parsePicturesReport(input.picturesInUse);
+  if (hasPicturesInUse && picturesInUse === undefined) return undefined;
   return {
     runtime, sandbox, nativeModels,
     planner: { chosen: planner.chosen, choices: [...planner.choices], ...(hasSaved ? { saved: planner.saved as DesktopEnginePlanner | null } : {}) },
     ...(pictures === undefined ? {} : { pictures }),
     keyUse: switches,
     ...(hasInUse ? { keysInUse: [...inUse as DesktopKeyProvider[]] } : {}),
+    ...(picturesInUse === undefined ? {} : { picturesInUse }),
   };
 };
 
@@ -585,7 +630,7 @@ const SYSTEM_KEYS = new Set([
   'Cmd+Z', 'Cmd+Shift+Z', 'Cmd+X', 'Cmd+C', 'Cmd+V', 'Alt+Cmd+Shift+V', 'Cmd+A',
 ]);
 /** The words of the rows macOS and main draw. A row or submenu of the page may not pass for one. */
-const SYSTEM_WORDS = /^(?:about|quit|hide|services|settings|preferences|hide others|show all|close|close window|close all|undo|redo|cut|copy|paste|paste and match style|delete|select all|minimi[sz]e|zoom|bring all to front|(?:toggle|enter|exit) full screen)$/u;
+const SYSTEM_WORDS = /^(?:about|quit|hide|services|settings|preferences|hide others|show all|close|close photo|close window|close all|undo|redo|cut|copy|paste|paste and match style|delete|select all|minimi[sz]e|zoom|bring all to front|(?:toggle|enter|exit) full screen)$/u;
 
 /** As in Photoshop for the Mac: Cmd+M is Curves, and main's own Minimize takes Control+Cmd+M. */
 const CURVES = { id: 'editor.image.curves', key: 'Cmd+M' };

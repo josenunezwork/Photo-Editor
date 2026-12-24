@@ -136,6 +136,9 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
   fine: calcBody(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.fine),
 } as const;
 
+/** The element `AppShell` renders for the strip and the pill that takes its place. */
+export const NEXT_STEPS_STRIP_PORTAL_ID = 'contextual-action-bar-portal';
+
 /**
  * The bottom-centre action seat: where the next-steps strip sits,
  * in both disclosure states, and where the instant-effect pill takes its place.
@@ -187,7 +190,7 @@ export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-
 /**
  * The view bar's own element, as `CanvasViewBar` marks it. Ask's manual card
  * measures it to decide whether it stands under seat 1 and so owes the peek
- * inset (`AgentWorkspaceShell`); the census finds the bar by the same marker.
+ * inset (`AskPanel`); the census finds the bar by the same marker.
  */
 export const CANVAS_VIEW_BAR_SELECTOR = '[data-canvas-bottom-controls="true"]';
 

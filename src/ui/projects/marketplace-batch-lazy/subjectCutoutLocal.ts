@@ -45,6 +45,8 @@ export interface ComputeSubjectCutoutOptions {
    */
   readonly onPersonMatte?: (matte: Uint8Array | null) => void;
   readonly onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void;
+  /** The model did not run, so a null face grid does not mean there is nobody. A plain-backdrop cut-out can still follow. */
+  readonly onFaceUnchecked?: () => void;
   readonly onBusyScene?: (scene: BusySubjectSceneEvidence) => void;
   /**
    * Also solves the photo as one product on an unevenly lit backdrop, and answers with that outline when it follows the
@@ -81,6 +83,8 @@ export type SubjectCutoutOutcome = (Omit<NonNullable<ReturnType<typeof chooseMar
   readonly method: SubjectCutoutMethod;
   readonly faceGrid?: FaceConfidenceGridV1;
   readonly guidedByRegion?: boolean;
+  /** `litBackdropCutout` ran and produced a valid outline, so its enclosed-area decisions stand. */
+  readonly litBackdropChecked?: true;
 }) | null;
 
 function hasHint(hint: SubjectCutoutHint | undefined): boolean {
@@ -243,6 +247,7 @@ export async function computeSubjectCutout(
     if (product && faceGridIsProductMarkV1(faceGrid, pixels.width, pixels.height, product, alpha)) faceGrid = null;
   }
   options?.onFaceGrid?.(faceGrid);
+  if (unavailable) options?.onFaceUnchecked?.();
 
   const finish = (found: SubjectCutoutOutcome): SubjectCutoutOutcome => {
     const outcome = onLitBackdrop(found);
@@ -260,8 +265,8 @@ export async function computeSubjectCutout(
     const lit = litBackdropCutout(sourceBuffer);
     signal.throwIfAborted();
     if (!lit || !maskSanity(lit.alpha, pixels).sane) return found;
-    if (found && !lit.beats(found.alpha)) return found;
-    return { alpha: lit.alpha, method: 'plain-background' };
+    if (found && !lit.beats(found.alpha)) return { ...found, litBackdropChecked: true };
+    return { alpha: lit.alpha, method: 'plain-background', litBackdropChecked: true };
   };
 
   const hasFace = faceGrid !== null;

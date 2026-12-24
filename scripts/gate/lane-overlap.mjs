@@ -4,10 +4,9 @@
 // Says which files two branches both change and whether git can merge them, so lanes can share a large file by region.
 // Exit 0: every pair merges cleanly. Exit 1: some pair conflicts. It changes nothing, and reads committed work only.
 import { spawnSync } from 'node:child_process';
+import { LANDING_PINS } from './landingPins.mjs';
 
 const BASE = 'origin/main';
-/** The landing writes these again from the merged tree, so a conflict there is nobody's. */
-const PINS = new Set(['scripts/bundle-baseline.json', 'scripts/featureProjects/workingSet/editor-source.json']);
 
 /** @param {string[]} args */
 function git(...args) {
@@ -15,7 +14,7 @@ function git(...args) {
   if (child.status !== 0 && !(args[0] === 'merge-tree' && child.status === 1)) throw new Error(`git ${args[0]}: ${child.stderr.trim()}`);
   return child.stdout;
 }
-const files = (/** @type {string} */ out) => out.split('\0').filter(file => file && !PINS.has(file));
+const files = (/** @type {string} */ out) => out.split('\0').filter(file => file && !LANDING_PINS.has(file));
 
 const branches = [...new Set(process.argv.slice(2))];
 if (branches.length < 2 || branches.some(name => name.startsWith('-'))) {

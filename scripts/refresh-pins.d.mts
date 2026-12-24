@@ -3,7 +3,6 @@ export function pinRevision(pin: { qualifiedBase: string; editorRevision: string
 export function sourcePaths(previous: string[], current: string[], exists: (path: string) => boolean, configScripts?: string[]): string[];
 export function viteConfigScripts(read: (path: string) => string, isFile: (path: string) => boolean): string[];
 export function sourceRow(path: string, rawBytes: Uint8Array, previous?: { projection?: string }): { path: string; sha256: string; bytes: number; projection?: string };
-export function menuCheckEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 export function recipeSurfaceCheckEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 export function standaloneBuildEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 export function formatBundleBaselineDiff(beforeRaw: string, afterRaw: string): string | null;

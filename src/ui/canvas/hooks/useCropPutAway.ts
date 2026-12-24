@@ -2,12 +2,10 @@ import { useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Document } from '@/model/Document';
 import type { EditorState } from '@/state/editorStore';
+import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 
 import type { CanvasInteraction, RectInteraction } from './interactionTypes';
 import { cropFrameAtRest } from './useCropPreviewEntry';
-
-/** The tools that only move the view: an open crop stays up under them. */
-const KEEPS_CROP: ReadonlySet<EditorState['activeTool']> = new Set(['crop', 'hand', 'zoom']);
 
 /**
  * Puts an open crop box away when another tool is picked, so that tool never works under a box Enter would still
@@ -25,7 +23,7 @@ export function useCropPutAway({ activeTool, containerRef, document, interaction
 
   useLayoutEffect(() => {
     const open = interactionRef.current;
-    if (!KEEPS_CROP.has(activeTool)) {
+    if (activeTool !== 'crop' && !TOOL_CANVAS[activeTool].onlyMovesView) {
       if (open?.type !== 'crop' || !document) return;
       const held = open.drag ?? open.horizon ?? open.turn;
       if (held && containerRef.current?.hasPointerCapture(held.pointerId)) containerRef.current.releasePointerCapture(held.pointerId);

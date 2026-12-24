@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, lstat, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isCommittedSource, readCommittedEditorSource } from './editorSource.mjs';
 import { checkDispatch, command, rendererPackage, script } from './package.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -34,13 +35,13 @@ export async function entryEnvironment(root, env = process.env, execArgv = proce
   }
   const bytes = await readFile(path), projected = rendererPackage(bytes);
   checkDispatch(bytes);
-  const source = JSON.parse(await readFile(join(root, 'scripts/featureProjects/workingSet/editor-source.json'), 'utf8'));
-  const pin = source.files.find(f => f.path === 'package.json');
+  const source = readCommittedEditorSource(root);
+  const committedPackage = source.files.find(f => f.path === 'package.json');
   for (const name of ['vite.config.ts', 'tsconfig.json', 'postcss.config.js', 'tailwind.config.js', 'package-lock.json']) {
     const file = source.files.find(f => f.path === name), bytes = await readFile(join(root, name));
-    if (!file || hash(bytes) !== file.sha256 || bytes.length !== file.bytes) fail(`qualified configuration mismatch: ${name}`);
+    if (!file || !isCommittedSource(file, bytes)) fail(`qualified configuration mismatch: ${name}`);
   }
-  if (projected.length !== pin.bytes || hash(projected) !== pin.sha256) fail('qualified package metadata mismatch');
+  if (!committedPackage || !isCommittedSource(committedPackage, projected)) fail('qualified package metadata mismatch');
   const metadata = JSON.parse(projected.toString('utf8'));
   const npm = Object.keys(env).some(key => key.startsWith('npm_'));
   if (npm) {

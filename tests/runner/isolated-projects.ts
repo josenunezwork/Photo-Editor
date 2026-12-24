@@ -50,7 +50,7 @@ function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUser
     // Vitest applies these after user config and would replace the qualified counts.
     if (parallel && ['VITEST_MAX_THREADS', 'VITEST_MIN_THREADS', 'VITEST_MAX_FORKS', 'VITEST_MIN_FORKS']
       .some((key) => process.env[key] !== undefined)) return false;
-    if (parallel && ['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN']
+    if (parallel && ['UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN']
       .some((key) => process.env[key] === '1')) return false;
     if (process.execArgv.length || process.env.NODE_OPTIONS || process.env.NODE_PATH) return false;
     if (!qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))

@@ -2,7 +2,7 @@ import { useCallback, type MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import { encodePixelsToBlob } from '@/lib/export/encode';
+import { encodePixelsToBlob } from '@/lib/export/exportFormats';
 import { HISTORY_THUMBNAIL_MAX_EDGE } from '@/lib/history/historyVisuals';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';

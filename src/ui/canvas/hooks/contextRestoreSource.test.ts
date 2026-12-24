@@ -5,14 +5,12 @@ import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 
 import {
-  clearContextReopenSources,
-  contextReopenSourceCount,
-  contextReopenSourceFor,
-  forgetContextReopenSources,
+  clearContextReopenSources, contextReopenSourceCount, contextReopenSourceFor, forgetContextReopenSources, pruneContextReopenSources,
+  recordContextReopenSource,
+} from './contextReopenSources';
+import {
   installPreparedReopen,
   prepareContextReopen,
-  pruneContextReopenSources,
-  recordContextReopenSource,
   releasePreparedContextReopen,
   type ContextReopenGpu,
   type PreparedContextReopen,

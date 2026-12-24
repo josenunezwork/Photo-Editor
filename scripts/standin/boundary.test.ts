@@ -40,6 +40,16 @@ const FORBIDDEN_FILES: readonly RegExp[] = [
   /ai-keys/,
 ];
 /**
+ * The one file whose name matches `/credential/i` and which holds none: it rejects logo PNGs that contain a token,
+ * and the engine reaches it through the shared method code. A full path, compared exactly, never a pattern.
+ * `allowedFileProblems` holds the file to what earned the exception.
+ */
+const ALLOWED_FILE = 'src/lib/automation/generalImage/methodCredentialSafePng.ts';
+const ALLOWED_FILE_IMPORTS = ['./methodRecipeTypes', '@/lib/automation/core/planningGoalSafety', '@/lib/image/plainPng'];
+const ALLOWED_FILE_MAX_LINES = 40;
+const forbiddenFiles = (files: readonly string[]) =>
+  files.filter(file => file !== ALLOWED_FILE && FORBIDDEN_FILES.some(pattern => pattern.test(file)));
+/**
  * CLI process and protocol helpers the shipped service itself loads (for constants and request shapes) without
  * calling them unless it is given a model or authoring transport, which the stand-in never passes. Allowed only when
  * the service's own graph already holds them, so the stand-in adds none.
@@ -50,19 +60,24 @@ const SERVICE_CARRIED: readonly RegExp[] = [
 ];
 const FORBIDDEN_PACKAGES: readonly RegExp[] = [/^openai(?:\/|$)/, /^@google\/(?:genai|generative-ai)/, /^@anthropic-ai\//];
 
-function resolveImport(from: string, specifier: string): string | null {
+/** Source text that stands in for files on disk (absolute path to text), so a test can walk a graph that breaks the rule. */
+type Overlay = ReadonlyMap<string, string>;
+const NO_OVERLAY: Overlay = new Map();
+const sourceOf = (file: string, overlay: Overlay) => overlay.get(file) ?? readFileSync(file, 'utf8');
+
+function resolveImport(from: string, specifier: string, overlay: Overlay): string | null {
   const bare = specifier.split('?')[0]!;
   const base = bare.startsWith('@/') ? join(ROOT, 'src', bare.slice(2))
     : bare.startsWith('/src/') ? join(ROOT, bare.slice(1))
     : bare.startsWith('.') ? join(dirname(from), bare) : null;
   if (base === null) return null;
   const candidates = [base, base.replace(/\.js$/, '.ts'), `${base}.ts`, `${base}.tsx`, `${base}.mjs`, join(base, 'index.ts'), join(base, 'index.tsx')];
-  return candidates.find(candidate => /\.(?:ts|tsx|mjs|js|json)$/.test(candidate) && existsSync(candidate)) ?? null;
+  return candidates.find(candidate => /\.(?:ts|tsx|mjs|js|json)$/.test(candidate) && (overlay.has(candidate) || existsSync(candidate))) ?? null;
 }
 
 /** The specifiers a module loads at run time: value imports, re-exports, `import()` and `require()`; `import type` is erased. */
-function runtimeSpecifiers(file: string): string[] {
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+function runtimeSpecifiers(file: string, overlay: Overlay): string[] {
+  const source = ts.createSourceFile(file, sourceOf(file, overlay), ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly && ts.isStringLiteral(node.moduleSpecifier)) found.push(node.moduleSpecifier.text);
@@ -79,7 +94,7 @@ function runtimeSpecifiers(file: string): string[] {
  * Every module the stand-in can load at run time, and every package it names. An import whose bindings are all
  * `type` is still followed, so the walk can only over-count.
  */
-function moduleGraph(entries: readonly string[]): { files: Set<string>; packages: Set<string>; unresolved: string[] } {
+function moduleGraph(entries: readonly string[], overlay: Overlay = NO_OVERLAY): { files: Set<string>; packages: Set<string>; unresolved: string[] } {
   const files = new Set<string>();
   const packages = new Set<string>();
   const unresolved: string[] = [];
@@ -89,14 +104,30 @@ function moduleGraph(entries: readonly string[]): { files: Set<string>; packages
     if (files.has(file)) continue;
     files.add(file);
     if (!/\.(?:ts|tsx|mjs|js)$/.test(file)) continue;
-    for (const specifier of runtimeSpecifiers(file)) {
-      const target = resolveImport(file, specifier);
+    for (const specifier of runtimeSpecifiers(file, overlay)) {
+      const target = resolveImport(file, specifier, overlay);
       if (target) queue.push(target);
       else if (specifier.startsWith('.') || specifier.startsWith('@/') || specifier.startsWith('/src/')) unresolved.push(`${relative(ROOT, file)} -> ${specifier}`);
       else packages.add(specifier);
     }
   }
   return { files, packages, unresolved };
+}
+
+/** Why the allowed file no longer deserves its exception; empty while it is the small check it was allowed as. */
+function allowedFileProblems(overlay: Overlay = NO_OVERLAY): string[] {
+  const file = join(ROOT, ALLOWED_FILE);
+  const text = sourceOf(file, overlay);
+  const graph = moduleGraph([file], overlay);
+  const reached = [...graph.files].map(path => relative(ROOT, path));
+  return [
+    ...runtimeSpecifiers(file, overlay).filter(name => !ALLOWED_FILE_IMPORTS.includes(name)).map(name => `new import ${name}`),
+    ...[...forbiddenFiles(reached), ...reached.filter(path => SERVICE_CARRIED.some(pattern => pattern.test(path)))].map(path => `reaches ${path}`),
+    ...[...graph.packages].filter(name => FORBIDDEN_PACKAGES.some(pattern => pattern.test(name))).map(name => `reaches ${name}`),
+    ...graph.unresolved.map(edge => `unresolved ${edge}`),
+    ...(text.trimEnd().split('\n').length > ALLOWED_FILE_MAX_LINES ? [`longer than ${ALLOWED_FILE_MAX_LINES} lines`] : []),
+    ...(/\bfetch\b|\bprocess\b|\bimport\s*\(|\brequire\b|XMLHttpRequest|WebSocket|localStorage|indexedDB/.test(text) ? ['names a request, environment, storage or dynamic-import API'] : []),
+  ];
 }
 
 describe('the stand-in engine boundary', () => {
@@ -107,7 +138,7 @@ describe('the stand-in engine boundary', () => {
     expect(files).toContain('scripts/generalImageWorker/service.ts');
     expect(files.length).toBeGreaterThan(200);
     expect(graph.unresolved).toEqual([]);
-    expect(files.filter(file => FORBIDDEN_FILES.some(pattern => pattern.test(file)))).toEqual([]);
+    expect(forbiddenFiles(files)).toEqual([]);
     expect([...graph.packages].filter(name => FORBIDDEN_PACKAGES.some(pattern => pattern.test(name)))).toEqual([]);
     const carriedByService = new Set([...moduleGraph([join(ROOT, 'scripts', 'generalImageWorker', 'service.ts')]).files].map(file => relative(ROOT, file)));
     expect(files.filter(file => SERVICE_CARRIED.some(pattern => pattern.test(file)) && !carriedByService.has(file))).toEqual([]);
@@ -115,7 +146,37 @@ describe('the stand-in engine boundary', () => {
 
   it('would catch the real launcher (the walk is not blind to it)', () => {
     const relativeFiles = [...moduleGraph([join(ROOT, 'scripts', 'general-image-worker.ts')]).files].map(file => relative(ROOT, file));
-    expect(relativeFiles.filter(file => FORBIDDEN_FILES.some(pattern => pattern.test(file))).length).toBeGreaterThan(3);
+    expect(forbiddenFiles(relativeFiles).length).toBeGreaterThan(3);
+  });
+
+  it('allows one credential-named file, which stays small and imports nothing forbidden', () => {
+    // An exception the engine no longer needs is removed, not kept.
+    expect([...engineFiles()].map(file => relative(ROOT, file))).toContain(ALLOWED_FILE);
+    expect(allowedFileProblems()).toEqual([]);
+  });
+
+  it('still catches any other credential-named file the engine reaches', () => {
+    const service = join(ROOT, 'scripts', 'generalImageWorker', 'service.ts');
+    for (const name of ['src/lib/automation/generalImage/fooCredentialStore', 'src/lib/automation/generalImage/methodCredentialSafePng2',
+      'scripts/generalImageWorker/methodCredentialSafePng']) {
+      const overlay = new Map([
+        [service, `${readFileSync(service, 'utf8')}\nimport '${relative(dirname(service), join(ROOT, name)).replace(/^(?!\.)/, './')}';\n`],
+        [join(ROOT, `${name}.ts`), 'export const stored = 1;\n'],
+      ]);
+      expect(forbiddenFiles([...moduleGraph(ENTRIES, overlay).files].map(file => relative(ROOT, file)))).toEqual([`${name}.ts`]);
+    }
+  });
+
+  it('catches the allowed file if it starts importing something forbidden or grows', () => {
+    const file = join(ROOT, ALLOWED_FILE);
+    const withText = (added: string) => new Map([[file, `${readFileSync(file, 'utf8')}\n${added}\n`]]);
+    const launcher = withText("import '../../../../scripts/generalImageWorker/launcherCredentials';");
+    expect(allowedFileProblems(launcher)).toContain('reaches scripts/generalImageWorker/launcherCredentials.ts');
+    // The engine's own walk goes through the allowed file, so the main rule catches it too.
+    expect(forbiddenFiles([...moduleGraph(ENTRIES, launcher).files].map(path => relative(ROOT, path)))).toContain('scripts/generalImageWorker/launcherCredentials.ts');
+    expect(allowedFileProblems(withText("import 'openai';"))).toEqual(['new import openai', 'reaches openai']);
+    expect(allowedFileProblems(withText("import { readFileSync } from 'node:fs';"))).toEqual(['new import node:fs']);
+    expect(allowedFileProblems(withText('// more\n'.repeat(ALLOWED_FILE_MAX_LINES)))).toEqual([`longer than ${ALLOWED_FILE_MAX_LINES} lines`]);
   });
 
   it('names no outbound request API in its own files', () => {

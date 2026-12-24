@@ -20,8 +20,8 @@ import { recordProjectExportReceipt } from '@/lib/library/projectExportActivity'
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { useCatalogueDelivery } from '@/ui/projects/catalogue-flow/CatalogueBand';
-import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { useCatalogueDelivery } from '@/ui/projects/catalogue-flow/ProjectStatusBand';
+import { PROJECT_STATUS_BAND_COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import { useProjectBatchExportWorkflow } from '@/ui/projects/useProjectBatchExportWorkflow';
 
 const refs = (count: number, tile = 'snap'): LibraryDocumentRef[] => Array.from({ length: count }, (_, index) => ({
@@ -94,5 +94,5 @@ it('the band reads "Export 5 Changed" when 20 were written as they are but the l
   const now = written.map((ref, index) => index < 5 ? { ...ref, source: { kind: 'snapshot' as const, tileDocumentId: `retouched-${index}`, fidelity: 'editable' as const } } : ref);
   const { result } = renderHook(() => useCatalogueDelivery(project, now, NO_PHOTO_DECISIONS));
   await waitFor(() => expect(result.current?.changed).toHaveLength(5));
-  expect(CATALOGUE_BAND_COPY.exportChangedNow(result.current!.changed!.length)).toBe('Export 5 Changed');
+  expect(PROJECT_STATUS_BAND_COPY.exportChangedNow(result.current!.changed!.length)).toBe('Export 5 Changed');
 });

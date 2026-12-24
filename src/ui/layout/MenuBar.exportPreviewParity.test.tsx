@@ -11,7 +11,7 @@ import { encode as encodeJpegJs } from 'jpeg-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
-import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
+import type { EncodeOptions, PixelBuffer } from '@/lib/export/exportFormats';
 import { QUICK_EXPORT_PRESETS } from '@/lib/export/quickPresets';
 import { formatExportBytes } from '@/lib/export/exportSizePresets';
 import { encodeWebpLossless } from '@/lib/export/webpLossless';
@@ -31,8 +31,8 @@ const seam = vi.hoisted(() => ({
   pixels: null as unknown as () => PixelBuffer,
 }));
 
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   decodeBlobToImageData: async () => seam.pixels(),
   downloadBlob: (blob: Blob) => { seam.saved.push(blob); },
   encodePixelsToBlob: (pixels: PixelBuffer, options: EncodeOptions) => {
@@ -46,7 +46,7 @@ vi.mock('@/lib/export/encoderWorker', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/export/encoderWorker')>(),
   warmExportSampleEncoder: () => undefined,
   encodePreviewInWorker: async (pixels: PixelBuffer, options: EncodeOptions) => ({
-    blob: await (await import('@/lib/export/encode')).encodePixelsToBlob(pixels, options),
+    blob: await (await import('@/lib/export/exportFormats')).encodePixelsToBlob(pixels, options),
   }),
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
@@ -62,9 +62,7 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
 }));
 vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({
-  NEXT_STEPS_STRIP_PORTAL_ID: 'test-contextual-actions', NextStepsStrip: () => null,
-}));
+vi.mock('@/ui/layout/lazyEditorChrome', () => ({ NextStepsStripMount: () => null }));
 
 import { MenuBar } from './MenuBar';
 

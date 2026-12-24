@@ -14,6 +14,8 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { DESKTOP_AGY_VERSION_WAIT_MS } from '@/lib/platform/host/desktopBridgeContract';
+import { agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import type { GeneralImageProvider } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { isGeneralImageEngineCarry, type GeneralImageEnginePinSide, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { AGY_IMAGE_NOMINAL_CEILING_MICROS } from './agyImageService';
@@ -56,7 +58,12 @@ export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'critic-provider', 'critic-executable', 'critic-executable-profile', 'critic-model',
   'routine-reasoning-effort', 'repair-reasoning-effort', 'critic-reasoning-effort', 'expert-critic-reasoning-effort',
   'planner-turn-timeout-sec', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
-  'image-provider', 'image-providers', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root', 'sam31-coreml',
+  'image-provider', 'image-providers', 'image-cost-micros', 'image-best-of',
+  // The installed agy that makes images when another tool plans. The build there at the start is held for the run; its version must be one of AGY_IMAGE_VERSIONS.
+  'agy-image-executable',
+  // The desktop app's own file with the person's choice. agy makes pictures only while it still names agy.
+  'agy-image-choice-file',
+  'sam31-python', 'sam31-checkpoint', 'sam31-code-root', 'sam31-coreml',
   'lama-python', 'lama-weights', 'lama-runner',
   // For catalogue runs only (scripts/catalogue/secondOutline.ts): never reaches the worker.
   'outline-python', 'outline-weights',
@@ -115,12 +122,14 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
   const imageProviderOverride = flag(args, 'image-provider') ?? flag(args, 'image-providers')?.split(',')[0]?.trim();
   // A person who saves `image-provider none` keeps their saved spending ceiling for when images are on again.
   const imagesOff = (imageProviderOverride ?? settings['image-provider']) === 'none';
+  const imageRoute = flag(args, 'image-provider') ?? flag(args, 'image-providers') ?? settings['image-provider'] ?? settings['image-providers'];
   for (const flag of ENGINE_SETTINGS_FLAGS) {
     const value = settings[flag];
     if (value === undefined || args.includes('--' + flag)) continue;
     if ((flag === 'image-provider' && args.includes('--image-providers')) || (flag === 'image-providers' && args.includes('--image-provider'))) continue;
     if (imagesOff && (flag === 'image-cost-micros' || flag === 'image-best-of' || flag === 'image-providers')) continue;
     if ((imageProviderOverride === 'openai' || imageProviderOverride === 'agy') && flag === 'image-best-of') continue;
+    if ((flag === 'agy-image-executable' || flag === 'agy-image-choice-file') && !imageRoute?.split(',').some(value => value.trim() === 'agy')) continue;
     if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
     if (!cliCritic && (flag === 'critic-executable' || flag === 'critic-executable-profile')) continue;
     if (!cliPlanner && !cliCritic && flag === 'planner-turn-timeout-sec') continue;
@@ -147,7 +156,7 @@ export function defaultEngineImageService(args: readonly string[], available: Re
     // Read the route from `result`, so the provider chosen automatically above counts. Gemini refuses a whole-photo or
     // reference call below GEMINI_IMAGE_MIN_RESERVATION_MICROS, which covers the default model's price bound.
     const route = flag(result, 'image-provider') ?? flag(result, 'image-providers');
-    if (route?.trim() === 'agy') return result; // on without a price: agy bills no call
+    if (route?.trim() === 'agy') return result; // on without a price: agy has no price here
     const includesGemini = route?.split(',').some(value => value.trim() === 'gemini');
     result.push('--image-cost-micros', includesGemini ? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS) : '500000');
   }
@@ -197,7 +206,7 @@ export async function installedPlannerProfile(provider: string, executable: stri
   const unchanged = async () => { if (executableIdentity(await stat(target)) !== executableIdentity(measured)) throw new PlannerExecutableChangedError(); };
   await unchanged();
   if (provider !== 'codex-cli' && provider !== 'agy-cli') return `${String(size)}:${digest}`;
-  const { stdout } = await run(target, ['--version'], { timeout: 15_000, env: provider === 'codex-cli' ? codexCliEnvironment(env, executable) : agyCliEnvironment(env) });
+  const { stdout } = await run(target, ['--version'], { timeout: DESKTOP_AGY_VERSION_WAIT_MS, env: provider === 'codex-cli' ? codexCliEnvironment(env, executable) : agyCliEnvironment(env) });
   await unchanged();
   return `${String(size)}:${digest}:${stdout.trim().split('\n')[0] ?? ''}`;
 }
@@ -226,6 +235,14 @@ export async function resolveInstalledProfiles(
     const at = criticProfile === INSTALLED_PROFILE ? resolved.indexOf('--critic-executable-profile') : -1;
     if (at >= 0) resolved.splice(at, 2);
   } else if (isCliProvider(critic) && (criticProfile === INSTALLED_PROFILE || (criticProfile === null && plannerInstalled))) await accept('critic', critic);
+  const agyImages = flag(args, 'agy-image-executable');
+  if (agyImages !== null && !args.includes('--agy-image-executable-profile')) {
+    // Images are extra: an agy that cannot be read leaves them on the reviewed pin, which refuses it, and the engine still starts.
+    const profile = await resolveProfile('agy-cli', agyImages).catch(() => null);
+    if (profile !== null) resolved.push('--agy-image-executable-profile', FOLLOWS_INSTALL_PREFIX + profile);
+    const refusal = profile === null ? 'The agy for images could not be checked, so it makes none in this run.' : agyImageVersionRefusal(profile.split(':').slice(2).join(':'));
+    notes.push(refusal ?? `Using the agy build that is installed for images, not the reviewed pin: ${profile!.split(':').slice(0, 2).join(' bytes, sha256 ')}.`);
+  }
   return { args: resolved, notes };
 }
 
@@ -278,6 +295,9 @@ export const RESOLVED_SETUP_RULES: Readonly<Record<keyof ResolvedEngineSetup, Re
   maxConcurrentModelCalls: 'same',
   imageProvider: 'same',
   imageProviders: 'same',
+  agyImageExecutable: 'same',
+  agyImageExecutableProfile: 'same',
+  agyImageChoiceFile: 'same',
   imageCost: 'same',
   geminiImageModel: 'same',
   geminiRegionalMask: 'same',
@@ -333,6 +353,8 @@ const ENGINE_SETTINGS_FLAG_COVERAGE: Readonly<Record<(typeof ENGINE_SETTINGS_FLA
   'image-providers': 'imageProviders',
   'image-cost-micros': 'imageCost',
   'image-best-of': 'retired',
+  'agy-image-executable': 'agyImageExecutable',
+  'agy-image-choice-file': 'agyImageChoiceFile',
   'sam31-python': 'sam31Python',
   'sam31-checkpoint': 'sam31Checkpoint',
   'sam31-code-root': 'sam31CodeRoot',
@@ -349,6 +371,7 @@ const KNOWN_VALUE_FLAGS: ReadonlySet<string> = new Set([
   ...Object.keys(ENGINE_SETTINGS_FLAG_COVERAGE).map(name => `--${name}`),
   '--port', '--gemini-image-model', '--gemini-regional-mask', '--operation-plan-reasoning-effort',
   '--compute-slots', '--max-active-tasks', '--task-timeout-sec', '--accept-installed', '--restart-settings',
+  '--agy-image-executable-profile',
 ]);
 const KNOWN_BOOLEAN_FLAGS: ReadonlySet<string> = new Set(['--phase-timing']);
 
@@ -653,6 +676,7 @@ function inMemoryProfileResolver(running: ResolvedEngineSetup): (provider: strin
   if (running.criticProvider !== undefined && running.criticProvider !== running.plannerProvider) {
     record(running.criticProvider, running.criticExecutable, running.criticExecutableProfile);
   }
+  record('agy-cli', running.agyImageExecutable, running.agyImageExecutableProfile);
   return async (provider, executable) => known.get(`${provider}\0${executable}`) ?? unknownInstalledProfile(provider);
 }
 
@@ -1297,7 +1321,7 @@ function imageServiceCheck(
   const { provider, ceiling } = config;
   const billed = (config.providers ?? [provider]).find(candidate => candidate !== 'agy');
   if (!billed) {
-    return { name, ok: true, detail: 'On: agy, on your own agy sign-in, not billed per image. Your own Antigravity rules and hooks apply to these calls. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.' };
+    return { name, ok: true, detail: 'On: agy, on your own Antigravity plan. This app charges nothing for it and cannot see whether Google counts it as plan usage or AI credits. Your own Antigravity rules and hooks apply to these calls. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.' };
   }
   const perRequest = `up to ${dollars(ceiling)} per image request`;
   const missingProvider = (config.providers ?? [provider]).find(candidate => candidate === 'agy' ? false : candidate === 'gemini' ? !credentials.hasGeminiKey : !credentials.hasOpenAIKey);
@@ -1315,7 +1339,7 @@ function imageServiceCheck(
       fix: `Start the engine with the photo-editor keys so ${envVarNames} is set (${PHOTO_EDITOR_KEYS_COMMAND}), set credential-source to photo-editor-session, or remove image-cost-micros.`,
     };
   }
-  const chargeNote = (provider === 'agy' ? 'agy images are not billed; the limit is for the next service. Your own Antigravity rules and hooks apply to agy calls. ' : '') + imageServiceChargeNote(billed, recordedCharges?.[billed]);
+  const chargeNote = (provider === 'agy' ? 'agy images use your own Antigravity plan: the limit does not cover them, and this app cannot see whether Google counts them as plan usage or AI credits. Your own Antigravity rules and hooks apply to agy calls. ' : '') + imageServiceChargeNote(billed, recordedCharges?.[billed]);
   const bestOfNote = config.bestOf ? ` Best-of-${String(config.bestOf)} opt-in enabled.` : '';
   const providerSummary = config.providers ? config.providers.join(' → ') : provider;
   return { name, ok: true, detail: `On: ${providerSummary}, ${perRequest}.${bestOfNote} ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };

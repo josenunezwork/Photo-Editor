@@ -47,6 +47,31 @@ describe('Compositor 48 MP stroke backup & revision guards', () => {
     expect(invalidate).toHaveBeenCalledTimes(2);
   });
 
+  it('measures a layer put aside with its tab by its last box instead of throwing', () => {
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 60, height: 40 });
+    let paged = false;
+    const readVisibleBounds = vi.fn(() => [10, 5, 30, 25]);
+    const sourceRevisions = new Map([['photo', 3]]);
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      disposed: false, pixelBounds: new Map(), sourceRevisions, layerStyles: { readVisibleBounds },
+      isContextLost: () => false, withGlState: (run: () => unknown) => run(), withScissorDisabled: (run: () => unknown) => run(),
+      gl: { NO_ERROR: 0, getError: () => 0 },
+      resources: {
+        isLayerResourcePaged: () => paged,
+        getTexture: () => { if (paged) throw new Error('Load the local photo page before reading its pixels.'); return { width: 60, height: 40, storageMutationGeneration: 1 }; },
+      },
+    }) as unknown as Compositor;
+    const box = { x: 10, y: 15, w: 20, h: 20 };
+    expect(compositor.readLayerPixelBounds(layer)).toEqual(box);
+    paged = true;
+    expect(compositor.readLayerPixelBounds(layer)).toEqual(box);
+    expect(compositor.readLayerAlphaNear(layer, { x: 12, y: 16 }, 1)).toBeNull();
+    // A box measured before the pixels last changed is not an answer for them.
+    sourceRevisions.set('photo', 4);
+    expect(compositor.readLayerPixelBounds(layer)).toBeNull();
+    expect(readVisibleBounds).toHaveBeenCalledTimes(1);
+  });
+
   it('adopts a revision bump only when layer graph, selection, and dimensions are unchanged', () => {
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 8000, height: 6000 });
     const doc = createDocument({ name: '48MP', width: 8000, height: 6000, layers: [layer] });
@@ -453,7 +478,8 @@ describe('coalesced multi-tile history readback', () => {
       recycledBackupTexture: Texture | null;
       lazyLayerBackups: Map<string, unknown>;
     };
-    compositor.gl = { blitFramebuffer: vi.fn() };
+    compositor.gl = { blitFramebuffer: vi.fn(), NO_ERROR: 0, getError: () => 0 };
+    compositor.takeTextureMemory = vi.fn();
     compositor.lazyLayerBackups = new Map();
     compositor.recycledBackupTexture = null;
     compositor.copyTexture = copyTexture;
@@ -522,7 +548,8 @@ describe('coalesced multi-tile history readback', () => {
       recycledMaskBackupTexture: (Texture & { destroy: ReturnType<typeof vi.fn> }) | null;
       lazyLayerBackups: Map<string, unknown>;
     };
-    compositor.gl = { blitFramebuffer: vi.fn() };
+    compositor.gl = { blitFramebuffer: vi.fn(), NO_ERROR: 0, getError: () => 0 };
+    compositor.takeTextureMemory = vi.fn();
     compositor.lazyLayerBackups = new Map();
     compositor.recycledBackupTexture = null;
     compositor.recycledBackupSourceId = null;
@@ -670,7 +697,8 @@ describe('Compositor demand-paged backups and whole-drawable writers', () => {
     const write = (id: string) => { tileStore.set(id, [70, 80]); };
     const compositor = Object.create(Compositor.prototype) as Compositor;
     Object.assign(compositor, {
-      gl: { blitFramebuffer: vi.fn(), isContextLost: () => false, flush: vi.fn() },
+      gl: { blitFramebuffer: vi.fn(), isContextLost: () => false, flush: vi.fn(), NO_ERROR: 0, getError: () => 0 },
+      takeTextureMemory: vi.fn(),
       disposed: false,
       lazyLayerBackups: new Map(),
       maskBackupOrigins: new Map(),
@@ -1023,7 +1051,8 @@ describe('a layer whose mask is gone', () => {
   it('tells a mask that was moved from one that was only painted, through Undo', () => {
     const compositor = Object.assign(engine({ mask: {} }) as object, {
       materializeLazyBackupsForSource: vi.fn(), materializeLazyBackup: vi.fn(), invalidate: vi.fn(), bumpLayerSourceRevision: vi.fn(), copyTexture: vi.fn(),
-      resources: { getMask: () => ({ width: 2, height: 1 }), getTexture: () => ({ width: 2, height: 1 }), createMaskBackupTexture: vi.fn(), createMaskTexture: vi.fn() },
+      gl: { NO_ERROR: 0, getError: () => 0 }, wholeCopy: vi.fn(),
+      resources: { getMask: () => ({ width: 2, height: 1 }), getTexture: () => ({ width: 2, height: 1 }), createMaskBackupTexture: vi.fn(), setMask: vi.fn() },
     }) as unknown as Compositor;
     const before = compositor.maskGeometryToken('photo');
     compositor.copyMaskTexture('photo', 'backup');
@@ -1059,8 +1088,9 @@ describe('replacing a layer texture', () => {
       materializeLazyBackup: vi.fn(), materializeLazyBackupsForSource: vi.fn(), bumpLayerSourceRevision: vi.fn(), copyTexture: copy, copyTextureChecked: copy,
       resources: {
         getTexture: (id: string) => textures.get(id) ?? null,
-        createLayerTexture: (id: string, w: number, height: number) => { const made = { width: w, height, pixels: '' }; textures.set(id, made); return made; },
+        adoptLayerTexture: (id: string, made: { width: number; height: number; pixels: string }) => { textures.set(id, made); return made; },
       },
+      wholeCopy: (source: { width: number; height: number; pixels: string }) => ({ ...source }),
     }) as unknown as Compositor;
     compositor.replaceLayerTexture('backup', 'photo');
     expect(textures.get('photo')).toMatchObject({ width, pixels: 'before' });

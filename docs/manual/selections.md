@@ -10,7 +10,7 @@ out of a photograph.
 Everything described here works in both the **Essentials** and **Pro** workspaces, in a local
 development build and in a hosted or static build, with no sign-in and no network access. Two
 presentation details differ by workspace and are called out where they apply: which tools sit
-directly on the toolbar, and where the on-canvas selection bar is drawn. The retained editor selection controls work locally.
+directly on the toolbar, and where the next steps for a selection stand. The retained editor selection controls work locally.
 
 ## What a selection actually is
 
@@ -39,15 +39,16 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 | **Select** menu | All, None, Reselect, Invert, Luminosity, Color Range…, Subject, Background, Sky…, Select Object… (agentic builds), Replace Background…, Transform Selection, Refine Edge…, Feather…, Grow…, Shrink…, Border…, Smooth…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
 | Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**), Quick Selection (**Q**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather and feather controls |
-| Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
-| On-canvas selection bar | The same summary plus **Fit selection in view**, **Deselect**, **Invert selection**, and **Copy selection status** buttons |
+| Status bar | The size of the selection; its tooltip has the rest |
+| On-canvas selection bar (Pro) | The size and feather, then the steps for a selection: fill, mask, copy, crop, feather, modify, invert, deselect |
 | Search Commands (**Cmd/Ctrl+K**) | Every Select-menu command by name — search `feather`, `grow`, `shrink`, `border`, `color range`, `quick mask`, `save selection`, `alpha to selection`, `crop to selection` |
 | Layer menu | Turn layer bounds, text outlines, or vector paths into a selection (layer alpha lives in the Select menu) |
 
 In **Essentials**, only the Marquee sits directly on the toolbar; Lasso, Magnetic Lasso, Magic
 Wand, and Quick Selection live behind the **More tools** menu at the bottom of the toolbar (their keyboard shortcuts
-still work). In **Pro**, all five are on the toolbar. The selection bar is drawn at the top-left of
-the canvas in Essentials and at the bottom-left in Pro.
+still work). In **Pro**, all five are on the toolbar; Lasso shares its button with Magnetic Lasso, and
+Magic Wand with Quick Selection, so hold the button to see the other. The selection bar is drawn at the
+bottom of the canvas in Pro; in Essentials the next-steps strip offers the same kind of steps.
 
 ## Local Subject, Background, and Sky selection
 
@@ -291,9 +292,9 @@ to commit as one History step (`Feather selection`, `Grow selection`, `Shrink se
 **Repeat** previews the same one again. **Done** closes the panel and keeps the edits; use Undo to reverse them. **Save Selection…** opens the existing naming
 review for the current result. An empty selection cannot be saved.
 
-If another edit, preview, document change or History operation interrupts the review, its settings
-stay visible but applying is unavailable. Finish the other work and choose **Review Current Selection**
-before continuing. An unconfirmed adjustment is never repeated automatically. If the optional panel
+Saving the selection, painting, renaming a layer or opening Ask leaves the panel as it is. If the
+selection itself changes, by Undo or by another selection command, the panel says so and keeps its
+settings; choose **Review Current Selection** to go on with the new one. An unconfirmed adjustment is never repeated automatically. If the optional panel
 cannot load, **Use Compact Adjustment** opens the installed fallback with the same review controls.
 
 All four are disabled unless a selection exists; from Search Commands the disabled reason reads
@@ -409,9 +410,7 @@ While Quick Mask is on:
   is on, not only on the first refusal. For **Brush**, **Pencil** and **Eraser** they read *Drag to
   paint the selection mask; Shift+Q leaves quick mask.* rather than describing a stroke onto pixels;
   for the nine paused tools they carry the refusal sentence above. Every other tool's hint is
-  unchanged. Below 1440 px this is the only persistent naming of Quick Mask on screen, because the
-  status bar's `Target:` field is dropped at that width and the tint has already replaced the
-  marching ants.
+  unchanged. The status bar also names Quick Mask on its left for as long as it is on.
 
 Entering and leaving Quick Mask converts nothing and pushes no History entry: the selection already
 *is* the mask you were painting, fractional coverage included. The mode is per session and is never
@@ -442,7 +441,7 @@ the eight-per-document cap; it names the slot a repeated name would replace and 
 **Replace** rather than **Save**; and it names the auto-number an empty field will take. Stored
 selections are reversible document edits: Save, Replace, Rename and Delete each mark the document unsaved
 and add one History entry. Undo restores the previous stored records. **Load**
-opens with the keyboard on **Apply to Selection**, so Enter loads the selection shown; **Delete** opens on the
+opens with the keyboard on **Load Selection**, so Enter loads the selection shown; **Delete** opens on the
 **Source** picker.
 
 The item is disabled without a selection ("Make a selection before saving it").
@@ -451,7 +450,7 @@ Refusals are shown inside the dialog:
 
 - "Only 8 selections can be stored per document. Delete one before saving another."
 - A storage-limit refusal explains that live records and their retained Undo history share the
-  session limit. Clear unneeded History or close documents before trying again.
+  session limit. Clear unneeded History or close photos before trying again.
 - "Open or create a document before saving a selection."
 - "Make a selection before saving it."
 
@@ -462,28 +461,22 @@ change asks you to inspect stored selections and History before trying again.
 ### Load Selection…
 
 Pick a stored entry from **Source**, choose a **Combine** mode (**New**, **Add**, **Subtract**,
-**Intersect**), optionally tick **Invert the stored selection before combining**, and choose
-**Apply to Selection**. The review keeps your choices so you can combine another stored selection
-without reopening the menu. It shows the resulting bounds or empty selection; **Done** keeps the
-applied changes. Each confirmed Apply is a separate native Undo step. Changing a chooser or the
-Invert box does not preview or apply anything.
+**Intersect**), optionally tick **Invert the stored selection first**, and choose **Load Selection**.
+The dialog closes and the selection is on the photo. Loading is one Undo step; changing a chooser or
+the Invert box does not preview or apply anything.
 History records `Load saved selection`, `Add saved selection`, `Subtract saved selection`, or
 `Intersect saved selection`, with `(inverted)` appended when the box is ticked.
 
-Another edit, changed source or departure ends the current decision. Read the retained outcome
-and explicitly review the current source before applying again. A refused or unconfirmed action
-is never retried automatically. If the optional continuing review cannot load, **Open Compact Load**
-opens the original one-action form, whose **Load** button applies and closes.
+If something else changes while the dialog is open, **Refresh List** replaces **Load Selection** so you
+choose from what is there now. A refused load keeps the dialog open and says why. If the dialog cannot
+load its picture view, **Use Simple Form** opens a plain form that loads and closes the same way.
 
-Each entry is listed in **Source** as `Slot 3 · Sky — 1280 × 460 · RLE · 7 KB`, and one line below
-it adds only the slot address: "Automation steps address this as slot 3. Deleting an
-earlier stored selection renumbers the ones after it." The dialog's one intro sentence reads "Each
-Apply is its own Undo step, and Done keeps the changes."; the footer puts **Done** first and **Apply
-to Selection** last.
+**Source** lists each entry by name and size. **Details** adds the slot address: "Automation steps
+address this as slot 3. Deleting an earlier stored selection renumbers the ones after it."
 
 If nothing is stored yet the dialog says only: "No selections are stored for this document yet.
 Make a selection, then use Select → Save Selection…." It shows no Source, Combine or Invert
-controls and no Apply; **Done** is its one button.
+controls and no Load Selection; **Close** is its one button.
 
 Load refusals:
 
@@ -589,21 +582,17 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 
 ## Reading the current selection
 
-The **status bar** shows `Selection:` followed by, for example, `240 × 180 px · box 3.2% of canvas ·
-feather 4 px`, or `No selection`. The percentage is the bounding box's share of the canvas, not the
-selected area's — for a wand pick or a lasso the two differ, and **Copy Selection Status** on the
-selection bar reports the weighted coverage. Its tooltip adds the origin.
+The **status bar** shows the size, for example `240 × 180 px`. Its tooltip adds the origin, the feather
+and the share of the canvas. That percentage is the bounding box's share of the canvas, not the
+selected area's — for a wand pick or a lasso the two differ, and **Edit ▸ Share Details ▸ Copy Selection Status** reports the weighted coverage.
 
-The **on-canvas selection bar** appears whenever the selection has bounds, and shows its size and any
-feather beside four buttons:
+In Pro, the **on-canvas selection bar** appears whenever something is selected. It shows the size and any
+feather beside these steps: **Fit selection in view**, **Content-Aware Fill**, a mask from the selection,
+**Copy selected area**, crop, feather, the **Modify Selection** menu, **Invert selection**
+(**Shift+Cmd/Ctrl+I**) and **Deselect** (**Cmd/Ctrl+D**).
 
-- **Fit selection in view**
-- **Deselect** (tooltip shows **Cmd/Ctrl+D**)
-- **Invert selection** (tooltip shows **Shift+Cmd/Ctrl+I**)
-- **Copy selection status**
-
-**Copy selection status** — also **Edit ▸ Share Details ▸ Copy Selection Status**, or the
-palette search `selection bounds handoff` — puts a plain-text block on the clipboard:
+**Edit ▸ Share Details ▸ Copy Selection Status**, or the
+palette search `selection bounds handoff`, puts a plain-text block on the clipboard:
 
 ```
 Selection: active
@@ -682,7 +671,7 @@ is deliberately small. Use **Select ▸ Delete Saved Selection…** to free a sl
 existing entry by saving under its exact name.
 
 **"Stored selections and their Undo history would exceed the selection storage limits. Clear unneeded
-History or close documents before trying again."** The encoded coverage exceeded 32 MiB for one entry, or
+History or close photos before trying again."** The encoded coverage exceeded 32 MiB for one entry, or
 the document's stored selections would exceed 64 MiB in total. Shrink the selection, or delete a
 stored one.
 

@@ -46,7 +46,6 @@ export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | n
  * whose dependencies would then have to initialize before the editor opens.
  */
 export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
-  'src/automationRuntime/AutomationBridge.tsx',
   'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
   'src/automationRuntime/AutomationRoot.tsx',
   'src/automationRuntime/agentProjectLookRolloutController.ts',
@@ -59,11 +58,9 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/core/fnv1a64.ts',
   'src/lib/automation/core/planningGoalSafety.ts',
   'src/lib/automation/core/sourceFileWitness.ts',
-  'src/lib/automation/generalImage/markedSpotHealContract.ts',
   'src/lib/automation/guards.ts',
   'src/lib/automation/project/aiTreatmentCanary.ts',
   'src/lib/automation/project/aiTreatmentPlan.ts',
-  'src/lib/automation/project/aiTreatmentPlanningContract.ts',
   'src/lib/automation/project/jobs/adaptiveCanary.ts',
   'src/lib/automation/project/jobs/adaptiveResolver.ts',
   'src/lib/automation/project/jobs/batchResultPreviews.ts',
@@ -79,47 +76,23 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/project/jobs/types.ts',
   'src/lib/automation/project/lookPresetSnapshots.ts',
   'src/lib/automation/project/projectBatchActionPolicy.ts',
-  'src/lib/automation/project/projectIntentPlan.ts',
-  'src/lib/automation/project/projectIntentPlanningSchema.ts',
   'src/lib/automation/project/projectMissionScope.ts',
   'src/lib/automation/project/projectTargetCriteria.ts',
   'src/lib/automation/provider/providerDefaults.ts',
-  'src/lib/automation/recipe/agentCapabilities.ts',
-  'src/lib/automation/recipe/agentCommandSchema.ts',
-  'src/lib/automation/recipe/agentPlaybook.ts',
   'src/lib/automation/recipe/bridge.ts',
-  'src/lib/automation/recipe/briefs.ts',
   'src/lib/automation/recipe/builtInRecipeFit.ts',
   'src/lib/automation/recipe/builtInRecipes.ts',
   'src/lib/automation/recipe/commandManifest.ts',
-  'src/lib/automation/recipe/commands.ts',
-  'src/lib/automation/recipe/creativeBriefPlan.ts',
-  'src/lib/automation/recipe/designerLoopTaskPacks.ts',
-  'src/lib/automation/recipe/editorCommandExecution.ts',
   'src/lib/automation/recipe/historyRecipeDigest.ts',
-  'src/lib/automation/recipe/jobSheets.ts',
-  'src/lib/automation/recipe/layerProgramCommand.ts',
-  'src/lib/automation/recipe/llmToolManifest.ts',
-  'src/lib/automation/recipe/localMethodCommand.ts',
   'src/lib/automation/recipe/mintedSteps.ts',
-  'src/lib/automation/recipe/projectManagement.ts',
   'src/lib/automation/recipe/projectRecipeOutputCopy.ts',
   'src/lib/automation/recipe/recipeMarkdown.ts',
-  'src/lib/automation/recipe/recipeSchemas.ts',
   'src/lib/automation/recipe/recipeStats.ts',
   'src/lib/automation/recipe/recipeStorage.ts',
   'src/lib/automation/recipe/recipeTypes.ts',
-  'src/lib/automation/recipe/recipes.ts',
   'src/lib/automation/recipe/recipeValidation.ts',
   'src/lib/automation/recipe/recipeVariables.ts',
-  'src/lib/automation/recipe/reports.ts',
   'src/lib/automation/recipe/runtime.ts',
-  'src/lib/automation/recipe/sourceImage.ts',
-  'src/lib/automation/recipe/status.ts',
-  'src/lib/automation/recipe/taskPacks.ts',
-  'src/lib/automation/recipe/tonePolicySchema.ts',
-  'src/lib/automation/recipe/toolCallNames.ts',
-  'src/lib/automation/recipe/validation.ts',
   'src/lib/library/creativeCompanionActions.ts',
   'src/lib/library/libraryVersionActions.ts',
   'src/lib/library/projectDocuments.ts',
@@ -127,15 +100,17 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/library/projectStats.ts',
   'src/lib/library/storageUsage.ts',
   'src/lib/library/thumbnailSizing.ts',
-  'src/lib/shell/automationBlankDocument.ts',
   'src/state/automationJobsStore.ts',
   'src/ui/automation/applyRecordedSteps/projectAutomationModel.ts',
-  'src/ui/automation/shared/automationMutationExecutor.ts',
-  'src/ui/automation/shared/automationProjectCommands.ts',
-  'src/ui/automation/shared/librarySummaries.ts',
   'src/ui/automation/shared/recordedStepLabel.ts',
   'src/ui/projects/projectAskPhotoHistory.ts',
   'src/ui/projects/projectDocumentLinkage.ts',
+] as const);
+
+/** Both bring work back: the stored recovery copies, read right after the first screen, and the source of a tab whose WebGL context is lost. */
+export const WORK_RECOVERY_SOURCE_PATHS = Object.freeze([
+  'src/lib/platform/sessionRecovery.ts',
+  'src/ui/canvas/hooks/contextRestoreSource.ts',
 ] as const);
 
 /**
@@ -157,6 +132,48 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/layout/commandPaletteAgentOffer.ts',
     'src/ui/layout/commandPaletteNavigation.ts',
   ],
+  // What only the planner's tool catalogue reads.
+  'agent-provider': [
+    'src/lib/automation/project/aiTreatmentPlanningContract.ts',
+    'src/lib/automation/project/projectIntentPlan.ts',
+    'src/lib/automation/project/projectIntentPlanningSchema.ts',
+  ],
+  // `window.gimpshopAutomation`, for scripts and agents. `AutomationRoot` loads it on every visit; no screen waits for it.
+  'menu-rare-automation-bridge': [
+    'src/automationRuntime/AutomationBridge.tsx',
+    'src/lib/automation/generalImage/markedSpotHealContract.ts',
+    'src/lib/automation/recipe/agentCapabilities.ts',
+    'src/lib/automation/recipe/agentCommandSchema.ts',
+    'src/lib/automation/recipe/agentPlaybook.ts',
+    // The panel's report texts come along: `reports.ts` and they import each other.
+    'src/lib/automation/recipe/automationPanelReports.ts',
+    'src/lib/automation/recipe/automationRunReports.ts',
+    'src/lib/automation/recipe/briefs.ts',
+    'src/lib/automation/recipe/commands.ts',
+    'src/lib/automation/recipe/creativeBriefPlan.ts',
+    'src/lib/automation/recipe/designerLoopTaskPacks.ts',
+    'src/lib/automation/recipe/editorCommandExecution.ts',
+    'src/lib/automation/recipe/jobSheets.ts',
+    'src/lib/automation/recipe/layerProgramCommand.ts',
+    'src/lib/automation/recipe/llmToolManifest.ts',
+    'src/lib/automation/recipe/localMethodCommand.ts',
+    'src/lib/automation/recipe/lookArea.ts',
+    'src/lib/automation/recipe/projectManagement.ts',
+    'src/lib/automation/recipe/recipeSchemas.ts',
+    'src/lib/automation/recipe/recipes.ts',
+    'src/lib/automation/recipe/reports.ts',
+    'src/lib/automation/recipe/sourceImage.ts',
+    'src/lib/automation/recipe/status.ts',
+    'src/lib/automation/recipe/taskPacks.ts',
+    'src/lib/automation/recipe/tonePolicySchema.ts',
+    'src/lib/automation/recipe/toolCallNames.ts',
+    'src/lib/automation/recipe/validation.ts',
+    'src/lib/shell/automationBlankDocument.ts',
+    'src/ui/automation/shared/automationMutationExecutor.ts',
+    'src/ui/automation/shared/automationProjectCommands.ts',
+    'src/ui/automation/shared/librarySummaries.ts',
+    'src/ui/layout/menuBar/recipePackText.ts',
+  ],
   // Apart from its layers, which bring the Photoshop reader: the image workers load the decoder too, and no page code.
   'menu-rare-tiff': ['src/lib/image/tiffDecoder.ts'],
   'menu-rare-tiff-layers': ['src/lib/image/tiffLayers.ts'],
@@ -174,12 +191,35 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
 } as const);
 
+/** Small files that start-up reads, and the bridge reads some of: unpinned, Rollup splits them into one more start-up chunk. */
+const START_UP_SHARED_SOURCE_PATHS = [
+  'src/automationRuntime/automationJobCoordinatorStore.ts',
+  'src/lib/platform/gpuTextureLimits.ts',
+  'src/lib/platform/imageSizeLimitCopy.ts',
+  'src/lib/platform/recoveryResourceClient.ts',
+  'src/tools/paint/spotHeal.ts',
+  'src/ui/automation/shared/EditorCommandRegistry.tsx',
+] as const;
+
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
 export const AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS = Object.freeze([
   ...AUTOMATION_RUNTIME_SOURCE_PATHS.map((path) => ({ chunk: 'AutomationRoot', match: 'exact' as const, path })),
+  ...WORK_RECOVERY_SOURCE_PATHS.map((path) => ({ chunk: 'work-recovery', match: 'exact' as const, path })),
+  ...START_UP_SHARED_SOURCE_PATHS.map((path) => ({ chunk: 'start-up-shared', match: 'exact' as const, path })),
   ...Object.entries(BACKGROUND_FEATURE_SOURCE_PATHS).flatMap(([chunk, paths]) =>
     paths.map((path) => ({ chunk, match: 'exact' as const, path }))),
 ]);
+
+const AUTOMATION_BRIDGE_SOURCES: ReadonlySet<string> = new Set(BACKGROUND_FEATURE_SOURCE_PATHS['menu-rare-automation-bridge']);
+
+/**
+ * Whether loading a source does something its importers rely on (Rollup's `moduleSideEffects`). The bridge's files only
+ * declare things. Installed files read the installed recipes through the `recipes.ts` barrel, which also names the
+ * bridge's schemas: counted as code that runs, those would be loaded, and so installed, with every such importer.
+ */
+export function hasLoadTimeEffects(id: string): boolean {
+  return !AUTOMATION_BRIDGE_SOURCES.has(id.slice(id.lastIndexOf('/src/') + 1));
+}
 
 /** Rendering loads with Compositor before a document opens; strokes and Undo never await these modules. */
 export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
@@ -196,6 +236,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/quad.ts',
   'src/engine/gl/texture.ts',
   'src/engine/gl/texture3d.ts',
+  'src/engine/gl/wholeTexture.ts',
   'src/engine/ops/adjustmentAreaTextures.ts',
   'src/engine/ops/executor.ts',
   'src/engine/shaders/blend.ts',
@@ -237,7 +278,6 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/halfPacker.ts',
   'src/engine/gl/rawTextureSnapshot.ts',
   'src/engine/gl/rawTextureTileSnapshot.ts',
-  'src/engine/gl/textureRefusedError.ts',
   'src/engine/gl/waitGpuFence.ts',
   'src/engine/histogram.ts',
   'src/engine/ops/curveMath.ts',
@@ -359,6 +399,9 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   // Small shared controls and copy the start-up page already fetches, each in a chunk of its own until now.
   'src/lib/library/projectPhotoSelection.ts',
   'src/lib/library/projectOpenedAt.ts',
+  // Read by Ask, the engine and the desktop Power screen; unpinned, the engine's chunk takes it and Power loads the engine.
+  'src/lib/shell/agyPlan.ts',
+  'src/lib/shell/pictureRest.ts',
   'src/lib/shell/exportImageCopy.ts',
   'src/ui/canvas/pixelEditFailureCopy.ts',
   'src/lib/project/photoshopCopy.ts',

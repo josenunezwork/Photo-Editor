@@ -1395,7 +1395,7 @@ export function createGeneralImageTaskController(
       endDeadline();
       set({ transitionPending: true });
       try {
-        const geometry = await planLocalGeometry(nextInput, source, startAbort.signal);
+        const geometry = await planLocalGeometry(nextInput, source, startAbort.signal, { showsPeople: options.showsPeople });
         if (disposed || lifecycle.transition !== starting || lifecycle.epoch !== startEpoch || startAbort.signal.aborted) return;
         const retired = await retireWorker(view.taskId);
         if (disposed || lifecycle.transition !== starting || lifecycle.epoch !== startEpoch || startAbort.signal.aborted) return;
@@ -1737,7 +1737,7 @@ export function createGeneralImageTaskController(
         const revision = lifecycle.epoch;
         if (!current || !source || !signal || signal.aborted || lifecycle.running || lifecycle.keeping || lifecycle.transition
           || !['ready', 'partial', 'unsupported'].includes(view.phase) || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
-        const update = await planLocalGeometry({ ...current, goal: correction }, source, signal, { correction: true });
+        const update = await planLocalGeometry({ ...current, goal: correction }, source, signal, { correction: true, showsPeople: options.showsPeople });
         if (disposed || signal.aborted || lifecycle.epoch !== revision || lifecycle.keeping || lifecycle.transition || taskRetired()) return;
         if (update?.kind === 'perspective-refused') {
           set({ summary: update.summary });

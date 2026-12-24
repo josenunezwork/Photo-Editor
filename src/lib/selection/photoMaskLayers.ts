@@ -1,0 +1,39 @@
+import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
+import type { Document } from '@/model/Document';
+import { createRasterLayer, type Layer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
+
+/** What a mask made from a subject goes on. */
+export interface PhotoMaskTarget {
+  /** The photo's own layer, or the group that puts its layers together. */
+  readonly layer: Layer;
+  /** The open document, or the same one with `layer` as a new group around the photo's layers. */
+  readonly document: Document;
+  /** Copies of the photo right behind it: they would show the old background through a clear one. */
+  readonly copiesBelow: readonly string[];
+}
+
+/** The stack with `layer` masked, shared by the preview and the kept change so both show the same photo. */
+export function layersWithPhotoMask(layers: readonly Layer[], layer: Layer, hidden: readonly string[] = []): Layer[] {
+  return layers.map((candidate) => (candidate === layer && !layer.hasMask
+    ? { ...candidate, hasMask: true, maskEnabled: true, maskLinked: true, maskProperties: undefined }
+    : hidden.includes(candidate.id) ? { ...candidate, visible: false } : candidate));
+}
+
+/** A layer that already has its mask needs a colour to put under it; one without needs a subject the size of the photo. */
+export function canReplaceBackground(source: Document, layer: Layer, subject: Selection | null, color: string | null, target?: PhotoMaskTarget): boolean {
+  if (!(layer.type === 'raster' || (target && layer.type === 'group')) || layer.locked || layer.clipToBelow) return false;
+  if (!(target?.document ?? source).layers.includes(layer) || (color !== null && !/^#[0-9a-f]{6}$/i.test(color))) return false;
+  if (layer.hasMask) return layer.maskEnabled && color !== null;
+  return Boolean(subject?.bounds) && subject?.width === source.width && subject.height === source.height;
+}
+
+/** The stack with the photo masked and, for a colour, a filled layer right under it. */
+export function planNewBackground(source: Document, layer: Layer, color: string | null, name: string, target?: PhotoMaskTarget) {
+  const base = (target?.document ?? source).layers;
+  const layers = layersWithPhotoMask(base, layer, color === null ? target?.copiesBelow : undefined);
+  if (color === null) return { backdrop: null, fill: undefined, layers };
+  const backdrop = createRasterLayer({ name, width: source.width, height: source.height, parentId: layer.parentId });
+  layers.splice(base.indexOf(layer), 0, backdrop);
+  return { backdrop, fill: rgbaToLinearTuple(hexToRgba(color)), layers };
+}

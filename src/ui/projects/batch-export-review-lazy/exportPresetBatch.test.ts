@@ -1,7 +1,7 @@
 import { unzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import * as encoding from '@/lib/export/encode';
+import * as encoding from '@/lib/export/exportFormats';
 import { runControlledProjectExport } from '@/lib/library/batchExport';
 import { PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import { planConfiguredBatchExportNames } from '@/lib/library/batchExportNamePlanner';

@@ -10,7 +10,7 @@ import { groupNeedCheckRows } from '@/ui/projects/project-methods-lazy/projectMe
 import { ProjectMethodRunningDetails, runningHoldReasons, type ProjectMethodRunningReason } from '@/ui/projects/project-methods-lazy/ProjectMethodRunningView';
 import { projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 import { GHOST, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
-import { CATALOGUE_BAND_COPY } from './catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY } from './projectStatusBandCopy';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
 import { NEED_YOU_COPY, NEED_YOU_REASON_COPY, type NeedYouReasonKind } from './needYouCopy';
 import { NeedYouRow, type NeedYouRowProps } from './NeedYouRow';
@@ -170,7 +170,7 @@ export function CatalogueNeedYou({
     const firstPhoto = group.refs[0];
     const fullReviewButton = onOpenFullReview && firstPhoto && FULL_REVIEW_NEED_YOU_REASONS.has(group.reason)
       ? <button type="button" className={TEXT_LINK} data-need-you-full-review={group.reason} disabled={choosing !== null}
-        onClick={event => onOpenFullReview(firstPhoto.id, event.currentTarget)}>{CATALOGUE_BAND_COPY.openInFullReview}</button>
+        onClick={event => onOpenFullReview(firstPhoto.id, event.currentTarget)}>{PROJECT_STATUS_BAND_COPY.openInFullReview}</button>
       : null;
     const second = secondLine?.(group.reason, {
       photos: group.refs.length, applying: choosing !== null || decisionsDisabledReason !== null, holds: holdReason => resolveNeedYouReason(holdReason) === group.reason,

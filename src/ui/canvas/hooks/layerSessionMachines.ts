@@ -10,7 +10,7 @@ import {
 } from '@/engine/gl/rasterTileRects';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { documentToSourcePoint, prepareSourceToDocumentPoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
-import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
 import type { Document as EditorDocument } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
@@ -33,7 +33,7 @@ import {
   type BrushSample,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
-import { convolveCenterWeight } from '@/tools/paint/convolve';
+import { convolveKernel } from '@/tools/paint/convolve';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyDirtyRegion } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothPath, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
@@ -68,6 +68,8 @@ import {
   healPixelsFromStroke,
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import { strokeAxisPoint, type StrokeAxisLock } from './gestureGeometry';
+import { holdLiquify, isLiquifyHoldStep } from './liquifyHold';
+import { copyDrawableTarget, copyForRedo } from './useDrawableTarget';
 import type { CloneSession, ConvolveSession, LiquifySession, RasterFrameFlush, SmudgeSession } from './interactionTypes';
 import {
   type EditorState,
@@ -549,12 +551,12 @@ function attachGpuConvolveSession(
   session: ConvolveSession,
   strokeKey: string,
   mode: ConvolveSession['mode'],
-  rate: number,
+  kernel: ConvolveSession['kernel'],
   readWholeFallback?: () => ExportPixelBuffer | null,
 ): void {
   gpuConvolveSessions.set(session, {
     strokeKey,
-    effect: { type: 'convolve', mode, centerWeight: convolveCenterWeight(mode, rate) },
+    effect: { type: 'convolve', mode, ...kernel },
     flushedOnce: false,
     usedGpu: false,
     retired: false,
@@ -907,7 +909,7 @@ function createLayerSessionMachine<
       return;
     }
     const finalId = createId(plan.finalIdPrefix);
-    ports.copyTarget(target, finalId);
+    copyForRedo(() => ports.copyTarget(target, finalId));
     const restoreTarget = ports.restoreTarget;
     const backupId = session.backupId;
     ports.commitCompletedResourceCommand(
@@ -1377,7 +1379,7 @@ export const convolveSessionMachine = createLayerSessionMachine<
       backupId,
       stroke,
       mode,
-      rate: ports.rate,
+      kernel: convolveKernel(mode, ports.rate, target.width, target.height),
       sourceSnapshot,
       sourcePixels,
       writtenTiles: new Set(),
@@ -1385,7 +1387,7 @@ export const convolveSessionMachine = createLayerSessionMachine<
       lastRaw: initial,
       frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
-    if (useGpu) attachGpuConvolveSession(session, backupId, mode, ports.rate, sourceSnapshot ? undefined : () => compositor.readLayerPixelsSrgb(target.layer));
+    if (useGpu) attachGpuConvolveSession(session, backupId, mode, session.kernel, sourceSnapshot ? undefined : () => compositor.readLayerPixelsSrgb(target.layer));
     return {
       kind: 'session',
       target,
@@ -1524,7 +1526,7 @@ export const liquifySessionMachine = createLayerSessionMachine<
     const grid = liquifyGridSize(target.width, target.height);
     const field = createLiquifyField(grid.width, grid.height);
     const backupId = createId('liquify-backup');
-    if (!bridge.beginLazyLayerBackup?.(target.layer.id, backupId)) bridge.copyLayer(target.layer.id, backupId);
+    copyDrawableTarget(bridge, target, backupId);
     const session: LiquifySession = {
       pointerId: event.pointerId,
       layerId: target.layer.id,
@@ -1534,6 +1536,7 @@ export const liquifySessionMachine = createLayerSessionMachine<
       field,
       gridScale: grid.width / target.width,
       lastLayerPoint: layerPoint,
+      holdPoint: layerPoint,
       ...liquifyStrokeOptions(target, grid, event.altKey),
     };
     const initialDirty = ports.applyPath(session, layerPoint, layerPoint);
@@ -1546,12 +1549,15 @@ export const liquifySessionMachine = createLayerSessionMachine<
       ),
       afterApply: () => {
         ports.dirtyRef.current = true;
+        holdLiquify(session, sessionRef, getTarget, ports.dirtyRef);
       },
     };
   },
   motion: {
     kind: 'direct',
     advance: (ports, session, _target, layerPoint) => {
+      session.holdPoint = layerPoint;
+      if (isLiquifyHoldStep(session)) return;
       const dirty = ports.applyPath(session, session.lastLayerPoint, layerPoint);
       session.lastLayerPoint = layerPoint;
       if (!dirty) return;

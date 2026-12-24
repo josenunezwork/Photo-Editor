@@ -12,7 +12,7 @@ import { lastCopiedRegion, rememberCopiedRegion } from '@/lib/clipboard/pastePla
 import { useEditorStore } from '@/state/editorStore';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryOutcome';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
-import * as exportEncode from '@/lib/export/encode';
+import * as exportEncode from '@/lib/export/exportFormats';
 import type { Document as EditorDocument } from '@/model/Document';
 
 import { useCompositeExport, type CompositeExportPorts, type ReviewedExportRecord } from './useCompositeExport';
@@ -20,8 +20,8 @@ import { useCompositeExport, type CompositeExportPorts, type ReviewedExportRecor
 // The browser-download boundary is the one irreversible side effect in this
 // family; jsdom cannot perform it, so it is observed rather than performed.
 const downloadBlob = vi.fn();
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: (blob: Blob, fileName: string) => downloadBlob(blob, fileName),
 }));
 

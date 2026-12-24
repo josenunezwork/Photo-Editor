@@ -18,8 +18,8 @@ import * as conversion from './convertBatchExportFile';
 import type { PresetExportRun } from './exportPresetBatch';
 
 const downloads = vi.hoisted(() => ({ names: [] as string[] }));
-vi.mock('@/lib/export/encode', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: (_blob: Blob, name: string) => { downloads.names.push(name); },
 }));
 

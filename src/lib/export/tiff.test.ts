@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { PixelBuffer } from './encode';
+import type { PixelBuffer } from './exportFormats';
 import { exportMetadataXmp, normalizeExportMetadata } from './metadata';
 import { srgbIccProfile } from './srgbProfile';
 import { encodeTiff, packBitsEncodeRow, packBitsEncodeRowInto, packBitsEncodeRows, packBitsWorstCaseLength } from './tiff';
