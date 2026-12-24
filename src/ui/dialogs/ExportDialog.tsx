@@ -670,6 +670,8 @@ export function ExportDialog({
   const activeQuickPresetId = quickPresetId === 'last-used' && lastPreset && !quickPresetDiffers(lastPreset) ? 'last-used'
     : quickPresetIsModified ? null
       : (quickPresetId === 'last-used' ? quickPresets.find((preset) => !quickPresetDiffers(preset)) : shownQuickPreset)?.id ?? null;
+  // Double-click on Quality puts back the chosen preset's quality (82% for Web).
+  const chosenPresetQuality = (quickPresetId === 'last-used' ? lastPreset : selectedQuickPreset)?.quality;
   const targetValidationError = effectiveSizeTargets
     .map((target) => exportTargetValidationError(scopedSourceWidth, scopedSourceHeight, target.scale, previewOptions.squareSize))
     .find((error): error is string => error !== null) ?? null;
@@ -2159,6 +2161,7 @@ export function ExportDialog({
                           </span>
                         </div>
                         <Slider
+                          defaultValue={chosenPresetQuality === undefined ? undefined : Math.round(chosenPresetQuality * 100)}
                           label="Export quality"
                           max={100}
                           min={1}
