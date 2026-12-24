@@ -19,6 +19,9 @@ import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWo
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
+import { NO_MENU_ICON, useMenuIcons } from '@/ui/layout/menuBar/useMenuIcons';
+import { foldRefusedSubmenu, menuFamily, refusedWhole } from '@/ui/layout/menuBar/menuFamilies';
+import { photoActionTitle, plainRowOriginalLabel, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 
 import { ArrowLeft, ArrowRight, Box, Search } from 'lucide-react';
 
@@ -124,7 +127,7 @@ import {
 import { hubMenuRows, hubPaletteCommandAvailability, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openNewAdjustmentLayer, openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
-import { REPEAT_LAST_FILTER_COPY, recordAppliedPhotoAction, repeatLastFilter, repeatLastFilterLabel, useLastAppliedFilter } from '@/lib/shell/repeatLastFilter';
+import { REPEAT_LAST_FILTER_COPY, recordAppliedPhotoAction, repeatLastFilter, repeatLastFilterLabel, useRecentFilters, type LastAppliedFilterV1 } from '@/lib/shell/repeatLastFilter';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
@@ -165,7 +168,6 @@ import { menuPhotoActionCommand } from './menuPhotoActionCommand';
 import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
-import { PLAIN_MENU_LABEL_WORDS } from '@/lib/shell/plainMenuLabels';
 import { rememberDialogOpener, withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
@@ -485,98 +487,6 @@ const pickerPaletteOptions = [
   { id: 'sample-5x5', title: 'Color Picker: 5×5 Average', options: { pickerSampleSize: 5 } },
 ] as const;
 
-interface WorkspaceMenu { label: string; items: DropdownItem[]; paletteOnly?: DropdownItem[] }
-
-/**
- * Menu rows whose shown label is plainer than the registered title (an algorithm name, a CW/CCW direction, an internal
- * pack name). The row becomes `menuOnly` and the original moves to the menu's palette-only list, so the registered
- * title and id do not change (saved recipes, Ask, automation). Search Commands prints the plain words too (the table
- * lives in `plainMenuLabels.ts`) and keeps the registered words as a search keyword, except where the plain words need
- * their submenu. The new words are also palette keywords in `commandAliases.ts`.
- */
-const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = Object.fromEntries(
-  Object.entries(PLAIN_MENU_LABEL_WORDS).map(([original, label]) => [original, { label }]),
-);
-
-/** Essentials' "Go to Scopes Panel in Pro Workspace" rows read "Go to Scopes in Pro"; the registered title keeps the long form. */
-const PRO_PANEL_ROW = /^(Go to) (.+) Panel in Pro Workspace$/u;
-
-const ORIGINAL_MENU_LABELS: ReadonlyMap<string, string> = new Map(
-  Object.entries(PLAIN_MENU_LABELS).map(([original, plain]) => [plain.label!, original]),
-);
-const PLAIN_PRO_PANEL_ROW = /^(Go to) (.+) in Pro$/u;
-
-/** The original label of a plain-label row, or undefined when `label` is not one. */
-function plainRowOriginalLabel(label: string): string | undefined {
-  const original = ORIGINAL_MENU_LABELS.get(label);
-  if (original) return original;
-  const pro = PLAIN_PRO_PANEL_ROW.exec(label);
-  return pro ? pro[1]! + ' ' + pro[2]! + ' Panel in Pro Workspace' : undefined;
-}
-
-/** The plain label for a leaf row, if it has one. */
-function plainMenuLabel(label: string): Partial<DropdownItem> | undefined {
-  const plain = PLAIN_MENU_LABELS[label];
-  if (plain) return plain;
-  const pro = PRO_PANEL_ROW.exec(label);
-  return pro ? { label: pro[1]! + ' ' + pro[2]! + ' in Pro' } : undefined;
-}
-
-/** A filter dialog's heading: the words its menu row shows, without the ellipsis. */
-function photoActionTitle(label: string): string {
-  return (plainMenuLabel(label + '…')?.label ?? label).replace(/…$/u, '');
-}
-
-/**
- * Developer readouts, specialist generators and sample tours that the Essentials menus leave out. They move to the
- * menu's palette-only list there (the same list retired rows use), so every command stays registered and searchable,
- * and Pro shows them in place as before.
- */
-const ESSENTIALS_PALETTE_ONLY_LABELS = new Set([
-  'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
-  'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Export Layered File', 'Try Sample', 'Samples',
-  'Cut Pixels at Scale', 'Copy Composite at Scale', 'Share Details', 'Color Palette',
-]);
-
-function essentialsPaletteOnlyRow(label: string): boolean {
-  return ESSENTIALS_PALETTE_ONLY_LABELS.has(label) || label.startsWith('Try Sample:');
-}
-
-/** Drops leading, trailing and doubled separators left behind when rows leave a menu. */
-function tidySeparators(items: DropdownItem[]): DropdownItem[] {
-  const tidy = items.filter((item, index) => item.label !== '-' || (index > 0 && items[index - 1]!.label !== '-'));
-  while (tidy[0]?.label === '-') tidy.shift();
-  while (tidy[tidy.length - 1]?.label === '-') tidy.pop();
-  return tidy;
-}
-
-/** Applies the plain labels everywhere and the Essentials row choices for `experienceMode`. */
-function workspaceMenu(menu: WorkspaceMenu, experienceMode: ExperienceMode): WorkspaceMenu {
-  const essentials = experienceMode === 'essentials';
-  const moved: DropdownItem[] = [];
-  const visit = (items: DropdownItem[]): DropdownItem[] => {
-    let removed = false;
-    const out: DropdownItem[] = [];
-    for (const item of items) {
-      if (essentials && essentialsPaletteOnlyRow(item.label)) {
-        moved.push(item);
-        removed = true;
-        continue;
-      }
-      const plain = item.children ? undefined : plainMenuLabel(item.label);
-      if (plain) {
-        moved.push(item);
-        out.push({ ...item, ...plain, menuOnly: true });
-        continue;
-      }
-      out.push(item.children ? { ...item, children: visit(item.children) } : item);
-    }
-    return removed ? tidySeparators(out) : out;
-  };
-  const items = visit(menu.items);
-  return moved.length ? { ...menu, items, paletteOnly: [...(menu.paletteOnly ?? []), ...moved] } : menu;
-}
-
 function projectFileNameDraft(documentName: string): string {
   const trimmed = documentName.trim() || 'Untitled';
   return /\.gimpshop$/i.test(trimmed) ? trimmed : trimmed + '.gimpshop';
@@ -687,12 +597,13 @@ const MenuBarMenu = memo(function MenuBarMenu({
   const handleHorizontalExit = useCallback((direction: -1 | 1) => {
     onHorizontalExit(index, direction);
   }, [index, onHorizontalExit]);
+  const { items: rows, prepare: prepareIcons } = useMenuIcons(label, items, isOpen);
   const trigger = useMemo(() => (
     <button
       className="btn btn-ghost focus-ring mo-press h-7 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
       onFocus={() => onTriggerFocus(index)}
       onKeyDown={(event) => onTriggerKeyDown(index, event)}
-      onPointerEnter={(event) => { if (event.pointerType !== 'touch') onTriggerPointerEnter(label, index); }}
+      onPointerEnter={(event) => { prepareIcons(); if (event.pointerType !== 'touch') onTriggerPointerEnter(label, index); }}
       ref={triggerRef}
       role="menuitem"
       tabIndex={isActive ? 0 : -1}
@@ -700,12 +611,12 @@ const MenuBarMenu = memo(function MenuBarMenu({
     >
       {label}
     </button>
-  ), [index, isActive, label, onTriggerFocus, onTriggerKeyDown, onTriggerPointerEnter, triggerRef]);
+  ), [index, isActive, label, prepareIcons, onTriggerFocus, onTriggerKeyDown, onTriggerPointerEnter, triggerRef]);
   const beforeSelect = useCallback((item: DropdownItem) => admit(label, item), [admit, label]);
   return (
     <Dropdown
       beforeSelect={beforeSelect}
-      items={items}
+      items={rows}
       modal={false}
       onHorizontalExit={handleHorizontalExit}
       onOpenChange={handleOpenChange}
@@ -1274,7 +1185,7 @@ export function MenuBar() {
   const activeGroup = activeLayer?.type === 'group' ? activeLayer : null;
   const canCutPixels = activeLayer?.type === 'raster' && !activeLayer.locked;
   const canAddEffect = activeLayer !== null && activeLayer.type !== 'group';
-  const lastFilter = useLastAppliedFilter();
+  const recentFilters = useRecentFilters();
   const canApplyLookPreset = canAddEffect;
   // Same sentence the store refuses with: only pixel and text layers can show layer styles.
   const layerStylePresetRefusal = activeLayer ? layerStyleTargetRefusal(activeLayer) : null;
@@ -2549,9 +2460,8 @@ export function MenuBar() {
       //
       // A category holding a single op contributes that op inline instead: a
       // one-item submenu costs a hop and names nothing the leaf does not
-      // already say. The wrapper carries no `onSelect`, `commandId` or
-      // `disabled`, so an unavailable group still opens and each child keeps
-      // explaining itself through its own disabled reason.
+      // already say. A group nothing can run in is refused as one row
+      // (`foldRefusedSubmenu`).
       return groups.map((group) => {
         const children = [...group.ops.map((op) => addEffectItem(op.label, op.type)), ...(additionalItems[group.category] ?? [])];
         return children.length === 1 ? children[0] : { children, label: group.category };
@@ -2980,6 +2890,50 @@ export function MenuBar() {
       ? maskCreateRows
       : [...maskStateRows, ...maskSelectionRows, copyMaskItem, copyMaskToLayerItem, ...maskEdgeRows, ...maskViewRows, ...maskFinishRows];
 
+    const mergeRows: DropdownItem[] = [
+      {
+        label: 'Merge Down',
+        sideEffect: 'destructive',
+        shortcut: mergeKeyMergesSelection ? undefined : SHORTCUTS.mergeDown,
+        disabled: !canMergeDown,
+        disabledReason: mergeDownMeta.disabledReason,
+        onSelect: openMergeDownDialog,
+      },
+      {
+        commandId: 'editor.layer.merge-layers',
+        humanOnly: true,
+        label: mergeLayersMeta.label,
+        sideEffect: 'destructive',
+        shortcut: mergeKeyMergesSelection ? SHORTCUTS.mergeDown : undefined,
+        disabled: !mergeLayersMeta.plan,
+        disabledReason: mergeLayersMeta.disabledReason,
+        onSelect: () => actions?.mergeLayers('selected'),
+      },
+      {
+        commandId: 'editor.layer.merge-visible',
+        humanOnly: true,
+        label: mergeVisibleMeta.label,
+        sideEffect: 'destructive',
+        disabled: !mergeVisibleMeta.plan,
+        disabledReason: mergeVisibleMeta.disabledReason,
+        onSelect: () => actions?.mergeLayers('visible'),
+      },
+      {
+        label: 'Stamp Visible',
+        disabled: !canStampVisible,
+        disabledReason: stampVisibleMeta.disabledReason,
+        onSelect: () => actions?.stampVisible(),
+      },
+    ];
+
+    const [lastFilter = null, ...olderFilters] = recentFilters;
+    const repeatFilterAvailability = (filter: LastAppliedFilterV1 | null): Partial<DropdownItem> => ({
+      disabled: !filter || (filter.kind === 'photo-action' ? bakedFilterAvailability.disabled : !canAddEffect),
+      disabledReason: !hasDocument ? noDocumentReason
+        : filter?.kind === 'photo-action' ? bakedFilterRefusal ?? REPEAT_LAST_FILTER_COPY.noPhotoLayer
+        : !canAddEffect ? REPEAT_LAST_FILTER_COPY.noLayer : REPEAT_LAST_FILTER_COPY.noFilter,
+    });
+
     // `paletteOnly` rows never render in the menu; they register in the palette
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
@@ -2999,6 +2953,20 @@ export function MenuBar() {
           { label: 'Open…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => { rememberDialogOpener(null); actions?.openFilePicker(); } },
           { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
           { label: START_SECTION_COPY.openFolderInTabs + '…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => { rememberDialogOpener(null); actions?.openFolderPicker(); } },
+          {
+            label: 'Samples',
+            children: [
+              { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
+              // Each sample tour item replaces the open document with a fetched
+              // sample, so they carry File's external class explicitly rather than
+              // inheriting it from a group-name regex.
+              ...sampleTourItems.map((item) => ({
+                label: item.commandTitle,
+                sideEffect: 'external' as const,
+                onSelect: () => openSampleTourCommand(item),
+              })),
+            ],
+          },
           { label: '-' },
           { label: 'Place as Layer…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => { rememberDialogOpener(null); actions?.placeFilePicker(); } },
           {
@@ -3008,28 +2976,6 @@ export function MenuBar() {
             disabled: !hasDocument || activeLayer?.type !== 'raster' || Boolean(activeLayer?.locked) || Boolean(activeLayer?.text) || Boolean(activeLayer?.vector),
             disabledReason: paletteDisabledReason('File', 'Replace Contents'),
             onSelect: () => { rememberDialogOpener(null); actions?.replaceContentsFilePicker(); },
-          },
-          { label: '-' },
-          { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Copies…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
-          { commandId: 'editor.file.document-info', humanOnly: true, label: 'Document Info…', opensDialog: true, sideEffect: 'view', disabled: !hasDocument, onSelect: () => setDocumentInfoOpen(true) },
-          { commandId: 'editor.file.duplicate-document', humanOnly: true, label: 'Duplicate Document', sideEffect: 'external',
-            disabled: !hasDocument || actions?.canAddDocumentTab === false,
-            disabledReason: hasDocument && actions?.canAddDocumentTab === false ? documentTabLimitMessage() : undefined,
-            onSelect: () => { void actions?.duplicateDocumentTab?.(actions.activeDocumentTabId); } },
-          { commandId: 'editor.file.brand-kits', humanOnly: true, label: 'Brand Kits…', opensDialog: true, sideEffect: 'view', onSelect: () => { setBrandKitsMounted(true); setBrandKitsOpen(true); } },
-          // Discards the open document with its layers and undo history. It was
-          // gated only as a side effect of living in the File menu, whose group
-          // rule classifies everything as external; the loss is the point here.
-          {
-            label: 'Close Document',
-            sideEffect: 'destructive',
-            commandId: 'editor.file.close-document',
-            disabled: !hasDocument,
-            // No literal here: the dispatcher below answers with
-            // paletteDisabledReason('File', 'Close Document'), which is the
-            // settled, period-free spelling. The literal was a fourth spelling
-            // of the same sentence AND rode on the row even when it was enabled.
-            onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
           },
           { label: '-' },
           { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveMenu
@@ -3044,8 +2990,6 @@ export function MenuBar() {
           { label: REVERT_COPY.menu, commandId: 'editor.file.revert-to-saved', humanOnly: true, sideEffect: 'reversible-edit',
             disabled: revertRefusal !== null, disabledReason: revertRefusal ?? undefined, onSelect: () => { void actions?.revertToSaved?.(); } },
           { label: '-' },
-          { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
-          { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
           {
             commandAliasTitle: 'Export As',
             commandId: 'editor.file.export-as',
@@ -3056,6 +3000,8 @@ export function MenuBar() {
             disabled: !hasDocument,
             onSelect: openExportDialog,
           },
+          { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
+          { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
           {
             label: 'Export Layered File',
             children: [
@@ -3067,19 +3013,27 @@ export function MenuBar() {
           { label: '-' },
           { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
           { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
+          { commandId: 'editor.file.brand-kits', humanOnly: true, label: 'Brand Kits…', opensDialog: true, sideEffect: 'view', onSelect: () => { setBrandKitsMounted(true); setBrandKitsOpen(true); } },
+          { label: '-' },
+          { commandId: 'editor.file.document-info', humanOnly: true, label: 'Document Info…', opensDialog: true, sideEffect: 'view', disabled: !hasDocument, onSelect: () => setDocumentInfoOpen(true) },
+          { commandId: 'editor.file.duplicate-document', humanOnly: true, label: 'Duplicate Document', sideEffect: 'external',
+            disabled: !hasDocument || actions?.canAddDocumentTab === false,
+            disabledReason: hasDocument && actions?.canAddDocumentTab === false ? documentTabLimitMessage() : undefined,
+            onSelect: () => { void actions?.duplicateDocumentTab?.(actions.activeDocumentTabId); } },
+          { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Copies…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
+          // Discards the open document with its layers and undo history. It was
+          // gated only as a side effect of living in the File menu, whose group
+          // rule classifies everything as external; the loss is the point here.
           {
-            label: 'Samples',
-            children: [
-              { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
-              // Each sample tour item replaces the open document with a fetched
-              // sample, so they carry File's external class explicitly rather than
-              // inheriting it from a group-name regex.
-              ...sampleTourItems.map((item) => ({
-                label: item.commandTitle,
-                sideEffect: 'external' as const,
-                onSelect: () => openSampleTourCommand(item),
-              })),
-            ],
+            label: 'Close Document',
+            sideEffect: 'destructive',
+            commandId: 'editor.file.close-document',
+            disabled: !hasDocument,
+            // No literal here: the dispatcher below answers with
+            // paletteDisabledReason('File', 'Close Document'), which is the
+            // settled, period-free spelling. The literal was a fourth spelling
+            // of the same sentence AND rode on the row even when it was enabled.
+            onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
           },
         ],
         // Copy Composite (Edit) is the same action under another name.
@@ -3120,13 +3074,8 @@ export function MenuBar() {
             { label: projectRedoName ? 'Redo ' + projectRedoName : 'Redo', commandTitle: 'Redo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.redo,
               disabled: projectUndoMenu.busy || !projectRedoName, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToRedoInProject, onSelect: projectUndoMenu.redo },
           ] satisfies DropdownItem[] : []),
-          // CommandPalette manages its own focus return via onReturnFocus instead of
-          // useDialogFocusRestore, so clear pendingDialogOpener right away.
-          { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => { rememberDialogOpener(null); setCommandPaletteOpen(true); } },
-          { label: '-' },
           { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndoStep, onSelect: undoNewest },
           { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedoStep, onSelect: redoNewest },
-          { label: 'Clear History', sideEffect: 'destructive', tone: 'danger', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
           {
             commandId: 'editor.edit.cut-pixels',
@@ -3136,6 +3085,22 @@ export function MenuBar() {
             disabled: !canCutPixels,
             onSelect: () => actions?.cutPixelsToClipboard(),
           },
+          {
+            commandId: 'editor.edit.copy-composite',
+            label: 'Copy Composite',
+            sideEffect: 'external',
+            shortcut: SHORTCUTS.copy,
+            disabled: !hasDocument,
+            onSelect: () => actions?.copyCompositeToClipboard(),
+          },
+          // The one hard-coded Cmd chord left in src/ui and src/lib. On Windows
+          // and Linux it named a key the keyboard does not have — in the row,
+          // in the palette result, and in the palette option's own aria-label —
+          // while the cheat sheet's row for the same action already read Ctrl+V.
+          // No SHORTCUTS entry: keymap.test.ts requires every SHORTCUTS value to
+          // appear as a cheat-sheet row, this chord already has one, and paste
+          // is the browser's own event with no keymap branch.
+          { commandId: 'editor.edit.paste-place-image', label: 'Paste Photo', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() },
           {
             label: 'Cut Pixels at Scale',
             disabled: !canCutPixels,
@@ -3152,14 +3117,6 @@ export function MenuBar() {
             }),
           },
           {
-            commandId: 'editor.edit.copy-composite',
-            label: 'Copy Composite',
-            sideEffect: 'external',
-            shortcut: SHORTCUTS.copy,
-            disabled: !hasDocument,
-            onSelect: () => actions?.copyCompositeToClipboard(),
-          },
-          {
             label: 'Copy Composite at Scale',
             disabled: !hasDocument,
             disabledReason: noDocumentReason,
@@ -3174,28 +3131,14 @@ export function MenuBar() {
               };
             }),
           },
-          // The one hard-coded Cmd chord left in src/ui and src/lib. On Windows
-          // and Linux it named a key the keyboard does not have — in the row,
-          // in the palette result, and in the palette option's own aria-label —
-          // while the cheat sheet's row for the same action already read Ctrl+V.
-          // No SHORTCUTS entry: keymap.test.ts requires every SHORTCUTS value to
-          // appear as a cheat-sheet row, this chord already has one, and paste
-          // is the browser's own event with no keymap branch.
-          { commandId: 'editor.edit.paste-place-image', label: 'Paste Photo', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() },
-          {
-            label: 'Share Details',
-            children: [
-              { label: 'Copy Editor Handoff Pack', sideEffect: 'external', shortcut: SHORTCUTS.copyEditorHandoffPack, onSelect: copyEditorHandoffPack },
-              { label: 'Copy Automation Recipe Pack', sideEffect: 'external', onSelect: copyAutomationRecipePack },
-              { label: 'Copy LLM Automation Prompt', sideEffect: 'external', onSelect: copyLlmAutomationPrompt },
-              { label: 'Download Automation Recipe Pack', sideEffect: 'external', onSelect: downloadAutomationRecipePack },
-              { label: '-' },
-              { label: 'Copy Document Status', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyDocumentStatus },
-              { label: 'Copy History Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyHistorySummary },
-              { label: 'Copy Active Layer Status', sideEffect: 'external', disabled: !hasActiveLayer, disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
-              { label: 'Copy Selection Status', sideEffect: 'external', disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : 'Make a selection before copying selection status', onSelect: copySelectionStatus },
-            ],
-          },
+          { label: '-' },
+          { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
+          ...menuFamily('Fill & Retouch', [
+            { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
+            { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
+            { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
+          ], !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : MASK_COMMAND_COPY.noSelection),
+          { label: '-' },
           {
             label: 'Color Palette',
             children: [
@@ -3288,13 +3231,26 @@ export function MenuBar() {
               },
             ],
           },
+          {
+            label: 'Share Details',
+            children: [
+              { label: 'Copy Editor Handoff Pack', sideEffect: 'external', shortcut: SHORTCUTS.copyEditorHandoffPack, onSelect: copyEditorHandoffPack },
+              { label: 'Copy Automation Recipe Pack', sideEffect: 'external', onSelect: copyAutomationRecipePack },
+              { label: 'Copy LLM Automation Prompt', sideEffect: 'external', onSelect: copyLlmAutomationPrompt },
+              { label: 'Download Automation Recipe Pack', sideEffect: 'external', onSelect: downloadAutomationRecipePack },
+              { label: '-' },
+              { label: 'Copy Document Status', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyDocumentStatus },
+              { label: 'Copy History Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyHistorySummary },
+              { label: 'Copy Active Layer Status', sideEffect: 'external', disabled: !hasActiveLayer, disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
+              { label: 'Copy Selection Status', sideEffect: 'external', disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : 'Make a selection before copying selection status', onSelect: copySelectionStatus },
+            ],
+          },
           { label: '-' },
-          { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
-          { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
-          { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
+          { label: 'Clear History', sideEffect: 'destructive', tone: 'danger', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
-          { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
-          { label: '-' },
+          // CommandPalette manages its own focus return via onReturnFocus instead of
+          // useDialogFocusRestore, so clear pendingDialogOpener right away.
+          { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => { rememberDialogOpener(null); setCommandPaletteOpen(true); } },
           { label: 'Preferences…', opensDialog: true, shortcut: SHORTCUTS.preferences, onSelect: () => setPreferencesDialogOpen(true) },
         ],
         // Step Backward and Step Forward run the same handlers as Undo and Redo; Ctrl+Y is bound in keymap.ts.
@@ -3306,30 +3262,14 @@ export function MenuBar() {
       {
         label: 'Image',
         items: [
-          { label: 'Auto Levels', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'levels' }, 'Auto Levels', applyAutoLevels) },
-          { label: 'Auto Color', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'color' }, 'Auto Color', applyAutoColor) },
-          { label: 'Auto Contrast', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'contrast' }, 'Auto Contrast', applyAutoContrast) },
-          { label: 'Auto White Balance', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'white-balance' }, 'Auto White Balance', applyAutoWhiteBalance) },
+          ...menuFamily('Auto Corrections', [
+            { label: 'Auto Levels', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'levels' }, 'Auto Levels', applyAutoLevels) },
+            { label: 'Auto Color', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'color' }, 'Auto Color', applyAutoColor) },
+            { label: 'Auto Contrast', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'contrast' }, 'Auto Contrast', applyAutoContrast) },
+            { label: 'Auto White Balance', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'white-balance' }, 'Auto White Balance', applyAutoWhiteBalance) },
+          ], !hasDocument ? noDocumentReason : 'Select a photo layer first'),
           { label: '-' },
           ...opItemsForCategories(['Tone', 'Color']),
-          { label: '-' },
-          { label: 'Image Size…', opensDialog: true, shortcut: SHORTCUTS.imageSize, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
-          { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
-          { label: 'Canvas Size…', opensDialog: true, shortcut: SHORTCUTS.canvasSize, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
-          { label: '-' },
-          { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('horizontal'), actions) },
-          { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('vertical'), actions) },
-          { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
-          { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
-          { label: geometryEditRotate180Label, commandId: 'editor.image.rotate-180', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
-          { label: 'Rotate Image by Angle…', commandId: 'editor.image.rotate-by-angle', humanOnly: true, opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setRotateDialogOpen(true) },
-          { label: '-' },
-          { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
-          { label: 'Trim…', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setTrimDialogOpen(true) },
-          { label: 'Reveal All', commandId: 'editor.image.reveal-all', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => actions?.revealAll?.() },
-          { label: '-' },
-          { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
-          { label: '-' },
           {
             label: 'Repair & Detail',
             children: [
@@ -3362,10 +3302,32 @@ export function MenuBar() {
               { label: 'CMYK Halftone…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'halftoneImage', 'CMYK Halftone') },
               { label: 'Crosshatch Sketch…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'crosshatchImage', 'Crosshatch Sketch') },
               { label: 'Pixel Art…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'pixelArtImage', 'Pixel Art') },
+              { label: '-' },
+              { label: 'Canny Edges…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'cannyEdges', 'Canny Edges') },
+              { label: 'Normal Map…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'generateNormalMap', 'Normal Map') },
             ],
           },
-          { label: 'Canny Edges…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'cannyEdges', 'Canny Edges') },
-          { label: 'Normal Map…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'generateNormalMap', 'Normal Map') },
+          { label: '-' },
+          { label: 'Image Size…', opensDialog: true, shortcut: SHORTCUTS.imageSize, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
+          { label: 'Canvas Size…', opensDialog: true, shortcut: SHORTCUTS.canvasSize, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
+          { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
+          {
+            label: 'Rotate & Flip',
+            children: [
+              { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('horizontal'), actions) },
+              { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('vertical'), actions) },
+              { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
+              { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
+              { label: geometryEditRotate180Label, commandId: 'editor.image.rotate-180', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
+              { label: 'Rotate Image by Angle…', commandId: 'editor.image.rotate-by-angle', humanOnly: true, opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setRotateDialogOpen(true) },
+            ],
+          },
+          { label: '-' },
+          { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
+          { label: 'Trim…', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setTrimDialogOpen(true) },
+          { label: 'Reveal All', commandId: 'editor.image.reveal-all', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => actions?.revealAll?.() },
+          { label: '-' },
+          { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
         ],
         paletteOnly: [
           // Filter ▸ Stylize ▸ Dither is the one Dither row in the menus; the baked Floyd–Steinberg
@@ -3377,13 +3339,6 @@ export function MenuBar() {
         label: 'Layer',
         items: [
           { label: 'New Layer…', opensDialog: true, shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: openNewLayerDialog },
-          // Cmd/Ctrl+J: the selected pixels on a new layer, or the whole layer when nothing is selected.
-          { label: 'Layer via Copy', commandId: 'editor.layer.layer-via-copy', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openLayerViaCopy },
-          { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
-          { label: CONTACT_SHADOW_COPY.menu, commandId: 'editor.layer.add-contact-shadow', sideEffect: 'reversible-edit',
-            disabled: !canCutPixels || activeLayer.clipToBelow || !activeLayer.visible,
-            disabledReason: !hasDocument ? noDocumentReason : !canCutPixels || activeLayer.clipToBelow ? CONTACT_SHADOW_COPY.needsLayer : !activeLayer.visible ? CONTACT_SHADOW_COPY.hiddenLayer : undefined,
-            onSelect: () => actions?.addContactShadow() },
           {
             label: 'New Adjustment Layer',
             children: [
@@ -3394,131 +3349,21 @@ export function MenuBar() {
               addAdjustmentLayerItem('New White Balance Adjustment Layer', 'color-temperature'),
             ],
           },
+          { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
           { label: '-' },
-          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
-          { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
-          { label: 'Delete Layer', sideEffect: 'destructive', tone: 'danger', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
           {
-            label: 'Visibility & Locking',
+            label: 'Duplicate',
             children: [
-              // Layer visibility is document state: these add no History step, but they are
-              // saved, mark the photo unsaved, and change what exports.
-              // Inference read the leading Show/Hide as a View-menu camera verb and
-              // reported them to agents as 'view' — i.e. as changing nothing.
-              {
-                commandId: 'editor.layer.toggle-layer',
-                label: activeLayer?.visible === false ? 'Show Layer' : 'Hide Layer',
-                sideEffect: 'reversible-edit',
-                disabled: !hasActiveLayer,
-                onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible, false),
-              },
-              { commandId: 'editor.layer.toggle-only-this-layer', label: 'Show Only This Layer', sideEffect: 'reversible-edit', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
-              { commandId: 'editor.layer.toggle-all-layers', label: 'Show All Layers', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: showAllLayers },
-              {
-                commandId: 'editor.layer.toggle-layer-lock',
-                label: activeLayer?.locked ? 'Unlock Layer' : 'Lock Layer',
-                disabled: !hasActiveLayer,
-                onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked, false),
-              },
+              // Cmd/Ctrl+J: the selected pixels on a new layer, or the whole layer when nothing is selected.
+              { label: 'Layer via Copy', commandId: 'editor.layer.layer-via-copy', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openLayerViaCopy },
+              { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
+              { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
             ],
           },
-          {
-            label: 'Selected Layers',
-            children: [
-              {
-                commandId: 'editor.layer.duplicate-selected-layers',
-                label: 'Duplicate Selected Layers',
-                disabled: selectedLayerIds.length <= 1,
-                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
-                onSelect: () => duplicateActiveLayer(),
-              },
-              {
-                commandId: 'editor.layer.delete-selected-layers',
-                label: 'Delete Selected Layers',
-                sideEffect: 'destructive',
-                tone: 'danger',
-                disabled: selectedLayerIds.length <= 1,
-                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
-                onSelect: openDeleteSelectedLayersDialog,
-              },
-              {
-                commandId: 'editor.layer.toggle-selected-layers',
-                label: activeLayer?.visible === false ? 'Show Selected Layers' : 'Hide Selected Layers',
-                sideEffect: 'reversible-edit',
-                disabled: selectedLayerIds.length <= 1,
-                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
-                onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible),
-              },
-              {
-                commandId: 'editor.layer.toggle-selected-layer-locks',
-                label: activeLayer?.locked ? 'Unlock Selected Layers' : 'Lock Selected Layers',
-                disabled: selectedLayerIds.length <= 1,
-                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
-                onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked),
-              },
-              {
-                commandId: 'editor.layer.merge-exposure-fusion',
-                label: exposureFusionMeta.label,
-                sideEffect: 'reversible-edit',
-                disabled: exposureFusionMeta.disabled,
-                disabledReason: !hasDocument ? noDocumentReason : exposureFusionMeta.disabledReason,
-                onSelect: () => void actions?.runMultiLayerMerge('exposure-fusion'),
-              },
-              {
-                commandId: 'editor.layer.focus-stack',
-                label: focusStackMeta.label,
-                sideEffect: 'reversible-edit',
-                disabled: focusStackMeta.disabled,
-                disabledReason: !hasDocument ? noDocumentReason : focusStackMeta.disabledReason,
-                onSelect: () => void actions?.runMultiLayerMerge('focus-stack'),
-              },
-            ],
-          },
-          {
-            label: 'Arrange',
-            children: [
-              { label: 'Move Layer Up', shortcut: SHORTCUTS.moveLayerUp, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveUp), onSelect: () => moveActiveLayer(1) },
-              { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveDown), onSelect: () => moveActiveLayer(-1) },
-              { label: 'Move Layer to Top', shortcut: SHORTCUTS.moveLayerToTop, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveUp), onSelect: () => moveActiveLayerToBoundary(1) },
-              { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveDown), onSelect: () => moveActiveLayerToBoundary(-1) },
-              { label: '-' },
-              {
-                label: 'Stamp Visible',
-                disabled: !canStampVisible,
-                disabledReason: stampVisibleMeta.disabledReason,
-                onSelect: () => actions?.stampVisible(),
-              },
-            ],
-          },
-          {
-            label: 'Merge Down',
-            sideEffect: 'destructive',
-            shortcut: mergeKeyMergesSelection ? undefined : SHORTCUTS.mergeDown,
-            disabled: !canMergeDown,
-            disabledReason: mergeDownMeta.disabledReason,
-            onSelect: openMergeDownDialog,
-          },
-          {
-            commandId: 'editor.layer.merge-layers',
-            humanOnly: true,
-            label: mergeLayersMeta.label,
-            sideEffect: 'destructive',
-            shortcut: mergeKeyMergesSelection ? SHORTCUTS.mergeDown : undefined,
-            disabled: !mergeLayersMeta.plan,
-            disabledReason: mergeLayersMeta.disabledReason,
-            onSelect: () => actions?.mergeLayers('selected'),
-          },
-          {
-            commandId: 'editor.layer.merge-visible',
-            humanOnly: true,
-            label: mergeVisibleMeta.label,
-            sideEffect: 'destructive',
-            disabled: !mergeVisibleMeta.plan,
-            disabledReason: mergeVisibleMeta.disabledReason,
-            onSelect: () => actions?.mergeLayers('visible'),
-          },
+          { label: 'Delete Layer', sideEffect: 'destructive', tone: 'danger', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
           { label: '-' },
+          { label: 'Masks', children: maskRows },
           // Only an adjustment layer has more than one choice here; any other layer gets the clipping toggle itself.
           activeLayer?.type === 'adjustment' ? {
             label: 'Adjustment Scope',
@@ -3554,6 +3399,11 @@ export function MenuBar() {
               },
             ],
           } : toggleClippingMaskItem,
+          { label: CONTACT_SHADOW_COPY.menu, commandId: 'editor.layer.add-contact-shadow', sideEffect: 'reversible-edit',
+            disabled: !canCutPixels || activeLayer.clipToBelow || !activeLayer.visible,
+            disabledReason: !hasDocument ? noDocumentReason : !canCutPixels || activeLayer.clipToBelow ? CONTACT_SHADOW_COPY.needsLayer : !activeLayer.visible ? CONTACT_SHADOW_COPY.hiddenLayer : undefined,
+            onSelect: () => actions?.addContactShadow() },
+          { label: '-' },
           {
             label: 'Transform',
             children: [
@@ -3656,6 +3506,139 @@ export function MenuBar() {
               { label: 'Snap to Selection', children: layerAnchorItems.map((item) => layerAnchorItem(item, 'selection')) },
             ],
           },
+          {
+            label: 'Arrange',
+            ...(hasActiveLayer && layerBlocks.moveUp && layerBlocks.moveDown ? { disabled: true, disabledReason: MENU_BAR_COPY.nothingToArrange } : {}),
+            children: [
+              { label: 'Move Layer Up', shortcut: SHORTCUTS.moveLayerUp, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveUp), onSelect: () => moveActiveLayer(1) },
+              { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveDown), onSelect: () => moveActiveLayer(-1) },
+              { label: 'Move Layer to Top', shortcut: SHORTCUTS.moveLayerToTop, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveUp), onSelect: () => moveActiveLayerToBoundary(1) },
+              { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveDown), onSelect: () => moveActiveLayerToBoundary(-1) },
+            ],
+          },
+          { label: '-' },
+          {
+            label: 'Groups',
+            children: [
+              { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
+              { label: 'Group Layer', disabled: !hasActiveLayer, onSelect: () => groupActiveLayer(false) },
+              {
+                commandId: 'editor.layer.group-selected-layers',
+                label: 'Group Selected Layers',
+                shortcut: SHORTCUTS.groupLayer,
+                disabled: selectedLayerIds.length <= 1,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
+                onSelect: () => groupActiveLayer(),
+              },
+              { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: activeLayer?.type !== 'group' || ungroupLockedReason !== undefined,
+                ...(activeLayer?.type === 'group' && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
+              {
+                label: collapseAllGroupsMeta.label,
+                sideEffect: 'view',
+                disabled: collapseAllGroupsMeta.disabled,
+                disabledReason: collapseAllGroupsMeta.disabledReason,
+                onSelect: () => setAllGroupsCollapsed(true),
+              },
+              {
+                label: expandAllGroupsMeta.label,
+                sideEffect: 'view',
+                disabled: expandAllGroupsMeta.disabled,
+                disabledReason: expandAllGroupsMeta.disabledReason,
+                onSelect: () => setAllGroupsCollapsed(false),
+              },
+              {
+                label: 'Set Group Pass-through',
+                disabled: !canSetGroupPassThrough,
+                onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'pass-through', false),
+              },
+              {
+                label: 'Set Group Normal',
+                disabled: !canSetGroupNormal,
+                onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'normal', false),
+              },
+            ],
+          },
+          {
+            label: 'Selected Layers',
+            ...(selectedLayerIds.length > 1 ? {} : { disabled: true, disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers }),
+            children: [
+              {
+                commandId: 'editor.layer.duplicate-selected-layers',
+                label: 'Duplicate Selected Layers',
+                disabled: selectedLayerIds.length <= 1,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
+                onSelect: () => duplicateActiveLayer(),
+              },
+              {
+                commandId: 'editor.layer.delete-selected-layers',
+                label: 'Delete Selected Layers',
+                sideEffect: 'destructive',
+                tone: 'danger',
+                disabled: selectedLayerIds.length <= 1,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
+                onSelect: openDeleteSelectedLayersDialog,
+              },
+              {
+                commandId: 'editor.layer.toggle-selected-layers',
+                label: activeLayer?.visible === false ? 'Show Selected Layers' : 'Hide Selected Layers',
+                sideEffect: 'reversible-edit',
+                disabled: selectedLayerIds.length <= 1,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
+                onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible),
+              },
+              {
+                commandId: 'editor.layer.toggle-selected-layer-locks',
+                label: activeLayer?.locked ? 'Unlock Selected Layers' : 'Lock Selected Layers',
+                disabled: selectedLayerIds.length <= 1,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
+                onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked),
+              },
+              {
+                commandId: 'editor.layer.merge-exposure-fusion',
+                label: exposureFusionMeta.label,
+                sideEffect: 'reversible-edit',
+                disabled: exposureFusionMeta.disabled,
+                disabledReason: !hasDocument ? noDocumentReason : exposureFusionMeta.disabledReason,
+                onSelect: () => void actions?.runMultiLayerMerge('exposure-fusion'),
+              },
+              {
+                commandId: 'editor.layer.focus-stack',
+                label: focusStackMeta.label,
+                sideEffect: 'reversible-edit',
+                disabled: focusStackMeta.disabled,
+                disabledReason: !hasDocument ? noDocumentReason : focusStackMeta.disabledReason,
+                onSelect: () => void actions?.runMultiLayerMerge('focus-stack'),
+              },
+            ],
+          },
+          { label: 'Merge', children: mergeRows, ...refusedWhole(mergeRows, mergeDownMeta.disabledReason) },
+          {
+            label: 'Visibility, Lock & Label',
+            children: [
+              // Layer visibility is document state: these add no History step, but they are
+              // saved, mark the photo unsaved, and change what exports.
+              // Inference read the leading Show/Hide as a View-menu camera verb and
+              // reported them to agents as 'view' — i.e. as changing nothing.
+              {
+                commandId: 'editor.layer.toggle-layer',
+                label: activeLayer?.visible === false ? 'Show Layer' : 'Hide Layer',
+                sideEffect: 'reversible-edit',
+                disabled: !hasActiveLayer,
+                onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible, false),
+              },
+              { commandId: 'editor.layer.toggle-only-this-layer', label: 'Show Only This Layer', sideEffect: 'reversible-edit', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
+              { commandId: 'editor.layer.toggle-all-layers', label: 'Show All Layers', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: showAllLayers },
+              {
+                commandId: 'editor.layer.toggle-layer-lock',
+                label: activeLayer?.locked ? 'Unlock Layer' : 'Lock Layer',
+                disabled: !hasActiveLayer,
+                onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked, false),
+              },
+              { label: '-', groupLabel: 'Label' },
+              ...layerColorOptions.map((option) => layerColorItem(option.value, option.label)),
+            ],
+          },
+          { label: '-' },
           {
             label: 'Selection',
             children: [
@@ -3832,52 +3815,6 @@ export function MenuBar() {
               },
             ],
           },
-          {
-            label: 'Groups',
-            children: [
-              { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
-              { label: 'Group Layer', disabled: !hasActiveLayer, onSelect: () => groupActiveLayer(false) },
-              {
-                commandId: 'editor.layer.group-selected-layers',
-                label: 'Group Selected Layers',
-                shortcut: SHORTCUTS.groupLayer,
-                disabled: selectedLayerIds.length <= 1,
-                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
-                onSelect: () => groupActiveLayer(),
-              },
-              { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: activeLayer?.type !== 'group' || ungroupLockedReason !== undefined,
-                ...(activeLayer?.type === 'group' && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
-              {
-                label: collapseAllGroupsMeta.label,
-                sideEffect: 'view',
-                disabled: collapseAllGroupsMeta.disabled,
-                disabledReason: collapseAllGroupsMeta.disabledReason,
-                onSelect: () => setAllGroupsCollapsed(true),
-              },
-              {
-                label: expandAllGroupsMeta.label,
-                sideEffect: 'view',
-                disabled: expandAllGroupsMeta.disabled,
-                disabledReason: expandAllGroupsMeta.disabledReason,
-                onSelect: () => setAllGroupsCollapsed(false),
-              },
-              {
-                label: 'Set Group Pass-through',
-                disabled: !canSetGroupPassThrough,
-                onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'pass-through', false),
-              },
-              {
-                label: 'Set Group Normal',
-                disabled: !canSetGroupNormal,
-                onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'normal', false),
-              },
-            ],
-          },
-          {
-            label: 'Labels',
-            children: layerColorOptions.map((option) => layerColorItem(option.value, option.label)),
-          },
-          { label: 'Masks', children: maskRows },
         ],
         // Adjustment layers show Backdrop / Parent Group / Clipping Base in the
         // Adjustment Scope submenu, so keep the pinned clipping-mask toggle
@@ -3890,41 +3827,8 @@ export function MenuBar() {
           { label: 'All', shortcut: SHORTCUTS.selectAll, disabled: !hasDocument, onSelect: selectAll },
           // Satisfied, not refused: a recipe that deselects with nothing selected still runs.
           { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !document?.selection, disabledReason: !hasDocument ? noDocumentReason : MENU_BAR_SELECTION_COPY.nothingSelected, alreadySatisfied: hasDocument, onSelect: selectNone },
-          { label: 'Reselect', shortcut: SHORTCUTS.reselect, disabled: !canReselect, disabledReason: !hasDocument ? noDocumentReason : MENU_BAR_SELECTION_COPY.nothingToReselect, onSelect: () => useEditorStore.getState().reselect() },
           { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !document?.selection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: invertSelection },
-          {
-            label: 'Luminosity',
-            disabled: activeLayer?.type !== 'raster',
-            // Without this the Select menu's catch-all answers "Open or create a
-            // document first" for a command whose blocker is the active layer's
-            // type — a sentence that is false with a document already open. The
-            // wording is Alpha to Selection's, three rows below.
-            disabledReason: !hasDocument
-              ? noDocumentReason
-              : 'Select a pixel layer before selecting its luminosity',
-            // A fully dark or fully transparent layer yields no luma coverage;
-            // the store refuses it rather than committing an empty selection.
-            onSelect: async () => {
-              const result = await selectLuminosity();
-
-              if (result === 'empty') {
-                actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityEmpty, 'info');
-              } else if (result !== 'applied' && result !== 'superseded') {
-                actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityUnavailable, 'error');
-              }
-            },
-          },
-          {
-            label: 'Color Range…',
-            // Declared rather than inferred: the id keys this command's
-            // automation parameters schema, and slug('Color Range…') already
-            // produces exactly this, so the pinned catalog row does not move.
-            commandId: 'editor.select.color-range',
-            opensDialog: true,
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
-            onSelect: colorRangeCommand,
-          },
+          { label: 'Reselect', shortcut: SHORTCUTS.reselect, disabled: !canReselect, disabledReason: !hasDocument ? noDocumentReason : MENU_BAR_SELECTION_COPY.nothingToReselect, onSelect: () => useEditorStore.getState().reselect() },
           { label: '-' },
           {
             commandId: 'editor.select.subject',
@@ -3961,32 +3865,40 @@ export function MenuBar() {
             disabledReason: noDocumentReason,
             onSelect: () => actions?.openSamSelection(),
           }] : []),
-          // It changes the photo, so it stands apart from the rows that only select.
           { label: '-' },
           {
-            commandId: 'editor.select.replace-background',
-            label: BACKGROUND_REPLACEMENT_COPY.menu,
-            sideEffect: 'reversible-edit',
+            label: 'Color Range…',
+            // Declared rather than inferred: the id keys this command's
+            // automation parameters schema, and slug('Color Range…') already
+            // produces exactly this, so the pinned catalog row does not move.
+            commandId: 'editor.select.color-range',
             opensDialog: true,
-            disabled: !canCutPixels || activeLayer.clipToBelow || (activeLayer.hasMask && !activeLayer.maskEnabled),
-            disabledReason: !hasDocument ? noDocumentReason
-              : !canCutPixels ? BACKGROUND_REPLACEMENT_COPY.needsLayer
-              : activeLayer.clipToBelow ? BACKGROUND_REPLACEMENT_COPY.clipped
-              : activeLayer.hasMask && !activeLayer.maskEnabled ? BACKGROUND_REPLACEMENT_COPY.disabledMask : undefined,
-            onSelect: () => actions?.openBackgroundReplacement(),
+            disabled: !hasDocument,
+            disabledReason: noDocumentReason,
+            onSelect: colorRangeCommand,
           },
-          { label: '-' },
-          { label: 'Transform Selection', commandId: 'editor.select.transform-selection', sideEffect: 'reversible-edit',
-            disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: openTransformSelection },
-          { label: SELECTION_REFINEMENT_COPY.edgeMenu, commandId: 'editor.select.refine-edge', sideEffect: 'reversible-edit',
-            opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection,
-            onSelect: () => actions?.openSelectionRefinement('edge') },
-          { label: 'Feather…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
-          { label: 'Grow…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
-          { label: 'Shrink…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('shrink') },
-          { label: 'Border…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('border') },
-          { label: 'Smooth…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => actions?.openSelectionRefinement('smooth') },
-          { label: '-' },
+          {
+            label: 'Luminosity',
+            disabled: activeLayer?.type !== 'raster',
+            // Without this the Select menu's catch-all answers "Open or create a
+            // document first" for a command whose blocker is the active layer's
+            // type — a sentence that is false with a document already open. The
+            // wording is Alpha to Selection's, the next row.
+            disabledReason: !hasDocument
+              ? noDocumentReason
+              : 'Select a pixel layer before selecting its luminosity',
+            // A fully dark or fully transparent layer yields no luma coverage;
+            // the store refuses it rather than committing an empty selection.
+            onSelect: async () => {
+              const result = await selectLuminosity();
+
+              if (result === 'empty') {
+                actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityEmpty, 'info');
+              } else if (result !== 'applied' && result !== 'superseded') {
+                actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityUnavailable, 'error');
+              }
+            },
+          },
           {
             label: 'Alpha to Selection',
             commandId: 'editor.select.alpha-to-selection',
@@ -4007,6 +3919,76 @@ export function MenuBar() {
               }
             },
           },
+          { label: '-' },
+          ...menuFamily('Refine Selection', [
+            { label: SELECTION_REFINEMENT_COPY.edgeMenu, commandId: 'editor.select.refine-edge', sideEffect: 'reversible-edit',
+              opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection,
+              onSelect: () => actions?.openSelectionRefinement('edge') },
+            { label: 'Transform Selection', commandId: 'editor.select.transform-selection', sideEffect: 'reversible-edit',
+              disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: openTransformSelection },
+            {
+              label: 'Modify',
+              children: [
+                { label: 'Feather…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
+                { label: 'Grow…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
+                { label: 'Shrink…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('shrink') },
+                { label: 'Border…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('border') },
+                { label: 'Smooth…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => actions?.openSelectionRefinement('smooth') },
+              ],
+            },
+          ], !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection),
+          {
+            label: 'Saved Selections',
+            ...(hasSelection || hasSavedSelection ? {} : { disabled: true, disabledReason: !hasDocument ? noDocumentReason : 'Make a selection before saving it' }),
+            children: [
+              // 'reversible-edit' is DECLARED, not inferred: the title inference rule
+              // matches /\bsave\b/ and would class these as 'external', which is
+              // wrong — a stored selection never leaves the device. It lives beside
+              // the document in memory and, once saved, inside the .gimpshop archive.
+              // Declaring the honest class here is what keeps the confirmation ladder
+              // meaningful instead of noisy.
+              {
+                label: 'Save Selection…',
+                commandId: 'editor.select.save-selection',
+                sideEffect: 'reversible-edit',
+                opensDialog: true,
+                disabled: !hasSelection,
+                disabledReason: !hasDocument
+                  ? noDocumentReason
+                  : 'Make a selection before saving it',
+                onSelect: () => useEditorStore.getState().openSavedSelectionDialog('save'),
+              },
+              {
+                label: 'Load Selection…',
+                commandId: 'editor.select.load-selection',
+                sideEffect: 'reversible-edit',
+                opensDialog: true,
+                disabled: !hasSavedSelection,
+                disabledReason: noSavedSelectionReason,
+                onSelect: () => useEditorStore.getState().openSavedSelectionDialog('load'),
+              },
+              {
+                label: MENU_BAR_COPY.manageSavedSelections,
+                commandId: 'editor.select.manage-saved-selections',
+                sideEffect: 'view',
+                opensDialog: true,
+                disabled: !hasSavedSelection,
+                disabledReason: noSavedSelectionReason,
+                onSelect: () => useEditorStore.getState().openSavedSelectionDialog('manage'),
+              },
+              // Deletion requires explicit review even though History can restore the stored record.
+              {
+                label: 'Delete Saved Selection…',
+                commandId: 'editor.select.delete-saved-selection',
+                sideEffect: 'destructive',
+                tone: 'danger',
+                opensDialog: true,
+                disabled: !hasSavedSelection,
+                disabledReason: noSavedSelectionReason,
+                onSelect: () => useEditorStore.getState().openSavedSelectionDialog('delete'),
+              },
+            ],
+          },
           {
             label: 'Toggle Quick Mask',
             // Declared rather than inferred: a toggle's pinned id must never
@@ -4024,51 +4006,18 @@ export function MenuBar() {
             onSelect: () => useEditorStore.getState().toggleQuickMask(),
           },
           { label: '-' },
-          // 'reversible-edit' is DECLARED, not inferred: the title inference rule
-          // matches /\bsave\b/ and would class these as 'external', which is
-          // wrong — a stored selection never leaves the device. It lives beside
-          // the document in memory and, once saved, inside the .gimpshop archive.
-          // Declaring the honest class here is what keeps the confirmation ladder
-          // meaningful instead of noisy.
+          // It changes the photo, so it stands apart from the rows that only select.
           {
-            label: 'Save Selection…',
-            commandId: 'editor.select.save-selection',
+            commandId: 'editor.select.replace-background',
+            label: BACKGROUND_REPLACEMENT_COPY.menu,
             sideEffect: 'reversible-edit',
             opensDialog: true,
-            disabled: !hasSelection,
-            disabledReason: !hasDocument
-              ? noDocumentReason
-              : 'Make a selection before saving it',
-            onSelect: () => useEditorStore.getState().openSavedSelectionDialog('save'),
-          },
-          {
-            label: 'Load Selection…',
-            commandId: 'editor.select.load-selection',
-            sideEffect: 'reversible-edit',
-            opensDialog: true,
-            disabled: !hasSavedSelection,
-            disabledReason: noSavedSelectionReason,
-            onSelect: () => useEditorStore.getState().openSavedSelectionDialog('load'),
-          },
-          {
-            label: MENU_BAR_COPY.manageSavedSelections,
-            commandId: 'editor.select.manage-saved-selections',
-            sideEffect: 'view',
-            opensDialog: true,
-            disabled: !hasSavedSelection,
-            disabledReason: noSavedSelectionReason,
-            onSelect: () => useEditorStore.getState().openSavedSelectionDialog('manage'),
-          },
-          // Deletion requires explicit review even though History can restore the stored record.
-          {
-            label: 'Delete Saved Selection…',
-            commandId: 'editor.select.delete-saved-selection',
-            sideEffect: 'destructive',
-            tone: 'danger',
-            opensDialog: true,
-            disabled: !hasSavedSelection,
-            disabledReason: noSavedSelectionReason,
-            onSelect: () => useEditorStore.getState().openSavedSelectionDialog('delete'),
+            disabled: !canCutPixels || activeLayer.clipToBelow || (activeLayer.hasMask && !activeLayer.maskEnabled),
+            disabledReason: !hasDocument ? noDocumentReason
+              : !canCutPixels ? BACKGROUND_REPLACEMENT_COPY.needsLayer
+              : activeLayer.clipToBelow ? BACKGROUND_REPLACEMENT_COPY.clipped
+              : activeLayer.hasMask && !activeLayer.maskEnabled ? BACKGROUND_REPLACEMENT_COPY.disabledMask : undefined,
+            onSelect: () => actions?.openBackgroundReplacement(),
           },
         ],
       },
@@ -4081,12 +4030,19 @@ export function MenuBar() {
             label: repeatLastFilterLabel(lastFilter),
             commandId: 'editor.filter.repeat-last-filter',
             shortcut: SHORTCUTS.repeatLastFilter,
-            disabled: !lastFilter || (lastFilter.kind === 'photo-action' ? bakedFilterAvailability.disabled : !canAddEffect),
-            disabledReason: !hasDocument ? noDocumentReason
-              : lastFilter?.kind === 'photo-action' ? bakedFilterRefusal ?? REPEAT_LAST_FILTER_COPY.noPhotoLayer
-              : !canAddEffect ? REPEAT_LAST_FILTER_COPY.noLayer : REPEAT_LAST_FILTER_COPY.noFilter,
+            ...repeatFilterAvailability(lastFilter),
             onSelect: () => { repeatLastFilter(actions); },
           },
+          ...(olderFilters.length ? [{ label: '-', groupLabel: REPEAT_LAST_FILTER_COPY.recent }] : []),
+          // Shortcuts to one command with other settings, so none registers: each reports itself as Repeat.
+          ...olderFilters.map((filter): DropdownItem => ({
+            commandId: 'editor.filter.repeat-last-filter',
+            menuOnly: true,
+            icon: NO_MENU_ICON,
+            label: filter.label,
+            ...repeatFilterAvailability(filter),
+            onSelect: () => { repeatLastFilter(actions, filter); },
+          })),
           { label: '-' },
           ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
         ],
@@ -4114,7 +4070,32 @@ export function MenuBar() {
             onSelect: fitViewToActiveLayer,
           },
           { label: '-' },
+          {
+            commandAliasTitle: 'Compare Effects',
+            commandId: 'editor.view.toggle-before-after-compare',
+            label: 'Before and After',
+            checked: compareEffectsEnabled,
+            standaloneToggle: true,
+            shortcut: SHORTCUTS.compareEffects,
+            disabled: effectComparisonMeta.disabled,
+            disabledReason: !hasDocument ? noDocumentReason : effectComparisonMeta.disabledReason ?? undefined,
+            onSelect: toggleCompareEffects,
+          },
+          {
+            commandId: 'editor.view.toggle-two-up',
+            humanOnly: true,
+            label: 'Two Up',
+            checked: twoUpOpen,
+            standaloneToggle: true,
+            shortcut: SHORTCUTS.twoUp,
+            disabled: !twoUpPossible,
+            disabledReason: 'Open another document to see two at once',
+            onSelect: toggleTwoUp,
+          },
+          { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
+          { label: '-' },
           { commandId: 'editor.view.toggle-rulers', label: 'Rulers', checked: showRulers, standaloneToggle: true, shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
+          { commandId: 'editor.view.toggle-pixel-grid', label: 'Pixel Grid', checked: showPixelGrid, standaloneToggle: true, shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
           {
             label: 'Guides',
             children: [
@@ -4129,7 +4110,6 @@ export function MenuBar() {
               },
             ],
           },
-          { commandId: 'editor.view.toggle-pixel-grid', label: 'Pixel Grid', checked: showPixelGrid, standaloneToggle: true, shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
           {
             commandId: 'editor.view.toggle-annotations',
             humanOnly: true,
@@ -4148,40 +4128,6 @@ export function MenuBar() {
             disabledReason: noDocumentReason,
             onSelect: () => actions?.beginAnnotationPlacement(),
           },
-          {
-            commandAliasTitle: 'Compare Effects',
-            commandId: 'editor.view.toggle-before-after-compare',
-            label: 'Before and After',
-            checked: compareEffectsEnabled,
-            standaloneToggle: true,
-            shortcut: SHORTCUTS.compareEffects,
-            disabled: effectComparisonMeta.disabled,
-            disabledReason: !hasDocument ? noDocumentReason : effectComparisonMeta.disabledReason ?? undefined,
-            onSelect: toggleCompareEffects,
-          },
-          { label: '-' },
-          {
-            commandId: 'editor.view.toggle-two-up',
-            humanOnly: true,
-            label: 'Two Up',
-            checked: twoUpOpen,
-            standaloneToggle: true,
-            shortcut: SHORTCUTS.twoUp,
-            disabled: !twoUpPossible,
-            disabledReason: 'Open another document to see two at once',
-            onSelect: toggleTwoUp,
-          },
-          { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
-          { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
-          {
-            commandId: 'editor.view.inspect-pixel-provenance',
-            humanOnly: true,
-            label: 'Inspect Pixel Provenance',
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
-            onSelect: () => actions?.beginPixelProvenanceInspection(),
-          },
-          { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyNavigatorViewSummary },
           { label: '-' },
           {
             label: APPEARANCE_COPY.menu,
@@ -4192,6 +4138,21 @@ export function MenuBar() {
               checked: appearance.theme === value,
               onSelect: () => setAppearanceTheme(value),
             })),
+          },
+          {
+            label: 'Diagnostics',
+            children: [
+              { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
+              {
+                commandId: 'editor.view.inspect-pixel-provenance',
+                humanOnly: true,
+                label: 'Inspect Pixel Provenance',
+                disabled: !hasDocument,
+                disabledReason: noDocumentReason,
+                onSelect: () => actions?.beginPixelProvenanceInspection(),
+              },
+              { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyNavigatorViewSummary },
+            ],
           },
         ],
         paletteOnly: [
@@ -4294,7 +4255,8 @@ export function MenuBar() {
       },
     ];
 
-    const withMenuMetadata = (menuLabel: string, items: DropdownItem[]): DropdownItem[] => mapDropdownItems(items, (item) => {
+    const withMenuMetadata = (menuLabel: string, items: DropdownItem[]): DropdownItem[] => mapDropdownItems(items, (row) => {
+        const item = foldRefusedSubmenu(row);
         /*
          * Record the menu's trigger at OPEN INTENT, before Radix closes the menu.
          *
@@ -4348,7 +4310,7 @@ export function MenuBar() {
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection,
-    goToPanel, invertSelection, isolateLayerVisibility, lastFilter, lastPickDisabledReason, lastPickedColor,
+    goToPanel, invertSelection, isolateLayerVisibility, recentFilters, lastPickDisabledReason, lastPickedColor,
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,

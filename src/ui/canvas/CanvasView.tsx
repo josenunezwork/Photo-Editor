@@ -72,7 +72,7 @@ import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { Component, Fragment, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Blend, Copy, Eye, GripVertical, Scan, X } from 'lucide-react';
+import { Eye, GripVertical } from 'lucide-react';
 import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
@@ -264,8 +264,6 @@ import {
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { IconButton } from '@/ui/primitives/IconButton';
-import { Tooltip } from '@/ui/primitives/Tooltip';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
 import {
@@ -282,8 +280,8 @@ import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   scaleGuides,
 } from '@/lib/shell/guides';
-import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHasOutline, selectionHudSummary } from '@/lib/selection/selectionHud';
-import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
+import { selectionHasOutline } from '@/lib/selection/selectionHud';
+import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
 import {
   conditionNotificationPolicy,
@@ -455,6 +453,11 @@ import { moveOutlines } from './hooks/gestureGeometry';
 import { cropShadeFill, drawCropFrame, drawCropGrid, drawGradientLine, drawHorizonLine } from './overlay/geometryFramePainters';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { SelectionBar } from './SelectionBar';
+import { useMadeFrame } from './useMadeFrame';
+import { hitMadeFrame, madeFrame, TRANSFORM_MARKS, type FrameMarks } from './madeFrame';
+import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -2452,29 +2455,36 @@ export function CanvasView() {
     // unrelated edit dirtied the canvas.
   }, [adjustmentBefore, canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, effectDraft, quickMaskActive, viewport]);
 
+  // Quick Mask paints and a mask edit act on something other than the layer the frame would hold.
+  const madeFrameOffered = (activeTool === 'shape' || activeTool === 'text') && inlineTextEdit === null && !quickMaskActive && !hubOpen
+    && activeEditTarget?.kind !== 'mask' && !transformingSelection;
   const renderCropAngle = interaction?.type === 'crop' ? (interaction.angle ?? 0) : 0;
   const renderResizingLayerId = interaction?.type === 'transform'
     && interaction.mode !== 'rotate'
     && interaction.mode !== 'quad-move'
     ? interaction.set?.memberIds ?? interaction.layerId
     : null;
-  const previousRenderInteractionRef = useRef<{ cropAngle: number; resizingLayerId: string | readonly string[] | null }>({
+  const renderReshapedLayerId = reshapedLayerId(interaction);
+  const previousRenderInteractionRef = useRef<{ cropAngle: number; reshapedLayerId: string | null; resizingLayerId: string | readonly string[] | null }>({
     cropAngle: renderCropAngle,
+    reshapedLayerId: renderReshapedLayerId,
     resizingLayerId: renderResizingLayerId,
   });
   useLayoutEffect(() => {
     const previous = previousRenderInteractionRef.current;
     if (
       previous.cropAngle !== renderCropAngle
+      || previous.reshapedLayerId !== renderReshapedLayerId
       || (previous.resizingLayerId !== null && renderResizingLayerId === null)
     ) {
       dirtyRef.current = true;
     }
     previousRenderInteractionRef.current = {
       cropAngle: renderCropAngle,
+      reshapedLayerId: renderReshapedLayerId,
       resizingLayerId: renderResizingLayerId,
     };
-  }, [renderCropAngle, renderResizingLayerId]);
+  }, [renderCropAngle, renderReshapedLayerId, renderResizingLayerId]);
 
   useEffect(() => {
     if (hubOpen || !document) {
@@ -4034,7 +4044,9 @@ export function CanvasView() {
             // A move or transform drag in flight: draw its newest preview while
             // the store still holds the object that preview replaces.
             const dragPreview = dragPreviewDocumentRef.current;
-            const liveDocument = dragPreview && dragPreview.before === latest.document ? dragPreview.preview : latest.document;
+            const liveDocument = documentForReshape(
+              dragPreview && dragPreview.before === latest.document ? dragPreview.preview : latest.document, interactionRef.current,
+            );
             const renderDocumentWithPreviews = transientDocumentPreviewRef.current
               ? documentForTransientDocumentPreview(liveDocument, transientDocumentPreviewRef.current)
               : effectSoloPreviewRef.current
@@ -4583,7 +4595,7 @@ export function CanvasView() {
     // the same four document-space corners (ADR 0012). Square handles mark the
     // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
     // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
-    const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null) => {
+    const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null, marks: FrameMarks = TRANSFORM_MARKS) => {
       const stateOf = (kind: 'corner' | 'edge' | 'rotate', index: number): HandleState => (
         drag?.mode === kind && drag.handleIndex === index ? 'active'
           : !drag && hovered?.kind === kind && hovered.index === index ? 'hover' : 'rest'
@@ -4600,19 +4612,24 @@ export function CanvasView() {
       strokeCased(context, canvasInk);
 
       transformEdgeMidpoints(quadCorners).map(toScreen).forEach((midpoint, index) => {
-        if (!transformSideHasMark(quadCorners, index, viewport.zoom)) return;
+        if (!marks.sides.includes(index) || (marks.corners && !transformSideHasMark(quadCorners, index, viewport.zoom))) return;
         drawHandle(context, 'side', midpoint, canvasInk, stateOf('edge', index), upright ? 0 : angle);
       });
-      [a, b, c, d].forEach((corner, index) => {
+      if (marks.corners) [a, b, c, d].forEach((corner, index) => {
         drawHandle(context, 'corner', corner, canvasInk, stateOf('corner', index), upright ? 0 : angle);
       });
 
       if (drag?.mode === 'rotate') drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
+      if (marks.middle && !drag) drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
       if (drag && drag.mode !== 'rotate') return;
       transformRotateHandles(quadCorners, viewport.zoom).map(toScreen).forEach((handle, index) => {
+        // At the ends of a line two of them share one spot.
+        if (!marks.corners && index % 2 === 1) return;
         drawHandle(context, 'round', handle, canvasInk, stateOf('rotate', index));
       });
     };
+
+    const madeInHand = () => (madeFrameOffered ? madeFrame(document, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom) : null);
 
     const drawPixelGrid = () => {
       if (document && showPixelGrid) drawPixelGridLines(context, document, viewport, canvasSize);
@@ -4971,9 +4988,12 @@ export function CanvasView() {
       const pointer = brushCursorRef.current;
       if (document && (hoveredAt?.cursor !== pointer || hoveredAt.viewport !== viewport)) {
         hoveredAt = { cursor: pointer, viewport };
-        hovered = pointer && hoveredHandle({
+        const over = pointer && { x: (pointer.x - viewport.panX) / viewport.zoom, y: (pointer.y - viewport.panY) / viewport.zoom };
+        const made = interaction ? null : madeInHand();
+        const madeHit = over && made && hitMadeFrame(made, over, viewport.zoom, altHeldRef.current);
+        hovered = madeHit && madeHit.kind !== 'body' ? { kind: madeHit.kind, index: madeHit.index } : over && hoveredHandle({
           activeTool, document, interaction, selectedLayerIds: useEditorStore.getState().selectedLayerIds, zoom: viewport.zoom,
-          point: { x: (pointer.x - viewport.panX) / viewport.zoom, y: (pointer.y - viewport.panY) / viewport.zoom },
+          point: over,
         });
       }
       const brushAnswerLevel = brushRingAnswerLevel(brushAnswerRef.current, frameNow, prefersReducedMotionRef.current);
@@ -4997,7 +5017,7 @@ export function CanvasView() {
         motionStep: overlayMotionStep(),
         moveMarks: moveRef.current?.marks ?? null,
         moveHover: activeTool === 'move' ? moveHoverRef.current : null,
-        moveSelection: activeTool === 'move' || activeTool === 'transform' ? useEditorStore.getState().selectedLayerIds : null,
+        moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
         // Under Caps Lock the crosshair stands in for the ring, which still answers a new size.
         brushRingHidden: brushRingHiddenRef.current || (preciseCursorOn() && brushAnswerLevel === 0),
@@ -5211,7 +5231,7 @@ export function CanvasView() {
         }
       } else if (interaction?.type === 'transform') {
         const { corners, marks } = interaction;
-        drawTransformQuad(corners, interaction);
+        drawTransformQuad(corners, interaction, madeInHand()?.marks);
         if (marks) {
           drawSnapLines(context, toScreen, marks.lines, canvasInk);
           drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
@@ -5236,6 +5256,9 @@ export function CanvasView() {
           const shown = cornersOnScreen(quad);
           drawFrameSize(shown, layer.quad ? transformMeasurement(quad) : layerContentFrame(layer).size, claimHandles({ zones: transformHandleZones(shown), drag: null }));
         }
+      } else if (!interaction) {
+        const made = madeInHand();
+        if (made) drawTransformQuad(made.corners, null, made.marks);
       }
 
       // Committed vector geometry, drawn for the two tools that care about it.
@@ -5255,6 +5278,7 @@ export function CanvasView() {
           const content = vectorEdit ? vectorEdit.previewContent : vectorLayer.vector;
           const rounding = vectorEdit?.kind === 'radius' ? vectorEdit : null;
           const selected = activeTool === 'directSelect' && !rounding ? vectorEdit?.ref ?? vectorSelection : null;
+          if (document && content !== vectorLayer.vector) paintReshapedLayer(context, toScreen, { content, document, layer: vectorLayer, zoom: viewport.zoom });
           strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content), canvasInk, { alpha: 0.8 });
           const editAnchors = vectorAnchorsInDocumentSpace(vectorLayer, content);
           drawVectorEditAnchors(context, toScreen, editAnchors, selected, canvasInk, hovered?.kind === 'vector' ? hovered : null);
@@ -5406,7 +5430,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -10210,6 +10234,10 @@ export function CanvasView() {
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
   const canvasPointerBoundary = useCanvasPointerBoundary();
+  const { cursor: madeFrameCursor, clear: clearMadeFrame, take: takeMadeFrame, track: trackMadeFrame } = useMadeFrame({
+    activeTool, blocked: annotationPlacementActive || pixelProvenancePlacementActive, document, interactionRef, offered: madeFrameOffered,
+    setInteraction, showRulers, spacePressedRef: canvasInteractionState.spacePressedRef, tabOperationBusyRef, viewport,
+  });
   const handleCanvasPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
     // The dab's preview must not sit over the first strokes.
@@ -10257,6 +10285,7 @@ export function CanvasView() {
       }
     }
 
+    if (takeMadeFrame(event)) return;
     onPointerDown(event);
     if (
       dirtyRef.current
@@ -10264,12 +10293,16 @@ export function CanvasView() {
     ) {
       renderNowRef.current?.(performance.now());
     }
-  }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, engineError, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
+  }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, engineError, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, takeMadeFrame, viewport]);
   const rulersShown = Boolean(document) && showRulers;
   const horizontalRulerTicks = useRulerTicks(rulersShown, document?.width ?? 0, canvasSize.width, viewport.panX, viewport.zoom);
   const verticalRulerTicks = useRulerTicks(rulersShown, document?.height ?? 0, canvasSize.height, viewport.panY, viewport.zoom);
   const selectionBounds = document?.selection?.bounds ?? null;
   const selectionIsEmpty = Boolean(document?.selection) && selectionBounds === null;
+  // One bar per selection: where the next-steps strip stands it carries these actions, and this bar covers its absences.
+  const askHidesStrip = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
+  const stripHoldsSelection = experienceMode === 'essentials' && !zenMode && !askHidesStrip;
+  const shownCursorClass = (madeFrameOffered && !interaction ? madeFrameCursor : null) ?? cursorClass;
   const selectionHudClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 rounded-floating border border-border floating-material p-1 shadow-xl shadow-black/20
     ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_HUD_JOBS_CLEARANCE_CLASS}
     ${experienceMode === 'essentials'
@@ -10630,7 +10663,7 @@ export function CanvasView() {
       aria-busy={busyLabel !== null}
       aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions canvas-straight-paint-instructions"
       aria-label="Canvas workspace"
-      className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${hubOpen ? 'invisible' : ''} ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : cursorClass}`}
+      className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${hubOpen ? 'invisible' : ''} ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : shownCursorClass}`}
       data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
       data-effect-comparison-mode={comparisonMode}
       data-effect-comparison-split={compareEffectsSplit.toFixed(2)}
@@ -10648,7 +10681,7 @@ export function CanvasView() {
       id="canvas-workspace"
       style={{ cursor: annotationPlacementActive || pixelProvenancePlacementActive
         ? canvasCursor('cursor-crosshair', { tool: null })
-        : canvasCursor(cursorClass, { tool: activeTool, pen: penCursorState, precise: preciseCursor }) }}
+        : canvasCursor(shownCursorClass, { tool: activeTool, pen: penCursorState, precise: preciseCursor }) }}
       tabIndex={-1}
       onClick={(event) => { if (isCanvasToolTarget(event)) onCanvasClick(event); }}
       onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
@@ -10676,10 +10709,12 @@ export function CanvasView() {
       }}
       onPointerDownCapture={canvasPointerBoundary.onPointerDownCapture}
       onPointerDown={handleCanvasPointerDown}
-      onPointerLeave={clearPointerCursor}
+      onPointerLeave={() => { clearPointerCursor(); clearMadeFrame(); }}
       onPointerMove={(event) => {
-        if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event);
-        else {
+        if (canvasPointerBoundary.ownsPointerEvent(event)) {
+          onPointerMove(event);
+          trackMadeFrame(event);
+        } else {
           clearHealEdgeReadout();
           if (pressBlockReadoutRef.current) pressBlockReadoutRef.current.hidden = true;
           if (pickerLoupeRef.current) pickerLoupeRef.current.hidden = true;
@@ -11225,50 +11260,9 @@ export function CanvasView() {
       {document && transformingSelection ? (
         <Suspense fallback={null}><TransformSelection barClassName={selectionHudClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
       ) : null}
-      {document && (selectionBounds || selectionIsEmpty) && !transformingSelection ? (
-        <div
-          className={selectionHudClass}
-          data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          <div className={`flex min-h-7 ${selectionBounds ? '' : 'min-w-[min(12rem,100%)]'} flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]`}>
-            <span className="shrink-0 text-muted">Selection</span>
-            <span className="numeric min-w-0 break-words text-secondary" role={selectionIsEmpty ? 'status' : undefined}>
-              {selectionBounds
-                ? selectionHudSummary(selectionBounds, document.selection?.feather ?? 0, quickMaskActive || selectionHasOutline(document.selection))
-                : selectionHudEmptySummary()}
-            </span>
-          </div>
-          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
-            {selectionBounds ? (
-              <Tooltip content={selectionHudActionTooltip('fit')} side="top">
-                <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('fit')} onClick={fitSelectionFromHud} size="sm">
-                  <Scan aria-hidden="true" className="h-3.5 w-3.5" />
-                </IconButton>
-              </Tooltip>
-            ) : null}
-            <Tooltip content={selectionHudActionTooltip('deselect', SHORTCUTS.selectNone)} side="top">
-              <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('deselect')} onClick={selectNone} size="sm">
-                <X aria-hidden="true" className="h-3.5 w-3.5" />
-              </IconButton>
-            </Tooltip>
-            <Tooltip content={selectionHudActionTooltip('invert', SHORTCUTS.selectInvert)} side="top">
-              <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('invert')} onClick={invertSelection} size="sm">
-                <Blend aria-hidden="true" className="h-3.5 w-3.5" />
-              </IconButton>
-            </Tooltip>
-            {selectionBounds ? (
-              <button
-                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
-                onClick={() => void copyCompositeToClipboard(undefined, 'selection')}
-                type="button"
-              >
-                <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-                {selectionHudActionLabel('copy')}
-              </button>
-            ) : null}
-          </div>
-        </div>
+      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection ? (
+        <SelectionBar className={selectionHudClass} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}
+          onFit={fitSelectionFromHud} onInvert={invertSelection} outlineShown={quickMaskActive || selectionHasOutline(document.selection)} selection={document.selection!} />
       ) : null}
       {selectionRefinement.view ? <Suspense fallback={null}><SelectionRefinementMount workflow={selectionRefinement} /></Suspense> : null}
       {subjectSelection.review ? (
