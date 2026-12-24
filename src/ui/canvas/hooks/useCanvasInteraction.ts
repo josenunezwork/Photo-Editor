@@ -60,7 +60,7 @@ import {
 import { hasLiveCanvasDraft, noteCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, takeBackCanvasDraft, type RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
-import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
+import { arrowNudge, editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { isRenderableQuad } from '@/lib/homography';
 import {
@@ -7555,9 +7555,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        const amount = event.shiftKey ? 10 : 1;
-        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
-        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+        const { x: dx, y: dy } = arrowNudge(event.key, event.shiftKey)!;
         const nextRect = interaction.angle && interaction.constrain !== false
           ? moveConstrainedRotatedCrop(rect, dx, dy, currentDocument, interaction.angle)
           : moveRectWithinBounds(rect, dx, dy, { width: currentDocument.width, height: currentDocument.height });
@@ -7708,9 +7706,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        const amount = event.shiftKey ? 10 : 1;
-        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
-        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+        const { x: dx, y: dy } = arrowNudge(event.key, event.shiftKey)!;
         const next = nudgeVectorAnchorInDocument(layer.vector, layer, ref, { x: dx, y: dy });
 
         if (!next || next === layer.vector) {
@@ -7739,9 +7735,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if ((activeTool === 'move' || activeTool === 'transform' || framed) && plainArrow) {
-        const amount = event.shiftKey ? 10 : 1;
-        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
-        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+        const { x: dx, y: dy } = arrowNudge(event.key, event.shiftKey)!;
         if (activeTool === 'move' && !interaction && selectedPixels.nudge(event, dx, dy)) return;
         // Mid-drag, a nudge would commit the live preview and strand the
         // drag's own commit on release.
