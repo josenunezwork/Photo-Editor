@@ -2,6 +2,7 @@ import type { Document } from '@/model/Document';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { layerSourceSize, type Layer, type LayerStyle } from '@/model/Layer';
 import { documentToSourcePoint } from '@/lib/layer/layerTransform';
+import { maskStoredValue } from '@/lib/layer/maskProperties';
 import type { RgbaColor } from '@/lib/color/color';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { OP_DEFINITIONS } from '@/engine/ops/registry';
@@ -369,7 +370,8 @@ function readMaskValue(compositor: PixelProvenanceCompositor, layer: Layer, x: n
   if (!layer.hasMask || !layer.maskEnabled) return 1;
   if (layer.type !== 'raster') return null;
   const source = documentToSourcePoint(layer, { x: x + 0.5, y: y + 0.5 });
-  return compositor.sampleMaskPixelSrgb(layer, Math.floor(source.x), Math.floor(source.y));
+  const stored = compositor.sampleMaskPixelSrgb(layer, Math.floor(source.x), Math.floor(source.y));
+  return stored === null ? null : maskStoredValue(layer, stored);
 }
 
 function srgbByteToLabChannel(value: number): number {
