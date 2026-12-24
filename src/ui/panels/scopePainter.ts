@@ -94,10 +94,88 @@ export function paintHistogram(stage: ScopeStage, histogram: HistogramData): voi
 }
 
 /** Tones lost at black and at white, as a bar on that end of a histogram. */
-export function paintHistogramClipping({ context, height, inks, px, width }: ScopeStage, shadows: boolean, highlights: boolean): void {
-  context.fillStyle = inks.warn;
-  if (shadows) context.fillRect(0, 0, 2 * px, height);
-  if (highlights) context.fillRect(width - 2 * px, 0, 2 * px, height);
+export function paintHistogramClipping(
+  { context, height, inks, px, width }: ScopeStage,
+  shadows: boolean,
+  highlights: boolean,
+  active?: { readonly shadows: boolean; readonly highlights: boolean },
+): void {
+  if (active?.shadows) {
+    context.fillStyle = inks.blue;
+    context.fillRect(0, 0, 3 * px, height);
+  } else if (shadows) {
+    context.fillStyle = inks.warn;
+    context.fillRect(0, 0, 2 * px, height);
+  }
+  if (active?.highlights) {
+    context.fillStyle = inks.red;
+    context.fillRect(width - 3 * px, 0, 3 * px, height);
+  } else if (highlights) {
+    context.fillStyle = inks.warn;
+    context.fillRect(width - 2 * px, 0, 2 * px, height);
+  }
+}
+
+export interface SampledPhotoTone {
+  readonly level: number;
+  readonly rgb: Rgb;
+}
+
+/** Luminance level (0..255) and sRGB colour at a document pixel, read straight from the existing composite sample. */
+export function sampleToneAt(
+  source: ScopeSource,
+  documentSize: { readonly width: number; readonly height: number },
+  point: { readonly x: number; readonly y: number },
+): SampledPhotoTone | null {
+  if (documentSize.width <= 0 || documentSize.height <= 0 || source.width <= 0 || source.height <= 0) return null;
+  if (point.x < 0 || point.y < 0 || point.x >= documentSize.width || point.y >= documentSize.height) return null;
+  const sx = Math.min(source.width - 1, Math.max(0, Math.floor(((point.x + 0.5) / documentSize.width) * source.width)));
+  const sy = Math.min(source.height - 1, Math.max(0, Math.floor(((point.y + 0.5) / documentSize.height) * source.height)));
+  const offset = (sy * source.width + sx) * 4;
+  if ((source.data[offset + 3] ?? 0) === 0) return null;
+  const red = source.data[offset] ?? 0;
+  const green = source.data[offset + 1] ?? 0;
+  const blue = source.data[offset + 2] ?? 0;
+  // Matches the Rec. 709 luma weights in histogramFromPixels() and scopes.ts so the mark lands on the exact bin.
+  const level = Math.min(255, Math.max(0, Math.round(0.2126 * red + 0.7152 * green + 0.0722 * blue)));
+  return { level, rgb: [red, green, blue] };
+}
+
+/** Paints only clipped pixels (matching `readClipping`) into a transparent overlay bitmap. */
+export function paintClippingOverlay(
+  context: CanvasRenderingContext2D,
+  source: ScopeSource,
+  inks: ScopeInks,
+  show: { readonly shadows: boolean; readonly highlights: boolean },
+): void {
+  const { width, height, data } = source;
+  if (width === 0 || height === 0) return;
+  const image = context.createImageData(width, height);
+  if (!show.shadows && !show.highlights) {
+    context.putImageData(image, 0, 0);
+    return;
+  }
+  const out = image.data;
+  const shadowInk = hexRgb(inks.blue);
+  const highlightInk = hexRgb(inks.red);
+  const bothInk = hexRgb(inks.warn);
+  const length = width * height * 4;
+  for (let offset = 0; offset < length; offset += 4) {
+    const alpha = data[offset + 3]!;
+    if (alpha === 0) continue;
+    const red = data[offset]!;
+    const green = data[offset + 1]!;
+    const blue = data[offset + 2]!;
+    const shadowClip = show.shadows && (red === 0 || green === 0 || blue === 0);
+    const highlightClip = show.highlights && (red === 255 || green === 255 || blue === 255);
+    if (!shadowClip && !highlightClip) continue;
+    const ink = shadowClip && highlightClip ? bothInk : highlightClip ? highlightInk : shadowInk;
+    out[offset] = ink[0];
+    out[offset + 1] = ink[1];
+    out[offset + 2] = ink[2];
+    out[offset + 3] = Math.round(alpha * 0.85);
+  }
+  context.putImageData(image, 0, 0);
 }
 
 export function paintWaveform(stage: ScopeStage, source: ScopeSource): void {
