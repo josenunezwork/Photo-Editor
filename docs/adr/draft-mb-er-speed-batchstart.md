@@ -1,4 +1,4 @@
-# ADR draft (mb-er-speed-batchstart): batch workers run from built files that are checked on every run
+# ADR draft (mb-er-speed-batchstart): batch workers run from built files on a clean checkout
 
 - Status: accepted (decided by the lane under the owner's delegation of architecture decisions)
 - Date: 2026-12-23
@@ -10,10 +10,14 @@ source again, and Prepare's page loaded its modules one by one from a developmen
 
 ## Decision
 
-- The workers and Prepare's page run from files built from the source on disk. The first worker of a run makes the build
+- The workers and Prepare's page run from files built from the commit that is checked out. The first worker of a run makes the build
   if there is none; nobody runs a build step, and no command or `package.json` script changes.
-- A build is used only after comparing the content of everything it was made from. Times and versions are not trusted.
-  A difference makes a new build; a build that fails is deleted and falls back to the source. Both are said on stderr.
+- Track or refuse: a build is made and used only when git says the code is exactly the commit it is named after, the
+  lockfiles are the same, no symbolic link or file from elsewhere is involved, and no setting or glob is indirect. Otherwise
+  the run uses the source and one line on stderr says why. Three reviews of a version that listed what could change each
+  found one more way an old build was used silently, so the list was replaced by this rule.
+- Someone editing code therefore always runs the source, at the old speed. A batch on a clean checkout is faster.
+- `.DS_Store`, `__pycache__/` and `*.tsbuildinfo` do not make a checkout unclean: nearly every used one has them.
 - The workers are not bundled. The build asks vite-node's own server, with `vite.config.ts` and its plugins, for every
   module and every import, stores the answers, and the workers run them with vite-node's own runner. Which file an import
   means, defines, package loading and module order are therefore the source route's by construction. An earlier version
@@ -26,6 +30,6 @@ source again, and Prepare's page loaded its modules one by one from a developmen
 
 ## Consequences
 
-- The first run after an edit or a commit is slower by the build, and still faster than starting from source.
+- The first run after a commit is slower by the build, and still faster than starting from source.
 - A build takes about 50 MB in `node_modules/.cache`. The two newest and those in use are kept.
 - The command itself and the person check's workers still start from source.

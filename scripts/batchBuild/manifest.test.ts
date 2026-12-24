@@ -11,18 +11,19 @@ const env = { NODE_ENV: 'development' };
 const file = (path: string, text: string) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
 const later = () => Date.now() + 60_000;
 const settings = 'evaluated';
-const staleReason = (from: string, build: string, environment: Record<string, string>, now = settings) => staleReasonFor(from, build, environment, () => now);
+const staleReason = (from: string, build: string, environment: Record<string, string>, now = settings, commit = 'one') => staleReasonFor(from, build, commit, environment, () => now);
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'batch-manifest-'));
   folder = join(root, BUILDS_FOLDER, 'a');
   file('package-lock.json', '{}');
+  file('node_modules/.package-lock.json', '{ "lockfileVersion": 3 }');
   file('src/a.ts', 'a');
   file('src/lib/contract/index.ts', 'c');
   file('src/lib/tsconfig.json', '{}');
   file('node_modules/pack/package.json', '{}');
   file(`${BUILDS_FOLDER}/a/catalogue/cli.mjs`, 'built');
-  writeManifest({ root, folder, inputs: ['src/a.ts', 'src/lib/contract/index.ts', 'node_modules/pack/package.json'], absent: ['src/maybe/tool.ts'], extensions: ['.js', '.vue'], settings, startedMs: later(), env });
+  writeManifest({ root, folder, commit: 'one', inputs: ['src/a.ts', 'src/lib/contract/index.ts', 'node_modules/pack/package.json'], absent: ['src/maybe/tool.ts'], extensions: ['.js', '.vue'], settings, startedMs: later(), env });
 });
 afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
@@ -44,6 +45,7 @@ it.each<[string, () => void, string]>([
   ['a file that would be imported instead of a folder', () => file('src/lib/contract.ts', 'b'), 'added to or removed from src/lib'],
   ['a file that would be imported instead of a folder at the top', () => file('src.ts', 'b'), 'added to or removed from the checkout'],
   ['a file the code looked for and did not find', () => file('src/maybe/tool.ts', 'b'), 'src/maybe/tool.ts changed'],
+  ['another lockfile', () => file('package-lock.json', '{ }'), 'package-lock.json changed'],
   ['newly installed packages', () => file('node_modules/.package-lock.json', '{}'), '.package-lock.json changed'],
   ['a new environment file', () => file('.env.local', 'VITE_X=1'), '.env.local changed'],
   ['a damaged built file', () => file(`${BUILDS_FOLDER}/a/catalogue/cli.mjs`, 'buil'), 'damaged'],
@@ -54,7 +56,8 @@ it.each<[string, () => void, string]>([
   expect(staleReason(root, folder, env)).toContain(reason);
 });
 
-it('refuses a build for another environment or other evaluated settings', () => {
+it('refuses a build for another commit, another environment or other evaluated settings', () => {
+  expect(staleReason(root, folder, env, settings, 'two')).toContain('another commit');
   expect(staleReason(root, folder, { ...env, VITE_X: '1' })).toContain('environment');
   expect(staleReason(root, folder, env, 'evaluated otherwise')).toContain('settings');
   expect(staleReason(root, folder, { ...env, OTHER: '1' })).toBeNull();
@@ -68,13 +71,18 @@ it('refuses a build copied from another checkout, whose files name that checkout
   } finally { rmSync(copy, { recursive: true, force: true }); }
 });
 
+it.each(['package-lock.json', 'node_modules/.package-lock.json'])('does not record a build when %s does not say what is installed', lockfile => {
+  rmSync(join(root, lockfile));
+  expect(() => writeManifest({ root, folder, commit: 'one', inputs: ['src/a.ts'], settings, startedMs: later(), env })).toThrow(`there is no ${lockfile}`);
+});
+
 it('does not record a build whose source changed while it was being made', () => {
-  expect(() => writeManifest({ root, folder, inputs: ['src/a.ts'], settings, startedMs: 0, env })).toThrow('changed while');
+  expect(() => writeManifest({ root, folder, commit: 'one', inputs: ['src/a.ts'], settings, startedMs: 0, env })).toThrow('changed while');
   const startedMs = later();
   file('src/lib/contract.ts', 'appeared');
   utimesSync(join(root, 'src/lib/contract.ts'), startedMs / 1000 + 1, startedMs / 1000 + 1);
-  expect(() => writeManifest({ root, folder, inputs: ['src/lib/contract/index.ts'], settings, startedMs, env })).toThrow('src/lib/contract.ts changed while');
-  expect(() => writeManifest({ root, folder, inputs: ['src/gone.ts'], settings, startedMs: startedMs + 60_000, env })).toThrow('src/gone.ts changed while');
+  expect(() => writeManifest({ root, folder, commit: 'one', inputs: ['src/lib/contract/index.ts'], settings, startedMs, env })).toThrow('src/lib/contract.ts changed while');
+  expect(() => writeManifest({ root, folder, commit: 'one', inputs: ['src/gone.ts'], settings, startedMs: startedMs + 60_000, env })).toThrow('src/gone.ts changed while');
 });
 
 it('removes old builds but never one a live run uses', () => {
@@ -125,5 +133,6 @@ it('cleans up around a build it cannot look into, and lists none where another r
 
 it('knows the files a glob of one path looks for, and stops on a glob it cannot follow', () => {
   expect(globbedFiles('x.ts', "import.meta.glob<T>('/src/none.ts', { eager: true }); import.meta.glob(\n  '/src/a.ts', { eager: true },\n)")).toEqual(['src/none.ts', 'src/a.ts']);
-  expect(() => globbedFiles('x.ts', "import.meta.glob('./*.ts')")).toThrow('x.ts uses import.meta.glob');
+  for (const glob of ["import.meta.glob('./*.ts')", "import.meta\n  .glob('./*.ts')", "import.meta /* */ . glob<T>('/src/none.ts', { eager: true })", "import.meta.glob(['/src/none.ts'], { eager: true })"]) expect(() => globbedFiles('x.ts', glob), glob).toThrow('x.ts uses import.meta.glob');
+  expect(globbedFiles('x.ts', 'globalThis.x = import.meta.url')).toEqual([]);
 });

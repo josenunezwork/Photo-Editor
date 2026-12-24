@@ -29,7 +29,7 @@ export function checkedOutCommit(root) {
   const records = asked.status === 0 ? asked.stdout.split('\0').filter(Boolean) : [];
   const commit = records.map(record => /^# branch\.oid ([0-9a-f]{40,64})$/.exec(record)?.[1]).find(Boolean);
   if (!commit) return { reason: 'git cannot say which commit is checked out' };
-  const changed = records.filter(record => !record.startsWith('# ') && !(record.startsWith('! ') && LEFTOVER.test(record)));
+  const changed = records.filter(record => !record.startsWith('# ') && !(record.startsWith('! ') && LEFTOVER.test(record.slice(2))));
   if (!changed.length) return { commit };
   const [first = ''] = changed;
   // `1 .M N... 100644 100644 100644 <hash> <hash> path`, `? path`, `! path`; an unmerged path has two fields more.
