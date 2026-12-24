@@ -45,7 +45,4 @@ export function EditorGuardSurface({ observation, ports }: EditorGuardSurfacePro
   );
 }
 
-// The tool hints load through this file, so they join its first-use chunk instead of an `assets/` one every install stores.
-export { ToolHint } from './ToolHint';
-
 export default EditorGuardSurface;
