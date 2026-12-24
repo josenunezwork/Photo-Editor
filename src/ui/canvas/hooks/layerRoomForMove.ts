@@ -40,7 +40,7 @@ export function unionRect(a: RectShape, b: RectShape): RectShape {
 export type LayerRoom =
   /** The layer already reaches every edge of the canvas. */
   | 'covers'
-  /** There is no room to give: a masked layer, or one that would grow past what the photo or the graphics card holds. */
+  /** There is no room to give: a softened mask that was moved on its own, or a layer that would grow past what the photo or the graphics card holds. */
   | 'refused'
   | { readonly rect: RectShape; readonly layer: Layer; readonly document: Document };
 
@@ -59,8 +59,10 @@ export function layerRoomForMove(document: Document, layer: Layer, maxTextureSiz
 /** `held` on `rect`, or null when the photo or the graphics card has no room for it. `document` holds the layer as `layer`. */
 export function widenedLayer(document: Document, layer: Layer, held: Layer, rect: RectShape, maxTextureSize: number): Layer | null {
   const own = layerSourceSize(layer);
-  // A mask is as large as its layer, and what lies outside it has no word on whether it shows.
-  if (layer.hasMask || rect.w > maxTextureSize || rect.h > maxTextureSize
+  const { offset, feather } = layer.maskProperties ?? {};
+  // Its soft edge stops at the end of the mask itself, and a longer mask would move that end.
+  const softMovedMask = layer.hasMask && Boolean(feather) && Boolean(offset?.x || offset?.y);
+  if (softMovedMask || rect.w > maxTextureSize || rect.h > maxTextureSize
     || rect.w * rect.h > 4 * Math.max(document.width * document.height, own.w * own.h)) return null;
   const widened = layerOnPixelRect(held, rect);
   return admitDocumentByteGrowth({

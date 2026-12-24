@@ -5,6 +5,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { encodePixelsToBlob } from '@/lib/export/exportFormats';
 import { HISTORY_THUMBNAIL_MAX_EDGE } from '@/lib/history/historyVisuals';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
+import type { Document } from '@/model/Document';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { currentHistoryIndex } from '@/state/history';
 import type { CompositeSnapshot, CompositeSnapshotRequest } from '@/ui/canvas/CanvasActionsContext';
@@ -19,6 +20,12 @@ import type { DocumentIOPorts } from './documentIoContracts';
 interface CompositeSnapshotPorts extends Pick<DocumentIOPorts, 'documentTabsRef'> {
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly sourceDocumentEditIsActive: () => boolean;
+}
+
+/** The pixels of every layer as they are now. A stroke writes them long before the document says so. */
+function layerPixelsStamp(compositor: Compositor | null, document: Document): string {
+  return document.layers.map(({ id }) => [compositor?.getSourceRevision?.(id), compositor?.resources?.getTexture(id)?.storageMutationGeneration,
+    compositor?.resources?.getMask(id)?.storageMutationGeneration].join()).join(';');
 }
 
 /** A picture of the photo as it looks now, checked to be of the same document and revision; History's small pictures use it. */
@@ -139,35 +146,36 @@ export function useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDoc
   const captureHistoryThumbnail = useCallback(async (
     request: { entryIndex: number; signal: AbortSignal },
   ): Promise<{ dataUrl: string } | null> => {
-    while (!request.signal.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
-      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-    }
-    if (request.signal.aborted) return null;
-    const state = useEditorStore.getState();
-    const documentAtRequest = state.document;
-    // History stores reversible commands rather than independent raster
-    // snapshots. Capture only when this exact state is installed; replaying a
-    // command here would mutate document/history and violate scrub semantics.
-    if (!documentAtRequest || currentHistoryIndex(state.history) !== request.entryIndex) return null;
+    const { signal } = request;
+    for (;;) {
+      while (!signal.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
+        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+      }
+      if (signal.aborted) return null;
+      const state = useEditorStore.getState();
+      const documentAtRequest = state.document;
+      // History stores reversible commands rather than independent raster
+      // snapshots. Capture only when this exact state is installed; replaying a
+      // command here would mutate document/history and violate scrub semantics.
+      if (!documentAtRequest || currentHistoryIndex(state.history) !== request.entryIndex) return null;
 
-    const snapshot = await snapshotComposite({
-      expectedDocument: documentAtRequest,
-      expectedRevision: documentAtRequest.revision,
-      includeDataUrl: true,
-      maxBytes: 48 * 1024,
-      maxEdge: HISTORY_THUMBNAIL_MAX_EDGE,
-      minEdge: 64,
-      scope: 'document',
-    }, 'history-thumbnail', { asyncReadback: true });
-    if (request.signal.aborted) return null;
-    const latest = useEditorStore.getState();
-    return snapshot
-      && latest.document === documentAtRequest
-      && latest.document.revision === documentAtRequest.revision
-      && currentHistoryIndex(latest.history) === request.entryIndex
-      ? { dataUrl: snapshot.dataUrl }
-      : null;
-  }, [snapshotComposite, sourceDocumentEditIsActive]);
+      const pixelsAtRequest = layerPixelsStamp(compositorRef.current, documentAtRequest);
+      const snapshot = await snapshotComposite({
+        expectedDocument: documentAtRequest,
+        expectedRevision: documentAtRequest.revision,
+        includeDataUrl: true,
+        maxBytes: 48 * 1024,
+        maxEdge: HISTORY_THUMBNAIL_MAX_EDGE,
+        minEdge: 64,
+        scope: 'document',
+      }, 'history-thumbnail', { asyncReadback: true });
+      if (signal.aborted) return null;
+      const latest = useEditorStore.getState();
+      if (!snapshot || latest.document !== documentAtRequest || currentHistoryIndex(latest.history) !== request.entryIndex) return null;
+      // A stroke begun meanwhile may be half in the picture, even one that Escape has since taken back: read it again.
+      if (layerPixelsStamp(compositorRef.current, documentAtRequest) === pixelsAtRequest) return { dataUrl: snapshot.dataUrl };
+    }
+  }, [compositorRef, snapshotComposite, sourceDocumentEditIsActive]);
 
   return { snapshotComposite, captureHistoryThumbnail };
 }

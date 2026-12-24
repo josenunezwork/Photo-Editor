@@ -2,6 +2,7 @@ import { Framebuffer } from './framebuffer';
 import { Program } from './program';
 import { FullscreenQuad } from './quad';
 import { Texture } from './texture';
+import { makeWholeTexture } from './wholeTexture';
 
 const vertexShader = `#version 300 es
 layout(location = 0) in vec2 aPosition;
@@ -109,9 +110,10 @@ export function createMovedPixelsPainter(
   let mask: Texture | null = null;
   if (coverage) {
     withGlStateKept(gl, () => {
-      mask = new Texture(gl, { width: area.w, height: area.h, internalFormat: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE });
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      mask.uploadPixels(coverage);
+      mask = makeWholeTexture(gl, (keep) => keep(new Texture(gl, {
+        width: area.w, height: area.h, internalFormat: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE,
+      })).uploadPixels(coverage));
     });
   }
   return {
