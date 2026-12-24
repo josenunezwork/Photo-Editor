@@ -12,7 +12,7 @@ import { layerContentPosition, layerContentSize } from '@/lib/layer/layerContent
 import {
   frameAngle, framePosition, frameSize, layerSetFrame, layerSetTarget, mappedFrame, rememberLayerSetFrame, translationMap, type FrameCorners,
 } from '@/lib/layer/layerSetTransform';
-import { geometryControlMeta } from '@/lib/shell/toolStatus';
+import { geometryControlMeta } from '@/lib/shell/geometryControlMeta';
 import { transformGeometryCopy as copy } from '@/lib/shell/transformGeometryCopy';
 import type { Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
