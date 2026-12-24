@@ -9,12 +9,12 @@ value src/ui/projects/SyncControls.tsx -> src/ui/hosted/HostedAccessGate.tsx
 value src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx -> src/ui/automation/agentRun/creative/partner/host/askProjectLookPort.ts
 value src/ui/projects/consistency/consistencySession.ts -> src/lib/hosted/localPrivacy.ts
 value src/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog.tsx -> src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts
+value src/ui/projects/project-methods-lazy/LookResultsReview.tsx -> src/ui/automation/agentRun/generalImage/generalImageConnection.ts
 value src/ui/projects/project-methods-lazy/ProjectMethodEngineCard.tsx -> src/ui/automation/agentRun/generalImage/generalImageConnection.ts
 value src/ui/projects/project-methods-lazy/ProjectMethodEngineCard.tsx -> src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts
 value src/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx -> src/ui/automation/jobs/storedRunReason.ts
 value src/ui/projects/project-methods-lazy/ProjectMethodRecoveredReceipt.tsx -> src/ui/automation/agentRun/generalImage/generalImageConnection.ts
 value src/ui/projects/project-methods-lazy/ProjectMethodRecoveredReceipt.tsx -> src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts
-value src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx -> src/ui/automation/agentRun/generalImage/generalImageConnection.ts
 value src/ui/projects/project-methods-lazy/ProjectMethodTeachStep.tsx -> src/ui/automation/agentRun/generalImage/generalImageConnection.ts
 value src/ui/projects/project-methods-lazy/ProjectMethodTeachStep.tsx -> src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts
 value src/ui/projects/project-methods-lazy/automationProjectLooks.ts -> src/ui/automation/shared/automationProjectManagementCopy.ts

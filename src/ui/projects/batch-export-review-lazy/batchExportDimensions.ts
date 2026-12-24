@@ -1,4 +1,4 @@
-import type { EncodeOptions } from '@/lib/export/encode';
+import type { EncodeOptions } from '@/lib/export/exportFormats';
 import { exportResizeDimensions } from '@/lib/export/exportOptions';
 import { longestExportSide } from '@/lib/export/exportSizeLimits';
 import { resolveBatchExportLongEdgePx, type BatchExportSettings } from '@/lib/library/batchExportSettings';

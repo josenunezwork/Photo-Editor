@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { automationProjectExportNames } from './automationProjectExportNames';
-import { canonicalExportFileName } from '@/lib/export/encode';
+import { canonicalExportFileName } from '@/lib/export/exportFormats';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 
 describe('project automation export filenames', () => {

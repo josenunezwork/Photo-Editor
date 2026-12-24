@@ -6,7 +6,7 @@ import { askProjectExportFile } from './askProjectExportFile';
 
 const mocks = vi.hoisted(() => ({ source: vi.fn(), encode: vi.fn(), decode: vi.fn() }));
 vi.mock('@/ui/projects/projectEditExport', () => ({ projectEditExportFile: mocks.source }));
-vi.mock('@/lib/export/encode', () => ({ encodePixelsToBlob: mocks.encode }));
+vi.mock('@/lib/export/exportFormats', () => ({ encodePixelsToBlob: mocks.encode }));
 vi.mock('@/lib/image/pngDecoder', () => ({ canDecodePngWithoutColorConversion: () => true, decodePngPixels: mocks.decode }));
 it.each(['shop', 'web'])('encodes the chosen edited source as a real %s preset JPEG with sRGB tagging enabled', async id => {
   const source = { type: 'image/png', arrayBuffer: async () => new ArrayBuffer(8) };

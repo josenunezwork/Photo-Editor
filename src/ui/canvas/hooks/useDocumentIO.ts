@@ -80,7 +80,7 @@ import {
   downloadBlob,
   imageDataToMask,
   uint8ArrayToArrayBuffer,
-} from '@/lib/export/encode';
+} from '@/lib/export/exportFormats';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';

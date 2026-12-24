@@ -1,4 +1,4 @@
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportBackground } from '@/lib/export/summary';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import type { ExportRunRecord } from './exportWorkspaceModel';

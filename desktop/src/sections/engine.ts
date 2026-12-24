@@ -19,7 +19,7 @@ import { homedir } from 'node:os';
 
 import { safeStorage, utilityProcess } from 'electron';
 
-import { DESKTOP_APP_ORIGIN, type DesktopKeyProvider } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { DESKTOP_APP_ORIGIN, type DesktopKeyProvider, type DesktopPicturesInUse } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { createCliAccounts, nodeCliAccountsDeps } from '../cliAccounts';
 import {
   configureEngine,
@@ -29,6 +29,7 @@ import {
   prepareBundledStart,
   type EngineSetupDeps,
 } from '../engineSetup';
+import { askEnginePictures, type EngineChannel } from '../enginePictures';
 import { writeFileAtomic } from '../folderGrants';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import {
@@ -89,6 +90,7 @@ const forkUtility: ForkLike = (entry, args, options) => new Promise<ForkedChildL
       return adapter;
     },
     kill: () => child.kill(),
+    channel: child,
   } as ForkedChildLike;
   child.once('spawn', () => { spawned = true; resolve(adapter); });
   child.on('exit', (code) => {
@@ -129,10 +131,14 @@ export function createSection(context: SectionContext, injected?: { readonly set
   const sandbox = createSandboxControl(setupDeps);
   // Providers only, never a key: what the last start handed the engine.
   let startedWith = [] as readonly DesktopKeyProvider[];
+  // The bundled engine this app started last; a developer's own engine has no such channel.
+  let channel = null as EngineChannel | null;
+  // The running engine's last answer about pictures, for while it finishes its last work and answers no more.
+  let lastPictures = null as DesktopPicturesInUse | null;
   const supervisor: EngineSupervisor = createEngineSupervisor({
     userDataPath: context.userDataPath,
     resourcesPath: setupDeps.resourcesPath,
-    fork: forkUtility,
+    fork: async (entry, args, options) => { const child = await forkUtility(entry, args, options); channel = child.channel ?? null; return child; },
     prepareBundled: async () => {
       const prepared = await prepareBundledStart(setupDeps);
       startedWith = prepared?.keys ?? [];
@@ -142,14 +148,27 @@ export function createSection(context: SectionContext, injected?: { readonly set
     isListening,
     kill: (pid, signal) => { process.kill(pid, signal); },
     startTimeOf,
-    onChange: status => context.emit('engine.changed', { state: status.state }),
+    onChange: status => {
+      if (status.state === 'starting') lastPictures = null;
+      context.emit('engine.changed', { state: status.state });
+    },
   });
 
   const reply = () => ({ state: supervisor.status().state });
+  const isUp = () => ['running', 'starting', 'draining'].includes(supervisor.status().state);
+  /** Only ever the engine's own answer; before its first one, that it is being checked. */
+  const picturesNow = async (): Promise<DesktopPicturesInUse | null> => {
+    const token = supervisor.pairing();
+    if (token !== null) {
+      const answer = await askEnginePictures(supervisor.launch()?.mode === 'bundled' ? channel : null);
+      if (supervisor.pairing() === token) { lastPictures = answer; return answer; }
+    }
+    return isUp() ? lastPictures ?? 'checking' : null;
+  };
   const setupReply = async () => {
     const { reply: setup } = await engineSetup(setupDeps);
-    const { state } = supervisor.status();
-    return { ...setup, keysInUse: state === 'running' || state === 'starting' || state === 'draining' ? startedWith : [] };
+    const picturesInUse = await picturesNow();
+    return { ...setup, keysInUse: isUp() ? startedWith : [], picturesInUse };
   };
 
   return {

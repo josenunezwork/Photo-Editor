@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { blobMatchesExportFormat, encodeDeepPixelsToBlob, encodePixelsToBlob, type DeepEncodeOptions, type PixelBuffer, type PixelBuffer16 } from './encode';
+import { blobMatchesExportFormat, encodeDeepPixelsToBlob, encodePixelsToBlob, type DeepEncodeOptions, type PixelBuffer, type PixelBuffer16 } from './exportFormats';
 import { exportMetadataXmp, normalizeExportMetadata, type ExportMetadata } from './metadata';
 import { srgbIccProfile } from './srgbProfile';
 import { encodeTiff, type TiffExportMetadata } from './tiff';

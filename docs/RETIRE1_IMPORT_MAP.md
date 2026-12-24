@@ -8,7 +8,7 @@ The decision is [ADR 0101](adr/0101-ask-only-ai-surface.md).
 
 The legacy reviewed-run workspace and Autopilot have no mounted entry.
 `editor.window.agent-run` remains unchanged because it opens Ask. The shared
-`AgentWorkspaceShell`, provider controls, source selector, project-brief editor,
+`AskPanel`, provider controls, source selector, project-brief editor,
 Ask planner and image engine remain at their existing paths.
 
 The 243 original core candidates are resolved: **223 removed, 20 retained**.

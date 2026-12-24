@@ -12,7 +12,7 @@ const method = vi.hoisted(() => ({
 }));
 const raster = vi.hoisted(() => (value: number) => ({ width: 2, height: 2, data: new Uint8Array(16).fill(value) }));
 
-vi.mock('@/lib/export/encode', async original => ({ ...await original<typeof import('@/lib/export/encode')>(), downloadBlob: vi.fn() }));
+vi.mock('@/lib/export/exportFormats', async original => ({ ...await original<typeof import('@/lib/export/exportFormats')>(), downloadBlob: vi.fn() }));
 vi.mock('@/lib/automation/generalImage/projectRoleMethodLibrary', () => ({
   listProjectRoleMethods: () => Promise.resolve({ incarnation: 'i', methods: [method], queues: new Map() }),
   saveProjectRoleMethod: () => Promise.resolve(true),

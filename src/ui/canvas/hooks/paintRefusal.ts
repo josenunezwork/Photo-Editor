@@ -4,6 +4,7 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
 import { useEditorStore } from '@/state/editorStore';
+import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 
 /** What a refused press on the canvas says, and the one step that lets the next press work. */
 export interface PaintRefusal {
@@ -21,9 +22,6 @@ export const paintRefusalCopy = {
   showLayer: 'Show Layer',
 } as const;
 
-/** Tools whose result makes sense on an empty layer over the picture; the rest only change pixels already there. */
-const PAINTS_ON_EMPTY_LAYER: ReadonlySet<ToolId> = new Set(['brush', 'pencil', 'bucket', 'gradient', 'clone', 'heal']);
-
 /** Runs against the live store: the notice can outlive the document or layer it was about. */
 function onLiveLayer(documentId: string, layerId: string, run: (state: ReturnType<typeof useEditorStore.getState>) => void): () => void {
   return () => {
@@ -35,7 +33,7 @@ function onLiveLayer(documentId: string, layerId: string, run: (state: ReturnTyp
 /** A text or shape layer redraws its pixels from its content, so paint on it would not last. */
 export function liveContentRefusal(document: Document, layer: Layer, tool: ToolId): PaintRefusal {
   const kind = layer.text ? 'text' : 'shape';
-  if (PAINTS_ON_EMPTY_LAYER.has(tool)) {
+  if (TOOL_CANVAS[tool].paintsOnEmptyLayer) {
     return {
       message: paintRefusalCopy.liveContentNewLayer(layer.name, kind),
       action: {

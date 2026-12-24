@@ -23,7 +23,7 @@ import * as nodeFs from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { DESKTOP_AI_CLIS, DESKTOP_MAX_AI_LABEL_LENGTH, DESKTOP_MAX_AI_LOCAL, type DesktopAiCli } from '../../src/lib/platform/host/desktopBridgeContract';
+import { isNativeProgramStart, DESKTOP_AI_CLIS, DESKTOP_MAX_AI_LABEL_LENGTH, DESKTOP_MAX_AI_LOCAL, type DesktopAiCli } from '../../src/lib/platform/host/desktopBridgeContract';
 
 export const CATALOG_PROBE_TIMEOUT_MS = 5000;
 const PROBE_OUTPUT_BUFFER = 64 * 1024;
@@ -193,6 +193,17 @@ export async function statCli(path: string): Promise<{ readonly isFile: boolean;
   } catch {
     return null;
   }
+}
+
+/** Whether the file `path` leads to is a compiled program, not a script that starts another one; false when it cannot be read. */
+export async function isNativeProgram(path: string): Promise<boolean> {
+  try {
+    const file = await nodeFs.open(path, 'r');
+    try {
+      const start = new Uint8Array(4);
+      return (await file.read(start, 0, 4, 0)).bytesRead === 4 && isNativeProgramStart(start);
+    } finally { await file.close(); }
+  } catch { return false; }
 }
 
 /** Copies of one CLI listed per version manager, newest Node first. */

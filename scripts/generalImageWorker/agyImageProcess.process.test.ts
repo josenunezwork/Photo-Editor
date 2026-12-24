@@ -16,7 +16,7 @@ it.each([
       require('fs').writeFileSync(${JSON.stringify(join(root, 'up.json'))}, JSON.stringify({ pid: process.pid, directory: process.cwd() }));
       ${body}`);
     await chmod(path, 0o700);
-    const call = { executable: { path }, images: [{ bytes: [1], extension: 'jpg' }], prompt: 'x', resultRoot: root, retryWaitMs: 60_000 };
+    const call = { path, images: [{ bytes: [1], extension: 'jpg' }], prompt: 'x', resultRoot: root, retryWaitMs: 60_000 };
     const engine = spawn(process.execPath, [join(process.cwd(), 'node_modules/vite-node/vite-node.mjs'), '--script', join(import.meta.dirname, 'agyImageCrash.testHarness.ts'), JSON.stringify(call)], { stdio: 'ignore' });
     let up = null as { pid: number; directory: string } | null;
     while (!up) { up = JSON.parse(await readFile(join(root, 'up.json'), 'utf8').catch(() => 'null') || 'null') as typeof up; await new Promise(resolve => setTimeout(resolve, 10)); }

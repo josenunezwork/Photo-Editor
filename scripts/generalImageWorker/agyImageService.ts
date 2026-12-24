@@ -1,11 +1,14 @@
 /**
- * Image edits through the person's signed-in agy, at no API cost. The crop, the paste, the drift correction and the
+ * Image edits through the person's signed-in agy. The crop, the paste, the drift correction and the
  * collateral gate are the Gemini service's own steps: agy only takes the place of its network call, so the same part of
  * the photo leaves the device and every pixel outside the edit area is put back from the source.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { existsSync, readFileSync } from 'node:fs';
 import jpeg from 'jpeg-js';
 import { isRecord } from '@/lib/guards';
+import { DESKTOP_AGY_VERSION_WAIT_MS } from '@/lib/platform/host/desktopBridgeContract';
+import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_RESULT, agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_SERVICE_FAILURE_COPY, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
 import { GEMINI_IMAGE_DEFAULT_MODEL, geminiMaskBox, planGeminiRequest } from '@/lib/automation/generalImage/paidImagePlan';
@@ -15,6 +18,7 @@ import type { GeneralImageImageReceipt, GeneralImageImageServiceDescriptor, Gene
 import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_PROFILE, verifyAgyExecutable, type AgyCliExecutableProfile, type VerifiedClaudeExecutable } from './agyCliProcess';
 import { AGY_IMAGE_SIGNED_OUT, AGY_IMAGE_WALL_MS, AgyImageFailure, type AgyImageFailureReason, agyImagePromptNamesFile, agySignedIn, runAgyImageCall, sweepAgyImageFolders, type AgyImageCall, type AgyImageInput } from './agyImageProcess';
 import { PlannerExecutableProfileError, recheckClaudeExecutable } from './claudeCliProcess';
+import { HOMEBREW_TREE, resolveOwnPath } from './codexCliProcess';
 import { createGeminiFrameMapping, mapGeminiFullFrame } from './geminiFrameMapping';
 import { readGeminiPngGeometry } from './geminiHardMask';
 import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
@@ -24,16 +28,13 @@ import { reportImageDispatchSize, reportImageUploadStarting, withImageDispatchSi
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation, withImageEscalationAudit } from './imageEscalationReceipt';
 import { ImageServiceFailure, type ImageFailureKind, markImageNoRoomRefusal, markImageQuotaRefusal } from './imageServiceFailure';
 import type { GeneralImageImageService } from './mixedBackend';
+import { isNativeProgram } from './nativeProgram';
 import { attachAdapterSettlementEvidence } from './paidImageCall';
 import { admitImageRequest, withPostedImageRequests } from './postedImageRequests';
 
 /** `full-frame-v4-nb3-v1` names the Gemini window plan it shares, which `sentPhotoShare.ts` reads to measure the crop. */
 export const AGY_IMAGE_EXECUTION_REVISION = 'agy-image-full-frame-v4-nb3-v1';
-/**
- * The wire and the ledger need a hold above zero, so a call holds one millionth of a dollar and settles at zero. No
- * amount of money is behind it, as with the agy planner's nominal ceiling.
- */
-export const AGY_IMAGE_NOMINAL_CEILING_MICROS = 1;
+export { AGY_IMAGE_NOMINAL_CEILING_MICROS };
 /** agy answers in about a megapixel; anything past this is not decoded. */
 const MAX_REPLY_PIXELS = 2_000_000;
 const MAX_REPLY_ASPECT_CHANGE = 1.08;
@@ -42,17 +43,38 @@ const REPLY_JPEG_QUALITY = 95;
 const PIPELINE_WAIT_MS = AGY_IMAGE_WALL_MS + 30_000;
 /** How long a status answer trusts the last sign-in check; an edit always asks again. */
 const SIGN_IN_TRUST_MS = 30_000;
-const NOT_BILLED = 'Made by Google through your Antigravity sign-in, not billed.';
 
 export interface AgyImageServiceOptions {
   readonly executablePath?: string;
   /** The approved build; the same one the agy planner or critic of this run uses. */
   readonly executableProfile?: AgyCliExecutableProfile;
+  /**
+   * The desktop app's saved choices (`engine-preferences.json`). Read again before every start of agy: unless it still says
+   * that agy makes pictures, no new call is made, whatever this engine was started with.
+   */
+  readonly choiceFile?: string;
   /** Told once per reason why agy cannot make images now. */
   readonly onUnavailable?: (reason: string) => void;
   /** Tests only: how the child runs. */
   readonly process?: Pick<AgyImageCall, 'wallMs' | 'retryWaitMs' | 'killGraceMs' | 'resultRoot'>;
 }
+
+const TURNED_OFF = 'Antigravity is no longer chosen for pictures on the Power screen, so no new picture goes to it. Restart the image engine to use the new choice.';
+/** Whether the person's saved choice still is agy. A file that cannot be read says no. Synchronous, so nothing comes between the answer and the start. */
+function stillChosen(file: string | undefined): boolean {
+  if (file === undefined) return true;
+  try {
+    const saved: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    return isRecord(saved) && saved.pictures === 'agy';
+  } catch { return false; }
+}
+
+/**
+ * Why agy may not run from `path`: the rule the Mac app found it by, asked again here because a folder can be opened to
+ * others while the engine runs. A path that leads nowhere is not this rule's to explain.
+ */
+const openToOthers = (path: string): string | null => existsSync(path) && resolveOwnPath(path, HOMEBREW_TREE) === null
+  ? `Other accounts can change the agy at ${path} or a folder on the way to it, so it was not used.` : null;
 
 interface RequestBody { readonly model: string; readonly prompt: string; readonly images: readonly AgyImageInput[]; readonly canvas: Size; readonly aspectRatio?: string }
 interface Size { readonly width: number; readonly height: number }
@@ -91,7 +113,7 @@ async function onCanvas(bytes: Uint8Array, canvas: Size, signal: AbortSignal): P
   return Buffer.from(jpeg.encode({ data: mapGeminiFullFrame(pixels, mapping), width: canvas.width, height: canvas.height }, REPLY_JPEG_QUALITY).data);
 }
 
-/** Every call that may have reached agy settles at $0, whatever came of it. */
+/** The app's own ledger: every call that may have reached agy settles at $0, whatever came of it. What Google counts is not known here. */
 function notBilled<T extends object>(target: T): T {
   return attachAdapterSettlementEvidence(target, { quoteMicros: AGY_IMAGE_NOMINAL_CEILING_MICROS, subscriptionNotBilled: true });
 }
@@ -101,7 +123,7 @@ function receiptOf(disclosure: GeneralImageImageReceipt['disclosure']): GeneralI
 
 /** The kind, and the reason the person is told, of each way agy can fail. */
 const FAILURES: Partial<Record<AgyImageFailureReason, readonly [ImageFailureKind, GeneralImageServiceFailureReason?]>> = {
-  quota: ['rate', 'agy-used-up'], capacity: ['rate', 'agy-no-room'], 'signed-out': ['auth'],
+  quota: ['rate', 'agy-used-up'], capacity: ['rate', 'agy-no-room'], 'signed-out': ['auth'], refused: ['model-unavailable'],
   'no-image': ['invalid'], 'no-picture': ['invalid', 'agy-no-picture'], unconfirmed: ['invalid', 'unchecked-send'],
 };
 function processFailure(error: AgyImageFailure): ImageServiceFailure {
@@ -137,7 +159,12 @@ function areaTooLarge({ source: photo, mask, prompt, patchKind }: GeneralImageSe
   }).envelope?.focus;
 }
 
-export function createAgyImageService(options: AgyImageServiceOptions = {}): GeneralImageImageService {
+export type AgyImageService = GeneralImageImageService & {
+  /** Whether a picture asked for now would be sent to agy, its sign-in aside. Every edit asks the same question again. */
+  usable(): Promise<boolean>;
+};
+
+export function createAgyImageService(options: AgyImageServiceOptions = {}): AgyImageService {
   const path = options.executablePath ?? AGY_CLI_DEFAULT_EXECUTABLE;
   void sweepAgyImageFolders();
   const descriptor: GeneralImageImageServiceDescriptor = Object.freeze({
@@ -149,20 +176,41 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
     throw new ImageServiceFailure(kind, 'notSent', reason);
   };
 
-  /** The approved agy build, unchanged since it was measured, and signed in. Sends nothing. */
-  async function ready(signal: AbortSignal, askAgain: boolean): Promise<VerifiedClaudeExecutable> {
-    const deadline = performance.now() + 15_000;
-    let executable = verified;
+  /**
+   * An agy the person still wants for pictures: a compiled program of a version this app was tried with, unchanged since it
+   * was measured. Sends nothing. Whichever setting named the build, its own `--version` line decides.
+   */
+  async function allowed(signal: AbortSignal): Promise<VerifiedClaudeExecutable> {
+    const deadline = performance.now() + DESKTOP_AGY_VERSION_WAIT_MS;
+    if (!stillChosen(options.choiceFile)) return unavailable(TURNED_OFF, 'model-unavailable');
+    const open = openToOthers(path);
+    if (open !== null) return unavailable(open, 'model-unavailable');
+    let executable = verified, native = true;
+    const profile = options.executableProfile ?? AGY_CLI_PROFILE;
     try {
       if (executable) await recheckClaudeExecutable(executable, signal, deadline);
-      else executable = await verifyAgyExecutable(path, signal, deadline, options.executableProfile ?? AGY_CLI_PROFILE);
+      else {
+        // Of the file the path leads to through links, and before that file is asked for its version.
+        native = await isNativeProgram(path);
+        if (native) executable = await verifyAgyExecutable(path, signal, deadline, profile);
+      }
     } catch (error) {
       verified = null;
       signal.throwIfAborted();
       return unavailable(isRecord(error) && error.code === 'ENOENT' ? 'agy is not installed.'
         : error instanceof PlannerExecutableProfileError ? 'The installed agy is not the build approved for this run.' : 'agy could not be checked.', 'model-unavailable');
     }
+    if (!native || executable === null) return unavailable(`The agy at ${path} is a launcher script, so this app cannot check which version it runs. Install agy’s own program to use it for pictures.`, 'model-unavailable');
+    // The check above has just proved that this build prints exactly the profile's version line.
+    const refusal = agyImageVersionRefusal(profile.versionLine);
+    if (refusal !== null) return unavailable(refusal, 'model-unavailable');
     verified = executable;
+    return executable;
+  }
+
+  /** That agy, signed in. */
+  async function ready(signal: AbortSignal, askAgain: boolean): Promise<VerifiedClaudeExecutable> {
+    const executable = await allowed(signal);
     if (askAgain || performance.now() - signedInAt > SIGN_IN_TRUST_MS) {
       signedInAt = -Infinity;
       if (!await agySignedIn(executable, signal)) {
@@ -173,6 +221,16 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
     }
     told = '';
     return executable;
+  }
+
+  /** Before each start inside one edit: the file that was checked is still that file, nobody else can change it, and agy is still chosen. Its real path is what runs. */
+  async function program(executable: VerifiedClaudeExecutable, signal: AbortSignal): Promise<string> {
+    try { await recheckClaudeExecutable(executable, signal, performance.now() + 15_000); }
+    catch { throw signal.aborted ? new AgyImageFailure('stopped', false, 'The image edit was stopped.') : new AgyImageFailure('refused', false, 'The installed agy changed, so it was not used.'); }
+    const open = openToOthers(path);
+    if (open !== null) throw new AgyImageFailure('refused', false, open);
+    if (!stillChosen(options.choiceFile)) throw new AgyImageFailure('refused', false, TURNED_OFF);
+    return executable.path;
   }
 
   async function imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult> {
@@ -192,7 +250,7 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
         const markPosted = await outside(admitImageRequest, IMAGE_ESCALATION_RECIPIENTS.agy, raw);
         markPosted();
         sent = true;
-        const reply = await runAgyImageCall({ ...options.process, executable, images: body.images, prompt: body.prompt, ...(body.aspectRatio ? { aspectRatio: body.aspectRatio } : {}), signal });
+        const reply = await runAgyImageCall({ ...options.process, program: () => program(executable, signal), images: body.images, prompt: body.prompt, ...(body.aspectRatio ? { aspectRatio: body.aspectRatio } : {}), signal });
         const image = await onCanvas(reply, body.canvas, signal);
         return Response.json({ status: 'completed', model: body.model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: image.toString('base64') }] }] });
       } catch (error) { ended = error; throw error; }
@@ -215,7 +273,7 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
         await outside(recordImageEscalation, { ...body, recipient: IMAGE_ESCALATION_RECIPIENTS.agy, executionRevision: descriptor.executionRevision, quotedMicros: 0 }, auditSignal);
         return true;
       }, () => pipeline.imageEdit({ ...request, imageService: borrowed, maxCostMicros: borrowed.maxCostMicrosPerCall }, signal))));
-      return notBilled({ ...result, summary: `${result.summary} ${NOT_BILLED}`, chargedMicros: 0, costStatus: 'reported' as const, ...(disclosure ? { disclosure } : {}) });
+      return notBilled({ ...result, summary: `${result.summary} ${AGY_PLAN_RESULT}`, chargedMicros: 0, costStatus: 'reported' as const, ...(disclosure ? { disclosure } : {}) });
     } catch (error) {
       if (ended instanceof AgyImageFailure) throw processFailure(ended);
       if (ended instanceof ImageServiceFailure) throw ended;
@@ -227,6 +285,7 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
   }
   return Object.freeze({
     async status(signal: AbortSignal) { await ready(signal, false); return descriptor; },
+    usable: () => allowed(new AbortController().signal).then(() => true, () => false),
     imageEdit: (request: GeneralImageServiceRequest, signal: AbortSignal) => imageEdit(request, signal),
   });
 }

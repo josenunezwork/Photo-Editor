@@ -1,6 +1,6 @@
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { useEffect, useState } from 'react';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePng,

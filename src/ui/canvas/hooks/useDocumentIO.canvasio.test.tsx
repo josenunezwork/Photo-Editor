@@ -21,8 +21,8 @@ import { useCompositeExport, type CompositeExportPorts, type ReviewedExportRecor
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 
 const downloadBlobSpy = vi.fn();
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: (blob: Blob, fileName: string) => downloadBlobSpy(blob, fileName),
 }));
 

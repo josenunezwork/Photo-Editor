@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { AdjustmentAreaRefusedError } from '@/engine/ops/adjustmentAreaTextures';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
-import { downloadBlob } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/exportFormats';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -23,7 +23,7 @@ import { photoWhileOpen } from '@/ui/projects/savePhotoWhileOpen';
 import { capturePhotoAtSave } from './photoAtSave';
 import { useDocumentIO, useDocumentLifecycle, type DocumentIOPorts, type DocumentLifecyclePorts } from './useDocumentIO';
 
-vi.mock('@/lib/export/encode', async (original) => ({ ...await original<typeof import('@/lib/export/encode')>(), downloadBlob: vi.fn() }));
+vi.mock('@/lib/export/exportFormats', async (original) => ({ ...await original<typeof import('@/lib/export/exportFormats')>(), downloadBlob: vi.fn() }));
 
 const editor = useEditorStore.getState(), library = useLibraryStore.getState();
 const pixels = (value: number) => ({ width: 2, height: 2, data: new Uint8Array(16).fill(value) });

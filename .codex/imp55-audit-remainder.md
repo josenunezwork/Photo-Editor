@@ -74,7 +74,7 @@ bytes(command) = after.selection !== before.selection ? after.selection.data.byt
 
 `encodeProjectPixels` (`src/lib/project/gimpshop.ts:401`) and its OpenRaster twin
 (`src/lib/project/openRaster.ts:1170`) both call `encodePixelsToBlob(pixels, { format: 'png' })`,
-which for PNG goes `putImageData` → `convertToBlob` (`src/lib/export/encode.ts:363-372`). A 2D canvas
+which for PNG goes `putImageData` → `convertToBlob` (`src/lib/export/exportFormats.ts:363-372`). A 2D canvas
 stores premultiplied 8-bit, so straight-alpha RGB is quantized by α on the way in and unquantized on
 the way out.
 

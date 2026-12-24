@@ -56,8 +56,8 @@ vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   createGimpshopArchive: vi.fn(),
 }));
 
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: vi.fn(),
 }));
 
@@ -68,7 +68,7 @@ vi.mock('@/lib/image/open', async (importOriginal) => ({
   probePlacedImageSourceSize: vi.fn(),
 }));
 
-import { downloadBlob } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/exportFormats';
 import { detachedProjectPhotos } from '@/ui/projects/projectDocumentLinkState';
 import { useProjectSaveFeedback } from './useProjectSaveFeedback';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';

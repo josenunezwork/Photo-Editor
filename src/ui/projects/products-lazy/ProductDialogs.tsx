@@ -5,7 +5,7 @@ import { MAX_SHOTS, PRODUCT_LIMITS, photoShotId, type ProductRow } from '@/lib/l
 import { DEFAULT_NAME_PATTERN, NAME_PARTS, planPhotoNames, type NamePlan } from '@/lib/library/products-lazy/productNames';
 import { editedShots } from '@/lib/library/products-lazy/productShots';
 import { csvText } from '@/lib/library/products-lazy/productListTable';
-import { saveTextFile } from '@/lib/export/encode';
+import { saveTextFile } from '@/lib/export/exportFormats';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { Pencil } from '@/ui/icons/toolIcons';
 import { Dialog } from '@/ui/primitives';

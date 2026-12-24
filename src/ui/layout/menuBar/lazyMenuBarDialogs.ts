@@ -32,7 +32,7 @@ export const OpenDocumentsHost = retryableSurface(async () => ({ default: (await
 // every open request rather than trusting callbacks alone.
 const importMenuBarDialogs = () => import('@/ui/dialogs/menuBarDialogs');
 // Warm the dialog chunk once the browser is idle so the first open resolves
-// from cache (AppShell's `warmEditorSurfaces` precedent).
+// from cache (AppShell's `warmEditorChrome` precedent).
 export const prefetchMenuBarDialogs = (): void => {
   const warm = () => void importMenuBarDialogs().catch(() => undefined);
   if (typeof window.requestIdleCallback === 'function') {

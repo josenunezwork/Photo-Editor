@@ -18,8 +18,8 @@ import type { ReadbackPixels } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import type { PixelBuffer } from '@/lib/export/encode';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import {
   createGimpshopArchive,
   documentWithProjectSelection,

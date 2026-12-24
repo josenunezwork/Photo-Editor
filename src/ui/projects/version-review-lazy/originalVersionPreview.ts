@@ -1,4 +1,4 @@
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { probePlacedImageSourceSize } from '@/lib/image/open';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { readLinkedFile } from '@/lib/library/linkedSource';
