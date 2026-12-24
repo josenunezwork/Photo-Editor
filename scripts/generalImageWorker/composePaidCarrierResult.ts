@@ -812,6 +812,8 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
       maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
       maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
       maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
+      // By kind only: a request without one keeps the full correction, however it is worded.
+      newContent: input.patchKind === 'add-integrate' || input.patchKind === 'outpaint-frame',
       ...(personMasks ? { personMasks } : {}),
     });
     if (softZone && removalPatch && drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.applied) {

@@ -14,13 +14,16 @@ const FRAME_SLACK = 0.5;
 
 /**
  * The shape as `after` shows it, written as a larger or smaller path in the layer's frame as it was before. Drawing that
- * path gives clean edges where stretching the drawn pixels would not. Null when the change is not an even scale, or
- * when the new shape would not fit the layer it is drawn in.
+ * path gives clean edges where stretching the drawn pixels would not. Null when an outlined shape is stretched one way
+ * (its outline has one width), or when the new shape would not fit the layer it is drawn in.
  */
 export function shapeAtScale(before: Layer, after: Layer): VectorContent | null {
   if (!before.vector || before.quad || after.quad || before.hasMask || before.rotation !== after.rotation) return null;
   const scale = after.size.w / before.size.w;
-  if (!Number.isFinite(scale) || !(scale > 0) || scale === 1 || Math.abs(after.size.h / before.size.h - scale) > 1e-3 * scale) return null;
+  const down = after.size.h / before.size.h;
+  if (!Number.isFinite(scale) || !(scale > 0) || !Number.isFinite(down) || !(down > 0) || (scale === 1 && down === 1)) return null;
+  const even = Math.abs(down - scale) <= 1e-3 * scale;
+  if (!even && before.vector.shapes.some(({ stroke }) => stroke.enabled && stroke.width > 0)) return null;
   const carried = (point: Point): Point | null => {
     const landed = trySourceToDocumentPoint(after, point);
     return landed && tryDocumentToSourcePoint(before, landed);
@@ -39,7 +42,7 @@ export function shapeAtScale(before: Layer, after: Layer): VectorContent | null 
   const shapes = before.vector.shapes.map((shape) => {
     const next = path(shape.path);
     const { stroke } = shape;
-    return next && { ...shape, path: next, stroke: {
+    return next && { ...shape, path: next, stroke: !even ? stroke : {
       ...stroke, width: stroke.width * scale,
       ...(stroke.dash ? { dash: { pattern: stroke.dash.pattern.map((step) => step * scale), offset: stroke.dash.offset * scale } } : {}),
     } };
