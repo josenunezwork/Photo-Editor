@@ -23,7 +23,8 @@ function noSkuMatches(count: number): string {
 export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   title: 'Export Selected Photos',
   projectTitle: 'Export Photos',
-  lookTitle: 'Export Kept Photos',
+  /** Not "kept": a photo kept and then rejected still goes out this way. */
+  lookTitle: 'Export Photos from This Look',
   description: 'Review the export settings. Your choices are remembered on this device.',
   // Matches rememberLookExportChoices: naming and both CSV choices are saved when the export starts.
   lookDescription: 'Naming and the list and audit CSV choices are remembered on this device when you export. Size and format follow this export only.',
@@ -89,6 +90,13 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     },
   },
   scopeLabel: 'Photos to include',
+  /**
+   * The photos these choices write are the ones whose saved picture has a look: a reject among them goes out, a photo
+   * left out or finished by hand does not. That is not the page's "kept", so the words do not say kept.
+   */
+  withLook: 'Photos with a look',
+  withNamedLook: (lookName: string, fixed: number) => `Photos with “${lookName}”${fixed > 0 ? ` and ${countText(fixed)} you fixed` : ''}`,
+  remainingWithLook: 'Remaining photos with a look',
   scopeOption: (label: string, count: number) => `${label} (${count})`,
   /** A dimmed choice says why. Kept photos are not known to be none until the look states have been read. */
   scopeOptionEmpty: (label: string, id: string, lookStatus: 'loading' | 'unavailable' | 'ready') => {
@@ -108,8 +116,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       elsewhere === 0 ? '' : ` and ${elsewhere === 1 ? 'the other is' : 'the others are'} on another device`}, so there is nothing to export.`,
   // With none needing a check in this scope the clause is left out: "0 photos still need a check" read as the
   // whole project being checked while photos outside the scope still were not.
-  scopeAppearance: (kept: number, needsCheck: number) => needsCheck === 0 ? `${countNoun(kept, 'photo')} with a kept look`
-    : `${countNoun(kept, 'photo')} with a kept look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} you`,
+  scopeAppearance: (kept: number, needsCheck: number) => needsCheck === 0 ? `${countNoun(kept, 'photo')} with a look`
+    : `${countNoun(kept, 'photo')} with a look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} you`,
   moreOptionsSummary: (conflict: string | null, list: boolean, audit: boolean) => {
     const on = [list ? 'list (CSV)' : '', audit ? 'audit (CSV)' : ''].filter(Boolean).join(' and ');
     const extra = on ? on.charAt(0).toUpperCase() + on.slice(1) : '';
@@ -120,8 +128,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   includeFixedHelp: 'Photos you fixed yourself after the run export as you saved them.',
   noFinishedPhotos: 'No edited or kept photos to export. Choose another scope to export photos without the look.',
   lookStatus: {
-    loading: 'Checking which photos have a kept look…',
-    unavailable: 'Couldn’t check which photos have a kept look. Choose which photos to export.',
+    loading: 'Checking which photos have a look…',
+    unavailable: 'Couldn’t check which photos have a look. Choose which photos to export.',
   },
   sourceLabel: 'Photo source',
   sourceEdited: 'Saved project appearance',

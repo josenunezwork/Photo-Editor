@@ -162,7 +162,7 @@ const isPlainKey = (key: string) => PLAIN_KEY.test(key) || key.split('/').every(
 /**
  * A chord spelled for the viewer: Mac glyphs in Apple's order (⇧⌘E), or words in the Windows order elsewhere
  * (Ctrl+Alt+Shift+E). Only a modifier run ending in one real key is rewritten; gestures like "Alt+click mask" keep
- * their words. Render-only: the `SHORTCUTS` strings stay as they are for the menu pin and `aria-keyshortcuts`.
+ * their words. Render-only: the `SHORTCUTS` strings stay as they are for `aria-keyshortcuts`.
  */
 export function shortcutGlyphLabel(shortcut: string, platform = currentPlatformLabel()): string {
   const spelled = shortcutDisplayLabel(shortcut, platform);

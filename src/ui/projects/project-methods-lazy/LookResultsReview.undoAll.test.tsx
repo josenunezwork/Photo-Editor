@@ -61,7 +61,7 @@ const card = (title: string) => within(screen.getByRole('heading', { name: title
 
 async function openUndoAll(footer: ReturnType<typeof renderReview>, count: number) {
   const user = userEvent.setup();
-  // Undo All Kept is an occasional action, so it lives in the footer's More menu.
+  // Undo Every Keep is an occasional action, so it lives in the footer's More menu.
   await user.click(await footer.findByRole('button', { name: REVIEW_COPY.moreLabel }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.undoAllKept(count) }));
   const dialog = await screen.findByRole('alertdialog', { name: COPY.undoAllTitle });
@@ -104,7 +104,7 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   for (const id of KEPT) expect(card(`Photo ${id}`).getByText(COPY.undone)).toBeTruthy();
   expect(footer.getByText(COPY.keptCount(0, 4))).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.undoAllShowThose })).toBeNull();
-  expect(footer.queryByRole('button', { name: /^Undo All Kept/ })).toBeNull();
+  expect(footer.queryByRole('button', { name: /^Undo Every Keep/ })).toBeNull();
   // Ready and repeat Keep have separate selections. Only two drafts fit in the available space.
   expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
   expect((await footer.findByRole('button', { name: COPY.keepAgain(2) })).className).toBe(PRIMARY);
