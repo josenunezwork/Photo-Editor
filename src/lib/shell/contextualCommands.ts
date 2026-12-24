@@ -138,6 +138,11 @@ const SELECTION: readonly Candidate[] = [
     wouldFail: (context) => context.selectionCoversCanvas === true,
   },
   {
+    id: 'editor.view.fit-selection',
+    label: 'Zoom to Selection',
+    rationale: 'Fill the view with the selected area.',
+  },
+  {
     id: 'editor.select.none',
     label: 'Deselect',
     rationale: 'Drop the selection and keep the photo as it is.',
