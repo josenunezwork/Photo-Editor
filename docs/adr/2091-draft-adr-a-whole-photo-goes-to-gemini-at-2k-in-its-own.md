@@ -1,4 +1,4 @@
-# Draft ADR: a whole photo goes to Gemini at 2K in its own shape
+# ADR 2091 — Draft ADR: a whole photo goes to Gemini at 2K in its own shape
 
 Decided 2026-12-24 under the owner's delegation of product choices. R3: it changes what a paid call costs and the size of the copy that is sent.
 

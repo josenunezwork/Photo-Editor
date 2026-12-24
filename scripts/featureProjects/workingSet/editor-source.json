@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a9240526c049c9c05094478947effcd1651f960d",
-  "editorRevision": "a9240526c049c9c05094478947effcd1651f960d",
+  "qualifiedBase": "ccad3716a55386f33697c769a069937830dd722e",
+  "editorRevision": "ccad3716a55386f33697c769a069937830dd722e",
   "files": [
     {
       "path": "index.html",
@@ -6356,8 +6356,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/paidImagePlan.ts",
-      "sha256": "cbb46bf99413bd3306e8d69fc9af099542ea0826e3e96ef510828449563ffa69",
-      "bytes": 27800
+      "sha256": "1fb4e008d9ced59bc8b5ed9ad5510237b6ee3ff1587b68d9a56ef33277908018",
+      "bytes": 28392
     },
     {
       "path": "src/lib/automation/generalImage/paidMarkFootprint.ts",
