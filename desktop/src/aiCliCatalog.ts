@@ -145,7 +145,20 @@ export function canRunCli(path: string, files: CliFiles = NODE_FILES): boolean {
   if (files.lstat(path) === null) return false;
   const real = resolveOwnPath(path, files, true);
   const info = real === null ? null : files.lstat(real);
-  return info !== null && isSafeExecutable({ isFile: info.kind === 'file', mode: info.mode });
+  // Who may write the file was settled above.
+  return info !== null && info.kind === 'file' && (info.mode & 0o111) !== 0;
+}
+
+/** Kind and mode of the CLI at `path`, links followed; null when absent or `canRunCli` refuses it. */
+export async function statCli(path: string): Promise<{ readonly isFile: boolean; readonly mode: number } | null> {
+  if (!canRunCli(path)) return null;
+  try {
+    const info = await nodeFs.stat(path);
+    // `canRunCli` accepted its writers (Homebrew's admin group), so `isSafeExecutable` must not refuse them again.
+    return { isFile: info.isFile(), mode: path === OLLAMA_APP ? info.mode : info.mode & ~0o022 };
+  } catch {
+    return null;
+  }
 }
 
 /** Copies of one CLI listed per version manager, newest Node first. */
@@ -405,15 +418,7 @@ export function nodeCatalogDeps(): CatalogDeps {
   return {
     home: homedir(),
     platform: process.platform,
-    stat: async (path) => {
-      if (!canRunCli(path)) return null;
-      try {
-        const info = await nodeFs.stat(path);
-        return { isFile: info.isFile(), mode: info.mode };
-      } catch {
-        return null;
-      }
-    },
+    stat: statCli,
     probe: (file, args, timeoutMs) => new Promise((resolve, reject) => {
       if (!canRunCli(file)) { reject(new Error('probe failed')); return; }
       execFile(file, [...args], {

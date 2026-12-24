@@ -26,7 +26,7 @@ import {
   type DesktopAccountCliId,
   type DesktopAccountList,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, canRunCli, cliSearchPath, isSafeExecutable, newestExecutable, parseVersion, SCRUBBED_PATH, scrubbedEnvironment, versionManagerPaths } from './aiCliCatalog';
+import { candidatePaths, canRunCli, cliSearchPath, isSafeExecutable, newestExecutable, parseVersion, SCRUBBED_PATH, scrubbedEnvironment, statCli, versionManagerPaths } from './aiCliCatalog';
 import { DesktopSectionError } from './ipcRouter';
 
 export const ACCOUNT_PROBE_TIMEOUT_MS = 5000;
@@ -244,15 +244,7 @@ export function nodeCliAccountsDeps(denyRead: string): CliAccountsDeps {
   const profile = statusSandboxProfile(denyRead);
   return {
     home: homedir(),
-    stat: async (path) => {
-      if (!canRunCli(path)) return null;
-      try {
-        const info = await nodeFs.stat(path);
-        return { isFile: info.isFile(), mode: info.mode };
-      } catch {
-        return null;
-      }
-    },
+    stat: statCli,
     version: async (file) => {
       if (!canRunCli(file)) throw new Error('version failed');
       const outcome = await run(file, ['--version'], { cwd: homedir(), cli: file });
