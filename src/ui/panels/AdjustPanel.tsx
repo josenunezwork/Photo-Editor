@@ -1857,8 +1857,6 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   );
 }
 
-// ── 3. Source provenance and preset dialogs ──────────────────────────────────
-
 // ── 4. Geometry and layout frames ────────────────────────────────────────────
 
 function cropDisabledReason(document: Document | null, layer: Layer, target: LayerAlignTarget, hasSelection: boolean): string | null {
