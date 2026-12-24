@@ -4,17 +4,19 @@ import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, X } from 'lucide-
 import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
-import { isStandingNotification, NOTICE_KINDS, type EditorNotification, type NoticeKind } from '@/lib/platform/notifications';
+import { isStandingNotification, MIN_FAILURE_DISPLAY_MS, NOTICE_KINDS, type EditorNotification, type NoticeKind } from '@/lib/platform/notifications';
 import { notificationsForDocument, notificationAutoDismissDelay, notificationAgeLabel } from '@/lib/platform/notificationTiming';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { IconButton, Tooltip } from '@/ui/primitives';
-import { ExitMotion, ListMotion } from '@/ui/primitives/layoutMotion';
+import { ExitMotion } from '@/ui/primitives/layoutMotion';
+import { playMotion } from '@/ui/primitives/motion';
 import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { DIALOG_HEADER_RICH_CLASS, DIALOG_SUBTITLE_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { NOTIFICATION_TRIGGER_INSET_CLASS, NOTIFICATION_TRIGGER_SEAT_VARIABLE, NOTIFICATION_TRIGGER_WIDTH_REM } from './canvasCornerSeats';
 import { NOTIFICATION_CENTER_COPY, withFullStop } from './notificationCenterCopy';
 import { liveNotificationSlice } from './notificationCenterMount';
+import { NoticeStackMotion } from './noticeStackMotion';
 import { NotificationAnnouncer } from './NotificationAnnouncer';
 import { notificationRows } from './notificationRows';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -129,33 +131,83 @@ function toneIcon(tone: EditorNotification['tone'], arriving = false) {
 }
 
 interface ToastTimer {
+  count: number;
   handle: number | null;
   remaining: number;
+  resolved: boolean;
   startedAt: number;
 }
 
+interface VisibleClock {
+  elapsed: number;
+  since: number | null;
+}
+
 /**
- * Timed toasts expire here rather than where they are raised, so the clock starts
- * when the center first sees a toast (after the lazy chunk loads) and pauses while
- * the pointer or keyboard focus is in the toast stack (WCAG 2.2.1) or the page is hidden. A held toast
- * resumes with the time it had left. Every timed toast in `active` runs, including
- * ones hidden beyond the live slice; condition-ended toasts never expire. Timers key
- * on id: a merged repeat carries a new id and so gets a fresh delay.
+ * Timed toasts and resolved failures expire here rather than where they are raised, so the clock starts
+ * when the center first sees a toast (after the lazy chunk loads) and pauses while the pointer or keyboard
+ * focus is in the toast stack (WCAG 2.2.1) or the page is hidden. A held toast resumes with the time it had
+ * left. Repeated notices keep their standing card's id and refresh their timer when `count` increases.
+ * A resolved failure stays at least `MIN_FAILURE_DISPLAY_MS` on screen before leaving quietly.
  */
-function useToastAutoDismiss(active: readonly EditorNotification[], paused: boolean, onExpire: (id: number) => void) {
+function useToastAutoDismiss(
+  active: readonly EditorNotification[],
+  shownIds: ReadonlySet<number>,
+  paused: boolean,
+  onExpire: (id: number) => void,
+  onResolveDismiss: (id: number) => void,
+) {
   const timers = useRef(new Map<number, ToastTimer>());
+  const visible = useRef(new Map<number, VisibleClock>());
   const onExpireRef = useRef(onExpire);
+  const onResolveRef = useRef(onResolveDismiss);
   useEffect(() => { onExpireRef.current = onExpire; }, [onExpire]);
+  useEffect(() => { onResolveRef.current = onResolveDismiss; }, [onResolveDismiss]);
 
   useEffect(() => {
     const map = timers.current;
+    const clocks = visible.current;
     const now = Date.now();
+    const activeSet = new Set(active.map((notification) => notification.id));
+
+    // Update visible-on-screen time for every live card so resolved failures always get >= 2 s of real reading time.
+    for (const [id, clock] of clocks) {
+      if (!activeSet.has(id)) {
+        clocks.delete(id);
+        continue;
+      }
+      if (clock.since !== null && (paused || !shownIds.has(id))) {
+        clock.elapsed += Math.max(0, now - clock.since);
+        clock.since = null;
+      } else if (clock.since === null && !paused && shownIds.has(id)) {
+        clock.since = now;
+      }
+    }
+    for (const id of shownIds) {
+      if (!clocks.has(id)) clocks.set(id, { elapsed: 0, since: paused ? null : now });
+    }
+
     const live = new Set<number>();
     for (const notification of active) {
-      const delay = notificationAutoDismissDelay(notification);
+      const isResolvedFailure = notification.ending.kind === 'dismissed' && notification.resolvedAt !== undefined;
+      let delay: number | null;
+      if (isResolvedFailure) {
+        const clock = clocks.get(notification.id);
+        const shownMs = clock
+          ? clock.elapsed + (clock.since === null ? 0 : Math.max(0, now - clock.since))
+          : Math.max(0, notification.resolvedAt! - notification.createdAt);
+        delay = Math.max(0, MIN_FAILURE_DISPLAY_MS - shownMs);
+      } else {
+        delay = notificationAutoDismissDelay(notification);
+      }
       if (delay === null) continue;
       live.add(notification.id);
-      if (!map.has(notification.id)) map.set(notification.id, { handle: null, remaining: delay, startedAt: now });
+      const count = notification.count ?? 1;
+      const existing = map.get(notification.id);
+      if (!existing || existing.count !== count || existing.resolved !== isResolvedFailure) {
+        if (existing?.handle !== null && existing?.handle !== undefined) window.clearTimeout(existing.handle);
+        map.set(notification.id, { count, handle: null, remaining: delay, resolved: isResolvedFailure, startedAt: now });
+      }
     }
     for (const [id, timer] of map) {
       if (!live.has(id)) {
@@ -167,13 +219,15 @@ function useToastAutoDismiss(active: readonly EditorNotification[], paused: bool
         timer.remaining = Math.max(0, timer.remaining - (now - timer.startedAt));
       } else if (!paused && timer.handle === null) {
         timer.startedAt = now;
+        const resolved = timer.resolved;
         timer.handle = window.setTimeout(() => {
           map.delete(id);
-          onExpireRef.current(id);
+          if (resolved) onResolveRef.current(id);
+          else onExpireRef.current(id);
         }, timer.remaining);
       }
     }
-  }, [active, paused]);
+  }, [active, paused, shownIds]);
 
   useEffect(() => () => {
     // Unmount (or a StrictMode remount): stop the clocks but keep what each toast has left.
@@ -183,6 +237,11 @@ function useToastAutoDismiss(active: readonly EditorNotification[], paused: bool
       window.clearTimeout(timer.handle);
       timer.handle = null;
       timer.remaining = Math.max(0, timer.remaining - (now - timer.startedAt));
+    }
+    for (const clock of visible.current.values()) {
+      if (clock.since === null) continue;
+      clock.elapsed += Math.max(0, now - clock.since);
+      clock.since = null;
     }
   }, []);
 }
@@ -216,6 +275,17 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const clearable = history.some((item) => !isStandingNotification(item, activeIds));
   const current = notificationsForDocument(active, activeDocumentId);
   const live = liveNotificationSlice(current);
+  const shownKey = live.shown.map((notification) => notification.id).join(',');
+  const shownIds = useMemo(
+    () => new Set(shownKey ? shownKey.split(',').map((id) => Number(id)) : []),
+    [shownKey],
+  );
+  const arrives: 'down' | 'up' = historyVisible ? 'down' : 'up';
+  const showOverflow = live.hidden > 0 && panelAvailable && !open;
+  const stackOrder = useMemo(
+    () => [...(shownKey ? shownKey.split(',') : []), ...(showOverflow ? ['__overflow__'] : [])],
+    [shownKey, showOverflow],
+  );
   // The badge counts what waits behind the bell, not the error already on its card.
   const unseenErrorCount = rows.filter(({ notification }) => notification.tone === 'error' && notification.id > seenId
     && !live.shown.some((shown) => shown.id === notification.id)).length;
@@ -257,7 +327,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
       setFocusInStack(false);
     }
   }, [active, stackShown]);
-  useToastAutoDismiss(active, pointerInStack || focusInStack || pageHidden, expire);
+  useToastAutoDismiss(active, shownIds, pointerInStack || focusInStack || pageHidden, expire, onDismiss);
   // The last control focused inside the stack. A toast removed under focus (dismissed,
   // its action run, re-keyed by a merged repeat or pushed out of the slice) drops focus
   // on body, so after that commit focus goes to the first remaining toast's action or
@@ -265,7 +335,6 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   // else, including wherever an action's own run() put it, is left alone.
   const lastStackFocus = useRef<HTMLElement | null>(null);
   const jumpOrigin = useRef<HTMLElement | null>(null);
-  const shownKey = live.shown.map((notification) => notification.id).join(',');
   useLayoutEffect(() => {
     const last = lastStackFocus.current;
     if (!last || last.isConnected) return;
@@ -426,7 +495,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   return (
     <>
       <EditorNotice><NotificationAnnouncer active={[...current, ...notificationsForDocument(history.filter((item) => item.quiet), activeDocumentId)]} /></EditorNotice>
-      <ListMotion notices of={stackRef} order={live.shown.map((notification) => notification.id.toString())} />
+      <NoticeStackMotion arrives={arrives} of={stackRef} order={stackOrder} />
       {live.shown.length > 0 ? (
         <EditorNotice>
           <div
@@ -452,7 +521,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               // Not a live region: a card remounts when it returns to the slice or repeats, and would be read again.
               <div aria-labelledby={panelId + '-toast-' + notification.id.toString()} className="min-w-0 max-w-[min(100%,29rem)]" data-notification-tone={notification.tone} key={notification.id} role="group">
                 <NotificationToast
-                  arrives={historyVisible ? 'down' : 'up'}
+                  arrives={arrives}
                   messageId={panelId + '-toast-' + notification.id.toString()}
                   notification={notification}
                   onDismiss={onDismiss}
@@ -460,21 +529,22 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                 />
               </div>
             ))}
+            {showOverflow ? (
+              <button
+                aria-label={NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden)}
+                className="btn focus-ring mo-press mo-reveal floating-material flex items-center gap-1.5 rounded-full border border-border px-2.5 text-[11px] font-medium text-secondary hover:text-primary"
+                data-notice-overflow="true"
+                key="__overflow__"
+                onClick={() => setOpen(true)}
+                // Quiet footer line tucked under up to three cards so the whole stack fits without scrolling.
+                style={{ ...ARRIVES[arrives], boxShadow: 'none', height: '1.5rem', marginTop: '-0.25rem' }}
+                type="button"
+              >
+                {hiddenError ? <CircleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-danger" /> : null}
+                <span className="numeric">{NOTIFICATION_CENTER_COPY.more(live.hidden)}</span>
+              </button>
+            ) : null}
           </div>
-          {live.hidden > 0 && panelAvailable && !open ? (
-            <button
-              aria-label={NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden)}
-              className="btn focus-ring mo-press mo-reveal floating-material flex items-center gap-1.5 border border-border px-2.5 text-[12px] text-secondary hover:text-primary"
-              data-notice-overflow="true"
-              onClick={() => setOpen(true)}
-              // The seat gives every guest a card's height; a count is less than a card.
-              style={{ ...ARRIVES.down, height: '1.75rem' }}
-              type="button"
-            >
-              {hiddenError ? <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" /> : null}
-              <span className="numeric">{NOTIFICATION_CENTER_COPY.more(live.hidden)}</span>
-            </button>
-          ) : null}
         </EditorNotice>
       ) : null}
 
@@ -637,6 +707,24 @@ function NotificationToast({
   onDismiss: (id: number) => void;
   onShowDetails?: (id: number) => void;
 }) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const repeatCount = notification.count ?? 1;
+  const previousCount = useRef(repeatCount);
+  useEffect(() => {
+    if (repeatCount <= previousCount.current) {
+      previousCount.current = repeatCount;
+      return;
+    }
+    previousCount.current = repeatCount;
+    const card = cardRef.current;
+    if (!card) return;
+    // Replay the light wash and, for a repeated refusal, a gentle horizontal nudge so the standing card answers again.
+    card.classList.remove('mo-glow');
+    void card.offsetWidth;
+    card.classList.add('mo-glow');
+    const nudge = notification.tone === 'refused' ? playMotion(card, 'nudge') : null;
+    return () => { nudge?.cancel(); };
+  }, [notification.tone, repeatCount]);
   const detailCount = notification.details?.length ?? 0;
   const second = notification.action?.second;
   const actions = (
@@ -668,7 +756,7 @@ function NotificationToast({
     </>
   );
   return (
-    <div className={TOAST_CARD_CLASS + ' ' + TOAST_MARK_CLASS[NOTICE_KINDS[notification.tone].mark]} style={ARRIVES[arrives]}>
+    <div className={TOAST_CARD_CLASS + ' ' + TOAST_MARK_CLASS[NOTICE_KINDS[notification.tone].mark]} ref={cardRef} style={ARRIVES[arrives]}>
       {toneIcon(notification.tone, true)}
       {second ? (
         // Two buttons beside the sentence would squeeze it into a scrolling column, so they sit under it.

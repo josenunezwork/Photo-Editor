@@ -3,7 +3,7 @@ import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import {
   appendActiveNotification, appendNotificationHistory, conditionNotificationPolicy, NOTICE_KINDS, notificationWasUndone, operationNotificationPolicy,
-  snapshotNotificationDetails, type EditorNotification, type ShowNotification,
+  resolveActiveNotificationFailures, snapshotNotificationDetails, type EditorNotification, type ShowNotification,
 } from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
@@ -28,6 +28,9 @@ export function useShowNotification(documentId: string | null, setToasts: SetNot
     }
     if (!notification.quiet && !notificationWasUndone(notification, useEditorStore.getState().history.redoStack)) {
       setToasts((current) => appendActiveNotification(current, notification));
+    } else if (notification.quiet) {
+      // Quiet outcomes (such as an open or dialog export) still clear matching failure cards once read.
+      setToasts((current) => resolveActiveNotificationFailures(current, notification, notification.createdAt));
     }
     setHistory((current) => appendNotificationHistory(current, notification));
     // Timed notices expire inside NotificationCenter, which pauses them under the pointer or focus.
