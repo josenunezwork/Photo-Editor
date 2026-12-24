@@ -158,7 +158,7 @@ export async function retainLayerThumbnailsAsync<Witness>(
     layerId: string;
     entry: RetainedLayerThumbnail<Witness> | undefined;
     witness: Witness | null;
-    promise: Promise<RetainedThumbnailImage>;
+    promise: Promise<RetainedThumbnailImage | null>;
   }> = [];
   let changed = false;
 
@@ -177,7 +177,8 @@ export async function retainLayerThumbnailsAsync<Witness>(
       layerId,
       entry,
       witness,
-      promise: ports.captureImage(layerId),
+      // One layer that cannot be read must not take the other rows' pictures with it.
+      promise: ports.captureImage(layerId).catch(() => null),
     });
   }
 
@@ -188,7 +189,14 @@ export async function retainLayerThumbnailsAsync<Witness>(
 
   for (let index = 0; index < pending.length; index += 1) {
     const { layerId, entry, witness } = pending[index]!;
-    changed = settleReadback(retained, images, layerId, entry, witness, resolvedImages[index]!) || changed;
+    const image = resolvedImages[index];
+    if (image) {
+      changed = settleReadback(retained, images, layerId, entry, witness, image) || changed;
+    } else if (entry) {
+      // The row keeps its last picture, and without a proof it is read again at the next change.
+      retained.set(layerId, { witness: null, image: entry.image });
+      images[layerId] = entry.image;
+    }
   }
 
   changed = dropDepartedLayers(retained, live) || changed;
