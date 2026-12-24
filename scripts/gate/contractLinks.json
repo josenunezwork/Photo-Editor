@@ -311,6 +311,10 @@
   ],
   "nonScanners": [
     {
+      "test": "scripts/generalImageWorker/agyImageProcess.test.ts",
+      "reason": "Its stand-in agy lists the temporary folder the case gave it."
+    },
+    {
       "test": "scripts/catalogue/releaseQuality.test.ts",
       "reason": "Lists the temporary folders its own cases write."
     },
