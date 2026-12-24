@@ -317,8 +317,8 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
 
 export async function automationProjectSelection(
   input: ProjectManagementRequests['run-project-selection'],
-  submit: (submission: import('@/ui/automation/projectMission/projectAutomationModel').ProjectAutomationSubmission,
-    options: { requestHandlePermission: false }) => Promise<import('@/ui/automation/projectMission/projectAutomationModel').ProjectAutomationJobReceipt>,
+  submit: (submission: import('@/ui/automation/applyRecordedSteps/projectAutomationModel').ProjectAutomationSubmission,
+    options: { requestHandlePermission: false }) => Promise<import('@/ui/automation/applyRecordedSteps/projectAutomationModel').ProjectAutomationJobReceipt>,
 ) {
   const request = parseProjectManagementRequest('run-project-selection', input);
   const { automationExecutionGate } = await import('@/lib/automation/recipe/executionGate');
@@ -328,7 +328,7 @@ export async function automationProjectSelection(
   const { parseAutomationRecipeJson } = await import('@/lib/automation/recipe/recipeValidation');
   const recipe = parseAutomationRecipeJson(request.recipe);
   if (!recipe.recipe) throw new Error(recipe.errors.join('\n'));
-  const { validateProjectAutomationPlan, projectAutomationSubmission } = await import('@/ui/automation/projectMission/projectAutomationModel');
+  const { validateProjectAutomationPlan, projectAutomationSubmission } = await import('@/ui/automation/applyRecordedSteps/projectAutomationModel');
   const validation = validateProjectAutomationPlan(project, recipe.recipe, request.variables ?? {}, refs.map(ref => ref.id));
   if (!validation.plan) throw new Error(validation.errors.join('\n'));
   return submit(projectAutomationSubmission(validation.plan, request.idempotencyKey), { requestHandlePermission: false });

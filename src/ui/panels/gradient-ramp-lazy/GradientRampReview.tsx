@@ -177,7 +177,7 @@ export function GradientRampReview({ owner, original, available, message, onClos
                 {candidate.stops.map((stop, index) => <button aria-pressed={stop.id === selectedId} className={STOP_PILL}
                   disabled={!enabled} key={stop.id} onClick={() => { if (settleFields()) setSelectedId(stop.id); }}
                   ref={index === 0 ? firstStopRef : undefined} type="button">
-                  <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.2)]" style={{ backgroundColor: stop.color }} />
+                  <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full shadow-[inset_0_0_0_1px_var(--control-edge)]" style={{ backgroundColor: stop.color }} />
                   {COPY.stopLabel(index)}
                 </button>)}
               </div>

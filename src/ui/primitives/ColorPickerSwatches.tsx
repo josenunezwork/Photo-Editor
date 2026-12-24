@@ -43,7 +43,7 @@ export function ColorPickerSwatches({ colors, current, label, name, onPick }: {
               aria-pressed={color.hex === current}
               className={clsx(
                 'focus-ring h-[19px] w-full rounded-sm transition-transform duration-[var(--motion-fast)] hover:scale-110 motion-reduce:transition-none',
-                color.hex === current ? 'shadow-[inset_0_0_0_1px_var(--hairline),0_0_0_2px_var(--accent)]' : 'shadow-[inset_0_0_0_1px_var(--hairline)]',
+                color.hex === current ? 'shadow-[inset_0_0_0_1px_var(--control-edge),0_0_0_2px_var(--accent)]' : 'shadow-[inset_0_0_0_1px_var(--control-edge)]',
               )}
               onClick={() => onPick(color.hex)}
               onFocus={() => setStop(index)}
