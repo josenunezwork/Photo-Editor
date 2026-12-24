@@ -34,7 +34,6 @@ export const CURVE_EDIT_COPY = {
   addLimit: 'Point limit reached · delete an interior point to add another',
   resetChannel: 'Reset channel',
   presets: 'Curve preset',
-  /** Half the panel width beside Channel: one word fits where "Choose a preset…" was cut. */
   picker: 'Adjust on photo',
   /** Why Adjust on photo is unavailable: text, shape and fill layers have no tones to pick, and a loading layer none yet. */
   pickerUnavailable: 'Works on image and adjustment layers once they have loaded',
