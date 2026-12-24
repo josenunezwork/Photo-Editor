@@ -165,7 +165,7 @@ import {
   anchorPositionText, cornerRadiusText, guideDragText, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
   rotationAngleText, RULER_HINT_TEXT,
 } from './photoReadoutText';
-import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
+import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
@@ -226,8 +226,8 @@ import { closeOversizedFileReview, useOversizedFileStore } from '@/ui/dialogs/ov
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { canvasPointer } from '@/state/canvasPointerStore';
 import { flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, recoveryCopyHoldsDocument, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
-import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
-import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
+import { historyTimelineEntries } from '@/state/history';
+import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
@@ -271,7 +271,7 @@ import {
   type RemoveBackgroundReviewBinding,
 } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
-import { encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { checkedRgba8BufferByteLength, MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
@@ -384,15 +384,14 @@ import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastTone } from './CanvasActionsContext';
+import { useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
 import type { LutAsset } from '@/model/LutAsset';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
-import { encodePhotoThumbnail, thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
+import { thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
 import { sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument } from './pixelOps/spatialContentAwareFill';
 // `spatialRegionalGaussianBlur` is reached only once a Regional Blur actually
 // runs — every one of its values is used inside `regionalGaussianBlurReviewedMask`,
@@ -444,13 +443,9 @@ import { brushStampOptions } from './pixelOps/strokeSamples';
 import { createTransientGpuTrimController, type TransientGpuTrimController } from './transientGpuTrim';
 import { copyLayerPixelsForCut } from './snapshot/cutClipboard';
 import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
-import { scopedExportPixelsAsync, scopedExportPixels } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
-  blobToDataUrl,
   CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES,
-  encodePreparedBoundedPng,
-  prepareBoundedPngSource,
   resourceCheckpointSignature,
   snapshotRgbaToMask,
 } from './snapshot/snapshotEncode';
@@ -471,7 +466,7 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { CircleItReviewMount, LocalSegmentationFirstUse, SamSelectionFirstUse, type CircleItRegionSourceV1 } from './LocalSelectionFirstUse';
 import { canvasActionApplied, canvasActionAppliedAtRevision, canvasActionNoOp } from './canvasActionOutcomes';
-import { attachSourceRawDigest, compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
+import { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
 export { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
 import { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
 export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
@@ -486,6 +481,7 @@ import { ArchiveImportDialogs, type ProjectRestoreProgress } from './ArchiveImpo
 import { useTiledSessionRestore } from './hooks/useTiledSessionRestore';
 import { useContentAwareScale } from './hooks/useContentAwareScale';
 import { useReviewedMaskFills } from './hooks/useReviewedMaskFills';
+import { useCompositeSnapshot } from './hooks/useCompositeSnapshot';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -513,7 +509,7 @@ import { useReviewedMaskFills } from './hooks/useReviewedMaskFills';
 // Then regions of the JSX, whose state and refs stay here: overlay/CropActionStripSeat.tsx,
 // overlay/InlineTextSeat.tsx, ArchiveImportDialogs.tsx. Then callbacks, each behind one hook called
 // where they stood: hooks/useTiledSessionRestore.ts, hooks/useContentAwareScale.ts,
-// hooks/useReviewedMaskFills.ts.
+// hooks/useReviewedMaskFills.ts, hooks/useCompositeSnapshot.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -5304,150 +5300,7 @@ export function CanvasView() {
     } finally { repairOpenBusyRef.current = false; }
   }, [activeDocumentTabIdRef, generalImage, openImageInDocumentTab]);
 
-  const snapshotComposite = useCallback(
-    async (
-      { background, documentId, expectedDocument, expectedRevision, includeDataUrl = true, includeSourceRawDigest = false, maxBytes, maxEdge, minEdge, rect, scope = 'document' }: CompositeSnapshotRequest = {},
-      pixelOutputPurpose: PixelOutputPurpose = 'bounded-composite-snapshot',
-      options?: Readonly<{ asyncReadback?: boolean; photoThumbnail?: boolean }>,
-    ): Promise<CompositeSnapshot | null> => {
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-      const capturedDocument = expectedDocument ?? currentDocument;
-      const capturedDocumentId = documentId ?? capturedDocument?.id;
-      const capturedRevision = expectedRevision ?? capturedDocument?.revision;
-      const documentIsCurrent = () => !!capturedDocument && (
-        compositeSnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, capturedDocumentId, capturedRevision)
-        || documentTabsRef.current.some((tab) => tab.session?.document === capturedDocument && capturedDocument.revision === capturedRevision)
-      );
-      if (!compositor || !capturedDocument || !documentIsCurrent()) return null;
-      // ADR 0033 close-up crop: the trusted-rect idiom — the request rect is
-      // re-parsed against this exact captured document's bounds, and anything
-      // out of bounds, unbounded, or off the document composite fails closed.
-      const trustedCropRect = rect && parseAgentDocumentPixelRectV2({ ...rect }, { width: capturedDocument.width, height: capturedDocument.height });
-      if (rect && (!trustedCropRect || scope !== 'document' || includeSourceRawDigest || maxBytes === undefined)) return null;
-      try {
-        const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
-        const flattenAlpha = background === 'white' || background === 'black';
-        let sourceRawDigest: string | undefined;
-        if (includeSourceRawDigest) {
-          if (scope !== 'document' || !placeDocumentCompositeCopyFitsReadbackBound(capturedDocument.width, capturedDocument.height)) return null;
-          const raw = readPixelOnlyDocumentOutput(
-            pixelOutputPurpose,
-            capturedDocument,
-            (target) => compositor.readCompositePixelsSrgb(target),
-          );
-          if (raw.width !== capturedDocument.width || raw.height !== capturedDocument.height || !placeDocumentCompositeCopyFitsReadbackBound(raw.width, raw.height) || !documentIsCurrent()) return null;
-          sourceRawDigest = await digestPlacedDocumentCompositePixels(raw.data);
-          if (!documentIsCurrent()) return null;
-        }
-        if (maxBytes !== undefined) {
-          const boundedEdge = Math.max(64, Math.floor(maxEdge ?? 768));
-          const useAsyncDocumentSample = options?.asyncReadback === true
-            && scope === 'document'
-            && !trustedCropRect
-            && typeof compositor.captureCompositeSampleAsync === 'function';
-          const asyncPixels = useAsyncDocumentSample
-            ? await readPixelOnlyDocumentOutput(
-                pixelOutputPurpose,
-                capturedDocument,
-                (target) => compositor.captureCompositeSampleAsync(target, boundedEdge),
-              )
-            : null;
-          if (useAsyncDocumentSample && (!asyncPixels || !documentIsCurrent())) {
-            return null;
-          }
-          const snapshot = await encodeBoundedCompositeSnapshot({
-            includeDataUrl,
-            isCurrent: documentIsCurrent,
-            maxBytes,
-            maxEdge: boundedEdge,
-            minEdge: Math.max(1, Math.floor(minEdge ?? 128)),
-            readPixels: () => {
-              if (scope === 'document') {
-                // A crop reads 1:1 through the bounded rect-sample path with a
-                // pixel budget that keeps BOTH edges within `maxEdge` after the
-                // sampler's uniform scale (the budget is the post-scale area).
-                const cropScale = trustedCropRect ? Math.min(1, boundedEdge / Math.max(trustedCropRect.width, trustedCropRect.height)) : 1;
-                const pixels = asyncPixels ?? readPixelOnlyDocumentOutput(
-                  pixelOutputPurpose,
-                  capturedDocument,
-                  (target) => trustedCropRect
-                    ? compositor.captureCompositeRectSample(target, trustedCropRect, Math.max(1, Math.floor(trustedCropRect.width * cropScale) * Math.floor(trustedCropRect.height * cropScale)))
-                    : compositor.captureCompositeSample(target, boundedEdge),
-                );
-                if (!documentIsCurrent()) throw new Error('Document changed during bounded preview readback.');
-                checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');
-                return pixels;
-              }
-              const pixels = scopedExportPixels(compositor, capturedDocument, scope);
-              checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');
-              return pixels;
-            },
-            prepareSource: prepareBoundedPngSource,
-            encode: (source, candidateScale) => options?.photoThumbnail
-              ? encodePhotoThumbnail(source, candidateScale, maxBytes)
-              : encodePreparedBoundedPng(source, candidateScale, matte, flattenAlpha),
-            toDataUrl: blobToDataUrl,
-          });
-          return snapshot ? attachSourceRawDigest(snapshot, sourceRawDigest) : null;
-        }
-        const boundedEdge = Math.max(64, Math.floor(maxEdge ?? 768));
-        const useDirectSample = scope === 'document'
-          && !trustedCropRect
-          && Math.max(capturedDocument.width, capturedDocument.height) > boundedEdge;
-        const pixels = useDirectSample
-          ? readPixelOnlyDocumentOutput(
-              pixelOutputPurpose,
-              capturedDocument,
-              (target) => compositor.captureCompositeSample(target, boundedEdge),
-            )
-          : await scopedExportPixelsAsync(compositor, capturedDocument, scope, documentIsCurrent);
-        checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');
-        const scale = Math.min(1, boundedEdge / Math.max(pixels.width, pixels.height));
-        const width = Math.max(1, Math.round(pixels.width * scale));
-        const height = Math.max(1, Math.round(pixels.height * scale));
-        const originalWidth = useDirectSample ? capturedDocument.width : pixels.width;
-        const originalHeight = useDirectSample ? capturedDocument.height : pixels.height;
-        const blob = await encodePixelsToBlob(pixels, { format: 'png', scale, matte, flattenAlpha, resolution: capturedDocument.dpi });
-        const dataUrl = includeDataUrl ? await blobToDataUrl(blob) : '';
-        return documentIsCurrent() ? attachSourceRawDigest(createExactCompositeSnapshot(blob, dataUrl, height, originalHeight, originalWidth, width), sourceRawDigest) : null;
-      } catch { return null; }
-    },
-    [documentTabsRef],
-  );
-
-  const captureHistoryThumbnail = useCallback(async (
-    request: { entryIndex: number; signal: AbortSignal },
-  ): Promise<{ dataUrl: string } | null> => {
-    while (!request.signal.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
-      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-    }
-    if (request.signal.aborted) return null;
-    const state = useEditorStore.getState();
-    const documentAtRequest = state.document;
-    // History stores reversible commands rather than independent raster
-    // snapshots. Capture only when this exact state is installed; replaying a
-    // command here would mutate document/history and violate scrub semantics.
-    if (!documentAtRequest || currentHistoryIndex(state.history) !== request.entryIndex) return null;
-
-    const snapshot = await snapshotComposite({
-      expectedDocument: documentAtRequest,
-      expectedRevision: documentAtRequest.revision,
-      includeDataUrl: true,
-      maxBytes: 48 * 1024,
-      maxEdge: HISTORY_THUMBNAIL_MAX_EDGE,
-      minEdge: 64,
-      scope: 'document',
-    }, 'history-thumbnail', { asyncReadback: true });
-    if (request.signal.aborted) return null;
-    const latest = useEditorStore.getState();
-    return snapshot
-      && latest.document === documentAtRequest
-      && latest.document.revision === documentAtRequest.revision
-      && currentHistoryIndex(latest.history) === request.entryIndex
-      ? { dataUrl: snapshot.dataUrl }
-      : null;
-  }, [snapshotComposite, sourceDocumentEditIsActive]);
+  const { snapshotComposite, captureHistoryThumbnail } = useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDocumentEditIsActive });
 
   useEffect(() => {
     if (!historyThumbnailCaptureTarget) {
