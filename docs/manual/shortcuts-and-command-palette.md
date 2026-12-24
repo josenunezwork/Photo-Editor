@@ -450,7 +450,8 @@ background layer's opacity behind the overlay.
 ### Ask
 
 These keys act while focus is in Ask, its draft bar, or the engine's result review (`/` also focuses
-the request box from anywhere outside typing):
+the request box from anywhere outside typing). After a click on the photo, letters and digits are the editor's
+tool keys, with Ask open too; press **/** or click the box to type to Ask:
 
 | Action | Shortcut |
 | --- | --- |
@@ -795,7 +796,8 @@ Focus is in an editable control, a dialog, a menu, or a listbox, or it is inside
 
 **A shortcut typed nothing but the tool changed.**
 You were outside a text field. Single-letter tool shortcuts are live any time focus is not in an
-editable control — this is why Ask declares a keymap boundary around itself.
+editable control — this is why Ask declares a keymap boundary around itself. A click on the photo takes focus out
+of Ask's box and keeps your words; press **/** to go back to it.
 
 **The command I searched for is grayed out.**
 Read the reason on the row. The reasons are specific sentences — *Open or create a document first*, *Unlock
