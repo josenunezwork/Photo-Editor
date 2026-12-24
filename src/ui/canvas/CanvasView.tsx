@@ -251,7 +251,7 @@ import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documen
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
-import { documentShowsUnsaved, documentTabHasUnsavedWork, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentShowsUnsaved, documentTabHasUnsavedWork, noteSaveLeftMaskOut, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
   clearHubOpenTransitionFrame,
@@ -332,6 +332,7 @@ import { useOpenDocumentCloseLauncher } from './hooks/useOpenDocumentCloseLaunch
 import { OpenDocumentCloseReviewHost } from './OpenDocumentCloseReviewHost';
 import type { InlineTextEditState, InlineTextPress, LayerPickerState } from './hooks/interactionTypes';
 import { OPEN_FILE_INPUT_ACCEPT, useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
+import { usePhotoAtSave } from './hooks/usePhotoAtSave';
 import { useProjectSaveFeedback } from '@/ui/canvas/hooks/useProjectSaveFeedback';
 import {
   createLayerBlendPreview,
@@ -8429,9 +8430,11 @@ export function CanvasView() {
     showToast,
     snapshotRgbaToMask,
   });
-  const projectSavePorts = useMemo(() => ({ captureLibrarySnapshot, snapshotComposite, showToast,
+  const photoAtSave = usePhotoAtSave({ activeDocumentTabIdRef, compositorRef, hasDocument: document !== null,
+    noteMaskLeftOut: noteSaveLeftMaskOut, showToast, sourceDocumentEditIsActive });
+  const projectSavePorts = useMemo(() => ({ captureLibrarySnapshot, capturePhotoAtSave: photoAtSave, snapshotComposite, showToast,
     saveProject: projectSaveFeedback.save, readProjectSaveDestination }),
-  [captureLibrarySnapshot, snapshotComposite, showToast, projectSaveFeedback.save, readProjectSaveDestination]);
+  [captureLibrarySnapshot, photoAtSave, snapshotComposite, showToast, projectSaveFeedback.save, readProjectSaveDestination]);
   const projectSaveReady = useCallback(() => !sourceDocumentEditIsActive() && !tabOperationBusyRef.current && deferHeavyWorkRef.current.size === 0,
     [sourceDocumentEditIsActive, tabOperationBusyRef]);
   saveLinkedProjectRef.current = (doc, link) => saveLinkedProjectDocument(doc, link, projectSavePorts, projectSaveReady);
@@ -8825,7 +8828,7 @@ export function CanvasView() {
   });
   // The canvas interaction opens images only for Cmd/Ctrl+V; a pasted image has no file to reopen.
   const openPastedImageInDocumentTab = useCallback(
-    (file: File, mode?: FilePickerMode) => openImageInDocumentTab(file, mode, { recordRecent: false }),
+    (file: File, mode?: FilePickerMode) => openImageInDocumentTab(file, mode, { recordRecent: false, pasted: true }),
     [openImageInDocumentTab],
   );
   const canvasInteractionHandlers = useCanvasInteraction({

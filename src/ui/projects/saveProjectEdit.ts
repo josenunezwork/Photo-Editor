@@ -9,18 +9,24 @@ import { projectPhotoConflictOrigin, tellOf8BitProjectSave } from './projectDocu
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
-import { readAskPhotoEditMemory, rememberAskPhotoBakedSnapshot } from '@/lib/library/askPhotoEditMemory';
+import { rememberAskPhotoBakedSnapshot } from '@/lib/library/askPhotoEditMemory';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { readProjectCollectionSaveReceipt } from './projectCollectionSaveState';
-import { projectAskPhotoBakeScopes } from './projectAskPhotoMemory';
+import { bakedAskPhotoVisits } from './projectAskPhotoMemory';
 import { projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import type { PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
+import { photoWhileOpen } from './savePhotoWhileOpen';
 
 /** A Keep-bound capture installs one head, preserving all old versions and the original handle. */
 export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef, document: Document,
   actions: Pick<CanvasActions, 'snapshotComposite' | 'captureLibrarySnapshot' | 'showToast'>,
-  fidelity: SnapshotFidelity = 'editable', options: Readonly<{ assertMaySave?: () => boolean; expectedHead?: ProjectPhotoHead }> = {}) {
+  fidelity: SnapshotFidelity = 'editable', options: Readonly<{
+    assertMaySave?: () => boolean; expectedHead?: ProjectPhotoHead;
+    /** The photo as it was taken at Save. Without it the save reads the open photo, and refuses once that changes. */
+    photo?: PhotoToSave; bakedAskVisits?: Promise<readonly string[] | undefined>;
+  }> = {}) {
   const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
   const link = getProjectDocumentLink(document.id);
   if (!project || project.deletedAt !== undefined) throw new Error(COPY.changed);
@@ -28,7 +34,8 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   const projectCreatedAt = linked?.projectCreatedAt ?? project.createdAt;
   const expectedHead = options.expectedHead ?? linked?.head ?? projectPhotoHead(ref);
   if (!expectedHead) throw new Error(COPY.changed);
-  const current = () => useEditorStore.getState().document === document && (options.assertMaySave?.() ?? true);
+  const photo = options.photo ?? photoWhileOpen(document, actions, fidelity);
+  const current = () => (options.photo !== undefined || useEditorStore.getState().document === document) && (options.assertMaySave?.() ?? true);
   if (!current()) throw new Error(COPY.changed);
   // Document values are immutable; a receipt matches only the exact value and saved head.
   const previous = readProjectCollectionSaveReceipt(document, projectId, ref.id);
@@ -51,16 +58,13 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
     import('@/lib/library/projectDocuments'),
   ]);
   if (!current()) throw new Error(COPY.changed);
-  const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
-  const thumbnail = await captureFittingLibraryThumbnail(async () => (await actions.snapshotComposite({ maxEdge: 192, ...request }))?.dataUrl ?? null);
+  const thumbnail = await captureFittingLibraryThumbnail(photo.thumbnail);
   if (!current()) throw new Error(COPY.changed);
   if (!thumbnail) throw new Error(COPY.pictureRefused);
 
   const memoryKey = askPhotoConversationKey(projectId, project.createdAt, ref.id);
-  const scopes = projectAskPhotoBakeScopes(document.id);
-  const bakedVisits = readAskPhotoEditMemory(memoryKey).filter(keep => keep.bakedIn?.some(scope => scopes.includes(scope)))
-    .map(keep => keep.visit);
-  const saved = await actions.captureLibrarySnapshot(fidelity, { ...request, ownedFresh: true });
+  const bakedVisits = await options.bakedAskVisits ?? bakedAskPhotoVisits(memoryKey, document.id);
+  const saved = await photo.store();
   let committed = false;
   let stale = false;
   let quota: StorageFullError | null = null;
@@ -81,7 +85,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
         postimage = { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
           ...editedBase, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
           originalHandle: handle, thumbnail, storageBytes: saved.estimatedBytes,
-          width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision,
+          width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision, lastOpenedAt: now,
         } : item) };
         return postimage;
       }
@@ -92,7 +96,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
         postimage = { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
           ...editedBase, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
           originalFolder: { grantId, path }, thumbnail, storageBytes: saved.estimatedBytes,
-          width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision,
+          width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision, lastOpenedAt: now,
         } : item) };
         return postimage;
       }
