@@ -1,4 +1,4 @@
-# Draft ADR mb-er-shops-backdrop: a kept shadow is whole or left out, and backdrop is never kept as product
+# ADR 2073 — Draft ADR mb-er-shops-backdrop: a kept shadow is whole or left out, and backdrop is never kept as product
 
 Status: draft (lane mb-er-shops-backdrop, 2026-12-23), decided by the lane under the owner's delegation.
 
