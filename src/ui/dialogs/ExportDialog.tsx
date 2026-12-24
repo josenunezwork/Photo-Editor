@@ -970,16 +970,9 @@ export function ExportDialog({
   useEffect(() => {
     if (!open || typeof Worker === 'undefined') return;
     let active = true;
-    let disposeWarm: (() => void) | null = null;
-    void import('@/lib/export/encoderWorker').then(({ warmExportSampleEncoder, disposeWarmExportSampleEncoder }) => {
-      if (!active) return;
-      warmExportSampleEncoder();
-      disposeWarm = disposeWarmExportSampleEncoder;
-    });
-    return () => {
-      active = false;
-      disposeWarm?.();
-    };
+    // Closing leaves the idle worker: it stops by itself after EXPORT_SAMPLE_WORKER_IDLE_MS, and Export opened again before then starts on it.
+    void import('@/lib/export/encoderWorker').then(({ warmExportSampleEncoder }) => { if (active) warmExportSampleEncoder(); });
+    return () => { active = false; };
   }, [open]);
 
   useEffect(() => {
