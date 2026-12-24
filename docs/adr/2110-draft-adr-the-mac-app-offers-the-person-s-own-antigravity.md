@@ -1,4 +1,4 @@
-# Draft ADR: The Mac app offers the person's own Antigravity for pictures
+# ADR 2110 — Draft ADR: The Mac app offers the person's own Antigravity for pictures
 
 - Status: proposed
 - Date: 2026-12-24

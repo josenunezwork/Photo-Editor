@@ -80,7 +80,7 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
     `Crops around the marked area, ${serviceInstruction(approvedReferenceCount)}${wholePhotoAsksFirst ? ' The whole photo needs a separate click.' : ''}`,
   /** The person's own agy setup cannot be left out of a call that goes through their sign-in. */
   agyOwnRules: 'Your own Antigravity rules and hooks apply to these calls.',
-  /** Google's terms and plans page as read on 2026-12-24 (docs/adr/draft-pw-agy-in-app.md); the Power screen says the same before the choice. */
+  /** Google's terms and plans page as read on 2026-12-24 (docs/adr/2110-draft-adr-the-mac-app-offers-the-person-s-own-antigravity.md); the Power screen says the same before the choice. */
   agyTerms: 'Google may review what is sent and use it to improve its products unless you opt out in Antigravity’s settings. ' + AGY_PLAN_USE,
   /** The disclosure that holds raw identifiers, hold terms and the full setup sharing notes. */
   whatLeavesDevice: 'What leaves this device',

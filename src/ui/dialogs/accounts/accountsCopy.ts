@@ -230,7 +230,7 @@ export const THINKING_SOURCES: readonly PowerSource<DesktopEnginePlanner>[] = Ob
  * Words for each entry of the contract's `DESKTOP_ENGINE_PICTURES`; the list and its order come from the shell's reply.
  * The Gemini price is the owner's rounded figure for a whole photo (2026-12-23), not a quote: the engine's own limit and
  * receipt say what a picture did cost. OpenAI's depends on size and quality, so no figure is given.
- * Antigravity's lines follow Google's terms and plans page as read on 2026-12-24 (docs/adr/draft-pw-agy-in-app.md).
+ * Antigravity's lines follow Google's terms and plans page as read on 2026-12-24 (docs/adr/2110-draft-adr-the-mac-app-offers-the-person-s-own-antigravity.md).
  */
 export const PICTURE_SOURCES = Object.freeze({
   gemini: { id: 'gemini', name: KEY_NAMES.gemini, cost: 'About $0.16 a picture', account: { key: 'gemini' } },
