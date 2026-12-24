@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cf06a892e334f7802ad0f880f761713db2708061",
-  "editorRevision": "cf06a892e334f7802ad0f880f761713db2708061",
+  "qualifiedBase": "dcea65191d7d652e8db66359ab2ced460407d57d",
+  "editorRevision": "dcea65191d7d652e8db66359ab2ced460407d57d",
   "files": [
     {
       "path": "index.html",
@@ -916,8 +916,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "dd54ac6a3f365379959cea3075387c4cdd3a6c73f89296a9812d1c09b8b1d177",
-      "bytes": 84768
+      "sha256": "6f2806381368996f68503a629d7813087f50ad3602142f079cc1da1d8ef41d80",
+      "bytes": 84629
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -12620,14 +12620,14 @@
       "bytes": 2458
     },
     {
-      "path": "src/state/editorStore.publicSurface.json",
-      "sha256": "061895e0e8cfd460724aa1b53db4852a245f8c4922397e5d78c0e1d944398001",
-      "bytes": 8184
+      "path": "src/state/editorStore.ts",
+      "sha256": "da42c758066165923db4f345cee9fcd4cdbf2417c91a9ca0f0391792cfc3a115",
+      "bytes": 429042
     },
     {
-      "path": "src/state/editorStore.ts",
-      "sha256": "75132c1f68c3de1aab409a248cccdd84582f7037e397bad7de6c2ab528d78557",
-      "bytes": 429011
+      "path": "src/state/editorStoreSlices.ts",
+      "sha256": "9e1f9cc743e684636f175edf7e0b4ecfaf853db4e313029f581b4a369eeace62",
+      "bytes": 4671
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -12816,8 +12816,8 @@
     },
     {
       "path": "src/state/slices/workspaceSlice.ts",
-      "sha256": "afe5bd7b2144eda6702d568140f9ecd35408b1c12efb6d2b8a173b43344ea5ce",
-      "bytes": 27356
+      "sha256": "09a4ea0ccd718ae6624e6a989051458fbb4485216cd53cb1fed8eb433393d9d0",
+      "bytes": 27397
     },
     {
       "path": "src/state/textSourceHistory.ts",
