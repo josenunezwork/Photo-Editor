@@ -47,7 +47,7 @@ it('Escape leaves the figure as it was, and a number past the end stops there', 
   expect(field()).toBeNull();
   expect([opacity(), steps()]).toEqual([1, before]);
   fireEvent.click(readout());
-  fireEvent.change(field()!, { target: { value: '-5' } });
+  fireEvent.change(field()!, { target: { value: '-500' } });
   await act(async () => { fireEvent.blur(field()!); });
   expect(opacity()).toBe(0);
 });

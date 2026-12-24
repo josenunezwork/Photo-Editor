@@ -708,7 +708,7 @@ export function MenuBar() {
   const applyAutoWhiteBalance = useEditorStore((state) => state.applyAutoWhiteBalance);
   const flipDocument = useEditorStore((state) => state.flipDocument);
   const rotateDocument = useEditorStore((state) => state.rotateDocument);
-  const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
+  const applyLayerStylePreset = useEditorStore((state) => state.swapLayerStylePreset);
   const customLayerStylePresets = useEditorStore((state) => state.customLayerStylePresets);
   const addTextLayer = useEditorStore((state) => state.addTextLayer);
   const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);

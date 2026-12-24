@@ -304,6 +304,19 @@ describe('PropertiesPanel effect row actions', () => {
     expect(types).toEqual(['brightness-contrast', 'brightness-contrast', 'vibrance']);
     expect(effectIds()[0]).toBe(fixture.brightnessId);
   });
+
+  it('deletes an unselected adjustment from its own row, leaves the selected one open, and one Undo restores it', () => {
+    renderEffectStack();
+    fireEvent.click(button('Select Brightness-Contrast adjustment'));
+    const [kept, removed] = effectIds();
+
+    fireEvent.click(button('Delete Vibrance, adjustment 2 of 2'));
+    expect(effectIds()).toEqual([kept]);
+    expect(useEditorStore.getState().selectedEffectId).toBe(kept);
+
+    act(() => useEditorStore.getState().undo());
+    expect(effectIds()).toEqual([kept, removed]);
+  });
 });
 
 describe('PropertiesPanel effects card copy', () => {

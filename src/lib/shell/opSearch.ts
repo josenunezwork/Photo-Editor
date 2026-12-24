@@ -373,23 +373,3 @@ export function firstOp(categories: readonly OpCategoryGroup[]): OpDefinition | 
 
   return null;
 }
-
-export function adjacentOp(
-  categories: readonly OpCategoryGroup[],
-  activeType: OpDefinition['type'] | null,
-  direction: -1 | 1,
-): OpDefinition | null {
-  const ops = flattenOps(categories);
-
-  if (ops.length === 0) {
-    return null;
-  }
-
-  const activeIndex = activeType ? ops.findIndex((op) => op.type === activeType) : -1;
-  if (activeIndex === -1) {
-    return direction > 0 ? (ops[0] ?? null) : (ops[ops.length - 1] ?? null);
-  }
-
-  const nextIndex = (activeIndex + direction + ops.length) % ops.length;
-  return ops[nextIndex] ?? null;
-}

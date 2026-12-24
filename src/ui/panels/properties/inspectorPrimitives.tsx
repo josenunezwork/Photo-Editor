@@ -39,6 +39,19 @@ export function InspectorInlineDisclosure({ children, id, onOpenChange, open, su
   );
 }
 
+/** Where a rule worth knowing goes instead of a standing line of help: hover, focus or press shows it. */
+export function InfoMark({ text }: { text: string }) {
+  return (
+    <Tooltip content={text} side="bottom">
+      <button aria-label={text} className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded-full text-muted transition-colors duration-150 ease-pro hover:text-primary" type="button">
+        <svg aria-hidden="true" className="h-3 w-3" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth={1.4} viewBox="0 0 12 12">
+          <circle cx={6} cy={6} r={5} /><path d="M6 5.5v3M6 3.4h.01" />
+        </svg>
+      </button>
+    </Tooltip>
+  );
+}
+
 export function TextActionButton({
   disabled,
   icon,
