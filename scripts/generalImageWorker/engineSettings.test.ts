@@ -825,7 +825,7 @@ function desktopSettings(sandbox: SetupDetail['reply']['sandbox']): Record<strin
     socket: sandbox === 'ready' || sandbox === 'image-missing' ? SOCKET : null,
     plannerExecutable: '/opt/homebrew/bin/claude',
     preferences: { planner: null, keyUse: { openai: false, gemini: false } },
-  });
+  }, '/Users/person/app-data');
   if (settings === null) throw new Error('no planner');
   return settings;
 }
