@@ -23,13 +23,17 @@ export const MARK: Box = { x: 640, y: 460, w: 90, h: 50 }, SHADOW_FROM = 680, SE
 export const HELD: Box = { x: 640, y: 460, w: 10, h: 50 };
 /** A grey cast shadow below the mark, past every zone, and how far the worker may follow it. */
 export const CAST: Box = { x: 655, y: 505, w: 36, h: 30 }, SHADE = 0.42, REACH: Box = { x: 560, y: 380, w: 250, h: 210 };
-/** The reply: what was sent, with every mark and shadow pixel filled from the nearest clean one on its left, and the cast shadow lit again. */
+/** The reply: what was sent, with every mark and shadow pixel filled from a clean one on its left, past the edge the resize mixed, and the cast shadow lit again. */
 async function answer(png: Buffer): Promise<string> {
   const base = await decodePngPixels(png);
-  for (let y = 0; y < base.height; y++) for (let x = 1; x < base.width; x++) {
-    const at = (y * base.width + x) * 4;
-    if (base.data[at]! > base.data[at + 1]! + 70 || base.data[at]! < base.data[at + 1]!) base.data.copyWithin(at, at - 4, at);
-    else if (base.data[at]! < 75) for (let c = 0; c < 3; c++) base.data[at + c] = Math.round(base.data[at + c]! / SHADE);
+  const EDGE = 8;
+  for (let y = 0; y < base.height; y++) {
+    const at = (x: number) => (y * base.width + x) * 4;
+    const marked = Array.from({ length: base.width }, (_, x) => base.data[at(x)]! > base.data[at(x) + 1]! + 70 || base.data[at(x)]! < base.data[at(x) + 1]!);
+    for (let x = 1; x < base.width; x++) {
+      if (marked.slice(Math.max(0, x - EDGE), x + EDGE + 1).includes(true)) base.data.copyWithin(at(x), at(x - 1), at(x));
+      else if (base.data[at(x)]! < 75) for (let c = 0; c < 3; c++) base.data[at(x) + c] = Math.round(base.data[at(x) + c]! / SHADE);
+    }
   }
   return Buffer.from(encodeRgba8Png(base)).toString('base64');
 }
