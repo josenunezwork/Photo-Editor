@@ -4170,7 +4170,7 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
   const restorePaidIncumbent = (current: LayerProgram, reason: string, branch: PaidDropBranch): LayerProgram => {
     const pending = pendingPaidRepair!;
     tracePaidDropped({ route: pending.regionalRoute ?? 'review-finding', layerId: pending.layer.id }, 'restore-incumbent', branch, reason);
-    if (pending.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionRejected(reason), 'refused');
+    if (pending.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionRejected(reason), branch === 'target-lost' || (branch === 'device-check' && !secondDrafts.pictureJudged(pending.source)) ? 'refused' : 'image-edit-unused');
     paidCache.discard(pending.source);
     pendingPaidRepair = null;
     admittedPaidSource = null;
@@ -6404,7 +6404,7 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
             // A union has no second draft, so nothing is read for one.
             const tryReason = evidence.regionalRoute === undefined ? null : secondTryReasonOfLoss({ comparison: comparison.reason, ...(coverRefusal ? { coverCheck: coverRefusal.check.check } : {}),
               outlineKept: paidContour !== null && paidContour > MARK_CONTOUR_LIMIT, defects: coverRefusal?.check.kinds ?? readPaid()?.kinds ?? [] });
-            if (!secondDrafts.noteLost(evidence.source, tryReason, coverCheck) && (vetoed || coverCheck) && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
+            if (!secondDrafts.noteLost(evidence.source, tryReason, coverCheck) && (vetoed || coverCheck) && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'image-edit-unused');
             const wasEvaluating = evaluatingRepair;
             program = restorePaidIncumbent(program, reason, measured.fastFailed ? 'measured-failed' : escapedScope ? 'escaped-scope'
               : vetoed ? 'protected-detail' : coverCheck ? 'device-check' : 'comparison');

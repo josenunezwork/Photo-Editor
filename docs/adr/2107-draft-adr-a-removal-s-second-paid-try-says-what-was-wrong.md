@@ -14,12 +14,14 @@ service is told, the app then stopped the second try as a repeat, so on the defa
   Without it the request is the old one, and the repeat checks decide whether it is sent.
 - A result that names no single cause adds nothing, and the second try behaves as before, repeat check included. The
   service's reason alone is often not enough, so the check named in its failure detail is read too: of the checks behind
-  `misaligned-candidate` only the drift check means one thing (tone). The others refuse a moved, a darker and a partly
-  redrawn picture alike, so nothing is said to have moved.
+  `misaligned-candidate` only the drift check names one fault: a tone difference in place, which a large shift can
+  also cause. The others refuse a moved, a darker and a partly redrawn picture alike, so nothing is said to have moved.
 - A named reason makes the request new, so it is sent even when the zone cannot grow. Nothing else changes: one second
   try per removal, never a third, inside the hold already shown, with the same recipient, photo crop and mask.
 - When the second picture is not used either, the task's activity has one line for it, headed "Image edit not used": why,
-  that it was charged if it was, and that nothing more was sent for this removal.
+  that it was charged if it was, and that nothing more was sent for this removal. Where a
+  first picture, or one picture for several marks, has a line saying a check turned it down, that line has the same
+  heading (lane pw-ask-true-lines). "Request declined" is for a request that was not sent or brought no picture back.
 
 Trade-off: a turn whose first picture fails will use its second call more often, at about $0.04. How often the second
 picture then wins has not been measured live.
