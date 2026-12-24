@@ -919,12 +919,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Subscribes to the document tabs store; a shared shell chunk would import that store back from editor-core.
   { chunk: 'editor-core', match: 'exact', path: 'src/state/twoUpStore.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
-  // Layered Export opens only from File > Export Layered, after a click, behind the same
-  // retryable seat as Export; its copy stays precached because useDocumentIO reads it.
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/LayeredExportDialog.tsx' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/LayeredExportReportComparison.tsx' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useLayeredExportWorkflow.ts' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportReportReference.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/lib/seamCarving.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts' },
   ...WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'wand-select-host' as const, match: 'exact' as const, path })),
@@ -1382,7 +1376,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportCodecCopy.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportFileSize.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/colorRangeDialogCopy.ts' },

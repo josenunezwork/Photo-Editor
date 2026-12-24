@@ -157,10 +157,9 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/layout/commandPaletteAgentOffer.ts',
     'src/ui/layout/commandPaletteNavigation.ts',
   ],
-  'menu-rare-tiff': [
-    'src/lib/image/tiffDecoder.ts',
-    'src/lib/image/tiffLayers.ts',
-  ],
+  // Apart from its layers, which bring the Photoshop reader: the image workers load the decoder too, and no page code.
+  'menu-rare-tiff': ['src/lib/image/tiffDecoder.ts'],
+  'menu-rare-tiff-layers': ['src/lib/image/tiffLayers.ts'],
   'menu-rare-tool-hint': [
     'src/ui/canvas/editor-coach-lazy/GestureDrawing.tsx',
     'src/ui/canvas/editor-coach-lazy/ToolHint.tsx',
