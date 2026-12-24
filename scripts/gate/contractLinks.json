@@ -339,6 +339,14 @@
       "reason": "Lists the temporary output folders its own runs write."
     },
     {
+      "test": "scripts/batchBuild/batchBuild.heavy.test.ts",
+      "reason": "Lists the cache folder of the small checkout it makes itself."
+    },
+    {
+      "test": "scripts/batchBuild/manifest.test.ts",
+      "reason": "Lists builds in a temporary folder it creates for each test."
+    },
+    {
       "test": "scripts/build-cache.test.ts",
       "reason": "Lists a temporary cache folder created inside the test."
     },

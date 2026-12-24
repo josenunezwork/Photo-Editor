@@ -6,6 +6,7 @@ import { endWorkerProcesses, outOfMemoryText, WorkerLosses, WorkerLostError, WOR
 import { decodedSourceCacheForkEnv } from './localMethod';
 import type { CaptionPhoto, CaptionPhotoMeasure } from './methodRecurringCaptions';
 import { createMethodWorker, type MethodPhoto, type MethodSetPhoto, type MethodWorkerChild, type MethodWorkerOptions } from './methodWorker';
+import { workerProgram } from '../batchBuild/built';
 import { OWN_PROCESS_GROUP } from './sharedObjectModel';
 
 /** Starts the `failures` entry of a photo that ended every worker it was given, so a later run tries it again. */
@@ -49,7 +50,8 @@ export function createRecoveringMethodWorker(options: MethodWorkerOptions, recov
   let ended: Promise<unknown> = Promise.resolve();
   const start = (): MethodWorkerChild => {
     const mark = randomUUID();
-    const child = fork(resolve(import.meta.dirname, '../../node_modules/vite-node/vite-node.mjs'), [resolve(import.meta.dirname, 'methodWorker.ts'), '--method-worker'], {
+    const [program, ...args] = workerProgram(resolve(import.meta.dirname, 'methodWorker.ts'));
+    const child = fork(program, [...args, '--method-worker'], {
       ...OWN_PROCESS_GROUP, serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'], execArgv: [],
       env: { ...process.env, ...decodedSourceCacheForkEnv(), [WORKER_MARK_ENV]: mark },
     });
@@ -123,6 +125,8 @@ export function createRecoveringMethodWorker(options: MethodWorkerOptions, recov
     caption: (photo: CaptionPhoto, name: string) => unlessLost<CaptionPhotoMeasure>(name, () => worker.caption(photo), { decoded: false }),
     execute: (photo: MethodPhoto, context: { readonly run: Parameters<typeof worker.execute>[1]['run']; readonly subjectAdmission: MethodSubjectAdmission }, name: string) =>
       request(name, () => worker.execute(photo, context)),
+    /** The release's person check of one photo, on this worker's models. */
+    person: (input: string, method: unknown, source: string) => request(source, () => worker.person(input, method, source)),
     async close() { await worker.close(); await ended; },
   };
 }

@@ -13,6 +13,9 @@ import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketpla
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { flattenStraightAlphaOverColor, hasTransparency, isCutoutPhoto } from './sourceAlpha';
 import { batchRead } from './batchJournal';
+import type { LocalModelRun } from '../marketplaceBatch/localObjectModel';
+import type { KeptMethodWorkers } from './keptMethodWorkers';
+import type { CatalogueSubjectSupport } from './localMethod';
 import type { SharedMethodSamPort } from './methodWorker';
 import { samWorkerPlan, SAM_PERSON_WORKERS_PER_CHILD } from './samWorkerPlan';
 import { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
@@ -34,6 +37,9 @@ export interface ReleasePersonReading {
   readonly samSeesPerson?: boolean | null;
   readonly error?: string;
 }
+
+/** A reading worth keeping: the check answered, and SAM 3.1 did not fail to. */
+export const decisiveReading = (reading: ReleasePersonReading): boolean => reading.verdict !== 'unavailable' && reading.samSeesPerson !== null;
 
 /** The held reason a person reading gives a row, or null when the row may be released. */
 export function releasePersonHoldReason(reading: ReleasePersonReading | undefined): string | null {
@@ -169,15 +175,21 @@ export async function runReleasePersonPool(sources: readonly string[], workers: 
 /**
  * The person check in this process. Models load on first need: the object model only for a photo with a person mask,
  * SAM 3.1 only for a mask lying on the product. With `sharedSegmenter` (a worker's line to the parent's shared SAM 3.1 child)
- * no child of its own is started.
+ * no child of its own is started. With `lent` the models and the decoder are the caller's, already loaded, and stay open.
  */
-export function openReleasePersonReader(input: string, method: unknown, sharedSegmenter?: MethodSamPort): ReleasePersonReader {
+export function openReleasePersonReader(input: string, method: unknown, sharedSegmenter?: MethodSamPort, lent?: {
+  readonly support: () => Promise<Pick<CatalogueSubjectSupport, 'segmenter' | 'objectModel'>>;
+  /** Runs the person model where it is loaded; absent, this process loads the bundled one. */
+  readonly runModel?: LocalModelRun;
+  readonly decoder: () => Promise<BrowserColorDecoder>;
+}): ReleasePersonReader {
   let opened: Promise<{ ports: ReleasePersonPorts; close(): Promise<void> }> | undefined;
   let decoder: Promise<BrowserColorDecoder> | undefined;
   const open = async () => {
     const [{ openLocalPersonModel }, { openCatalogueSubjectSupport }] = await Promise.all([import('./localPersonEvidence'), import('./localMethod')]);
-    const person = openLocalPersonModel();
-    const { support, close } = await openCatalogueSubjectSupport({ method, ...(sharedSegmenter ? { segmenter: sharedSegmenter } : {}) });
+    const person = openLocalPersonModel('subject', undefined, lent?.runModel);
+    const { support, close } = lent ? { support: await lent.support(), close: async () => {} }
+      : await openCatalogueSubjectSupport({ method, ...(sharedSegmenter ? { segmenter: sharedSegmenter } : {}) });
     const segmenter = support.segmenter;
     const ports: ReleasePersonPorts = {
       segmentPeople: frame => person.segmentPeople(frame),
@@ -192,7 +204,7 @@ export function openReleasePersonReader(input: string, method: unknown, sharedSe
         // The file first: a photo that cannot be read fails on its own account, before any model is loaded.
         const bytes = new Uint8Array(await batchRead(join(input, source), 128 * 1024 ** 2));
         const { ports } = await (opened ??= open());
-        const decoded = await decodeSourceSrgbOrRaw(bytes, () => decoder ??= startBrowserColorDecoder());
+        const decoded = await decodeSourceSrgbOrRaw(bytes, lent?.decoder ?? (() => decoder ??= startBrowserColorDecoder()));
         if (!decoded.ok) throw new Error(decoded.reason);
         return await readReleasePerson(decoded.source, ports);
       } catch (error) {
@@ -327,6 +339,8 @@ export interface ReleasePersonCheckOptions {
   readonly workers?: number;
   /** Workers per shared SAM 3.1 child (`shareMethodSegmenters`); the bench varies it, the release uses the default. */
   readonly perChild?: number;
+  /** Method's workers with their models still loaded, when a Method run came just before. */
+  readonly kept?: KeptMethodWorkers;
 }
 
 /**
@@ -334,9 +348,25 @@ export interface ReleasePersonCheckOptions {
  * One worker, or one photo, reads in this process. On several workers this process keeps the one SAM 3.1 child they
  * all ask (`shareMethodSegmenters`, as Method's workers share theirs), started on the first request; without an
  * installed SAM 3.1 each worker reads as it always has.
+ *
+ * After a Method run its own open workers read instead (`kept`), so no model is loaded twice. A photo they give no
+ * answer for, or that their SAM 3.1 could not judge, is then read as above on fresh models.
  */
 export async function runReleasePersonCheck(input: string, method: unknown, sources: readonly string[], jobs = 1,
-  options: ReleasePersonCheckOptions = {}) {
+  options: ReleasePersonCheckOptions = {}): Promise<Map<string, ReleasePersonReading>> {
+  const { kept, ...fresh } = options;
+  const readers = kept?.readers.slice(0, RELEASE_PERSON_MAX_WORKERS) ?? [];
+  if (kept && readers.length) {
+    const free = readers.values();
+    const readings = await runReleasePersonPool(sources, readers.length, () => {
+      const read = free.next().value!;
+      return { read: source => read(input, method, source), close: async () => {} };
+    });
+    await kept.close();
+    const unread = sources.filter(source => !decisiveReading(readings.get(source)!));
+    if (unread.length) for (const [source, reading] of await runReleasePersonCheck(input, method, unread, jobs, fresh)) readings.set(source, reading);
+    return readings;
+  }
   const workers = options.workers ?? releasePersonWorkerCount(jobs, sources.length);
   if (workers === 1) return runReleasePersonPool(sources, workers, () => openReleasePersonReader(input, method));
   const openSupport = options.openSupport ?? (async (method: unknown) => (await import('./localMethod')).openCatalogueSubjectSupport({ method }));
