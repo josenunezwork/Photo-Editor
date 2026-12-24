@@ -109,7 +109,7 @@ function withArrivals(project: LibraryProject, methodId: string, photoIds: reado
   return { ...project, documents: project.documents.map(ref => photoIds.includes(ref.id) ? { ...ref, addedAt: 3 } : ref) };
 }
 
-function mount(props: Pick<ProjectLooksDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal' | 'leftAlone'>, onClose = vi.fn()) {
+function mount(props: Pick<ProjectLooksDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal' | 'leftAlone' | 'fixKinds'>, onClose = vi.fn()) {
   return render(<TooltipProvider><ProjectLooksDialog {...props} actions={null} onClose={onClose} /></TooltipProvider>);
 }
 
