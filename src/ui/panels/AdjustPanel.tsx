@@ -171,6 +171,7 @@ import { LookMoreMenu, type LookMenuAction } from './adjust/LookMoreMenu';
 import { LookRenameField } from './adjust/LookRenameField';
 import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './adjust/lookListCopy';
 import { groupLooks, nextLookIndex } from '@/lib/effect/lookGrid';
+import { undoLookStrengthRun } from '@/lib/effect/putLookOn';
 import { setFavoriteLook, useFavoriteLookIds } from '@/lib/effect/favoriteLooks';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './adjust/useLayerStylePresetWorkflow';
 import { useTextStylePresetWorkflow } from './adjust/useTextStylePresetWorkflow';
@@ -1236,6 +1237,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const commitLookStrength = (percent: number) => {
     if (!wornLook || percent === Math.round(wornLook.strength * 100)) return;
     showLookStrength(percent);
+    cancelLookStrengthFrame();
+    stopLookPresetPreview();
+    if (undoLookStrengthRun(wornLook.preset.id, percent / 100)) return;
     changeLook(wornLook.preset, '', wornLook.preset.label + ' ' + percent.toString() + '%');
   };
   const changeLookStrength = (percent: number) => {
