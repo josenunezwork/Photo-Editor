@@ -4269,12 +4269,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
     const styles = instantiateStylePreset(preset);
     for (const style of styles) presetStyleIds.add(style.id);
-    const kept = (current: Layer) => (swap ? current.styles.filter((style) => !presetStyleIds.has(style.id)) : current.styles);
     runDocumentCommand('Apply ' + preset.label, (document) => {
       const layer = activeLayerOf(document);
       return !layer || layer.type !== 'raster'
         ? document
-        : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...kept(current), ...styles] }));
+        : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles.filter((style) => !swap || !presetStyleIds.has(style.id)), ...styles] }));
     }, undefined, undefined, undefined, undefined, options);
   };
 
