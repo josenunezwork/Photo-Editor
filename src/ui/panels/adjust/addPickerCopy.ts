@@ -16,6 +16,11 @@ export function lutImportFailedMessage(reason: string | null): string {
 }
 export const ADJUSTMENT_PICKER_ROUTE_LABEL = 'Adjustment layer';
 
+/** On the photo while a neutral adjustment is tried: adding it starts from no change, not from this example. */
+export function adjustmentExampleLabel(opLabel: string): string {
+  return opLabel + ' example, starts neutral';
+}
+
 export function adjustmentPickerPrimaryActionLabel(
   opLabel: string,
   layerName: string,

@@ -197,6 +197,7 @@ import { CenterOnCanvas, FitToCanvas, FitWidth } from '@/ui/icons/glyphs/place';
 import { ToSelection } from '@/ui/icons/glyphs/selection';
 import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
 import { TextStylePresetTiles } from './adjust/TextStylePresetTiles';
+import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { AdjustmentPickerGrid, adjustmentGridStep } from './adjust/AdjustmentPickerGrid';
 import { LayerStylePresetTiles } from './adjust/LayerStylePresetTiles';
 import { EffectStackSearch } from './adjust/EffectStackSearch';
@@ -506,6 +507,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     try { control.focus({ preventScroll: true }); } finally { suppressLookFocusPreviewRef.current = false; }
   });
   const [activeOpType, setActiveOpType] = useState<OpDefinition['type'] | null>(null);
+  /** The one the pointer or an arrow key rests on, shown on the photo; the list's own first choice is not. */
+  const [triedOpType, setTriedOpType] = useState<OpDefinition['type'] | null>(null);
+  const adjustmentPreview = useMenuEffectPreviewBindings((request) => actions?.previewLookPreset(request) ?? false);
   const adjustmentSearchInputRef = useRef<HTMLInputElement | null>(null);
   const lookPresetSearchInputRef = useRef<HTMLInputElement | null>(null);
   const activeOpButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -546,6 +550,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const closeAddPopover = useCallback(() => {
     setAddPopoverOpen(false);
     setActiveOpType(null);
+    setTriedOpType(null);
   }, []);
 
   const importLut = useCallback(async (file: File | null) => {
@@ -984,11 +989,14 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   }
 
   const submitOp = (op: OpDefinition, asAdjustmentLayer: boolean) => {
+    actions?.previewLookPreset({ kind: 'clear' });
     addAndOpen(() => {
       if (asAdjustmentLayer || !canAddToLayer) {
         addAdjustmentLayer(op.type);
       } else {
-        effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), opDisplayLabel(op.type));
+        // The one tried on the photo is the one added, down to its random seed.
+        const label = opDisplayLabel(op.type);
+        effectBrowser.undo.observeMutation(() => adjustmentPreview({ type: op.type }, label, () => addEffectToActiveLayer(op.type)).onSelect(), label);
       }
     });
 
@@ -1415,6 +1423,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                 setAddPopoverOpen(open);
                 if (!open) {
                   setActiveOpType(null);
+                  setTriedOpType(null);
                 }
               }}
               triggerClassName={designLayer ? BUTTON_ICON : 'focus-ring inline-flex h-7 items-center gap-0.5 rounded bg-control-fill pl-1.5 pr-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11'}
@@ -1427,7 +1436,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                     inputRef={adjustmentSearchInputRef}
                     label="Search adjustments"
                     // Each new query starts at its best match; a row kept from the last one would take Enter instead.
-                    onChange={(next) => { setAdjustmentSearch(next); setActiveOpType(null); }}
+                    onChange={(next) => { setAdjustmentSearch(next); setActiveOpType(null); setTriedOpType(null); }}
                     onClear={() => setAdjustmentSearch('')}
                     onKeyDown={(event) => {
                       if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -1437,7 +1446,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                         || ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && adjustmentSearch === '')) {
                         event.preventDefault();
                         const { key } = event;
-                        setActiveOpType((current) => adjustmentGridStep(filteredCategories, current, key));
+                        const next = adjustmentGridStep(filteredCategories, activeOpType, key);
+                        setActiveOpType(next);
+                        setTriedOpType(next);
                         return;
                       }
 
@@ -1472,9 +1483,12 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                     ) : null}
                     {!canAddToLayer && !opEmptyState ? <p className="px-2 text-[11px] text-secondary">{ADJUSTMENT_PICKER_ROUTE_LABEL}</p> : null}
                     <AdjustmentPickerGrid activeRef={activeOpButtonRef} activeType={activeOpType} canAddAsAdjustment={canAddAsAdjustment}
-                      canAddToLayer={canAddToLayer} categories={filteredCategories} layerName={activeLayer.name} onActive={setActiveOpType} onSubmit={submitOp} />
+                      canAddToLayer={canAddToLayer} categories={filteredCategories} layerName={activeLayer.name}
+                      onLeave={() => setTriedOpType(null)} onRest={(type) => { setActiveOpType(type); setTriedOpType(type); }} onSubmit={submitOp}
+                      pictures={{ actions, add: addEffectToActiveLayer, binding: adjustmentPreview, document, tried: triedOpType }} />
                   </div>
                   </div>
+                  <p aria-hidden="true" className="mt-2 h-8 shrink-0 text-[11px] leading-4 text-secondary">{activeVisibleOp ? opDescription(activeVisibleOp) : null}</p>
                   <TooltipButton
                     className="focus-ring mt-2 min-h-8 w-full rounded bg-control-fill px-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
                     disabled={!canAddToLayer}
