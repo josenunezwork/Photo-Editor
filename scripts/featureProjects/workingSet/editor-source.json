@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ccad3716a55386f33697c769a069937830dd722e",
-  "editorRevision": "ccad3716a55386f33697c769a069937830dd722e",
+  "qualifiedBase": "2b59193f12e07ccd77ddb6d3cbc2e202745c4ef6",
+  "editorRevision": "2b59193f12e07ccd77ddb6d3cbc2e202745c4ef6",
   "files": [
     {
       "path": "index.html",
@@ -1551,8 +1551,8 @@
     },
     {
       "path": "scripts/generalImageWorker/generativeDriftCorrection.ts",
-      "sha256": "ac47b1d86b1a97e30523927552275c847942dd1adfca837573c7fe33333b9840",
-      "bytes": 23612
+      "sha256": "05a6212f1391688fa79a6d6540c90266cf1a5e43196bfb4304611dfd7c368d5a",
+      "bytes": 25864
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject.py",

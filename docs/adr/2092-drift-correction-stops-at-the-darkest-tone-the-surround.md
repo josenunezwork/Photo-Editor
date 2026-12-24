@@ -1,4 +1,4 @@
-# ADR draft — Drift correction stops at the darkest tone the surround shows
+# ADR 2092 — Drift correction stops at the darkest tone the surround shows
 
 - Status: accepted
 - Date: 2026-12-24
