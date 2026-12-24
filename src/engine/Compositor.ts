@@ -421,7 +421,7 @@ export class Compositor {
   /** True only while compositeRegion() replays under the document-space scissor. */
   private regionReplayActive = false;
   private readonly sourceRevisions = new Map<string, number>();
-  private readonly pixelBounds = new WeakMap<Texture, { revision: number; generation: number; box: RegionRect | null }>();
+  private readonly pixelBounds = new Map<string, { texture: Texture; revision: number; generation: number; box: RegionRect | null }>();
   private readonly textureIdentityIds = new WeakMap<object, number>();
   private nextTextureIdentityId = 1;
   private readonly layerResourceWitnesses = new WeakMap<object, Readonly<{
@@ -3564,6 +3564,7 @@ export class Compositor {
   restoreResourceSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
     this.resources.restoreSnapshot(snapshot, maxBytes);
     this.sourceRevisions.clear();
+    this.pixelBounds?.clear();
     this.residentCheckpoint?.clear();
     this.recoveryRegionRuns?.clear();
     this.ops.invalidateAll();
@@ -3690,6 +3691,7 @@ export class Compositor {
     const cachedMask = this.processedMasks?.get(layerId);
     if (cachedMask) { this.pool.release(cachedMask.result); this.processedMasks.delete(layerId); }
     this.previewTargetSizes?.delete(layerId);
+    this.pixelBounds?.delete(layerId);
     // A layer of a background tab may be paged to disk: getTexture refuses it, and paging already
     // destroyed the texture the pyramid was built from. `dispose` below still removes the page.
     if (this.displayPyramid && this.resources && !this.resources.isLayerResourcePaged?.(layerId)) {
@@ -5834,30 +5836,33 @@ export class Compositor {
   }
 
   /**
-   * The box of a raster layer's pixels with any opacity, in top-left source pixels, or null when it is empty or its
-   * pixels are not resident. Measured on first ask and kept until the layer's pixels change.
+   * The box of a raster layer's pixels with any opacity, in top-left source pixels, or null when it is empty or was
+   * never measured. Measured on first ask and kept until the layer's pixels change. A layer put aside with its tab
+   * answers with its last box: the options row and the canvas marks ask while they draw, where a throw ends the editor.
    */
   readLayerPixelBounds(layer: Layer): RegionRect | null {
     if (this.disposed || layer.type !== 'raster') return null;
+    const revision = this.getSourceRevision(layer.id);
+    const known = this.pixelBounds.get(layer.id);
+    if (this.resources.isLayerResourcePaged(layer.id)) return known?.revision === revision ? known.box : null;
     const texture = this.resources.getTexture(layer.id);
     const { w, h } = layerSourceSize(layer);
     if (!texture || texture.width !== w || texture.height !== h) return null;
-    const revision = this.getSourceRevision(layer.id);
-    const known = this.pixelBounds.get(texture);
-    if (known?.revision === revision && known.generation === texture.storageMutationGeneration) return known.box;
+    if (known?.texture === texture && known.revision === revision && known.generation === texture.storageMutationGeneration) return known.box;
     if (this.isContextLost()) return null;
     const read = this.withGlState(() => this.withScissorDisabled(() => this.layerStyles.readVisibleBounds(texture)));
     if (!glBatchClean(this.gl)) return null;
     // Texture rows run bottom up.
     const box = read && read[2] <= w && read[3] <= h
       ? { x: read[0], y: h - read[3], w: read[2] - read[0], h: read[3] - read[1] } : null;
-    this.pixelBounds.set(texture, { revision, generation: texture.storageMutationGeneration, box });
+    this.pixelBounds.set(layer.id, { texture, revision, generation: texture.storageMutationGeneration, box });
     return box;
   }
 
   /** The strongest opacity, 0 to 1, of a raster layer's pixels under its mask within `reach` of a top-left source point; null when not resident. */
   readLayerAlphaNear(layer: Layer, point: { readonly x: number; readonly y: number }, reach: number): number | null {
-    const texture = this.disposed || this.isContextLost() || layer.type !== 'raster' ? null : this.resources.getTexture(layer.id);
+    if (this.disposed || this.isContextLost() || layer.type !== 'raster' || this.resources.isLayerResourcePaged(layer.id)) return null;
+    const texture = this.resources.getTexture(layer.id);
     if (!texture) return null;
     const { w, h } = layerSourceSize(layer);
     const x = Math.max(0, Math.min(w - 1, Math.floor(point.x - reach))), y = Math.max(0, Math.min(h - 1, Math.floor(point.y - reach)));

@@ -429,7 +429,7 @@ top to bottom (one scrolling body; no wizard state machine is required):
    carries). Then the skipped
    list with reasons. Then the `notChecked` line.
 7. **Export.** "Download N passing images" with an "Include warnings" checkbox, and "Download
-   report (JSON)". Use `downloadBlob` (`src/lib/export/encode.ts:230`); one download per file, as
+   report (JSON)". Use `downloadBlob` (`src/lib/export/exportFormats.ts:230`); one download per file, as
    the project batch export does (`src/lib/library/batchExport.ts:1-13`). Report file name
    `marketplace-report.json`.
 

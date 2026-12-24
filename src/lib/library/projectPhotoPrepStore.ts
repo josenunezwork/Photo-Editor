@@ -2,7 +2,7 @@ import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImag
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET } from '@/lib/automation/generalImage/methodJsonBudgets';
-import { parseMethodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { parseMethodSampleWitness, type MethodSampleWitness } from '@/lib/automation/core/methodSampleWitness';
 import type { LocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';

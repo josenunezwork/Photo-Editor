@@ -1,4 +1,4 @@
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 
 /** Maximum swatch width/height (in device pixels) read back for the hover preview. */
 export const MAX_CLONE_PREVIEW_SIZE = 256;

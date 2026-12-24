@@ -31,7 +31,7 @@ export const AGY_IMAGE_SESSION_SETTINGS = JSON.stringify({
   permissions: { allow: [], deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'mcp(*)'] },
 });
 
-export type AgyImageFailureReason = 'capacity' | 'quota' | 'signed-out' | 'no-image' | 'no-picture' | 'stopped' | 'timeout' | 'failed' | 'unconfirmed';
+export type AgyImageFailureReason = 'capacity' | 'quota' | 'signed-out' | 'no-image' | 'no-picture' | 'stopped' | 'timeout' | 'failed' | 'refused' | 'unconfirmed';
 export class AgyImageFailure extends Error {
   /** `again`: the same request may be tried once more. */
   constructor(readonly reason: AgyImageFailureReason, readonly sent: boolean, message: string, readonly again = false) {
@@ -42,7 +42,11 @@ export class AgyImageFailure extends Error {
 
 export interface AgyImageInput { readonly bytes: Uint8Array; readonly extension: 'png' | 'jpg' }
 export interface AgyImageCall {
-  readonly executable: VerifiedClaudeExecutable;
+  /**
+   * Asked right before every start, a second try included: the exact file to run, just checked. It throws an
+   * `AgyImageFailure` when agy may not run now, and then nothing is started.
+   */
+  readonly program: () => Promise<string>;
   /** The picture to edit first, then any guide pictures, in the order the prompt names them. */
   readonly images: readonly AgyImageInput[];
   readonly prompt: string;
@@ -302,9 +306,10 @@ async function attempt(call: AgyImageCall, deadline: number): Promise<Uint8Array
       paths.push(path);
     }
     const record = await writeGate(directory, paths, call.prompt);
+    const program = await call.program();
     const startedAt = Date.now(), seconds = Math.max(1, Math.floor((deadline - performance.now()) / 1000) - 5);
     const outcome = await runChild({
-      path: call.executable.path, args: agyImageArguments(directory, seconds), cwd: directory, started: pid => { unguard = guardChild(pid, directory); },
+      path: program, args: agyImageArguments(directory, seconds), cwd: directory, started: pid => { unguard = guardChild(pid, directory); },
       input: `${JSON.stringify({ event: 'user', message: { content: agyImageBrief(paths, call.prompt, call.aspectRatio) } })}\n`,
       signal: call.signal, deadline, killGraceMs: call.killGraceMs ?? KILL_GRACE_MS,
     });

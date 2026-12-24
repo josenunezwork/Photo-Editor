@@ -10,7 +10,8 @@ Pro-workspace only, hosted-build only, or gated behind a flag: the Text, Pen, an
 tools, the Adjust panel sections, the Type Styles, and the handoff snippets behave identically
 in the Essentials and Pro workspaces. The only visible difference is toolbar placement —
 Essentials keeps **Text** directly on the toolbar and puts **Pen** and **Shape** under
-**More tools**, with their normal shortcuts intact. Pro shows all three on the toolbar.
+**More tools**, with their normal shortcuts intact. Pro has all three on the toolbar, where
+Pen shares its button with Direct Selection: hold it to see the other.
 
 ---
 
@@ -142,19 +143,12 @@ Double-clicking the layer's **T** in the Layers panel also opens it, with any to
 
 The editor is a floating text area, positioned and rotated to match the layer, and styled
 with that layer's font, size, weight, width, style, tracking, line height, alignment, and
-color, scaled by the current zoom. Its footer reads:
+color, scaled by the current zoom. A small strip beside it has **Cancel** and **Apply**.
 
-```
-Esc cancels · ⌘↵ applies
-```
-
-On Windows and Linux it reads *Esc cancels · Ctrl+Enter applies*.
-
-- **Esc** cancels the edit; nothing is written to the document and no History entry is
+- **Esc**, **Cmd+Enter** (**Ctrl+Enter** works too) or the **Apply** button keeps what you typed.
+- **Cancel** is the one way to drop the edit; nothing is written to the document and no History entry is
   created. If you had changed anything, the notice offers **Bring Back**, which reopens the edit as
   you left it unless the photo or that text has changed since.
-- **Cmd+Enter** (Ctrl+Enter works too) or the **Apply** button writes the new content.
-- **Cancel** is equivalent to Esc.
 - Clicking away, or choosing another tool, applies the edit. The click does nothing else.
 - Nothing else takes the keyboard while you type: an answer from Ask or a panel that finishes loading
   waits until you go there yourself. If the photo changes meanwhile, the edit carries on and still
@@ -524,7 +518,7 @@ Three guards apply on release:
 
 - A click with no drag creates nothing — a zero-area layer is refused rather than added
   invisibly.
-- With both fill and stroke off, the options bar reads **Turn on Fill or Stroke to draw**, and
+- With both fill and stroke off, the options bar reads **Needs Fill or Stroke**, and
   the gesture is refused with the toast **Turn on Fill or Stroke, then draw the shape again.**
 - A **Line** is an open subpath and so has no interior to fill. It is always drawn with a
   stroke (width at least 1), whatever Fill and Stroke were set to for other shapes.
@@ -816,8 +810,7 @@ annotation; if you want words in the picture, use a text layer.
 | Pen tool | **P** |
 | Direct Selection tool | **A** |
 | Shape tool | **Shift+P** |
-| Commit inline canvas text edit | **Cmd+Enter** / **Ctrl+Enter** |
-| Cancel inline canvas text edit | **Esc** |
+| Keep an inline canvas text edit | **Esc**, or **Cmd+Enter** / **Ctrl+Enter** |
 | Commit pen path | **Enter** |
 | Remove last pen anchor | **Backspace** / **Delete**, or **Cmd+Z** / **Ctrl+Z** |
 | Put a removed pen anchor back | **Shift+Cmd+Z** / **Ctrl+Shift+Z** |

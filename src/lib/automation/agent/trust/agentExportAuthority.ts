@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import { exportExtension } from '@/lib/export/encode';
+import { exportExtension } from '@/lib/export/exportFormats';
 import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson, readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
 
 /**

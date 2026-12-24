@@ -111,7 +111,7 @@ function HistoryRowBase({
           runStart === undefined ? 'pr-2.5' : 'pr-9',
           current ? 'bg-accent-surface-strong text-primary' : 'text-secondary active:bg-accent-surface',
           // Undone steps recede but stay readable; hover or focus brings one back to full strength.
-          phase === 'future' && 'opacity-60 hover:opacity-100 focus-visible:opacity-100',
+          phase === 'future' && 'opacity-dim hover:opacity-100 focus-visible:opacity-100',
         )}
         data-history-index={index}
         data-history-jump={jumpIndex}
@@ -207,7 +207,7 @@ export const HistoryRow = memo(HistoryRowBase, historyRowPropsAreEqual);
  */
 function HistoryRail({ first, last, phase, run }: { first: boolean; last: boolean; phase: HistoryEntryPhase; run: boolean }) {
   const line = 'absolute left-[11px] w-0.5 bg-accent';
-  const done = 'opacity-50';
+  const done = 'opacity-dim';
   const ahead = 'opacity-20';
   return (
     <span aria-hidden="true" className="pointer-events-none absolute inset-0">

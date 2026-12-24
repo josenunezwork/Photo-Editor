@@ -21,7 +21,7 @@
  */
 
 import type { ResourceManager } from '@/engine/ResourceManager';
-import { decodeBlobToImageData, imageDataToMask, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { decodeBlobToImageData, imageDataToMask, uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import type { DeepDecodedPixels } from '@/lib/image/decodeWorkerClient';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';

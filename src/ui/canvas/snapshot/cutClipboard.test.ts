@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { CLIPBOARD_CUT_COPY } from '@/lib/clipboard/clipboardImage';
 import { lastCopiedRegion, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
-import * as encode from '@/lib/export/encode';
+import * as encode from '@/lib/export/exportFormats';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';

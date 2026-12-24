@@ -5,7 +5,7 @@ import type { ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
  * `AutomationPhotoActionId` union is derived from.
  */
 
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import { type LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 
 export type AutomationLoopKind =

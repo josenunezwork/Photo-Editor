@@ -3,6 +3,7 @@ import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { imageResizeWarning } from '@/lib/image/imageOpenCopy';
 import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import * as photoshopLoader from '@/lib/project/photoshopLoader';
@@ -55,8 +56,8 @@ vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   createGimpshopArchive: vi.fn(),
 }));
 
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: vi.fn(),
 }));
 
@@ -67,7 +68,7 @@ vi.mock('@/lib/image/open', async (importOriginal) => ({
   probePlacedImageSourceSize: vi.fn(),
 }));
 
-import { downloadBlob } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/exportFormats';
 import { detachedProjectPhotos } from '@/ui/projects/projectDocumentLinkState';
 import { useProjectSaveFeedback } from './useProjectSaveFeedback';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
@@ -1961,6 +1962,29 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(askedAfterChange).toEqual([true]);
   });
 
+  // 2026-12-24: a picture pasted with Cmd+V opened as if it were saved, so closing its tab threw the only copy away.
+  it.each([
+    { kind: 'a pasted picture', name: `${PASTED_IMAGE_NAME}.png`, options: { recordRecent: false }, asks: true },
+    { kind: 'an opened file nobody edited', name: 'opened.png', options: {}, asks: false },
+  ])('asks before closing $kind: $asks', async ({ name, options, asks }) => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    vi.mocked(decodeToDocument).mockResolvedValueOnce({ document: createBlankDocument(8, 8, 'Picture'), warning: null } as never);
+    const asked = vi.fn();
+    const ports = lifecyclePorts(source, vi.fn(), (request) => { if (request) { asked(); request.resolve('cancel'); } });
+    ports.compositorRef.current = { caps: { maxTextureSize: 4096 }, resources: { disposeAll: vi.fn() } } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await result.current.openImageInDocumentTab(new File(['image'], name, { type: 'image/png' }), 'open', options);
+    const opened = useDocumentTabsStore.getState().activeTabId!;
+    expect(opened).not.toBe('source');
+
+    await result.current.closeDocumentTab(opened);
+
+    expect(asked).toHaveBeenCalledTimes(asks ? 1 : 0);
+    expect(useDocumentTabsStore.getState().tabs.some((tab) => tab.id === opened)).toBe(asks);
+  });
+
   it.each([true, false])('captures an active no-handle edit newer than the tab projection, initially dirty=%s', async (dirty) => {
     const document = createBlankDocument(8, 8, 'Original');
     useEditorStore.getState().setDocument(document, { dirty });
@@ -2148,7 +2172,7 @@ describe('useDocumentLifecycle close ordering', () => {
     await closing;
     expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(encodeCount);
     expect(useEditorStore.getState().document!.name).toBe('Replacement');
-    expect(ports.showToast).toHaveBeenCalledWith(CLOSE_DOCUMENT_DIALOG_COPY.copyChanged, 'info');
+    expect(ports.showToast).toHaveBeenCalledWith(CLOSE_DOCUMENT_DIALOG_COPY.copyChanged, 'refused');
   });
 
   it('uses the exact dialog-time handle and rejects an H1-to-H2 replacement before Save and Close', async () => {

@@ -8,7 +8,7 @@
  * and supplies its off-thread resource decoder callback.
  */
 
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { downsamplePixelBuffer, fittedDimensionsForEdge } from '@/lib/image/downsamplePixelBuffer';
 import {
   decodeRecoveryPixelResource,

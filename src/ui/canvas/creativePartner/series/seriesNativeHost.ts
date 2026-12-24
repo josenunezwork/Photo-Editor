@@ -3,7 +3,7 @@ import { Compositor, type LayerResourceResidencyWitnessV1 } from '@/engine/Compo
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { loadProjectStrict, readProjectIncarnationV1 } from '@/lib/library/libraryDb';
 import { loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotResource, type ProjectDocumentSnapshotHeader, type ProjectDocumentSnapshotInput } from '@/lib/library/projectDocuments';

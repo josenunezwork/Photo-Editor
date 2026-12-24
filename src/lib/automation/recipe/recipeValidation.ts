@@ -6,7 +6,7 @@
  * validators; splitting them would only buy an import cycle.
  */
 
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationCanvasAnchor, type AutomationExportBackground, type AutomationLoopKind, type AutomationMintedRecipeStep, type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariableValue, type AutomationTextLayerStep, type AutomationValidationResult } from './recipeTypes';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';

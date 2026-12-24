@@ -1,3 +1,4 @@
+import { AGY_PLAN_REQUEST } from '@/lib/shell/agyPlan';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageModelMoney } from './generalImageSetupCopy';
@@ -25,7 +26,9 @@ export function GeneralImageFollowups({
   paidHoldSummary = null,
   imageSpentMicros = null,
   framed = false,
-}: Readonly<{ session: Followups; keptUndone?: boolean; paidHoldSummary?: string | null; imageSpentMicros?: number | null; framed?: boolean }>) {
+  agyPlan = false,
+}: Readonly<{ session: Followups; keptUndone?: boolean; paidHoldSummary?: string | null; imageSpentMicros?: number | null; framed?: boolean;
+  /** Whether this task's pictures used the person's Antigravity, where the app sees only what it charged itself. */ agyPlan?: boolean }>) {
   const state: GeneralImageFollowupOfferState = session.snapshot();
   const strengthDraft = useStrengthDraft(session, state.busy);
   if (!state.count) return null;
@@ -58,7 +61,7 @@ export function GeneralImageFollowups({
           {text === COPY.retry ? <AskGlyph name="retry" size={12} motion="twinkle" /> : text === COPY.undo ? <ReturnArrowGlyph /> : null}{text}</button>)}
       </div>
       <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingModelCostMicros, 'left'), generalImageModelMoney(state.remainingImageCostMicros, 'left'))}
-        {imageSpentMicros === null ? null : <span data-general-image-spent="true">{imageSpentMicros > 0 ? ` · ${generalImageMoney(imageSpentMicros)} charged so far` : ' · nothing charged yet'}</span>}</p>
+        {imageSpentMicros === null ? null : <span data-general-image-spent="true">{imageSpentMicros > (agyPlan ? 999 : 0) ? ` · ${generalImageMoney(imageSpentMicros)} charged so far${agyPlan ? `. ${AGY_PLAN_REQUEST}` : ''}` : ` · ${agyPlan ? AGY_PLAN_REQUEST : 'nothing charged yet'}`}</span>}</p>
     </> : null}
     <FollowupNotice text={notice} />
   </section>;

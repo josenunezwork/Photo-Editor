@@ -32,7 +32,7 @@ import { admitBrandMarkInk, brandMarkAnchorBox, brandMarkInkCorners, brandMarkIn
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from './logoPlacementCopy';
 import { runSourceWithContext } from './sources/runSource';
 import { SourceUnavailableError, type AssetMarkReplaceContext, type SourceExecutionContext } from './sources/types';
-import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
+import { inspectCredentialSafePlainPngBase64 } from './methodCredentialSafePng';
 import { deriveChecks, normRectToPixelRect, sampleResolvedMatteBuffer } from './measuredVerification';
 import { rankCrops } from './criticCoverageKernel';
 import {

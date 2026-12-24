@@ -1,4 +1,4 @@
-import type { EncodeOptions, PixelBuffer } from './encode';
+import type { EncodeOptions, PixelBuffer } from './exportFormats';
 
 export type ExportResize =
   | { mode: 'long-edge'; value: number }

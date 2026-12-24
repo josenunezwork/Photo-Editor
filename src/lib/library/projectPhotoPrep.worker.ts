@@ -1,5 +1,5 @@
 import { deflateSync } from 'fflate';
-import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { methodSampleWitness } from '@/lib/automation/core/methodSampleWitness';
 import { deriveClassicalSubject, localObjectModelMayAnswer } from '@/lib/automation/generalImage/methodLocalSubject';
 import { readProjectMethodPixels, readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import {

@@ -49,7 +49,7 @@ export const QUICK_LOOK_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Keyboard shortcuts', shortcut: '?' },
 ];
 
-/** Keys in Review's photo list (`ProjectMethodReview`, `ProjectMethodNeedCheckGroups`). */
+/** Keys in Review's photo list (`LookResultsReview`, `ProjectMethodNeedCheckGroups`). */
 export const REVIEW_PHOTO_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Previous or next photo', shortcut: 'J / K' },
   { action: 'Jump to the first or last photo', shortcut: 'Home / End' },

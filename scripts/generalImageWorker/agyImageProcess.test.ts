@@ -1,4 +1,4 @@
-import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,10 +41,8 @@ const make = (name = 'edit_1.jpg', text = 'picture') => { fs.mkdirSync(folder, {
 ${body}
 `);
   await chmod(path, 0o700);
-  const info = await stat(path);
-  const executable = { path, requestedPath: path, identity: String(info.ino) };
   const run = (signal = new AbortController().signal, more: Partial<Parameters<typeof runAgyImageCall>[0]> = {}) => runAgyImageCall({
-    executable, images: [{ bytes: Buffer.from('photo'), extension: 'jpg' }, { bytes: Buffer.from('mask'), extension: 'png' }], prompt: 'Remove the "red" ball.\nKeep the wall.', aspectRatio: '4:3',
+    program: async () => path, images: [{ bytes: Buffer.from('photo'), extension: 'jpg' }, { bytes: Buffer.from('mask'), extension: 'png' }], prompt: 'Remove the "red" ball.\nKeep the wall.', aspectRatio: '4:3',
     signal, retryWaitMs: 1, killGraceMs: 100, resultRoot: results, ...more,
   });
   return { root, results, run, calls: async () => Number(await readFile(join(root, 'count'), 'utf8')) };

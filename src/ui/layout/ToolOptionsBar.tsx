@@ -286,7 +286,7 @@ export function ToolOptionsBar() {
           aria-keyshortcuts={ariaKeyShortcut(activeToolMeta.shortcut)}
           aria-label={activeToolMeta.ariaLabel}
           aria-live="polite"
-          className="flex min-w-0 shrink items-center gap-2 opacity-60"
+          className="flex min-w-0 shrink items-center gap-2 opacity-dim"
           role="status"
         >
           <ActiveToolIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
@@ -1679,7 +1679,7 @@ function OptionsOverflowMeter({
 
 function gradientPreviewStops(stops: readonly GradientStop[]): string {
   return stops
-    .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${stop.offset * 100}%`)
+    .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${stop.offset * 100}%`) // eslint-disable-line display/rounded-percent -- a CSS gradient stop
     .join(', ');
 }
 

@@ -430,3 +430,7 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2105 | [The giant canvas and menu files are split into named parts](2105-the-giant-canvas-and-menu-files-are-split-into-named-parts.md) |
 | 2106 | [Draft ADR — The canvas is resized on the photo](2106-draft-adr-the-canvas-is-resized-on-the-photo.md) |
 | 2107 | [Draft ADR: a removal's second paid try says what was wrong with the first](2107-draft-adr-a-removal-s-second-paid-try-says-what-was-wrong.md) |
+| 2108 | [Draft ADR — With an area selected, the Move tool moves the pixels in it](2108-draft-adr-with-an-area-selected-the-move-tool-moves-the.md) |
+| 2109 | [Draft ADR: a large photo's paid removal is masked from the paste zone's target](2109-draft-adr-a-large-photo-s-paid-removal-is-masked-from-the.md) |
+| 2110 | [Draft ADR: The Mac app offers the person's own Antigravity for pictures](2110-draft-adr-the-mac-app-offers-the-person-s-own-antigravity.md) |
+| 2111 | [Draft ADR: light an object threw beside itself may stay after a paid removal](2111-draft-adr-light-an-object-threw-beside-itself-may-stay-after.md) |

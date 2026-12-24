@@ -266,8 +266,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(200);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(200);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(202);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(202);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -1421,6 +1421,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodAutomation.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodBrandMarks.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodCapabilitySessions.ts': ['project-method', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodCredentialSafePng.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/methodEscalation.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodHandBuiltLimits.ts': ['project-method-catalog', 'agent-image-core'],
   'src/lib/automation/generalImage/methodInvocation.ts': ['project-method-engine', 'agent-image-core'],
@@ -1441,6 +1442,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalSourceAlpha.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalSubject.ts': ['project-method-engine', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodLookPresentation.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodModelCopy.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodOutputs.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodProtocol.ts': ['project-method-contracts', 'agent-image-core'],
@@ -2091,10 +2093,6 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportDeliveryReceiptModel.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportSourceReview.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportScopeCopy.ts' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/LayeredExportDialog.tsx' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/LayeredExportReportComparison.tsx' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useLayeredExportWorkflow.ts' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportReportReference.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/lib/seamCarving.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts' },
   { chunk: 'wand-select-host', match: 'exact', path: 'src/tools/select/wandSelectWorkerFactory.ts' },
@@ -2138,10 +2136,10 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'library-organization', match: 'exact', path: 'src/ui/projects/projectDocumentSelectionInspectorModel.ts' },
   { chunk: 'library-organization', match: 'exact', path: 'src/ui/projects/ProjectDocumentSelectionResults.tsx' },
   { chunk: 'project-duplicates', match: 'prefix', path: 'src/ui/projects/duplicates-lazy/' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/ProjectDeliverables.tsx' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/deliverablesCopy.ts' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/deliveryReports.ts' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/useProjectDeliveries.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/ProjectDeliverables.tsx' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/deliverablesCopy.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/deliveryReports.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/useProjectDeliveries.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/destination.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryState.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryStore.ts' },
@@ -2168,7 +2166,6 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'library-source-recovery', match: 'prefix', modes: ['hosted'], path: 'src/ui/projects/source-recovery-lazy/' },
   { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
   // Install-precache trim (u-jobhistbudget): copy modules only the export dialogs and batch review imported.
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportCodecCopy.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportFileSize.ts' },
   { chunk: 'target-review', match: 'prefix', path: 'src/ui/automation/jobs/target-review-lazy/' },
@@ -2344,9 +2341,9 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/lib/automation/spatial/regionSuggestionText.ts',
   'src/ui/automation/shared/BatchTreatmentJourney.tsx',
   'src/lib/automation/project/projectVisualAnalysis.ts',
-  'src/ui/automation/projectMission/projectAutomationWorkspaceCopy.ts',
+  'src/ui/automation/applyRecordedSteps/projectAutomationWorkspaceCopy.ts',
   'src/ui/automation/jobs/automationCurrentRunCopy.ts',
-  'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx',
+  'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx',
   'src/ui/automation/jobs/AutomationCurrentRun.tsx',
   'src/lib/automation/project/projectIntentTreatmentHandoff.ts',
   'src/lib/automation/spatial/localSpatialReview.ts',

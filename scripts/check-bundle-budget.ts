@@ -15,6 +15,7 @@ import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } fro
 import { HEAD_SCRIPTS, offlineDecisionErrors } from './offline-plan';
 import { evaluateOfflineDeadCode, findOfflineDeadCode, type OfflineDeadCode } from './offline-dead-code';
 import { decodeVlqSegment } from './source-map-segments';
+import { findRoundedBaselineDrift, parseRoundedBundleBaseline, type BundleGrowthTotals, type RoundedBundleBaseline } from './roundedBundleBaseline';
 import {
   computeWorkerEvaluatedClosures,
   evaluateWorkerEvaluatedClosures,
@@ -411,7 +412,7 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   'src/lib/automation/recipe/recipeTypes.',
   'src/lib/automation/recipe/recipeValidation.',
   'src/lib/automation/recipe/recipeVariables.',
-  // IMP13 Lane B: the panel graph loads with the lazyEditorSurfaces barrel.
+  // IMP13 Lane B: the panel graph loads with the lazyEditorChrome barrel.
   'src/ui/panels/',
   // IMP16 Lane F: the photographic merges (Exposure Fusion / Focus Stacking) are
   // hundreds of lines of float-pyramid math behind two Layer-menu commands. They live
@@ -531,13 +532,13 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/projects/batch-export-review-lazy/',
   'src/ui/projects/project-methods-lazy/',
   'src/ui/projects/duplicates-lazy/',
-  'src/ui/projects/deliverables-lazy/',
+  'src/ui/projects/destinations/',
   'src/ui/projects/home-lazy/',
   'src/ui/projects/families-lazy/',
   'src/ui/projects/overview-lazy/',
   'src/ui/projects/products-lazy/',
   'src/lib/library/products-lazy/',
-  'src/ui/projects/catalogue-check-lazy/',
+  'src/ui/projects/consistency/',
   'src/lib/library/batchExportSettings.',
   'src/lib/library/batchExportNamePlanner.',
   // Install-precached, but parsed only when actual Library maintenance is due.
@@ -601,7 +602,7 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // cr-precache-evict (2026-09-05, north-star §11.38): the project automation
   // workspace moved out of install precache into `project-automation-lazy/`.
   // Its single door is `AutomationWorkspaceHost`'s
-  // `lazy(() => import('@/ui/automation/projectMission/ProjectAutomationWorkspace'))`,
+  // `lazy(() => import('@/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace'))`,
   // and the recipe workspace hangs off that one module — so banning this
   // one source prefix from the boot set is what keeps the eviction from being
   // silently undone. This is the SECOND, independent arm; the first is the
@@ -615,7 +616,7 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // wholesale, and their remaining static consumers are on-demand chunks that
   // are allowed to reach them. The chunk-name ban on `agent-provider-lazy` is
   // its arm.
-  'src/ui/automation/projectMission/ProjectAutomationWorkspace.',
+  'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.',
 ] as const;
 
 export interface SourcePathPin {
@@ -2448,6 +2449,8 @@ export interface BundleBaseline {
   readonly sources: BundleBaselineSources;
 }
 
+export type CommittedBundleBaseline = BundleBaseline | RoundedBundleBaseline;
+
 function parseNonNegativeInteger(value: unknown, label: string): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
     throw new Error(`${label} must be a non-negative integer.`);
@@ -2466,15 +2469,16 @@ function parseByteMap(value: unknown, label: string): Record<string, number> {
 }
 
 /** Validates and parses `scripts/bundle-baseline.json` strictly, failing closed on corruption. */
-export function parseBundleBaseline(raw: unknown, sourceLabel = BUNDLE_BASELINE_PATH): BundleBaseline {
+export function parseBundleBaseline(raw: unknown, sourceLabel = BUNDLE_BASELINE_PATH): CommittedBundleBaseline {
   if (!isRecord(raw)) throw new Error(`${sourceLabel}: expected a JSON object.`);
-  if (raw.schemaVersion !== 1) {
-    throw new Error(`${sourceLabel}: unsupported schemaVersion "${String(raw.schemaVersion)}" (expected 1).`);
+  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2) {
+    throw new Error(`${sourceLabel}: unsupported schemaVersion "${String(raw.schemaVersion)}" (expected 1 or 2).`);
   }
   const mode = raw.mode;
   if (mode !== 'standalone' && mode !== 'hosted' && mode !== 'agentic') {
     throw new Error(`${sourceLabel}: invalid mode "${String(mode)}".`);
   }
+  if (raw.schemaVersion === 2) return parseRoundedBundleBaseline(raw.totals, mode, sourceLabel);
   if (typeof raw.editorRevision !== 'string' || !/^[0-9a-f]{40}$/u.test(raw.editorRevision)) {
     throw new Error(`${sourceLabel}: editorRevision must be a 40-character lowercase hex SHA.`);
   }
@@ -2575,15 +2579,23 @@ export function buildBundleBaseline(params: {
  *   per group total.
  * - Different measurer (or Node+zlib runtime): exact chunk set, <= 128 B per chunk,
  *   <= 1,024 B per group total.
+ * - A schema 2 pin holds only the three rounded growth totals: <= 1,512 B each.
  */
 export function verifyBundleBaselinePin(
   current: BundleBaseline,
-  pinned: BundleBaseline,
+  pinned: CommittedBundleBaseline,
 ): string[] {
   if (current.mode !== pinned.mode) {
     return [
       `Bundle baseline pin is for mode "${pinned.mode}", cannot verify against "${current.mode}" build.`,
     ];
+  }
+  const totalDrift = (key: keyof BundleBaselineTotals, pinnedBytes: number): string =>
+    `totals.${key} pinned ${pinnedBytes.toString()} B vs built ${current.totals[key].toString()} B (delta ${signedKb(current.totals[key] - pinnedBytes)})`;
+  const stalePin = (drifts: readonly string[]): string[] =>
+    drifts.length === 0 ? [] : [`Bundle baseline pin is stale; run npm run pins. (${drifts.join('; ')})`];
+  if (pinned.schemaVersion === 2) {
+    return stalePin(findRoundedBaselineDrift(current.totals, pinned.totals).map((key) => totalDrift(key, pinned.totals[key])));
   }
   // Pure-JS measuring (GZIP_MEASURER_ID) gives the same bytes on every Node,
   // so the Node version only matters for pins measured with node:zlib.
@@ -2614,9 +2626,7 @@ export function verifyBundleBaselinePin(
   for (const key of totalKeys) {
     const diff = Math.abs(current.totals[key] - pinned.totals[key]);
     if (diff > totalTolerance) {
-      drifts.push(
-        `totals.${key} pinned ${pinned.totals[key].toString()} B vs built ${current.totals[key].toString()} B (delta ${signedKb(current.totals[key] - pinned.totals[key])})`,
-      );
+      drifts.push(totalDrift(key, pinned.totals[key]));
     }
   }
 
@@ -2639,10 +2649,7 @@ export function verifyBundleBaselinePin(
     drifts.push(`chunks drifted (${chunkDrifts.length.toString()}): ${preview}${more}`);
   }
 
-  if (drifts.length === 0) return [];
-  return [
-    `Bundle baseline pin is stale; run npm run pins. (${drifts.join('; ')})`,
-  ];
+  return stalePin(drifts);
 }
 
 export type BundleGrowthGroup = 'entry' | 'boot' | 'precache';
@@ -2879,8 +2886,8 @@ export interface GrowthAlarmEvaluation {
  * baseline to the group's hard ceiling.
  */
 export function evaluateGrowthAlarms(
-  currentTotals: Pick<BundleBaselineTotals, 'entryGzipBytes' | 'bootGzipBytes' | 'precacheJsGzipBytes'>,
-  baselineTotals: Pick<BundleBaselineTotals, 'entryGzipBytes' | 'bootGzipBytes' | 'precacheJsGzipBytes'>,
+  currentTotals: BundleGrowthTotals,
+  baselineTotals: BundleGrowthTotals,
   mergeBase: string,
   allowances: readonly BundleGrowthAllowance[],
   config: GrowthAlarmConfig = DEFAULT_GROWTH_ALARM_CONFIG,
@@ -3922,7 +3929,7 @@ export type ComparisonBaselineResolution =
       readonly status: 'resolved';
       readonly baseRef: string;
       readonly mergeBase: string;
-      readonly baseline: BundleBaseline;
+      readonly baseline: CommittedBundleBaseline;
     }
   | {
       readonly status: 'missing-at-base';
@@ -4087,7 +4094,7 @@ function formatPrecacheExtBreakdown(countsByExt: Readonly<Record<string, number>
 
 export interface WorkingTreeBaselineLoadResult {
   readonly path: string;
-  readonly baseline: BundleBaseline | null;
+  readonly baseline: CommittedBundleBaseline | null;
   readonly error: string | null;
 }
 
@@ -4255,8 +4262,10 @@ export function formatBundleGuardReport(params: {
   const allFirstUse = params.firstUseEvaluation.chunks;
   const totalFirstUseBytes = params.totals.agentOnDemandGzipBytes + params.totals.nonAgentOnDemandGzipBytes;
   const largestClosure = [...allFirstUse].sort((a, b) => b.closureGzipBytes - a.closureGzipBytes)[0] ?? null;
-  const firstUseDeltaText = params.comparison.baseline
-    ? ` (${signedKb(totalFirstUseBytes - (params.comparison.baseline.totals.agentOnDemandGzipBytes + params.comparison.baseline.totals.nonAgentOnDemandGzipBytes))} vs ${params.comparison.mergeBase.slice(0, 9)})`
+  // A schema 2 base lists no first-use total and no parts: without this every chunk below would read "(new)".
+  const partsBase = params.comparison.baseline?.schemaVersion === 1 ? params.comparison.baseline : null;
+  const firstUseDeltaText = partsBase !== null && params.comparison.mergeBase !== null
+    ? ` (${signedKb(totalFirstUseBytes - (partsBase.totals.agentOnDemandGzipBytes + partsBase.totals.nonAgentOnDemandGzipBytes))} vs ${params.comparison.mergeBase.slice(0, 9)})`
     : '';
   lines.push(
     `2. First-Use Chunks (${allFirstUse.length.toString()} chunks; per-chunk warn > ${kb(params.budget.firstUseChunkWarnGzipBytes)}, fail > ${kb(params.budget.firstUseChunkHardCeilingGzipBytes)}; closure warn > ${kb(params.budget.firstUseClosureWarnGzipBytes)}, fail > ${kb(params.budget.firstUseClosureHardCeilingGzipBytes)}; no aggregate gate)`,
@@ -4292,8 +4301,8 @@ export function formatBundleGuardReport(params: {
     );
     const status = isFail ? '[FAIL]' : isWarn ? '[WARN]' : '[OK]  ';
     const stem = logicalChunkStem(chunk.path);
-    const prevBytes = params.comparison.baseline?.chunks[stem];
-    const deltaNote = params.comparison.baseline
+    const prevBytes = partsBase?.chunks[stem];
+    const deltaNote = partsBase !== null
       ? prevBytes === undefined
         ? ' (new)'
         : ` (${signedKb(chunk.ownGzipBytes - prevBytes)})`
@@ -4305,10 +4314,14 @@ export function formatBundleGuardReport(params: {
   }
   lines.push('');
 
-  const attributionBase: BundleBaseline | null = params.comparison.baseline
+  const attributionBase: CommittedBundleBaseline | null = params.comparison.baseline
     ?? params.workingTreeBaseline?.baseline
     ?? null;
-  if (attributionBase !== null) {
+  if (attributionBase?.schemaVersion === 2) {
+    lines.push(`3. Top Contributors Since ${params.comparison.mergeBase?.slice(0, 9) ?? 'Merge Base'}`);
+    lines.push('  (no list of parts for this base)');
+    lines.push('');
+  } else if (attributionBase !== null) {
     const heading = params.comparison.baseline !== null && params.comparison.mergeBase !== null
       ? `3. Top Contributors Since ${params.comparison.mergeBase.slice(0, 9)} (top ${DEFAULT_SOURCE_DIFF_TOP_N.toString()} per changed group)`
       : `3. Top Contributors vs Working-Tree Baseline (${params.workingTreeBaseline?.path ?? BUNDLE_BASELINE_PATH}, rev ${attributionBase.editorRevision.slice(0, 9)}) (top ${DEFAULT_SOURCE_DIFF_TOP_N.toString()} per changed group)`;

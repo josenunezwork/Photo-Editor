@@ -374,7 +374,8 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
   // The field beside the cost line already shows the limit, so "· $X left" appears only once it differs (mid-request).
   const sendCardPaidDisclosure = formatSendCardPaidHoldDisclosure(
     paidHoldSummary,
-    allowImageServices && effectiveRemainingMicros === maxImageCostMicros ? null : effectiveRemainingMicros,
+    // What is left of the limit says nothing about a picture the limit does not cover.
+    service?.provider === 'agy' || allowImageServices && effectiveRemainingMicros === maxImageCostMicros ? null : effectiveRemainingMicros,
   );
   const areaToolHint = areaFinding
     ? ASK_AREA_COPY.findingObject
@@ -691,6 +692,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
           <div className="grid gap-2 pb-2 pt-1 text-[11px] leading-4 text-secondary">
             {worker ? <p className="break-words">{generalImageWorkerSummary(worker)}</p> : null}
             {service && rawServiceName ? <p data-general-image-shared-service="true" className="break-words">{
+              service.provider === 'agy' ? COPY.sharedImageServiceAgyDetail(rawServiceName) :
               cropFirst && wholePhoto === 'asks-first' && wholePhotoCallFitsServiceCeiling(service) && effectiveRequiredHoldMicros > 0 && effectiveRequiredHoldMicros <= minSingleImageHoldMicros
                 ? COPY.sharedImageServiceRegionalDetail(rawServiceName, generalImageMoney(effectiveRequiredHoldMicros), generalImageMoney(minSingleImageHoldMicros))
                 : COPY.sharedImageServiceDetail(rawServiceName, generalImageMoney(service.maxCostMicrosPerCall))

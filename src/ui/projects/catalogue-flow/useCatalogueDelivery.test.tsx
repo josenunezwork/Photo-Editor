@@ -8,7 +8,7 @@ import { captureDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/
 import { recordProjectExportReceipt, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
-import { useCatalogueDelivery } from './CatalogueBand';
+import { useCatalogueDelivery } from './ProjectStatusBand';
 
 const project = { id: 'library-project-cat', createdAt: 7 };
 const refs = (count: number): LibraryDocumentRef[] => Array.from({ length: count }, (_, index) => ({

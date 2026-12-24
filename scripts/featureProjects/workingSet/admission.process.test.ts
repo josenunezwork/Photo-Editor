@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path';
 import type { Page } from 'playwright';
 import { admit } from './admission';
 import { execute } from './run';
-import { checkSource, dependencies } from './source';
+import { checkSource, dependencies, repo } from './source';
+import { readCommittedEditorSource } from './editorSource.mjs';
 import { construct } from '../construct';
 import { json } from '../../productFeatures/contract';
 
@@ -39,11 +40,10 @@ describe.skipIf(!work || !approval || !digest)('retained working-set refusals', 
   it('refuses an incomplete native working set before producer reconstruction', async () => {
     await expect(execute({ ...options(), command: 'verify', out: root })).rejects.toThrow('unexpected-or-missing');
   });
-  it('rejects unqualified local source bytes, independent of any git claim', async () => {
-    const copy = join(root, 'wrong-source'); await cp(new URL('./editor-source.json', import.meta.url), join(root, 'pin.json'));
-    const pin = JSON.parse(await readFile(join(root, 'pin.json'), 'utf8'));
-    await mkdir(dirname(join(copy, pin.files[0].path)), { recursive: true });
-    await writeFile(join(copy, pin.files[0].path), 'unqualified');
+  it('rejects source bytes in a copy that differ from the committed ones', async () => {
+    const copy = join(root, 'wrong-source'), first = readCommittedEditorSource(repo).files[0]!.path;
+    await mkdir(dirname(join(copy, first)), { recursive: true });
+    await writeFile(join(copy, first), 'unqualified');
     await expect(checkSource(copy)).rejects.toThrow('source mismatch');
   });
   it('refuses installed runtime bytes that do not match the qualified dependency artifact', async () => {

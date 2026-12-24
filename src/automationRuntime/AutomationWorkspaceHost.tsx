@@ -207,10 +207,10 @@ function useMinuteClock(active: boolean): number {
 }
 
 const ProjectAutomationWorkspace = retryableSurface(async () => ({
-  default: (await import('@/ui/automation/projectMission/ProjectAutomationWorkspace')).ProjectAutomationWorkspace,
+  default: (await import('@/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace')).ProjectAutomationWorkspace,
 }), 'Apply Recorded Steps', 'dialog', { widthClass: 'w-[min(980px,calc(100vw-48px))]', rows: 10, title: null });
-const AutomationJobsDialog = retryableSurface(async () => ({
-  default: (await import('@/ui/automation/jobs/AutomationJobsDialog')).AutomationJobsDialog,
+const ActivityDialog = retryableSurface(async () => ({
+  default: (await import('@/ui/automation/jobs/ActivityDialog')).ActivityDialog,
 }), 'Activity', 'dialog', {
   frameClass: 'fixed left-1/2 top-[max(24px,calc(50dvh-400px))] z-dialog flex max-h-[min(800px,calc(100dvh-48px))] w-[min(760px,calc(100vw-48px))] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 6,
 });
@@ -576,7 +576,7 @@ export function AutomationWorkspaceHost() {
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>
-          <AutomationJobsDialog recipeHistoryProjectId={recipeHistoryProjectId} exactTarget={jobsExactTarget} focusAttention={focusJobsAttention} onClearProjectScope={() => setRecipeHistoryProjectId(null)} onExactTargetResolved={onJobsExactTargetResolved} onOpenChange={onJobsOpenChange} onOpenProject={openJobProject} onOpenProjects={openProjects} onReturnFromTargetResults={returnFromTargetResults} open runner={runner} />
+          <ActivityDialog recipeHistoryProjectId={recipeHistoryProjectId} exactTarget={jobsExactTarget} focusAttention={focusJobsAttention} onClearProjectScope={() => setRecipeHistoryProjectId(null)} onExactTargetResolved={onJobsExactTargetResolved} onOpenChange={onJobsOpenChange} onOpenProject={openJobProject} onOpenProjects={openProjects} onReturnFromTargetResults={returnFromTargetResults} open runner={runner} />
         </Suspense>
       ) : null}
     </div>

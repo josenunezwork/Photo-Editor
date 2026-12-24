@@ -545,12 +545,12 @@ src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and pr
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
 src/ui/automation/aiTreatment/                 editor overlay for CLI treatment runs
 src/ui/automation/jobs/                        durable-job and current-run presentation
-src/ui/automation/projectMission/              project recipe runner and batch model
+src/ui/automation/applyRecordedSteps/          project recipe runner and batch model
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
 src/ui/projects/batch-export-review-lazy/      batch export settings, SKU naming, export list, and zip delivery
-src/ui/projects/catalogue-check-lazy/          on-device photo measurements and the Check Consistency dialog
+src/ui/projects/consistency/                   on-device photo measurements and the Check Consistency dialog
 src/ui/projects/duplicates-lazy/               on-device duplicate matching and removal review
-src/ui/projects/deliverables-lazy/             project destinations: strip, export window, report (rules in src/lib/library/deliverables/)
+src/ui/projects/destinations/                  project destinations: strip, export window, report (rules in src/lib/library/deliverables/)
 src/ui/projects/home-lazy/                     project templates and the long projects list
 src/ui/projects/families-lazy/                 grouped-by-product grid view, shape scanning, and framing checks
 src/ui/projects/organization-lazy/             subset, collection append, import-result, replace-on-import, and product-list dialogs
@@ -613,7 +613,7 @@ implements GPU access, browser IO, transient documents, checked snapshots,
 inspection, and exact resource commands; automation asks only for the typed
 capabilities declared by that port.
 
-The UI directories group operator journeys, not authority. `agentRun/creative/` presents Ask, `agentRun/generalImage/` presents the optional image engine, and `agentRun/workspace/AgentWorkspaceShell` hosts Ask. Provider and source controls used by Ask remain shared. Agent Shift shows scheduled work and Jobs shows durable runs. The treatment overlay displays progress from the CLI, and the project recipe runner queues work to Jobs. Creative Studio remains separately lazy and zero-authority.
+The UI directories group operator journeys, not authority. `agentRun/creative/` presents Ask, `agentRun/generalImage/` presents the optional image engine, and `agentRun/workspace/AskPanel` hosts Ask. Provider and source controls used by Ask remain shared. Agent Shift shows scheduled work and Jobs shows durable runs. The treatment overlay displays progress from the CLI, and the project recipe runner queues work to Jobs. Creative Studio remains separately lazy and zero-authority.
 
 Within the agent contract, brief/capability/delegation/ghost/local/plan directories prepare bounded
 work; execution/layer/selection/recipe directories admit exact typed mutations; MCP, operation, and
@@ -960,7 +960,7 @@ has a small finished run. No tool writes the format yet, and it is not in the we
 and its File System Access declarations support the feature-detected platform wrapper.
 
 - `src/lib/image/open.ts`: decode browser images and produce source pixels.
-- `src/lib/export/encode.ts`: WebGL readback and PNG/JPEG/WebP encoding.
+- `src/lib/export/exportFormats.ts`: export formats, file names, download, and the way into the encoders in `exportEncoders.ts`.
 - `src/lib/export/pngWriter.ts`: an exact 8-bit RGBA PNG writer, used wherever straight alpha has to survive.
   A 2D canvas backing store is premultiplied 8-bit, so `putImageData` -> `convertToBlob` quantizes
   RGB by alpha — bounded by roughly `255 / (2a)`, which is one code value at alpha 128 and total
@@ -1188,7 +1188,8 @@ when the canvas retains at least 640 px. The row uses its own persisted Ask widt
 default) without rewriting the ordinary column preference. `src/ui/layout/AppShell.tsx`
 composes rail, canvas, Ask and dock; Show Editor Panels can hide Ask explicitly. Below that
 space threshold the existing replacement-column or narrow-sheet presentation remains.
-The Pro toolbar in `src/ui/layout/Toolbar.tsx` uses two columns when one would not fit vertically.
+The Pro toolbar in `src/ui/layout/Toolbar.tsx` is one column; tools marked `sharesSlot` in
+`src/model/toolRegistry.ts` share the button before them.
 Layers places lock and clipping controls on the Layer Tools row and removes the repeated
 selected-layer name above the list; group names remain accessible without an extra visible header row.
 
@@ -1226,7 +1227,7 @@ replaces the retired `#home-dashboard`/`data-home-section` and the `#projects-br
 the Toolbar, ToolOptionsBar, DocumentTabStrip, StatusBar, and PanelDock (extending the zenMode conditional), leaving
 MenuBar as the one persistent global header; the hub branch takes precedence over zenMode, which is restored intact
 when the editor is re-entered. Since IMP13 Lane B those five chrome components (and the whole panel graph behind
-PanelDock) load as one lazy chunk through the `src/ui/layout/lazyEditorSurfaces.ts` barrel: AppShell `lazy()`-imports each
+PanelDock) load as one lazy chunk through the `src/ui/layout/lazyEditorChrome.ts` barrel: AppShell `lazy()`-imports each
 from that module, warms the chunk with an idle prefetch at boot, and the service worker's precache keeps the split
 free for offline users. `CanvasView` stays on the eager entry path on purpose — it hosts the hub itself and owns the
 WebGL2 compositor lifecycle, so its mount timing must not depend on a chunk boundary. The Pro **Projects** panel

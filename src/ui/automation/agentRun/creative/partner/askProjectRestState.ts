@@ -1,5 +1,5 @@
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
-import { CATALOGUE_BAND_COPY as BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY as BAND_COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import { catalogueStage, type CatalogueStage, type CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
 import { HAND_BUILT_MAX_MARGIN } from '@/lib/automation/generalImage/methodHandBuiltLimits';
 import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';

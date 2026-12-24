@@ -20,8 +20,8 @@ vi.mock('@/lib/image/open', async (importOriginal) => ({
   decodeToDocument: vi.fn(),
 }));
 
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: vi.fn(),
 }));
 

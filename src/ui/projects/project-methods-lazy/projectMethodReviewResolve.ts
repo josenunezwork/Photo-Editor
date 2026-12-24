@@ -7,11 +7,11 @@ import {
   groupProposedMarginMarks,
   matchApprovedMarginMark,
   proposeDetachedMarginMarks,
-  withLookPresentation,
   type BrandMarkRaster,
   type BrandMarkSet,
   type DetachedMarginMarkProposal,
 } from '@/lib/automation/generalImage/methodBrandMarks';
+import { withLookPresentation } from '@/lib/automation/generalImage/methodLookPresentation';
 import {
   buildCapabilitySetRasters,
   openMethodCapabilitySessions,

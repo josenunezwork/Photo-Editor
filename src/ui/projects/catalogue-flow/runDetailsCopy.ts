@@ -1,6 +1,6 @@
 import type { DefectClass } from '@/lib/automation/project/record';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
-import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY, RESULT_GRID_COPY } from './projectStatusBandCopy';
 
 /**
  * The words of the two Details sections about a run's results. A sentence nothing in the run
@@ -8,18 +8,18 @@ import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogueBandCopy';
  */
 export const RUN_DETAILS_COPY = {
   /** The headings are the band's own names for the two sections, so a section that fails to load is named the same. */
-  thisRun: CATALOGUE_BAND_COPY.runSection,
-  notLookedAfter: CATALOGUE_BAND_COPY.notLookedAfterSection,
+  thisRun: PROJECT_STATUS_BAND_COPY.runSection,
+  notLookedAfter: PROJECT_STATUS_BAND_COPY.notLookedAfterSection,
   /** The parts of the counts line, in the order the line shows them. */
   photos: (count: number) => countNoun(count, 'photo'),
   ready: (count: number) => `${countText(count)} ready`,
   drafts: (count: number) => countNoun(count, 'draft'),
   measured: (count: number) => `${count.toString()} measured at full size`,
   needYou: RESULT_GRID_COPY.needYou,
-  setAside: CATALOGUE_BAND_COPY.setAside,
+  setAside: PROJECT_STATUS_BAND_COPY.setAside,
   kept: (count: number) => `${count.toString()} kept`,
   decided: (count: number) => `${count.toString()} decided by you`,
-  leftAlone: CATALOGUE_BAND_COPY.leftAlone,
+  leftAlone: PROJECT_STATUS_BAND_COPY.leftAlone,
   /** Shown only when every result of the run has a stored row and every row says it was made on the device. */
   madeHere: 'Made on this computer. Nothing was sent. Nothing was paid for.',
   fullSize: 'Drafts are measured at full size after they are made. A draft counts as ready once it has passed.',

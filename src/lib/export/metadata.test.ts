@@ -9,7 +9,7 @@ import {
   formatCarriesExportMetadata,
   normalizeExportMetadata,
 } from './metadata';
-import type { ExportFormat } from './encode';
+import type { ExportFormat } from './exportFormats';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

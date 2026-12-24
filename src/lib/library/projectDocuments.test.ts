@@ -6,7 +6,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import * as LayerModule from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { IndexedDbTileStore, extractRgbaTiles, type TileDocumentResourceSave, type StoredRecoveryResourceRecord } from '@/lib/platform/tileStore';
 import {
   MAX_DOCUMENT_VERSIONS,

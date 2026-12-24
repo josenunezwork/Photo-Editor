@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 
 import {
   MAX_CAPTURE_ASCII_COUNT,

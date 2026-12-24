@@ -9,7 +9,7 @@
  * coordinator did. This module must never import `useCanvasInteraction.ts` —
  * a leaf that imports its coordinator is a boot-time cycle.
  */
-import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import { prepareSourceToDocumentPoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
 import { type Layer } from '@/model/Layer';

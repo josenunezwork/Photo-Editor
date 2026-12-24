@@ -81,9 +81,9 @@ same commands. `revert` lists **File ▸ Revert to Saved** first; that is also o
 
 ### Panel buttons
 
-The top of the History panel has a row of **Undo**, **Redo** and **Record**, then a **More
-history actions** menu holding **Copy Summary**, **Clear History…**, **Save These Steps…**, then (on a short timeline) **Find
-in History**. **Record** needs an open photo; with none, it is dimmed and its tooltip reads *Open a photo to record steps*. The Undo and Redo tooltips name the step they would act on (*Undo Brush stroke*). When there is nothing
+The top of the History panel has a row of drawn buttons: **Undo**, **Redo**, one that adds a bookmark, **Save
+These Steps**, **Record** and, on a short timeline, **Find in History**. The **More
+history actions** menu holds **Save These Steps…**, **Copy Summary** and **Clear History…**. **Record** needs an open photo; with none, it is dimmed and its tooltip reads *Open a photo to record steps*. The Undo and Redo tooltips name the step they would act on (*Undo Brush stroke*). When there is nothing
 to act on, the button becomes a disabled control that still explains itself: *No edits to undo*,
 *No edits to redo*. While a path, lasso or canvas text edit is unfinished, both buttons step that draft, exactly as the keys do. With no document open, each tooltip says so.
 
@@ -111,6 +111,9 @@ The scrolling list at the bottom of the panel is the timeline. Each row shows, l
 
 A step you kept from Ask shows a sparkle instead of a kind icon. The step on the canvas has an accent
 bar and a tinted row. Undone steps are dimmed under one line, *Undone · your next edit removes these*.
+
+Three or more of the same action in a row fold into one row, such as *Brush · 12 strokes*, that you can open.
+Press and drag along the timeline and the photo follows; **Escape** goes back to where you started.
 
 Rows behave as buttons. The tooltip includes the step number, complete edit label and action:
 *Undo to this step*, *Redo to this step*, or *Current step*. The accessible name includes the label
@@ -246,7 +249,7 @@ includes labels, kinds and bookmarks.
 
 ### Kind filters
 
-Under the search box is a row of counted quick filters: **Transform**, **Layer**, **Selection**,
+Under the search box is a row of drawn quick filters, each with its count: **Transform**, **Layer**, **Selection**,
 **Mask**, **Brush**, **Fill**, **Adjust**, **File**. Each chip shows how many steps of that kind
 exist; a kind with no steps has no chip (the active chip always shows). Click one to filter; its tooltip switches from *Filter history by transform (4 steps)* to
 *Clear transform (4 steps)* while active. Only one kind filter is active at a time, and it combines
