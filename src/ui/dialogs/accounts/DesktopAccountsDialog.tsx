@@ -38,6 +38,7 @@ import {
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions, type RestartOutcome } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
+import { agyImageVersionRefusal } from '@/lib/automation/generalImage/agyPlan';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
@@ -341,6 +342,10 @@ function picturesLine(setup: DesktopEngineSetup, facts: AccountFacts, paidImages
   if (missing && pictures.chosen === null) return { line: COPY.picturesNoTool(source.name), warn: true };
   if (missing || state === 'not-signed-in' || state === 'key-refused' || state === 'unreadable') return { line: SOURCE_STATE_COPY[state], warn: true };
   if (pictures.chosen === null) return { line: state === 'no-key' ? COPY.picturesNoKey : COPY.picturesNotAllowed, warn: true };
+  // The engine refuses such a version too; here the person hears it before a picture is asked for.
+  const agy = pictures.chosen === 'agy' ? facts.clis?.find(cli => cli.id === 'agy') : undefined;
+  const refusal = agy?.version === undefined ? null : agyImageVersionRefusal(agy.version);
+  if (refusal !== null) return { line: `${refusal} ${COPY.picturesOff}`, warn: true };
   if (paidImagesOff && source.account !== null) return { line: COPY.paidImagesOff, warn: true };
   // From before there was a choice: with both keys allowed the engine tries Gemini, then OpenAI. Both can spend, so both are named.
   const backup = pictures.saved === null && pictures.chosen === 'gemini' && setup.keyUse.openai && facts.savedKeys?.has('openai');

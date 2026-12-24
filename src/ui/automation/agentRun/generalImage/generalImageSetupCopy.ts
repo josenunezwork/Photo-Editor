@@ -2,6 +2,7 @@ import { ENGINE_CONNECTION_COPY, REPLAY_ENGINE_WORKER_ID } from './generalImageC
 import { generalImageMoney, generalImageMoney as generalImageModelMoney } from './generalImageMoney';
 export { generalImageMoney as generalImageModelMoney } from './generalImageMoney';
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+import { AGY_PLAN_USE } from '@/lib/automation/generalImage/agyPlan';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { durationText, runningClockText } from '@/lib/shell/timeFormat';
 import type { GeneralImageAttempt, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -291,6 +292,7 @@ export function generalImageHoldPointCopy(point: 'before-planner' | 'before-crit
     : point === 'before-critic' ? GENERAL_IMAGE_SETUP_COPY.heldBeforeCritic
       : GENERAL_IMAGE_SETUP_COPY.heldBeforeImageEdit;
   if (point !== 'before-image-edit' || !worker?.imageService) return base;
+  if (worker.imageService.provider === 'agy') return `${base} ${worker.imageService.provider} / ${worker.imageService.model}: ${AGY_PLAN_USE}`;
   return `${base} ${worker.imageService.provider} / ${worker.imageService.model}: ${formatMoney(worker.imageService.maxCostMicrosPerCall)} reserved per image; the provider’s final charge could exceed it.`;
 }
 

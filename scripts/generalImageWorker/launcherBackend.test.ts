@@ -83,15 +83,24 @@ describe('General Image launcher recipient configuration', () => {
   it('takes the agy for images from its own setting, whichever tool plans, and only with agy as an image service', async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-images-')), agy = join(root, 'agy');
     try {
-      const script = '#!/bin/sh\n[ "$1" = --version ] && echo 9.9.9\nexit 0\n';
-      await writeFile(agy, script); await chmod(agy, 0o700);
-      const profile = `${String(script.length)}:${createHash('sha256').update(script).digest('hex')}:9.9.9`;
+      const install = async (version: string) => {
+        const script = `#!/bin/sh\n[ "$1" = --version ] && echo ${version}\nexit 0\n`;
+        await writeFile(agy, script); await chmod(agy, 0o700);
+        return `${String(script.length)}:${createHash('sha256').update(script).digest('hex')}:${version}`;
+      };
+      const profile = await install('1.6.4');
       const base = ['--planner-provider', 'openai', '--image-provider', 'agy', '--agy-image-executable', agy];
       const status = async (args: string[]) => (await createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration(args), { OPENAI_API_KEY: 'fixture' }, 'worker-1', vi.fn<typeof fetch>(async () => Response.json({ data: [] })))
         .status(new AbortController().signal)).imageService;
       expect(await status([...base, '--agy-image-executable-profile', profile])).toMatchObject({ provider: 'agy' });
       // Without an approval the reviewed pin still refuses this build.
       expect(await status(base)).toBeNull();
+      // An approval of the bytes is not enough: a version that was not tried is refused, also when the planner or critic names it.
+      const untried = await install('1.7.0');
+      expect(await status([...base, '--agy-image-executable-profile', untried])).toBeNull();
+      const named = (side: string) => createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration(['--planner-provider', side === 'planner' ? 'agy-cli' : 'openai', ...(side === 'critic' ? ['--critic-provider', 'agy-cli'] : []),
+        '--image-provider', 'agy', `--${side}-executable`, agy, `--${side}-executable-profile`, untried]), { OPENAI_API_KEY: 'fixture' }, 'worker-1', vi.fn<typeof fetch>(async () => Response.json({ data: [] }))).status(new AbortController().signal);
+      for (const side of ['planner', 'critic']) expect((await named(side)).imageService).toBeNull();
     } finally { await rm(root, { recursive: true, force: true }); }
     for (const bad of [['--image-provider', 'gemini', '--agy-image-executable', '/opt/agy'], ['--image-provider', 'none', '--agy-image-executable', '/opt/agy'], ['--image-provider', 'agy', '--agy-image-executable', 'agy']]) {
       expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', ...bad])).toThrow('--agy-image-executable');

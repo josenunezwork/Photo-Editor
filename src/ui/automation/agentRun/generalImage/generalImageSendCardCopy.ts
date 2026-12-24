@@ -1,4 +1,5 @@
 import type { WholePhotoRoute } from '@/automationRuntime/generalImage/imageRouteAvailability';
+import { AGY_PLAN_USE } from '@/lib/automation/generalImage/agyPlan';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { GeneralImageExtraData, GeneralImageExtraKind } from './generalImageSendDisclosure';
 
@@ -64,7 +65,7 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   /** The person's own agy setup cannot be left out of a call that goes through their sign-in. */
   agyOwnRules: 'Your own Antigravity rules and hooks apply to these calls.',
   /** Google's terms and plans page as read on 2026-12-24 (docs/adr/draft-pw-agy-in-app.md); the Power screen says the same before the choice. */
-  agyTerms: 'Google may review what is sent and use it to improve its products unless you opt out in Antigravity’s settings. It uses your plan, and is not billed unless AI credits are turned on.',
+  agyTerms: 'Google may review what is sent and use it to improve its products unless you opt out in Antigravity’s settings. ' + AGY_PLAN_USE,
   /** The disclosure that holds raw identifiers, hold terms and the full setup sharing notes. */
   whatLeavesDevice: 'What leaves this device',
   /**
@@ -95,6 +96,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
     `Image service: ${rawServiceName} (up to ${holdAmount} reserved per image; an empty reply may retry once within your image limit; you pay what the service reports).`,
   sharedImageServiceRegionalDetail: (rawServiceName: string, cropHoldAmount: string, fullHoldAmount: string) =>
     `Image service: ${rawServiceName} (up to ${cropHoldAmount} reserved per crop; whole-photo edits require a separate click and reserve up to ${fullHoldAmount}; an empty reply may retry once within your image limit; you pay what the service reports).`,
+  /** The person's own Antigravity: no price to reserve, and none the app could report afterwards. */
+  sharedImageServiceAgyDetail: (rawServiceName: string) => `Image service: ${rawServiceName}. ${AGY_PLAN_USE} The image limit does not cover it.`,
   referencePhotos: 'Reference photos',
   addReferencePhoto: 'Add a reference',
   chooseFile: 'Choose a file…',

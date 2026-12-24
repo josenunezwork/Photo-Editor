@@ -1,6 +1,7 @@
 // Words and pure decisions for the desktop Power screen (docs/adr/2082-draft-adr-one-screen-says-what-drives-the-mac-app.md).
 // "Forget" is the verb for a stored key, as in ADR 0265: it deletes the key from this computer.
 
+import { AGY_PLAN_USE } from '@/lib/automation/generalImage/agyPlan';
 import type {
   DesktopAccountCliId, DesktopEngineConfigure, DesktopEnginePictures, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DESKTOP_KEY_TEST_RESULTS,
 } from '@/lib/platform/host/desktopBridgeContract';
@@ -45,6 +46,8 @@ export const ACCOUNTS_COPY = Object.freeze({
   picturesNoKey: 'Its key is gone, so pictures are off',
   picturesNotAllowed: 'Not allowed to spend yet, so pictures are off',
   picturesNoTool: (name: string) => `${name} isn’t ready on this Mac, so pictures are off`,
+  /** Added to why the installed version of a tool is refused for pictures. */
+  picturesOff: 'Pictures are off.',
   /** The Preferences switch “Allow paid images” is off, which applies on top of the choice here. */
   paidImagesOff: 'Paid images are off in Preferences',
   backup: (name: string) => `${name} if it fails`,
@@ -135,7 +138,7 @@ export function cantTellNextStep(id: DesktopAccountCliId): string {
   return `Open Terminal and run ${CLI_COMMAND[id]} once to sign in.`;
 }
 
-type CliState = { readonly id: DesktopAccountCliId; readonly installed: boolean; readonly signedIn: 'yes' | 'no' | 'unknown'; readonly refusedAt?: string };
+type CliState = { readonly id: DesktopAccountCliId; readonly installed: boolean; readonly version?: string; readonly signedIn: 'yes' | 'no' | 'unknown'; readonly refusedAt?: string };
 
 /**
  * Whether Ask has a planner that is confirmed to work, and if not, why and what the person can do.
@@ -227,7 +230,7 @@ export const PICTURE_SOURCES = Object.freeze({
   agy: { id: 'agy', name: CLI_NAMES.agy, cost: 'Uses your plan · best for small edits', account: { cli: 'agy' }, consent: {
     lines: [
       'When you send a request, Ask can send your photo or parts of it, and an instruction based on your words, to Google through your Antigravity account.',
-      'Google may review what is sent and use it to improve its products unless you opt out in Antigravity’s settings. It uses your plan, and is not billed unless AI credits are turned on.',
+      `Google may review what is sent and use it to improve its products unless you opt out in Antigravity’s settings. ${AGY_PLAN_USE}`,
     ],
     yes: ACCOUNTS_COPY.useAntigravity,
   } },

@@ -6,7 +6,8 @@ import { CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1, creativeAssignmentFollowUpV1 } 
 import { isAskKeepConfirmation, isAskRepeatOnOtherPhotos } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { readDraftScopeFollowUpV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
-import { generalImageSpendCopy, generalImageStopSettlementCopy, generalImageUnconfirmedHoldCopy } from '@/lib/automation/generalImage/imageSpend';
+import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_UNCONFIRMED, usedAgyPlan } from '@/lib/automation/generalImage/agyPlan';
+import { generalImageReceiptLines, generalImageStopSettlementCopy, generalImageUnconfirmedHoldCopy } from '@/lib/automation/generalImage/imageSpend';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { findLayerById } from '@/model/Layer';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
@@ -752,7 +753,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       : Math.max(0, activeAssignmentAllowance - state.view.imageCostMicros))
     : maxCostMicros;
   // Paid images count as on only while this run was started with them and holds a positive allowance.
-  const engineTurnRouteLine = state.view?.taskId ? askTurnRouteLine({ route: 'engine', imageAllowanceMicros: allowImageServices ? effectiveAllowance : 0 }) : null;
+  const engineTurnRouteLine = state.view?.taskId ? askTurnRouteLine({ route: 'engine', imageAllowanceMicros: allowImageServices ? effectiveAllowance : 0, agyPlan: imageService?.provider === 'agy' }) : null;
   const syncedSnapshotAllowance = state.view?.spendSnapshot?.allowanceMicros ?? null;
   useEffect(() => {
     if (syncedSnapshotAllowance === null) return;
@@ -769,7 +770,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const allowanceDisclosure = state.view && effectiveAllowance !== null
     ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, effectiveAllowance, imageService, typicalImageMicros)
     : generalImageCostDisclosure(maxCostMicros, imageService, typicalImageMicros);
-  const costDisclosure = [allowanceDisclosure, ...(state.view?.imageReceipts ?? []).map(generalImageSpendCopy)].join(' ');
+  const costDisclosure = [allowanceDisclosure, ...generalImageReceiptLines(state.view?.imageReceipts)].join(' ');
   const imageHoldCopy = allowImageServices && imageService ? generalImageServiceHoldCopy(imageService, typicalImageMicros) : null;
   const continuationDisabledReason = useMemo(() => {
     if (ledgerBlockedReason) return ledgerBlockedReason;
@@ -2626,7 +2627,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           <h4 className="text-[12px] font-medium text-primary">{COPY.unconfirmedHoldsHeading}</h4>
           {view!.unconfirmedHolds!.map(hold => (
             <div key={hold.reservationId} className="grid gap-1">
-              <p className="text-[12px] leading-5 text-primary">{generalImageUnconfirmedHoldCopy(hold.reservedMicros, 1)}</p>
+              <p className="text-[12px] leading-5 text-primary">{hold.reservedMicros === AGY_IMAGE_NOMINAL_CEILING_MICROS ? AGY_PLAN_UNCONFIRMED : generalImageUnconfirmedHoldCopy(hold.reservedMicros, 1)}</p>
               <button
                 type="button"
                 data-general-image-clear-unconfirmed={hold.reservationId}
@@ -2634,7 +2635,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 disabled={!!view?.transitionPending}
                 onClick={() => void state.controller?.clearUnconfirmedHold?.(hold.reservationId, hold.assignmentId)}
               >
-                {COPY.clearUnconfirmedHold(generalImageMoney(hold.reservedMicros))}
+                {hold.reservedMicros === AGY_IMAGE_NOMINAL_CEILING_MICROS ? COPY.clearUnconfirmedAgy : COPY.clearUnconfirmedHold(generalImageMoney(hold.reservedMicros))}
               </button>
             </div>
           ))}
@@ -3076,12 +3077,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                   ? snapshot.calls.some(call => call.status === 'settled' && (call.estimated === true || call.costStatus === 'upper-bound'))
                     || (snapshot.unmatched ?? []).some(entry => entry.estimated)
                   : (view.imageReceipts ?? []).some(receipt => receipt.costStatus === 'upper-bound');
+                const agyPlan = usedAgyPlan(view);
                 const settling = view.stopSettlement?.status === 'settling';
                 const hasStopSentence = view.phase === 'stopped' && view.stopSettlement !== null && view.stopSettlement !== undefined;
                 const spendText = hasStopSentence
-                  ? generalImageStopSettlementCopy(view.stopSettlement!)
-                  : generalImageTerminalSpentCopy(spentMicros, effectiveAllowance, hasEstimatedSpend);
-                const heldText = !hasStopSentence && heldMicros > 0 ? generalImageTerminalHeldCopy(heldMicros) : null;
+                  ? generalImageStopSettlementCopy(view.stopSettlement!, agyPlan)
+                  : generalImageTerminalSpentCopy(spentMicros, effectiveAllowance, hasEstimatedSpend, agyPlan);
+                const heldText = !hasStopSentence && heldMicros > (agyPlan ? 999 : 0) ? generalImageTerminalHeldCopy(heldMicros) : null;
                 const canContinueStopped = view.phase === 'stopped' && view.canContinue;
                 const startAgainReason = settling
                   ? null

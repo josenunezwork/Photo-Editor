@@ -19,14 +19,15 @@ const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
 /** An agy that answers `--version` and `login --status`, and runs `body` for an edit; `reply.jpg` is the picture it makes. */
-async function fakeAgy(body: string, signedIn = true, asksGate = true) {
+async function fakeAgy(body: string, signedIn = true, asksGate = true, version = '1.6.4') {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gia-agy-service-'))), path = join(root, 'agy'), results = join(root, 'brain');
   roots.push(root);
   await mkdir(join(results, ID), { recursive: true });
   const script = `#!${process.execPath}
 const fs = require('fs'), path = require('path'), root = ${JSON.stringify(root)}, folder = path.join(${JSON.stringify(results)}, ${JSON.stringify(ID)});
 const args = process.argv.slice(2);
-if (args[0] === '--version') { console.log('9.9.9'); process.exit(0); }
+if (args[0] === '--version') { console.log('${version}'); process.exit(0); }
+if (args[0] === 'login') fs.writeFileSync(path.join(root, 'asked-sign-in'), '');
 if (args[0] === 'login') process.exit(${signedIn ? '0' : '1'});
 fs.appendFileSync(path.join(root, 'calls'), JSON.stringify(process.cwd()) + '\\n');
 const reply = response => process.stdout.write(JSON.stringify({ event: 'result', result: { conversation_id: ${JSON.stringify(ID)}, status: 'SUCCESS', response } }) + '\\n');
@@ -47,10 +48,11 @@ ${body}
 `;
   await writeFile(path, script);
   await chmod(path, 0o700);
-  const profile = { version: 'test', versionLine: '9.9.9', bytes: (await stat(path)).size, sha256: createHash('sha256').update(script).digest('hex') };
-  const service = createAgyImageService({ executablePath: path, executableProfile: profile, process: { resultRoot: results, retryWaitMs: 1, killGraceMs: 100 } });
+  const profile = { version: 'test', versionLine: version, bytes: (await stat(path)).size, sha256: createHash('sha256').update(script).digest('hex') };
+  const said: string[] = [];
+  const service = createAgyImageService({ onUnavailable: reason => { said.push(reason); }, executablePath: path, executableProfile: profile, process: { resultRoot: results, retryWaitMs: 1, killGraceMs: 100 } });
   const calls = () => readFile(join(root, 'calls'), 'utf8').then(text => text.trim().split('\n').map(line => JSON.parse(line) as string), () => []);
-  return { root, service, calls };
+  return { root, service, calls, said };
 }
 
 const WIDTH = 512, HEIGHT = 400, BOX = { x: 312, y: 216, w: 48, h: 40 };
@@ -87,6 +89,24 @@ const never = () => new AbortController().signal;
 const failureOf = (promise: Promise<unknown>) => promise.then(() => { throw new Error('Expected a failure.'); }, (error: unknown) => error as ImageServiceFailure);
 
 describe('agy image service', () => {
+  it.each([
+    ['1.7.0', /^Antigravity 1\.7\.0 hasn’t been checked with this app, so it can’t make pictures here\. Checked versions: 1\.5\.15 and 1\.6\.4\.$/],
+    ['1.6.40', /^Antigravity 1\.6\.40 hasn’t/],
+    ['1.6.4 beta', /^This version of Antigravity hasn’t/],
+    // The reviewed version's number on other bytes than the reviewed ones.
+    ['1.5.15', /not the build approved/],
+  ])('refuses agy %s by its own version line before it is asked anything or given a picture, although the run approved its bytes', async (version, sentence) => {
+    const agy = await fakeAgy(EDIT, true, true, version), { request } = photo();
+    const status = await failureOf(agy.service.status(never()));
+    expect(status).toMatchObject({ kind: 'model-unavailable', dispatch: 'notSent' });
+    expect(status.message).toMatch(sentence);
+    const imageService = { provider: 'agy' as const, model: 'gemini-nano-banana-3', maxCostMicrosPerCall: 1, executionRevision: AGY_IMAGE_EXECUTION_REVISION };
+    expect(await failureOf(agy.service.imageEdit({ ...request, imageService }, never()))).toMatchObject({ dispatch: 'notSent', message: status.message });
+    expect(agy.said).toEqual([status.message]);
+    expect(await agy.calls()).toEqual([]);
+    await expect(access(join(agy.root, 'asked-sign-in'))).rejects.toThrow();
+  });
+
   it('changes no pixel outside the edit area, at no cost, and records agy as the recipient', async () => {
     const agy = await fakeAgy(EDIT), { source, request } = photo(), signal = never();
     const imageService = await agy.service.status(signal);
@@ -108,7 +128,8 @@ describe('agy image service', () => {
     expect({ outside, changed: inside > BOX.w * BOX.h / 2 }).toEqual({ outside: 0, changed: true });
     expect(outcome.receipt).toMatchObject({ chargedMicros: 0, costStatus: 'reported', usageStatus: 'no-charge-reported', disclosure: { scope: 'crop' } });
     expect(outcome.record).toMatchObject({ chargedMicros: 0 });
-    expect(outcome.rawResult.summary).toContain('Google through your Antigravity sign-in, not billed');
+    expect(outcome.rawResult.summary).toMatch(/Made by Google with your Antigravity plan\. This app doesn’t charge for it and can’t see whether Google counts it as plan usage or AI credits\.$/);
+    expect(outcome.rawResult.summary).not.toMatch(/not billed|free|no cost/i);
     // The share the person is asked about is measured from this same window.
     const { crop } = record.mock.calls[0]![0];
     expect(sentPhotoShare({ ...request, imageService }, 1)).toBeCloseTo(crop.width * crop.height / (WIDTH * HEIGHT), 5);

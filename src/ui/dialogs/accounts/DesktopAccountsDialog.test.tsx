@@ -437,7 +437,9 @@ describe('Power screen choices', () => {
       await flush();
       expect(f.actions.configureEngine).not.toHaveBeenCalled();
       const question = row('[data-power-spend="pictures"]');
-      expect(question.textContent).toMatch(/photo.*Google.*Antigravity account.*improve its products.*opt out.*your plan.*AI credits/u);
+      expect(question.textContent).toMatch(/photo.*Google.*Antigravity account.*improve its products.*opt out.*Uses your Antigravity plan\. This app doesn’t charge for it and can’t see whether Google counts it as plan usage or AI credits\./u);
+      // The app cannot see the account, and nothing but its own checks stands around agy: neither is claimed.
+      expect(question.textContent).not.toMatch(/not billed|free|no extra cost|sandbox|isolat|secure|protected|only the/iu);
       expect(question.getAttribute('aria-label')).toMatch(/Google/u);
       expect(document.activeElement).toBe(within(question).getByRole('button', { name: COPY.notNow }));
       fireEvent.click(within(question).getByRole('button', { name: COPY.useAntigravity }));
@@ -446,6 +448,18 @@ describe('Power screen choices', () => {
       expect(card('pictures').textContent).toContain(PICTURE_SOURCES.agy.name);
       expect(card('pictures').querySelector('[data-power-line]')?.getAttribute('data-power-line')).toBe('plain');
       expect(row('[data-cli-row="agy"]').querySelector('[data-power-badge="pictures"]')).not.toBeNull();
+    });
+
+    it('says that an installed version the app was not checked with makes no pictures, and names it', async () => {
+      await open(ON, ON, { version: '1.7.0' });
+      expect(card('pictures').textContent).toContain('Antigravity 1.7.0 hasn’t been checked with this app, so it can’t make pictures here. Checked versions: 1.5.15 and 1.6.4. Pictures are off.');
+      expect(card('pictures').querySelector('[data-power-line]')?.getAttribute('data-power-line')).toBe('warn');
+    });
+
+    it('says nothing of the kind for a checked version', async () => {
+      await open(ON, ON, { version: '1.6.4' });
+      expect(card('pictures').textContent).toContain(PICTURE_SOURCES.agy.cost);
+      expect(card('pictures').textContent).not.toContain('checked');
     });
 
     it('Not Now changes nothing', async () => {

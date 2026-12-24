@@ -1,6 +1,7 @@
 import { generalImageReceiptFromResult } from '@/lib/automation/generalImage/imageReceipt';
 import { imageProviderRefusalOfReason } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
+import { usedAgyPlan } from '@/lib/automation/generalImage/agyPlan';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { GeneralImageAllowanceMismatchError, GeneralImageImageServiceError, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
@@ -404,7 +405,7 @@ export function createGeneralImageSpendLedger(
         || nextSettlement.heldMicros !== prevHeld
         || nextSettlement.unconfirmedMicros !== prevUnconfirmed)
     ) {
-      ports.journal(generalImageStopSettlementCopy(nextSettlement));
+      ports.journal(generalImageStopSettlementCopy(nextSettlement, usedAgyPlan(ports.view())));
     }
   };
 
@@ -607,7 +608,7 @@ export function createGeneralImageSpendLedger(
       ...(settlement ? { stopSettlement: settlement } : {}),
       ...(appendedReceipt ? { imageReceipts: [...(ports.view().imageReceipts ?? []), appendedReceipt] } : {}),
     });
-    if (settlement) ports.journal(generalImageStopSettlementCopy(settlement));
+    if (settlement) ports.journal(generalImageStopSettlementCopy(settlement, usedAgyPlan(ports.view())));
   };
 
   /**

@@ -198,11 +198,16 @@ describe('the start command copied for an engine set to one fixed version', () =
   it('images through agy beside another planner use the agy that is installed, and one that cannot be read never stops the start', async () => {
     const saved = (path: string): EngineSettings => ({ 'planner-provider': 'claude-cli', 'planner-executable': tool('claude'), 'planner-executable-profile': 'installed', 'image-provider': 'agy', 'agy-image-executable': path });
     const start = async (path: string) => {
-      const { args, notes } = await resolveInstalledProfiles((await prepareEngineLaunch(mergeEngineSettings([], saved(path)), testPorts(), [])).args);
-      return { notes, setup: generalImageLauncherBackendConfiguration(args) };
+      const launch = await prepareEngineLaunch(mergeEngineSettings([], saved(path)), testPorts(), []);
+      const { args, notes } = await resolveInstalledProfiles(launch.args);
+      return { notes, detail: launch.checks.find(check => check.name === 'Image service')!.detail, setup: generalImageLauncherBackendConfiguration(args) };
     };
     const good = await start(tool('agy'));
     expect(good.setup).toMatchObject({ plannerProvider: 'claude-cli', imageProvider: 'agy', imageCost: 1, agyImageExecutable: tool('agy'), agyImageExecutableProfile: { versionLine: '1.0.0', followsInstall: true } });
+    // The stand-in calls itself 1.0.0, which was never tried: the start says so by name, and the image service refuses it.
+    expect(good.notes.at(-1)).toBe('Antigravity 1.0.0 hasn’t been checked with this app, so it can’t make pictures here. Checked versions: 1.5.15 and 1.6.4.');
+    expect(good.detail).toMatch(/your own Antigravity plan\. This app charges nothing for it and cannot see whether Google counts it/u);
+    expect(good.detail).not.toMatch(/not billed|free/iu);
     const bad = await start(tool('no-such-agy'));
     expect(bad.setup).toMatchObject({ imageProvider: 'agy', agyImageExecutable: tool('no-such-agy') });
     expect(bad.setup).not.toHaveProperty('agyImageExecutableProfile');

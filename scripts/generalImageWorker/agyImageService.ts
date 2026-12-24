@@ -1,11 +1,12 @@
 /**
- * Image edits through the person's signed-in agy, at no API cost. The crop, the paste, the drift correction and the
+ * Image edits through the person's signed-in agy. The crop, the paste, the drift correction and the
  * collateral gate are the Gemini service's own steps: agy only takes the place of its network call, so the same part of
  * the photo leaves the device and every pixel outside the edit area is put back from the source.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import jpeg from 'jpeg-js';
 import { isRecord } from '@/lib/guards';
+import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_RESULT, agyImageVersionRefusal } from '@/lib/automation/generalImage/agyPlan';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_SERVICE_FAILURE_COPY, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
 import { GEMINI_IMAGE_DEFAULT_MODEL, geminiMaskBox, planGeminiRequest } from '@/lib/automation/generalImage/paidImagePlan';
@@ -29,11 +30,7 @@ import { admitImageRequest, withPostedImageRequests } from './postedImageRequest
 
 /** `full-frame-v4-nb3-v1` names the Gemini window plan it shares, which `sentPhotoShare.ts` reads to measure the crop. */
 export const AGY_IMAGE_EXECUTION_REVISION = 'agy-image-full-frame-v4-nb3-v1';
-/**
- * The wire and the ledger need a hold above zero, so a call holds one millionth of a dollar and settles at zero. No
- * amount of money is behind it, as with the agy planner's nominal ceiling.
- */
-export const AGY_IMAGE_NOMINAL_CEILING_MICROS = 1;
+export { AGY_IMAGE_NOMINAL_CEILING_MICROS };
 /** agy answers in about a megapixel; anything past this is not decoded. */
 const MAX_REPLY_PIXELS = 2_000_000;
 const MAX_REPLY_ASPECT_CHANGE = 1.08;
@@ -42,7 +39,6 @@ const REPLY_JPEG_QUALITY = 95;
 const PIPELINE_WAIT_MS = AGY_IMAGE_WALL_MS + 30_000;
 /** How long a status answer trusts the last sign-in check; an edit always asks again. */
 const SIGN_IN_TRUST_MS = 30_000;
-const NOT_BILLED = 'Made by Google through your Antigravity sign-in, not billed.';
 
 export interface AgyImageServiceOptions {
   readonly executablePath?: string;
@@ -91,7 +87,7 @@ async function onCanvas(bytes: Uint8Array, canvas: Size, signal: AbortSignal): P
   return Buffer.from(jpeg.encode({ data: mapGeminiFullFrame(pixels, mapping), width: canvas.width, height: canvas.height }, REPLY_JPEG_QUALITY).data);
 }
 
-/** Every call that may have reached agy settles at $0, whatever came of it. */
+/** The app's own ledger: every call that may have reached agy settles at $0, whatever came of it. What Google counts is not known here. */
 function notBilled<T extends object>(target: T): T {
   return attachAdapterSettlementEvidence(target, { quoteMicros: AGY_IMAGE_NOMINAL_CEILING_MICROS, subscriptionNotBilled: true });
 }
@@ -149,19 +145,27 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
     throw new ImageServiceFailure(kind, 'notSent', reason);
   };
 
-  /** The approved agy build, unchanged since it was measured, and signed in. Sends nothing. */
+  /**
+   * An agy build of a version this app was tried with, unchanged since it was measured, and signed in. Sends nothing.
+   * Whichever setting named the build, its own `--version` line decides; the reviewed version must also be the reviewed bytes.
+   */
   async function ready(signal: AbortSignal, askAgain: boolean): Promise<VerifiedClaudeExecutable> {
     const deadline = performance.now() + 15_000;
     let executable = verified;
+    const profile = options.executableProfile ?? AGY_CLI_PROFILE;
     try {
       if (executable) await recheckClaudeExecutable(executable, signal, deadline);
-      else executable = await verifyAgyExecutable(path, signal, deadline, options.executableProfile ?? AGY_CLI_PROFILE);
+      else executable = await verifyAgyExecutable(path, signal, deadline, profile);
     } catch (error) {
       verified = null;
       signal.throwIfAborted();
       return unavailable(isRecord(error) && error.code === 'ENOENT' ? 'agy is not installed.'
         : error instanceof PlannerExecutableProfileError ? 'The installed agy is not the build approved for this run.' : 'agy could not be checked.', 'model-unavailable');
     }
+    // The check above has just proved that this build prints exactly the profile's version line.
+    const refusal = agyImageVersionRefusal(profile.versionLine);
+    if (refusal !== null) return unavailable(refusal, 'model-unavailable');
+    if (profile.versionLine === AGY_CLI_PROFILE.versionLine && profile.sha256 !== AGY_CLI_PROFILE.sha256) return unavailable('The installed agy is not the build approved for this run.', 'model-unavailable');
     verified = executable;
     if (askAgain || performance.now() - signedInAt > SIGN_IN_TRUST_MS) {
       signedInAt = -Infinity;
@@ -215,7 +219,7 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
         await outside(recordImageEscalation, { ...body, recipient: IMAGE_ESCALATION_RECIPIENTS.agy, executionRevision: descriptor.executionRevision, quotedMicros: 0 }, auditSignal);
         return true;
       }, () => pipeline.imageEdit({ ...request, imageService: borrowed, maxCostMicros: borrowed.maxCostMicrosPerCall }, signal))));
-      return notBilled({ ...result, summary: `${result.summary} ${NOT_BILLED}`, chargedMicros: 0, costStatus: 'reported' as const, ...(disclosure ? { disclosure } : {}) });
+      return notBilled({ ...result, summary: `${result.summary} ${AGY_PLAN_RESULT}`, chargedMicros: 0, costStatus: 'reported' as const, ...(disclosure ? { disclosure } : {}) });
     } catch (error) {
       if (ended instanceof AgyImageFailure) throw processFailure(ended);
       if (ended instanceof ImageServiceFailure) throw ended;

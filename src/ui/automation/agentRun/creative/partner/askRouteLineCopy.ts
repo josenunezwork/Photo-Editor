@@ -8,6 +8,9 @@ export const ASK_ROUTE_LINE_COPY = Object.freeze({
     : `Image engine · about ${minutes <= 1 ? 'a minute' : `${minutes.toString()} minutes`}`,
   /** Display only: the person's own per-request image cap, never a price this app invented, and the service it pays. */
   upTo: (micros: number, service: string | null): string => ` · up to ${generalImageMoney(micros)} for paid images${service === null ? '' : ` from ${service}`}`,
+  /** Pictures through the person's own Antigravity: their limit here is not a price for them. */
+  agyPlan: ' · pictures use your Antigravity plan',
+  turnEngineAgyPlan: 'Sent to the image engine · pictures use your Antigravity plan',
   /** Under a sent turn, for the whole turn and on its result: Ask ran it here and sent nothing. */
   turnOnDevice: 'On this device · nothing sent',
   /** Under a sent engine turn: the run's own image allowance, never a price this app invented. */

@@ -1,4 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_REQUEST, AGY_PLAN_USE } from '@/lib/automation/generalImage/agyPlan';
 import { generalImageMoney } from './generalImageMoney';
 export { generalImageMoney } from './generalImageMoney';
 import type { GeneralImageActiveRequest, GeneralImageMeasurement, GeneralImageTaskPhase, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -46,6 +47,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   startAgain: 'Start Again',
   unconfirmedHoldsHeading: 'Unconfirmed holds',
   clearUnconfirmedHold: (amount: string) => `I checked my provider account: clear this (${amount})`,
+  clearUnconfirmedAgy: 'Clear this request',
   spendLedgerUnreadable: 'The spending record could not be read. Check your provider account before starting another request.',
   spendLedgerLocked: 'The spending record is in use or unavailable. Your photo is unchanged. Check other requests and try again.',
   startNewSpendingRecord: 'Start a new spending record',
@@ -144,6 +146,7 @@ function positiveMicros(value: number | null | undefined): number | null {
  * The one paid-cost line beside every control that can start paid image work: "About $0.13 · never more than $1.50".
  * The cap is the reservation the controller takes; the word "held" never appears on a control's face. Several
  * images or a turn's tries lead the line ("3 images · …", "Up to 2 tries · …"); the typical cost is per image.
+ * A picture through the person's Antigravity has no price the app knows, so that line names the plan and no amount.
  */
 export function formatGeneralImagePaidCost(input: Readonly<{
   capMicros: number;
@@ -160,9 +163,12 @@ export function formatGeneralImagePaidCost(input: Readonly<{
   if (images > 1) parts.push(countNoun(images, 'image'));
   // A turn that declares extra calls always says its tries, also when only one fits what is left.
   if (tries !== null) parts.push(tries > 1 ? `up to ${String(tries)} tries` : '1 try');
-  // The typical figure is what one image usually costs; never show "about" above the cap.
-  if (typical !== null) parts.push(`about ${generalImageMoney(Math.min(cap, typical * images))}`);
-  parts.push(`never more than ${generalImageMoney(cap)}`);
+  if (cap <= images * (tries ?? 1) * AGY_IMAGE_NOMINAL_CEILING_MICROS) parts.push('uses your Antigravity plan');
+  else {
+    // The typical figure is what one image usually costs; never show "about" above the cap.
+    if (typical !== null) parts.push(`about ${generalImageMoney(Math.min(cap, typical * images))}`);
+    parts.push(`never more than ${generalImageMoney(cap)}`);
+  }
   const line = parts.join(' · ');
   return `${line.charAt(0).toUpperCase()}${line.slice(1)}`;
 }
@@ -187,6 +193,7 @@ export function generalImageServiceHoldCopy(
   typicalMicros: number | null = null,
 ): string {
   if (!service) return '';
+  if (service.provider === 'agy') return AGY_PLAN_USE;
   const typical = typicalMicros !== null && Number.isSafeInteger(typicalMicros) && typicalMicros > 0
     ? ` (about ${generalImageMoney(typicalMicros)} so far)`
     : '';
@@ -210,7 +217,10 @@ export function generalImageTerminalSpentCopy(
   spentMicros: number,
   allowanceMicros: number | null,
   estimated = false,
+  /** The request used the person's Antigravity (`usedAgyPlan`), whose charges, if any, the app cannot see. */
+  agyPlan = false,
 ): string {
+  if (agyPlan) return spentMicros <= 0 ? AGY_PLAN_REQUEST : `${generalImageTerminalSpentCopy(spentMicros, allowanceMicros, estimated)} ${AGY_PLAN_REQUEST}`;
   if (spentMicros <= 0) return 'Nothing was spent.';
   const word = estimated ? 'estimated' : 'spent';
   if (allowanceMicros !== null && allowanceMicros > 0) {
@@ -247,6 +257,8 @@ export function generalImageAssignmentCostDisclosure(
   typicalMicros: number | null = null,
 ): string {
   const remaining = Math.max(0, allowanceMicros - reservedMicros);
+  // Only agy holds sum to less than a tenth of a cent: nothing of the limit is used.
+  if (service?.provider === 'agy' && reservedMicros < 1_000) return generalImageCostDisclosure(allowanceMicros, service, typicalMicros);
   const reservation = `${generalImageMoney(reservedMicros)} reserved or used from the image-service limit this request and its follow-ups share; ${generalImageMoney(remaining, 'left')} remains.`;
   return `${reservation}${serviceReservation(service, typicalMicros)}`;
 }

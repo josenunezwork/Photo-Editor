@@ -1040,7 +1040,19 @@ it('says on the card that the person\'s own Antigravity rules and hooks apply, w
   const sentence = (imageProvider: string, cropFirst: boolean) => describeGeneralImageSendRecipients({ plannerLabel: null, plannerPaidLimit: null, imageServiceActive: true, serviceLabel: null, cropFirst, imageProvider }).imageServiceSentence;
   for (const cropFirst of [true, false]) {
     expect(sentence('agy', cropFirst)).toContain('Your own Antigravity rules and hooks apply to these calls.');
-    expect(sentence('agy', cropFirst)).toMatch(/Google may review .* improve its products unless you opt out in Antigravity’s settings\..*uses your plan.*not billed unless AI credits are turned on\./u);
+    expect(sentence('agy', cropFirst)).toMatch(/Google may review .* improve its products unless you opt out in Antigravity’s settings\..Uses your Antigravity plan\. This app doesn’t charge for it and can’t see whether Google counts it as plan usage or AI credits\./u);
     for (const other of ['gemini', 'openai']) expect(sentence(other, cropFirst)).not.toMatch(/Antigravity|improve its products|AI credits/u);
   }
+});
+
+it('names no price for a picture through the person\'s Antigravity, beside Send or in the details', () => {
+  const base = codexGeminiWorker();
+  const worker = { ...base, imageService: { ...base.imageService!, provider: 'agy' as const, model: 'gemini-nano-banana-3', maxCostMicrosPerCall: 1 } };
+  const { container } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={worker}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices
+    maxImageCostMicros={500_000} remainingImageAllowanceMicros={400_000} paidHoldSummary={generalImagePaidHoldSummary(1, 1)} hasMarkedArea
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Uses your Antigravity plan');
+  expect(container.querySelector('[data-general-image-shared-service="true"]')?.textContent)
+    .toBe('Image service: agy / gemini-nano-banana-3. Uses your Antigravity plan. This app doesn’t charge for it and can’t see whether Google counts it as plan usage or AI credits. The image limit does not cover it.');
 });

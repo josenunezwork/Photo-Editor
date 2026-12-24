@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { agyImageVersionRefusal } from '@/lib/automation/generalImage/agyPlan';
 import type { GeneralImageProvider } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { isGeneralImageEngineCarry, type GeneralImageEnginePinSide, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { AGY_IMAGE_NOMINAL_CEILING_MICROS } from './agyImageService';
@@ -57,7 +58,7 @@ export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'routine-reasoning-effort', 'repair-reasoning-effort', 'critic-reasoning-effort', 'expert-critic-reasoning-effort',
   'planner-turn-timeout-sec', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
   'image-provider', 'image-providers', 'image-cost-micros', 'image-best-of',
-  // The installed agy that makes images when another tool plans; whatever build is there at the start is the one approved for the run.
+  // The installed agy that makes images when another tool plans. The build there at the start is held for the run; its version must be one of AGY_IMAGE_VERSIONS.
   'agy-image-executable',
   'sam31-python', 'sam31-checkpoint', 'sam31-code-root', 'sam31-coreml',
   'lama-python', 'lama-weights', 'lama-runner',
@@ -152,7 +153,7 @@ export function defaultEngineImageService(args: readonly string[], available: Re
     // Read the route from `result`, so the provider chosen automatically above counts. Gemini refuses a whole-photo or
     // reference call below GEMINI_IMAGE_MIN_RESERVATION_MICROS, which covers the default model's price bound.
     const route = flag(result, 'image-provider') ?? flag(result, 'image-providers');
-    if (route?.trim() === 'agy') return result; // on without a price: agy bills no call
+    if (route?.trim() === 'agy') return result; // on without a price: agy has no price here
     const includesGemini = route?.split(',').some(value => value.trim() === 'gemini');
     result.push('--image-cost-micros', includesGemini ? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS) : '500000');
   }
@@ -236,8 +237,8 @@ export async function resolveInstalledProfiles(
     // Images are extra: an agy that cannot be read leaves them on the reviewed pin, which refuses it, and the engine still starts.
     const profile = await resolveProfile('agy-cli', agyImages).catch(() => null);
     if (profile !== null) resolved.push('--agy-image-executable-profile', FOLLOWS_INSTALL_PREFIX + profile);
-    notes.push(profile === null ? 'The agy for images could not be checked, so it makes none in this run.'
-      : `Using the agy build that is installed for images, not the reviewed pin: ${profile.split(':').slice(0, 2).join(' bytes, sha256 ')}.`);
+    const refusal = profile === null ? 'The agy for images could not be checked, so it makes none in this run.' : agyImageVersionRefusal(profile.split(':').slice(2).join(':'));
+    notes.push(refusal ?? `Using the agy build that is installed for images, not the reviewed pin: ${profile!.split(':').slice(0, 2).join(' bytes, sha256 ')}.`);
   }
   return { args: resolved, notes };
 }
@@ -1315,7 +1316,7 @@ function imageServiceCheck(
   const { provider, ceiling } = config;
   const billed = (config.providers ?? [provider]).find(candidate => candidate !== 'agy');
   if (!billed) {
-    return { name, ok: true, detail: 'On: agy, on your own agy sign-in, not billed per image. Your own Antigravity rules and hooks apply to these calls. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.' };
+    return { name, ok: true, detail: 'On: agy, on your own Antigravity plan. This app charges nothing for it and cannot see whether Google counts it as plan usage or AI credits. Your own Antigravity rules and hooks apply to these calls. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.' };
   }
   const perRequest = `up to ${dollars(ceiling)} per image request`;
   const missingProvider = (config.providers ?? [provider]).find(candidate => candidate === 'agy' ? false : candidate === 'gemini' ? !credentials.hasGeminiKey : !credentials.hasOpenAIKey);
@@ -1333,7 +1334,7 @@ function imageServiceCheck(
       fix: `Start the engine with the photo-editor keys so ${envVarNames} is set (${PHOTO_EDITOR_KEYS_COMMAND}), set credential-source to photo-editor-session, or remove image-cost-micros.`,
     };
   }
-  const chargeNote = (provider === 'agy' ? 'agy images are not billed; the limit is for the next service. Your own Antigravity rules and hooks apply to agy calls. ' : '') + imageServiceChargeNote(billed, recordedCharges?.[billed]);
+  const chargeNote = (provider === 'agy' ? 'agy images use your own Antigravity plan: the limit does not cover them, and this app cannot see whether Google counts them as plan usage or AI credits. Your own Antigravity rules and hooks apply to agy calls. ' : '') + imageServiceChargeNote(billed, recordedCharges?.[billed]);
   const bestOfNote = config.bestOf ? ` Best-of-${String(config.bestOf)} opt-in enabled.` : '';
   const providerSummary = config.providers ? config.providers.join(' → ') : provider;
   return { name, ok: true, detail: `On: ${providerSummary}, ${perRequest}.${bestOfNote} ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };

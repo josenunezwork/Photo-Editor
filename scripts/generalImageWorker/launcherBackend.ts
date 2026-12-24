@@ -179,7 +179,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (agyImageExecutable !== null && (imageServiceDisabled || !(imageProviders ?? [imageProvider]).includes('agy') || !isAbsolute(agyImageExecutable))) throw new Error('--agy-image-executable needs an absolute path and agy as an image provider.');
   const agyImageExecutableProfile = agyImageExecutable === null ? null : parseExecutableProfile(stringArgument('--agy-image-executable-profile'), 'agy-cli', '--agy-image-executable-profile');
   const rawCost = stringArgument('--image-cost-micros');
-  // agy bills no call, so agy alone is on without a price, and a saved price for another provider does not apply to it.
+  // agy has no price here, so agy alone is on without a price, and a saved price for another provider does not apply to it.
   const agyOnly = !imageServiceDisabled && (imageProviders ?? [imageProvider]).every(provider => provider === 'agy');
   const imageCost = agyOnly ? AGY_IMAGE_NOMINAL_CEILING_MICROS : rawCost === null ? null : Number(rawCost);
   if (imageServiceDisabled && imageCost !== null) throw new Error('Cannot set --image-cost-micros when --image-provider none is selected.');
