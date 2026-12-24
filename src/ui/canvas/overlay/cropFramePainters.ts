@@ -1,11 +1,13 @@
 /**
  * Canvas-2D painters for the Crop frame: its shade, grid, grips and the line drawn along a horizon to straighten the photo.
- * Everything takes screen-space geometry, so nothing here reads the viewport or the store.
+ * Everything but the shade takes screen-space geometry, and nothing here reads the store.
  */
 
 import type { CropOverlay } from '@/tools/cropSession';
-import type { LocalPoint, RectDragKind } from '@/ui/canvas/geometry/rectTransform';
+import type { RectShape } from '@/model/Selection';
+import { clampRectToDocument, rectHasArea, type LocalPoint, type RectDragKind } from '@/ui/canvas/geometry/rectTransform';
 import { crisp } from './markPainters';
+import type { OverlayPaintFrame } from './overlayPaintFrame';
 
 export interface ScreenBox {
   x: number;
@@ -24,7 +26,7 @@ const GRIP_WIDTH = { rest: 3, hover: 7, held: 9 } as const;
 const MIDDLE_GRIP_MIN_SIDE = 72;
 
 /** What the crop drops: dark at rest so the result reads as finished, lighter in a drag so it can be recovered by eye. */
-export function cropShadeFill(dragging: boolean): string {
+function cropShadeFill(dragging: boolean): string {
   return dragging ? 'rgba(0,0,0,0.42)' : 'rgba(0,0,0,0.62)';
 }
 
@@ -162,5 +164,32 @@ export function drawHorizonLine(context: CanvasRenderingContext2D, start: LocalP
     context.lineWidth = 1;
     context.stroke();
   }
+  context.restore();
+}
+
+export function drawCropShield({ context, document, viewport, toScreen }: OverlayPaintFrame, rect: RectShape, dragging: boolean): void {
+  if (!document) {
+    return;
+  }
+
+  const crop = clampRectToDocument(rect, document);
+
+  if (!rectHasArea(crop)) {
+    return;
+  }
+
+  const documentOrigin = toScreen({ x: 0, y: 0 });
+  const documentWidth = document.width * viewport.zoom;
+  const documentHeight = document.height * viewport.zoom;
+  const cropOrigin = toScreen({ x: crop.x, y: crop.y });
+  const cropWidth = crop.w * viewport.zoom;
+  const cropHeight = crop.h * viewport.zoom;
+
+  context.save();
+  context.fillStyle = cropShadeFill(dragging);
+  context.beginPath();
+  context.rect(documentOrigin.x, documentOrigin.y, documentWidth, documentHeight);
+  context.rect(cropOrigin.x, cropOrigin.y, cropWidth, cropHeight);
+  context.fill('evenodd');
   context.restore();
 }
