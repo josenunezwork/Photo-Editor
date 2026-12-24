@@ -26,6 +26,8 @@ export const TOOLBAR_COPY = {
   noDocument: 'Open, paste, or create a document to start editing.',
   overflowHint: 'More tools are available in this column.',
   previous: 'Show previous tools',
+  /** Headings of the More list, one for each family that has a tool in it. */
+  moreFamilies: { arrange: 'Arrange', select: 'Select', crop: 'Crop', paint: 'Paint', fill: 'Fill', retouch: 'Retouch', draw: 'Draw', view: 'View' },
   moreToolsSelected: (label: string) => label + ' is selected. Open to choose another tool.',
   moreToolsSummary: (count: number) => (
     countNoun(count, 'more tool') + ', including Lasso, Quick Selection, Pencil, Clone, and Liquify.'

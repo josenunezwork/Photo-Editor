@@ -1,6 +1,6 @@
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import type { LucideIcon } from 'lucide-react';
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { clsx } from 'clsx';
 
 import {
@@ -25,13 +25,13 @@ import { useEditorStore } from '@/state/editorStore';
 import { sameDocumentWhileDrafting, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
-import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS, toolHasFamily } from '@/model/toolRegistry';
+import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS, toolDefinition, toolHasFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { maskHintState, toolTooltipMeta } from '@/lib/shell/toolHintText';
 import { useAskAreaHint } from './askAreaHint';
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
-import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarColumnCount, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
+import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarColumnCount, toolbarGridKeyboardAction, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
 import {
   type ToolbarColorTarget,
 } from '@/lib/shell/toolbarColors';
@@ -43,8 +43,9 @@ import {
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
 } from '@/lib/shell/toolbarColorLabels';
-import { ColorSwatch, Dropdown, IconButton, Tooltip } from '@/ui/primitives';
+import { ColorSwatch, Dropdown, type DropdownItem, IconButton, Tooltip } from '@/ui/primitives';
 import { ACTIVE_MARK_CLASS_NAME } from '@/ui/primitives/IconButton';
+import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
@@ -180,6 +181,32 @@ const tools: ToolbarEntry[] = TOOL_IDS.map(toolbarEntry);
 const essentialsTools: ToolbarEntry[] = ESSENTIAL_TOOL_IDS.map(toolbarEntry);
 const moreTools: ToolbarEntry[] = MORE_TOOL_IDS.map(toolbarEntry);
 
+/** Whether the tool at `index` opens a new family, so the Pro rail parts it from the one before. */
+const opensFamily = (list: readonly ToolbarEntry[], index: number) => index > 0
+  && toolDefinition(list[index].id).railFamily !== toolDefinition(list[index - 1].id).railFamily;
+// A hairline, its 3px either side and one more 4px gap: what a divider adds to the one-column rail.
+const FAMILY_DIVIDER_ROOM = 11;
+const PRO_DIVIDERS_ROOM = tools.filter((_, index) => opensFamily(tools, index)).length * FAMILY_DIVIDER_ROOM;
+
+/**
+ * The two colour chips change places: each starts where the other stood, at its size, and travels home.
+ * The colours have already changed, so only the transform moves. The background chip stays on top for the first
+ * half, which keeps the first frame identical to the one before the press.
+ */
+function tradeChips(foreground: HTMLElement | null, background: HTMLElement | null) {
+  if (!foreground || !background || motionStill() || typeof foreground.animate !== 'function') return;
+  const travel = (chip: HTMLElement, from: HTMLElement, under: boolean) => {
+    for (const running of chip.getAnimations()) if (running.id === 'trade') running.cancel();
+    const start = `translate(${from.offsetLeft - chip.offsetLeft}px, ${from.offsetTop - chip.offsetTop}px) scale(${from.offsetWidth / chip.offsetWidth})`;
+    chip.animate(
+      [{ transform: start, transformOrigin: '0 0', zIndex: under ? 1 : 0 }, { transform: 'none', transformOrigin: '0 0', zIndex: 0 }],
+      { id: 'trade', duration: MOTION_MS.move, easing: MOTION_EASE.out },
+    );
+  };
+  travel(foreground, background, false);
+  travel(background, foreground, true);
+}
+
 export function Toolbar() {
   const activeTool = useEditorStore((state) => state.activeTool);
   const experienceMode = useEditorStore((state) => state.experienceMode);
@@ -203,6 +230,25 @@ export function Toolbar() {
   const previewBackground = useCallback((color: string) => setBackgroundColor(color, false), [setBackgroundColor]);
   const swapColors = useEditorStore((state) => state.swapColors);
   const resetColors = useEditorStore((state) => state.resetColors);
+  const foregroundChipRef = useRef<HTMLSpanElement>(null);
+  const backgroundChipRef = useRef<HTMLSpanElement>(null);
+  const chipColors = useRef([foregroundColor, backgroundColor]);
+  // Reset, a mask target and a picked colour can all exchange the same two values, and those stay instant: only a
+  // press of Swap or its key marks the change as a trade.
+  const swapPressed = useRef(false);
+  useEffect(() => {
+    const noteSwapKey = (event: KeyboardEvent) => { swapPressed.current = event.key.toUpperCase() === SHORTCUTS.swapColors; };
+    window.addEventListener('keydown', noteSwapKey, true);
+    return () => { window.removeEventListener('keydown', noteSwapKey, true); };
+  }, []);
+  useLayoutEffect(() => {
+    const [foreground, background] = chipColors.current;
+    if (foreground === foregroundColor && background === backgroundColor) return;
+    const pressed = swapPressed.current;
+    swapPressed.current = false;
+    chipColors.current = [foregroundColor, backgroundColor];
+    if (pressed && foreground === backgroundColor && background === foregroundColor) tradeChips(foregroundChipRef.current, backgroundChipRef.current);
+  }, [backgroundColor, foregroundColor]);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const activeLayer = activeLayerOf(document);
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
@@ -276,8 +322,7 @@ export function Toolbar() {
 
   // In Pro the rail lists all 27 tools — 1,076px as one column in a box the
   // window bounds to 516px at 1280x720 — so when one column does not fit, the
-  // rail becomes two (column-major, so DOM, roving and visual order still run
-  // top to bottom) and publishes its wider `--toolbar-w` on the root, which
+  // rail becomes two (each family read across, then down) and publishes its wider `--toolbar-w` on the root, which
   // every reader of the rail's width already follows. A phone-width window
   // cannot spare the canvas width, so it keeps one column. Where the rail
   // still does not fit, the chevrons below are the cue. Unlike the tab strip the
@@ -308,7 +353,7 @@ export function Toolbar() {
     const refreshColumns = () => {
       const buttonHeight = stopRefs.current.get(directTools[0]?.id ?? '')?.offsetHeight ?? 0;
 
-      setColumns(toolbarColumnCount(directTools.length, buttonHeight, toolRoom(rail, foot), window.innerWidth));
+      setColumns(toolbarColumnCount(directTools.length, buttonHeight, toolRoom(rail, foot), window.innerWidth, undefined, PRO_DIVIDERS_ROOM));
     };
 
     refreshColumns();
@@ -486,27 +531,14 @@ export function Toolbar() {
       return;
     }
 
-    const action = toolbarRovingKeyboardAction(event.key, stop.key, stops);
+    const action = columns === 2
+      ? toolbarGridKeyboardAction(event.key, stop.key, stops, ({ toolId }) => (toolId ? toolDefinition(toolId).railFamily : ''))
+      : toolbarRovingKeyboardAction(event.key, stop.key, stops);
 
     if (action) {
       event.preventDefault();
       event.stopPropagation();
       stopRefs.current.get(action.key)?.focus({ preventScroll: true });
-      return;
-    }
-
-    if (columns === 2 && stop.toolId !== null && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-      // The two-column rail is column-major, so the tool beside this one is a
-      // whole column of rows away. An edge (or a short second column) stays put.
-      event.preventDefault();
-      event.stopPropagation();
-      const rows = Math.ceil(directTools.length / 2);
-      const target = stops[stops.indexOf(stop) + (event.key === 'ArrowRight' ? rows : -rows)];
-
-      if (target) {
-        stopRefs.current.get(target.key)?.focus({ preventScroll: true });
-      }
-
       return;
     }
 
@@ -578,7 +610,7 @@ export function Toolbar() {
         aria-orientation="vertical"
         className={clsx(
           'relative flex-1 overflow-y-auto px-1',
-          columns === 2 ? 'grid grid-flow-col content-start justify-center gap-x-1 gap-y-0.5' : 'flex flex-col items-center',
+          columns === 2 ? 'grid grid-cols-[max-content_max-content] content-start justify-center gap-x-1 gap-y-0.5 [@media(max-height:760px)]:gap-y-0' : 'flex flex-col items-center',
           columns === 1 && (experienceMode === 'essentials' ? 'gap-0.5' : 'gap-1'),
           // The cut edge fades, so a tool sliced by it reads as "more below" beside the chevron.
           // Pro only: Essentials pins its More trigger to that edge.
@@ -588,7 +620,6 @@ export function Toolbar() {
         onKeyDown={handleToolbarKeyDown}
         ref={toolViewportRef}
         role="toolbar"
-        style={columns === 2 ? { gridTemplateRows: 'repeat(' + Math.ceil(directTools.length / 2).toString() + ', max-content)' } : undefined}
       >
         {/* The active tool's fill; `useGlidingMark` moves it between the buttons below. */}
         <span
@@ -603,11 +634,17 @@ export function Toolbar() {
           data-tool-rail-mark=""
           ref={activeMarkRef}
         />
-        {directTools.map((tool) => {
+        {directTools.map((tool, index) => {
           const meta = metaFor(tool.id);
 
           return (
             <Fragment key={tool.id}>
+              {experienceMode === 'pro' && opensFamily(directTools, index) ? (
+                <span
+                  aria-hidden="true"
+                  className={clsx('my-[3px] h-px shrink-0 bg-border [@media(max-height:760px)]:my-0.5', columns === 2 ? 'col-span-2 mx-1' : 'w-7')}
+                />
+              ) : null}
               <ToolRailButton
                 active={document !== null && activeTool === tool.id}
                 ariaLabel={meta.ariaLabel}
@@ -641,17 +678,21 @@ export function Toolbar() {
           >
             <span aria-hidden="true" className="my-0.5 h-px w-7 shrink-0 bg-border" />
             <Dropdown
-              items={moreTools.map((tool) => {
+              items={moreTools.flatMap((tool, index): DropdownItem[] => {
                 const meta = toolTooltipMeta(tool.id, hintContext);
+                const heading = index === 0 || opensFamily(moreTools, index)
+                  ? [{ label: '-', groupLabel: TOOLBAR_COPY.moreFamilies[toolDefinition(tool.id).railFamily] }]
+                  : [];
 
-                return {
+                return [...heading, {
                   checked: activeTool === tool.id,
                   disabled: document === null,
                   disabledReason: document === null ? TOOLBAR_COPY.noDocument : undefined,
+                  icon: <tool.icon className="h-4 w-4" />,
                   label: meta.label,
                   shortcut: meta.shortcut,
                   onSelect: () => setActiveTool(tool.id),
-                };
+                }];
               })}
               side="right"
               trigger={(
@@ -698,12 +739,14 @@ export function Toolbar() {
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
             className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
+            chipRef={backgroundChipRef}
             color={backgroundColor}
             onChange={previewBackground}
             target="background"
           />
           <ToolbarColorSwatch
             className="focus-ring-within absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
+            chipRef={foregroundChipRef}
             color={foregroundColor}
             onChange={previewForeground}
             target="foreground"
@@ -729,7 +772,7 @@ export function Toolbar() {
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
               aria-label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
               className={BUTTON_ICON_SMALL}
-              onClick={swapColors}
+              onClick={() => { swapPressed.current = true; swapColors(); }}
               type="button"
             >
               <ArrowLeftRight aria-hidden="true" className="h-3.5 w-3.5" />
@@ -819,18 +862,20 @@ const ToolRailButton = memo(function ToolRailButton({
 });
 
 const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
+  chipRef,
   className,
   color,
   onChange,
   target,
 }: {
+  chipRef: RefObject<HTMLSpanElement>;
   className: string;
   color: string;
   onChange: (color: string) => void;
   target: ToolbarColorTarget;
 }) {
   return (
-    <span className={className}>
+    <span className={className} ref={chipRef}>
       <ColorSwatch
         fill
         hideLabel
