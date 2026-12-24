@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
-/** What a drag shows before the drop: how many items, and the type when there is only one. */
-export interface WindowFileDrag { readonly count: number; readonly type: string }
+/** What a drag shows before the drop: how many items, the type when there is only one, and whether Option asks for a tab of its own. */
+export interface WindowFileDrag { readonly count: number; readonly type: string; readonly altKey: boolean }
 
 /** A browser that hides the items during the drag still counts as one of unknown type. */
 function describeDrag(event: DragEvent): WindowFileDrag {
   const items = Array.from(event.dataTransfer?.items ?? []).filter((item) => item.kind === 'file');
-  return { count: Math.max(1, items.length), type: items.length === 1 ? items[0]!.type.toLowerCase() : '' };
+  return { count: Math.max(1, items.length), type: items.length === 1 ? items[0]!.type.toLowerCase() : '', altKey: event.altKey };
 }
 
 /** Window fallback lets panels keep their own drop actions without opening a file twice. */
@@ -19,7 +19,7 @@ export function useWindowFileDrop(onDrop: (event: DragEvent) => void): WindowFil
     // dragover fires many times a second: an unchanged drag must keep the same object, or the whole canvas re-renders.
     const show = (event: DragEvent) => {
       const next = event.defaultPrevented ? null : describeDrag(event);
-      setActive((shown) => (shown && next && shown.count === next.count && shown.type === next.type ? shown : next));
+      setActive((shown) => (shown && next && shown.count === next.count && shown.type === next.type && shown.altKey === next.altKey ? shown : next));
     };
     const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
     const enter = (event: DragEvent) => {

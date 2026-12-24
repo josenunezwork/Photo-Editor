@@ -8480,7 +8480,7 @@ export function CanvasView() {
     const handles = Array.from(event.dataTransfer?.items ?? [])
       .filter(item => item.kind === 'file')
       .map(item => getHandleFromDataTransferItem(item));
-    void handleCanvasDrop(files, handles);
+    void handleCanvasDrop(files, handles, event.altKey);
   }, [handleCanvasDrop]);
   const fileDrag = useWindowFileDrop(handleWindowDrop);
   useLaunchedFiles(openFileByMode, openFileList, showToast);
@@ -9275,6 +9275,7 @@ export function CanvasView() {
           role="status"
         >
           {dropOverlayMeta.label}
+          {dropOverlayMeta.hint ? <span className="font-normal text-secondary">{dropOverlayMeta.hint}</span> : null}
         </div>
       ) : null}
       {busyLabel ? (
