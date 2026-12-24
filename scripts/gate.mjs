@@ -1075,7 +1075,7 @@ export function qualifiedNodeVersion(root = ROOT) {
 
 export async function main(argv = process.argv.slice(2)) {
   const options = parseOptions(argv);
-  if (['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN'].some(key => process.env[key] === '1') || process.env.VITE_NODE_DEBUG_DUMP) throw new Error('The gate requires read-only unit execution without pin updates or Vite debug dumps.');
+  if (['UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN'].some(key => process.env[key] === '1') || process.env.VITE_NODE_DEBUG_DUMP) throw new Error('The gate requires read-only unit execution without pin updates or Vite debug dumps.');
   if (!options.plan && !options.checkJobs) {
     const nodeCheck = ensureQualifiedNode({ root: ROOT, scriptPath: fileURLToPath(import.meta.url), argv, label: 'The gate' });
     if (nodeCheck.reexeced) {

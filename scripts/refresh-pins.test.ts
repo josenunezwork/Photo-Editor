@@ -7,7 +7,6 @@ import { BUILD_STAMP, buildEnvironment, buildInputDigest, distReuseRefusal, writ
 import {
   formatBundleBaselineDiff,
   isSourceFile,
-  menuCheckEnvironment,
   parsePinsArgs,
   PIN_GROUPS,
   pinRevision,
@@ -70,10 +69,7 @@ describe('mechanical source pin planning', () => {
   });
 
 
-  it('disables inherited menu and recipe surface update modes in checks while preserving other environment', () => {
-    expect(menuCheckEnvironment({ UPDATE_MENU_TREE_PIN: '1', PATH: '/bin' }))
-      .toEqual({ UPDATE_MENU_TREE_PIN: '0', PATH: '/bin' });
-    expect(menuCheckEnvironment({}).UPDATE_MENU_TREE_PIN).toBe('0');
+  it('disables an inherited recipe surface update mode in checks while preserving other environment', () => {
     expect(recipeSurfaceCheckEnvironment({ UPDATE_RECIPE_SURFACE_PIN: '1', PATH: '/bin' }))
       .toEqual({ UPDATE_RECIPE_SURFACE_PIN: '0', PATH: '/bin' });
     expect(recipeSurfaceCheckEnvironment({}).UPDATE_RECIPE_SURFACE_PIN).toBe('0');
@@ -171,7 +167,6 @@ describe('mechanical source pin planning', () => {
     expect(() => parsePinsArgs(['--only', 'cheap'])).toThrow('Usage');
     expect(() => parsePinsArgs(['--force'])).toThrow('Usage');
     expect(PIN_GROUPS.generated).toEqual([
-      'src/ui/layout/MenuBar.menuTreePin.json',
       'src/lib/automation/recipe/recipes.surfacePin.json',
       'docs/generated/gimpshop-automation-tools.json',
       'docs/generated/mcp-tool-catalog.json',

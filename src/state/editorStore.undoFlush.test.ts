@@ -1015,9 +1015,10 @@ describe('editorStore.historyBehavior', () => {
         const backup = layerBackups.get(sourceId);
         if (backup) layers.set(targetId, { ...backup });
       },
-      replaceLayer: (sourceId, targetId) => {
+      replaceLayer: (sourceId, targetId, maskSourceId) => {
         const backup = layerBackups.get(sourceId);
         if (backup) layers.set(targetId, { ...backup });
+        if (maskSourceId && maskBackups.has(maskSourceId)) masks.add(targetId);
       },
       copyMask: (layerId, targetId) => {
         if (masks.has(layerId)) maskBackups.add(targetId);
