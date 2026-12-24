@@ -33,7 +33,7 @@ import {
   type BrushSample,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
-import { convolveCenterWeight } from '@/tools/paint/convolve';
+import { convolveKernel } from '@/tools/paint/convolve';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyDirtyRegion } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothPath, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
@@ -550,12 +550,12 @@ function attachGpuConvolveSession(
   session: ConvolveSession,
   strokeKey: string,
   mode: ConvolveSession['mode'],
-  rate: number,
+  kernel: ConvolveSession['kernel'],
   readWholeFallback?: () => ExportPixelBuffer | null,
 ): void {
   gpuConvolveSessions.set(session, {
     strokeKey,
-    effect: { type: 'convolve', mode, centerWeight: convolveCenterWeight(mode, rate) },
+    effect: { type: 'convolve', mode, ...kernel },
     flushedOnce: false,
     usedGpu: false,
     retired: false,
@@ -1378,7 +1378,7 @@ export const convolveSessionMachine = createLayerSessionMachine<
       backupId,
       stroke,
       mode,
-      rate: ports.rate,
+      kernel: convolveKernel(mode, ports.rate, target.width, target.height),
       sourceSnapshot,
       sourcePixels,
       writtenTiles: new Set(),
@@ -1386,7 +1386,7 @@ export const convolveSessionMachine = createLayerSessionMachine<
       lastRaw: initial,
       frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
-    if (useGpu) attachGpuConvolveSession(session, backupId, mode, ports.rate, sourceSnapshot ? undefined : () => compositor.readLayerPixelsSrgb(target.layer));
+    if (useGpu) attachGpuConvolveSession(session, backupId, mode, session.kernel, sourceSnapshot ? undefined : () => compositor.readLayerPixelsSrgb(target.layer));
     return {
       kind: 'session',
       target,

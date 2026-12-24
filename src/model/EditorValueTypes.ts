@@ -77,7 +77,7 @@ export type ShapeKind = VectorShapeKind;
 export type PaintCoverageEffect =
   | { type: 'dodge-burn'; exposure: number; range: DodgeBurnRange }
   | { type: 'sponge'; mode: SpongeMode; rate: number }
-  | { type: 'convolve'; mode: BlurSharpenMode; centerWeight: number };
+  | { type: 'convolve'; mode: BlurSharpenMode; sigma: number; gain: number; radius: number };
 
 export interface NewLayerOptions {
   name?: string;

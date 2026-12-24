@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { convolveCenterWeight } from '@/tools/paint/convolve';
+import { convolveKernel } from '@/tools/paint/convolve';
 import { GpuPaintEvaluator, type GpuPaintHost } from './gpuPaint';
 import type { Program } from './gl/program';
 import type { Texture } from './gl/texture';
@@ -172,11 +172,11 @@ function createEvaluator(width: number, height: number, options?: { selectionTex
 }
 
 describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
-  it('sets uMode=5, uConvolveCenterWeight, and pads the lazy-backup read rect by 1 px', () => {
+  it('sets uMode=5 and the kernel, and pads the lazy-backup read rect by its reach', () => {
     const width = 600;
     const height = 400;
     const { evaluator, shaderSources, uniformInts, uniformFloats, ensureLazyBackupBeforeRegionWrite } = createEvaluator(width, height);
-    const centerWeight = convolveCenterWeight('blur', 50);
+    const kernel = convolveKernel('blur', 50, width, height);
 
     const applied = evaluator.applyBrushDabs(
       'layer-1', 'layer', 'backup-1', 'stroke-1', width, height,
@@ -187,7 +187,7 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
       1,
       false,
       'normal',
-      { type: 'convolve', mode: 'blur', centerWeight },
+      { type: 'convolve', mode: 'blur', ...kernel },
     );
 
     expect(applied).toBe(true);
@@ -196,12 +196,13 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
       'layer-1',
       'layer',
       { x: 256, y: 128, w: 64, h: 64 },
-      { x: 255, y: 127, w: 66, h: 66 },
+      { x: 252, y: 124, w: 72, h: 72 },
     );
     expect(uniformInts.get('uMode')).toBe(5);
-    expect(uniformFloats.get('uConvolveCenterWeight')).toBeCloseTo(centerWeight, 6);
+    expect(uniformInts.get('uConvolveRadius')).toBe(kernel.radius);
+    expect(uniformFloats.get('uConvolveSigma')).toBeCloseTo(kernel.sigma, 6);
 
-    const paintShader = shaderSources.find((src) => src.includes('uConvolveCenterWeight'));
+    const paintShader = shaderSources.find((src) => src.includes('uConvolveGain'));
     expect(paintShader).toBeDefined();
     expect(paintShader).toContain('else if (uMode == 5)');
     expect(paintShader).toContain('texelFetch(uSource');
@@ -210,11 +211,11 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
     expect(mode5Block).not.toMatch(/\b(sample|filter)\b/);
   });
 
-  it('clamps the 1-px lazy-backup extraReadRect at drawable edges and supports sharpen weights', () => {
+  it('clamps the lazy-backup extraReadRect at drawable edges and sharpens by a negative gain', () => {
     const width = 512;
     const height = 512;
     const { evaluator, uniformInts, uniformFloats, ensureLazyBackupBeforeRegionWrite } = createEvaluator(width, height);
-    const sharpenWeight = convolveCenterWeight('sharpen', 75);
+    const kernel = convolveKernel('sharpen', 75, width, height);
 
     evaluator.applyBrushDabs(
       'layer-1', 'layer', 'backup-1', 'stroke-edge', width, height,
@@ -225,7 +226,7 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
       1,
       false,
       'normal',
-      { type: 'convolve', mode: 'sharpen', centerWeight: sharpenWeight },
+      { type: 'convolve', mode: 'sharpen', ...kernel },
     );
 
     expect(ensureLazyBackupBeforeRegionWrite).toHaveBeenLastCalledWith(
@@ -233,10 +234,10 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
       'layer-1',
       'layer',
       { x: 0, y: 0, w: 20, h: 20 },
-      { x: 0, y: 0, w: 21, h: 21 },
+      { x: 0, y: 0, w: 23, h: 23 },
     );
     expect(uniformInts.get('uMode')).toBe(5);
-    expect(uniformFloats.get('uConvolveCenterWeight')).toBeCloseTo(sharpenWeight, 6);
+    expect(uniformFloats.get('uConvolveGain')).toBeCloseTo(kernel.gain, 6);
 
     evaluator.applyBrushDabs(
       'layer-1', 'layer', 'backup-1', 'stroke-edge', width, height,
@@ -247,7 +248,7 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
       1,
       false,
       'normal',
-      { type: 'convolve', mode: 'sharpen', centerWeight: sharpenWeight },
+      { type: 'convolve', mode: 'sharpen', ...kernel },
     );
 
     expect(ensureLazyBackupBeforeRegionWrite).toHaveBeenLastCalledWith(
@@ -255,14 +256,14 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
       'layer-1',
       'layer',
       { x: 500, y: 500, w: 12, h: 12 },
-      { x: 499, y: 499, w: 13, h: 13 },
+      { x: 497, y: 497, w: 15, h: 15 },
     );
   });
 
   it('does not pad the lazy-backup read rect for non-convolve paint effects', () => {
     const width = 512;
     const height = 512;
-    const { evaluator, uniformFloats, ensureLazyBackupBeforeRegionWrite } = createEvaluator(width, height);
+    const { evaluator, uniformInts, ensureLazyBackupBeforeRegionWrite } = createEvaluator(width, height);
 
     evaluator.applyBrushDabs(
       'layer-1', 'layer', 'backup-1', 'stroke-brush', width, height,
@@ -279,7 +280,7 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
       'layer',
       { x: 100, y: 100, w: 40, h: 40 },
     );
-    expect(uniformFloats.get('uConvolveCenterWeight')).toBe(0);
+    expect(uniformInts.get('uConvolveRadius')).toBe(0);
   });
 });
 
