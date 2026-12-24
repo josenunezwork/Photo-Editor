@@ -3,6 +3,7 @@ import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CutoutOpeningPlan } from '@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { regionMaskIsAdmittedV1 } from '@/lib/selection/subjectMask';
@@ -77,6 +78,12 @@ export interface AskSetTileRenderInput {
   readonly cutoutHeight?: number;
   readonly sourceAlphaCutout?: boolean;
   readonly hasFace?: boolean;
+  /** The face check could not run: `hasFace` false does not mean there is nobody. */
+  readonly faceUnchecked?: boolean;
+  /** `litBackdropCutout` ran and kept enclosed areas, so the release never opens them. */
+  readonly litBackdropChecked?: boolean;
+  /** Enclosed openings decided once on the fixed 512-px grid for both draft and full-size Keep. */
+  readonly cutoutOpenings?: CutoutOpeningPlan;
   readonly matteConfidence: 'high' | 'low' | 'none';
   readonly sourceBorderContact: number;
   readonly backgroundFill?: AskSetBackgroundFillIntent | null;
@@ -510,6 +517,19 @@ export async function renderSetTilePreviewInWorker(
       ? Uint8Array.from({ length: pw * ph }, (_, i) => currentRgba[i * 4 + 3]!)
       : upsampleAlpha8Bilinear(input.cutoutAlpha, input.cutoutWidth, input.cutoutHeight, pw, ph);
     const tightened = input.sourceAlphaCutout ? thumbAlphaRaw : tightenSubjectEdgeSpill(pw, ph, currentRgba, thumbAlphaRaw);
+    // The backdrop the working matte carried, released as Keep releases it (askSetFullSizeKeep.ts), using the fixed
+    // 512-px opening decision rather than re-deciding on the 320-px thumbnail.
+    if (!input.sourceAlphaCutout && !input.hasFace && !input.faceUnchecked) {
+      const { NO_CUTOUT_OPENINGS, planCutoutOpenings, releaseBackdropInMatte } = await import('@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte');
+      const openings = input.cutoutOpenings
+        ?? (input.litBackdropChecked
+          ? NO_CUTOUT_OPENINGS
+          : planCutoutOpenings(input.width, input.height, input.rgba,
+            input.cutoutWidth === input.width && input.cutoutHeight === input.height
+              ? input.cutoutAlpha
+              : upsampleAlpha8Bilinear(input.cutoutAlpha, input.cutoutWidth, input.cutoutHeight, input.width, input.height)));
+      releaseBackdropInMatte(pw, ph, currentRgba, tightened, openings);
+    }
     const shadowMask = !input.sourceAlphaCutout && !bgFill.transparent && !input.hasFace
       ? extractGroundedContactShadowAlpha8(pw, ph, currentRgba, thumbAlphaRaw, { hasFace: Boolean(input.hasFace) })
       : null;

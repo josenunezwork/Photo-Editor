@@ -28,6 +28,7 @@ import { askSetContinuedAssignment, askSetEngineLimitsKey, askSetEnginePhotoHold
 import type { AskSetEngineAssignment, AskSetEngineContinue, AskSetEngineSpend, AskSetEngineSpendSource } from './askSetEngineAllowance';
 import { askSetSentAllowances, readAskSetAllowances, setAsideUnknownOutcomes } from './askSetEngineOutcomes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { photoPeopleCheck } from './photoPeopleCheck';
 
 /**
  * A correction is one more round of the photo's own task, and that task ends at a fixed time after it started. One
@@ -585,6 +586,7 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
             // A task of an allowance the person has continued from sends nothing more, whatever becomes of that allowance.
             const taskWorker = askSetEngineWorker(pinnedWorker, dispatchCurrent, () => engineAssignmentRef.current?.id !== assignmentId);
             const controller = createGeneralImageTaskController(taskWorker, canvas, {
+              showsPeople: photoPeopleCheck,
               ...(deliveryPolicy ? { deliveryPolicy } : {}),
             });
             internal.engineController = controller;

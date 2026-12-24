@@ -34,6 +34,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
+import { photoPeopleCheck } from '@/ui/automation/agentRun/creative/partner/photoPeopleCheck';
 
 const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
 const projectProgramMemories = new Map<string, ProgramMemoryStore>();
@@ -185,7 +186,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
     }}
     lastKeep={keeping?.last}
     createLocalUpscaleController={keeping && !handoff
-      ? () => createGeneralImageTaskController(localOnlyWorker, keeping.canvas)
+      ? () => createGeneralImageTaskController(localOnlyWorker, keeping.canvas, { showsPeople: photoPeopleCheck })
       : undefined}
     confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff} deviceCannot={deviceCannot && !handoff}
     renderQuickVersion={handoff ? undefined : renderQuickVersion}
@@ -222,6 +223,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
       // The paid routes the panel words its controls with (`GENERAL_IMAGE_SCREEN_PAID_ROUTES`); a one-call follow-up pass
       // (begun from Ask's composer, which shows no paid line of its own) gets no near-miss slot.
       const createController = (turn?: GeneralImageFollowupPassTurn) => createGeneralImageTaskController(taskWorker, keeping.canvas, {
+        showsPeople: photoPeopleCheck,
         ...screenControllerPaidOptions(turn),
         programMemoryForProject: memoryForProject,
         includeLocalVariants: !handoff,
