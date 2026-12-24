@@ -2,7 +2,7 @@ import { capturedPhotoShare } from '@/lib/automation/generalImage/capturedPhotoS
 import { isWholePhotoEngineRegionCoverage } from '@/lib/automation/generalImage/editScope';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { sentPhotoShare } from '@/lib/automation/generalImage/sentPhotoShare';
-import type { GeneralImageCapture, GeneralImageImageServiceDescriptor, GeneralImageServiceRequest, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageCapture, GeneralImageImageServiceDescriptor, GeneralImageServiceRequest, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
 
 type MarkInput = Pick<GeneralImageTaskInput, 'assets' | 'areaEdit' | 'areaOrigin' | 'canonicalRegion' | 'canonicalRegionKey' | 'startedFromMarkedArea'>;
 type TurnInput = MarkInput & Pick<GeneralImageTaskInput, 'binding' | 'sourceKey'>;
@@ -34,6 +34,17 @@ export function carriedMark(input: MarkInput, capture: GeneralImageCapture): Pic
     canonicalRegion: capture.canonicalRegion, canonicalRegionKey: capture.canonicalRegionKey,
   });
   return marked ? { startedFromMarkedArea: true } : {};
+}
+
+/**
+ * The pictures of a later turn on work the person marked an area for. The turn still sends that area, though the person may
+ * have cleared the mark since or marked another spot. Its mask then goes as `kept-area`, not as the canvas's `selection`,
+ * because the brief calls the area of a `selection` what the person marked (`turnBrief/markBrief.ts`).
+ */
+export async function assetsAsMarkedNow({ assets, canonicalRegion }: MarkInput, canvas: Pick<GeneralImageCanvasPort, 'isMarkedNow'>): Promise<readonly GeneralImageAsset[]> {
+  const markedNow = Boolean(canonicalRegion && await canvas.isMarkedNow?.(canonicalRegion));
+  const [from, to] = markedNow ? ['kept-area', 'selection'] : ['selection', 'kept-area'];
+  return assets.map(asset => (asset.role === 'mask' && asset.id === from ? { ...asset, id: to } : asset));
 }
 
 /** The turn, photo, mark and service a yes was given for. */

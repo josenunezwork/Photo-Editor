@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
+import type { CanonicalApprovedRegion } from '@/lib/automation/generalImage/pixelLock';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 
@@ -590,6 +591,22 @@ export function resolveActiveAskArea(
     featheredMask: null,
     ignoredDocumentSelection: false,
   };
+}
+
+/** Whether `region`, an area some request was given, is what is marked on this photo now. */
+export function isActiveAskArea(
+  document: Parameters<typeof resolveActiveAskArea>[0],
+  { width, height, alpha8 }: Pick<CanonicalApprovedRegion, 'width' | 'height' | 'alpha8'>,
+): boolean {
+  if (document?.width !== width || document.height !== height) return false;
+  const area = resolveActiveAskArea(document);
+  const isRegion = (mask: Float32Array | null | undefined): boolean => {
+    if (mask?.length !== alpha8.length) return false;
+    for (let i = 0; i < alpha8.length; i += 1) if (mask[i]! > 0 !== alpha8[i]! > 0) return false;
+    return true;
+  };
+  // Ask captures a selection with a softened edge, which makes it wider; a capture without Ask's mask takes it as it is.
+  return area.source === 'selection' && isRegion(document.selection?.data) || isRegion(area.featheredMask);
 }
 
 export function useActiveAskArea(

@@ -10,13 +10,14 @@ import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/typ
 export const MARKED_AREA_QUERY = { kind: 'person-selection', regionKey: 'marked-area' } as const satisfies PartQuery;
 
 /**
- * Whether the person made this mask. `scene.hasUserMask` does not say: it is set for any mask, and after a paid edit the
- * engine's own area comes as one, `lp-target` from the draft or `selection` from the canvas. The canvas gives that id to all
- * its masks and the name `Marked area` only to an area the person marked. Its others are the engine's area, the whole photo,
- * or everything but a selection the person protects.
+ * Whether this mask is what the person has marked. `scene.hasUserMask` does not say: it is set for any mask, and after a paid
+ * edit the engine's own area comes as one, `lp-target` from the draft or `selection` from the canvas. The canvas gives that id
+ * to all its masks and the name `Marked area` only to an area the person marked. Its others are the engine's area, the whole
+ * photo, or everything but a selection the person protects. A `kept-area` is one they marked for an earlier turn, and have
+ * since cleared or replaced (`assetsAsMarkedNow`).
  */
 function isPersonsMark({ id, name, role }: GeneralImageModelRequest['assets'][number]): boolean {
-  return role === 'mask' && (id === 'selection' ? name === 'Marked area' : id !== 'lp-target');
+  return role === 'mask' && (id === 'selection' ? name === 'Marked area' : id !== 'lp-target' && id !== 'kept-area');
 }
 
 const POINTING_WORDS = ' Words that point without naming a target (this, that, it, here) mean what the person marked, not the whole photo: ground that object with a pick or find query.';

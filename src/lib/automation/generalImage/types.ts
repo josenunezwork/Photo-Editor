@@ -595,6 +595,8 @@ export interface GeneralImageCanvasPort {
   /** Reads local native pixels in the bound source grid, relative to the crop for an area capture. */
   readOperationCrop?(binding: GeneralImageSourceBinding, crop: import('./areaEdit').AreaEditRect, signal: AbortSignal): Promise<Uint8Array | null>;
   readAreaWriteScope?(binding: GeneralImageSourceBinding, signal: AbortSignal): Promise<Readonly<{ alpha: Uint8Array; size: { width: number; height: number }; nativeRect?: import('./areaEdit').AreaEditRect }> | null>;
+  /** Whether `region` is what the person has marked on the open photo now. A later turn can still carry an earlier turn's area. */
+  isMarkedNow?(region: import('./pixelLock').CanonicalApprovedRegion): Promise<boolean>;
   publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; upscaleKeep?: import('./upscale').GeneralImageUpscaleKeep; frameKeep?: import('./framing').GeneralImageFrameKeep; canonicalRegionKey?: string | null; areaEdit?: boolean; wholePhotoScope?: import('./editScope').GeneralImageKeepWholePhotoScope | null; localProgramKeep?: import('./editScope').GeneralImageLocalProgramKeepConditions | null; onUndo?: () => void; signal: AbortSignal }>, mutation?: GeneralImageProjectKeepMutation): Promise<GeneralImagePublication>;
   registerCanonicalRegion?(input: Readonly<{ binding: GeneralImageSourceBinding; region: import('./pixelLock').CanonicalApprovedRegion; baseRegionKey?: string | null; origin?: import('./editScope').GeneralImageAreaOrigin; workingCoordinates?: boolean; isCurrent?: () => boolean }>): Promise<string | null>;
   deferCanonicalRegion?(binding: GeneralImageSourceBinding, key: string): Promise<GeneralImageDeferredResource | null>;

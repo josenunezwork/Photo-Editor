@@ -16,6 +16,7 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { clearAskMarkedArea, resetAskAreaState, resolveActiveAskArea, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { buildTurnBrief } from '.';
 import { MARKED_AREA_QUERY } from './markBrief';
@@ -83,14 +84,21 @@ const SIDE = 48;
 const bytes = (length: number, value: (i: number) => number) => Uint8Array.from({ length }, (_, i) => value(i));
 /** The middle of the photo: what the person selects in these tests, and what the engine edits. */
 const middle = (i: number) => Math.abs(i % SIDE - 23.5) < 12 && Math.abs(Math.floor(i / SIDE) - 23.5) < 12;
+const corner = (i: number) => i % SIDE < 10 && i < SIDE * 10;
+const maskOf = (area: (i: number) => boolean) => Float32Array.from({ length: SIDE * SIDE }, (_, i) => Number(area(i)));
+const openDocument = () => useEditorStore.getState().document!;
+/** What a brush stroke or a click on the photo in Ask does. */
+const markInAsk = (area: (i: number) => boolean) => setAskMarkedArea({ documentId: openDocument().id, revision: openDocument().revision, width: SIDE, height: SIDE }, maskOf(area));
+const removeMark = () => clearAskMarkedArea(openDocument());
 
 /** A photo open in the editor, and the canvas port the app reads and changes it through. A kept edit is a new layer. */
 function openPhoto(selected?: (i: number) => boolean) {
+  resetAskAreaState();
   const pixels = new Map([['base', bytes(SIDE * SIDE * 4, i => (i % 4 === 3 ? 255 : middle(i >> 2) ? 170 : 115))]]);
   const photo = createDocument({ id: 'photo', name: 'Photo', width: SIDE, height: SIDE, activeLayerId: 'base',
     layers: [createRasterLayer({ id: 'base', name: 'Base', width: SIDE, height: SIDE })] });
   useEditorStore.getState().setDocument(selected
-    ? setDocumentSelection(photo, createSelectionFromMask(SIDE, SIDE, Float32Array.from({ length: SIDE * SIDE }, (_, i) => Number(selected(i))))) : photo);
+    ? setDocumentSelection(photo, createSelectionFromMask(SIDE, SIDE, maskOf(selected))) : photo);
   useEditorStore.setState({ resourceBridge: {
     installLayerPixelsChecked: (layer: Layer, _width: number, _height: number, data: Uint8Array) => Boolean(pixels.set(layer.id, data.slice())),
     disposeLayer: (id: string) => { pixels.delete(id); },
@@ -103,41 +111,54 @@ function openPhoto(selected?: (i: number) => boolean) {
     captureLayerResourceWitness: () => witness, layerResourceWitnessMatches: () => true,
   };
   const canvas = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
-  return { canvas, capture: async (selection: 'ignore' | 'editable' | 'protected') =>
-    (await canvas.capture(new AbortController().signal, { selection, areaEdit: selection !== 'ignore' }))! };
+  return { canvas,
+    capture: async (selection: 'ignore' | 'editable' | 'protected') => (await canvas.capture(new AbortController().signal, { selection, areaEdit: selection !== 'ignore' }))!,
+    /** As Ask captures what is marked: its own mark, or the selection with a softened edge. */
+    captureForAsk: async () => (await canvas.capture(new AbortController().signal, { selection: 'editable', areaMask: resolveActiveAskArea(openDocument()).featheredMask, areaEdit: true }))! };
 }
+type Photo = ReturnType<typeof openPhoto>;
+type Controller = ReturnType<typeof createGeneralImageFollowupController>;
+const say = (words: string) => (controller: Controller) => generalImageFollowups(controller)!.send(words);
+const askForMore = say('Make it warmer');
+const pressContinue = (controller: Controller) => controller.continueAssignment('Make it warmer');
 
-/** The app's own controllers run an edit on the photo, keep it and ask for another; only the planner and the image service are stand-ins. */
-async function requestAfterKeep({ canvas, capture }: ReturnType<typeof openPhoto>, selection: 'ignore' | 'editable'): Promise<GeneralImageModelRequest> {
-  const { asset, selectionMask, ...taken } = await capture(selection);
+/** The app's own controllers run an edit on the photo, keep it and ask for another; only the planner and the image service are stand-ins. Gives the last planner turn. */
+async function requestAfterKeep(
+  { canvas }: Photo, captured: Awaited<ReturnType<Photo['capture']>>, next: (controller: Controller) => Promise<void> = askForMore,
+): Promise<GeneralImageModelRequest> {
+  const { asset, selectionMask, ...taken } = captured;
   const asked: GeneralImageModelRequest[] = [];
   const worker: GeneralImageWorkerPort = {
     status: async () => candidateFixtureStatus,
     propose: async request => {
       if (request.layerProgram?.mode === 'review') return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Done.' });
-      asked.push(request);
-      return generalImageTestTurn(request, { kind: 'layer-program-plan', queries: [], reframe: null, post: [], summary: 'Done.', intent: [{ id: 'i1', layerId: 'tap', say: 'Repaint the tap.' }],
-        pre: [{ id: 'tap', kind: 'patch', where: { pick: 1 }, detail: 'none', source: selectionMask ? { fill: [16, 70, 75] } : { generative: { prompt: 'Brass.', refs: [] } } }] });
+      const [queries, where] = asked.push(request) === 1 ? [[], { pick: 1 }] : [[{ id: 'area', query: MARKED_AREA_QUERY }], { part: 'area' }];
+      return generalImageTestTurn(request, { kind: 'layer-program-plan', queries, reframe: null, post: [], summary: 'Done.', intent: [{ id: 'i1', layerId: 'tap', say: 'Repaint the tap.' }],
+        pre: [{ id: 'tap', kind: 'patch', where, detail: 'none', source: selectionMask ? { fill: [40 * asked.length, 70, 75] } : { generative: { prompt: 'Brass.', refs: [] } } }] });
     },
     imageEdit: async ({ source }) => ({ pixels: encodeGeneralImagePixels(source.width, source.height, bytes(source.width * source.height * 4, i => (i % 4 === 3 ? 255 : 60)))!,
       summary: 'Done.', measurements: {}, chargedMicros: 1, costStatus: 'actual' }),
     experiment: vi.fn(), cancel: async () => undefined,
   };
   const photo = { width: SIDE, height: SIDE };
-  const layerProgramHooks = { buildSceneAndAtlas: () => ({ scene: { ...scene, native: photo, working: photo, generativeEditAvailable: true as const },
-    atlas: { workingSize: photo, nativeSize: photo, getMask: () => bytes(SIDE * SIDE, i => (middle(i) ? 255 : 0)), isReliable: () => true, listPicks: () => [1], listParts: () => ['tap'] } }) };
-  const controller = createGeneralImageFollowupController(
-    () => createGeneralImageTaskController(worker, canvas, asked.length ? {} : { layerProgramHooks }), canvas, 1_000);
+  const firstScene = () => ({ scene: { ...scene, native: photo, working: photo, generativeEditAvailable: true as const },
+    atlas: { workingSize: photo, nativeSize: photo, getMask: () => bytes(SIDE * SIDE, i => (middle(i) ? 255 : 0)), isReliable: () => true, listPicks: () => [1], listParts: () => ['tap'] } });
+  const layerProgramHooks = { get buildSceneAndAtlas() { return asked.length ? undefined : firstScene; } };
+  const controller = createGeneralImageFollowupController(() => createGeneralImageTaskController(worker, canvas, { layerProgramHooks }), canvas, 1_000);
   try {
     await controller.start({ ...taken, areaEdit: Boolean(selectionMask), goal: 'Use the image model to repaint the tap.', assets: [asset, ...(selectionMask ? [selectionMask] : [])],
       sharePreviews: false, maxImageCostMicros: 1_000_000, maxModelCostMicros: 1_000_000 });
     expect(await controller.keep('human')).toMatchObject({ status: 'published' });
-    await generalImageFollowups(controller)!.send('Make it warmer');
-    return asked[1]!;
+    const before = asked.length;
+    await next(controller);
+    expect(asked.length, 'a later turn was asked').toBeGreaterThan(before);
+    return asked.at(-1)!;
   } finally { controller.dispose(); }
 }
 
-afterEach(() => { useEditorStore.getState().setDocument(null); useEditorStore.setState({ resourceBridge: null }); });
+const isSaid = (request: GeneralImageModelRequest) => namesQuery(buildTurnBrief(request, request.layerProgram!).contract.instructions);
+
+afterEach(() => { useEditorStore.getState().setDocument(null); useEditorStore.setState({ resourceBridge: null }); resetAskAreaState(); });
 
 describe('the marked area in a planner turn', () => {
   it.each(told.flatMap(([name, turn]) => [false, true].map(compact => [name, compact, turn] as const)))(
@@ -191,16 +212,46 @@ describe('the marked area in a planner turn', () => {
     expect(isTold((await openPhoto(() => true).capture('editable')).selectionMask!)).toBe(false);
   });
 
-  it('is said again after the person keeps an edit of the area they marked', async () => {
-    const next = await requestAfterKeep(openPhoto(middle), 'editable');
-    expect(namesQuery(buildTurnBrief(next, next.layerProgram!).contract.instructions)).toBe(true);
+  it('is said again after the person keeps an edit of the area they marked, while that mark stands', async () => {
+    const selected = openPhoto(middle);
+    expect(isSaid(await requestAfterKeep(selected, await selected.capture('editable')))).toBe(true);
+    const inAsk = openPhoto(middle);
+    expect(isSaid(await requestAfterKeep(inAsk, await inAsk.captureForAsk(), pressContinue))).toBe(true);
+    const brushed = openPhoto();
+    markInAsk(middle);
+    expect(isSaid(await requestAfterKeep(brushed, await brushed.captureForAsk()))).toBe(true);
+  });
+
+  // The next turn still sends the area of the kept edit.
+  it.each<[string, (controller: Controller) => Promise<void>]>([
+    ['removes the mark and asks for more', async controller => { removeMark(); await askForMore(controller); }],
+    ['marks another spot and asks for more', async controller => { markInAsk(corner); await askForMore(controller); }],
+    ['removes the mark and presses Continue', async controller => { removeMark(); await pressContinue(controller); }],
+    ['says undo, removes the mark and asks for more', async controller => { await say('Undo')(controller); removeMark(); await askForMore(controller); }],
+  ])('is not said of the area they marked before once the person keeps the edit, then %s', async (_, next) => {
+    const inAsk = openPhoto(middle);
+    expect(isSaid(await requestAfterKeep(inAsk, await inAsk.captureForAsk(), next))).toBe(false);
+    const selected = openPhoto(middle);
+    expect(isSaid(await requestAfterKeep(selected, await selected.capture('editable'), next))).toBe(false);
+  });
+
+  it('is said once more when they mark that area again after another Keep', async () => {
+    const photo = openPhoto();
+    markInAsk(middle);
+    expect(isSaid(await requestAfterKeep(photo, await photo.captureForAsk(), async controller => {
+      removeMark();
+      await askForMore(controller);
+      expect(await controller.keep('human')).toMatchObject({ status: 'published' });
+      markInAsk(middle);
+      await askForMore(controller);
+    }))).toBe(true);
   });
 
   it('is not said of the engine’s own area, which a kept paid edit leaves on a photo nobody marked', async () => {
     const photo = openPhoto();
-    const followUp = await requestAfterKeep(photo, 'ignore');
+    const followUp = await requestAfterKeep(photo, await photo.capture('ignore'));
     expect(followUp.layerProgram!.scene.hasUserMask, 'that area still limits the next edit').toBe(true);
-    expect(namesQuery(buildTurnBrief(followUp, followUp.layerProgram!).contract.instructions)).toBe(false);
+    expect(isSaid(followUp)).toBe(false);
     // A new request on the kept photo gets the same area from the canvas, under another id and name.
     const { areaOrigin, selectionMask } = await photo.capture('ignore');
     expect(areaOrigin).toBe('engine');
