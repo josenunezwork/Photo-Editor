@@ -39,8 +39,7 @@ import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
-import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelButtonText, contentAwareScaleCancelLabel, contentAwareScaleCancelledMessage, contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage, contentAwareScaleStaleMessage, contentAwareScaleSuccessMessage } from './contentAwareScaleCopy';
-import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './pixelOps/contentAwareScalePublication';
+import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelButtonText, contentAwareScaleCancelLabel } from './contentAwareScaleCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpointCleanup';
 import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
@@ -97,7 +96,7 @@ import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
 import type { PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
-import { addLayer, getLayerAndDescendantIds, replaceLayers, remapImportedDocumentIds as remapImportedProjectIds, type Document as EditorDocument } from '@/model/Document';
+import { addLayer, getLayerAndDescendantIds, remapImportedDocumentIds as remapImportedProjectIds, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, setTextDraftSelection, type TextDraftSession } from '@/lib/text/textDraft';
@@ -173,12 +172,10 @@ import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import {
   createEmptyDocumentTab,
   documentTabTitle,
-  estimateDocumentRetainedBytes,
   estimateDocumentSessionBytes,
   toDocumentTabSummary,
   type DocumentTabSession,
 } from '@/lib/document/documentTabs';
-import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
 import { useCropSession } from '@/tools/cropSession';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
@@ -228,7 +225,7 @@ import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/Clo
 import { closeOversizedFileReview, useOversizedFileStore } from '@/ui/dialogs/oversizedFileStore';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { canvasPointer } from '@/state/canvasPointerStore';
-import { commandPublishedForDocument, commandPublishedForWitness, flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, recoveryCopyHoldsDocument, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, recoveryCopyHoldsDocument, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -251,7 +248,6 @@ import { watchDevicePixelRatio } from '@/lib/shell/devicePixelRatioWatch';
 import { guideSnapFadeStep, type GuideSnapMark } from '@/lib/shell/guideSnap';
 import {
   CANVAS_GUIDE_INSTRUCTIONS,
-  scaleGuides,
 } from '@/lib/shell/guides';
 import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
@@ -278,7 +274,6 @@ import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { checkedRgba8BufferByteLength, MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import type { CarveImage } from '@/lib/seamCarving';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
 import { filterHistoryLabel } from '@/lib/wholeLayerFilterParams';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
@@ -491,6 +486,7 @@ import { CropActionStripSeat } from './overlay/CropActionStripSeat';
 import { InlineTextSeat } from './overlay/InlineTextSeat';
 import { ArchiveImportDialogs, type ProjectRestoreProgress } from './ArchiveImportDialogs';
 import { useTiledSessionRestore } from './hooks/useTiledSessionRestore';
+import { useContentAwareScale } from './hooks/useContentAwareScale';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -517,7 +513,7 @@ import { useTiledSessionRestore } from './hooks/useTiledSessionRestore';
 // crop shade, overlay/cropFramePainters.ts.
 // Then regions of the JSX, whose state and refs stay here: overlay/CropActionStripSeat.tsx,
 // overlay/InlineTextSeat.tsx, ArchiveImportDialogs.tsx. Then callbacks, each behind one hook called
-// where they stood: hooks/useTiledSessionRestore.ts.
+// where they stood: hooks/useTiledSessionRestore.ts, hooks/useContentAwareScale.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -7199,211 +7195,10 @@ export function CanvasView() {
     [executeManualDocumentGeometry, showToast],
   );
 
-  const contentAwareScale = useCallback(
-    ({ width, height }: SizeRequest) => {
-      const compositor = compositorRef.current;
-      const initial = useEditorStore.getState();
-      const currentDocument = initial.document;
-      const resourceBridge = initial.resourceBridge;
-      const documentReplacementEpoch = initial.documentReplacementEpoch;
-      const safeWidth = Math.max(1, Math.round(width));
-      const safeHeight = Math.max(1, Math.round(height));
-
-      if (!compositor || !currentDocument) {
-        return;
-      }
-
-      if (safeWidth === currentDocument.width && safeHeight === currentDocument.height) {
-        return;
-      }
-
-      if (safeWidth > compositor.caps.maxTextureSize || safeHeight > compositor.caps.maxTextureSize) {
-        showToast(geometryEditCanvasLimitMessage(compositor.caps.maxTextureSize), 'error');
-        return;
-      }
-
-      // The carved result replaces every layer with one raster at the target
-      // size; that pure after-model is built — and byte admission decided —
-      // before any readback, carve work, or upload happens.
-      const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
-      const after = {
-        ...replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id),
-        width: safeWidth,
-        height: safeHeight,
-        guides: scaleGuides(
-          currentDocument.guides,
-          { width: currentDocument.width, height: currentDocument.height },
-          { width: safeWidth, height: safeHeight },
-        ),
-      };
-      // History retains the final byte buffer for redo in addition to the new
-      // document-owned texture. Reserve it before the first readback or GPU allocation.
-      const finalOutputBytes = safeWidth * safeHeight * 4;
-      const admission = admitPredictedDocumentByteGrowth({
-        beforeDocument: currentDocument,
-        predictedAfterRetainedBytes: estimateDocumentRetainedBytes(after),
-        historyBytes: initial.history.estimatedMemoryBytes,
-        additionalCommandHistoryBytes: finalOutputBytes,
-      });
-
-      if (!admission.admitted) {
-        showToast(admission.refusal.message, 'error');
-        return;
-      }
-
-      if (contentAwareScaleOperationRef.current || wholeLayerWorkerHostRef.current?.busy || deferHeavyWorkRef.current.size > 0) {
-        showToast(contentAwareScaleAlreadyRunningMessage, 'info');
-        return;
-      }
-
-      // Mint ownership before the two-frame defer: Cancel must be able to win
-      // before readback, and no second operation may pass the overlap fence.
-      const controller = new AbortController();
-      contentAwareScaleOperationRef.current = controller;
-      const busyEntry = {
-        firstFrame: null as number | null,
-        label: contentAwareScaleBusyLabel,
-        reject: () => { controller.abort(); },
-        resolve: () => { /* settled by the operation's own control flow */ },
-        secondFrame: null as number | null,
-        settled: false,
-        timer: null as number | null,
-      };
-      deferHeavyWorkRef.current.add(busyEntry);
-      setBusyLabel(contentAwareScaleBusyLabel);
-      setCancellableBusyWork({
-        cancel: () => cancelContentAwareScale(controller),
-        label: contentAwareScaleBusyLabel,
-        owner: controller,
-      });
-
-      const workSnapshot = { compositor, document: currentDocument, documentReplacementEpoch, resourceBridge };
-      const workIsCurrent = (): boolean => {
-        const live = useEditorStore.getState();
-        return contentAwareScaleWorkIsCurrent(workSnapshot, {
-          compositor: compositorRef.current,
-          document: live.document,
-          documentReplacementEpoch: live.documentReplacementEpoch,
-          resourceBridge: live.resourceBridge,
-          compositorHealthy: !compositor.isContextLost(),
-          rasterEditActive: sourceDocumentEditIsActive(),
-        });
-      };
-
-      void (async () => {
-        let publishedWitness: DocumentCommitWitness | null = null;
-        try {
-          let source: CarveImage | null = null;
-          let sourceResourceWitness: ReturnType<typeof compositor.captureDocumentResourceWitness> = null;
-          await deferHeavyWork(contentAwareScaleBusyLabel, () => {
-            useEditorStore.getState().assertDocumentMutationAuthority();
-            if (controller.signal.aborted || !workIsCurrent()) return;
-            compositor.invalidate();
-            const composite = readPixelOnlyDocumentOutput(
-              'editor-composite-readback',
-              currentDocument,
-              (target) => compositor.readCompositePixelsSrgb(target),
-            );
-            // Own an independent source buffer before the cooperative iterator yields.
-            source = { width: composite.width, height: composite.height, data: new Uint8ClampedArray(composite.data.buffer.slice(0)) };
-            sourceResourceWitness = compositor.captureDocumentResourceWitness(currentDocument);
-          });
-
-          if (controller.signal.aborted) {
-            showToast(contentAwareScaleCancelledMessage, 'info');
-            return;
-          }
-          if (!source || !sourceResourceWitness || !workIsCurrent()) {
-            showToast(contentAwareScaleDocumentChangedMessage, 'info');
-            return;
-          }
-
-          const { contentAwareScaleWorkSteps, drainCooperatively } = await import('./pixelOps/contentAwareScaleCooperative');
-          const finalImage = await drainCooperatively(
-            contentAwareScaleWorkSteps(source, safeWidth, safeHeight),
-            controller.signal,
-            () => workIsCurrent() && compositor.documentResourceWitnessMatches(sourceResourceWitness!),
-          );
-          if (!finalImage) {
-            showToast(controller.signal.aborted ? contentAwareScaleCancelledMessage : contentAwareScaleStaleMessage, 'info');
-            return;
-          }
-
-          // No await below this final fence: resource drift, a replacement epoch
-          // (including A→B→A), or a subscriber cannot publish stale pixels.
-          useEditorStore.getState().assertDocumentMutationAuthority();
-          if (controller.signal.aborted || !workIsCurrent() || !compositor.documentResourceWitnessMatches(sourceResourceWitness)) {
-            showToast(controller.signal.aborted ? contentAwareScaleCancelledMessage : contentAwareScaleStaleMessage, 'info');
-            return;
-          }
-          const pixels = new Uint8Array(finalImage.data.buffer, finalImage.data.byteOffset, finalImage.data.byteLength);
-          compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels);
-          const witness = commitCompletedDocumentResourceCommand(
-            contentAwareScaleBusyLabel,
-            currentDocument,
-            after,
-            () => compositorRef.current?.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels),
-            () => compositorRef.current?.invalidate(),
-            undefined,
-            pixels.byteLength,
-            { fitViewportOnSizeChange: true },
-          );
-          if (!witness) {
-            compositor.disposeLayerResource(layer.id);
-            showToast(contentAwareScalePublicationFailedMessage, 'error');
-            return;
-          }
-          publishedWitness = witness;
-          const published = useEditorStore.getState();
-          const topUndoCommand = published.history.undoStack[published.history.undoStack.length - 1];
-          const publishedCommand = commandPublishedForDocument(published.document);
-          const witnessedCommand = commandPublishedForWitness(witness);
-          if (!contentAwareScaleCommitMatches(witness, after, published.document, publishedCommand, witnessedCommand, topUndoCommand)) {
-            const liveDocumentOwnsLayer = published.document?.layers.some((entry) => entry.id === layer.id) === true;
-            const historyOwnsLayer = witnessedCommand !== null && (
-              published.history.undoStack.includes(witnessedCommand)
-              || published.history.redoStack.includes(witnessedCommand)
-            );
-            if (!(liveDocumentOwnsLayer || historyOwnsLayer)) {
-              compositor.disposeLayerResource(layer.id);
-            }
-            showToast(contentAwareScalePublicationFailedMessage, 'error');
-            return;
-          }
-          try {
-            showDocumentEditSuccess(showToast, contentAwareScaleSuccessMessage(safeWidth, safeHeight), witness);
-          } catch {
-            // Publication already owns the resource; a toast subscriber cannot undo it.
-          }
-        } catch {
-          // A store subscriber can throw after History has already adopted the
-          // command. That resource is no longer provisional; reclaiming it
-          // here would corrupt the published redo path.
-          const state = useEditorStore.getState();
-          const liveDocumentOwnsLayer = state.document?.layers.some((entry) => entry.id === layer.id) === true;
-          const witnessedCommand = commandPublishedForWitness(publishedWitness);
-          const historyOwnsLayer = witnessedCommand !== null && (
-            state.history.undoStack.includes(witnessedCommand)
-            || state.history.redoStack.includes(witnessedCommand)
-          );
-          if (!(liveDocumentOwnsLayer || historyOwnsLayer)) {
-            try { compositor.disposeLayerResource(layer.id); } catch { /* Exact absence is not required before publication. */ }
-          }
-          showToast(contentAwareScalePublicationFailedMessage, 'error');
-        } finally {
-          if (contentAwareScaleOperationRef.current === controller) {
-            contentAwareScaleOperationRef.current = null;
-            busyEntry.settled = true;
-            deferHeavyWorkRef.current.delete(busyEntry);
-            const remaining = Array.from(deferHeavyWorkRef.current);
-            setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
-            setCancellableBusyWork((current) => current?.owner === controller ? null : current);
-          }
-        }
-      })();
-    },
-    [cancelContentAwareScale, commitCompletedDocumentResourceCommand, deferHeavyWork, setCancellableBusyWork, showToast, sourceDocumentEditIsActive],
-  );
+  const contentAwareScale = useContentAwareScale({
+    cancelContentAwareScale, commitCompletedDocumentResourceCommand, compositorRef, contentAwareScaleOperationRef, deferHeavyWork, deferHeavyWorkRef,
+    setBusyLabel, setCancellableBusyWork, showToast, sourceDocumentEditIsActive, wholeLayerWorkerHostRef,
+  });
 
   const captureImagePalette: NonNullable<AgentCanvasGatewayCommands['captureImagePalette']> = useCallback(async ({ isCurrent }) => {
     const compositor = compositorRef.current;

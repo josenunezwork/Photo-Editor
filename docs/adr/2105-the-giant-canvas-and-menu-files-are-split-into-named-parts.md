@@ -80,6 +80,7 @@ schedule a repaint when they are set. A region renders in the place it stood, al
 | `overlay/InlineTextSeat.tsx` | Text being typed on the photo: its input, its frame and the strip that ends the edit |
 | `ArchiveImportDialogs.tsx` | The progress, the result and the empty-import questions of a project archive being imported |
 | `hooks/useTiledSessionRestore.ts` | `restoreTiledSession`: opens a recovery checkpoint stored as tiles |
+| `hooks/useContentAwareScale.ts` | `contentAwareScale`: carves the photo to a new size in one cancellable job |
 
 ## `src/ui/layout/MenuBar.tsx`, first landing
 
