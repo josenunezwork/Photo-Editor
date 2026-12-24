@@ -5,6 +5,7 @@
 // the raw output itself, so the masks are the ones its own session would give.
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { workerProgram } from '../batchBuild/built';
 import { openLocalModelRunner, type LocalModelName, type LocalModelRun } from '../marketplaceBatch/localObjectModel';
 
 /** The reason every failed shared request carries: the worker's object route then refuses as it would on a failed load. */
@@ -54,8 +55,8 @@ export interface SharedObjectModelOptions {
 export const OWN_PROCESS_GROUP = { detached: process.platform !== 'win32' } as const;
 
 function forkSharedObjectModel(): SharedObjectModelChild {
-  return fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
-    [fileURLToPath(import.meta.url), '--shared-object-model'],
+  const [program, ...args] = workerProgram(fileURLToPath(import.meta.url));
+  return fork(program, [...args, '--shared-object-model'],
     { ...OWN_PROCESS_GROUP, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] }) as SharedObjectModelChild;
 }
 
@@ -146,18 +147,41 @@ export function openSharedObjectModel(options: SharedObjectModelOptions = {}): S
   };
 }
 
+/** After `spare`, how many requests may wait behind an object-model run before a group loads a second model. */
+const SPARE_OBJECT_MODEL_WAITS = 1;
+
 /**
  * The object-model ports for a run's workers: one shared model per group of `perChild` workers (the SAM 3.1 groups),
  * each started on its group's first request and stopped by `close`.
+ *
+ * `spare` lets a group whose requests keep waiting load one more, for the person check, which may ask about many photos
+ * of a folder: 72 photos took two workers 110-125 s on one model, 73-91 s with a spare and 67-92 s with one each.
  */
 export function shareObjectModels(perChild: number, open: () => ReturnType<typeof openSharedObjectModel> = openSharedObjectModel) {
-  const ports: ReturnType<typeof openSharedObjectModel>[] = [];
+  const models: ReturnType<typeof openSharedObjectModel>[] = [];
+  const ports: SharedObjectModelPort[] = [];
+  let sparing = false;
+  const openGroup = (): SharedObjectModelPort => {
+    const start = () => { const model = open(); models.push(model); return { model, objects: 0 }; };
+    const first = start();
+    let second = undefined as ReturnType<typeof start> | undefined;
+    let waits = 0;
+    return {
+      async run(model, input) {
+        if (sparing && !second && first.objects > 0 && ++waits > SPARE_OBJECT_MODEL_WAITS) second = start();
+        const chosen = second && second.objects < first.objects ? second : first;
+        if (model === 'object') chosen.objects++;
+        try { return await chosen.model.run(model, input); } finally { if (model === 'object') chosen.objects--; }
+      },
+    };
+  };
   return {
     forWorker(index: number): SharedObjectModelPort {
       const group = Math.floor(index / Math.max(1, perChild));
-      return ports[group] ??= open();
+      return ports[group] ??= openGroup();
     },
-    async close() { await Promise.allSettled(ports.map(port => port.close())); },
+    spare() { sparing = true; },
+    async close() { await Promise.allSettled(models.map(model => model.close())); },
   };
 }
 

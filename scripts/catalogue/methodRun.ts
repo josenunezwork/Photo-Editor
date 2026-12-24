@@ -26,6 +26,7 @@ import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
 import { photoReadingCodeDigest } from '../methodLocalDigest/runCode';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
+import type { KeptMethodWorkers } from './keptMethodWorkers';
 import { methodRunSamWorkers, SAM_METHOD_WORKERS_PER_CHILD } from './samWorkerPlan';
 import { methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, SHARED_SAM_MAX_WORKERS, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { shareObjectModels } from './sharedObjectModel';
@@ -107,6 +108,8 @@ export interface MethodRunOptions {
   readonly onSetLearned?: (learned: MethodSetLearned) => void | Promise<void>;
   readonly captureProgram?: boolean;
   readonly onWorkResult?: (row: MethodRunRow, result: MethodWorkResult | undefined) => void | Promise<void>;
+  /** Given this run's worker processes and their models when it succeeds, instead of ending them; what it held before ends first. */
+  readonly keepWorkers?: KeptMethodWorkers;
   /** In-process execution is available for small hosts and deterministic tests. */
   readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
 }
@@ -859,8 +862,16 @@ export async function runMethodFiles(options: MethodRunOptions) {
   // holds for the whole run: the cores split across the processes that run the model (`methodRunObjectModelProcesses`).
   let restoreThreads = () => {};
   const recovery = options.workerRecovery ?? new MethodWorkerRecovery();
+  const close = async () => {
+    await Promise.all(workers.map(worker => worker?.close()));
+    await segmenters?.close();
+    await objectModels?.close();
+    await shared.subject?.close();
+  };
+  let kept = false;
+  await options.keepWorkers?.close();
   try {
-    return await runMethodFilesWithWorkers(options, requestedJobs, count => {
+    const result = await runMethodFilesWithWorkers(options, requestedJobs, count => {
       if (segmenters === null) {
         const port = shared.subject?.support.segmenter;
         segmenters = port ? shareMethodSegmenters(port, () => openCatalogueSubjectSupport({ method: options.method }), SAM_METHOD_WORKERS_PER_CHILD) : undefined;
@@ -880,12 +891,12 @@ export async function runMethodFiles(options: MethodRunOptions) {
       }
       return workers;
     }, shared, recovery);
+    const readers = workers.flatMap(worker => worker ? [worker.person] : []);
+    if (options.keepWorkers && readers.length) { objectModels?.spare(); options.keepWorkers.keep({ readers, close }); kept = true; }
+    return result;
   } finally {
     restoreThreads();
-    await Promise.all(workers.map(worker => worker?.close()));
-    await segmenters?.close();
-    await objectModels?.close();
-    await shared.subject?.close();
+    if (!kept) await close();
   }
 }
 

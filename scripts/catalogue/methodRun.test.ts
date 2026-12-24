@@ -19,6 +19,7 @@ import * as methodBrandMarksModule from '@/lib/automation/generalImage/methodBra
 import * as renderer from '@/lib/automation/generalImage/methodLocalPixels';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import { keepMethodWorkers } from './keptMethodWorkers';
 import * as methodWorker from './methodWorker';
 import * as samWorkerPlanModule from './samWorkerPlan';
 import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramRunner';
@@ -910,18 +911,38 @@ async function workerRun(photos: number) {
   const prepare = vi.spyOn(methodWorker, 'prepareMethodSetPhoto');
   const captions = vi.spyOn(methodRecurringCaptions, 'learnRecurringCatalogueCaptions');
   const execute = vi.fn(executeMethodWork);
+  const close = vi.fn(async () => {});
   const started = vi.spyOn(methodWorker, 'createMethodWorker').mockImplementation(() => ({
     prepare: photo => methodWorker.prepareMethodSetPhoto(photo, noBrowser),
     caption: photo => methodRecurringCaptions.measureCaptionPhoto(photo, noBrowser),
     execute: (photo, context) => execute({ ...context.run, ...photo }),
-    close: async () => {},
+    person: () => Promise.reject(new Error('unused')),
+    close,
   }));
   const budget = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(8);
   const { execute: _inProcess, jobs: _jobs, ...options } = fixture;
-  return { options, prepare, captions, execute, started, budget, restore: () => [prepare, captions, started, budget].forEach(spy => spy.mockRestore()) };
+  return { options, prepare, captions, execute, started, close, budget, restore: () => [prepare, captions, started, budget].forEach(spy => spy.mockRestore()) };
 }
 const runFiles = async (out: string) => Object.fromEntries(await Promise.all(
   ['run.json', 'rows.ndjson', 'receipt.json', 'exceptions.json', 'needs-check.html'].map(async name => [name, hash(await readFile(join(out, name)))])));
+
+it('leaves its workers open for the person check only when the run succeeds, and ends the ones kept before', async () => {
+  const { options, close, restore } = await workerRun(2);
+  const kept = keepMethodWorkers(), earlier = vi.fn(async () => {});
+  kept.keep({ readers: [], close: earlier });
+  try {
+    expect(await runMethodFiles({ ...options, keepWorkers: kept })).toMatchObject({ count: 2, written: 2 });
+    expect(earlier).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    expect(kept.readers).toHaveLength(2);
+    await kept.close();
+    expect(close).toHaveBeenCalledTimes(2);
+    close.mockClear();
+    await expect(runMethodFiles({ ...options, out: join(options.out, '../again'), keepWorkers: kept, onProgress: () => { throw new Error('stopped'); } })).rejects.toThrow('stopped');
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(kept.readers).toHaveLength(0);
+  } finally { restore(); }
+});
 
 it('resumes a finished run without starting a worker, preparing the set or scanning captions', async () => {
   const { options, prepare, captions, execute, started, restore } = await workerRun(4);
