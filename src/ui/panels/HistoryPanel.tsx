@@ -1002,7 +1002,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
           result.reason === 'limit-reached'
             ? HISTORY_BOOKMARK_LIMIT_TOAST
             : HISTORY_BOOKMARK_NAME_REQUIRED_TOAST,
-          'info',
+          'refused',
         );
         return;
       }
@@ -1037,7 +1037,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
 
     const normalizedName = normalizeHistoryBookmarkName(bookmarkDraftName);
     if (!normalizedName) {
-      actions?.showToast(HISTORY_BOOKMARK_NAME_REQUIRED_TOAST, 'info');
+      actions?.showToast(HISTORY_BOOKMARK_NAME_REQUIRED_TOAST, 'refused');
       return;
     }
 

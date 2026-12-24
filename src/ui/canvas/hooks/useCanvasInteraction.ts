@@ -61,6 +61,7 @@ import { hasLiveCanvasDraft, noteCanvasDraft, refreshCanvasDraftLabels, register
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
@@ -673,12 +674,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     };
 
-    window.addEventListener('keydown', onSelectionModifierKey);
-    window.addEventListener('keyup', onSelectionModifierKey);
+    const modifierKeyBehindHub = 'reshapes a marquee drag in progress; no drag can run behind the inert canvas';
+    const removeModifierKeyDown = addCanvasKeyListener(window, 'keydown', onSelectionModifierKey, { runsBehindHub: modifierKeyBehindHub });
+    const removeModifierKeyUp = addCanvasKeyListener(window, 'keyup', onSelectionModifierKey, { runsBehindHub: modifierKeyBehindHub });
     window.addEventListener('blur', onWindowBlur);
     return () => {
-      window.removeEventListener('keydown', onSelectionModifierKey);
-      window.removeEventListener('keyup', onSelectionModifierKey);
+      removeModifierKeyDown();
+      removeModifierKeyUp();
       window.removeEventListener('blur', onWindowBlur);
     };
   }, [brushCursorRef, containerRef, interactionRef, setInteraction, spacePressedRef, syncModifierKeys, polygonCorner, toolOptions.marqueeAspectRatio]);
@@ -4030,7 +4032,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     // A line is exempt: it has no Fill or Stroke switch and always gets its stroke below.
     if (toolOptions.shapeKind !== 'line' && !style.fill.enabled && !style.stroke.enabled) {
-      showToast('Turn on Fill or Stroke, then draw the shape again.', 'info');
+      showToast('Turn on Fill or Stroke, then draw the shape again.', 'refused');
       return;
     }
 
@@ -4161,7 +4163,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const layer = pickerSampleLayer(currentDocument);
 
           if (!layer) {
-            report?.(PICKER_NO_PIXEL_LAYER, 'info');
+            report?.(PICKER_NO_PIXEL_LAYER, 'refused');
             return null;
           }
 
@@ -7793,8 +7795,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // failing test and no console warning. Capture-phase keydown is a normal
     // pattern here (`blockInteractiveShortcut` in AppShell, and CullMode), so
     // this is a realistic edit, not a hypothetical.
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return addCanvasKeyListener(window, 'keydown', onKeyDown);
   }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, retireSteppedDraft, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, toolOptions.lassoMode, zoomRegionGesture, quickSelect]);
 
   useEffect(() => () => {

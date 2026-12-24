@@ -1,4 +1,4 @@
-import type { NotificationAction, ShowNotification } from '@/lib/platform/notifications';
+import type { NotificationAction, NotificationTone, ShowNotification } from '@/lib/platform/notifications';
 import type { AskSetReferenceStatistics, AskSetMode, AskSetPreview, KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import type { AskSetFullSizeApplyRequest } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
@@ -211,7 +211,7 @@ export interface OpenFileListOptions {
   executionGateAlreadyOwned?: boolean;
 }
 
-export type ToastTone = 'info' | 'success' | 'error';
+export type ToastTone = NotificationTone;
 
 /** A human-facing, render-only history image. It never enters editor state. */
 export interface HistoryScrubPreview {

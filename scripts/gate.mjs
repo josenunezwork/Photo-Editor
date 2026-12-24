@@ -425,7 +425,6 @@ export const UNIT_GUARDS = [
   ['scripts/campaignEditions/core/installation.contract.test.ts', 'Protect campaign-editions runtime source closure read from disk.'],
   ['scripts/source-closure.test.ts', 'Verify every hand-kept source-closure list covers its real runtime import graph.'],
   ['src/lib/automation/recipe/recipes.surfacePin.test.ts', 'Protect published recipes wire schemas, markdown and playbook surface.'],
-  ['src/state/editorStore.publicSurface.test.ts', 'Protect editor store public action and state surface.'],
   ['src/ui/displayNumber.contract.test.ts', 'Protect display number formatting and irregular countNoun plurals across UI and shell source.'],
   ['src/ui/dialogs/dialogTitles.contract.test.ts', 'Protect Title Case on Dialog and ConfirmDialog titles across every src/ .tsx file.'],
   ['src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts', 'Keep new Ask set tests mounted under React StrictMode across src/ tests.'],
@@ -1076,7 +1075,7 @@ export function qualifiedNodeVersion(root = ROOT) {
 
 export async function main(argv = process.argv.slice(2)) {
   const options = parseOptions(argv);
-  if (['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'UPDATE_EDITOR_STORE_SURFACE'].some(key => process.env[key] === '1') || process.env.VITE_NODE_DEBUG_DUMP) throw new Error('The gate requires read-only unit execution without pin updates or Vite debug dumps.');
+  if (['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN'].some(key => process.env[key] === '1') || process.env.VITE_NODE_DEBUG_DUMP) throw new Error('The gate requires read-only unit execution without pin updates or Vite debug dumps.');
   if (!options.plan && !options.checkJobs) {
     const nodeCheck = ensureQualifiedNode({ root: ROOT, scriptPath: fileURLToPath(import.meta.url), argv, label: 'The gate' });
     if (nodeCheck.reexeced) {

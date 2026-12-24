@@ -46,7 +46,7 @@ const source = readFileSync(
 describe('Move-tool nudge listener phase', () => {
   it('binds keydown on window without capture, so defaultPrevented still protects arrow-owning controls', () => {
     const registrations = [
-      ...source.matchAll(/window\.addEventListener\(\s*'keydown'\s*,\s*([A-Za-z0-9_$]+)\s*(,[^)]*)?\)/g),
+      ...source.matchAll(/(?:window\.addEventListener\(|addCanvasKeyListener\(\s*window\s*,)\s*'keydown'\s*,\s*([A-Za-z0-9_$]+)\s*(,[^)]*)?\)/g),
     ];
 
     // If this is 0 the listener moved or was renamed; the guard must move with

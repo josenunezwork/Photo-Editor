@@ -10,6 +10,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import { SELECTION_REFINEMENT_COPY as COPY, refinementApplyOutcomeText } from '@/ui/canvas/selectionRefinementCopy';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 type State = ReturnType<typeof useEditorStore.getState>;
 interface Claim {
@@ -251,12 +252,14 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
       abandonFocus();
     };
     globalThis.document.addEventListener('pointerdown', abandonFocus, true);
-    globalThis.document.addEventListener('keydown', abandonFocus, true);
+    const removeKey = addCanvasKeyListener(globalThis.document, 'keydown', abandonFocus, {
+      capture: true, runsBehindHub: 'drops a pending focus move; changes nothing',
+    });
     globalThis.document.addEventListener('focusin', observeFocus, true);
     window.addEventListener('blur', abandonFocus);
     visit.stopOpening = () => {
       globalThis.document.removeEventListener('pointerdown', abandonFocus, true);
-      globalThis.document.removeEventListener('keydown', abandonFocus, true);
+      removeKey();
       globalThis.document.removeEventListener('focusin', observeFocus, true);
       window.removeEventListener('blur', abandonFocus);
       visit.focusTarget = null;
