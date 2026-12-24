@@ -165,7 +165,7 @@ export async function runClaudeCliProcess(input: ClaudeProcessInput, signal: Abo
   let child: ReturnType<typeof spawn> | null = null;
   let pid: number | null = null, exitCode: number | null = null;
   let closed = false, absent = true, removed = false, stdoutBytes = 0, stderrBytes = 0, signalFailures = 0;
-  let failure: ClaudeProcessReceipt['failure'] = null;
+  let failure = null as ClaudeProcessReceipt['failure'];
   let timer: ReturnType<typeof setTimeout> | null = null;
   const chunks: Buffer[] = [];
   let stderrHead = Buffer.alloc(0);
