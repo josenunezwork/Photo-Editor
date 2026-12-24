@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "12119c51d04417592ed1a6bee75a1d47b450068c",
-  "editorRevision": "12119c51d04417592ed1a6bee75a1d47b450068c",
+  "qualifiedBase": "5f4851506ffb6b9b66b094a16c251e8829a02bff",
+  "editorRevision": "5f4851506ffb6b9b66b094a16c251e8829a02bff",
   "files": [
     {
       "path": "index.html",
@@ -11561,8 +11561,8 @@
     },
     {
       "path": "src/lib/selection/heldCombineMode.ts",
-      "sha256": "6cdd65abe0ff327569544cfc95639a4cf30144ca68fa5567c944427cc1cd8161",
-      "bytes": 1012
+      "sha256": "8d6d8f89233fe68664fc3ff7a156710b01b1dd80e6983706bc0d823b599dbd63",
+      "bytes": 1125
     },
     {
       "path": "src/lib/selection/keptShadowTears.ts",
@@ -17431,8 +17431,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/overlayMotion.ts",
-      "sha256": "d300990114747a22e0b1857bef1fe8761568e6c712e88f40ea7c09907b28915a",
-      "bytes": 1981
+      "sha256": "bc78f240c98c82a3634758827a8b3d177c1066d2212ca8f1cb27e4065df4b701",
+      "bytes": 2198
     },
     {
       "path": "src/ui/canvas/overlay/overlayPainters.tsx",
@@ -17471,13 +17471,13 @@
     },
     {
       "path": "src/ui/canvas/overlay/selectionDragOverlay.ts",
-      "sha256": "7a3edd8f73214ddcb77db17f4d80939c25b288d46893492cbfcd8c8c62482783",
-      "bytes": 13606
+      "sha256": "c16ab45c0031612712f617c10de4936b53a4c7dbf8857da280adcc929f1c0490",
+      "bytes": 19466
     },
     {
       "path": "src/ui/canvas/overlay/selectionOutline.ts",
-      "sha256": "a5397fe0d6f7fe95c63223bdfc0b39f6b281d7e80bef7b82401ac0fc4a3477f8",
-      "bytes": 62436
+      "sha256": "7427d41f4664f3ea270927078f4387ec1aa88b15ee5936a35072498e71a6c8d1",
+      "bytes": 64908
     },
     {
       "path": "src/ui/canvas/overlay/straightPaintCopy.ts",
