@@ -1,5 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
-import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
+import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { assessProjectSnapshotCapacity, AuthoritativeSavedProjectDocumentSnapshot, ProjectSnapshotCapacityError } from '@/lib/library/projectDocuments';
