@@ -6,7 +6,7 @@ import { ChevronDown } from 'lucide-react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary } from '@/lib/selection/selectionHud';
-import { contextualActionBarItemMetas, runContextualActionBarSuggestion } from '@/lib/shell/contextualActionBar';
+import { nextStepsStripItemMetas, runNextStepsStripSuggestion } from '@/lib/shell/nextStepsStrip';
 import { selectionCoversWholeCanvas, selectionSteps, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { activeLayerOf } from '@/model/Layer';
@@ -74,10 +74,10 @@ export function SelectionBar({ className, onCopy, onDeselect, onFit, onInvert, o
     // The strip's own admission: a quick preview of a large photo is never edited in the original's place.
     const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
     if (blocked) actions?.showToast(blocked, 'info');
-    else runContextualActionBarSuggestion(suggestion);
+    else runNextStepsStripSuggestion(suggestion);
   };
   const present = (ids: readonly string[]) => ids.flatMap((id) => steps.get(id) ?? []);
-  const button = (id: string, worded = false) => contextualActionBarItemMetas(present([id])).map((meta) => (
+  const button = (id: string, worded = false) => nextStepsStripItemMetas(present([id])).map((meta) => (
     <StepButton endPreview={endPreview} key={id} meta={meta} onRun={run} schedulePreview={schedulePreview} worded={worded} />
   ));
   const row = (suggestion: ContextualCommandSuggestion): DropdownItem => {

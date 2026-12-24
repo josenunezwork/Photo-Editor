@@ -185,7 +185,7 @@ import { setActiveAutomationJobInTab } from '@/automationRuntime/automationJobCo
 import { registerExportDepartureGuard } from '@/lib/shell/exportDepartureGuard';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { consumeEngineOfferFromLocation } from '@/lib/shell/engineOffer';
-import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
+import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/NextStepsStrip';
 import { publishGroupEngineBoard } from '@/ui/projects/group-engine/groupEngineBoard';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -1067,7 +1067,7 @@ describe('AppShell agent sheet peek', () => {
     render(<AppShell />);
 
     const shell = await screen.findByTestId('mock-agent-workspace-shell');
-    const portal = () => document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID);
+    const portal = () => document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID);
     // Ask idle: no card, the strip's seat is shown.
     expect(portal()?.hidden).toBe(false);
     const original = portal();
@@ -1092,7 +1092,7 @@ describe('AppShell agent sheet peek', () => {
     const shell = await screen.findByTestId('mock-agent-workspace-shell');
     fireEvent.click(harnessButton(shell, 'Request peek'));
     await waitFor(() => expect(shell.dataset.sheetMode).toBe('peek'));
-    expect(document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID)?.hidden).toBe(false);
+    expect(document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID)?.hidden).toBe(false);
   });
 
   it('ignores a standing peek request on a wide viewport and clears the inset', async () => {
@@ -2340,7 +2340,7 @@ describe('automatic photo presentation', () => {
       render(<AppShell />);
       expect(finish).toBeDefined();
       expect(useAgentWorkspaceStore.getState().open).toBe(false);
-      const contextualPortal = document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID);
+      const contextualPortal = document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID);
       expect(contextualPortal?.hidden).toBe(true);
       if (outcome === 'replaced') act(() => useEditorStore.setState({ document: createBlankDocument(100, 100) }));
       if (outcome === 'hub') act(() => useEditorStore.setState({ hubOpen: true }));

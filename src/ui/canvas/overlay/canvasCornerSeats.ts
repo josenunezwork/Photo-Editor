@@ -8,7 +8,7 @@
  * - bottom-right, the view bar (`CanvasViewBar`), with the notification bell
  *   (`NotificationCenter`) joined to its left end;
  * - bottom-centre, one action bar: the contextual suggestions
- *   (`ContextualActionBar`) or, while it shows, the instant-effect pill
+ *   (`NextStepsStrip`) or, while it shows, the instant-effect pill
  *   (`InstantEffectPill`), which REPLACES the suggestions instead of stacking
  *   above them.
  *
@@ -137,7 +137,7 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
 } as const;
 
 /**
- * The bottom-centre action seat: where the contextual suggestion strip sits,
+ * The bottom-centre action seat: where the next-steps strip sits,
  * in both disclosure states, and where the instant-effect pill takes its place.
  *
  * At `sm` and wider it is the canvas's bottom row, 0.75 rem above the edge like
@@ -166,20 +166,20 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  * corner with it: AppShell hides the strip's portal while the card is up, and
  * the strip returns here, unmoved, when the card goes.
  */
-export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
+export const NEXT_STEPS_STRIP_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
 
 /**
  * The action row's own height on a fine pointer: `p-1` around a 28 px control,
  * the same 36 px as the view bar beside it, so the two share one top edge.
  */
-export const CONTEXTUAL_ACTION_BAR_ROW_REM = 2.25;
+export const NEXT_STEPS_STRIP_ROW_REM = 2.25;
 
 /**
  * MAGIC2 I3 / E2-1 — the instant-effect pill (`InstantEffectPill`) takes the
  * bottom-centre action seat itself, not a seat above it: the same portal (so it
  * is hidden with the strip while Ask's manual card is up), the same span and
  * the same row in every tier. While it shows, the strip hides (see
- * {@link CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS}); when it retires, the strip
+ * {@link NEXT_STEPS_STRIP_PLACEMENT_CLASS}); when it retires, the strip
  * is back where it was.
  */
 export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex justify-center sm:absolute sm:bottom-3 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)]';

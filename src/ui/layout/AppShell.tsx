@@ -28,7 +28,7 @@ import { conditionNotificationPolicy } from '@/lib/platform/notifications';
 import { LazySurfaceBoundary, retryableSurface, SurfaceGroup } from './LazySurfaceBoundary';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
-import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
+import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/NextStepsStrip';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -772,8 +772,8 @@ export function AppShell() {
   // hidden (not moved) and returns, unmoved, when the card goes.
   const askManualCardPresent = agentManualPanelsActive && agentSheetMode.mode === 'peek';
   // Automatic Ask owns the space as soon as the photo is reserved. A brief appearance
-  // of contextual actions would add their Fit inset for a frame before Ask takes over.
-  const contextualActionsHidden = hubOpen || askManualCardPresent || (photoReserved && photoDocumentId === pendingPhotoId);
+  // of next steps would add their Fit inset for a frame before Ask takes over.
+  const nextStepsHidden = hubOpen || askManualCardPresent || (photoReserved && photoDocumentId === pendingPhotoId);
   const agentWorkspaceModalActive =
     agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
@@ -1429,8 +1429,8 @@ export function AppShell() {
                 </div>
                 <div
                   className="pointer-events-none absolute inset-0 z-20"
-                  hidden={contextualActionsHidden}
-                  id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
+                  hidden={nextStepsHidden}
+                  id={NEXT_STEPS_STRIP_PORTAL_ID}
                 />
                 {agentWorkspaceModalActive ? (
                   <div

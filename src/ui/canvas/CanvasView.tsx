@@ -10930,7 +10930,7 @@ export function CanvasView() {
       {/*
         Corner ownership (keep new widgets a deliberate choice). The bottom-right
         is a FOUR-seat stack — the view bar above, this bell, the Jobs launcher,
-        the contextual suggestion strip — and every seat is the one below it plus
+        the next-steps strip — and every seat is the one below it plus
         a control and its air, so a widget added without a seat lands on another
         one. That arithmetic was prose in four files and was wrong once; it is
         now `overlay/canvasCornerSeats.ts`, with a test that each seat clears the

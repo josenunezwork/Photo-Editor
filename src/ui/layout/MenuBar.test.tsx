@@ -27,7 +27,7 @@ import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
 
-const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
+const NEXT_STEPS_STRIP_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
 // The palette registration MenuBar hands the command registry: the one place
 // a command's `group` is observable, and `group` is the top-level menu label
@@ -302,11 +302,11 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
   },
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
-  CONTEXTUAL_ACTION_BAR_PORTAL_ID: CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID,
+vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({
+  NEXT_STEPS_STRIP_PORTAL_ID: NEXT_STEPS_STRIP_PORTAL_TEST_ID,
   // The strip itself belongs to another surface; what MenuBar owns is the
   // collapsed state it hands over and the write-through when that changes.
-  ContextualActionBar: ({ collapsed, onCollapsedChange }: { collapsed: boolean; onCollapsedChange: (next: boolean) => void }) => (
+  NextStepsStrip: ({ collapsed, onCollapsedChange }: { collapsed: boolean; onCollapsedChange: (next: boolean) => void }) => (
     <button
       data-collapsed={collapsed ? 'true' : 'false'}
       onClick={() => onCollapsedChange(!collapsed)}
@@ -1556,7 +1556,7 @@ describe('menu load recovery controls', () => {
 describe('remembered suggestion-bar dismissal', () => {
   function renderEssentialsWithSuggestions(): void {
     const portal = document.createElement('div');
-    portal.id = CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID;
+    portal.id = NEXT_STEPS_STRIP_PORTAL_TEST_ID;
     document.body.appendChild(portal);
     useEditorStore.setState({
       activeTool: 'move',
@@ -1570,7 +1570,7 @@ describe('remembered suggestion-bar dismissal', () => {
 
   afterEach(() => {
     localStorage.clear();
-    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+    document.getElementById(NEXT_STEPS_STRIP_PORTAL_TEST_ID)?.remove();
   });
 
   it('opens expanded on a fresh profile', () => {
@@ -1588,7 +1588,7 @@ describe('remembered suggestion-bar dismissal', () => {
     expect(localStorage.getItem('gimpshop:contextualActionBarCollapsed')).toBe('true');
 
     cleanup();
-    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+    document.getElementById(NEXT_STEPS_STRIP_PORTAL_TEST_ID)?.remove();
     renderEssentialsWithSuggestions();
 
     expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');

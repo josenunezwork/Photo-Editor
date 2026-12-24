@@ -56,10 +56,10 @@ import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { canvasDraftRedoLabel, canvasDraftUndoLabel, canvasPathIsOpen, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { commandPaletteToolTitle, uniquePaletteActions, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
-  contextualActionBarVisibilityMeta,
-  runContextualActionBarSuggestion,
-  toolHidesContextualActionBar,
-} from '@/lib/shell/contextualActionBar';
+  nextStepsStripVisibilityMeta,
+  runNextStepsStripSuggestion,
+  toolHidesNextStepsStrip,
+} from '@/lib/shell/nextStepsStrip';
 import { resolveContextualCommands, selectionCoversWholeCanvas } from '@/lib/shell/contextualCommands';
 import { currentAppliedEffect } from '@/lib/shell/lastAppliedEffect';
 import {
@@ -151,7 +151,7 @@ import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { geometryEditNotReadyMessage, geometryEditRotate180Label } from '@/ui/canvas/geometryEditCopy';
-import { ContextualActionBarMount } from '@/ui/canvas/overlay/ContextualActionBarMount';
+import { NextStepsStripMount } from '@/ui/canvas/overlay/NextStepsStripMount';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,
@@ -242,7 +242,7 @@ const LayeredExportDialog = retryableSurface(async () => ({ default: (await impo
 // The palette remains a normal standalone install asset: this boundary removes
 // palette-only ranking, favorites, agent-offer work, and dialog presentation
 // from cold boot. `recentCommands.ts` intentionally remains eager because the
-// contextual action bar shares its MRU persistence contract.
+// next-steps strip shares its MRU persistence contract.
 const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Search Commands', 'dialog', { frameClass: 'fixed left-1/2 top-[12vh] z-dialog flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 8, title: null });
 const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'dialog', { widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 6 });
 const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: DOCUMENT_NAVIGATOR_COPY.title });
@@ -652,7 +652,7 @@ export function MenuBar() {
   const saveAsSource = useRef<ReturnType<NonNullable<typeof actions>['readProjectSaveDestination']> | null>(null);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   // A boolean, not the tool: the menu bar must not re-render on every tool switch.
-  const activeToolHidesActionBar = useEditorStore((state) => toolHidesContextualActionBar(state.activeTool));
+  const activeToolHidesActionBar = useEditorStore((state) => toolHidesNextStepsStrip(state.activeTool));
   const dirty = useEditorStore((state) => state.dirty);
   const documentStartContext = useEditorStore((state) => state.documentStartContext);
   const recentFiles = useEditorStore((state) => state.recentFiles);
@@ -4557,7 +4557,7 @@ export function MenuBar() {
   const documentSelection = document?.selection;
   const selectionCoversCanvas = useMemo(() => selectionCoversWholeCanvas(documentSelection), [documentSelection]);
   // Also memoized: it scans the whole ~330-command list, and a fresh array
-  // every render would make the suggestion strip re-render for nothing.
+  // every render would make the next-steps strip re-render for nothing.
   const contextualSuggestions = useMemo(() => (experienceMode === 'essentials'
     ? resolveContextualCommands({
         activeLayerLocked: activeLayer?.locked ?? false,
@@ -4573,7 +4573,7 @@ export function MenuBar() {
     activeLayer, dirty, documentStartContext, experienceMode, hasDocument, hasSelection, hubScopedPaletteCommands,
     newestChangeLabel, selectedLayerIds.length, selectionCoversCanvas,
   ]);
-  const contextualActionBarVisible = contextualActionBarVisibilityMeta({
+  const nextStepsStripVisible = nextStepsStripVisibilityMeta({
     activeToolHidesBar: activeToolHidesActionBar,
     commandCenterOpen: commandPaletteOpen,
     experienceMode,
@@ -4607,8 +4607,8 @@ export function MenuBar() {
     () => commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect),
   );
   const menuAdmission = useStableHandlers({ admitMenuItem });
-  const runContextualAction = (suggestion: (typeof contextualSuggestions)[number]) => {
-    if (admitPaletteCommand(suggestion.command)) runContextualActionBarSuggestion(suggestion);
+  const runNextStep = (suggestion: (typeof contextualSuggestions)[number]) => {
+    if (admitPaletteCommand(suggestion.command)) runNextStepsStripSuggestion(suggestion);
   };
 
   // Register the Hub-scoped list so automation can describe commands even when
@@ -4767,12 +4767,12 @@ export function MenuBar() {
           </Suspense>
       ) : null}
       {/* Mount, placement and persistence live with the strip; MenuBar hands over what only the catalog knows. */}
-      <ContextualActionBarMount
+      <NextStepsStripMount
         commandCount={searchPaletteCommands.length}
         onMoreActions={() => setCommandPaletteOpen(true)}
-        onRun={runContextualAction}
+        onRun={runNextStep}
         suggestions={contextualSuggestions}
-        visible={contextualActionBarVisible}
+        visible={nextStepsStripVisible}
       />
       <TopBar
         accountAndAsk={(
