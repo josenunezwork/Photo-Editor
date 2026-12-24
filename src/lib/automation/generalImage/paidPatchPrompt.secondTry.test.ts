@@ -141,7 +141,7 @@ describe('the reason is the app’s own check result', () => {
   });
 
   it('tells the person what happened in different words for each reason, and that nothing more was sent', () => {
-    const notes = [...PAID_SECOND_TRY_REASONS, null].map(secondTryLostNote);
+    const notes = [...PAID_SECOND_TRY_REASONS, null].map(reason => secondTryLostNote(reason));
     expect(new Set(notes).size).toBe(PAID_SECOND_TRY_REASONS.length + 1);
     for (const note of notes) expect(note).toMatch(/^The second paid try .+, so it was not used\. Nothing more was sent for this removal\.$/u);
     expect(secondTryLostNote('still-there', { charged: true })).toBe('The second paid try still showed what you asked to remove, so it was not used. It was charged. Nothing more was sent for this removal.');
