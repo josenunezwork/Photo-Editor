@@ -124,7 +124,8 @@ export function secondTryReasonOfRefusal(refusal: string | null | undefined, nam
     case 'overlay-structure-changed': return check === 'hardware-inventory' && /^unaudited=\d+$/u.test(measured) ? null : 'neighbour-changed';
     // The engine's late colour check borrows this reason and gives no detail.
     case 'boundary-spill-rejected': return detail ? 'neighbour-changed' : null;
-    // Only the drift check means one thing: the others refuse a moved, a darker and a partly redrawn picture alike.
+    // Only the drift check names one fault: a tone difference in place, which a large shift can also cause. The others
+    // refuse a moved, a darker and a partly redrawn picture alike.
     case 'misaligned-candidate': return check === 'drift' ? 'tone-changed' : null;
     case 'protected-product-check-failed': return named ? 'something-new' : null;
     default: return null;
