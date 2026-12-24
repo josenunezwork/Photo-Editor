@@ -248,7 +248,7 @@ function isCancelableOnEscape(type: AdjustmentOpType): boolean {
 //   5. Text editing and shared controls      — Drafts, formatting, presets, handoff, and rasterization preserve cancellation and lock refusals.
 //   6. Layer-style registry and stack        — The exhaustive style-spec record drives add, reorder, edit, and preset controls for the active layer.
 //   7. Effect rows and node editor           — Rows manage stack order while registered parameters use begin/preview/commit/cancel transactions.
-// Search for "── N." to jump. Readers that parse this file as text: properties/lutImportBoundary.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: adjust/lutImportBoundary.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Shared inspector primitives ───────────────────────────────────────────
