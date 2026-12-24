@@ -80,6 +80,21 @@ create `desktop.json` in the app's data folder
 bundled engine. With neither the file nor a bundled engine (an unpackaged `npm --prefix desktop start`),
 the engine reports `not-configured` and the editor works as usual.
 
+## Folder batches (proof, no screen yet)
+
+The app can run the command line's `catalogue:release` itself, with no Node, browser or source folder:
+
+```sh
+npm --prefix desktop run build && npm --prefix desktop run build:batch   # .tmp/desktop-batch
+npm --prefix desktop start -- --batch-proof /photos /results             # hidden, prints one JSON line
+```
+
+An unpackaged app that has the bundle also shows View > Run a Folder Batch (Developer). Choosing it again stops the
+batch; the same two folders then go on from there. `src/batch/host.ts` starts the bundled release and its workers as
+utility processes and opens Prepare's page as a hidden window with a session of its own. `src/batchChild/` answers the
+four modules that need more than the app has: `vite-node` workers, Playwright, Vite and `import.meta.url`. The package
+does not carry the bundle yet.
+
 ## Native segmentation models
 
 The same `desktop.json` can let the app run segmentation models on the Mac GPU. Each model runs as a

@@ -3,7 +3,7 @@
 // os.tmpdir() is touched, and no reply ever carries an absolute path.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, watch as fsWatch, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch as fsWatch, writeFileSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
@@ -321,6 +321,11 @@ describe('write', () => {
   });
 });
 
+/** The inode of a file, which each replacing write changes; 0 while it is missing. */
+function inodeOf(path: string): number {
+  return statSync(path, { throwIfNoEntry: false })?.ino ?? 0;
+}
+
 async function fileEventsDelivered(): Promise<boolean> {
   const probe = mkdtempSync(nodePath.join(base, 'probe-'));
   return new Promise<boolean>((resolve) => {
@@ -501,6 +506,23 @@ describe('the section through the IPC router', () => {
     const { section } = makeSection({ watch: pollingWatch });
     const checks = await foldersSmoke(section, store);
     expect(checks).toEqual({ grant: true, read: true, 'refuses-parent': true, watch: true, forget: true });
+  }, 10_000);
+
+  it('the smoke still sees a change when the watch starts late, and fails when no event ever comes', async () => {
+    // Like macOS: what is written before the watch really starts is never reported.
+    const lateWatch: WatchFactory = (path, onName) => {
+      let known: number | null = null;
+      const changed = (): number => inodeOf(nodePath.join(path, 'b.txt'));
+      const start = setTimeout(() => { known = changed(); }, 500);
+      const timer = setInterval(() => {
+        if (known !== null && changed() !== known) { known = changed(); onName('b.txt'); }
+      }, 20);
+      return { close: () => { clearTimeout(start); clearInterval(timer); }, on: () => undefined };
+    };
+    expect((await foldersSmoke(makeSection({ watch: lateWatch }).section, store)).watch).toBe(true);
+    const silent: WatchFactory = () => ({ close: () => undefined, on: () => undefined });
+    expect(await foldersSmoke(makeSection({ watch: silent }).section, store, 600))
+      .toEqual({ grant: true, read: true, 'refuses-parent': true, watch: false, forget: true });
   }, 10_000);
 });
 

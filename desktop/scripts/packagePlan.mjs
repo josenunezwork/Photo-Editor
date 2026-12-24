@@ -113,6 +113,13 @@ export function missingChecks(parsed, required) {
   return (required ?? []).filter(name => checks[name] !== true);
 }
 
+/** The names of a smoke line's checks that are not `true`, for the failure message; no line at all says so. */
+export function failedChecks(parsed) {
+  if (parsed === null || typeof parsed !== 'object') return 'no smoke line was printed';
+  const failed = Object.entries(parsed.checks ?? {}).filter(([, value]) => value !== true).map(([name]) => name);
+  return failed.length > 0 ? `failed smoke checks: ${failed.join(', ')}` : 'the smoke line names no failed check';
+}
+
 /** The `open` arguments that launch the app through LaunchServices and capture its output. */
 export function openArgs(app, stdoutPath, stderrPath) {
   return ['-n', '-W', '--stdout', stdoutPath, '--stderr', stderrPath, app, '--args', '--smoke'];

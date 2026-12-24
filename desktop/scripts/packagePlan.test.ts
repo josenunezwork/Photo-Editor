@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
 import { describe, expect, it, afterEach, beforeEach } from 'vitest';
 
-import { EXPECTED_FUSES, VITE_CLI, asarPaths, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
+import { EXPECTED_FUSES, VITE_CLI, asarPaths, failedChecks, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 import {
   ENGINE_BANNER,
   engineBuildOptions,
@@ -97,6 +97,13 @@ describe('desktop package plan', () => {
     }
     expect(missingChecks({ ok: true, checks: {} }, smoke?.requireChecks)).toEqual(required);
     expect(steps.find(step => step.id === 'report')?.engine).toMatch(/GIMPshop\.app\/Contents\/Resources\/engine$/);
+  });
+
+  it('names the smoke checks that failed', () => {
+    expect(failedChecks({ ok: false, checks: { origin: true, 'section:folders:watch': false, late: null } }))
+      .toBe('failed smoke checks: section:folders:watch, late');
+    expect(failedChecks(null)).toBe('no smoke line was printed');
+    expect(failedChecks({ ok: false })).toBe('the smoke line names no failed check');
   });
 
   it('builds the web app with Vite by package path, never through the shared `vite` bin rolldown-vite also claims', () => {

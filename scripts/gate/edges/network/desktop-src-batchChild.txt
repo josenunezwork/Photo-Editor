@@ -1,0 +1,1 @@
+desktop/src/batchChild/pageServer.ts | package:http | loopback | Listens on 127.0.0.1 only and gives the app's own hidden batch page its built files and the photo it works on; it calls nobody.

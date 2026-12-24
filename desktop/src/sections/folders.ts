@@ -528,8 +528,20 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
 
 // --- Smoke -----------------------------------------------------------------------------------
 
-/** A grant on a temp folder, a read, a refused `../`, and a watch event. Cleans up its own folder. */
-export async function foldersSmoke(section: FoldersSection, store: GrantStore): Promise<Record<string, boolean>> {
+/**
+ * The whole time the smoke gives a watch to report a change, and the pause between its writes. On a busy Mac file events
+ * were measured 3 to 22 s late, and what was written in the first seconds of a watch was never reported. The product
+ * does not depend on the event: the hot folder lists the folder once it is watched, again 1.5 s later and every 30 s
+ * (hotFolderRun.ts; hotFolder.test.ts, "adds a photo the living watcher never reported").
+ */
+const SMOKE_WATCH_LIMIT_MS = 60_000;
+const SMOKE_WATCH_WRITE_EVERY_MS = 200;
+
+/**
+ * A grant on a temp folder, a read, a refused `../`, and a watch event. Cleans up its own folder.
+ * The watched file is written again until an event names it; no event within the limit fails the check.
+ */
+export async function foldersSmoke(section: FoldersSection, store: GrantStore, watchLimitMs = SMOKE_WATCH_LIMIT_MS): Promise<Record<string, boolean>> {
   const checks: Record<string, boolean> = { grant: false, read: false, 'refuses-parent': false, watch: false, forget: false };
   const folder = await nodeFs.mkdtemp(nodePath.join(tmpdir(), 'gimpshop-folders-smoke-'));
   const handlers = section.handlers;
@@ -540,14 +552,16 @@ export async function foldersSmoke(section: FoldersSection, store: GrantStore): 
     const bytes = await handlers['folders.read']!({ grantId: grant.id, path: 'a.txt' }) as Uint8Array;
     checks.read = Buffer.from(bytes).toString('utf8') === 'smoke';
     checks['refuses-parent'] = await readInside(await store.get(grant.id), '../a.txt', 1024).then(() => false, (error: unknown) => error instanceof FolderError);
-    const seen = new Promise<boolean>((resolve) => {
-      const off = section.onEmit((id, paths) => { if (id === grant.id && paths.includes('b.txt')) { off(); resolve(true); } });
-      setTimeout(() => { off(); resolve(false); }, 5000);
-    });
+    const watchUntil = Date.now() + watchLimitMs;
+    let seen = false;
+    const off = section.onEmit((id, paths) => { if (id === grant.id && paths.includes('b.txt')) seen = true; });
     await handlers['folders.watch']!({ grantId: grant.id });
-    await new Promise(resolve => setTimeout(resolve, 100));
-    await handlers['folders.write']!({ grantId: grant.id, path: 'b.txt', bytes: new Uint8Array([1]) });
-    checks.watch = await seen;
+    while (!seen && Date.now() < watchUntil) {
+      await handlers['folders.write']!({ grantId: grant.id, path: 'b.txt', bytes: new Uint8Array([1]), replace: true });
+      await new Promise(resolve => setTimeout(resolve, SMOKE_WATCH_WRITE_EVERY_MS));
+    }
+    off();
+    checks.watch = seen;
     await handlers['folders.forget']!({ grantId: grant.id });
     checks.forget = !(await store.list()).some(entry => entry.id === grant.id) && section.watching().length === 0;
   } catch {
