@@ -39,7 +39,7 @@ import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
 } from '@/ui/dialogs/exportDeepColorCopy';
-import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, EXPORT_PREVIEW_FILE_SIZE_LABEL, EXPORT_PREVIEW_LOADING_LABEL, EXPORT_PREVIEW_ENCODED_LABEL, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
+import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, EXPORT_PREVIEW_FILE_SIZE_LABEL, EXPORT_PREVIEW_LOADING_LABEL, EXPORT_PREVIEW_ENCODED_LABEL, exportPreviewAssetLabel } from './exportPreviewCopy';
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
@@ -57,8 +57,11 @@ import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
 import { ExportPreviewToolbar } from './ExportPreviewToolbar';
 import { ExportPreviewViewport } from './ExportPreviewViewport';
 import { ExportQuickPresetChips } from './ExportQuickPresetChips';
+import { INITIAL_EXPORT_PREVIEW_STATE, type ExportPreviewState } from './exportPreviewState';
 import { createExportPreviewView } from './exportPreviewView';
 import { PREVIEW_PLATE_CLASS, PreviewBusy, exportSizeText, type MeasuredSize } from './exportPreviewStatus';
+import { useExportFormatSizes } from './useExportFormatSizes';
+import { SAMPLE_DETAIL_ZOOM, exportSampleRegion, useExportPreviewDetail } from './useExportPreviewDetail';
 import { useExportLiveSize, useExportOriginal, type ExportEncodeInput } from './useExportPreviewEncodes';
 import { ExportQueuePanel } from './ExportQueuePanel';
 import { ExportPresetPanel } from './ExportPresetPanel';
@@ -186,35 +189,8 @@ export interface ExportDialogProps {
   visit: ExportDialogVisit;
 }
 
-interface ExportPreviewState {
-  publication: SettledExportEncoding | null;
-  comparisonNotice: { readonly encodingKey: string; readonly text: string } | null;
-  byteSize: number | null;
-  measuredEncodingKey: string | null;
-  dataUrl: string | null;
-  actualPixelsBlob: Blob | null;
-  documentId: string | null;
-  documentRevision: number | null;
-  sourceGeneration: number | null;
-  error: string | null;
-  /** Why source pixels are shown when the requested encoded asset is absent. */
-  fallbackReason: ExportPreviewFallbackReason | null;
-  measurementNote: string;
-  scope: ExportScope | null;
-  /** Whether the visible asset is the requested encoded file or source pixels. */
-  source: 'encoded' | 'source';
-  sourceHeight: number | null;
-  sourceWidth: number | null;
-  status: 'idle' | 'loading' | 'ready' | 'error';
-  /** The file is measured but its overview is still being made: the picture shown is from earlier settings. */
-  overviewPending: boolean;
-}
-
 const EXPORT_PREVIEW_MAX_EDGE = 960;
 const EXPORT_PREVIEW_DETAIL_THRESHOLD = 2048;
-/** What 100% shows of a file too large to preview whole: enough to fill the frame. */
-const SAMPLE_REGION_WIDTH = 960;
-const SAMPLE_REGION_HEIGHT = 720;
 /** A large 16-bit TIFF is pictured small; Actual pixels shows this centre region of it, read at document scale. */
 const DEEP_REGION_WIDTH = 640;
 const DEEP_REGION_HEIGHT = 400;
@@ -236,27 +212,6 @@ const EXPORT_PRESET_MODIFIED = '__modified__';
 /** 16-bit output never passes the 8-bit resampler, so its queue is one native-size target. */
 const DEEP_SIZE_TARGETS: ExportSizeTarget[] = [{ scale: 1, suffix: '' }];
 const EMPTY_EXPORT_METADATA: ExportMetadata = Object.freeze({});
-const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
-  publication: null,
-  comparisonNotice: null,
-  byteSize: null,
-  measuredEncodingKey: null,
-  dataUrl: null,
-  actualPixelsBlob: null,
-  documentId: null,
-  documentRevision: null,
-  sourceGeneration: null,
-  error: null,
-  fallbackReason: null,
-  measurementNote: 'Waiting for the preview.',
-  scope: null,
-  source: 'source',
-  sourceHeight: null,
-  sourceWidth: null,
-  status: 'idle',
-  overviewPending: false,
-};
-
 // ── 3. Dialog State and Derived Export Model ─────────────────────────────────
 
 export function ExportDialog({
@@ -296,9 +251,11 @@ export function ExportDialog({
   const deliveryFormats = exportDeliveryFormats(exportFormat, formatSet);
   const sizeTargets = useMemo(() => queue.items.map(({ scale, suffix }) => ({ scale, suffix })), [queue.items]);
   const [previewView] = useState(createExportPreviewView);
-  // The view is past the overview, so the picture is the file's own pixels.
+  // The view is past the overview: the file's own pixels are shown, whole or where the person looks.
   const [previewAt100, setPreviewAt100] = useState(false);
   const lastSizeRef = useRef<{ group: string; size: MeasuredSize } | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const [regionOriginalWanted, setRegionOriginalWanted] = useState(false);
 
   const [quickPresets, setQuickPresets] = useState(loadQuickExportPresets);
   const [quickPresetId, setQuickPresetId] = useState('');
@@ -777,6 +734,12 @@ export function ExportDialog({
   const encodeIsCurrent = () => mountedRef.current && sourceIsCurrent(review);
   const usesQuality = !deepColor && exportFormatUsesQuality(exportFormat, exportBackground);
   const liveSize = useExportLiveSize({ enabled: open && usesQuality, quality: exportQuality, group: sizeGroup, read: readEncodeInput, isCurrent: encodeIsCurrent });
+  const formatSize = useExportFormatSizes({
+    format: exportFormat, drafts: formatDraftsRef.current, singleSize: queue.items.length === 1,
+    settings: { quality: exportQuality, scale: activeTarget.scale, background: exportBackground, metadataPolicy },
+    shared: JSON.stringify([review?.generation ?? null, exportScope, activeTarget.scale, squareSize ?? null, exportMetadata]),
+    measured: displayedPreview.measuredEncodingKey === comparisonEncodingKey ? settledSize : null,
+  });
   const updatingSize = displayedPreview.status !== 'loading' ? null : liveSize
     ?? (displayedPreview.byteSize === null && displayedRegionEstimate !== null ? { bytes: displayedRegionEstimate, estimated: true } : null);
   const sizeKnown = settledSize !== null || updatingSize !== null;
@@ -790,31 +753,50 @@ export function ExportDialog({
   useEffect(() => {
     if (actualPixelsUnavailable) previewView.fit(false);
   }, [actualPixelsUnavailable, previewView]);
-  // A file too large to preview whole shows one region at actual pixels: zooming to 100% swaps to it, zooming out leaves it.
   const regionOnly = samplePreview !== null || deepPictureBounded;
   const regionShownRef = useRef(false);
   useEffect(() => {
     const follow = () => {
       const { mode, zoom } = previewView.get();
-      const detail = mode === 'free' && (!regionOnly || zoom >= 1);
-      const entered = detail && regionOnly && !regionShownRef.current;
+      const detail = mode === 'free' && (!regionOnly || zoom >= (deepPictureBounded ? 1 : SAMPLE_DETAIL_ZOOM));
+      // A large 16-bit TIFF shows its one region at actual pixels: zooming to 100% swaps to it, zooming out leaves it.
+      const entered = detail && deepPictureBounded && !regionShownRef.current;
       const left = !detail && regionShownRef.current;
-      regionShownRef.current = detail && regionOnly;
+      regionShownRef.current = detail && deepPictureBounded;
       setPreviewAt100(detail);
       if (entered) previewView.set({ mode: 'free', zoom: Math.max(1, zoom), x: 0.5, y: 0.5, glide: false });
       else if (left) previewView.fit(false);
     };
     follow();
     return previewView.subscribe(follow);
-  }, [previewView, regionOnly]);
+  }, [deepPictureBounded, previewView, regionOnly]);
   const originalAvailable = sourceCurrent && usesQuality && !losslessWebp && typeof Worker !== 'undefined' && isBrowserDisplayableExportFormat(exportFormat)
-    && (samplePreview !== null ? previewOptions.squareSize === undefined && previewOptions.resize === undefined
-      : displayedPreview.status !== 'ready' || displayedPreview.source === 'encoded');
+    && (samplePreview !== null || displayedPreview.status !== 'ready' || displayedPreview.source === 'encoded');
   const original = useExportOriginal({
-    available: originalAvailable && (samplePreview === null || showNativeRegion), read: readEncodeInput, isCurrent: encodeIsCurrent,
-    key: JSON.stringify([review?.generation ?? null, exportScope, exportBackground, activeTarget.scale, squareSize ?? null, showNativeRegion]),
+    available: originalAvailable && samplePreview === null, read: readEncodeInput, isCurrent: encodeIsCurrent,
+    key: JSON.stringify([review?.generation ?? null, exportScope, backgroundForFormat, activeTarget.scale, squareSize ?? null]),
   });
-  const previewStatusText = sourceReason ?? (showNativeRegion ? EXPORT_FLOW_COPY.samplePreview : avifSupportPending
+  const splitting = comparing && originalAvailable;
+  const { patch, busy: patchBusy } = useExportPreviewDetail({
+    active: showNativeRegion, view: previewView, photo: { width: documentWidth ?? 0, height: documentHeight ?? 0 },
+    source: [review?.generation, exportScope].join(':'), options: previewOptions, optionsKey: previewOptionsKey,
+    wantsOriginal: originalAvailable && (splitting || original.held || regionOriginalWanted),
+    middle: { src: samplePreview, read: sampleCacheRef },
+    read: async (rect, signal) => {
+      const document = review?.expectation.document.deref();
+      return document && readExportPreviewPixels && sourceIsCurrent(review)
+        ? readExportPreviewPixels({ document, revision: documentRevision ?? document.revision, signal, scope: 'document', rect }) : null;
+    },
+  });
+  const prepareOriginal = () => {
+    if (samplePreview === null) original.prepare();
+    else setRegionOriginalWanted(true);
+  };
+  // The divider needs the original beside every new photo, size or background, once the preview has read its pixels.
+  useEffect(() => {
+    if (splitting && displayedPreview.status === 'ready') prepareOriginal();
+  });
+  const previewStatusText = sourceReason ?? (avifSupportPending
     ? EXPORT_AVIF_PENDING_COPY.previewLabel
     : displayedPreview.status === 'loading'
       ? 'Updating live export preview and encoded size.'
@@ -988,16 +970,9 @@ export function ExportDialog({
   useEffect(() => {
     if (!open || typeof Worker === 'undefined') return;
     let active = true;
-    let disposeWarm: (() => void) | null = null;
-    void import('@/lib/export/encoderWorker').then(({ warmExportSampleEncoder, disposeWarmExportSampleEncoder }) => {
-      if (!active) return;
-      warmExportSampleEncoder();
-      disposeWarm = disposeWarmExportSampleEncoder;
-    });
-    return () => {
-      active = false;
-      disposeWarm?.();
-    };
+    // Closing leaves the idle worker: it stops by itself after EXPORT_SAMPLE_WORKER_IDLE_MS, and Export opened again before then starts on it.
+    void import('@/lib/export/encoderWorker').then(({ warmExportSampleEncoder }) => { if (active) warmExportSampleEncoder(); });
+    return () => { active = false; };
   }, [open]);
 
   useEffect(() => {
@@ -1135,9 +1110,8 @@ export function ExportDialog({
               let sample = sampleCacheRef.current?.key === sampleKey ? sampleCacheRef.current.sample : null;
               if (!sample) {
                 const { exportSampleRects } = await import('@/lib/export/previewEstimate');
-                const w = Math.min(SAMPLE_REGION_WIDTH, expectedDocument.width), h = Math.min(SAMPLE_REGION_HEIGHT, expectedDocument.height);
                 const [visible, atlas] = await Promise.all([
-                  read({ ...request, rect: { x: Math.floor((expectedDocument.width - w) / 2), y: Math.floor((expectedDocument.height - h) / 2), w, h } }),
+                  read({ ...request, rect: exportSampleRegion(expectedDocument.width, expectedDocument.height) }),
                   read({ ...request, rects: exportSampleRects(expectedDocument.width, expectedDocument.height, exportFormat) }),
                 ]);
                 if (canceled || !sourceIsCurrent(review)) return;
@@ -1834,7 +1808,7 @@ export function ExportDialog({
     source: { width: scopedSourceWidth, height: scopedSourceHeight, unavailableReason: scopedDimensionsReason ?? displayedPreview.error
       ?? (documentId ? EXPORT_WORKSPACE_COPY.dimensionsPending : EXPORT_WORKSPACE_COPY.dimensionsNoDocument) },
   };
-  const previewUrl = showNativeRegion ? samplePreview : showDeepRegion ? deepRegion
+  const previewUrl = showDeepRegion ? deepRegion
     // Never the small picture under an Actual pixels label: nothing until the region arrives.
     : previewAt100 && deepPictureBounded ? null
     : actualPixelsBlob
@@ -1852,33 +1826,40 @@ export function ExportDialog({
   const otherFormat = EXPORT_OTHER_FORMATS.find((format) => format === exportFormat);
   const formatChoices: DialogChoice<ExportFormat>[] = EXPORT_FORMAT_CARD_ORDER
     .filter((format) => format !== 'avif' || avifSupported === true || avifSupportPending)
-    .map((format) => ({ value: format, label: EXPORT_IMAGE_COPY.formatNames[format], hint: EXPORT_IMAGE_COPY.formatTraits[format] }));
+    .map((format) => {
+      const size = format !== exportFormat ? formatSize(format) : sizeKnown || lastSizeRef.current?.group === sizeGroup ? shownSize : null;
+      return { value: format, label: EXPORT_IMAGE_COPY.formatNames[format], hint: EXPORT_IMAGE_COPY.formatTraits[format], figure: size && exportSizeText(size) };
+    });
 
-  const pictureSize = showNativeRegion || showDeepRegion ? null
+  const pictureSize = showDeepRegion ? null
     : activeDimensions.width === null || activeDimensions.height === null ? null
       : !deepColor && squareSize !== undefined ? { width: squareSize, height: squareSize }
         : { width: activeDimensions.width, height: activeDimensions.height };
   // Source pixels stand in for the file when it is too large or cannot be displayed; a square file still shows its bars.
   const pictureFill = displayedPreview.source === 'source' && previewOptions.squareSize !== undefined && backgroundForFormat !== 'transparent'
     ? backgroundForFormat : undefined;
-  const quietAssetLabel = previewAssetLabel === EXPORT_PREVIEW_ENCODED_LABEL || previewAssetLabel === EXPORT_FLOW_COPY.wholeSourcePreview
+  const quietAssetLabel = previewAssetLabel === EXPORT_PREVIEW_ENCODED_LABEL || previewAssetLabel === EXPORT_FLOW_COPY.wholeSourcePreview || showNativeRegion
     || displayedPreview.status === 'loading' || displayedPreview.overviewPending;
   const previewImage = (
     <ExportPreviewViewport
-      alt={showNativeRegion ? EXPORT_FLOW_COPY.samplePreview : showDeepRegion ? DEEP_REGION_LABEL : (documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
+      alt={showDeepRegion ? DEEP_REGION_LABEL : (documentName ?? 'Document') + ' ' + (showNativeRegion ? EXPORT_FLOW_COPY.wholeSourcePreview : previewAssetLabel).toLocaleLowerCase()}
       backdrop={previewBackdrop}
       fill={pictureFill}
+      held={original.held}
       label={EXPORT_FLOW_COPY.previewFrame}
       original={original.url}
+      patch={patch}
+      patchAlt={EXPORT_FLOW_COPY.samplePreview}
       size={pictureSize}
+      splitName={splitting ? `${exportDeliveryFormatLabel(exportFormat)} ${Math.round(exportQuality * 100).toString()}%` : null}
       src={previewUrl}
       updating={previewUpdating}
       view={previewView}
     >
-      <PreviewBusy active={sourceCurrent && !original.held && (avifSupportPending || previewUpdating || displayedPreview.status === 'loading')}
+      <PreviewBusy active={sourceCurrent && !original.held && (avifSupportPending || previewUpdating || patchBusy || displayedPreview.status === 'loading')}
         label={avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : EXPORT_PREVIEW_LOADING_LABEL} />
       {original.held ? <div className={clsx(PREVIEW_PLATE_CLASS, 'left-3 top-3')}>
-        {original.url ? null : <BusyMark size={12} />}{EXPORT_FLOW_COPY.original}
+        {(patch ? patch.original : original.url) ? null : <BusyMark size={12} />}{EXPORT_FLOW_COPY.original}
       </div> : null}
       <div className={quietAssetLabel ? 'sr-only' : clsx(PREVIEW_PLATE_CLASS, 'bottom-3 left-3')} data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined}
         data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
@@ -1898,8 +1879,17 @@ export function ExportDialog({
       actualPixelsUnavailable={actualPixelsUnavailable}
       original={originalAvailable ? {
         disabledReason: regionOnly && !previewAt100 ? EXPORT_FLOW_COPY.originalNeedsActual : null,
-        prepare: original.prepare,
-        hold: original.hold,
+        prepare: prepareOriginal,
+        hold: (held) => {
+          if (held) prepareOriginal();
+          original.hold(held);
+        },
+        split: comparing,
+        toggleSplit: () => {
+          setComparing(!comparing);
+          // Fitted, a file this large is only a small picture; its compression shows from 100%.
+          if (!comparing && regionOnly && !previewAt100) previewView.actual();
+        },
       } : null}
       view={previewView}
     >

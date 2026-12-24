@@ -5,6 +5,8 @@ import { clsx } from 'clsx';
 import type { HistogramData } from '@/model/Histogram';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
+import '@/ui/panels/adjust/toneMarks.css';
+import { LevelsHandleMark } from '@/ui/panels/adjust/toneMarks';
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 import { EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter, withUnit } from '@/ui/panels/adjust/ParameterSliderControls';
 
@@ -33,18 +35,17 @@ const STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'E
 /** Resample to VIEW_W columns and scale by the tallest bin (square root, so a dark photo's spike does not flatten the rest). */
 export function histogramAreaPath(histogram: HistogramData | null): string {
   const bottom = VIEW_H;
-  if (!histogram || histogram.luminance.length === 0) return `M0,${bottom} L0,${bottom - 3} L${VIEW_W},${bottom - 3} L${VIEW_W},${bottom} Z`;
-  const bins = histogram.luminance;
+  const bins = histogram?.luminance ?? [];
   let peak = 0;
   for (let i = 0; i < bins.length; i++) if (bins[i]! > peak) peak = bins[i]!;
-  if (peak === 0) return histogramAreaPath(null);
   let path = `M0,${bottom}`;
   for (let x = 0; x < VIEW_W; x++) {
     const from = Math.floor((x / VIEW_W) * bins.length);
     const to = Math.max(from + 1, Math.floor(((x + 1) / VIEW_W) * bins.length));
     let column = 0;
     for (let i = from; i < to && i < bins.length; i++) column = Math.max(column, bins[i]!);
-    const y = bottom - Math.sqrt(column / peak) * (VIEW_H - 4);
+    // Without tones it is a low bar with the same corners, so the tones can rise out of it.
+    const y = bottom - (peak === 0 ? 3 : Math.sqrt(column / peak) * (VIEW_H - 4));
     path += ` L${x},${y.toFixed(2)} L${x + 1},${y.toFixed(2)}`;
   }
   return path + ` L${VIEW_W},${bottom} Z`;
@@ -52,8 +53,8 @@ export function histogramAreaPath(histogram: HistogramData | null): string {
 
 function HistogramShape({ path, tone }: { path: string; tone: 'dark' | 'light' }) {
   return <svg aria-hidden="true" className="absolute inset-0 h-full w-full" focusable="false" preserveAspectRatio="none" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}>
-    <path className={tone === 'dark' ? 'fill-black' : 'fill-white'} d={path} />
-    <path className="fill-none stroke-secondary" d={path} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+    <path className={'tone-tones ' + (tone === 'dark' ? 'fill-black' : 'fill-white')} d={path} />
+    <path className="tone-tones fill-none stroke-secondary" d={path} strokeWidth={1} vectorEffect="non-scaling-stroke" />
   </svg>;
 }
 
@@ -136,7 +137,8 @@ export function HistogramThresholdTrack({ label, value, min, max, step, defaultV
     if (live.current.keys.size === 0 && live.current.pointer === null) settle();
   };
 
-  const ease = reduced ? '' : 'transition-transform duration-[var(--mo-move)] ease-pro';
+  // Under the hand and the keys the mark is where the value is; only a typed or reset value travels.
+  const ease = reduced || dragging || live.current.keys.size > 0 ? '' : 'transition-transform duration-[var(--mo-move)] ease-pro';
   const glow = reduced ? '' : 'transition-opacity duration-[var(--mo-hover)] ease-pro';
   const dragNow = dragging;
 
@@ -149,7 +151,7 @@ export function HistogramThresholdTrack({ label, value, min, max, step, defaultV
         onSet={next => { const handle = createGesture(); if (handle?.preview(stored(next))) { handle.commit(); onChange?.(stored(next)); } }} />
     </div>
     <div ref={trackRef} aria-label={label} aria-orientation="horizontal" aria-valuemax={max} aria-valuemin={min} aria-valuenow={value} aria-valuetext={text}
-      className={clsx('focus-ring relative h-12 w-full touch-none select-none overflow-hidden rounded-floating bg-inset [@media(pointer:coarse)]:h-14',
+      className={clsx('focus-ring relative h-12 w-full touch-none select-none rounded-floating bg-inset [@media(pointer:coarse)]:h-14',
         dragNow ? 'cursor-grabbing' : 'cursor-ew-resize')}
       data-dragging={dragNow ? '' : undefined} role="slider" tabIndex={0}
       onBlur={() => settle()}
@@ -172,8 +174,8 @@ export function HistogramThresholdTrack({ label, value, min, max, step, defaultV
         if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
         settle();
       }}>
-      <div aria-hidden="true" className="absolute inset-0"><HistogramShape path={path} tone="light" /></div>
-      <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+      <div aria-hidden="true" className="absolute inset-0 overflow-hidden rounded-floating">
+        <HistogramShape path={path} tone="light" />
         <div className={clsx('absolute inset-0 overflow-hidden', ease)} data-part="below" style={{ transform: `translateX(${(fraction - 1) * 100}%)` }}>
           <div className={clsx('absolute inset-0', ease)} style={{ transform: `translateX(${(1 - fraction) * 100}%)` }}>
             <HistogramShape path={path} tone="dark" />
@@ -183,9 +185,10 @@ export function HistogramThresholdTrack({ label, value, min, max, step, defaultV
       <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-0', ease)} data-part="handle" style={{ transform: `translateX(${fraction * 100}%)` }}>
         <span className={clsx('absolute inset-y-0 left-0 w-0 -translate-x-1/2 border-l border-accent', glow)}
           style={{ boxShadow: dragNow ? '0 0 0 3px var(--accent-surface-strong)' : hover ? '0 0 6px 1px var(--accent-surface)' : undefined }} />
-        <svg className="absolute left-0 top-0 h-2 w-3 -translate-x-1/2 text-accent" focusable="false" viewBox="0 0 12 8">
-          <path className="fill-current" d="M0,0 L12,0 L6,8 Z" />
-        </svg>
+        {/* Dark on one side and light on the other: what the threshold does to the tones around it. */}
+        <span className="tone-handle absolute -bottom-1.5 left-0 -translate-x-1/2" data-held={dragNow ? '' : undefined}>
+          <LevelsHandleMark tone="middle" untouched={value === defaultValue} />
+        </span>
       </div>
     </div>
   </div>;

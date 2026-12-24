@@ -42,5 +42,5 @@ it('uses the valid Levels fallback for malformed legacy stored channels', () => 
   renderStoredNode({ id: 'levels', type: 'levels', enabled: true,
     params: { levels: { ...defaultLevelsMap(), value: null } } });
   expect(screen.getByRole('slider', { name: 'Input black' }).getAttribute('aria-valuenow')).toBe('0');
-  expect(screen.getByRole('slider', { name: 'Input white' }).getAttribute('aria-valuenow')).toBe('1');
+  expect(screen.getByRole('slider', { name: 'Input white' }).getAttribute('aria-valuenow')).toBe('255');
 });

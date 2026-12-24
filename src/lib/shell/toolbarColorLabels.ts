@@ -1,4 +1,4 @@
-import { TARGET_LABELS, ToolbarColorTarget, formatHexForDisplay, ColorSwatchSelectMeta, ColorChannelInput, ColorChannelInputMeta, ColorHexInputMeta } from '@/lib/shell/toolbarColors';
+import { TARGET_LABELS, ToolbarColorTarget, formatHexForDisplay, ColorChannelInput, ColorChannelInputMeta, ColorHexInputMeta } from '@/lib/shell/toolbarColors';
 
 export function toolbarSwapColorsTooltip(shortcut: string): string {
   return 'Swap colors (' + shortcut + ')';
@@ -47,15 +47,12 @@ export function colorSwatchActionLabel(action: string, color: string): string {
   return hex ? action + ' ' + hex : action;
 }
 
-export function colorSwatchSelectMeta(sourceLabel: string, color: string, target: ToolbarColorTarget): ColorSwatchSelectMeta {
+export function colorSwatchLabel(sourceLabel: string, color: string, target: ToolbarColorTarget): string {
   const hex = formatHexForDisplay(color);
   const colorText = hex ?? 'invalid color';
   const targetLabel = TARGET_LABELS[target].toLowerCase();
 
-  return {
-    label: 'Use ' + sourceLabel + ' ' + colorText + ' for ' + targetLabel,
-    tooltip: 'Apply ' + sourceLabel + ' ' + colorText + ' to ' + targetLabel,
-  };
+  return 'Use ' + sourceLabel + ' ' + colorText + ' for ' + targetLabel;
 }
 
 export function colorChannelInputMeta(target: ToolbarColorTarget, channel: ColorChannelInput): ColorChannelInputMeta {
