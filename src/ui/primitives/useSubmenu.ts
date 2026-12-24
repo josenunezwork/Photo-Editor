@@ -16,7 +16,13 @@ interface Submenu {
 export function useSubmenu(): Submenu {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   const onEscapeKeyDown = useCallback((event: KeyboardEvent) => {
+    // A closing submenu is still the top layer while it fades, so it hears a second quick Escape first: that one is
+    // left to Radix, which closes the whole menu.
+    if (!openRef.current) return;
+    openRef.current = false;
     event.preventDefault();
     const content = ref.current;
     // Radix names a submenu by its trigger's id.
