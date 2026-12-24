@@ -12,8 +12,8 @@
  * - Any Cmd, Ctrl or Alt chord, and any key during input-method composition, is left alone.
  * - The composer adds keys of its own (`askComposerFocusKey`, `askComposerEnterKeeps`, `askAreaToolChord`): `/` puts
  *   the caret in the request box from anywhere that takes no typing, any other printable key on Ask's panel starts the
- *   request with that character (on the photo it stays a tool key), Enter in the empty box keeps a draft, and Brush
- *   toggles by chord.
+ *   request with that character (on the photo, or with nothing focused, it stays a tool key), Enter in the empty box
+ *   keeps a draft, and Brush toggles by chord.
  */
 
 export type AskKeyAction = 'keep' | 'discard' | 'before' | 'next' | 'previous' | 'leave-field';
@@ -117,8 +117,8 @@ const REVIEW_CHARACTERS = new Set(['k', 'K', 'h', 'H', '[', ']']);
  *
  * - `/` reaches the box from anywhere and types nothing (`character: null`).
  * - Any other single printable character except Space (which pans the photo) and `?` (which opens Keyboard
- *   Shortcuts) starts the request with that character, but only from inside one of `surfaces` (Ask's panel) or with
- *   nothing focused. Elsewhere, for example on the photo or in the Layers panel, letters keep their own meaning.
+ *   Shortcuts) starts the request with that character, but only from inside one of `surfaces` (Ask's panel).
+ *   Elsewhere, for example on the photo, in the Layers panel or with nothing focused, letters keep their own meaning.
  * - While `draftShowing`, `K`, `H`, `[` and `]` stay review keys.
  */
 export function askComposerFocusKey(event: AskKeyEvent, field: Element | null,
@@ -138,8 +138,7 @@ export function askComposerFocusKey(event: AskKeyEvent, field: Element | null,
     return null;
   }
   if (slash) return { action: 'focus-composer', character: null };
-  const unfocused = !(target instanceof Element) || target === document.body || target === document.documentElement;
-  if (!unfocused && !(options.surfaces ?? []).some(surface => surface !== null && surface.contains(target))) return null;
+  if (!(target instanceof Element) || !(options.surfaces ?? []).some(surface => surface !== null && surface.contains(target))) return null;
   return { action: 'focus-composer', character: event.key };
 }
 
