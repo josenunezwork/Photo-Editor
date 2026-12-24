@@ -4255,6 +4255,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message } });
   };
 
+  /** Styles a preset added this session. Style ids are never reused, so an undone or redone preset stays known. */
+  const presetStyleIds = new Set<string>();
   const applyLayerStylePresetDefinition = (preset: LayerStylePreset, options?: DocumentMutationOptions) => {
     if (preset.styles.length === 0) return;
     const target = activeLayerOf(get().document);
@@ -4264,11 +4266,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
     const styles = instantiateStylePreset(preset);
+    for (const style of styles) presetStyleIds.add(style.id);
+    // A person trying a second preset wants it instead of the first; styles added by hand stay. An automation command
+    // carries options and still only adds, so a saved recipe that stacks presets draws what it always drew.
+    const kept = (current: Layer) => (options ? current.styles : current.styles.filter((style) => !presetStyleIds.has(style.id)));
     runDocumentCommand('Apply ' + preset.label, (document) => {
       const layer = activeLayerOf(document);
       return !layer || layer.type !== 'raster'
         ? document
-        : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, ...styles] }));
+        : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...kept(current), ...styles] }));
     }, undefined, undefined, undefined, undefined, options);
   };
 
