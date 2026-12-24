@@ -67,7 +67,11 @@ describe('accounts section', () => {
     await s.call('accounts.signIn', { id: 'claude' });
     await s.focus();
     expect(s.emitted).toEqual([]);
-    expect(await s.call('accounts.list', { refusals: true })).toEqual({ ok: true, value: refused });
+    s.setState({ clis: refused.clis.map(cli => (cli.id === 'claude' ? { ...cli, signedIn: 'yes' as const } : cli)) });
+    await s.focus();
+    expect(s.emitted.splice(0)).toEqual([['accounts.changed', signedIn]]);
+    s.setState(refused);
+    expect(await s.call('accounts.refresh', { refusals: true })).toEqual({ ok: true, value: refused });
     s.setState(signedOut);
     await s.focus();
     s.setState(refused);
