@@ -187,7 +187,8 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
         affectedEffectNodeIds: [node.id],
         presentation: {
           previewAtViewport: true,
-          visualLabel: COPY.history,
+          // No pill over the photo: its coral spark is Ask's, and this dialog already says what is shown.
+          visualLabel: '',
           announceShown: COPY.previewShown,
           announceCleared: '',
         },

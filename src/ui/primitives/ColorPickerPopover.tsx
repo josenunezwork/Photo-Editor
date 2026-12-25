@@ -5,6 +5,7 @@ import { clsx } from 'clsx';
 import { isPartialColorText, parseColorText } from '@/lib/color/colorText';
 import type { ColorValueFormat } from '@/lib/color/hsl';
 import { PHOTO_PICK_CONTROL } from '@/lib/color/photoColorSource';
+import { savedColorNames } from '@/lib/shell/savedColorNames';
 import { publishBridgedRecentColor, readBridgedPalette, readBridgedRecentColors } from '@/lib/recent/recentColors';
 
 import { ColorChannelInputs, ColorNumberField } from './ColorChannelInputs';
@@ -278,7 +279,7 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onCon
   const pointerDownOnHex = useRef(false);
   const [format, setFormat] = useState(lastFormat);
   // Read once: a list that reordered under the pointer while picking would move the swatches about.
-  const [shared] = useState(() => ({ palette: readBridgedPalette().map((hex) => ({ hex })), recent: recentPickerColors().map((hex) => ({ hex })) }));
+  const [shared] = useState(() => ({ palette: readBridgedPalette().map((hex) => ({ hex, source: savedColorNames()[hex] })), recent: recentPickerColors().map((hex) => ({ hex })) }));
   const brandColors = useBrandKitColors();
   const documentColors = useDocumentColors(ROW_LIMIT);
   const rows: ReadonlyArray<{ colors: readonly PickerSwatchColor[]; label: string; name: string }> = [
