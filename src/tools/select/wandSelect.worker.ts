@@ -2,7 +2,8 @@ import { sourceSelectionToDocumentOwned } from '@/lib/layer/layerTransform';
 import { applyFeatherRadius, type Selection } from '@/model/Selection';
 import { buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
 
-import { computeWandSelection, selectByColor } from './fuzzy';
+import { selectByColorSamples } from './colorSamples';
+import { computeWandSelection } from './fuzzy';
 import type {
   WandSelectJobIdentity,
   WandSelectWorkerRequest,
@@ -95,7 +96,7 @@ export function createWandSelectWorkerSession(): (
       if (op.kind === 'wand') {
         selection = computeWandSelection(sourceBuffer, op.x, op.y, op.options);
       } else if (op.kind === 'color-range') {
-        selection = selectByColor(sourceBuffer, op.reference, {
+        selection = selectByColorSamples(sourceBuffer, op.reference, op.samples, {
           antialias: op.antialias,
           criterion: op.criterion,
           threshold: op.threshold,

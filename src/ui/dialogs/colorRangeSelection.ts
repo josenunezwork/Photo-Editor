@@ -1,7 +1,7 @@
-import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
+import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, colorRangeSampleReferences, type ColorRangeSettings } from '@/lib/color/colorRange';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { applyFeatherRadius, type Selection } from '@/model/Selection';
-import { selectByColor } from '@/tools/select/fuzzy';
+import { selectByColorSamples } from '@/tools/select/colorSamples';
 
 /**
  * The shared GIMP-style Color Range math used by both the reviewed dialog and
@@ -11,7 +11,7 @@ export function colorRangeSelectionFromPixels(
   pixels: PixelBuffer,
   settings: ColorRangeSettings,
 ): Selection {
-  const selection = selectByColor(pixels, colorRangeReference(settings.color), {
+  const selection = selectByColorSamples(pixels, colorRangeReference(settings.color), colorRangeSampleReferences(settings.samples), {
     antialias: settings.antialias,
     criterion: settings.criterion,
     threshold: clampColorRangeThreshold(settings.threshold),

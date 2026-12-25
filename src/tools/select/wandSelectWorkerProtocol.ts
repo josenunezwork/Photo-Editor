@@ -1,6 +1,7 @@
 import type { RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import type { SelectionBounds } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
+import type { ColorSampleReference } from './colorSamples';
 import type { SelectByColorReference, WandSelectOptions } from './fuzzy';
 
 export interface WandSelectJobIdentity {
@@ -36,6 +37,7 @@ export type WandSelectWorkerOperation =
   | {
       readonly kind: 'color-range';
       readonly reference: SelectByColorReference;
+      readonly samples: readonly ColorSampleReference[];
       readonly antialias: boolean;
       readonly criterion: SelectCriterion;
       readonly threshold: number;
