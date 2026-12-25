@@ -140,6 +140,7 @@ import { FoldMotion, ListMotion } from '@/ui/primitives/layoutMotion';
 import { FontBrowser } from './FontBrowser';
 import { READABLE_TEXT_COPY, useReadableText } from './useReadableText';
 import { readableTextOf } from '@/lib/text/readableText';
+import { textBoxRoomV1 } from '@/lib/text/pointTextSourcePlan';
 import { alignmentInPlace } from '@/lib/text/textStyleOnPhoto';
 import { BlendIfWidget } from './adjust/BlendIfWidget';
 import { ParamControl, ParamControlList } from './adjust/ParamControl';
@@ -1058,8 +1059,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       ? null
       : { documentId: document.id, layerId: activeLayer.id, nodeId: selectedEffectId });
   };
-  const handleLookPresetPointerEnter = (preset: OpPreset, event: PointerEvent<HTMLButtonElement>) => {
-    // Undo slides the tile back under a pointer that has not moved since its press: that is not a hover.
+  const handleLookPresetPointerMove = (preset: OpPreset, event: PointerEvent<HTMLButtonElement>) => {
+    if (hoveredLookPresetIdRef.current === preset.id) return;
+    // On a move, not on entering: a tile that slides under a still hand (the gallery closes, the list scrolls, Undo) is no hover.
     if ((event.pointerType !== 'mouse' && event.pointerType !== 'pen') || event.buttons !== 0 || lookPressPointRef.current === `${event.clientX},${event.clientY}`) {
       return;
     }
@@ -1191,7 +1193,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           onKeyDown={(event) => handleLookPresetKeyDown(preset, event)}
           onPointerCancel={() => handleLookPresetPointerLeave(preset.id)}
           onPointerDown={handleLookPresetPointerDown}
-          onPointerEnter={(event) => handleLookPresetPointerEnter(preset, event)}
+          onPointerMove={(event) => handleLookPresetPointerMove(preset, event)}
           onPointerLeave={() => handleLookPresetPointerLeave(preset.id)}
           presetId={preset.id}
           previewing={previewing}
@@ -2326,6 +2328,8 @@ function TextEditorSection({
   const shownTextStyleIds = useMemo(() => new Set([...filteredBuiltInTextStylePresets, ...filteredCustomTextStylePresets].map((preset) => preset.id)),
     [filteredBuiltInTextStylePresets, filteredCustomTextStylePresets]);
   const placeholderWords = useEditorStore((state) => state.toolOptions.textContent);
+  const maxBoxWidth = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document.layers, document).w : 1));
+  const maxBoxHeight = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document.layers, document).h : 1));
   const inlineScope = useInlineTextScope();
   const inlineDraftText = useInlineTextStyle();
   const canvasDraftIsThis = inlineScope?.layerId === layer.id;
@@ -2595,9 +2599,9 @@ function TextEditorSection({
         <TextMetricField caption="Y" disabled={locked} entry={metricEntry} field="y" label={textPlacementCopy.boxY}
           max={maxTextY} min={0} step={1} value={Math.round(text.y)} />
         <TextMetricField caption="Width" disabled={locked} entry={metricEntry} field="boxWidth" label="Box width"
-          max={textSourceSize.w} min={1} step={1} value={Math.round(text.boxWidth ?? textSourceSize.w)} />
+          max={maxBoxWidth} min={1} step={1} value={Math.round(text.boxWidth ?? textSourceSize.w)} />
         <TextMetricField caption="Height" disabled={locked} entry={metricEntry} field="boxHeight" label="Box height"
-          max={textSourceSize.h} min={1} step={1} value={Math.round(text.boxHeight ?? textSourceSize.h)} />
+          max={maxBoxHeight} min={1} step={1} value={Math.round(text.boxHeight ?? textSourceSize.h)} />
       </div>
       <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-secondary">Overflow</span>

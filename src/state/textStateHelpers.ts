@@ -111,6 +111,8 @@ export function tryNormalizeTextUpdate(
   partial: Partial<TextContent>,
   width: number,
   height: number,
+  /** How large a box may be, for a layer that grows with it. */
+  room: Readonly<{ w: number; h: number }> = { w: width, h: height },
 ): TextUpdateResult {
   const maxX = Math.max(0, width - 1);
   const maxY = Math.max(0, height - 1);
@@ -194,10 +196,10 @@ export function tryNormalizeTextUpdate(
     // returns a bounded box to legacy point text. Test property presence rather
     // than value equality so ordinary partial edits retain the box.
     ...Object.prototype.hasOwnProperty.call(partial, 'boxWidth')
-      ? (partial.boxWidth === undefined ? { boxWidth: undefined } : { boxWidth: clampFiniteNumber(partial.boxWidth, current.boxWidth ?? width, 1, width) })
+      ? (partial.boxWidth === undefined ? { boxWidth: undefined } : { boxWidth: clampFiniteNumber(partial.boxWidth, current.boxWidth ?? width, 1, room.w) })
       : (currentText.boxWidth === undefined ? {} : { boxWidth: currentText.boxWidth }),
     ...Object.prototype.hasOwnProperty.call(partial, 'boxHeight')
-      ? (partial.boxHeight === undefined ? { boxHeight: undefined } : { boxHeight: clampFiniteNumber(partial.boxHeight, current.boxHeight ?? height, 1, height) })
+      ? (partial.boxHeight === undefined ? { boxHeight: undefined } : { boxHeight: clampFiniteNumber(partial.boxHeight, current.boxHeight ?? height, 1, room.h) })
       : (currentText.boxHeight === undefined ? {} : { boxHeight: currentText.boxHeight }),
     overflow: partial.overflow === 'clip' || partial.overflow === 'auto-fit' || partial.overflow === 'visible'
       ? partial.overflow
@@ -212,8 +214,9 @@ export function normalizeTextUpdate(
   partial: Partial<TextContent>,
   width: number,
   height: number,
+  room?: Readonly<{ w: number; h: number }>,
 ): TextContent {
-  const result = tryNormalizeTextUpdate(current, partial, width, height);
+  const result = tryNormalizeTextUpdate(current, partial, width, height, room);
   return result.ok ? result.text : current;
 }
 
