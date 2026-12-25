@@ -20,6 +20,10 @@ export const EXPORT_BYTE_LIMIT_COPY = {
 
 export const exportFittedQuality = (percent: number): string => `Fits at ${percent.toString()}% quality`;
 
+/** With several formats the line names the one it speaks of, or the one that is too large. */
+export const exportFormatFits = (format: string, percent: number): string => `${format} fits at ${percent.toString()}%`;
+export const exportFormatOver = (formats: readonly string[]): string => `${formats.join(' and ')} too large`;
+
 export function exportByteLimitSummary(maxBytes: number | undefined): string {
   return maxBytes === undefined ? 'No file size limit.' : `File size limit: ${exportLimitText(maxBytes)}.`;
 }

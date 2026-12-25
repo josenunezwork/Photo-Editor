@@ -44,6 +44,20 @@ describe('Quick Export', () => {
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().document?.revision).toBe(before.document?.revision);
   });
+  it('repeats every file of the last export, each under its own name', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4000, 3000, 'Photo'));
+    const file = { format: 'jpeg', quality: .82, background: 'white' } as const;
+    saveLastExportPreset({ ...QUICK_EXPORT_PRESETS[0]!, files: [
+      { ...file, suffix: '-web', size: { kind: 'long-edge', pixels: 2000 } },
+      { ...file, suffix: '-small', size: { kind: 'scale', value: .25 } },
+    ] });
+    const exporter = vi.fn().mockResolvedValue({ status: 'download-requested', fileName: 'x' });
+    const actions = actionsFor(exporter);
+    await runQuickExport(actions, vi.fn());
+    expect(exporter.mock.calls.map(([request]) => [request.fileName, request.scale]))
+      .toEqual([['Photo-web.jpg', .5], ['Photo-small.jpg', .25]]);
+    expect(actions.showToast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('2 files'), 'success', undefined, undefined, expect.anything());
+  });
   it('treats a legacy remembered long edge as a maximum for a smaller photo', async () => {
     useEditorStore.getState().setDocument(createBlankDocument(320, 320, 'Photo'));
     localStorage.setItem('gimpshop:export-last-used:v1', JSON.stringify({
