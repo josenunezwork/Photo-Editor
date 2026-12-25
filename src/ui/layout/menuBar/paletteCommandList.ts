@@ -5,6 +5,7 @@ import { commandPaletteToolTitle, joinCommandKeywords, type PaletteCommand } fro
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { canDragFileOut, pointAtDragOut } from '@/lib/export/dragOut';
 import { APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
+import { lookStepWitness } from '@/lib/automation/recipe/lookStep';
 import { putLookOn } from '@/lib/effect/putLookOn';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { TOOL_LABELS, TOOL_SHORTCUTS } from '@/lib/shell/keymap';
@@ -244,7 +245,7 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     paletteCommands.push({
       ...meta,
       run: () => {
-        const refusal = putLookOn(preset, 1, undefined, actions?.smallPhotoSource);
+        const refusal = putLookOn(preset, 1, undefined, actions?.smallPhotoSource, lookStepWitness);
         if (refusal) actions?.showToast(refusal, 'refused');
       },
     });

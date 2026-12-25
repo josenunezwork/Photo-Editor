@@ -21,7 +21,6 @@ import { usePaletteCommands } from '@/ui/layout/menuBar/usePaletteCommands';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
@@ -93,7 +92,6 @@ import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext'
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
 import { useLibraryStore } from '@/state/libraryStore';
 import { layerName } from '@/state/editorStateHelpers';
-import { endFilterApply, rememberedFilterDialogValues } from '@/ui/dialogs/filterDialogSessionMemory';
 import {
   AUTOMATION_PANEL_VISIBILITY_EVENT,
   dispatchAutomationPanelCommand,
@@ -110,7 +108,7 @@ import {
 import { hubMenuRows, hubPaletteCommandAvailability } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
-import { recordAppliedPhotoAction, useRecentFilters } from '@/lib/shell/repeatLastFilter';
+import { useRecentFilters } from '@/lib/shell/repeatLastFilter';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { recentFilesClearSummary } from '@/lib/recent/recentFiles';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
@@ -143,7 +141,6 @@ import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { type DropdownItem } from '@/ui/primitives/Dropdown';
 import { TopBar } from '@/ui/layout/TopBar';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import { rememberDialogOpener, withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
@@ -152,6 +149,7 @@ import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/di
 import { closeLayerUngroupQuestion, ungroupOrAsk, useLayerUngroupQuestion } from '@/ui/dialogs/layerUngroupQuestion';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
+import { useFilterDialog } from './menuBar/useFilterDialog';
 import { usePaletteFocusReturn } from './menuBar/usePaletteFocusReturn';
 import { keepWordsForSearch } from '@/lib/shell/searchFromMenu';
 import { usePaletteHeadStart } from './menuBar/usePaletteHeadStart';
@@ -183,7 +181,7 @@ import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './Ope
 import { usePanelNavigation } from './usePanelNavigation';
 import {
   AboutDialog, BadgePanel, BrandKitsDialog, CanvasSizeDialog, ClearHistoryDialog, ColorRangeDialog, CommandPalette, DocumentInfoDialog,
-  DocumentSizeDialog, DuplicateLayerDialog, EditorHandoffFallbackDialog, ExportDialog, FilterDialog, FilterPreviewHost,
+  DocumentSizeDialog, DuplicateLayerDialog, EditorHandoffFallbackDialog, ExportDialog, FilterDialog, FilterGallery, FilterPreviewHost,
   LayerMaskReviewDialogHost, LayeredExportDialog, MarketplaceBatchDialog, MaskCommandDialog,
   NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PasteAdjustmentsDialog, PreferencesDialog, RecentFilesDialog,
   RenameLayerDialog, RotateImageDialog, SaveProjectAsDialog, SavedSelectionDialog, ShortcutsDialog, SizeOnlyDialog,
@@ -199,7 +197,7 @@ import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { windowMenu } from './menuBar/windowMenu';
 import { filterMenu } from './menuBar/filterMenu';
-import { imageMenu } from './menuBar/imageMenu';
+import { hasPhotoColors, imageMenu } from './menuBar/imageMenu';
 import { fileMenu } from './menuBar/fileMenu';
 import { helpMenu } from '@/ui/layout/menuBar/helpMenu';
 import { usePhotoLayoutDialog } from '@/ui/layout/menuBar/usePhotoLayoutDialog';
@@ -530,38 +528,7 @@ export function MenuBar() {
   const [newHeight, setNewHeight] = useState(1000);
   const [newDpi, setNewDpi] = useState(72);
   const [casDialogOpen, setCasDialogOpen] = useState(false);
-  /**
-   * The open parameterised photo action, or null (IMP32). One piece of state for all 21: the
-   * dialog is descriptor-driven, so there is nothing filter-specific to hold here beyond which
-   * filter it is and the values the operator has moved so far.
-   */
-  const [filterDialog, setFilterDialog] = useState<{ method: string; label: string } | null>(null);
-  const [filterDialogValues, setFilterDialogValues] = useState<EditorCommandParameters>({});
-
-  /** Opens the parameter dialog for one photo action, seeded with what was last applied for it this session, else its defaults. */
-  const openFilterDialog = useCallback((method: string, label: string) => {
-    setFilterDialogValues(rememberedFilterDialogValues(method) ?? { ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}) });
-    setFilterDialog({ method, label });
-  }, []);
-
-  /**
-   * Applies the open photo action with the operator's values.
-   *
-   * The dialog closes FIRST. These filters are synchronous CPU work behind a two-frame yield, so
-   * leaving the dialog mounted would freeze it visibly mid-dismiss rather than handing the canvas
-   * its spinner.
-   */
-  const submitFilterDialog = useCallback(() => {
-    const open = filterDialog;
-    if (!open) return;
-    const values = filterDialogValues;
-    setFilterDialog(null);
-    const filterActions = actions as Partial<WholeLayerFilterActions> | null;
-    const run = filterActions?.[open.method as keyof WholeLayerFilterActions];
-    void Promise.resolve(run?.(undefined, values, 'selection')).then((outcome) => {
-      if (outcome?.status === 'applied') recordAppliedPhotoAction(open.method, filterTitle(open.label), values);
-    }).finally(endFilterApply);
-  }, [actions, filterDialog, filterDialogValues]);
+  const { filterDialog, filterDialogValues, filterGalleryOpen, openFilterDialog, setFilterDialog, setFilterDialogValues, setFilterGalleryOpen, submitFilterDialog } = useFilterDialog(actions);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportQuality, setExportQuality] = useState(0.92);
@@ -626,7 +593,7 @@ export function MenuBar() {
   const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
     || renameLayerDialogOpen || textLayerDialogOpen
     || canvasDialogOpen || trimDialogOpen || rotateDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
-    || colorRangeDialogOpen || recentDialogOpen || filterDialog !== null
+    || colorRangeDialogOpen || recentDialogOpen || filterDialog !== null || filterGalleryOpen
     || savedSelectionDialogMode !== null || saveAsDialogOpen
     || shortcutsDialogOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
@@ -783,10 +750,10 @@ export function MenuBar() {
     activeLayer !== null && document !== null
       ? document.layers
           .slice(0, activeLayerIndex)
-          .some((layer) => layer.parentId === activeLayer.parentId && layer.type === 'raster')
+          .some((layer) => layer.parentId === activeLayer.parentId && hasPhotoColors(layer))
       : false;
   const hasMatchColorReference = hasOtherPhotoTab || Boolean(document?.layers.some(
-    layer => layer.type === 'raster' && layer.id !== activeLayer?.id,
+    layer => hasPhotoColors(layer) && layer.id !== activeLayer?.id,
   ));
   const canApplyMask = !layerMaskApplyDisabledReason(activeLayer);
   const hasSelection = Boolean(document?.selection?.bounds);
@@ -2079,7 +2046,7 @@ export function MenuBar() {
         invertSelection, openSelectionAdjustDialog, quickMaskActive, selectAll, selectLuminosity, selectNone,
       }),
       filterMenu({
-        actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters,
+        actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters, setFilterGalleryOpen,
       }),
       withSelectionEdges(document?.selection, edgesHidden, actions?.showToast, viewMenu({
         actions, allPanelsItem, appearance, canFitViewToActiveLayer, canFitViewToSelection, changeExperienceMode,
@@ -2159,7 +2126,7 @@ export function MenuBar() {
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, cropToSelection,
     deleteLayer, openDeleteLayerMaskDialog, deleteSelectedLayers, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
-    openExportDialog, quickExportLast, openLayeredExport, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromPhotos, openPhotoLayout, hasPhotoLayout, openNewGroupDialog, openFilterDialog,
+    openExportDialog, quickExportLast, openLayeredExport, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromPhotos, openPhotoLayout, hasPhotoLayout, openNewGroupDialog, openFilterDialog, setFilterGalleryOpen,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
     showOpenDocuments,
@@ -2771,6 +2738,7 @@ export function MenuBar() {
             title={filterDialog ? filterTitle(filterDialog.label) : undefined}
             values={filterDialogValues}
           />
+          {filterGalleryOpen ? <FilterGallery menus={visibleMenus} onOpenChange={setFilterGalleryOpen} open /> : null}
           <NewGuideDialog
             documentHeight={document?.height ?? null}
             documentWidth={document?.width ?? null}

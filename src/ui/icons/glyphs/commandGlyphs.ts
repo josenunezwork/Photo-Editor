@@ -40,12 +40,15 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.select.transform-selection': g.TransformSelection,
   'editor.select.toggle-quick-mask': g.QuickMask,
 
+  'editor.filter.all-filters': g.Look,
+
   'editor.image.crop-to-selection': g.CropToSelection,
   'editor.image.auto-levels': g.AutoLevels,
   'editor.image.auto-contrast': g.AutoContrast,
   'editor.image.auto-color': g.AutoColor,
   'editor.image.auto-white-balance': g.AutoWhiteBalance,
   'editor.image.make-shop-ready': g.ShopReady,
+  'editor.image.same-in-another-size': g.ImageSizes,
   'editor.image.flatten-image': g.MergeVisible,
   'editor.image.rotate-90-cw': g.RotateRight,
   'editor.image.rotate-90-ccw': g.RotateLeft,

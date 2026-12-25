@@ -50,6 +50,7 @@ adjustment layers cannot carry one.
 | Image Size… | Image ▸ Image Size… | `Cmd/Ctrl+Alt+I` | `Image Size`, or `resize`, `resample`, `dimensions`, `shrink`, `enlarge` |
 | Content-Aware Scale… | Image ▸ Content-Aware Scale… | — | `Content-Aware Scale` |
 | Canvas Size… | Image ▸ Canvas Size… | `Cmd/Ctrl+Alt+C` | `Canvas Size`, or `resize`, `extend`, `border`, `padding` |
+| Same in Another Size… | Image ▸ Same in Another Size… | — | `Same in Another Size`, or `banner`, `story`, `square`, `other size`, `resize for` |
 | Flip Horizontal / Vertical (document) | Image ▸ Flip Image Horizontal / Flip Image Vertical | — | `Flip`, or `mirror`, `reflect` |
 | Rotate 90° Right / Left / 180° (document) | Image ▸ Rotate Image 90° Right / 90° Left / 180° | — | `Rotate 90`, `Rotate 180`, or `turn`, `orientation` |
 | Rotate Image by Angle… | Image ▸ Rotate Image by Angle… | — | `Rotate Image by Angle`, or `arbitrary`, `degrees`, `tilt` |
@@ -542,6 +543,30 @@ no longer match the document.
 
 Growing the canvas never resamples, so shrinking and re-growing is lossless as far as layer pixels are
 concerned.
+
+---
+
+## Same in Another Size
+
+**Menu:** Image ▸ Same in Another Size… Action button: **Make Size**.
+
+Makes the open picture again as a square, a portrait, a story, a banner and more, or in a size of your own.
+Choose one or several; each card shows how it will look. Every size opens as a tab of its own, named after the
+picture and the size, unsaved and with its own History. The picture you started from does not change.
+
+- **The ground** fills the new canvas: a plain or graded one is stretched, a photo covers it. For a photo,
+  **Show All of It** keeps it whole and fills the room beside it with the color of its edges. A photo on its own
+  with even edges starts that way.
+- **Everything else** stays whole and keeps its proportions. A logo stays in its corner. Things that overlap, such
+  as the words on a button, move as one. Parts that stood side by side stand one under another where that makes them
+  clearly larger, and the other way round; otherwise they keep their place as one group.
+- **Text and shapes** are drawn again at their new size, so they stay sharp and can be edited.
+- Guides, notes and the selection do not come along.
+
+In **Canvas Size**, a size that would cut the photo offers **Fit the Photo In…**, which opens this dialog at that size
+with the whole photo in it.
+
+The rules are simple on purpose: open the new tab and move what you want elsewhere.
 
 ---
 
