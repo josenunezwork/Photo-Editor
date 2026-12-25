@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react';
+import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { writeImageToClipboard, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
@@ -12,7 +12,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 function paste(file: File): void {
   const event = new Event('paste', { cancelable: true });
@@ -56,4 +56,27 @@ it('pastes the copy still being made, not what the clipboard held before it', as
   await second;
   await vi.waitFor(() => { expect(showError).toHaveBeenCalledOnce(); });
   expect(openImage).toHaveBeenCalledTimes(2);
+});
+
+it('turns a Space that went to the button just clicked into a pan once the pointer is on the photo', () => {
+  const photo = document.body.appendChild(document.createElement('canvas'));
+  const button = document.body.appendChild(document.createElement('button'));
+  const spacePressedRef = { current: false };
+  const ports = {
+    isAutomationWorkspaceTarget: () => false, isEditableTarget: () => false, isCanvasPointerTarget: (target: EventTarget | null) => target === photo,
+    getViewState: () => ({ document: { id: 'a' }, hubOpen: false }), setSpacePanning: () => {}, spacePressedRef,
+  } as unknown as CanvasKeyboardInteractionPorts;
+  renderHook(() => useCanvasKeyboardInteraction(ports));
+  const point = (type: string, target: Element) => target.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+
+  point('pointerdown', button);
+  button.focus();
+  button.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'Space', key: ' ' }));
+  expect(spacePressedRef.current).toBe(false);
+  point('pointerover', photo);
+  expect(spacePressedRef.current).toBe(true);
+  // A button that kept the key would act when it comes up.
+  expect(document.activeElement).not.toBe(button);
+  window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', key: ' ' }));
+  expect(spacePressedRef.current).toBe(false);
 });
