@@ -292,6 +292,8 @@ export interface MoveSession {
   readonly copies?: boolean;
   /** Pressed with Command or Control, which then says nothing about snapping. */
   readonly commandPressed?: boolean;
+  /** The press found the photo under everything unpicked: a click picks it, a drag leaves it where it is. */
+  readonly staysPut?: boolean;
   /** The copies on show while the drag lasts; the release makes its own. */
   copy?: MoveCopy;
   /** What the drag can line up with, read once at its first move. */
