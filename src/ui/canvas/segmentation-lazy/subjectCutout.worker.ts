@@ -6,7 +6,8 @@ import {
   configureSubjectCutoutRuntime,
   type SubjectCutoutRefusalReason,
 } from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
-import type { SubjectCutoutWorkerRequest, SubjectCutoutWorkerResponse } from './subjectCutoutWorkerClient';
+import type { SubjectFinishPorts } from '@/lib/selection/subjectFinish';
+import type { SubjectCutoutWorkerRequest, SubjectCutoutWorkerResponse, SubjectFinishAnswer } from './subjectCutoutWorkerClient';
 import { measurePhotoMessage, type PhotoMeasurementWorkerRequest } from '@/lib/library/photoMeasurementWorker';
 import { analyzeProjectPhotoSubject } from './projectPhotoSubjectAnalyzer';
 import type { LocalSegmentationRuntime } from './localSegmentationRuntime';
@@ -86,9 +87,56 @@ async function runPointObject(
     return { response: { id: data.id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' }, transfer: [] };
   }
 }
-self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | PhotoMeasurementWorkerRequest | { kind: 'cancel'; id: number }>) => {
+
+const asks = new Map<number, (answer: Omit<SubjectFinishAnswer, 'kind' | 'ask'>) => void>();
+let lastAsk = 0;
+
+/** Asks the page for the photo at its own size, or for `seed` fitted to it there; nothing comes once the job is cancelled. */
+function askPage(id: number, signal: AbortSignal, seed: Uint8Array | null, width = 0, height = 0): Promise<Omit<SubjectFinishAnswer, 'kind' | 'ask'>> {
+  const ask = lastAsk += 1;
+  return new Promise(resolve => {
+    const gone = () => { asks.get(ask)?.({ photo: null, alpha: null }); };
+    asks.set(ask, answer => { asks.delete(ask); signal.removeEventListener('abort', gone); resolve(answer); });
+    if (signal.aborted) { gone(); return; }
+    signal.addEventListener('abort', gone, { once: true });
+    self.postMessage({ id, ok: true, kind: 'finish-ask', ask, seed, width, height } satisfies SubjectCutoutWorkerResponse);
+  });
+}
+
+/** The last look at a found subject, or at the thing under a click. Its masks are transferred, not copied. */
+async function runLastLook(
+  data: Extract<SubjectCutoutWorkerRequest, { kind: 'finish' | 'thing' }>,
+  signal: AbortSignal,
+): Promise<{ response: SubjectCutoutWorkerResponse; transfer: Transferable[] }> {
+  const { height, id, preview, width } = data;
+  let photo: ReturnType<SubjectFinishPorts['full']> | null = null;
+  const ports: SubjectFinishPorts = {
+    preview: async () => preview,
+    full: () => (photo ??= askPage(id, signal, null).then(answer => answer.photo)),
+    refine: async (seed, grid) => (await askPage(id, signal, seed, grid.width, grid.height)).alpha,
+  };
+  const moved = (...masks: (Uint8Array | null | undefined)[]) => masks.flatMap(mask => mask?.buffer instanceof ArrayBuffer ? [mask.buffer] : []);
+  try {
+    if (data.kind === 'thing') {
+      const { cutThingUnderClick } = await import('@/lib/selection/thingUnderClick');
+      const thing = await cutThingUnderClick(data.x, data.y, data.withLarger, width, height, ports);
+      return { response: { id, ok: true, kind: 'thing', thing }, transfer: moved(thing?.thing, thing?.larger) };
+    }
+    const { finishFoundSubject } = await import('@/lib/selection/subjectFinish');
+    const found = await finishFoundSubject(data.found, width, height, ports);
+    return { response: { id, ok: true, kind: 'finish', found }, transfer: moved(found?.alpha) };
+  } catch (error) {
+    return { response: { id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' }, transfer: [] };
+  }
+}
+
+self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | PhotoMeasurementWorkerRequest | SubjectFinishAnswer | { kind: 'cancel'; id: number }>) => {
   if (data.kind === 'cancel') {
     jobs.get(data.id)?.abort();
+    return;
+  }
+  if (data.kind === 'finish-answer') {
+    asks.get(data.ask)?.(data);
     return;
   }
   // Project photo measurements share this worker's segmentation code instead of shipping a second copy.
@@ -109,8 +157,8 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
     self.postMessage(response);
     return;
   }
-  if (data.kind === 'point-object') {
-    const { response, transfer } = await runPointObject(data, controller.signal);
+  if (data.kind === 'point-object' || data.kind === 'finish' || data.kind === 'thing') {
+    const { response, transfer } = data.kind === 'point-object' ? await runPointObject(data, controller.signal) : await runLastLook(data, controller.signal);
     jobs.delete(data.id);
     self.postMessage(response, { transfer });
     return;
