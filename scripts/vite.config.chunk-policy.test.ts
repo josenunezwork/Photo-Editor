@@ -1948,6 +1948,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/useKeptMark.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useLimitOverAnnouncement.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/useSteadyControls.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesReview.tsx': ['agent-project', 'agent-run'],
