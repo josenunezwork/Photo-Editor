@@ -7,6 +7,7 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { proposeStraightenForDocument } from '@/tools/cropGeometry';
+import { cutoutDoubt, type CutoutDoubt } from '@/tools/paint/cutoutMend';
 import { proposeSureStraighten, SURE_STRAIGHTEN_SAMPLE_EDGE } from '@/tools/sureStraighten';
 
 const SAMPLE_EDGE = 1280;
@@ -190,4 +191,37 @@ export function measureShopReady(document: Document, layer: Layer, product: Sele
       cutout: product && coverage && alpha ? { coverage, outline: shopReadyOutline(product), sample: { width, height, data } } : null,
     },
   };
+}
+
+/** The one photo in a document this works on, or why there is none. */
+export function shopReadyPhoto({ layers }: Document): Layer | 'layers' | 'locked' | 'masked' {
+  const shown = layers.filter((layer) => layer.visible);
+  const [photo] = shown;
+  if (shown.length !== 1 || !photo || photo.type !== 'raster' || photo.text || photo.vector || photo.clipToBelow || photo.quad) return 'layers';
+  if (photo.locked) return 'locked';
+  return photo.hasMask ? 'masked' : photo;
+}
+
+export interface ShopReadyJudged {
+  readonly facts: ShopReadyFacts;
+  readonly found: Selection | null;
+  readonly doubt: CutoutDoubt | null;
+  /** What is not sure about a cut-out that was found without a doubt. */
+  readonly concern: 'ground' | 'shade' | null;
+  /** The cut-out can be used without a person looking at it first. */
+  readonly sure: boolean;
+}
+
+/** Whether what was found can go on white as it is. `own` is a cut-out a person made. Null when the photo cannot be read. */
+export function judgeShopReady(document: Document, layer: Layer, cutout: { readonly selection: Selection | null; readonly doubt: CutoutDoubt | null },
+  own: boolean, renderer: Compositor): ShopReadyJudged | null {
+  const product = cutout.doubt?.kind === 'parts' && cutout.selection ? withoutCornerMarks(cutout.selection) : null;
+  const found = product ?? cutout.selection, doubt = product ? cutoutDoubt(product, false) : cutout.doubt;
+  const measured = measureShopReady(document, layer, found, renderer);
+  if (!measured) return null;
+  // On a floor or a table a wrong edge is easily missed, so a person looks at that cut-out first.
+  const concern = own || doubt ? null : !measured.backdrop?.plain ? 'ground' : measured.hardShade ? 'shade' : null;
+  const sure = measured.facts.cutout !== null && !doubt && !concern;
+  // What lies round a doubtful product may be more of it, so it says nothing about the light.
+  return { facts: sure ? measured.facts : { ...measured.facts, light: null }, found, doubt, concern, sure };
 }

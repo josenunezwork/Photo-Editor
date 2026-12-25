@@ -14,6 +14,9 @@ const backUpProject = 'Back Up Project';
 export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
   checkConsistency: 'Check Consistency…',
+  shopReady: 'Make Shop-Ready',
+  shopReadyDetail: 'Every product on white, all the same size',
+  shopReadyNeedsPhotos: 'Add photos first',
   checkConsistencyShort: 'Check Consistency',
   duplicatesNeedsPhotos: 'Add photos before looking for duplicates',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
@@ -298,6 +301,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   projectNameNothingToUndo: 'Nothing to undo: this project was renamed again since.',
   deliveryUndone: 'Choice taken back.',
   deliveryNothingToUndo: 'Nothing to undo: these photos were settled again since.',
+  photosUndone: 'The photos are as they were.',
+  photosNothingToUndo: 'Nothing to undo: these photos were saved again since.',
   redone: (action: string) => `${action} done again.`,
   redoChanged: 'Nothing redone: something in this step changed since.',
   namesUndone: 'Earlier names restored.',
