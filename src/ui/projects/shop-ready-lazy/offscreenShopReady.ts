@@ -11,9 +11,10 @@ import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { bumpRevision, remapImportedDocumentIds, type Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
-import { cutoutDoubt, type CutoutDoubt } from '@/tools/paint/cutoutMend';
+import { cutoutDoubt } from '@/tools/paint/cutoutMend';
 import { capturePhotoAtSave, type PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
 import { judgeShopReady, shopReadyPhoto } from '@/ui/canvas/shop-ready-lazy/measureShopReady';
+import { lookAgain, type FoundCutout } from '@/ui/canvas/shop-ready-lazy/secondLook';
 import { installShopReady } from '@/ui/canvas/shop-ready-lazy/shopReadyRun';
 import { assertSnapshotResourcePixels, snapshotRgbaToMask } from '@/ui/canvas/snapshot/snapshotEncode';
 import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
@@ -25,13 +26,67 @@ export class HeldBack extends Error {}
 /** Why no photo can be made now. */
 export class CannotRun extends Error {}
 
-interface Cutout { readonly selection: Selection | null; readonly doubt: CutoutDoubt | null }
 export interface FoundPhoto {
   readonly document: Document;
-  readonly cutout: Cutout;
+  readonly cutout: FoundCutout;
   /** Names the bytes of a linked file as they were read; null for a photo kept in the project. */
   readonly fileDigest: string | null;
   release(): void;
+}
+
+/** The finder Select Subject uses, on a photo that is not open. */
+export async function findIn(renderer: Compositor, document: Document, signal: AbortSignal): Promise<FoundCutout> {
+  const { height, revision, width } = document;
+  const whole = Math.max(width, height);
+  const source = { identity: document, revision, width, height, sourceTier: 'S0' as const, cacheScope: renderer };
+  const sample = (edge: number, stop: AbortSignal) => renderer.captureCompositeSampleAsync(document, edge, stop);
+  let selection: Selection | null = null, refusal: string | null = null;
+  const finder = createSubjectSelection({
+    read: () => source,
+    capture: () => renderer.captureCompositeSample(document, whole).data,
+    captureAsync: async (_source, stop) => (await sample(whole, stop))?.data ?? null,
+    capturePreview: () => renderer.captureCompositeSample(document, 1500),
+    capturePreviewAsync: (_source, stop) => sample(1500, stop),
+    refineFullFromSource: (_source, seed, grid, stop) => renderer.refineSubjectCutoutGpu(document, seed, grid, stop),
+    // A large photo is looked at small: `working` has the size of `rgba`, not the photo's.
+    cutout: async (working, rgba, stop) => {
+      const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
+      let refusalReason: import('@/ui/projects/marketplace-batch-lazy/subjectCutout').SubjectCutoutRefusalReason | null = null;
+      const found = await computeSubjectCutout({ width: working.width, height: working.height, rgba, documentId: document.id }, stop, undefined,
+        { retainRuntime: true, litBackdrop: true, onRefusalReason: (reason) => { refusalReason = reason; } });
+      return found ?? (refusalReason ? { alpha: null, refusalReason } : null);
+    },
+    publish: (_source, found) => { selection = found; return 'review'; },
+    fitEdge: async (_source, subject) => {
+      const edge = await import('@/lib/selection/hardCutoutEdge');
+      return edge.hasHardOutline(subject, width, height) ? edge.fitHardCutoutEdge(subject, renderer.captureCompositeSample(document, whole)) : subject;
+    },
+    finish: async (_source, found, stop) => {
+      const last = await import('@/lib/selection/subjectFinish');
+      return last.finishFoundSubject(found, width, height, {
+        preview: () => sample(1500, stop),
+        full: () => sample(whole, stop),
+        refine: async (seed, grid) => {
+          const fitted = await renderer.refineSubjectCutoutGpu(document, seed, grid, stop);
+          if (fitted || stop.aborted) return fitted;
+          const photo = await sample(whole, stop);
+          const { refineFullSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutFull');
+          return photo && refineFullSubjectCutout(width, height, photo.data, seed, grid, stop);
+        },
+      });
+    },
+    notify: (message) => { refusal = message; },
+  });
+  try {
+    await finder.select('subject', 'replace', signal);
+    signal.throwIfAborted();
+    const found = selection as Selection | null;
+    if (found) return { selection: found, doubt: cutoutDoubt(found, finder.isUnsure()) };
+    if (refusal === MODEL_START_COPY.message) throw new CannotRun(MODEL_START_COPY.message);
+    if (refusal === SUBJECT_SELECTION_COPY.moreThanOneProduct) return { selection: null, doubt: { kind: 'several' } };
+    if (refusal === SUBJECT_SELECTION_COPY.noSubject) return { selection: null, doubt: { kind: 'nothing' } };
+    throw new HeldBack(COPY.reasons.failed);
+  } finally { finder.dispose(); }
 }
 
 /** Makes project photos on a canvas of its own, so the photo open in the editor is never touched. The next product may be looked for while one is made. */
@@ -85,64 +140,10 @@ export function createOffscreenShopReady() {
     }
   }
 
-  /** The finder Select Subject uses, on a photo that is not open. */
-  async function findIn(document: Document, signal: AbortSignal): Promise<Cutout> {
-    const { height, revision, width } = document;
-    const whole = Math.max(width, height);
-    const source = { identity: document, revision, width, height, sourceTier: 'S0' as const, cacheScope: renderer };
-    const sample = (edge: number, stop: AbortSignal) => renderer.captureCompositeSampleAsync(document, edge, stop);
-    let selection: Selection | null = null, refusal: string | null = null;
-    const finder = createSubjectSelection({
-      read: () => source,
-      capture: () => renderer.captureCompositeSample(document, whole).data,
-      captureAsync: async (_source, stop) => (await sample(whole, stop))?.data ?? null,
-      capturePreview: () => renderer.captureCompositeSample(document, 1500),
-      capturePreviewAsync: (_source, stop) => sample(1500, stop),
-      refineFullFromSource: (_source, seed, grid, stop) => renderer.refineSubjectCutoutGpu(document, seed, grid, stop),
-      cutout: async (_source, rgba, stop) => {
-        const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-        let refusalReason: import('@/ui/projects/marketplace-batch-lazy/subjectCutout').SubjectCutoutRefusalReason | null = null;
-        const found = await computeSubjectCutout({ width, height, rgba, documentId: document.id }, stop, undefined,
-          { retainRuntime: true, litBackdrop: true, onRefusalReason: (reason) => { refusalReason = reason; } });
-        return found ?? (refusalReason ? { alpha: null, refusalReason } : null);
-      },
-      publish: (_source, found) => { selection = found; return 'review'; },
-      fitEdge: async (_source, subject) => {
-        const edge = await import('@/lib/selection/hardCutoutEdge');
-        return edge.hasHardOutline(subject, width, height) ? edge.fitHardCutoutEdge(subject, renderer.captureCompositeSample(document, whole)) : subject;
-      },
-      finish: async (_source, found, stop) => {
-        const last = await import('@/lib/selection/subjectFinish');
-        return last.finishFoundSubject(found, width, height, {
-          preview: () => sample(1500, stop),
-          full: () => sample(whole, stop),
-          refine: async (seed, grid) => {
-            const fitted = await renderer.refineSubjectCutoutGpu(document, seed, grid, stop);
-            if (fitted || stop.aborted) return fitted;
-            const photo = await sample(whole, stop);
-            const { refineFullSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutFull');
-            return photo && refineFullSubjectCutout(width, height, photo.data, seed, grid, stop);
-          },
-        });
-      },
-      notify: (message) => { refusal = message; },
-    });
-    try {
-      await finder.select('subject', 'replace', signal);
-      signal.throwIfAborted();
-      const found = selection as Selection | null;
-      if (found) return { selection: found, doubt: cutoutDoubt(found, finder.isUnsure()) };
-      if (refusal === MODEL_START_COPY.message) throw new CannotRun(MODEL_START_COPY.message);
-      if (refusal === SUBJECT_SELECTION_COPY.moreThanOneProduct) return { selection: null, doubt: { kind: 'several' } };
-      if (refusal === SUBJECT_SELECTION_COPY.noSubject) return { selection: null, doubt: { kind: 'nothing' } };
-      throw new HeldBack(COPY.reasons.failed);
-    } finally { finder.dispose(); }
-  }
-
   /** Reads a photo and finds its product; the caller releases it. One at a time. Throws why it is held back. */
   async function find(ref: LibraryDocumentRef, signal: AbortSignal): Promise<FoundPhoto> {
     const loaded = await load(ref, signal);
-    try { return { ...loaded, cutout: await findIn(loaded.document, signal) }; } catch (error) {
+    try { return { ...loaded, cutout: await lookAgain(loaded.document, await findIn(renderer, loaded.document, signal), renderer, signal) }; } catch (error) {
       loaded.release();
       throw error;
     }

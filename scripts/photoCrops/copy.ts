@@ -1,3 +1,5 @@
+import { APP_NAME } from '@/lib/brand';
+
 export const COPY = {
   draftSummary: 'Imported Starting Draft — Unapproved. All crop grants start off.',
   draftMatched: 'photos matched. Review each photo and grant cropping again; new outputs need individual Fit and Native review.',
@@ -11,7 +13,7 @@ export const COPY = {
     'prior-source-held': 'No draft imported: the matching previous source was held.',
     'prior-marks-empty': 'No draft imported: the matching previous photo has no protected regions.',
   },
-  title: 'GIMPshop Web · Photo Crops', prepare: 'Protect Once, Review Each Crop', review: 'Review Actual Crops',
+  title: `${APP_NAME} · Photo Crops`, prepare: 'Protect Once, Review Each Crop', review: 'Review Actual Crops',
   local: 'Offline · Original files stay unchanged · No provider', previous: 'Previous', next: 'Next',
   save: 'Save Partial', load: 'Load Partial', framing: 'Download Framing', selection: 'Download Selection',
   fit: 'Fit', native: 'Native', original: 'Original', crop: 'Actual Crop', center: 'Blind Center',

@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand';
 import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
 import { durationText, runningClockText } from '@/lib/shell/timeFormat';
 import { generalImageMoney } from './generalImageMoney';
@@ -91,7 +92,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   partialAlt: 'Unfinished preview emerging on your photo',
   awayTitlePrefix: GENERAL_IMAGE_AWAY_TITLE_PREFIX,
   notificationTitle: 'Your photo edit is ready',
-  notificationBody: 'Return to GIMPshop Web to review or keep it.',
+  notificationBody: `Return to ${APP_NAME} to review or keep it.`,
   elapsed: (ms: number) => `${runningClockText(ms)} so far`,
   attemptLabel: (number: number) => `Draft ${String(number)} · still improving`,
   /** Keep on a draft the engine is still improving: available, but not the accent. */

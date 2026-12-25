@@ -30,10 +30,11 @@ assets; that backup is separate from running the filter.
 
 | Surface | What it contains |
 | --- | --- |
-| **Filter** menu | The Blur, Sharpen, Noise, Pixel, Stylize, and Distort effect categories (36 operations), one submenu per category. The Pixel category holds a single operation, so **Pixelize** sits inline between the Noise and Stylize submenus. |
+| **Filter ▸ All Filters…** | Every filter as a small picture of your own photo; see below. |
+| **Filter** menu | The Blur, Sharpen, Noise, Pixel, Stylize, and Distort effect categories (37 operations), one submenu per category. The Pixel category holds a single operation, so **Pixelize** sits inline between the Noise and Stylize submenus. |
 | **Image** menu | The four Auto corrections, then the **Tone** and **Color** submenus (25 operations), then the geometry commands, then the Image-menu photo actions under the **Repair & Detail** and **Artistic** submenus (**Dither (Floyd–Steinberg)** stays in Search Commands so **Filter ▸ Stylize ▸ Dither** is the one Dither menu row). **Match Color to Reference…** and **Match Color to Layer Below** sit in **Repair & Detail**, between **Dehaze…** and **Surface Blur…**. **Canny Edges…** and **Normal Map…** close the Pro menu as top-level rows (and stay in Search Commands in Essentials): they produce a map rather than a treatment. |
 | **Edit** menu | **Find Specks…**, which looks for dust and small scratches; then **Content-Aware Fill** and **Smooth Fill** — the two selection-driven fills — followed by **Remove Red-eye**, a selection-required pixel correction. |
-| Adjust → effect stack header → **Add** | **Import 3D LUT…** first, then a searchable list of the other 61 effects, with an extra button per search row to add that operation as an adjustment layer instead. |
+| Adjust → effect stack header → **Add** | **Import 3D LUT…** first, then a searchable list of the other 62 effects, with an extra button per search row to add that operation as an adjustment layer instead. |
 | Color panel → saved colors → **Extract palette from image** | The palette-extraction photo action. |
 | Search Commands (`Cmd/Ctrl+K`) | Every menu command above, by title or by curated search synonyms. |
 
@@ -48,6 +49,29 @@ do (**Levels** `Cmd/Ctrl+L`, **Curves** `Cmd/Ctrl+M`, **Invert** `Cmd/Ctrl+I`, *
 `Shift+Cmd/Ctrl+U`, **Hue-Saturation** `Cmd/Ctrl+U`, **Color Balance** `Cmd/Ctrl+B`), and the
 palette is the fast path for the rest.
 
+## See every filter on your photo
+
+**Filter ▸ All Filters…** shows what each filter would do before you choose one.
+
+1. Select the layer to change and choose **Filter ▸ All Filters…**.
+2. Look through the pictures. They stand in the menus' groups, and the arrow keys move between them.
+3. Press one. It does what its menu row does: a live effect is added to the layer, a photo action opens its settings.
+
+It holds the **Filter** menu, **Repair & Detail** and **Artistic**. **Tone** and **Color** are not in it; **Add** in
+**Adjust** shows those. The pictures are small and use example settings, so the result at full size can look finer. A
+dimmed one says why it cannot be used on this layer.
+
+## Smooth the skin in a portrait
+
+**Filter ▸ Blur ▸ Smooth Skin** evens out blotches, redness and shine and keeps the pores.
+
+1. Select the photo layer and choose **Smooth Skin**. It finds the skin on this device and leaves out eyes, brows, lips and hair.
+2. In **Adjust**, set **Smoothing** and **Spot size**. **Strength**, under **More settings**, fades the whole effect.
+3. To treat only one part, or when it says *No skin found*, select the place first and choose **Smooth Skin** again.
+
+It is one live adjustment, so you can change or delete it later. It does not take away single spots or wrinkles; use the
+**Healing Brush** for those.
+
 ## Part 1 — Non-destructive effects
 
 ### Adding an effect
@@ -58,7 +82,7 @@ Any of these work:
   it to the selected layer's effect stack. These items are disabled unless a layer is selected and
   it is not a group.
 - **Adjust ▸ Add** opens a popover whose first control, **Import 3D LUT…**, opens a local file
-  picker for a user-selected `.cube` LUT. Beneath it, a search field labeled *Search adjustments…* covers the other 61 operations. A counter to the right of the field shows
+  picker for a user-selected `.cube` LUT. Beneath it, a search field labeled *Search adjustments…* covers the other 62 operations. A counter to the right of the field shows
   `visible/total`. Type to filter by operation name, category, description text, parameter label, or
   curated keyword; `ArrowUp` / `ArrowDown` move the highlight and `Enter` adds the highlighted
   operation. Each search row also has a layers icon on its right: that adds the same operation as a
@@ -109,7 +133,7 @@ To see or change the area later, use **Select This Area**, **Use Current Selecti
 Whole Layer** in the effect's **Adjustment actions** menu. See
 [An adjustment keeps the area it was made in](adjustments.md#an-adjustment-keeps-the-area-it-was-made-in).
 
-### The 62-operation catalog
+### The 63-operation catalog
 
 For the 61 searchable operations, descriptions below are the text the app itself shows under each
 entry in the **Add** popover. The 3D LUT sentence is its `adjustmentSearch.ts` metadata; the popover exposes
@@ -141,7 +165,7 @@ node editor; the value in parentheses is the default.
 | Color Balance | Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes. | Cyan/Red, Magenta/Green, Yellow/Blue (three tonal bands each), Preserve luminosity (on) |
 | Selective Color | Shift CMYK ink balance within individual color and tonal ranges, Photoshop-style. | Cyan, Magenta, Yellow, Black across Reds, Yellows, Greens, Cyans, Blues, Magentas, Whites, Neutrals, Blacks; Method (Relative / Absolute) |
 | Vibrance | Boost muted colors while protecting already saturated areas. | Vibrance (0), Saturation (0) |
-| Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (0), Tint (0) |
+| White Balance | Warm, cool, or tint the image for white-balance correction. (Formerly Color Temperature; both names find it.) | Temperature (0), Tint (0) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds (0.4), Yellows (0.6), Greens (0.4), Cyans (0.6), Blues (0.2), Magentas (0.8) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | A 3×3 grid of Red/Green/Blue ← Red/Green/Blue, Monochrome (off) |
 | Gradient Map | Map shadows and highlights through custom colors for duotone grading. | Gradient ramp with 2–32 ordered color, position, and opacity stops; the initial ramp runs #1b1b3a → #f3d9a4. Stop opacity multiplies source alpha; the node's Fade control is the overall input/output mix. |
@@ -166,7 +190,7 @@ reference, or import again to create a new LUT node. Native `.gimpshop` projects
 document-owned LUT asset. If that asset is missing or corrupt on load, the node is visibly disabled
 instead of guessing a replacement; import the LUT again to create a new reversible effect.
 
-#### Blur (5) — Filter ▸ Blur
+#### Blur (6) — Filter ▸ Blur
 
 | Operation | What it does | Parameters |
 | --- | --- | --- |
@@ -175,6 +199,7 @@ instead of guessing a replacement; import the LUT again to create a new reversib
 | Motion Blur | Smear detail along an angle to suggest camera movement or speed. | Distance (20 px), Angle (0°) |
 | Radial Blur | Blur around a center point with spin or zoom for rotation or dolly motion. | Mode (Spin / Zoom), Amount (20), Center X (0.5), Center Y (0.5) |
 | Tilt-Shift | Blur outside a focus band for miniature and depth-of-field looks. | Blur (14), Focus center (0.5), Focus width (0.22), Orientation (Horizontal / Vertical) |
+| Smooth Skin | Even out blotches, redness and shine on skin and keep the pores. It finds the skin on this device (not eyes, brows, lips or hair), or uses your selection. Repeat finds the skin of the next photo anew; Looks, copied adjustments and recordings leave it out. | Smoothing (50 %), Spot size (from the face, 2…200 px) |
 
 #### Sharpen (3) — Filter ▸ Sharpen
 
@@ -417,7 +442,7 @@ Several names appear in both halves of the catalog. They are different implement
 
 ## Looks and one-click corrections
 
-Two adjacent surfaces append ordinary nodes from the 61-operation searchable set:
+Two adjacent surfaces append ordinary nodes from the 62-operation searchable set:
 
 - The Adjust panel's look presets append configured stacks of editable effect nodes as a single
   undoable command. Hover or keyboard-focus a preset to audition it on the canvas first; `Escape`

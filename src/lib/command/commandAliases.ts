@@ -234,6 +234,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'gaussian blur': 'soften smooth defocus blur the background',
   'box blur': 'soften smooth blur fast',
   'motion blur': 'directional speed streak blur',
+  'smooth skin': 'skin face portrait retouch soften blotches redness shine pores blemish beauty',
   'tilt-shift': 'miniature depth of field bokeh blur',
   'unsharp mask': 'sharpen clarity crisp detail usm',
   sharpen: 'crisp clarity detail',

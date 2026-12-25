@@ -18,8 +18,7 @@ export type ShopReadySwitches = Readonly<Record<ShopReadyStep, boolean>>;
 export interface ShopReadySample { readonly width: number; readonly height: number; readonly data: Uint8Array }
 
 export interface ShopReadyLight {
-  /** What each channel is multiplied by so that the backdrop is a neutral white. */
-  readonly gains: readonly [number, number, number];
+  /** How much lighter the whole photo gets; its colours stay as they are. */
   readonly stops: number;
 }
 
@@ -102,11 +101,6 @@ function frameFor(document: Document, facts: ShopReadyFacts, switches: ShopReady
 
 function lightNodes(light: ShopReadyLight | null, document: Document): AdjustmentNode[] {
   const nodes: AdjustmentNode[] = [];
-  if (light && light.gains.some((gain) => gain !== 1)) {
-    const balance = createNewAdjustmentNode('channel-mixer');
-    [balance.params.rr, balance.params.gg, balance.params.bb] = light.gains;
-    nodes.push(balance);
-  }
   if (light && light.stops > 0) {
     const exposure = createNewAdjustmentNode('exposure');
     exposure.params.exposure = light.stops;

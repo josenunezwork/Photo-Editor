@@ -11,6 +11,7 @@ import {
   type AgentJournalEntryV1,
   type AgentRunBudgetV1,
 } from '@/lib/automation/agent/agentRunProtocol';
+import { APP_NAME } from '@/lib/brand';
 import { deriveAgentRunMutationAccountingV1 } from './agentRunLimits';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -809,7 +810,7 @@ export function agentRunEditAccountingV1(
 export function agentRunReceiptMarkdownV1(receipt: AgentRunReceiptV1): string {
   const edits = agentRunEditAccountingV1(receipt);
   const lines = [
-    '# GIMPshop Web Agent Run Receipt',
+    `# ${APP_NAME} Agent Run Receipt`,
     '',
     `- Format: \`${receipt.version}\``,
     `- Model: \`${receipt.model}\``,

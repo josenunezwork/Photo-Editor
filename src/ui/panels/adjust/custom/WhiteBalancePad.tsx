@@ -32,7 +32,7 @@ export interface WhiteBalancePadProps {
   onChange: (value: WhiteBalanceValue) => void;
   /** One drag, one held key or one typed entry opens one gesture, so it is one history entry. */
   createGesture?: EffectGestureFactory<WhiteBalanceValue>;
-  /** Optional photo eyedropper toggle wired by Color Temperature in the Inspector. */
+  /** Optional photo eyedropper toggle wired by White Balance in the Inspector. */
   photoPicker?: WhiteBalancePhotoPickerControl;
 }
 

@@ -1,6 +1,8 @@
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 
+import { stylesOverPhoto } from './entryPhotoPart';
+import type { DrawArea } from './drawArea';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
@@ -11,7 +13,7 @@ import { sharedRimKey } from './layerRim';
 import { OpExecutor } from './ops/executor';
 import { isStyleBelowLayer, isStyleBeyondRim, styleRimGLSL, type RimPainter } from './rimPainter';
 import { fullscreenVertexShader } from './shaders/common';
-import { onPart, StylePartOnPhoto, type DrawTarget } from './stylePartOnPhoto';
+import { onPart, partPicture, StylePartOnPhoto, type DrawTarget } from './stylePartOnPhoto';
 
 // The pictures of a style hold only the part of the photo it can change, from `uPartOrigin` on, while `vUv` and every
 // offset go on counting over the whole photo: so each number below is, bit for bit, what it is on a photo-sized picture.
@@ -395,6 +397,9 @@ export interface LayerStyleRenderContext {
   readonly effectsKey?: string;
   readonly exactSpatialOps?: boolean;
   readonly rims?: RimPainter;
+  readonly area?: DrawArea;
+  /** The part of the photo that `base` and `target` hold already, as in a clipping run drawn on its base's part. */
+  readonly part?: StylePart | null;
 }
 
 type SetStyleRim = (program: Program) => void;
@@ -445,7 +450,7 @@ export class LayerStyleRenderer {
   private readonly styleInnerGlowProgram: Program;
   private readonly styleBevelProgram: Program;
   private readonly styleBevelOverProgram: Program;
-  private readonly partOnPhoto: StylePartOnPhoto;
+  readonly partOnPhoto: StylePartOnPhoto;
   private readonly boundsBlockProgram: Program;
   private readonly boundsFoldProgram: Program;
   /** Shared RGBA16UI fold targets for the current document size (every level but the last 1 x 1). */
@@ -1245,24 +1250,32 @@ export class LayerStyleRenderer {
   ): boolean {
     const rims = context?.rims;
     const styles = layer.styles.filter((style) => style.enabled);
-    const small = styledPhotoPart(layer, styles, document);
-    const part: StylePart = { ...wholePhoto(document), ...small };
+    const { area, part: given } = context ?? {};
+    const small = given ? null : styledPhotoPart(layer, styles, document);
+    const part: StylePart = given ?? { ...wholePhoto(document), ...small };
     const paint = (from: Framebuffer, to: Framebuffer): boolean => {
       const draw = (into: Framebuffer) => this.paintStack(from, into, layer, styles, effected, document, clipBase, part, context);
       return rims ? rims.paintStyled(from, to, layer, document, draw, part) : draw(to);
     };
     if (!small) return paint(base, target);
 
+    // What lies beyond the part is beyond the rim too, and has only the styles that show there laid over it.
+    const withoutLayer = rims?.sideOf(layer.id) === 'outside';
+    const covers = stylesOverPhoto(styles, withoutLayer || Boolean(rims?.hasTwoSides(layer, document)));
+    if (area && !area.touches(part)) {
+      if (withoutLayer && covers === 0) return false;
+      this.partOnPhoto.putBack(target, base, null, part, layer.opacity, covers);
+      return true;
+    }
     let backdrop = null as Framebuffer | null;
     let styled = null as Framebuffer | null;
     try {
-      backdrop = this.pool.acquire(part.width, part.height);
-      this.partOnPhoto.takeOut(base, backdrop, part);
-      styled = this.pool.acquire(part.width, part.height);
-      if (!paint(backdrop, styled)) return false;
-      // What lies beyond the part is beyond the rim too, and has only the styles that show there laid over it.
-      const outside = rims?.sideOf(layer.id) === 'outside' || rims?.hasTwoSides(layer, document);
-      const covers = styles.filter((style) => outside ? isStyleBeyondRim(style) : style.type !== 'bevel-emboss').length;
+      const from = backdrop = partPicture(this.pool, part), into = styled = partPicture(this.pool, part);
+      const draw = () => {
+        this.partOnPhoto.takeOut(base, from, part);
+        return paint(from, into);
+      };
+      if (!(area ? area.within(part, draw) : draw())) return false;
       this.partOnPhoto.putBack(target, base, styled, part, layer.opacity, covers);
       return true;
     } finally {
@@ -1313,6 +1326,7 @@ export class LayerStyleRenderer {
     const { width, height } = part;
     const baseKey = this.buildLayerBaseKey(layer, effected, document, context, part);
     const directToTarget = layer.opacity >= 1;
+    const whole = <T>(make: () => T): T => context?.area ? context.area.everywhere(make) : make();
 
     let styleSource = null as Framebuffer | null;
     const getStyleSource = (): Framebuffer => {
@@ -1334,7 +1348,7 @@ export class LayerStyleRenderer {
     try {
       for (const { style, slotKey } of below) {
         const fullKey = `${baseKey}\0${this.buildStylePassKey(style)}`;
-        const coverage = this.resolveStyleCoverage(
+        const coverage = whole(() => this.resolveStyleCoverage(
           layer.id,
           slotKey,
           fullKey,
@@ -1344,10 +1358,10 @@ export class LayerStyleRenderer {
           exactSpatialOps,
           activeSlotKeys,
           getStyleSource,
-        );
+        ));
         let next = null as Framebuffer | null;
         try {
-          next = this.pool.acquire(width, height);
+          next = partPicture(this.pool, part);
           this.compositeStyleOver(
             acc,
             onPart(this.gl, next, part),
@@ -1368,7 +1382,7 @@ export class LayerStyleRenderer {
 
       if (!withoutLayer) {
         const drawLayerIntoTarget = directToTarget && above.length === 0;
-        const layerResult = drawLayerIntoTarget ? target : this.pool.acquire(width, height);
+        const layerResult = drawLayerIntoTarget ? target : partPicture(this.pool, part);
         try {
           const fullOpacityLayer = layer.opacity < 1 ? { ...layer, opacity: 1 } : layer;
           this.drawTextureLayer(acc, onPart(this.gl, layerResult, part), effected, fullOpacityLayer, document, false, clipBase);
@@ -1387,7 +1401,7 @@ export class LayerStyleRenderer {
         const setRim: SetStyleRim = context?.rims ? (program) => context.rims!.setStyle(program, layer, document, style) : noStyleRim;
         const writeIntoTarget = directToTarget && index === above.length - 1;
         const fullKey = `${baseKey}\0${this.buildStylePassKey(style)}`;
-        const coverage = this.resolveStyleCoverage(
+        const coverage = whole(() => this.resolveStyleCoverage(
           layer.id,
           slotKey,
           fullKey,
@@ -1397,11 +1411,11 @@ export class LayerStyleRenderer {
           exactSpatialOps,
           activeSlotKeys,
           getStyleSource,
-        );
+        ));
         let next = null as Framebuffer | null;
 
         try {
-          next = writeIntoTarget ? target : this.pool.acquire(width, height);
+          next = writeIntoTarget ? target : partPicture(this.pool, part);
           if (style.type === 'gradient-overlay') {
             this.compositeGradientOver(
               acc,
@@ -1414,7 +1428,7 @@ export class LayerStyleRenderer {
               clipBase,
               coverage.useRedChannel,
               [0, 0, 1, 1],
-              this.visibleBoundsTexture(layer.id, slotKey, fullKey, coverage, width, height, exactSpatialOps),
+              whole(() => this.visibleBoundsTexture(layer.id, slotKey, fullKey, coverage, width, height, exactSpatialOps)),
               part,
               setRim,
             );

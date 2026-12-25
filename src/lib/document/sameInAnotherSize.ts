@@ -11,8 +11,10 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 
-import { scaledStyles } from './documentGeometry';
+import { areaOf, arrangements, bottom, boxOfPieces, common, evenMap, hasWords, mapped, placedAt, right, shareOf, type Item, type Piece, type Place } from './arrangeInSize';
 import type { FrameSize } from './canvasFrame';
+import { scaledStyles } from './documentGeometry';
+import { groundRoom, type GroundLook, type GroundRoom } from './groundRoom';
 
 /** How the ground meets the new shape: covering it, or whole with room beside it. An even or graded one is stretched. */
 export type GroundFit = 'cover' | 'stretch' | 'whole';
@@ -25,11 +27,9 @@ export interface AnotherSizePlan {
   readonly bare: boolean;
   /** The new canvas has room nothing covers, though the picture had none. */
   readonly needsFill: boolean;
+  /** What stands in front of words and lies on the photo: parts cut out of it, and the masks Put Behind made. */
+  readonly front: ReadonlySet<string>;
 }
-
-interface Item { readonly id: string; readonly box: ContentBox }
-/** Things that lie on one another, such as the words on a button: they are sized and moved as one. */
-interface Piece { readonly items: readonly Item[]; readonly box: ContentBox }
 
 /** A layer this close to every edge fills the canvas; so does one that is a rounding step short. */
 const COVER_SLACK = 0.01;
@@ -37,24 +37,17 @@ const COVER_SLACK = 0.01;
 const CORNER = { side: 0.35, area: 0.06, reach: 0.13 };
 /** What overlaps by this much of the smaller one belongs together. */
 const TOGETHER = 0.15;
+
 /** Room left around everything, of the short side. */
 const MARGIN = 0.06;
-/** Standing the parts the other way round has to make them this much larger to be worth it. */
-const WORTH_REFLOW = 1.2;
-/** Larger than the canvas grew by this much is no longer the same picture. */
-const MOST_GROWTH = 1.2;
-
-const right = (box: ContentBox) => box.x + box.w;
-const bottom = (box: ContentBox) => box.y + box.h;
-const areaOf = (box: ContentBox) => box.w * box.h;
-const evenMap = (scale: number, e: number, f: number): LayerSetMap => ({ a: scale, b: 0, c: 0, d: scale, e, f });
-const mapped = (box: ContentBox, { a, d, e, f }: LayerSetMap): ContentBox => ({ x: a * box.x + e, y: d * box.y + f, w: a * box.w, h: d * box.h });
-/** Sizes a box and puts its top left corner at a point. */
-const placedAt = (box: ContentBox, scale: number, x: number, y: number) => evenMap(scale, x - box.x * scale, y - box.y * scale);
-
-function common(a: ContentBox, b: ContentBox): number {
-  return Math.max(0, Math.min(right(a), right(b)) - Math.max(a.x, b.x)) * Math.max(0, Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y));
-}
+/** How much larger than the canvas grew the parts may become, in a canvas of quite another shape: in one of the same shape the picture is just the same. */
+const MOST_GROWTH = 1.5;
+/** Words on a photo: what lying on a thing costs, and what cutting the thing off does, beside being half as large (0.7). */
+const ON_THING = 7, CUT_OFF = 7, MOVED = 0.35, OFF_CENTER = 0.1;
+/** A small line that cannot be read is as bad as a large one, whatever its share of the words. */
+const SMALL_LINE = 0.4;
+/** So much of the words behind a thing belongs hidden, as it was. */
+const HIDDEN = 3;
 
 const onCanvas = (box: ContentBox, { height, width }: FrameSize): ContentBox | null => {
   const x = Math.max(0, box.x), y = Math.max(0, box.y);
@@ -67,11 +60,13 @@ function covers(box: ContentBox, { height, width }: FrameSize): boolean {
   return box.x <= across && box.y <= down && right(box) >= width - across && bottom(box) >= height - down;
 }
 
-function groundMap(from: FrameSize, to: FrameSize, fit: GroundFit): LayerSetMap {
+/** `at` says which part of a photo too long for the size is shown, from 0, its left or top, to 1. */
+function groundMap(from: FrameSize, to: FrameSize, fit: GroundFit, at = 0.5): LayerSetMap {
   const across = to.width / from.width, down = to.height / from.height;
   if (fit === 'stretch') return { a: across, b: 0, c: 0, d: down, e: 0, f: 0 };
   const scale = fit === 'cover' ? Math.max(across, down) : Math.min(across, down);
-  return evenMap(scale, (to.width - from.width * scale) / 2, (to.height - from.height * scale) / 2);
+  const share = fit === 'cover' ? at : 0.5;
+  return evenMap(scale, (to.width - from.width * scale) * share, (to.height - from.height * scale) * share);
 }
 
 /** The layers that move as one: a group, or a layer with everything clipped to it, by the id of the lowest of them. */
@@ -107,6 +102,21 @@ function units(document: Document, boxOf: (layer: Layer) => ContentBox | null) {
   return [...members].map(([id, own]) => ({ id, members: own, box: unionBox(own.flatMap((layer) => boxes.get(layer.id) ?? [])) }));
 }
 
+const isBehindMask = (layer: Layer) => layer.type === 'group' && layer.hasMask && layer.maskEnabled && !layer.maskLinked;
+const isPixels = (layer: Layer) => layer.type === 'raster' && !layer.text && !layer.vector;
+
+/** Whether two layers have the same frame, so that their pixels lie on one another. */
+function liesOn(layer: Layer, photo: Layer): boolean {
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
+  return !layer.quad && !photo.quad && near(layer.offset.x, photo.offset.x) && near(layer.offset.y, photo.offset.y)
+    && near(layer.size.w, photo.size.w) && near(layer.size.h, photo.size.h) && Math.abs(layer.rotation - photo.rotation) < 1e-3;
+}
+
+/** Words, or a small shape that goes with them, such as a line under a headline. */
+const isSaying = (members: readonly Layer[], { height, width }: FrameSize) => members.some(({ text }) => text)
+  ? members.every(({ text, type, vector }) => text || vector || type !== 'raster')
+  : members.some(({ vector }) => vector) && members.every((layer) => (layer.vector || layer.type !== 'raster') && layer.size.w * layer.size.h < 0.02 * width * height);
+
 function together(items: readonly Item[]): Piece[] {
   let pieces: Piece[] = items.map((item) => ({ items: [item], box: item.box }));
   for (let index = 0; index < pieces.length;) {
@@ -121,104 +131,75 @@ function together(items: readonly Item[]): Piece[] {
   return pieces;
 }
 
-/** Parts with clear air between them along one axis, in order. */
-function parted(pieces: readonly Piece[], axis: 'x' | 'y'): Piece[][] {
-  const size = axis === 'x' ? 'w' : 'h';
-  const parts: { end: number; pieces: Piece[] }[] = [];
-  for (const piece of [...pieces].sort((a, b) => a.box[axis] - b.box[axis])) {
-    const last = parts.at(-1);
-    const end = piece.box[axis] + piece.box[size];
-    if (last && piece.box[axis] < last.end) {
-      last.pieces.push(piece);
-      last.end = Math.max(last.end, end);
-    } else parts.push({ end, pieces: [piece] });
+const fromBack = (box: ContentBox, { a, d, e, f }: LayerSetMap): ContentBox => ({ x: (box.x - e) / a, y: (box.y - f) / d, w: box.w / a, h: box.h / d });
+const steps = (count: number) => Array.from({ length: count + 1 }, (_, index) => index / count);
+
+/** The words on a photo where they are large, on ground like the one they stood on, with the thing in the photo still in it. */
+function onPhoto(pieces: readonly Piece[], from: FrameSize, to: FrameSize, room: ContentBox, most: number, fit: GroundFit, ground: GroundRoom, clear: (places: readonly Place[]) => boolean) {
+  const laid = arrangements(pieces, from, to, room, most);
+  const words = pieces.filter(hasWords), box = boxOfPieces(pieces);
+  if (words.length === pieces.length) {
+    const was = { x: shareOf(box.x, box.w, from.width), y: shareOf(box.y, box.h, from.height) };
+    for (let scale = Math.min(most, room.w / box.w, room.h / box.h), least = 0.45 * scale; scale > least; scale *= 0.94) {
+      for (const x of new Set([...steps(8), was.x])) for (const y of new Set([...steps(12), was.y])) {
+        laid.push({ gain: Math.log(scale / most) - MOVED * Math.hypot(x - was.x, (y - was.y) * 0.6),
+          places: [[pieces, placedAt(box, scale, room.x + (room.w - box.w * scale) * x, room.y + (room.h - box.h * scale) * y)]] });
+      }
+    }
   }
-  return parts.map((part) => part.pieces);
-}
-
-const boxOfPieces = (pieces: readonly Piece[]) => unionBox(pieces.map(({ box }) => box))!;
-type Place = readonly [pieces: readonly Piece[], map: LayerSetMap];
-
-/** Everything as one, no larger than `most`, with the free room shared out as it was: what stood left stays left. */
-function asOne(pieces: readonly Piece[], from: FrameSize, room: ContentBox, most: number): { scale: number; places: Place[] } {
-  const box = boxOfPieces(pieces);
-  const scale = Math.min(most, room.w / box.w, room.h / box.h);
-  const share = (start: number, size: number, whole: number) => (whole - size > whole * 0.02 ? Math.min(1, Math.max(0, start / (whole - size))) : 0.5);
-  return { scale, places: [[pieces, placedAt(box, scale,
-    room.x + (room.w - box.w * scale) * share(box.x, box.w, from.width), room.y + (room.h - box.h * scale) * share(box.y, box.h, from.height))]] };
-}
-
-/** Parts that stood side by side one under another, in the order they are read. */
-function stacked(pieces: readonly Piece[], room: ContentBox, most: number): { scale: number; places: Place[] } | null {
-  const parts = parted(pieces, 'x');
-  if (parts.length < 2) return null;
-  const boxes = parts.map(boxOfPieces);
-  const gap = Math.min(room.w, room.h) * 0.06;
-  const scale = Math.min(most, room.w / Math.max(...boxes.map(({ w }) => w)), (room.h - gap * (parts.length - 1)) / boxes.reduce((sum, { h }) => sum + h, 0));
-  const used = boxes.reduce((sum, { h }) => sum + h * scale, 0);
-  // Spare room goes between the parts too, so a tall canvas does not leave them huddled in its middle.
-  const air = Math.min(gap * 3, (room.h - used) / (parts.length + 1));
-  const between = Math.max(gap, air);
-  let y = room.y + (room.h - used - between * (parts.length - 1)) / 2;
-  return { scale, places: parts.map((part, index): Place => {
-    const box = boxes[index]!;
-    const place = placedAt(box, scale, room.x + (room.w - box.w * scale) / 2, y);
-    y += box.h * scale + between;
-    return [part, place];
-  }) };
-}
-
-/** The largest picture beside all the rest, which closes up over the place it leaves. */
-function sideBySide(pieces: readonly Piece[], room: ContentBox, most: number): { scale: number; places: Place[] } | null {
-  const rows = parted(pieces, 'y');
-  if (rows.length < 2) return null;
-  const main = rows.reduce((large, row) => (areaOf(boxOfPieces(row)) > areaOf(boxOfPieces(large)) ? row : large));
-  const rest = rows.filter((row) => row !== main);
-  const mainBox = boxOfPieces(main);
-  const gapDown = Math.min(...rows.slice(1).map((row, index) => boxOfPieces(row).y - bottom(boxOfPieces(rows[index]!))));
-  let end: number | null = null;
-  const shifts = rest.map((row) => {
-    const box = boxOfPieces(row);
-    const y = end === null ? box.y : end + Math.max(gapDown, 0);
-    end = y + box.h;
-    return y - box.y;
+  const before = new Map(words.map((piece) => [piece, { hidden: ground.hidden(piece.box), trouble: ground.trouble(piece.box) }]));
+  const free = fit === 'cover' && Math.abs(from.width * to.height - from.height * to.width) > 1e-3 * from.width * to.height;
+  const photos = (free ? steps(16) : [0.5]).map((at) => {
+    const map = groundMap(from, to, fit, at);
+    return { map, cost: CUT_OFF * (1 - ground.kept(fromBack({ x: 0, y: 0, w: to.width, h: to.height }, map))) + OFF_CENTER * Math.abs(at - 0.5) };
   });
-  const restBox = unionBox(rest.map((row, index) => ({ ...boxOfPieces(row), y: boxOfPieces(row).y + shifts[index]! })))!;
-  const gap = room.w * 0.05;
-  const scale = Math.min(most, (room.w - gap) / (mainBox.w + restBox.w), room.h / Math.max(mainBox.h, restBox.h));
-  const [first, second] = rows[0] === main ? [mainBox, restBox] : [restBox, mainBox];
-  const spare = (room.w - (first.w + second.w) * scale) / 3;
-  const between = Math.max(gap, spare);
-  const left = room.x + (room.w - (first.w + second.w) * scale - between) / 2;
-  const at = (box: ContentBox, x: number) => placedAt(box, scale, x, room.y + (room.h - box.h * scale) / 2);
-  const maps = [at(first, left), at(second, left + first.w * scale + between)] as const;
-  const [mainMap, restMap] = first === mainBox ? maps : [maps[1], maps[0]];
-  return { scale, places: [[main, mainMap], ...rest.map((row, index): Place => [row, { ...restMap, f: restMap.f + shifts[index]! * scale }])] };
+  const area = words.reduce((sum, piece) => sum + areaOf(piece.box), 0);
+  let best: { score: number; places: readonly Place[]; photo: LayerSetMap } | null = null;
+  for (const { gain, places } of laid.sort((a, b) => b.gain - a.gain)) {
+    if (best && gain <= best.score) break;
+    if (!clear(places)) continue;
+    for (const { cost, map: photo } of photos) {
+      let score = gain - cost;
+      for (const [part, map] of places) for (const piece of part) {
+        const was = before.get(piece);
+        if (was === undefined || (best && score <= best.score)) continue;
+        const on = fromBack(mapped(piece.box, map), photo), share = Math.max(SMALL_LINE, areaOf(piece.box) / area);
+        score -= was.hidden > 0.03 ? HIDDEN * Math.abs(ground.hidden(on) - was.hidden) : ON_THING * share * Math.max(0, ground.trouble(on) - was.trouble);
+      }
+      if (!best || score > best.score) best = { score, places, photo };
+    }
+  }
+  return best;
 }
 
-/** Layers on the canvas in their new places. `boxOf` is what a person sees of a layer; null for one that shows nothing. */
-export function planAnotherSize(document: Document, target: FrameSize, fit: GroundFit, boxOf: (layer: Layer) => ContentBox | null): AnotherSizePlan {
+/** Layers on the canvas in their new places. `boxOf` is what a person sees of a layer; null for one that shows nothing. `look` is a photo they lie on. */
+export function planAnotherSize(document: Document, target: FrameSize, fit: GroundFit, boxOf: (layer: Layer) => ContentBox | null, look: GroundLook | null = null): AnotherSizePlan {
   const all = units(document, boxOf);
   const visible = all.filter(({ box }) => box !== null);
   const above = visible.findIndex(({ box }) => !covers(box!, document));
   const grounds = new Set((above < 0 ? visible : visible.slice(0, above)).map(({ id }) => id));
-  const whole = groundMap(document, target, fit);
+  let whole = groundMap(document, target, fit);
   const stretched = groundMap(document, target, 'stretch');
   const places = new Map<string, LayerSetMap>();
-  const items: Item[] = [];
+  const items: Item[] = [], front = new Set(document.layers.filter(isBehindMask).map(({ id }) => id));
+  // A part cut out of the photo that still lies on it, such as a head in front of the words, stays on it.
+  const photos = fit === 'stretch' ? [] : visible.filter(({ id }) => grounds.has(id)).flatMap(({ members }) => members.filter(isPixels));
+  const ofPhoto = (members: readonly Layer[]) => members.length === 1 && isPixels(members[0]!) && photos.some((photo) => liesOn(members[0]!, photo));
   for (const { id, box, members } of visible) {
-    if (grounds.has(id)) places.set(id, members[0]!.sourceSize.w === 1 && members[0]!.sourceSize.h === 1 ? stretched : whole);
+    if (grounds.has(id)) { if (members[0]!.sourceSize.w === 1 && members[0]!.sourceSize.h === 1) places.set(id, stretched); }
+    else if (ofPhoto(members)) front.add(members[0]!.id);
     // A border or a shade over everything goes on lying over everything.
     else if (covers(box!, document)) places.set(id, stretched);
     else {
       const seen = onCanvas(box!, document);
-      if (seen) items.push({ id, box: seen });
+      if (seen) items.push({ id, box: seen, kind: isSaying(members, document) ? 'words' : 'thing' });
     }
   }
 
   const short = Math.min(target.width, target.height);
-  const margin = short * MARGIN;
   const growth = Math.sqrt(target.width * target.height / (document.width * document.height));
+  const turned = Math.abs(Math.log(target.width / target.height * document.height / document.width));
+  const most = growth * Math.min(MOST_GROWTH, 1 + turned);
   const put = (pieces: readonly Piece[], map: LayerSetMap) => { for (const piece of pieces) for (const { id } of piece.items) places.set(id, map); };
   const pieces = together(items);
   const reach = Math.min(document.width, document.height) * CORNER.reach;
@@ -240,24 +221,30 @@ export function planAnotherSize(document: Document, target: FrameSize, fit: Grou
   pins.forEach((piece, index) => put([piece], pinMaps[index]!));
 
   if (rest.length > 0) {
-    const pinBoxes = pins.map(({ box }, index) => mapped(box, pinMaps[index]!));
-    const air = margin / 2;
+    const box = boxOfPieces(rest);
+    // In a canvas of the same shape no wider than it was, so nothing changes; a side they lie on is no margin.
+    const away = [box.x, box.y, document.width - right(box), document.height - bottom(box)].filter((air) => air > 0.01 * Math.min(document.width, document.height));
+    const near = Math.min(short * MARGIN, ...away.map((air) => air * growth));
+    const margin = near + (short * MARGIN - near) * Math.min(1, 4 * turned);
+    const pinBoxes = pins.map(({ box: pin }, index) => mapped(pin, pinMaps[index]!));
+    const air = short * MARGIN / 2;
     const withAir = ({ h, w, x, y }: ContentBox) => ({ x: x - air, y: y - air, w: w + 2 * air, h: h + 2 * air });
-    const layOut = (room: ContentBox) => {
-      const one = asOne(rest, document, room, growth * MOST_GROWTH);
-      const turned = target.width / target.height < document.width / document.height ? stacked(rest, room, growth * MOST_GROWTH) : sideBySide(rest, room, growth * MOST_GROWTH);
-      return turned && turned.scale > one.scale * WORTH_REFLOW ? turned : one;
-    };
-    const clear = ({ places: laid }: { places: Place[] }) => laid.every(([part, map]) => part.every(({ box }) => pinBoxes.every((pin) => common(mapped(box, map), withAir(pin)) === 0)));
+    // Parts laid just under a logo meet its air to the last rounding step.
+    const clear = (laid: readonly Place[]) => laid.every(([part, map]) => part.every(({ box: own }) => pinBoxes.every((pin) => common(mapped(own, map), withAir(pin)) <= 1e-6 * areaOf(pin))));
     const full = { x: margin, y: margin, w: target.width - 2 * margin, h: target.height - 2 * margin };
-    let laid = layOut(full);
     // Under or over a logo in a corner that they would otherwise run into.
-    if (!clear(laid)) {
-      const top = Math.max(full.y, ...pinBoxes.filter((pin) => pin.y + pin.h / 2 < target.height / 2).map((pin) => bottom(pin) + air));
-      const foot = Math.min(bottom(full), ...pinBoxes.filter((pin) => pin.y + pin.h / 2 >= target.height / 2).map((pin) => pin.y - air));
-      if (foot - top > target.height * 0.3) laid = layOut({ ...full, y: top, h: foot - top });
-    }
-    for (const [part, map] of laid.places) put(part, map);
+    const top = Math.max(full.y, ...pinBoxes.filter((pin) => pin.y + pin.h / 2 < target.height / 2).map((pin) => bottom(pin) + air));
+    const foot = Math.min(bottom(full), ...pinBoxes.filter((pin) => pin.y + pin.h / 2 >= target.height / 2).map((pin) => pin.y - air));
+    const rooms = [full, ...(pins.length > 0 && foot - top > target.height * 0.3 ? [{ ...full, y: top, h: foot - top }] : [])];
+    const ground = look && fit !== 'stretch' ? groundRoom(look, document, rest.filter(hasWords).map((piece) => piece.box)) : null;
+    const found = ground && rooms.map((room) => onPhoto(rest, document, target, room, most, fit, ground, clear)).reduce((a, b) => (b && (!a || b.score > a.score) ? b : a));
+    if (found) whole = found.photo;
+    const laid = found?.places ?? (() => {
+      const ways = rooms.flatMap((room) => arrangements(rest, document, target, room, most));
+      const free = ways.filter(({ places: way }) => clear(way));
+      return (free.length > 0 ? free : ways).reduce((a, b) => (b.gain > a.gain + 1e-6 ? b : a)).places;
+    })();
+    for (const [part, map] of laid) put(part, map);
   }
 
   const maps = new Map<string, LayerSetMap>();
@@ -266,11 +253,12 @@ export function planAnotherSize(document: Document, target: FrameSize, fit: Grou
     // What draws nothing itself, such as an adjustment, goes with the picture under it; a hidden layer as if it were ground.
     const map = places.get(unit.id) ?? (unit.box === null && unit.members.every(({ type }) => type !== 'raster') ? below : whole);
     below = map;
-    for (const layer of unit.members) maps.set(layer.id, map);
+    // What Put Behind made: its mask is the shape of a thing in the photo, and lies there wherever the words go.
+    for (const layer of unit.members) maps.set(layer.id, isBehindMask(layer) ? whole : map);
   }
   const covered = grounds.size > 0 || covers(unionBox(items.map(({ box }) => box)) ?? { x: 0, y: 0, w: 0, h: 0 }, document);
   const ground = new Set(all.filter(({ id }) => grounds.has(id)).flatMap(({ members }) => members.map(({ id }) => id)));
-  return { maps, ground: ground, bare: items.length === 0, needsFill: covered && (grounds.size === 0 || fit === 'whole') };
+  return { maps, ground, front, bare: items.length === 0, needsFill: covered && (grounds.size === 0 || fit === 'whole') };
 }
 
 /** The picture in its new size, as a plan places it. Groups and adjustments go on covering the whole canvas; their masks do not come with them here. */

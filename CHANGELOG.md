@@ -14,6 +14,70 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### The night to 25 December (2026-12-25)
+
+#### Layers and light
+- **Layer > Put Behind…** sets a layer, such as words, behind the person or thing you press in the photo. It stays behind when you move it.
+- **Lock Transparent Pixels** (`/`) lets you recolor a layer without painting past its edge.
+- **Stamp Selected Layers** makes one new layer of the selected ones and keeps them.
+- **Paste Into Selection** puts a copied picture inside the selected area.
+- **Transform Again** repeats your last move, turn or resize, also on a copy.
+- **Match Color** gives a placed thing the light of its scene and leaves it its own color.
+- **Add Contact Shadow** lies where the thing stands, seen from any angle.
+- A press on the end of a layer's name no longer deletes the layer.
+- A mask gets room when a blur is added or made wider, and moving clipped or masked layers redraws only what changed.
+
+#### Filters and painting
+- **Color Temperature** is now called **White Balance**. Search finds it by both names.
+- **Smooth Skin** evens out blotches, redness and shine and keeps the pores. It finds the skin by itself, or uses your selection.
+- The **Brush** and **Pencil** also paint with **Overlay**, **Soft Light**, **Color** and **Luminosity**.
+- **Filter > All Filters…** shows every filter as a picture of your own photo before you choose one.
+- Stipple, halftone, crosshatch, ink lines, grain and scanlines start at a size that suits the photo.
+
+#### Projects
+- **Make Shop-Ready** works on a whole project or the selected photos: every product at one size, with one **Undo All**. Doubtful cut-outs stay as they are.
+- **Give This Edit to…** gives one photo's edit to the project's other photos, with one Undo. A photo that joins later is offered it too.
+- An export asks about unsaved changes first: **Save All and Export**, or **Export as Saved**.
+- **Back to Original** brings several selected photos back at once.
+- Imported photos stand in the order they came.
+
+#### Saving
+- **File > Save All** saves every open photo that has changes and names what could not be saved. **Close All Photos** can save them all in one answer.
+- **Save** never replaces a project file that another program changed since you opened it, and says so.
+- A damaged photo is refused in one sentence.
+
+#### History and Before
+- **Before** shows the photo as it was opened, fitted to every crop and turn since.
+- Right-click a step in **History** to take an added adjustment out and keep the later steps, or to show that step as **Before**.
+- **Save These Steps** can repeat a Look.
+
+#### Cut-outs and repair
+- **Refine Edge** has a **Hair Brush**: paint over hair and its strands come out.
+- Cut-outs lose the pale line of their old background, and a new background color replaces the last one. Double-click it to change the color.
+- **Select Subject** keeps a product apart from the board it stands on, keeps a person's whole shirt, reads a placed photo by itself, and says when a piece may be missing.
+- **Replace Contents** on a cut-out cuts the new photo out too, and stands it in the old one's place.
+- One click of the **Healing Brush** takes a soft spot with its edge, also with a ring smaller than the spot.
+- **Content-Aware Fill** takes a hair, a wire or a whole cord away, and no longer copies other drawings into print.
+- **Auto** keeps grays, skin and sand as they are, and brings dark photos up.
+
+#### Size, export and text
+- **Same in Another Size…** makes the open picture again as a square, a story, a banner or your own size.
+- **Canvas Size** offers to fit the photo in when a size would cut it.
+- The **Print** preset writes 300 ppi and says how large the photo is on paper, and whether it is sharp at that size.
+- **Add a Second Size** writes the same picture once more, smaller, in the same export.
+- **Export Photoshop** is in the **File** menu of Essentials too.
+- A text layer grows with its words, and long lines wrap at the photo's edge when you open them again.
+- Dashes with round or square ends show their gaps.
+
+#### Moving about
+- **Two Up** starts in step: both photos at 100% in the same place, or each fitted to its half.
+- Changing photos is quicker, and keys pressed meanwhile count for the new photo.
+- `,` and `.` step through the brush tips, and imported tips stand in the right-click menu at once.
+- Below 100% the canvas is smoother between whole zoom steps.
+
+#### Ask
+- Ask's ideas stay in place and work without an image engine, and a picture you add goes in as a layer.
+
 ### The evening of 24 December and the night after (2026-12-25)
 
 #### Finding your way

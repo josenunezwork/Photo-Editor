@@ -2,6 +2,7 @@
 // Preferences on Accounts. Kept free of the Accounts dialog so the header can load it cheaply.
 
 import { useEffect, useRef } from 'react';
+import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 
 /** The window event the desktop shell's Settings… item dispatches (same string as desktop/src/main.ts). */
@@ -11,9 +12,9 @@ export function isDesktopAccountsHost(host: Pick<PlatformHost, 'keys' | 'account
   return Boolean(host.keys) || Boolean(host.accounts);
 }
 
-/** The name in the app header: the desktop app is just "GIMPshop". */
+/** The name in the app header: the desktop app is `APP_SHORT_NAME`. */
 export function appHeaderName(host: Pick<PlatformHost, 'keys' | 'accounts'>): string {
-  return isDesktopAccountsHost(host) ? 'GIMPshop' : 'GIMPshop Web';
+  return isDesktopAccountsHost(host) ? APP_SHORT_NAME : APP_NAME;
 }
 
 /** Calls `onOpen` for the shell's Settings… item and, on desktop only, for Cmd+, in the page. */
@@ -34,13 +35,13 @@ export function useOpenSettingsEvent(onOpen: () => void, desktop: boolean): void
 }
 
 /**
- * Shown text on desktop. Display only: the pinned label and command id stay "About GIMPshop Web", and the Cmd+, binding
+ * Shown text on desktop. Display only: the registered label and the command id stay the web app’s, and the Cmd+, binding
  * stays. Preferences… shows no key there because Cmd+, opens Accounts on desktop (useOpenSettingsEvent).
  */
 export function displayMenuItems<T extends { label?: string; shortcut?: string }>(items: T[], desktop: boolean): T[] {
   if (!desktop) return items;
   return items.map(item => (
-    item.label === 'About GIMPshop Web' ? { ...item, label: 'About GIMPshop' }
+    item.label === `About ${APP_NAME}` ? { ...item, label: `About ${APP_SHORT_NAME}` }
       : item.label === 'Preferences…' && item.shortcut ? { ...item, shortcut: undefined }
         : item
   ));

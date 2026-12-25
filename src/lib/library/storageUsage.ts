@@ -12,6 +12,7 @@
  * call with no network hop; nothing here leaves the device.
  */
 
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { formatBytes } from '@/lib/document/documentStats';
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 
@@ -134,7 +135,7 @@ export function storageMeterMeta(usageBytes: number, quotaBytes: number): Storag
   const usageLabel = formatBytes(usage);
   const quotaLabel = formatBytes(quota);
 
-  const storageLabel = storesProjectsInDesktopApp() ? 'Saved on this Mac' : 'GIMPshop browser storage';
+  const storageLabel = storesProjectsInDesktopApp() ? 'Saved on this Mac' : `${APP_SHORT_NAME} browser storage`;
 
   return {
     percent,

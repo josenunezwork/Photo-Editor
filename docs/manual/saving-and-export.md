@@ -110,6 +110,21 @@ downloads before saving again. An uncertain request says the download may have s
 its reason visible and asks you to review the editor. Saving again requires a new Save As
 visit. Before submission, **Cancel** closes without saving.
 
+### Save every open photo
+
+**File ▸ Save All** saves every open photo that has changes, each to where its own **Save** puts it, and comes back to the
+photo you were on. The same button is in **Open Documents**. One notice says how many were saved and names each photo that
+was not, with the reason; those stay open and unsaved. A photo that was removed from its project is left for you, because
+saving it needs a choice.
+
+**File ▸ Close All Photos** with several unsaved photos offers **Save All and Close**, one answer for all of them.
+
+### When the file changed somewhere else
+
+**Save Project** looks at the `.gimpshop` file before it writes. If another program, or a folder kept in step with
+another computer, changed it since you opened or saved it, nothing is replaced, and a notice says so. Your work stays open.
+Save again, or choose **File ▸ Save Project As…**, to put it in another file. The two versions are not merged.
+
 ### 16-bit photos
 
 A 16-bit PNG that carries no color profile, and a 16-bit TIFF, open with their 16 bits per channel, and a `.gimpshop` file
@@ -820,7 +835,7 @@ masks, styles, adjustments or pixel layers.
 
 "Flatten" appears in four distinct places; they are not interchangeable.
 
-- **Image ▸ Flatten Image** and **Layer ▸ Arrange ▸ Stamp Visible** flatten *inside* the document, as undoable
+- **Image ▸ Flatten Image** and **Layer ▸ Merge ▸ Stamp Visible** flatten *inside* the document, as undoable
   history commands. They read the same canonical composite the exporters read.
 - **Export OpenRaster — Flattened** (above) flattens into a file.
 - **Save Flattened** is the project fallback. When you save a photo to a project and an editable

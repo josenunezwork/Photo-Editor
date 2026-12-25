@@ -8,7 +8,7 @@ import type { FullscreenQuad } from './gl/quad';
 import { wholePhoto, type StylePart } from './layerPhotoPart';
 import { layerRimGLSL, layerRimUniforms, type PhotoWindow } from './layerRim';
 import { fullscreenVertexShader, premultipliedMixGLSL } from './shaders/common';
-import { onPart } from './stylePartOnPhoto';
+import { onPart, partPicture } from './stylePartOnPhoto';
 
 const rimMixFragmentShader = `#version 300 es
 precision highp float;
@@ -129,6 +129,11 @@ export class RimPainter {
     try { return draw(); } finally { this.side = before; this.run = run; }
   }
 
+  /** Whether the layer ends in a smooth rim at all. */
+  hasRim(layer: Layer, document: Document): boolean {
+    return this.uniforms(layer, document) !== null;
+  }
+
   private hasStyledRim(layer: Layer, document: Document): boolean {
     return !this.sideOf(layer.id) && !layer.styles.every((style) => !style.enabled || isStyleBelowLayer(style)) && this.uniforms(layer, document) !== null;
   }
@@ -152,13 +157,13 @@ export class RimPainter {
    */
   paintBothSides(base: Framebuffer, target: Framebuffer, layer: Layer, document: Document, paint: (into: Framebuffer) => boolean, part = wholePhoto(document)): boolean {
     if (!this.uniforms(layer, document)) return paint(target);
-    const inside = this.pool.acquire(part.width, part.height);
+    const inside = partPicture(this.pool, part);
     let outside = null as Framebuffer | null;
     try {
       if (!this.during({ layerId: layer.id, at: 'inside' }, () => paint(inside))) return false;
       let without = base;
       if (layer.styles.some((style) => style.enabled && isStyleBeyondRim(style))) {
-        const drawn = outside = this.pool.acquire(part.width, part.height);
+        const drawn = outside = partPicture(this.pool, part);
         if (this.during({ layerId: layer.id, at: 'outside' }, () => paint(drawn))) without = drawn;
       }
       const program = this.mixProgram ??= new Program(this.gl, fullscreenVertexShader, rimMixFragmentShader);

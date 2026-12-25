@@ -13,6 +13,7 @@ import { create } from 'zustand';
 import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
 import { createTextSourceHistory } from './textSourceHistory';
 import { createVectorSourceHistory, rasterizedShapeReplay } from './vectorSourceHistory';
+import { createMaskRoom } from './maskRoom';
 import { canGrowVectorLayer } from './vectorTileChange';
 import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
@@ -130,6 +131,7 @@ import {
 } from './effectStateHelpers';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
+import { requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import {
   autoEnhanceHistogramRefusalMessage,
   type AutoEnhanceCommandLabel,
@@ -138,7 +140,7 @@ import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
+import { createAdjustmentNode, opFindsItsArea, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelColumnId, PanelDockPanelId } from '@/lib/shell/panelDock';
@@ -414,7 +416,7 @@ function operatorNodeRecipeMintV1(
   node: AdjustmentNode,
   adjustment: boolean,
 ): OperatorHistoryRecipeMintV1 | null {
-  if (node.type === '3d-lut') return null;
+  if (node.type === '3d-lut' || opFindsItsArea(node.type)) return null;
   return {
     producer: adjustment ? 'operator-add-adjustment' : 'operator-add-effect',
     step: {
@@ -2732,6 +2734,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return false;
   };
 
+  const maskRoom = createMaskRoom({
+    getDocument: () => get().document,
+    getBridge: () => get().resourceBridge,
+    admitted: (beforeDocument, afterDocument) => admitDocumentByteGrowth({ beforeDocument, afterDocument, historyBytes: get().history.estimatedMemoryBytes }).admitted,
+  });
+
   const admitSourceHistoryOrWarn = (
     layer: Layer,
     additionalCommandHistoryBytes: number,
@@ -4123,6 +4131,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     options?: Pick<DocumentMutationOptions, 'coalesceKey'>,
   ): void => {
     if (after === before) return;
+    after = maskRoom.give(before, after);
     // A keyed run merges into its first entry, which keeps undoing to the document before the run.
     const resolved = resolveGestureUndoOptions<Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>>(options);
     const undoDocument = resolved?.undoDocument ?? before;
@@ -4135,6 +4144,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       do: () => setDocumentFromCommand(after, undefined, afterSelectedLayerIds),
       undo: () => setDocumentFromCommand(undoDocument, undefined, undoSelectedLayerIds),
     };
+    maskRoom.follow(command, undoDocument, after);
     attachOperatorHistoryRecipeMintWitnessV1(command, before, after, mint);
     if (resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
     executeCommand(command, resolved);
@@ -6970,6 +6980,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }));
     },
     addEffectToActiveLayer: (type) => {
+      // It looks for the skin first, and adds itself there.
+      if (type === 'smooth-skin') return requestSmoothSkin();
       flushPendingRasterCommit();
       const before = get().document;
       const layer = activeLayerOf(before);
@@ -6982,7 +6994,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const label = opDisplayLabel(type);
       const added = addAdjustments(before, layer.id, [node]);
       if (!added.ok) return tellRefusedEdit(added.message);
-      const after = added.document;
+      const after = maskRoom.give(before, added.document);
       const command: Command = {
         icon: 'adjustment',
         label: 'Add ' + label,
@@ -6995,6 +7007,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           set({ effectSoloTarget: null, selectedEffectId: null });
         },
       };
+      maskRoom.follow(command, before, after);
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, false));
       executeCommand(command);
     },
@@ -7911,6 +7924,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get().applySelection(selection, 'replace', 'Vector path to selection');
     },
     addAdjustmentLayer: (type) => {
+      if (type === 'smooth-skin') return requestSmoothSkin();
       flushPendingRasterCommit();
       const before = get().document;
 
@@ -7983,9 +7997,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const current = document ? findLayerEffect(document, layerId, nodeId) : null;
       if (current && adjustmentUnavailable(current)) return;
       runDocumentCommand(effectActionHistoryLabel(current?.enabled ? 'Hide' : 'Show', current), (document) =>
-        updateEffect(document, layerId, nodeId, (node) => (
+        maskRoom.give(document, updateEffect(document, layerId, nodeId, (node) => (
           adjustmentUnavailable(node) ? node : { ...node, enabled: !node.enabled }
-        )),
+        ))),
+        maskRoom.redo, maskRoom.undo,
       );
     },
     setAdjustmentArea: (layerId, nodeId, to) => {
@@ -8027,7 +8042,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     setEffectStackEnabled: (layerId, enabled) => {
       runDocumentCommand(
         enabled ? 'Show adjustments' : 'Hide adjustments',
-        (document) => setEffectStackEnabledValue(document, layerId, enabled),
+        (document) => maskRoom.give(document, setEffectStackEnabledValue(document, layerId, enabled)),
+        maskRoom.redo, maskRoom.undo,
       );
     },
     deleteEffect: (layerId, nodeId) => {
@@ -8143,7 +8159,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!draft) return effectDraftRefusal(token);
       const ownerAdmissionGeneration = effectAdmissionGeneration;
       const after = get().document!;
-      const committed = committedRevisionAfterPreview(after, draft.before);
+      const committed = maskRoom.give(draft.before, committedRevisionAfterPreview(after, draft.before));
       const beforeNode = findLayerEffect(draft.before, draft.layerId, draft.nodeId);
       const afterNode = findLayerEffect(after, draft.layerId, draft.nodeId);
       // Taps that came back to where their run began are not an edit: the run's step goes, as a drag's would.
@@ -8180,6 +8196,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
       };
       const undoDocument = joinStepKeyRun(command, before, selectedLayerIds);
+      maskRoom.follow(command, undoDocument, committed);
+      const narrowMask = maskRoom.redo(before, committed);
       try {
         completedDocumentCommandWitnesses.set(command, {
           before: undoDocument, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
@@ -8189,6 +8207,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         pushCompletedCommand(command, undefined, committed, after, selectedLayerIds, draft);
       } catch { /* Pre-publication failure leaves the exact draft available for recovery. */ }
       if (effectCommitReceipts.has(token)) return { status: 'committed', undoReady: effectCommitIsCurrent(token) };
+      narrowMask();
       if (get().effectDraft === draft && ownsEffectDraft(draft, get())) return { status: 'refused' };
       retainEffectConflict(draft, draft.before.id, draft.replacementEpoch, ownerAdmissionGeneration);
       return effectDraftRefusal(token);
@@ -8229,15 +8248,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || !layer || !canReplaceBackground(source, layer, subject, color, target)) return false;
 
       const { backdrop, fill, layers } = planNewBackground(source, layer, color, layerName(source, BACKGROUND_REPLACEMENT_COPY.layer), target);
-      // A mask made from the selection takes it, as in `addLayerMask`.
-      const taken = !layer.hasMask && subject === source.selection ? subject : null;
+      const newGround = label === BACKGROUND_REPLACEMENT_COPY.history;
+      // A mask made from the selection takes it, as in `addLayerMask`; a mended cut-out began as that selection.
+      const taken = !layer.hasMask && subject && (newGround || subject === source.selection) ? source.selection : null;
       const replaced = replaceLayers(source, layers, layer.id);
       const after = taken ? { ...replaced, selection: null } : replaced;
       if (!admitDocumentGrowthOrWarn(source, after)) return false;
       const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
       const { ground } = target ?? {}, edges = target?.edges?.() ?? [], oldGround = backdrop && ground ? createId('replaced-ground') : null;
       const chosen = layer.id === source.activeLayerId;
-      const afterTarget: ActiveEditTarget | null = coverage ? { kind: 'mask', layerId: layer.id } : chosen ? state.activeEditTarget : null;
+      // After Replace or Remove Background the next color or word is for the picture; after Add Mask a person goes on in the mask.
+      const afterTarget: ActiveEditTarget | null = coverage ? { kind: label === BACKGROUND_REPLACEMENT_COPY.maskHistory ? 'mask' : 'layer', layerId: layer.id } : chosen ? state.activeEditTarget : null;
       const afterSelected = chosen ? state.selectedLayerIds : [layer.id];
       const releaseMask = (bridge: LayerResourceBridge) => { if (layer.type === 'raster') bridge.deleteMask(layer.id); else bridge.disposeLayer(layer.id); };
       if (get().document !== source || get().resourceBridge !== expectedBridge) return false;
@@ -8286,7 +8307,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           if (oldGround && ground) bridge.replaceLayer(oldGround, ground.id);
           setDocumentFromCommand(source, undefined, state.selectedLayerIds, state.activeEditTarget);
         },
-      }, taken && !backdrop && layer.type === 'raster' ? { maskOrigin: { layerId: layer.id, before: source, fromSelection: true } } : undefined);
+      }, taken && subject === taken && !backdrop && layer.type === 'raster' ? { maskOrigin: { layerId: layer.id, before: source, fromSelection: true } } : undefined);
       return get().document === after;
     },
     selectFromActiveLayerMask: (mode, signal, layerId) => selectFromLayer('mask', layerId ?? null, mode, signal),
@@ -8436,13 +8457,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       executeCommand: (command, options) => executeCommand(command, options),
       publishCommandDocument: (document) => setDocumentFromCommand(document),
       admitDocumentGrowthOrWarn,
-      roomForMask: (document, layer) => {
-        const bridge = get().resourceBridge;
-        const { w, h } = layerSourceSize(layer);
-        if (!layer.vector || !bridge?.effectReach || !canGrowVectorLayer(bridge) || (w >= document.width && h >= document.height)) return null;
-        const reach = bridge.effectReach(layer.effects, document);
-        return reach > 0 ? growShapeLayer(layer, layer.vector, document, bridge.maxTextureSize ?? Infinity, reach) : null;
-      },
+      roomForMask: maskRoom.roomForMask,
       maskPropertiesDraft: { ...modelDraft, begin: (layerId) => modelDraft.begin(layerId, null) },
     }), createLayerPropertyDraftSlice({
       get,

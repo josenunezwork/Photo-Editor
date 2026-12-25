@@ -1,4 +1,5 @@
 import { OP_PRESETS } from '@/engine/ops/presets';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import type { Selection } from '@/model/Selection';
@@ -92,7 +93,7 @@ const SAVE_PROJECT: Candidate = {
 const NO_DOCUMENT: readonly Candidate[] = [
   {
     id: 'editor.file.open',
-    rationale: 'Open an image or GIMPshop project.',
+    rationale: `Open an image or ${APP_SHORT_NAME} project.`,
   },
   {
     id: 'editor.file.new',

@@ -1,6 +1,7 @@
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
-import { copyAdjustmentsOf, documentWithAdjustments } from '@/lib/effect/copiedAdjustments';
+import { adjustmentsLeftBehind, copyAdjustmentsOf, documentWithAdjustments } from '@/lib/effect/copiedAdjustments';
+import { fittedLeftOutText } from '@/lib/effect/fittedSteps';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { operationNotificationPolicy, shownEverywhere, undoableNotificationPolicy } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
@@ -22,21 +23,29 @@ function photoInTab(tab: DocumentTabSession): Document | null {
   return tab.id === useDocumentTabsStore.getState().activeTabId ? useEditorStore.getState().document : tab.session?.document ?? null;
 }
 
+/** Why there is nothing to copy. */
+function nothingCopied(document: Document, layerIds?: readonly string[]): string {
+  const left = adjustmentsLeftBehind(document, layerIds);
+  return left.length > 0 ? fittedLeftOutText(left) : layerIds ? COPY.nothingToCopyOnLayer : COPY.nothingToCopy;
+}
+
 export function copyAdjustments(document: Document, layerIds: readonly string[] | undefined, showToast: CanvasActions['showToast'] | undefined): void {
   const copied = copyAdjustmentsOf(document, layerIds);
   if (!copied) {
-    showToast?.(layerIds ? COPY.nothingToCopyOnLayer : COPY.nothingToCopy, 'refused');
+    showToast?.(nothingCopied(document, layerIds), 'refused');
     return;
   }
   useAdjustmentClipboardStore.setState({ copied });
+  const { items: { length }, leftBehind } = copied;
+  const told = (message: string) => (leftBehind ? `${message}. ${fittedLeftOutText(leftBehind)}` : message);
   const others = useDocumentTabsStore.getState().tabs.filter((tab) => tab.session?.document && tab.session.document.id !== document.id).length;
   const toOpen = others > 0 ? { label: offerOthersLabel(others), run: () => requestPasteAdjustments({ into: 'others' }) } : undefined;
   // One layer's adjustments are not the photo's edit, so only a copy of them all is offered to the project.
   const give = layerIds ? null : useGiveEditStore.getState().offerFor(document.id, copied);
-  if (give) showToast?.(copiedText(copied.items.length), 'success', { label: giveToProjectLabel(give.photos), run: give.open, second: toOpen });
+  if (give) showToast?.(told(copiedText(length)), 'success', { label: giveToProjectLabel(give.photos), run: give.open, second: toOpen });
   // A paste reaches open photos only, so with none open the notice says what has to happen first.
-  else if (toOpen) showToast?.(copiedText(copied.items.length), 'success', toOpen);
-  else showToast?.(copiedOpenNextText(copied.items.length), 'success');
+  else if (toOpen) showToast?.(told(copiedText(length)), 'success', toOpen);
+  else showToast?.(told(copiedOpenNextText(length)), 'success');
 }
 
 /** Copies the photo's edit and opens Give This Edit with it, in one press. */
@@ -45,7 +54,7 @@ export function giveEditToProject(document: Document, showToast: CanvasActions['
   const give = copied && useGiveEditStore.getState().offerFor(document.id, copied);
   if (copied) useAdjustmentClipboardStore.setState({ copied });
   if (give) give.open();
-  else showToast?.(copied ? COPY.noProjectPhotos : COPY.nothingToCopy, 'refused');
+  else showToast?.(copied ? COPY.noProjectPhotos : nothingCopied(document), 'refused');
 }
 
 export type PasteOutcome = { readonly ok: true; readonly document: Document } | { readonly ok: false; readonly reason: PasteRefusal };

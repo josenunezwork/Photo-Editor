@@ -63,10 +63,11 @@ export async function findThingInLayer(renderer: Compositor, layer: Layer, signa
     capturePreview: () => renderer.captureCompositeSample(alone, 1500),
     capturePreviewAsync: () => sample(1500),
     refineFullFromSource: (_source, seed, grid) => renderer.refineSubjectCutoutGpu(alone, seed, grid, signal),
-    cutout: async (_source, rgba) => {
+    // A large picture is looked at small: `working` has the size of `rgba`, not the picture's.
+    cutout: async (working, rgba) => {
       const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
       let refusalReason: SubjectCutoutRefusalReason | null = null;
-      const outcome = await runSubjectCutoutWorker({ width, height, rgba, documentId: alone.id }, signal, undefined, (reason) => { refusalReason = reason; }, undefined, undefined, true);
+      const outcome = await runSubjectCutoutWorker({ width: working.width, height: working.height, rgba, documentId: alone.id }, signal, undefined, (reason) => { refusalReason = reason; }, undefined, undefined, true);
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
     fitEdge: async (_source, subject) => {

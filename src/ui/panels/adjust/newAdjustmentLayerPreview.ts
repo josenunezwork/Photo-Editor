@@ -1,4 +1,5 @@
 import type { OpPreset } from '@/engine/ops/presets';
+import { opFindsItsArea } from '@/engine/ops/registry';
 import { newNodeForPhoto } from '@/lib/effect/patternSize';
 import { holdPassingPreview } from '@/lib/shell/canvasDraftPresence';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
@@ -25,7 +26,8 @@ export function withAdjustmentLayer(document: Document, effects: AdjustmentNode[
 export function showNewAdjustmentLayer(actions: CanvasActions, type: AdjustmentOpType, example: OpPreset | null): (() => void) | null {
   const state = useEditorStore.getState();
   const source = state.document;
-  if (!source || state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive || state.automationIsolationQuarantine
+  // Without its area it would show on the whole photo.
+  if (!source || opFindsItsArea(type) || state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive || state.automationIsolationQuarantine
     || actions.hasInlineTextDraft?.(source.id)) return null;
   const start = newNodeForPhoto(type, source);
   const node = { ...start, params: { ...start.params, ...example?.nodes[0]?.params } };

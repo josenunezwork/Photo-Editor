@@ -675,6 +675,8 @@ Some other ways out do not read **Use the Original** or **Leave Out** yet, and c
 **Batch actions.** While a filter is narrowing the grid and nothing is selected, a bar floats at the foot of the page
 with one or two actions, so the photos never move:
 
+- When an open photo has unsaved changes, an export asks first: **Save All and Export**, or **Export as Saved**, which
+  leaves those changes out of the files.
 - **Export Picks…** (with the Picks filter on) / **Export Shown…** (any other filter) —
   downloads the filtered set, without photos you left out, one file each. Stored snapshots become PNG; linked files
   keep their original bytes and a final filename suffix of 1–16 ASCII letters or digits, or `.bin`
@@ -775,12 +777,30 @@ separate from failures, and retry remains an explicit choice over the original f
 Selection is local to this project visit and does not narrow whole-project archives, automation or
 Cloud backup.
 
+### Make a whole project shop-ready
+
+**Make Shop-Ready** puts every product of a project on a white square, all at the same size, with a soft shadow.
+
+1. For all photos, choose **Project options ▸ Make Shop-Ready**. For some, select them and choose **More ▸ Make
+   Shop-Ready** on the selection bar.
+2. It starts at once and shows each photo as it is made. **Cancel** puts back what was made so far.
+3. Look through the results; **Show Before** switches between the two.
+4. Choose **Done**, or **Undo All** to put every photo back.
+
+Each photo is saved as a new version, so the one before stays. A photo with a doubtful cut-out, more than one layer, a mask
+or a lock is left as it was and listed with the reason, and so is one that is open in the editor. Open it and use
+**Image ▸ Make Shop-Ready** there to mend the cut-out by hand
+(see [Make a product photo ready for a shop](common-workflows.md#make-a-product-photo-ready-for-a-shop)).
+
+All of it happens on this device. It does not remove logos or text, and it cannot tell which of several products you mean.
+
 ## Undo on the project page
 
 **Cmd/Ctrl+Z** takes back the last light change you made on this page, one step at a time, and
 **Shift+Cmd/Ctrl+Z** makes it again. **Edit** shows both with the change they act on, such as *Undo Rating*.
 They cover ratings, flags, photo names, the project's name, product details, product groups, and
-**Use the Original** or **Leave Out** pressed on this page or in Full Review, which also has its own Undo. A change to a whole selection is one step.
+**Use the Original** or **Leave Out** pressed on this page or in Full Review, which also has its own Undo. **Make
+Shop-Ready** and **Give This Edit to…** are each one step for all their photos; Make Shop-Ready has no redo. A change to a whole selection is one step.
 Taking one of those two back also takes it out of the choices the page offers to remember.
 
 - Undo never replaces something newer. A photo changed since, in another tab or on another device, is left

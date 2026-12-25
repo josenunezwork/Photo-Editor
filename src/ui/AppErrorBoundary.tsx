@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
+import { APP_NAME } from '@/lib/brand';
 import { recordDiagnostic, serializeDiagnostics } from '@/lib/platform/errorLog';
 import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { BrokenFrame } from './BrokenFrame';
@@ -46,7 +47,7 @@ export const APP_ERROR_BOUNDARY_COPY = {
   copyCopied: 'Copied diagnostic details.',
   copyDownloaded: 'Downloaded gimpshop-diagnostics.json.',
   copyFailed: 'Could not copy or download diagnostics.',
-  heading: 'GIMPshop Web Stopped Working',
+  heading: `${APP_NAME} Stopped Working`,
 } as const;
 
 async function copyDiagnostics(): Promise<Exclude<DiagnosticCopyStatus, 'idle'>> {

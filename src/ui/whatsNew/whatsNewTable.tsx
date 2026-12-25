@@ -6,8 +6,8 @@ import type { WHATS_NEW_DAY } from '@/ui/layout/menuBar/whatsNewStore';
 
 import type { WhatsNewTry } from './tryWhatsNew';
 import {
-  ArrowPicture, BadgePicture, DragOutPicture, HealPicture, KeysPicture, LargestFilePicture, LayoutPicture, MendPicture, SameEditsPicture, SearchPicture,
-  SharpPicture, ShopReadyPicture, SpecksPicture, TextStylesPicture, TwoUpPicture, type WhatsNewPicture,
+  AllFiltersPicture, ArrowPicture, BadgePicture, DragOutPicture, HealPicture, KeysPicture, LargestFilePicture, LayoutPicture, MendPicture, PutBehindPicture,
+  SameEditsPicture, ShopReadyPicture, SpecksPicture, TextStylesPicture, TwoUpPicture, type WhatsNewPicture,
 } from './whatsNewPictures';
 
 /** What a person wants to do. The page shows the groups in this order. */
@@ -39,6 +39,20 @@ const MOST_ROWS = 15;
  * it within one press of Try It. A fix, a faster start or a tidier panel is not: it goes in the changelog alone.
  */
 const WHATS_NEW = [
+  {
+    id: 'put-behind', group: 'Arrange', title: 'Words Behind Things', short: 'words behind a person', day: '2026-12-25', picture: PutBehindPicture,
+    sentence: 'Put words or a picture behind a person or thing in the photo, and it stays behind when you move it.',
+    tryIt: async (app) => {
+      await app.showPhoto();
+      if (await app.canRun('editor.layer.put-behind')) await app.run('editor.layer.put-behind');
+      else if (await app.run('tool:text')) app.actions.showToast('Click the photo and type a word first. Then choose Layer > Put Behind…', 'info');
+    },
+  },
+  {
+    id: 'all-filters', group: 'Adjust', title: 'All Filters at a Glance', short: 'every filter on your photo', day: '2026-12-25', picture: AllFiltersPicture,
+    sentence: 'See every filter on your own photo before you choose one.',
+    tryIt: async (app) => { await app.showPhoto(); await app.run('editor.filter.all-filters'); },
+  },
   {
     id: 'shop-ready', group: 'Cut Out', title: 'Make Shop-Ready', short: 'shop-ready photos', day: '2026-12-25', picture: ShopReadyPicture,
     sentence: 'One step puts a product straight, on a white square, with a soft shadow.',
@@ -116,16 +130,6 @@ const WHATS_NEW = [
     id: 'drag-out', group: 'Export and Share', title: 'Drag the Photo Out', day: '2026-12-24', picture: DragOutPicture, isHere: canDragFileOut,
     sentence: 'Drag the small photo at the top of the window to your desktop or an email, and it lands as a file.',
     tryIt: async (app) => { await app.showPhoto(); await app.run('human:file:drag-photo-out'); },
-  },
-  {
-    id: 'sharp-svg', group: 'Export and Share', title: 'Logos That Stay Sharp', day: '2026-12-24', picture: SharpPicture,
-    sentence: 'Open an SVG logo and make it any size without a blurred edge, then export your own as SVG.',
-    tryIt: async (app) => { await app.showPhoto(); await app.run('editor.file.export-svg'); },
-  },
-  {
-    id: 'search', group: 'Find Your Way', title: 'Search in Your Words', day: '2026-12-24', picture: SearchPicture,
-    sentence: 'Type “too dark” or “add a price”, and the right tool comes up.',
-    tryIt: async (app) => { await app.showPhoto(); await app.run('editor.edit.command-palette'); },
   },
 ] as const satisfies readonly WhatsNewRow[];
 

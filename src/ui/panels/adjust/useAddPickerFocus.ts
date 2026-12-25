@@ -1,8 +1,9 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 /**
  * The Add effect and Add layer style lists: opening one puts the cursor in its search field, the marked row is
- * always one the search still shows, and it stays in view.
+ * always one the search still shows, and a row marked from the keyboard is scrolled into view. A row the pointer
+ * marked never is: the list would move under the pointer and the press would add its neighbour.
  */
 export function useAddPickerFocus<Type extends string>(
   open: boolean,
@@ -38,8 +39,24 @@ export function useAddPickerFocus<Type extends string>(
     }
   }, [activeType, open, setActiveType, visible]);
 
+  const markedByPointer = useRef(false);
   useEffect(() => {
-    if (!open || !activeType) {
+    if (!open) return undefined;
+    const onPointer = () => { markedByPointer.current = true; };
+    const onKey = () => { markedByPointer.current = false; };
+    onKey();
+    window.addEventListener('pointermove', onPointer, true);
+    window.addEventListener('pointerdown', onPointer, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointermove', onPointer, true);
+      window.removeEventListener('pointerdown', onPointer, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !activeType || markedByPointer.current) {
       return;
     }
 

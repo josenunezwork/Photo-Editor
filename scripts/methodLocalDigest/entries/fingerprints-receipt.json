@@ -1,14 +1,14 @@
 {
-  "base": "55ca2a35e1bd41d7c3d654f866de4e49c89cfbec2fd9c9856ecdfa45fb5ae305",
-  "result": "2a8ca70d0bd456cd3ee22506f60f806f09684c07066096b0419800d22355dadd",
+  "base": "cd987b0394b53d46d61f025da1a112e542f451091f5ff5ce8cbcfd080306b30e",
+  "result": "1e58ca4cb04fb7e7a1e1d16d0d2bc55c20f5174d5d295df71987f2b6045d741a",
   "declarations": [
     {
-      "lane": "mb-u5-ownselect",
+      "lane": "mb-u5-ownadjust-name",
       "files": [
-        "src/tools/select/fuzzy.ts"
+        "src/engine/ops/registry.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only an addition at the end of the file: the new function selectByColorSamples and its type, called by the Color Range dialog and the selection worker's color-range job alone. No existing line changed, so every function a saved Look, prepared photo or hold uses gives the same result from the same inputs."
+      "reason": "Only opDisplayLabel changed: it returns the words 'White Balance' for color-temperature from a small table that also holds the CRT Scanlines case it had. No operation, parameter, default, range or registered label changed, and nothing under src/lib/automation, src/automationRuntime or scripts calls opDisplayLabel, so every saved Look renders the same."
     }
   ]
 }

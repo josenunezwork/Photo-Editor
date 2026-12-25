@@ -7,7 +7,7 @@ import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV
 import type { SubjectCutoutGpuRefiner } from './gl/subjectCutoutGpuRefine';
 import type { CreativePartnerTileBatchReadbackInputV1, CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
 import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
-import { crispPan } from './crispPan';
+import { crispPan, photoPixelsMeetWithinScreenPixels } from './crispPan';
 import { recordFrameTiming } from './gl/programDiagnostics';
 import type { IdleProgramWarmup } from './gl/idleProgramWarmup';
 import type { HistogramData } from '@/model/Histogram';
@@ -51,6 +51,7 @@ import {
   unionDirtyState,
   type DocDirtyState,
   type RegionRect,
+  replaysInPart,
 } from './compositeDirtyRegion';
 import { CoveragePatches, type CoverageSource } from './coveragePatches';
 import { CompositorReadback, loadAsyncTextureReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
@@ -58,7 +59,12 @@ import { placedCopySize } from '@/lib/layer/placedCopySize';
 import { isTurned, sharedRimKey } from './layerRim';
 import { PlacedLayerCopies } from './placedLayerCopies';
 import { regridLayer } from './regridLayer';
-import { closingStroke, RimPainter } from './rimPainter';
+import { closingStroke, isStyleBeyondRim, RimPainter } from './rimPainter';
+import { DrawArea } from './drawArea';
+import { changedPhotoPart, clippingRunPart, entryReach, finishedRun, type DrawnEntries } from './entryPhotoPart';
+import type { StylePart } from './layerPhotoPart';
+import { goesByColour } from './ops/opSpatialClass';
+import { onPart, partPicture } from './stylePartOnPhoto';
 import { effectReach, maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligible } from './groupCompositing';
@@ -435,6 +441,9 @@ export class Compositor {
   private pendingDirty: DocDirtyState | 'full' | null = null;
   /** True only while compositeRegion() replays under the document-space scissor. */
   private regionReplayActive = false;
+  private drawArea = null as DrawArea | null;
+  /** What the cached composite shows, entry by entry; holds only while its keys are still `cachedRootEntryKeys`. */
+  private lastDrawnEntries = null as DrawnEntries | null;
   private readonly sourceRevisions = new Map<string, number>();
   private readonly coveragePatches = new CoveragePatches((texture, size, rect, mask) => this.readback.readTextureRegionSrgb(texture, size.w, size.h, rect, mask));
   private readonly pixelBounds = new Map<string, { texture: Texture; revision: number; generation: number; box: RegionRect | null }>();
@@ -2564,7 +2573,6 @@ export class Compositor {
     }
 
     this.pendingDirty = null;
-    this.displayPyramid?.markFullDirty();
 
     if (!this.accumulatorA || !this.accumulatorB) {
       throw new Error('Composite targets were not initialized.');
@@ -2573,6 +2581,7 @@ export class Compositor {
     this.placedCopies?.startComposite();
     const roots = document.layers.filter((layer) => layer.parentId === null);
     if (!this.resources || this.renderLayerSequence !== Compositor.prototype.renderLayerSequence) {
+      this.displayPyramid?.markFullDirty();
       let read = this.accumulatorA;
       const write = this.accumulatorB;
       read.bind();
@@ -2610,6 +2619,21 @@ export class Compositor {
       return layer.visible && layer.opacity > 0;
     });
     const entryKeys = visibleEntries.map((entry) => describeSequenceEntry(entry, document, parentById, this.backdropKeySources));
+    const drawn = this.drawnEntries(entryKeys, visibleEntries, document, variant);
+    const before = this.lastDrawnEntries;
+    this.lastDrawnEntries = null;
+    const changed = before && variant === 'full' && before.keys === this.cachedRootEntryKeys && this.cachedRootScopeKey === rootScopeKey
+      && (this.cachedComposite === this.accumulatorA || this.cachedComposite === this.accumulatorB)
+      && replaysInPart(document) ? changedPhotoPart(before, drawn, document) : null;
+    if (changed && this.cachedComposite) {
+      const docRect = { x: changed.x, y: document.height - changed.y - changed.height, w: changed.width, h: changed.height };
+      this.compositeRegion(document, variant, docRect);
+      this.displayPyramid?.noteDirtyRegion(this.cachedComposite.texture, docRect, document.width, document.height, this.contentGeneration, document.revision);
+      this.finishComposite(this.cachedComposite, document, variant, exactSpatialOps, rootScopeKey, drawn);
+      recordCompositeMode(this.perf, 'incremental');
+      return this.cachedComposite;
+    }
+    this.displayPyramid?.markFullDirty();
     const canUsePrefixCache = document.width * document.height <= Compositor.PREFIX_COMPOSITE_MAX_PIXELS;
     if (!canUsePrefixCache && this.prefixComposite) {
       this.destroyPrefixComposite();
@@ -2753,11 +2777,20 @@ export class Compositor {
       lastBackdropLen = 0;
     }
 
-    this.cachedComposite = read;
-    this.cachedRootScopeKey = rootScopeKey;
-    this.cachedRootEntryKeys = entryKeys;
+    this.finishComposite(read, document, variant, exactSpatialOps, rootScopeKey, drawn);
     this.penultimateComposite = lastBackdropFb;
     this.penultimateEntryKeys = lastBackdropFb ? entryKeys.slice(0, lastBackdropLen) : null;
+    recordCompositeMode(this.perf, 'full');
+
+    return read;
+  }
+
+  private finishComposite(composite: Framebuffer, document: Document, variant: CompositeVariant, exactSpatialOps: boolean, rootScopeKey: string, drawn: DrawnEntries): void {
+    this.cachedComposite = composite;
+    this.cachedRootScopeKey = rootScopeKey;
+    this.cachedRootEntryKeys = drawn.keys;
+    // A frame that lacks an adjustment is no ground for the next one.
+    this.lastDrawnEntries = this.ops.drewWithoutAnArea ? null : drawn;
     this.cachedDocumentId = document.id;
     this.cachedLayers = document.layers;
     this.cachedSelection = document.selection;
@@ -2766,9 +2799,6 @@ export class Compositor {
     this.cachedExactSpatialOps = exactSpatialOps;
     this.cachedWidth = document.width;
     this.cachedHeight = document.height;
-    recordCompositeMode(this.perf, 'full');
-
-    return read;
   }
 
   /**
@@ -2803,28 +2833,31 @@ export class Compositor {
     // docRect is top-left-origin document space; the GL scissor origin is bottom-left.
     const scissorY = document.height - (docRect.y + docRect.h);
 
+    // The replay may free a picture that was bound before it, and `withGlState` would bind that one again.
+    this.gl.activeTexture(this.gl.TEXTURE0);
+    this.gl.bindTexture(this.gl.TEXTURE_2D, null);
     try {
       this.withGlState(() => {
         this.regionReplayActive = true;
 
         try {
-          this.gl.enable(this.gl.SCISSOR_TEST);
-          this.gl.scissor(docRect.x, scissorY, docRect.w, docRect.h);
-          let read: Framebuffer = cached;
-          const write: Framebuffer = other;
-          read.bind();
-          this.gl.clearColor(0, 0, 0, 0);
-          this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+          this.area.replay({ x: docRect.x, y: scissorY, width: docRect.w, height: docRect.h }, () => {
+            let read: Framebuffer = cached;
+            const write: Framebuffer = other;
+            read.bind();
+            this.gl.clearColor(0, 0, 0, 0);
+            this.gl.clear(this.gl.COLOR_BUFFER_BIT);
 
-          const roots = document.layers.filter((layer) => layer.parentId === null);
-          read = this.renderLayerSequence(roots, document, read, write, variant);
+            const roots = document.layers.filter((layer) => layer.parentId === null);
+            read = this.renderLayerSequence(roots, document, read, write, variant);
 
-          if (read !== cached) {
-            // Odd number of ping-pong swaps: land the replayed rect back in
-            // the cached target. The scissor is still active, so texels
-            // outside docRect keep their previous (still-correct) values.
-            this.copyTextureRegion(read.texture, cached);
-          }
+            if (read !== cached) {
+              // Odd number of ping-pong swaps: land the replayed rect back in
+              // the cached target. The scissor is still active, so texels
+              // outside docRect keep their previous (still-correct) values.
+              this.copyTextureRegion(read.texture, cached);
+            }
+          });
         } finally {
           this.regionReplayActive = false;
         }
@@ -2855,19 +2888,18 @@ export class Compositor {
    * scissor is already disabled and this is a passthrough.
    */
   private withScissorDisabled<T>(operation: () => T): T {
-    const gl = this.gl;
+    return this.area.everywhere(operation);
+  }
 
-    if (!gl.isEnabled(gl.SCISSOR_TEST)) {
-      return operation();
-    }
+  private get area(): DrawArea { return this.drawArea ??= new DrawArea(this.gl); }
 
-    gl.disable(gl.SCISSOR_TEST);
-
-    try {
-      return operation();
-    } finally {
-      gl.enable(gl.SCISSOR_TEST);
-    }
+  /** Where each entry of the layer list is drawn, kept with a finished composite so the next one draws only what changed. */
+  private drawnEntries(keys: readonly string[], entries: readonly LayerSequenceEntry[], document: Document, variant: CompositeVariant): DrawnEntries {
+    const sources = {
+      drawnLayer: (layer: Layer) => this.effectRoom(layer, document, variant)?.layer ?? layer,
+      hasTwoSides: (layer: Layer) => this.rims.hasTwoSides(layer, document),
+    };
+    return { keys, reach: entries.map((entry) => entryReach(entry, document, sources)) };
   }
 
   /** Set the sRGB backdrop color drawn around the document (theme-aware). */
@@ -2998,6 +3030,7 @@ export class Compositor {
       this.presentProgram.use();
       sampledTexture.bind(0);
       this.presentProgram.setUniform('uAccumulator', { kind: 'sampler2D', value: 0 });
+      this.presentProgram.setUniform('uPixelsMeet', { kind: 'int', value: !scaledPreview && photoPixelsMeetWithinScreenPixels(viewport.zoom, canvasSize.dpr) ? 1 : 0 });
       this.presentProgram.setUniform('uAccumulatorPremul', { kind: 'int', value: sampledPremul ? 1 : 0 });
       this.presentProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
       this.presentProgram.setUniform('uDocumentSize', [document.width, document.height]);
@@ -5314,6 +5347,10 @@ export class Compositor {
     return kind === 'mask' ? [1, 1, 1, 1] : channelWriteMask(this.channelTarget);
   }
 
+  private paintKeepsAlpha(kind: DrawableKind): boolean {
+    return kind === 'layer' && this.channelTarget.keepAlpha === true;
+  }
+
   private setPaintCoverageUniforms(
     kind: DrawableKind,
     erase: boolean,
@@ -5330,6 +5367,7 @@ export class Compositor {
     program.setUniform('uSpongeMode', { kind: 'int', value: effect?.type === 'sponge' && effect.mode === 'desaturate' ? 1 : 0 });
     program.setUniform('uSpongeRate', effect?.type === 'sponge' ? effect.rate : 0);
     program.setUniform('uChannelWrite', this.paintChannelWrite(kind));
+    program.setUniform('uKeepAlpha', { kind: 'int', value: this.paintKeepsAlpha(kind) ? 1 : 0 });
   }
 
   applyCoverageToDrawable(
@@ -5793,6 +5831,7 @@ export class Compositor {
           this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, writeRect, extraReadRect),
         setPaintCoverageUniforms: (kind, erase, effect, program) => this.setPaintCoverageUniforms(kind, erase, effect, program),
         paintChannelWrite: (kind) => this.paintChannelWrite(kind),
+        paintKeepsAlpha: (kind) => this.paintKeepsAlpha(kind),
         bumpLayerSourceRevisionRegion: (layerId, kind, rect) => this.bumpLayerSourceRevisionRegion(layerId, kind, rect),
         mergedSampleTexture: (document) => this.directSingleLayerSampleTexture(document) ?? this.composite(document).texture,
         captureMergedWitness: (document) => this.captureCompositeReadbackWitness(document),
@@ -7180,6 +7219,8 @@ export class Compositor {
     clipBase: Texture | null,
     backdropKey: string | null = null,
     parentById?: ReadonlyMap<string, string | null>,
+    /** The part of the photo that `base` and `target` hold, when they do not hold all of it. */
+    part: StylePart | null = null,
   ): { framebuffer: Framebuffer; drawCount: number } {
     if (!layer.visible || layer.opacity <= 0) {
       return { framebuffer: base, drawCount: 0 };
@@ -7190,8 +7231,8 @@ export class Compositor {
     }
 
     const didDraw = layer.type === 'adjustment'
-      ? this.drawAdjustmentLayer(base, target, layer, document, variant, clipBase, backdropKey)
-      : this.drawLayer(base, target, layer, document, variant, clipBase);
+      ? this.drawAdjustmentLayer(base, target, layer, part ?? document, variant, clipBase, backdropKey)
+      : this.drawLayer(base, target, layer, document, variant, clipBase, part);
     return didDraw ? { framebuffer: target, drawCount: 1 } : { framebuffer: base, drawCount: 0 };
   }
 
@@ -7211,9 +7252,32 @@ export class Compositor {
     existingParentById?: ReadonlyMap<string, string | null>,
   ): boolean {
     const styled = variant === 'full' && this.hasActiveStyles(baseLayer);
-    const draw = (into: Framebuffer) => this.drawClippingRunInto(backdrop, into, baseLayer, clippedLayers, document, variant, styled, existingParentById);
+    const shape = this.effectRoom(baseLayer, document, variant)?.layer ?? baseLayer;
+    const part = clippingRunPart(shape, clippedLayers, styled ? baseLayer.styles.filter((style) => style.enabled) : [], document, goesByColour);
+    const draw = (from: Framebuffer, into: Framebuffer, onPhoto: boolean) => this.drawClippingRunInto(from, into, baseLayer, clippedLayers, document, variant, styled, existingParentById, part, onPhoto);
     // The clipped layers lie on the base's stroke too, so an opaque one leaves no rim to fade.
-    return styled && !closingStroke(baseLayer) ? this.rims.paintBothSides(backdrop, target, this.effectRoom(baseLayer, document, variant)?.layer ?? baseLayer, document, draw) : draw(target);
+    if (!styled || closingStroke(baseLayer)) return draw(backdrop, target, true);
+    if (!part) return this.rims.paintBothSides(backdrop, target, shape, document, (into) => draw(backdrop, into, true));
+    if (!this.rims.hasRim(shape, document)) return draw(backdrop, target, true);
+    // Both sides of the rim are drawn on the part alone. Beyond it lies what is outside the rim: the photo, or, with a
+    // style that shows there, the photo with a clear run over it, which some modes round.
+    const beyond = baseLayer.styles.some((style) => style.enabled && isStyleBeyondRim(style));
+    let from = null as Framebuffer | null, into = null as Framebuffer | null;
+    try {
+      const behind = from = partPicture(this.pool, part), mixed = into = partPicture(this.pool, part);
+      const drawn = this.area.within(part, () => {
+        this.layerStyles.partOnPhoto.takeOut(backdrop, behind, part);
+        return this.rims.paintBothSides(behind, mixed, shape, document, (side) => draw(behind, side, false), part);
+      });
+      if (!drawn) return false;
+      if (beyond) {
+        this.drawTextureLayer(backdrop, target, mixed.texture, { ...finishedRun(baseLayer, document), offset: { x: 1e6, y: 1e6 } }, document, 'part', null);
+        this.layerStyles.partOnPhoto.place(target, mixed, part);
+      } else this.layerStyles.partOnPhoto.putBack(target, backdrop, mixed, part, 1, 0);
+      return true;
+    } finally {
+      for (const used of [from, into]) if (used) this.pool.release(used);
+    }
   }
 
   private drawClippingRunInto(
@@ -7224,19 +7288,25 @@ export class Compositor {
     document: Document,
     variant: CompositeVariant,
     styled: boolean,
-    existingParentById?: ReadonlyMap<string, string | null>,
+    existingParentById: ReadonlyMap<string, string | null> | undefined,
+    part: StylePart | null,
+    onPhoto: boolean,
   ): boolean {
+    const { width, height } = part ?? document;
     let runA: Framebuffer | null = null;
     let runB: Framebuffer | null = null;
     let clipBase: Framebuffer | null = null;
 
     try {
-      runA = this.pool.acquire(document.width, document.height);
-      runB = this.pool.acquire(document.width, document.height);
-      clipBase = this.pool.acquire(document.width, document.height);
+      runA = this.pool.acquire(width, height);
+      runB = this.pool.acquire(width, height);
+      clipBase = this.pool.acquire(width, height);
+      const own = clipBase, inPart = <T>(draw: () => T): T => part ? this.area.within(part, draw) : draw();
       runA.bind();
-      this.gl.clearColor(0, 0, 0, 0);
-      this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+      inPart(() => {
+        this.gl.clearColor(0, 0, 0, 0);
+        this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+      });
 
       const isolatedBase: Layer = {
         ...baseLayer,
@@ -7253,11 +7323,11 @@ export class Compositor {
       let write = runB;
       const parentById = !this.regionReplayActive ? (existingParentById ?? buildParentById(document)) : undefined;
       let runBackdropKey: string | null = !this.regionReplayActive
-        ? `clip${this.rims.sideOf(baseLayer.id) ?? ''}:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
+        ? `clip${this.rims.sideOf(baseLayer.id) ?? ''}${part ? `@${part.x},${part.y},${width}x${height}` : ''}:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
         : null;
 
       const run = this.rims.startRun(styled ? null : baseLayer.id,
-        () => this.drawLayerEntry(read, write, isolatedBase, document, variant, null, runBackdropKey, parentById));
+        () => inPart(() => this.drawLayerEntry(read, write, isolatedBase, document, variant, null, runBackdropKey, parentById, part)));
       const baseStep = run.drawn;
       if (baseStep.drawCount === 0) {
         return false;
@@ -7266,13 +7336,13 @@ export class Compositor {
       if (baseStep.framebuffer !== read) {
         [read, write] = [write, read];
       }
-      this.copyTexture(read.texture, clipBase.texture);
+      inPart(() => this.copyTexture(read.texture, own.texture));
       if (runBackdropKey !== null && parentById) {
         runBackdropKey += '|base:' + describeLayerTreeForBackdrop(isolatedBase, document, parentById, this.backdropKeySources);
       }
 
       for (const clipped of clippedLayers) {
-        const clippedStep = this.drawLayerEntry(read, write, clipped, document, variant, clipBase.texture, runBackdropKey, parentById);
+        const clippedStep = inPart(() => this.drawLayerEntry(read, write, clipped, document, variant, own.texture, runBackdropKey, parentById, part));
         if (clippedStep.drawCount === 0) {
           continue;
         }
@@ -7285,21 +7355,10 @@ export class Compositor {
         }
       }
 
-      const runLayer: Layer = {
-        ...baseLayer,
-        adjustmentScope: 'backdrop',
-        blendMode: baseLayer.blendMode === 'pass-through' ? 'normal' : baseLayer.blendMode,
-        clipToBelow: false,
-        effects: [],
-        hasMask: false,
-        maskEnabled: false,
-        offset: { x: 0, y: 0 },
-        rotation: 0,
-        size: { w: document.width, h: document.height },
-        styles: [],
-      };
-
-      return run.finish(() => this.drawTextureLayer(backdrop, target, read.texture, runLayer, document, true, null));
+      const runLayer = finishedRun(baseLayer, document);
+      if (!part) return run.finish(() => this.drawTextureLayer(backdrop, target, read.texture, runLayer, document, true, null));
+      const placed = onPhoto ? { ...runLayer, offset: { x: part.x, y: part.y } } : runLayer;
+      return run.finish(() => this.drawTextureLayer(backdrop, onPhoto ? target : onPart(this.gl, target, part), read.texture, placed, document, 'part', null));
     } finally {
       if (clipBase) this.pool.release(clipBase);
       if (runB) this.pool.release(runB);
@@ -7409,7 +7468,7 @@ export class Compositor {
     base: Framebuffer,
     target: Framebuffer,
     layer: Layer,
-    document: Document,
+    size: Pick<Document, 'width' | 'height'>,
     variant: CompositeVariant,
     clipBase: Texture | null,
     backdropKey: string | null = null,
@@ -7430,7 +7489,7 @@ export class Compositor {
     // bindings: Texture.setFilter may bind unit 0 when a previous draw changed the filter.
     mask?.setFilter(this.gl.NEAREST);
     const uncachedResult = this.regionReplayActive || backdropKey === null
-      ? this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height, mask)
+      ? this.ops.applyEffects(base.texture, enabledEffects, size.width, size.height, mask)
       : null;
     const adjustedTexture = uncachedResult
       ? uncachedResult.texture
@@ -7497,7 +7556,7 @@ export class Compositor {
   }
 
   private effectRoom(layer: Layer, document: Document, variant: CompositeVariant): ReturnType<typeof shapeEffectRoom> {
-    const texture = variant === 'full' ? this.resources.getTexture(layer.id) : null;
+    const texture = variant === 'full' && layer.type === 'raster' ? this.resources.getTexture(layer.id) : null;
     const { fullWidth, fullHeight } = this.activeDocumentCoordFrame ?? { fullWidth: document.width, fullHeight: document.height };
     return texture && shapeEffectRoom(layer, { w: texture.width, h: texture.height }, { w: fullWidth, h: fullHeight }, document, this.caps.maxTextureSize);
   }
@@ -7509,12 +7568,13 @@ export class Compositor {
     document: Document,
     variant: CompositeVariant,
     clipBase: Texture | null,
+    part: StylePart | null = null,
   ): boolean {
     const layerTexture = this.resources.getTexture(layer.id);
     if (!layerTexture) return false;
     const revision = this.sourceRevisions.get(layer.id) ?? 0;
     const room = this.effectRoom(layer, document, variant);
-    if (!room) return this.drawLayerFrom(base, target, layer, layerTexture, revision, document, variant, clipBase);
+    if (!room) return this.drawLayerFrom(base, target, layer, layerTexture, revision, document, variant, clipBase, part);
     const { rect, partOf } = room;
     const placedRevision = `${revision}@${rect.x},${rect.y}${partOf ? `/${partOf.width}x${partOf.height}` : ''}`;
     let pixels = null as Framebuffer | null;
@@ -7532,7 +7592,7 @@ export class Compositor {
         if (own) mask = maskInRoom(this.gl, this.pool, own, room);
       });
       this.roomMask = mask;
-      return this.ops.withBlursPlannedFor(partOf, () => this.drawLayerFrom(base, target, room.layer, source!, placedRevision, document, variant, clipBase));
+      return this.ops.withBlursPlannedFor(partOf, () => this.drawLayerFrom(base, target, room.layer, source!, placedRevision, document, variant, clipBase, part));
     } finally {
       this.roomMask = null;
       for (const used of [pixels, mask]) if (used) this.pool.release(used);
@@ -7548,6 +7608,7 @@ export class Compositor {
     document: Document,
     variant: CompositeVariant,
     clipBase: Texture | null,
+    part: StylePart | null,
   ): boolean {
     // Non-covering layers inside a cropped preview window keep their own local texture space;
     // clear the document window origin while running their effects so UV-based ops stay layer-local.
@@ -7599,12 +7660,14 @@ export class Compositor {
           effectsKey: this.resizingLayerIds.includes(layer.id) ? `${effectsKey}|resizing` : effectsKey,
           exactSpatialOps: this.ops.isExactSpatialOps?.() ?? false,
           rims: this.rims,
+          area: this.area,
+          part,
         });
       }
       this.layerStyles?.invalidateLayer(layer.id);
     }
 
-    return this.drawTextureLayer(base, target, effectedTexture, layer, document, false, clipBase);
+    return this.drawTextureLayer(base, part ? onPart(this.gl, target, part) : target, effectedTexture, layer, document, false, clipBase);
   }
 
   private hasActiveStyles(layer: Layer): boolean {
@@ -7621,7 +7684,7 @@ export class Compositor {
     layerTexture: Texture,
     layer: Layer,
     document: Document,
-    layerIsDocument: boolean,
+    layerIsDocument: boolean | 'part',
     clipBase: Texture | null,
   ): boolean {
     const mask = layer.hasMask && layer.maskEnabled ? this.effectiveMask(layer) : null;
@@ -7646,7 +7709,7 @@ export class Compositor {
     mask: Texture | null,
     layer: Layer,
     document: Document,
-    layerIsDocument: boolean,
+    layerIsDocument: boolean | 'part',
     clipBase: Texture | null,
     premultiplied = false,
   ): boolean {
@@ -7683,11 +7746,11 @@ export class Compositor {
       this.compositeProgram.setUniform('uInverseHomography', homographyToColumnMajor(inverseHomography, this.homographyScratch));
     }
 
-    this.rims?.setLayer(this.compositeProgram, layer, document, layerIsDocument);
+    this.rims?.setLayer(this.compositeProgram, layer, document, Boolean(layerIsDocument));
 
     this.compositeProgram.setUniform('uPremultiplied', { kind: 'int', value: premultiplied ? 1 : 0 });
     this.compositeProgram.setUniform('uOpacity', layer.opacity);
-    this.compositeProgram.setUniform('uLayerIsDocument', { kind: 'int', value: layerIsDocument ? 1 : 0 });
+    this.compositeProgram.setUniform('uLayerIsDocument', { kind: 'int', value: layerIsDocument === 'part' ? 2 : layerIsDocument ? 1 : 0 });
     this.compositeProgram.setUniform('uFIndex', { kind: 'int', value: mode.fIndex });
     this.compositeProgram.setUniform('uBlendSpace', { kind: 'int', value: mode.blendSpace });
     this.compositeProgram.setUniform('uCompositeAtop', { kind: 'int', value: mode.compositeAtop ? 1 : 0 });
@@ -7709,7 +7772,9 @@ export class Compositor {
     if (clipBase) {
       clipBase.bind(3);
       this.compositeProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 3 });
-      this.compositeProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
+      // Smaller than the photo, it belongs to a run drawn on a part of it, and so does the target.
+      const onRunPart = clipBase.width < document.width || clipBase.height < document.height;
+      this.compositeProgram.setUniform('uHasClipBase', { kind: 'int', value: onRunPart ? 2 : 1 });
     } else {
       this.compositeProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 0 });
       this.compositeProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
