@@ -1,4 +1,4 @@
-# A person arranges the Pro panels, and the column plans their heights
+# ADR 2119 — A person arranges the Pro panels, and the column plans their heights
 
 Status: accepted, 24 December 2026, decided under the owner's delegation of product decisions. Replaces the panel sizing
 of [ADR 0110](0110-pro-dock-layer-room.md): its share for Inspector, its cap of six layer rows and its 80% ceiling.

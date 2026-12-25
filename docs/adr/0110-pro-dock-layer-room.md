@@ -1,6 +1,6 @@
 # 0110 — Give the default Pro dock room for layers
 
-Status: Accepted. Its panel sizing is replaced by [the movable panels](draft-movable-panels.md) (24 December 2026).
+Status: Accepted. Its panel sizing is replaced by [the movable panels](2119-a-person-arranges-the-pro-panels-and-the-column-plans-their.md) (24 December 2026).
 
 Decided by the planning session under the owner's delegation.
 
