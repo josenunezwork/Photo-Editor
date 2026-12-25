@@ -127,13 +127,12 @@ function takeBack(session: ShopReadySession): boolean {
     return false;
   }
   if (!session.command) return true;
-  // `undoExpectedCommand` would refuse a step that was undone and redone meanwhile.
   undo();
   return topStep() === session.under;
 }
 
 function sessionFrom(document: Document, layer: Layer, found: Selection | null, doubt: CutoutDoubt | null, own: boolean, mend: CutoutMend | null,
-  port: ShopReadyPort): ShopReadySession | null {
+  port: ShopReadyPort, before?: ShopReadySession): ShopReadySession | null {
   const renderer = port.renderer();
   const measured = renderer && measureShopReady(document, layer, found, renderer);
   if (!measured) return null;
@@ -143,7 +142,12 @@ function sessionFrom(document: Document, layer: Layer, found: Selection | null, 
   const sure = measured.facts.cutout !== null && !doubt && !concern;
   // What lies round a doubtful product may be more of it, so it says nothing about the light.
   const facts = sure ? measured.facts : { ...measured.facts, light: null };
-  const switches = { straighten: facts.turn !== 0, background: sure, shadow: true, light: true, square: sure };
+  // What a person switched off stays off. Off because the first cut-out was doubtful is not their word.
+  const was = before?.switches, theirs = before && before.facts.cutout && !before.doubt && !before.concern ? was : undefined;
+  const switches = {
+    straighten: facts.turn !== 0 && (!before || before.facts.turn === 0 || before.switches.straighten),
+    background: sure && (theirs?.background ?? true), shadow: was?.shadow ?? true, light: was?.light ?? true, square: sure && (theirs?.square ?? true),
+  };
   const under = topStep();
   const made = commit(facts, switches);
   return made && { documentId: document.id, under, facts, found, doubt, concern, mend, ...made, switches };
@@ -205,7 +209,7 @@ export async function mendShopReady(session: ShopReadySession, publish: (session
     // The panel closes on the photo as it was; the photo changes right after.
     accept: (selection, mend) => queueMicrotask(() => {
       const live = useEditorStore.getState().document, layer = live && photoOf(live);
-      publish(live && layer && typeof layer !== 'string' ? sessionFrom(live, layer, selection, null, true, mend, port) : null);
+      publish(live && layer && typeof layer !== 'string' ? sessionFrom(live, layer, selection, null, true, mend, port, session) : null);
     }),
   });
 }

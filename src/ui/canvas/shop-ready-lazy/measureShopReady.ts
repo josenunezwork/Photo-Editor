@@ -25,7 +25,8 @@ export function readBackdrop({ data, height, width }: ShopReadySample, alpha: Ui
     const whole = y < deep || y >= height - deep;
     for (let x = 0; x < width; x += whole || x < deep || x >= width - deep - 1 ? 1 : width - 2 * deep) {
       const at = y * width + x;
-      if (!alpha || alpha[at]! < 8) rim.push(at * 4);
+      // Beside a photo that was turned there is nothing, which is no backdrop.
+      if (data[at * 4 + 3]! > 250 && (!alpha || alpha[at]! < 8)) rim.push(at * 4);
     }
   }
   if (rim.length < 2 * (width + height) * deep * 0.25) return null;
@@ -169,14 +170,19 @@ export function measureShopReady(document: Document, layer: Layer, product: Sele
   const data = new Uint8Array(photo.data);
   const coverage = product ? documentSelectionToSource(product, layer) : null;
   const alpha = coverage?.bounds ? smallAlpha(coverage, width, height) : null;
-  const backdrop = readBackdrop({ width, height, data }, alpha);
   if (alpha) for (let at = 0; at < alpha.length; at += 1) data[at * 4 + 3] = alpha[at]!;
-  const tilt = alpha ? measureProductTilt({ width, height, data }) : null;
+  // How it leans and what light it is in are read as shown: a person may have turned or brightened the photo before.
+  const seen = renderer.captureCompositeSample({ ...document, selection: null }, SAMPLE_EDGE);
+  const shown = { width: seen.width, height: seen.height, data: new Uint8Array(seen.data) };
+  const shownAlpha = alpha && product ? smallAlpha(product, shown.width, shown.height) : null;
+  const backdrop = readBackdrop(shown, shownAlpha);
+  if (shownAlpha) for (let at = 0; at < shownAlpha.length; at += 1) shown.data[at * 4 + 3] = shownAlpha[at]!;
+  const tilt = shownAlpha ? measureProductTilt(shown) : null;
   const turn = tilt ? -tilt.degrees * Math.PI / 180
     : proposeStraightenForDocument(document, (bare) => proposeSureStraighten(renderer.captureCompositeSample(bare, SURE_STRAIGHTEN_SAMPLE_EDGE)))?.angle ?? 0;
   return {
     backdrop,
-    hardShade: alpha !== null && keepsHardShade({ width, height, data }, alpha),
+    hardShade: shownAlpha !== null && keepsHardShade(shown, shownAlpha),
     facts: {
       layerId: layer.id,
       turn: Math.abs(turn) < LEAST_TURN ? 0 : turn,
