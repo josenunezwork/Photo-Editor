@@ -15,7 +15,7 @@ import type { BoxSize } from './twoUpView';
 const TAB_PICTURE_EDGE = 1024;
 /** The view rests this long before it is drawn again: a pan or a zoom in progress shows the picture it has. */
 const REST_MS = 220;
-/** An edit or a change of photos is under way: look again a little later. */
+/** An edit or a change of photos is under way: look again a little later. After a photo that could not be drawn, twice as long each time. */
 const BUSY_MS = 500;
 
 /** What is in view of a photo, in whole photo pixels. Null when it lies outside. */
@@ -62,13 +62,14 @@ export function TwoUpSharpPhoto({ box, onDrawn, tabId, viewport }: { box: BoxSiz
     if (!asked || Math.max(document.width, document.height) * scale <= TAB_PICTURE_EDGE) return undefined;
     let wanted = true;
     let timer = 0;
+    let wait = BUSY_MS;
     const draw = async () => {
-      const part = await drawRef.current?.(document, asked, scale, () => wanted).catch(() => null);
+      const part = await drawRef.current?.(document, asked, scale, () => wanted).catch(() => { wait *= 2; return null; });
       if (!wanted) return;
       if (part) {
         setDrawn({ ...part, document, ...placeOf(part, { panX, panY, zoom }) });
         onDrawn();
-      } else timer = window.setTimeout(() => { void draw(); }, BUSY_MS);
+      } else timer = window.setTimeout(() => { void draw(); }, wait);
     };
     timer = window.setTimeout(() => { void draw(); }, REST_MS);
     return () => {
