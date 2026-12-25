@@ -203,6 +203,15 @@ describe('a selection on plain ground', () => {
     expect(out[(257 * 400 + 180) * 4]).toBe(40);
   });
 
+  it('is rid of a hair that a narrow selection follows', () => {
+    const hair = picture(400, 400, (x, y) => (dark(x, y, 199, 120, 201, 330) ? [40, 60, 50] : [250, 250, 250]));
+    const narrow = hole(400, 400, 197, 100, 203, 260);
+    const out = fillTexture(hair, keepToPlainSurround(hair, narrow)!)!;
+    let left = 0;
+    for (let p = 0; p < narrow.length; p += 1) if (narrow[p] === FILL_HOLE && out[p * 4]! < 200) left += 1;
+    expect(left).toBe(0);
+  });
+
   it('is left to the ordinary fill when a line runs on behind it, unless the line itself is what goes', () => {
     const line = (covered: boolean) => picture(400, 400, (x, y) => (
       covered && dark(x, y, 120, 120, 240, 240) ? [170, 40, 50] : dark(x, y, 0, 176, 400, 184) ? [40, 60, 50] : [250, 250, 250]));

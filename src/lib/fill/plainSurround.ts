@@ -25,8 +25,8 @@ const PATTERN_STEP = 12;
 const MOST_PATTERN = 0.12;
 /** Fewest cells of an object at the outline; less is grain. */
 const LEAST_RUN = 2;
-/** How far a selection may reach into an object it only grazes, as a share of its shorter side and in cells. */
-const GRAZE_SHARE = 0.05;
+/** How far a selection may reach into an object it only grazes, as a share of the way to its middle and in cells. */
+const GRAZE_SHARE = 0.1;
 const GRAZE_LEAST = 2;
 const GRAZE_MOST = 20;
 /** Ground that must be left to copy from, as a share of what was known. */
@@ -79,6 +79,18 @@ class Ground {
     if (is === undefined) { is = this.ground.some((other) => Ground.alike(key, other)); this.known.set(key, is); }
     return is;
   }
+}
+
+/** How many cells the middle of the hole lies from its nearest edge. */
+function deepest(role: Uint8Array, w: number, h: number): number {
+  const depth = new Uint16Array(w * h);
+  let most = 0;
+  for (let q = 0; q < depth.length; q += 1) if (role[q] === FILL_HOLE) depth[q] = 1 + Math.min(q % w > 0 ? depth[q - 1]! : 0, q >= w ? depth[q - w]! : 0);
+  for (let q = depth.length - 1; q >= 0; q -= 1) if (role[q] === FILL_HOLE) {
+    depth[q] = Math.min(depth[q]!, 1 + Math.min(q % w < w - 1 ? depth[q + 1]! : 0, q < depth.length - w ? depth[q + w]! : 0));
+    most = Math.max(most, depth[q]!);
+  }
+  return most;
 }
 
 /**
@@ -240,26 +252,29 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array):
   if (aside === 0 || known - aside < known * LEAST_GROUND) return null;
 
   // Objects the selection only grazes: their edge inside it is theirs, not what is being removed.
-  const graze = Math.min(GRAZE_MOST, Math.max(GRAZE_LEAST, Math.round(GRAZE_SHARE * Math.min(x1 - x0 + 1, y1 - y0 + 1))));
+  // Along a hair or a scratch the selection is so narrow that all of it lies near its edge: there nothing is grazed.
+  const middle = deepest(role, w, h);
+  const graze = Math.min(GRAZE_MOST, Math.max(GRAZE_LEAST, Math.round(GRAZE_SHARE * middle)));
   const inside = new Uint8Array(w * h);
-  for (const run of objects) {
+  for (const run of middle < GRAZE_LEAST * 4 ? [] : objects) {
     const cells: number[] = [];
     const take = (from: number): void => around(from, 1, (cell) => {
       if (role[cell] === FILL_HOLE && !inside[cell] && !ground.has(key[cell]!)) { inside[cell] = 1; cells.push(cell); }
     });
     for (const q of run.cells) take(q);
-    let deepest = 0;
-    for (let n = 0; n < cells.length && deepest <= graze; n += 1) {
+    let reached = 0;
+    for (let n = 0; n < cells.length && reached <= graze; n += 1) {
       const q = cells[n]!;
       const x = q % w, y = (q / w) | 0;
       // Straight out to the nearest side of the hole.
       let depth = 1;
       while (depth <= graze && x - depth >= 0 && x + depth < w && y - depth >= 0 && y + depth < h
         && role[q - depth] === FILL_HOLE && role[q + depth] === FILL_HOLE && role[q - depth * w] === FILL_HOLE && role[q + depth * w] === FILL_HOLE) depth += 1;
-      deepest = Math.max(deepest, depth);
+      reached = Math.max(reached, depth);
       take(q);
     }
-    if (deepest > graze) continue;
+    // A hair just inside the edge stays shallow as well, but it runs on far longer than it is wide where it comes in.
+    if (reached > graze || cells.length > run.cells.length * (graze + 2)) continue;
     for (const q of cells) { wide[q] = 1; around(q, 1, (cell) => { if (role[cell] === FILL_HOLE) wide[cell] = 1; }); }
   }
 
