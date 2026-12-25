@@ -61,7 +61,7 @@ modes.
 | ⇧ with `[` or `]` | Softer, harder edge |
 | `1` to `9`, `0` | Opacity 10% to 100%. Two quick digits, such as `4` `5`, make 45% |
 | ⇧ with a digit | Flow |
-| `,` and `.` | Brush tip before, brush tip after |
+| `,` and `.` | Brush tip or gradient before, brush tip or gradient after |
 | ⇧ and a click | A straight line from the last stroke |
 | ⌥ and a click | Take a color from the photo; with Clone and Healing, set where to copy from |
 | Right-click | Size and hardness beside the pointer |

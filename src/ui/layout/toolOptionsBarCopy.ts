@@ -1,5 +1,6 @@
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
+import { GRADIENT_COLOR_MODES } from '@/lib/shell/gradientChoices';
 import { SHORTCUTS, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/keymap';
 
 import { CORNER_RADIUS_LABEL } from './focusToolOption';
@@ -217,11 +218,7 @@ export const toolOptionsBarCopy = {
   deleteGradientStopTooltip: 'Delete stop',
   gradientMinimumStops: 'A gradient needs at least 2 stops',
   resetGradient: 'Reset gradient',
-  gradientColorModes: [
-    { value: 'fg-bg', label: 'Foreground to background' },
-    { value: 'fg-transparent', label: 'Foreground to transparent' },
-    { value: 'custom', label: 'Custom colors' },
-  ],
+  gradientColorModes: GRADIENT_COLOR_MODES,
   /** Select by (Magic Wand) and Fill by (Bucket): the values are stored tool options, only the labels are copy. */
   selectCriteria: [
     { value: 'composite', label: 'Composite' },

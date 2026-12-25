@@ -69,6 +69,7 @@ export function InlineTextSeat({
             onHistoryIntent={inlineTextBox.stepHistory}
             onInputMutation={applyInlineTextMutation}
             onInputRejected={rejectInlineTextInput}
+            onStepText={inlineTextBox.stepText}
             onToggleStyle={inlineTextBox.toggleStyle}
             origin={inlineTextScreenOrigin}
             restoreSelection={inlineTextEdit.restoreSelection}
