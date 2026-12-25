@@ -51,7 +51,7 @@ describe('finding 1: autosave re-checks the context behind every await', () => {
     const body = autosaveBody();
     expect(between(body, 'await paging.hydrateDocumentResources(compositor, active);', 'syncLiveDocumentTab(')).toContain('if (!captureStillAllowed()) return refused();');
     expect(between(body, 'await yieldToAskInput(undefined, { background: true });', 'captureResidentResourceSnapshotAsync')).toContain('if (!captureStillAllowed()) return refused();');
-    expect(between(body, 'finally { releaseCheckpointVisit(); }', 'writeRecoveryCheckpointTabs(')).toContain('if (!captureStillAllowed()) return refused();');
+    expect(between(body, 'releaseCheckpointVisit(); }', 'writeRecoveryCheckpointTabs(')).toContain('if (!captureStillAllowed()) return refused();');
     expect(body).toContain('halted: renderHaltedRef.current || contextRestorePendingRef.current,');
     expect(body).toContain('ok: result.ok && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current');
   });

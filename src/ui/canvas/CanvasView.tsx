@@ -54,8 +54,6 @@ import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpoin
 import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
-import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
-import { windowTitle } from '@/lib/shell/windowTitle';
 import { createRecoveryStorageRetry } from './recoveryStorageRetry';
 import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
@@ -264,6 +262,9 @@ import {
 import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { holdKeyForNextPhoto, isPasteChord, notePhotoLeaving, pressKeyHeldForNextPhoto } from '@/ui/canvas/keyHeldForNextPhoto';
+import { useWindowTitle } from '@/ui/canvas/hooks/useWindowTitle';
+import { photoPressedMeanwhile } from '@/ui/canvas/photoPressedMeanwhile';
+import { goToPhoto } from '@/ui/layout/stepPhoto';
 import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import {
   conditionNotificationPolicy,
@@ -1378,6 +1379,7 @@ export function CanvasView() {
     return () => window.clearTimeout(timer);
   }, [documentTabsBusy, tabOperationBusyRef]);
 
+  const photoOpenerRef = useRef<{ switchDocumentTab: (tabId: string) => Promise<void> } | null>(null);
   useEffect(() => {
     const blockUserInputDuringTabTransition = (event: Event) => {
       // A paste is aimed at the text nearest the last click, not at the keyboard (`useCanvasKeyboardInteraction`).
@@ -1400,6 +1402,8 @@ export function CanvasView() {
       ) {
         return;
       }
+      const pressedTabId = photoPressedMeanwhile(event);
+      if (pressedTabId !== null) void goToPhoto(pressedTabId, () => photoOpenerRef.current);
       holdKeyForNextPhoto(event);
       if (event.cancelable && !isPasteChord(event)) event.preventDefault();
       event.stopImmediatePropagation();
@@ -2428,15 +2432,7 @@ export function CanvasView() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not rerun clone-mode cleanup on every render and dispose the active clone backup.
   }, [cloneAlignedOffsetRef, toolOptions.cloneSampleMerged]);
 
-  const hubProjectName = useLibraryStore((state) => state.hubProjectId === null ? null : state.projects.find(project => project.id === state.hubProjectId)?.name ?? null);
-  const hubSection = useLibraryStore((state) => state.hubSection);
-  // A save to the linked Project clears the tab dot; the title's dot follows the same rule.
-  const projectSaveEpoch = useProjectCollectionSaveStore((state) => state.epoch);
-  const libraryProjects = useLibraryStore((state) => state.projects);
-  useEffect(() => {
-    const titleName = labeledDocumentTabs(documentTabs).find(tab => tab.id === activeDocumentTabId)?.title ?? document?.name ?? 'GIMPshop Web';
-    window.document.title = windowTitle({ hubOpen, hubProjectName, hubSection, photoTitle: document ? titleName : null, dirty: documentShowsUnsaved(dirty, document, useDocumentTabsStore.getState().savedDocumentByTabId.has(activeDocumentTabId), libraryProjects) });
-  }, [activeDocumentTabId, dirty, document, documentTabs, hubOpen, hubProjectName, hubSection, libraryProjects, projectSaveEpoch]);
+  useWindowTitle(initialDocumentTabRef.current!.id, documentShowsUnsaved, useProjectCollectionSaveStore((state) => state.epoch));
 
   useEffect(() => {
     // Not `registerUnloadGuard`: that one stops refusing once the desktop "photos are being worked on" sheet is
@@ -4716,6 +4712,8 @@ export function CanvasView() {
     secondFrame: number | null;
     settled: boolean;
     timer: number | null;
+    /** Ends work that only looks for a selection: a person who goes to another photo no longer wants it. */
+    dropOnLeaving?: () => void;
   }>());
   /**
    * The one whole-layer CPU filter Worker host for this canvas (GR1 Lane H).
@@ -4843,6 +4841,7 @@ export function CanvasView() {
     nativeSave: saveProject,
     readDestination: readProjectSaveDestination,
   });
+  photoOpenerRef.current = { switchDocumentTab };
   autosaveSaveProjectActionRef.current = (tabId?: string) => {
     // Write straight to the opened `.gimpshop` file handle or download a `.gimpshop` file,
     // bypassing IndexedDB Library storage when browser storage itself is unavailable or failing.
@@ -4891,6 +4890,9 @@ export function CanvasView() {
 
     const paging = await import('./hooks/documentTabPaging');
     const releaseCheckpointVisit = await paging.acquireDocumentResourceVisit(compositor);
+    // A person who goes to another photo waits for this visit, so the capture ends there; the change arms the next autosave.
+    const photoChange = new AbortController();
+    const stopWatching = useDocumentTabsStore.subscribe((state) => { if (state.busy) photoChange.abort(); });
     try {
       if (!captureStillAllowed()) return refused();
       const active = useEditorStore.getState().document;
@@ -4944,7 +4946,7 @@ export function CanvasView() {
       const pagedSignature = pagedSignatureBeforeCapture;
       // A checkpoint never holds an open opacity or effect preview: resuming one would publish it as a conflict.
       if (captureStillCurrent() && (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature)) {
-        while (isAskUserTyping()) {
+        while (isAskUserTyping() && !photoChange.signal.aborted) {
           await yieldToAskInput(undefined, { background: true });
         }
         if (!captureStillAllowed()) return refused();
@@ -4953,7 +4955,7 @@ export function CanvasView() {
           const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             // The last checkpoint stays restorable until this capture is about to rewrite its pixel arrays.
-            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, undefined, () => { resourceCheckpointRef.current = null; })
+            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, () => { resourceCheckpointRef.current = null; })
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
           if (captureStillCurrent()) {
@@ -4984,7 +4986,7 @@ export function CanvasView() {
     } catch {
       resourceCheckpointRef.current = null;
       return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
-    } finally { releaseCheckpointVisit(); }
+    } finally { stopWatching(); releaseCheckpointVisit(); }
 
     // The capture may have been dropped or refused; the stored copy is written
     // only from the context and tab list this run started from.
@@ -5004,6 +5006,7 @@ export function CanvasView() {
         ...checkpointPixels(compositor),
         onLostMasks: (settled) => { reportLostMasks(settled, 'noticed', showToast); },
         onTabSaved: (tabId) => { savedTabIds.push(tabId); },
+        mustGiveWay: () => tabTransitionRef.current,
         takePicture: async (tab, saved) => (await import('./snapshot/recoveryPicture')).takeRecoveryPicture(compositor, tab, saved),
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
@@ -5157,7 +5160,8 @@ export function CanvasView() {
     timer = window.setTimeout(runOrDefer, contextCheckpointDelayMs(resourceCheckpointRef.current?.tabs, document.id));
 
     return () => window.clearTimeout(timer);
-  }, [autosaveDeferMs, autosaveRecovery, dirty, document, history]);
+  // A photo change ends the autosave it finds running, also one that comes back to this photo: `documentTabsBusy` arms the next.
+  }, [autosaveDeferMs, autosaveRecovery, dirty, document, documentTabsBusy, history]);
 
   const hasInlineTextDraft = useCallback((documentId: string) => inlineTextEditRef.current?.documentId === documentId, []);
   const {

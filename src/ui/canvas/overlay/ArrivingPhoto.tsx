@@ -30,12 +30,23 @@ export function ArrivingPhoto({ document, frame, viewport }: Props) {
     width: (frame.width || document.width) * view.zoom,
     height: (frame.height || document.height) * view.zoom,
   };
-  if (frame.viewport) return <ArrivingTabPhoto box={box} src={frame.src} />;
+  if (frame.viewport) return <ArrivingTabPhotos box={box} src={frame.src} />;
   // Projects has just shown this same picture in this same place, so it is there from the first frame.
   return (
     <div aria-hidden="true" className={COVER} data-arriving-photo="hub">
       <img alt="" className="absolute max-w-none select-none" data-hub-open-preview="true" draggable={false} src={frame.src} style={box} />
     </div>
+  );
+}
+
+/** When another photo is asked for on the way, the picture before it stays until the next one can take over. */
+function ArrivingTabPhotos({ box, src }: Readonly<{ box: Box; src: string }>) {
+  const [shown, setShown] = useState<Readonly<{ box: Box; src: string }> | null>(null);
+  return (
+    <>
+      {shown && shown.src !== src ? <ArrivingTabPhoto box={shown.box} key={shown.src} src={shown.src} /> : null}
+      <ArrivingTabPhoto box={box} key={src} onReady={() => { setShown({ box, src }); }} src={src} />
+    </>
   );
 }
 
@@ -47,10 +58,12 @@ const UNSEEN = 0.001;
  * picture a frame or more after the page it belongs to, and the squares would flash alone: so it is first drawn unseen
  * for two frames. It is a canvas because an <img> may be decoded again, and be late again, when it is revealed.
  */
-function ArrivingTabPhoto({ box, src }: Readonly<{ box: Box; src: string }>) {
+function ArrivingTabPhoto({ box, onReady, src }: Readonly<{ box: Box; onReady?: () => void; src: string }>) {
   const filterId = useId();
   const pictureRef = useRef<HTMLCanvasElement>(null);
   const [readySrc, setReadySrc] = useState<string | null>(null);
+  const readyRef = useRef(onReady);
+  useEffect(() => { readyRef.current = onReady; });
   useEffect(() => {
     let current = true;
     const prepare = async () => {
@@ -64,7 +77,7 @@ function ArrivingTabPhoto({ box, src }: Readonly<{ box: Box; src: string }>) {
       picture.width = bitmap.width;
       picture.height = bitmap.height;
       context.transferFromImageBitmap(bitmap);
-      requestAnimationFrame(() => requestAnimationFrame(() => { if (current) setReadySrc(src); }));
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (current) { setReadySrc(src); readyRef.current?.(); } }));
     };
     prepare().catch(() => { /* Without a picture the photo being left stays until the canvas draws the new one. */ });
     return () => { current = false; };
