@@ -4,7 +4,7 @@
  * They are looked for on a copy of the surround small enough to do it in an instant, along an outline two cells off the
  * hole, and each is followed outwards as far as it stays one line.
  */
-import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, type TextureFillImage } from './textureFill';
+import { FILL_HOLE, FILL_KNOWN, type TextureFillImage } from './textureFill';
 
 export interface Point { readonly x: number; readonly y: number }
 export type Color = readonly [number, number, number];
@@ -59,28 +59,26 @@ export interface SmallCopy {
   readonly role: Uint8Array;
 }
 
-/** The hole and a band around it. A cell with any of the hole in it is hole; only what is known gets a colour. */
+/** The hole and a band around it. A cell with any of the hole in it is hole; only the colours of known cells mean anything. */
 export function smallCopy(image: TextureFillImage, state: Uint8Array, box: Box): SmallCopy {
   const { width, height, data } = image;
-  let f = 1;
-  while (Math.max(box.x1 - box.x0, box.y1 - box.y0) / f > HOLE_CELLS) f *= 2;
+  let half = 0;
+  while (Math.max(box.x1 - box.x0, box.y1 - box.y0) / (1 << half) > HOLE_CELLS) half += 1;
+  const f = 1 << half;
   const x0 = Math.max(0, box.x0 - BAND * f), y0 = Math.max(0, box.y0 - BAND * f);
   const w = Math.ceil((Math.min(width, box.x1 + BAND * f) - x0) / f), h = Math.ceil((Math.min(height, box.y1 + BAND * f) - y0) / f);
+  const wide = Math.min(width - x0, w * f), high = Math.min(height - y0, h * f);
   const rgb = new Float32Array(w * h * 3);
   const role = new Uint8Array(w * h);
-  for (let y = 0, q = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, q += 1) {
-    const left = x0 + x * f, top = y0 + y * f, right = Math.min(width, left + f), low = Math.min(height, top + f);
-    let own = FILL_KNOWN, r = 0, g = 0, b = 0;
-    for (let j = top; j < low && own !== FILL_HOLE; j += 1) for (let p = j * width + left, end = j * width + right; p < end; p += 1) {
-      const s = state[p]!;
-      if (s === FILL_HOLE) { own = FILL_HOLE; break; }
-      if (s === FILL_IGNORED) own = FILL_IGNORED;
-      r += data[p * 4]!; g += data[p * 4 + 1]!; b += data[p * 4 + 2]!;
-    }
-    role[q] = own;
-    if (own !== FILL_KNOWN) continue;
-    const n = (right - left) * (low - top);
-    rgb[q * 3] = r / n; rgb[q * 3 + 1] = g / n; rgb[q * 3 + 2] = b / n;
+  // Pixel by pixel in one plain loop: every fill pays for it, also one that has no edge near it.
+  for (let y = 0; y < high; y += 1) for (let x = 0, p = (y0 + y) * width + x0, row = (y >> half) * w; x < wide; x += 1, p += 1) {
+    const q = row + (x >> half), own = state[p]!;
+    if (own !== FILL_KNOWN && role[q] !== FILL_HOLE) role[q] = own;
+    rgb[q * 3] = rgb[q * 3]! + data[p * 4]!; rgb[q * 3 + 1] = rgb[q * 3 + 1]! + data[p * 4 + 1]!; rgb[q * 3 + 2] = rgb[q * 3 + 2]! + data[p * 4 + 2]!;
+  }
+  if (f > 1) for (let y = 0, q = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, q += 1) {
+    const n = Math.min(f, wide - x * f) * Math.min(f, high - y * f);
+    rgb[q * 3] = rgb[q * 3]! / n; rgb[q * 3 + 1] = rgb[q * 3 + 1]! / n; rgb[q * 3 + 2] = rgb[q * 3 + 2]! / n;
   }
   return { f, x0, y0, w, h, rgb, role };
 }
@@ -295,11 +293,13 @@ export function raysAt(reader: Reader, walk: readonly Point[]): Ray[] {
     steps[s] = Math.sqrt(sum / 3) || 0;
   }
   // A wall answers nothing, grass answers everywhere: only more than that is an edge.
-  const answers: number[] = [];
-  for (let s = 0; s < length; s += ASKED) answers.push(strongest(reader, walk, s, 0, 0)?.power ?? 0);
+  const answers: number[] = [], all = Math.ceil(length / ASKED);
   const usual = (s: number): number => {
     const near: number[] = [];
-    for (let k = -ANSWERS; k <= ANSWERS; k += 1) near.push(answers[(Math.round(s / ASKED) + k + answers.length) % answers.length]!);
+    for (let k = -ANSWERS; k <= ANSWERS; k += 1) {
+      const n = (Math.round(s / ASKED) + k + ANSWERS * all) % all;
+      near.push(answers[n] ??= strongest(reader, walk, n * ASKED, 0, 0)?.power ?? 0);
+    }
     return near.sort((a, b) => a - b)[ANSWERS]!;
   };
   const rays: Ray[] = [];
