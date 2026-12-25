@@ -44,5 +44,6 @@ holds the window's light, so the wall counts as light and is not lifted. A large
 - Dark things right beside light ones now get the full effect. With both sliders at 100 %, hair in front of a bright wall
   is lifted strongly and a bright horizon turns dark.
 - A faint, narrow shade is left right beside the frame.
-- Every renderer needs the rule. `src/engine/ops/areaLevels.ts` holds it for the processor, where the worker and
-  command-line renderer (`layerProgramAdjustments.ts`) takes it from.
+- Every renderer needs the rule. `src/engine/ops/areaLevels.ts` holds it for the processor. The worker and command-line
+  renderer (`layerProgramAdjustments.ts`) must read it there, or a new adjustment looks different there than in the
+  editor.
