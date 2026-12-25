@@ -86,6 +86,30 @@ it('keeps a failed load inside the stage, below dialogs, and moves focus to it',
   quiet.mockRestore();
 });
 
+it('asks soon again while the canvas is busy, and ever less often for a photo the graphics card cannot draw', async () => {
+  vi.useFakeTimers();
+  try {
+    const drawPhotoPart = vi.fn(async (): Promise<null> => null);
+    vi.doMock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActionsView: () => ({ drawPhotoPart }) }));
+    vi.doMock('@/state/documentTabsStore', () => documentTabsStore);
+    useDocumentTabsStore.setState({ tabs: [{ id: 'b', kind: 'document', session: { document: { width: 4000, height: 3000 } } }] as never });
+    const { TwoUpSharpPhoto } = await import('./TwoUpSharpPhoto');
+    const box = { width: 600, height: 400 }, viewport = { panX: 0, panY: 0, zoom: 1 }, onDrawn = () => {};
+    const askedIn = async (ms: number) => {
+      drawPhotoPart.mockClear();
+      const { unmount } = render(<TwoUpSharpPhoto box={box} onDrawn={onDrawn} tabId="b" viewport={viewport} />);
+      await act(() => vi.advanceTimersByTimeAsync(ms));
+      unmount();
+      return drawPhotoPart.mock.calls.length;
+    };
+    expect(await askedIn(20_000)).toBeGreaterThan(30);
+    drawPhotoPart.mockImplementation(() => Promise.reject(new Error('The graphics card has no room.')));
+    expect(await askedIn(20_000)).toBeLessThan(8);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 /** The seat keeps its lazy pane at module level, so each test takes a fresh one that shares the stores above. */
 async function seat() {
   vi.doMock('@/state/twoUpStore', () => twoUpStore);

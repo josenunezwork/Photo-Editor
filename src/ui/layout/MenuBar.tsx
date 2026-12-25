@@ -1668,7 +1668,10 @@ export function MenuBar() {
       openExport: openExportDialog,
       runCommand: (id: string) => {
         const command = commandRegistry.getCommands().find((entry) => entry.id === id);
-        if (command?.enabled) void Promise.resolve(command.run()).catch(() => undefined);
+        const wait = command?.enabled && commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect)
+          ? fullResolutionBlockReason(useEditorStore.getState().document?.id) : null;
+        if (wait) actions?.showToast(wait, 'info');
+        else if (command?.enabled) void Promise.resolve(command.run()).catch(() => undefined);
         else if (command?.disabledReason) actions?.showToast(command.disabledReason, 'info');
       },
       fillKeepingTransparency: (color: 'background' | 'foreground') => { void fillKeepingTransparency(color, actions?.showToast); },
