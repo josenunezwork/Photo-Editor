@@ -1,13 +1,6 @@
-import { expect, it, vi } from 'vitest';
-import { createSelectionFromMask, growSelection, shrinkSelection, type Selection } from '@/model/Selection';
+import { expect, it } from 'vitest';
+import { createSelectionFromMask } from '@/model/Selection';
 import { getSelectionBlockSummary } from '@/model/selectionBlockSummary';
-
-// Pass-through spies so the Smooth pass count is observable; every call still runs the real morphology.
-vi.mock('@/model/Selection', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/model/Selection')>();
-  return { ...actual, growSelection: vi.fn(actual.growSelection), shrinkSelection: vi.fn(actual.shrinkSelection) };
-});
-
 import { refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { refinementMask } from './refinementMask';
@@ -85,77 +78,43 @@ it('applies full edge refinement up to canvas borders while still fading interio
   expect(partialBorder.data[19 * 20 + 10]).toBe(1);
 });
 
-it('matches exact closing-then-opening scalar morphology for multi-tile smooth refinement', () => {
-  const width = 160;
-  const height = 90;
-  const data = new Float32Array(width * height);
-  for (let y = 12; y < 78; y += 1) {
-    for (let x = 14; x < 146; x += 1) {
-      const d = Math.hypot((x - 80) / 56, (y - 45) / 28);
-      if (d <= 0.78) data[y * width + x] = 1;
-      else if (d < 1) data[y * width + x] = (1 - d) / 0.22;
-    }
-  }
-  // Add a small interior gap and a small exterior protrusion for closing/opening to resolve.
-  for (let y = 43; y <= 46; y += 1) data.fill(0, y * width + 78, y * width + 82);
-  data[10 * width + 80] = 0.9;
+// Smooth was a closing then an opening, which left a rectangle square at every radius. It is now the majority within
+// the radius, as in Photoshop, so the pixels pinned to the old passes are gone.
+it('Smooth rounds corners, drops bumps and holes, and leaves straight edges, soft ramps and the photo border alone', () => {
+  const width = 90, height = 60, at = (x: number, y: number) => y * width + x;
+  const data = Float32Array.from({ length: width * height }, (_, i) => Number(i % width >= 20 && i % width < 70 && i >= at(0, 10) && i < at(0, 50)));
+  data[at(45, 9)] = 1;
+  data[at(45, 30)] = 0;
+  const { data: smooth, bounds } = refinementMask(createSelectionFromMask(width, height, data), 'smooth', 8);
+  expect(bounds).toEqual({ x: 20, y: 10, w: 50, h: 40 });
+  expect([smooth[at(20, 10)], smooth[at(69, 49)], smooth[at(45, 9)], smooth[at(45, 30)]]).toEqual([0, 0, 0, 1]);
+  for (let x = 31; x < 59; x += 1) expect([smooth[at(x, 9)], smooth[at(x, 10)]]).toEqual([0, 1]);
 
+  // A soft edge that runs into the top and bottom of the photo, and a strip along its right side thinner than the radius.
+  const ramp = Float32Array.from({ length: width * height }, (_, i) => (i % width >= 86 ? 1 : Math.max(0, Math.min(1, (40.3 - (i % width)) / 12))));
+  expect(refinementMask(createSelectionFromMask(width, height, ramp), 'smooth', 8).data).toEqual(ramp);
+});
+
+// Grow and Shrink cut corners into an octagon, as Photoshop's Expand does; checked pixel by pixel, the photo border included.
+it('Grow and Shrink give the largest and smallest coverage within an octagon of the radius', () => {
+  const width = 41, height = 33, radius = 7;
+  const data = Float32Array.from({ length: width * height }, (_, i) => (i % width > 25 && i < 20 * width ? 1 : i % 197 === 3 ? 0.6 : 0));
   const source = createSelectionFromMask(width, height, data);
-  for (const radius of [3, 9]) {
-    const smooth = refinementMask(source, 'smooth', radius);
-    const chained = growSelection(
-      shrinkSelection(shrinkSelection(growSelection(source, radius), radius, true), radius, true),
-      radius,
-    );
-    expect(smooth.data).toEqual(chained.data);
-    expect(smooth.bounds).toEqual(chained.bounds);
-    expect(getSelectionBlockSummary(smooth)).not.toBeNull();
+  const grow = refinementMask(source, 'grow', radius).data, shrink = refinementMask(source, 'shrink', radius).data;
+  // Radius 7 is a 3 px square and 2 steps along each diagonal.
+  const steps: Array<[number, number]> = [];
+  for (let y = -radius; y <= radius; y += 1) for (let x = -radius; x <= radius; x += 1) if (Math.abs(x) + Math.abs(y) <= 10) steps.push([x, y]);
+  const expected = [new Float32Array(data.length), new Float32Array(data.length)];
+  for (let i = 0; i < data.length; i += 1) {
+    const near = steps.flatMap(([dx, dy]) => {
+      const x = i % width + dx, y = Math.floor(i / width) + dy;
+      return x < 0 || y < 0 || x >= width || y >= height ? [] : [source.data[y * width + x]!];
+    });
+    expected[0]![i] = Math.max(...near);
+    expected[1]![i] = Math.min(...near);
   }
-});
-
-function fourPassSmooth(source: Selection, radius: number): Selection {
-  return growSelection(shrinkSelection(shrinkSelection(growSelection(source, radius), radius, true), radius, true), radius);
-}
-
-it('runs Smooth as grow, one doubled shrink, grow: three full-size passes instead of four', () => {
-  const data = new Float32Array(40 * 30);
-  for (let y = 5; y < 25; y += 1) data.fill(1, y * 40 + 6, y * 40 + 34);
-  const source = createSelectionFromMask(40, 30, data);
-  vi.mocked(growSelection).mockClear();
-  vi.mocked(shrinkSelection).mockClear();
-  refinementMask(source, 'smooth', 3);
-  expect(vi.mocked(growSelection).mock.calls.length + vi.mocked(shrinkSelection).mock.calls.length).toBe(3);
-  expect(vi.mocked(shrinkSelection).mock.calls.map(call => [call[1], call[2]])).toEqual([[6, true]]);
-});
-
-it('keeps Smooth bit for bit equal to the four-pass chain on border, antialiased and random masks', () => {
-  let seed = 12345;
-  const random = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
-  const width = 97;
-  const height = 61;
-  const shapes: Float32Array[] = [];
-  // Touches the left and top canvas edges (edge lock), with an antialiased rim.
-  const border = new Float32Array(width * height);
-  for (let y = 0; y < 40; y += 1) for (let x = 0; x < 55; x += 1) border[y * width + x] = x === 54 || y === 39 ? 0.5 : 1;
-  shapes.push(border);
-  // Touches all four sides with holes and stray pixels.
-  const full = new Float32Array(width * height).fill(1);
-  for (let i = 0; i < 300; i += 1) full[Math.floor(random() * full.length)] = 0;
-  shapes.push(full);
-  // Random fractional coverage blobs inside the canvas.
-  const blobs = new Float32Array(width * height);
-  for (let y = 8; y < 52; y += 1) for (let x = 9; x < 88; x += 1) blobs[y * width + x] = random() < 0.7 ? random() : 0;
-  shapes.push(blobs);
-  for (const shape of shapes) {
-    const source = createSelectionFromMask(width, height, shape, 1.5);
-    for (const radius of [0, 1, 2.6, 3, 9, 20, 40, 150, -2]) {
-      const smooth = refinementMask(source, 'smooth', radius);
-      const chained = fourPassSmooth(source, radius);
-      expect(smooth.data).toEqual(chained.data);
-      expect(smooth.bounds).toEqual(chained.bounds);
-      expect([smooth.width, smooth.height, smooth.feather]).toEqual([chained.width, chained.height, chained.feather]);
-    }
-  }
+  expect(grow).toEqual(expected[0]);
+  expect(shrink).toEqual(expected[1]);
 });
 
 // Refine Edge end to end on synthetic shapes, with the CPU twin of the GPU edge refiner
