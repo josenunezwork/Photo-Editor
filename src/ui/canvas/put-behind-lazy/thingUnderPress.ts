@@ -4,8 +4,11 @@ import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePar
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { srgbToLinear } from '@/lib/color/color';
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { deepestPoint } from '@/lib/segmentation/sam2EdgeRefine';
 import { createSubjectSelection } from '@/lib/selection/subjectSelection';
 import type { Document } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 
 import { edgeFromPhoto, type LinearColor } from './inFrontEdge';
@@ -122,6 +125,61 @@ export interface ThingUnderPress {
 
 export interface FinderDownload { readonly loaded: number; readonly total: number }
 
+/** The picture without the layer, which may lie over what is looked for. */
+function pictureWithout(document: Document, layerId: string, renderer: Compositor) {
+  const picture: Document = {
+    ...document, selection: null, revision: nextTransientRenderRevision(document.revision),
+    layers: document.layers.map((layer) => (layer.id === layerId ? { ...layer, visible: false } : layer)),
+  };
+  const read = (edge: number) => {
+    const { data, ...size } = renderer.captureCompositeSample(picture, edge);
+    return { ...size, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+  };
+  return { picture, read, press: { sampleKey: `${document.id}:${String(document.revision)}:without:${layerId}`, docWidth: document.width, docHeight: document.height } };
+}
+
+/** A part of a mark smaller than this share of its largest part is a crumb; no more parts than this are looked at. */
+const CRUMB = 0.02, PARTS = 4;
+/** This much of an answer, away from the layer, must be what was marked for the two to be the same thing. */
+const SAME_THING = 0.7;
+
+/**
+ * What somebody has marked already, to stand in front of the layer. A layer that lies on the thing cuts its shape out of
+ * the mark, so there the finder answers for the same thing in the picture without the layer; elsewhere the mark is kept.
+ * `letters` is the colour that will stand behind it, null where nothing will.
+ */
+export async function markedInFront(
+  document: Document, layer: Layer, marked: Float32Array, renderer: Compositor, signal: AbortSignal,
+  letters: LinearColor | null = colorOf(document, layer.id, renderer),
+): Promise<Float32Array> {
+  const { height, width } = document, { press, read } = pictureWithout(document, layer.id, renderer);
+  const { x, y, w, h } = layerDocumentBounds(layer), rim = Math.ceil(Math.max(width, height) * 0.01);
+  const left = Math.max(0, Math.floor(x) - rim), right = Math.min(width, Math.ceil(x + w) + rim), top = Math.max(0, Math.floor(y) - rim), foot = Math.min(height, Math.ceil(y + h) + rim);
+  const under = (at: number) => { const px = at % width, py = (at - px) / width; return px >= left && px < right && py >= top && py < foot; };
+  const { selectAskObject } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
+  const { components, labels } = labelComponents(Uint8Array.from(marked, (value) => (value >= 0.5 ? 1 : 0)), width, height);
+  const parts = [...components].sort((a, b) => b.pixels - a.pixels).slice(0, PARTS);
+  const whole = marked.slice();
+  let looked = false;
+  for (const { box, id, pixels } of parts) {
+    if (pixels < parts[0]!.pixels * CRUMB || box.x >= right || box.x + box.width <= left || box.y >= foot || box.y + box.height <= top) continue;
+    const { point } = deepestPoint(Uint8Array.from(labels, (label) => (label === id ? 1 : 0)), width, box)!;
+    const answer = await selectAskObject({ ...press, read: () => read(SAMPLE_EDGE), readAt: read, points: [point], mode: 'click', signal });
+    signal.throwIfAborted();
+    const found = answer.ok ? answer.mask : (await thingUnderPress(document, layer.id, point, renderer, signal, { guess: true })).inFront;
+    signal.throwIfAborted();
+    let away = 0, same = 0;
+    if (found) for (let i = 0; i < found.length; i += 1) if (found[i]! >= 0.5 && !under(i)) { away += 1; if (marked[i]! >= 0.5) same += 1; }
+    if (!found || same < away * SAME_THING) continue;
+    for (let py = top; py < foot; py += 1) for (let i = py * width + left; i < py * width + right; i += 1) {
+      if (labels[i] === id || (!looked && marked[i]! < 0.5)) whole[i] = 0;
+      whole[i] = Math.max(whole[i]!, found[i]!);
+    }
+    looked = true;
+  }
+  return edgeFromPhoto(whole, read(Math.max(width, height)), letters, signal);
+}
+
 /**
  * What stands under a press. It is looked for in the picture without the layer, which may lie over it: first with the
  * object finder where this device has it (or the person has just said yes to its download), then as the photo's subject,
@@ -131,16 +189,7 @@ export async function thingUnderPress(
   document: Document, layerId: string, point: Point, renderer: Compositor, signal: AbortSignal,
   { guess = false, onDownload }: { readonly guess?: boolean; readonly onDownload?: (progress: FinderDownload) => void } = {},
 ): Promise<ThingUnderPress> {
-  const { height, width } = document;
-  const picture: Document = {
-    ...document, selection: null, revision: nextTransientRenderRevision(document.revision),
-    layers: document.layers.map((layer) => (layer.id === layerId ? { ...layer, visible: false } : layer)),
-  };
-  const read = (edge: number) => {
-    const { data, ...size } = renderer.captureCompositeSample(picture, edge);
-    return { ...size, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
-  };
-  const press = { sampleKey: `${document.id}:${String(document.revision)}:without:${layerId}`, docWidth: width, docHeight: height };
+  const { height, width } = document, { picture, press, read } = pictureWithout(document, layerId, renderer);
   let finder: ThingUnderPress['finder'] = 'used';
   const none = () => ({ inFront: null, finder });
   const withEdge = async (part: Float32Array): Promise<ThingUnderPress> => {
