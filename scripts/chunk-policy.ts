@@ -194,12 +194,26 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
   // The top bar holds the seat; the picture in it arrives after the photo.
+  'menu-rare-paste-adjustments': [
+    'src/lib/effect/copiedAdjustments.ts',
+    'src/ui/canvas/photoVersionPictures.ts',
+    'src/ui/dialogs/PasteAdjustmentsDialog.tsx',
+    'src/ui/dialogs/pasteAdjustments.ts',
+    'src/ui/dialogs/pasteAdjustmentsCopy.ts',
+  ],
   'menu-rare-drag-out': [
     'src/ui/canvas/hooks/dragOutFile.ts',
     'src/ui/layout/PhotoDragOut.tsx',
     'src/ui/layout/photoDragOutCopy.ts',
   ],
   'menu-rare-openraster': ['src/lib/project/openRaster.ts'],
+  'menu-rare-svg': [
+    'src/lib/image/svgPicture.ts',
+    'src/lib/vector/svgPathData.ts',
+    'src/lib/vector/svgShapes.ts',
+    'src/ui/canvas/hooks/openSvg.ts',
+  ],
+  'menu-rare-svg-export': ['src/lib/project/svgCopy.ts', 'src/lib/project/svgExport.ts', 'src/ui/canvas/hooks/svgLayeredFile.ts'],
   // Opens what fits of a document that is too large to open whole.
   'menu-rare-oversized-open': [
     'src/lib/project/oversizedArchive.ts',
@@ -221,6 +235,15 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-match-color': [
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
     'src/ui/canvas/pixelOps/matchColorRun.ts',
+  ],
+  'menu-rare-find-specks': [
+    'src/lib/specks/speckAmount.ts',
+    'src/lib/specks/speckPatches.ts',
+    'src/ui/canvas/find-specks-lazy/FindSpecks.tsx',
+    'src/ui/canvas/find-specks-lazy/commitCleanedSpecks.ts',
+    'src/ui/canvas/find-specks-lazy/findSpecksCopy.ts',
+    'src/ui/canvas/find-specks-lazy/speckRings.ts',
+    'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
 } as const);
@@ -297,7 +320,9 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/displayPyramid.ts',
   'src/engine/gl/draftDownsample.ts',
   'src/engine/gl/separableResample.ts',
+  'src/engine/layerRim.ts',
   'src/engine/placedLayerCopies.ts',
+  'src/engine/rimPainter.ts',
   'src/engine/shaders/ops/edgeSafeDetail.ts',
   'src/lib/layer/placedCopySize.ts',
 ] as const);
@@ -532,6 +557,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/layerOpacityDraft.ts',
   'src/state/layerStateHelpers.ts',
   'src/state/libraryStore.ts',
+  'src/state/parkedTabCommands.ts',
   'src/state/savedSelectionHistory.ts',
   'src/state/selectionMemoryBilling.ts',
   'src/state/slices/annotationSlice.ts',
@@ -1093,7 +1119,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/useExportPreviewEncodes.ts',
   'src/ui/dialogs/ExportPreviewDivider.tsx',
   'src/ui/dialogs/exportPreviewState.ts',
-  'src/ui/dialogs/useExportFormatSizes.ts',
+  'src/ui/dialogs/useExportChoiceSizes.ts',
+  'src/ui/dialogs/exportChoiceFile.ts',
   'src/ui/dialogs/useExportPreviewDetail.ts',
   'src/ui/dialogs/useExportDeliveryReceipt.ts',
   'src/ui/dialogs/exportDeliveryReceiptModel.ts',

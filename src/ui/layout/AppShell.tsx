@@ -2,6 +2,7 @@ import { WaitBlock, WaitLine } from '@/ui/primitives/Waiting';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
+import { keepNoticesClearOfBars } from './noticeClearance';
 import { useAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { SystemMenuSeat } from './SystemMenuSeat';
@@ -816,6 +817,7 @@ export function AppShell() {
   usePhotoPressFocus();
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const [noticeSeat, setNoticeSeat] = useState<HTMLDivElement | null>(null);
+  useEffect(() => (noticeSeat ? keepNoticesClearOfBars(noticeSeat) : undefined), [noticeSeat]);
   const outsideNotice = useContext(EditorNoticeContentContext);
   useAskStageFit(!hubOpen && agentWorkspaceActive && agentWorkspaceSurface === 'ask' && !agentSheetViewport, canvasStageRef);
   const agentWorkspaceHostRef = useRef<HTMLDivElement | null>(null);

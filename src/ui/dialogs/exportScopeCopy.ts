@@ -1,5 +1,5 @@
 export const EXPORT_SCOPE_COPY = {
-  unavailableLabel: 'Unavailable export scopes',
+  unavailableLabel: 'What cannot be exported now',
   selectionLabel: 'Selection',
   selectionUnavailableReason: 'Make a selection first.',
   layerLabel: 'Layer',

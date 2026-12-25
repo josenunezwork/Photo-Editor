@@ -1391,6 +1391,8 @@ GIMP GEGL ops on the mask (`gimp:grow`, `gimp:shrink`, `gimp:border`):
 
 CPU: a separable horizontal-then-vertical 1-D max/min over the radius is an adequate approximation; exact GEGL uses
 a true 2-D circular/diamond element.
+Select > Modify uses an octagon for Grow and Shrink (`src/lib/selection/roundSelectionResize.ts`) and a per-pixel majority
+for Smooth (`smoothSelection.ts`), both as Photoshop does; cut-out and Ask code keeps the square max/min.
 
 ## 5.7 Mask combination (Add / Subtract / Intersect / Replace)
 

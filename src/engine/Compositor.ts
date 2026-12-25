@@ -55,9 +55,11 @@ import {
 import { CoveragePatches, type CoverageSource } from './coveragePatches';
 import { CompositorReadback, loadAsyncTextureReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
 import { placedCopySize } from '@/lib/layer/placedCopySize';
+import { isTurned, sharedRimKey } from './layerRim';
 import { PlacedLayerCopies } from './placedLayerCopies';
 import { regridLayer } from './regridLayer';
-import { maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
+import { closingStroke, RimPainter } from './rimPainter';
+import { effectReach, maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligible } from './groupCompositing';
 import { buildParentById, describeLayerTreeForBackdrop, describeSequenceEntry, isGroupDescendant, type BackdropKeySources } from './backdropKeys';
@@ -345,6 +347,7 @@ export class Compositor {
   /** What the pixels `drawLayer` last drew depend on beyond the layer's own texture. */
   private placedSourceKey = '';
   private earlierPlacedSampling = false;
+  private readonly rims: RimPainter;
   /** The layer whose box is being dragged to a new size, for the frame being drawn only. */
   private resizingLayerIds: readonly string[] = [];
   /** Moves on a full invalidation only, so painting one layer does not remake the copies of the others. */
@@ -571,6 +574,7 @@ export class Compositor {
         base, target, layerTexture, layer, document, layerIsDocument, clipBase,
       ) => this.drawTextureLayer(base, target, layerTexture, layer, document, layerIsDocument, clipBase),
       (source, destination) => this.copyTexture(source, destination));
+      this.rims = new RimPainter(this.gl, this.pool, this.quad, () => this.activeDocumentCoordFrame);
       this.placedCopies = new PlacedLayerCopies(this.gl, this.quad, this.formats, () => this.resources.allocationStats().estimatedTextureBytes);
     } finally {
       endDeferredLinks();
@@ -3419,6 +3423,7 @@ export class Compositor {
     this.readback.dispose();
     this.layerStyles.dispose();
     this.placedCopies?.dispose();
+    this.rims?.dispose();
     this.presentProgram.destroy();
     this.comparisonOverlayProgram.destroy();
     this.adjustmentMixProgram.destroy();
@@ -6445,15 +6450,19 @@ export class Compositor {
     return this.readTextureSrgb(composite.texture, document.width, document.height, false);
   }
 
-  /** The composite as it was drawn before 2026-12-16, for checking a document against pixels saved then. */
+  /**
+   * The composite as it was drawn earlier, for checking a document against pixels saved then: with a turned layer, as
+   * before its rim was smooth (2026-12-24); without one, as before small layers were averaged (2026-12-16).
+   */
   readEarlierCompositePixelsSrgb(document: Document): ReadbackPixels {
-    this.earlierPlacedSampling = true;
+    this.rims.stepped = document.layers.some(isTurned);
+    this.earlierPlacedSampling = !this.rims.stepped;
     this.invalidate();
     this.layerStyles?.invalidateAll();
     try {
       return this.readCompositePixelsSrgb(document);
     } finally {
-      this.earlierPlacedSampling = false;
+      this.earlierPlacedSampling = this.rims.stepped = false;
       this.invalidate();
       this.layerStyles?.invalidateAll();
     }
@@ -6853,6 +6862,8 @@ export class Compositor {
     this.maskMoved(layerId);
     this.bumpLayerSourceRevision(layerId);
   }
+
+  readonly effectReach = effectReach;
 
   /** Cuts or widens a layer and its mask to whole pixels of its own; what lies outside is lost, new room is empty. */
   regridLayer(layer: Layer, rect: { x: number; y: number; w: number; h: number }): void {
@@ -7257,6 +7268,22 @@ export class Compositor {
     variant: CompositeVariant,
     existingParentById?: ReadonlyMap<string, string | null>,
   ): boolean {
+    const styled = variant === 'full' && this.hasActiveStyles(baseLayer);
+    const draw = (into: Framebuffer) => this.drawClippingRunInto(backdrop, into, baseLayer, clippedLayers, document, variant, styled, existingParentById);
+    // The clipped layers lie on the base's stroke too, so an opaque one leaves no rim to fade.
+    return styled && !closingStroke(baseLayer) ? this.rims.paintBothSides(backdrop, target, this.effectRoom(baseLayer, document, variant)?.layer ?? baseLayer, document, draw) : draw(target);
+  }
+
+  private drawClippingRunInto(
+    backdrop: Framebuffer,
+    target: Framebuffer,
+    baseLayer: Layer,
+    clippedLayers: readonly Layer[],
+    document: Document,
+    variant: CompositeVariant,
+    styled: boolean,
+    existingParentById?: ReadonlyMap<string, string | null>,
+  ): boolean {
     let runA: Framebuffer | null = null;
     let runB: Framebuffer | null = null;
     let clipBase: Framebuffer | null = null;
@@ -7284,10 +7311,12 @@ export class Compositor {
       let write = runB;
       const parentById = !this.regionReplayActive ? (existingParentById ?? buildParentById(document)) : undefined;
       let runBackdropKey: string | null = !this.regionReplayActive
-        ? `clip:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
+        ? `clip${this.rims.sideOf(baseLayer.id) ?? ''}:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
         : null;
 
-      const baseStep = this.drawLayerEntry(read, write, isolatedBase, document, variant, null, runBackdropKey, parentById);
+      const run = this.rims.startRun(styled ? null : baseLayer.id,
+        () => this.drawLayerEntry(read, write, isolatedBase, document, variant, null, runBackdropKey, parentById));
+      const baseStep = run.drawn;
       if (baseStep.drawCount === 0) {
         return false;
       }
@@ -7328,7 +7357,7 @@ export class Compositor {
         styles: [],
       };
 
-      return this.drawTextureLayer(backdrop, target, read.texture, runLayer, document, true, null);
+      return run.finish(() => this.drawTextureLayer(backdrop, target, read.texture, runLayer, document, true, null));
     } finally {
       if (clipBase) this.pool.release(clipBase);
       if (runB) this.pool.release(runB);
@@ -7428,6 +7457,7 @@ export class Compositor {
           // Blend If changes the composed result without changing any raster source, and this key
           // deliberately does not trust document.revision alone — omitting it renders a stale frame.
           layer.blendIf ? JSON.stringify(layer.blendIf) : '',
+          sharedRimKey(layer, document),
         ].join(':');
       });
     return `${document.id}:${document.revision}:${descendants.join('|')}`;
@@ -7524,6 +7554,12 @@ export class Compositor {
     }
   }
 
+  private effectRoom(layer: Layer, document: Document, variant: CompositeVariant): ReturnType<typeof shapeEffectRoom> {
+    const texture = variant === 'full' ? this.resources.getTexture(layer.id) : null;
+    const { fullWidth, fullHeight } = this.activeDocumentCoordFrame ?? { fullWidth: document.width, fullHeight: document.height };
+    return texture && shapeEffectRoom(layer, { w: texture.width, h: texture.height }, { w: fullWidth, h: fullHeight }, document, this.caps.maxTextureSize);
+  }
+
   private drawLayer(
     base: Framebuffer,
     target: Framebuffer,
@@ -7535,9 +7571,7 @@ export class Compositor {
     const layerTexture = this.resources.getTexture(layer.id);
     if (!layerTexture) return false;
     const revision = this.sourceRevisions.get(layer.id) ?? 0;
-    const { fullWidth, fullHeight } = this.activeDocumentCoordFrame ?? { fullWidth: document.width, fullHeight: document.height };
-    const room = variant === 'full' ? shapeEffectRoom(layer, { w: layerTexture.width, h: layerTexture.height },
-      { w: fullWidth, h: fullHeight }, document, this.caps.maxTextureSize) : null;
+    const room = this.effectRoom(layer, document, variant);
     if (!room) return this.drawLayerFrom(base, target, layer, layerTexture, revision, document, variant, clipBase);
     const { rect, partOf } = room;
     const placedRevision = `${revision}@${rect.x},${rect.y}${partOf ? `/${partOf.width}x${partOf.height}` : ''}`;
@@ -7622,6 +7656,7 @@ export class Compositor {
           maskTexture: rawMask,
           effectsKey: this.resizingLayerIds.includes(layer.id) ? `${effectsKey}|resizing` : effectsKey,
           exactSpatialOps: this.ops.isExactSpatialOps?.() ?? false,
+          rims: this.rims,
         });
       }
       this.layerStyles?.invalidateLayer(layer.id);
@@ -7705,6 +7740,8 @@ export class Compositor {
     if (inverseHomography) {
       this.compositeProgram.setUniform('uInverseHomography', homographyToColumnMajor(inverseHomography, this.homographyScratch));
     }
+
+    this.rims?.setLayer(this.compositeProgram, layer, document, layerIsDocument);
 
     this.compositeProgram.setUniform('uPremultiplied', { kind: 'int', value: premultiplied ? 1 : 0 });
     this.compositeProgram.setUniform('uOpacity', layer.opacity);

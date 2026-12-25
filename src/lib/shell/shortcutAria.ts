@@ -11,6 +11,8 @@ const PRIMARY_SHORTCUT_KEYS = [
   'save',
   'export',
   'copyEditorHandoffPack',
+  'copyAdjustments',
+  'pasteAdjustments',
   'cut',
   'copy',
   'undo',

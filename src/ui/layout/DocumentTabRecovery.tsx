@@ -2,6 +2,7 @@ import { TriangleAlert, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DOCUMENT_TAB_RECOVERY_COPY as COPY } from './documentTabRecoveryCopy';
+import { EditorNotice } from './EditorNoticeSeat';
 import type { DocumentTabRecoveryView } from './useDocumentTabRecovery';
 
 export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
@@ -10,13 +11,13 @@ export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
   onDismiss: (view: DocumentTabRecoveryView) => void;
 }) {
   return (
-    <div className="pointer-events-none absolute inset-x-2 top-full z-20 flex justify-center pt-2">
+    <EditorNotice>
       <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
         {view && !view.pending ? `${view.heading}. ${view.reason}` : ''}
       </span>
       {view ? (
         <section aria-label={COPY.label} data-document-tab-recovery
-          className="pointer-events-auto max-h-[min(50vh,20rem)] w-full max-w-lg overflow-y-auto rounded-floating border border-warn-border bg-panel px-3 py-2 text-[12px] leading-4 text-primary shadow-floating"
+          className="pointer-events-auto max-h-[12.5rem] w-full max-w-lg overflow-y-auto rounded-floating border border-warn-border bg-panel px-3 py-2 text-[12px] leading-4 text-primary shadow-floating"
           onKeyDown={(event) => {
             if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
               event.preventDefault(); event.stopPropagation(); onDismiss(view);
@@ -45,6 +46,6 @@ export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
           ) : null}
         </section>
       ) : null}
-    </div>
+    </EditorNotice>
   );
 }

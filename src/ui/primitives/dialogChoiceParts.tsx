@@ -14,6 +14,8 @@ export interface DialogChoice<T extends string> {
   hint?: string;
   /** A measured figure under the hint. Null keeps its line empty until it is known, so nothing moves when it arrives. */
   figure?: string | null;
+  /** The figure is from before the last change; the new one is on its way. */
+  figureStale?: boolean;
   icon?: LucideIcon;
   disabled?: boolean;
 }
@@ -105,7 +107,7 @@ export function DialogChoiceCards<T extends string>({
               <span className="max-w-full truncate text-[13px] font-medium text-primary">{choice.label}</span>
               {choice.hint ? <span className="max-w-full text-[11px] leading-4 text-muted">{choice.hint}</span> : null}
               {choice.figure === undefined ? null : <span className="numeric h-4 max-w-full whitespace-nowrap text-[11px] leading-4 tabular-nums text-secondary">
-                {choice.figure === null ? null : <span className="animate-fade-in">{choice.figure}</span>}
+                {choice.figure === null ? null : <span className={`animate-fade-in${choice.figureStale ? ' opacity-50' : ''}`}>{choice.figure}</span>}
               </span>}
               {selected ? (
                 <span

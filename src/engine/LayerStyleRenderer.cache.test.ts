@@ -671,6 +671,7 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; rgba8Only?: 
     },
     deleteFramebuffer: () => { counters.deleteFramebuffer += 1; },
     bindFramebuffer: (_target: number, fbo: MockFbo | null) => { boundFbo = fbo; },
+    readPixels: () => {},
     framebufferTexture2D: (_target: number, _attachment: number, _texTarget: number, tex: MockTex | null) => {
       if (boundFbo) boundFbo.colorTex = tex;
     },
@@ -790,14 +791,14 @@ describe('LayerStyleRenderer cache & direct-to-target rendering', () => {
       doc3b.revision = doc3.revision + 1;
       compositor.composite(doc3b);
 
-      expect(mock.counters.draws).toBe(6); // cut out + shadowOver + layer + strokeOver + fade back + TOP (BG skipped via prefixComposite)
+      expect(mock.counters.draws).toBe(7); // cut out + shadowOver + layer + strokeOver + fade + put back + TOP (BG skipped via prefixComposite)
       expect(mock.counters.createFramebuffer).toBe(0);
       expect(mock.counters.checkFramebufferStatus).toBe(0);
       expect(mock.counters.getParameter).toBe(0);
       expect(mock.counters.drawsByProgram.get('style-alpha') ?? 0).toBe(0);
       expect(mock.counters.drawsByProgram.get('gaussian-blur') ?? 0).toBe(0);
       expect(mock.counters.drawsByProgram.get('style-stroke') ?? 0).toBe(0);
-      expect(mock.counters.drawsByProgram.get('style-fade')).toBe(2);
+      expect(mock.counters.drawsByProgram.get('style-fade')).toBe(3);
 
       // Editing Drop Shadow color/opacity STILL hits the cache
       mock.resetCounters();

@@ -7,6 +7,12 @@ export class FboPool {
   /** Bounds retained idle GPU allocations when document dimensions churn. */
   private static readonly MAX_IDLE_FRAMEBUFFERS = 32;
   /**
+   * Below this many bytes a framebuffer counts toward {@link MAX_IDLE_FRAMEBUFFERS} by its share of them, though never
+   * less than 1/8. Twenty styled layers of different sizes use about 75 small ones a frame, and a plain count destroyed
+   * and re-created half of them every time. The bound on bytes is what it was: 32 of this size.
+   */
+  private static readonly SMALL_BYTES = 4 * 1024 * 1024;
+  /**
    * Byte bound on the idle set, because the count bound above cannot see size:
    * a 64x64 idle framebuffer and a 4096x3072 RGBA16F one each cost it exactly
    * 1, so the same 32 slots are 12 MiB of one document and 3 GiB of another.
@@ -264,7 +270,7 @@ export class FboPool {
   }
 
   private pruneIdle(): void {
-    while (this.available.size > FboPool.MAX_IDLE_FRAMEBUFFERS) {
+    while (this.available.size > FboPool.MAX_IDLE_FRAMEBUFFERS && this.idleCount() > FboPool.MAX_IDLE_FRAMEBUFFERS) {
       if (!this.evictOldestIdle(false)) return;
     }
 
@@ -299,6 +305,12 @@ export class FboPool {
     }
     oldest.destroy();
     return true;
+  }
+
+  private idleCount(): number {
+    let count = 0;
+    for (const framebuffer of this.available) count += Math.min(1, Math.max(1 / 8, this.bytesOf(framebuffer) / FboPool.SMALL_BYTES));
+    return count;
   }
 
   private idleBytes(): number {

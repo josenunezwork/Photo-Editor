@@ -1,126 +1,154 @@
-import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Check } from 'lucide-react';
 
+import type { ExportFormat } from '@/lib/export/exportFormats';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { choiceCard } from '@/ui/primitives/choiceCard';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { Slider } from '@/ui/primitives/Slider';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { DialogDetails, DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
-import { EXPORT_PREVIEW_SEAT_CLASS, type ExportEncodingComparisonProps } from '@/ui/dialogs/exportEncodingComparisonOwner';
+import { EXPORT_PREVIEW_SEAT_CLASS, type ComparedEncoding, type ComparedFile, type ExportEncodingComparisonProps } from '@/ui/dialogs/exportEncodingComparisonOwner';
+import { exportFormatUsesQuality } from '@/ui/dialogs/exportFormatSetModel';
+import { ExportPreviewToolbar } from '@/ui/dialogs/ExportPreviewToolbar';
+import { createExportPreviewView } from '@/ui/dialogs/exportPreviewView';
+import { PREVIEW_PLATE_CLASS, PreviewBusy, exportSizeText } from '@/ui/dialogs/exportPreviewStatus';
 import { ExportPreviewViewport } from '@/ui/dialogs/ExportPreviewViewport';
-import { EXPORT_ENCODING_COMPARISON_COPY as COPY, exportEncodingByteDifference, exportEncodingDescription } from './exportEncodingComparisonCopy';
-import { exportEncodingFitsComparison, releaseHeldExportEncoding, type HeldExportEncoding } from './exportEncodingComparisonModel';
+import { EXPORT_ENCODING_COMPARISON_COPY as COPY } from './exportEncodingComparisonCopy';
 
-const QUIET_ACTION_CLASS = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
+type Side = 0 | 1;
+type Pair = readonly [ComparedEncoding, ComparedEncoding];
+const other = (side: Side): Side => side === 0 ? 1 : 0;
+const usesQuality = (format: ExportFormat) => exportFormatUsesQuality(format, 'white');
+const sameEncoding = (a: ComparedEncoding, b: ComparedEncoding) => a.format === b.format && (a.quality === b.quality || !usesQuality(a.format));
 
-/** One owned URL keeps one settled encoding; current-preview URL replacement cannot dispose the reference. */
-export function ExportEncodingComparison({ binding, publication, publicationNotice, isCurrent, restoreSettings, exporting, backdrop, view: place, ownerRef, children }: ExportEncodingComparisonProps) {
-  const referenceRef = useRef<HeldExportEncoding | null>(null);
-  const holdButtonRef = useRef<HTMLButtonElement>(null);
-  const referenceActionsRef = useRef<HTMLSpanElement>(null);
-  const viewControlsRef = useRef<HTMLSpanElement>(null);
-  const [reference, setReference] = useState<HeldExportEncoding | null>(null);
-  const [view, setView] = useState('current');
-  const [notice, setNotice] = useState('');
-  const [displayFailed, setDisplayFailed] = useState(false);
-  const current = publication && isCurrent(publication) ? publication : null;
-  const held = reference?.asset.binding === binding ? reference : null;
-  const holdReason = !current ? publicationNotice ?? COPY.waiting : !exportEncodingFitsComparison(current) ? COPY.limit : null;
+/** How long a quality must hold before it is encoded. */
+const ENCODE_SETTLE_MS = 120;
+/** A press that moves further than this drags the picture instead of choosing it. */
+const CLICK_SLOP = 4;
 
-  useImperativeHandle(ownerRef, () => ({ retire: () => {
-    const previous = referenceRef.current;
-    referenceRef.current = null;
-    releaseHeldExportEncoding(previous);
-    const focused = document.activeElement;
-    if (previous && (referenceActionsRef.current?.contains(focused)
-      || (viewControlsRef.current?.contains(focused) && focused?.getAttribute('aria-label') === COPY.reference))) {
-      holdButtonRef.current?.focus();
-    }
-    setReference(null);
-    setView('current');
-    setDisplayFailed(false);
-    if (previous) setNotice(COPY.retired);
-  } }), []);
+/** The file for one side. The last one stays, marked old, until the next is ready. */
+function useComparedFile(encoding: ComparedEncoding, settings: string, encode: ExportEncodingComparisonProps['encode']) {
+  const [made, setMade] = useState<{ key: string; file: ComparedFile | null; url: string | null } | null>(null);
+  const encodeRef = useRef(encode);
+  encodeRef.current = encode;
+  const { format } = encoding;
+  const quality = usesQuality(format) ? encoding.quality : 1;
+  const key = JSON.stringify([settings, format, quality]);
+  const first = made === null;
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void encodeRef.current({ format, quality }, controller.signal).catch(() => null).then((file) => {
+        if (!controller.signal.aborted) setMade({ key, file, url: file && URL.createObjectURL(file.blob) });
+      });
+    }, first ? 0 : ENCODE_SETTLE_MS);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `first` only sets the wait of the encode that `key` starts.
+  }, [format, key, quality]);
+  useEffect(() => () => { if (made?.url) URL.revokeObjectURL(made.url); }, [made]);
+  return { file: made?.file ?? null, url: made?.url ?? null, settled: made?.key === key };
+}
 
+/** Two pictures of the same place, each with its format, quality and size. The chosen one is what Export writes. */
+export function ExportEncodingComparison({ current, formats, settings, startQuality, encode, onChoose, onClose, exporting, backdrop }: ExportEncodingComparisonProps) {
+  const [view] = useState(() => {
+    const created = createExportPreviewView();
+    // Compression shows at the file's own pixels, not in a fitted picture.
+    created.actual();
+    return created;
+  });
+  const [chosen, setChosen] = useState<Side>(0);
+  const [pair, setPair] = useState<Pair>(() => {
+    const format: ExportFormat = current.format === 'jpeg' ? 'webp' : 'jpeg';
+    return [current, { format, quality: startQuality(format) }];
+  });
+  const put = (side: Side, encoding: ComparedEncoding) => setPair((now) => side === 0 ? [encoding, now[1]] : [now[0], encoding]);
+  // The settings beside the pictures can change the export too; the chosen picture follows them.
+  const { format, quality } = current;
   useLayoutEffect(() => {
-    if (referenceRef.current && referenceRef.current.asset.binding !== binding) ownerRef.current?.retire();
-  }, [binding, ownerRef]);
-
-  useLayoutEffect(() => () => {
-    const previous = referenceRef.current;
-    referenceRef.current = null;
-    releaseHeldExportEncoding(previous);
-  }, []);
-
-  const hold = () => {
-    if (!publication || !isCurrent(publication) || !exportEncodingFitsComparison(publication)) {
-      setNotice(holdReason ?? COPY.waiting);
-      return;
-    }
-    let next: HeldExportEncoding;
-    try {
-      next = { asset: publication, url: URL.createObjectURL(publication.blob) };
-    } catch {
-      setNotice(COPY.failed);
-      return;
-    }
-    if (!isCurrent(publication)) { releaseHeldExportEncoding(next); setNotice(COPY.waiting); return; }
-    const previous = referenceRef.current;
-    referenceRef.current = next;
-    releaseHeldExportEncoding(previous);
-    setReference(next);
-    setDisplayFailed(false);
-    setNotice(COPY.held);
+    if (!sameEncoding(pair[chosen], { format, quality })) put(chosen, { format, quality });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a change of the export itself moves the chosen picture.
+  }, [format, quality]);
+  const left = useComparedFile(pair[0], settings, encode);
+  const right = useComparedFile(pair[1], settings, encode);
+  const cards = useRef<(HTMLButtonElement | null)[]>([]);
+  const pressRef = useRef<{ x: number; y: number } | null>(null);
+  const choose = (side: Side) => {
+    if (exporting || side === chosen) return;
+    setChosen(side);
+    onChoose(pair[side]);
   };
+  const move = (event: KeyboardEvent) => {
+    if (!event.key.startsWith('Arrow') || exporting) return;
+    event.preventDefault();
+    cards.current[other(chosen)]?.focus();
+    choose(other(chosen));
+  };
+  const rest = other(chosen);
 
-  const clear = () => {
-    const previous = referenceRef.current;
-    referenceRef.current = null;
-    releaseHeldExportEncoding(previous);
-    if (referenceActionsRef.current?.contains(document.activeElement)) holdButtonRef.current?.focus();
-    setReference(null);
-    setView('current');
-    setDisplayFailed(false);
-    setNotice(COPY.cleared);
+  const picture = (side: Side) => {
+    const encoding = pair[side];
+    const { file, url, settled } = side === 0 ? left : right;
+    const name = COPY.pictures[side]!;
+    const label = EXPORT_IMAGE_COPY.formatNames[encoding.format];
+    const lossy = usesQuality(encoding.format);
+    const figure = `${Math.round(encoding.quality * 100).toString()}%`;
+    return <div className="flex min-h-0 min-w-0 flex-col gap-1.5" data-export-compared={encoding.format} key={side}>
+      {/* The card under the picture is the control; pressing the picture itself is its larger target for a mouse. */}
+      <div className="min-h-0 flex-1"
+        onClick={(event) => {
+          const from = pressRef.current;
+          if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) <= CLICK_SLOP) choose(side);
+        }}
+        onPointerDownCapture={(event) => { pressRef.current = { x: event.clientX, y: event.clientY }; }}
+        role="presentation" title={side === chosen ? undefined : COPY.choose}>
+        <ExportPreviewViewport alt={`${name}, ${label}`} backdrop={backdrop} label={name} size={null} src={url} updating={!settled} view={view}>
+          <PreviewBusy active={!settled} label={COPY.working} />
+          {file?.part ? <div className={`${PREVIEW_PLATE_CLASS} bottom-3 left-3`}>{COPY.part}</div> : null}
+          {settled && !file ? <p className="absolute inset-x-4 top-1/3 text-center text-[12px] leading-4 text-secondary" role="alert">{COPY.failed}</p> : null}
+        </ExportPreviewViewport>
+      </div>
+      <button aria-checked={side === chosen} aria-disabled={exporting || undefined}
+        className={`${choiceCard(side === chosen)} flex h-10 shrink-0 items-center gap-2 rounded px-3 text-left`}
+        onClick={() => choose(side)} onKeyDown={move} ref={(node) => { cards.current[side] = node; }}
+        role="radio" tabIndex={side === chosen ? 0 : -1} type="button">
+        <span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${side === chosen ? 'bg-action text-on-action' : 'bg-control-fill-hover'}`}>
+          {side === chosen ? <Check className="h-2.5 w-2.5" strokeWidth={3} /> : null}
+        </span>
+        <span className="text-[13px] font-medium text-primary">{label}</span>
+        {lossy ? <span className="numeric text-[12px] tabular-nums text-secondary">{figure}</span> : null}
+        <span className={`numeric ml-auto whitespace-nowrap text-[15px] font-semibold tabular-nums text-primary ${settled ? '' : 'opacity-50'}`}>{file ? exportSizeText(file.size) : '—'}</span>
+      </button>
+      <div className="flex h-6 shrink-0 items-center px-1">
+        {lossy ? <div className="min-w-0 flex-1"><Slider disabled={exporting} label={COPY.quality(name)} max={100} min={1}
+          onChange={(value) => {
+            const next = { format: encoding.format, quality: value / 100 };
+            put(side, next);
+            if (side === chosen) onChoose(next);
+          }} value={Math.round(encoding.quality * 100)} valueText={figure} /></div>
+          : <span className="truncate text-[11px] leading-4 text-muted">{COPY.lossless}</span>}
+      </div>
+    </div>;
   };
 
   return <>
-    <div className={EXPORT_PREVIEW_SEAT_CLASS}>
-      <div className="h-full" style={held && view === 'reference' ? { visibility: 'hidden' } : undefined}>{children}</div>
-      {held && view === 'reference' ? <div className="absolute inset-0" data-comparison-reference="">
-        <ExportPreviewViewport alt={COPY.reference + ' · ' + exportEncodingDescription(held.asset)} backdrop={backdrop} label={COPY.reference}
-          onError={() => setDisplayFailed(true)} size={{ width: held.asset.width, height: held.asset.height }}
-          src={displayFailed ? null : held.url} view={place}>
-          {displayFailed ? <p className="absolute inset-x-5 top-5 rounded-floating bg-danger-surface p-3 text-[12px] text-primary" role="alert">{COPY.displayFailed}</p> : null}
-        </ExportPreviewViewport>
-      </div> : null}
+    <div aria-label={COPY.title} className={`${EXPORT_PREVIEW_SEAT_CLASS} grid grid-cols-2 grid-rows-[minmax(0,1fr)] gap-2`} data-export-comparison="" role="radiogroup">
+      {picture(0)}{picture(1)}
     </div>
-    <section aria-label={COPY.title} className="shrink-0 space-y-2.5 rounded-floating bg-control-fill p-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.title}</h3>
-        <span className="contents" ref={viewControlsRef}>
-          <ToggleGroup coarse="floor" items={[{ value: 'current', label: COPY.current }, { value: 'reference', label: COPY.reference, disabled: !held, disabledReason: held ? undefined : COPY.waiting }]}
-            label={COPY.title} onValueChange={setView} value={held ? view : 'current'} />
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+      <ExportPreviewToolbar actualPixelsUnavailable={null} original={null} view={view}>
+        <span className="flex items-center gap-2">
+          <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.compareWith}</span>
+          <ToggleGroup coarse="floor" label={COPY.otherFormat} value={pair[rest].format}
+            items={formats.map((value) => ({ value, label: EXPORT_IMAGE_COPY.formatNames[value] }))}
+            onValueChange={(value) => { put(rest, { format: value as ExportFormat, quality: startQuality(value as ExportFormat) }); }} />
         </span>
-      </div>
-      <div className="-mx-1 flex flex-wrap items-center gap-x-1 gap-y-0.5">
-        <button aria-disabled={holdReason !== null} className={QUIET_ACTION_CLASS}
-          data-comparison-hold="" onClick={hold} ref={holdButtonRef} title={holdReason ?? undefined} type="button">{held ? COPY.replace : COPY.hold}</button>
-        {held ? <span className="contents" ref={referenceActionsRef}>
-          <button aria-disabled={exporting} className={QUIET_ACTION_CLASS}
-            onClick={() => {
-              if (exporting || referenceRef.current !== held || held.asset.binding !== binding) return;
-              setNotice(restoreSettings(held.asset) ? COPY.restored : COPY.restoreRefused);
-              setView('current');
-            }} type="button">{COPY.restore}</button>
-          <button className={QUIET_ACTION_CLASS}
-            onClick={clear} type="button">{COPY.clear}</button>
-        </span> : null}
-      </div>
-      <dl className="space-y-1.5 break-words text-[12px] leading-4">
-        <div className="flex gap-2"><dt className="w-[72px] shrink-0 text-muted">{COPY.current}</dt><dd className="min-w-0 text-primary">{current ? exportEncodingDescription(current) : COPY.currentPending}</dd></div>
-        {held ? <div className="flex gap-2"><dt className="w-[72px] shrink-0 text-muted">{COPY.reference}</dt><dd className="min-w-0 text-primary">{exportEncodingDescription(held.asset)}</dd></div> : null}
-        {held && current ? <div className="flex gap-2"><dt className="w-[72px] shrink-0 text-muted">Difference</dt><dd className="min-w-0 text-primary">{exportEncodingByteDifference(current, held.asset)}</dd></div> : null}
-      </dl>
-      {holdReason ? <p aria-atomic="true" className="text-[12px] leading-4 text-secondary" role="status">{holdReason}</p> : null}
-      <p aria-atomic="true" className="empty:hidden text-[12px] leading-4 text-secondary" role="status">{notice}</p>
-      <DialogDetails summary="About this comparison"><p className="text-[12px] leading-4 text-secondary">{COPY.disclaimer}</p></DialogDetails>
-    </section>
+      </ExportPreviewToolbar>
+      <button className={BUTTON_SECONDARY} onClick={onClose} type="button">{COPY.close}</button>
+    </div>
   </>;
 }

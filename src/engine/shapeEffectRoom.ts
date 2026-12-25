@@ -25,6 +25,11 @@ export interface ShapeEffectRoom {
   readonly partOf: Pick<Document, 'width' | 'height'> | null;
 }
 
+/** How many pixels effects reach past what they are given; as many as the photo has when they take all of it. */
+export function effectReach(effects: Layer['effects'], { width, height }: Pick<Document, 'width' | 'height'>): number {
+  return effectStackSpatialPadPx(effects, { w: width, h: height }) ?? Math.max(width, height);
+}
+
 /** Whether a layer needs that room. One as large as the photo has it, wherever it was moved to. */
 export function needsEffectRoom(layer: Layer, own: Size, photo: Size): boolean {
   return layer.type === 'raster' && Boolean(layer.vector) && layer.effects.some((effect) => effect.enabled)

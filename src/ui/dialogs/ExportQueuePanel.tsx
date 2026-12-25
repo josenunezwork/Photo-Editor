@@ -9,7 +9,7 @@ import {
   MAX_EXPORT_QUEUE_ITEMS, nextFreeExportScale, suggestedExportSuffix,
 } from '@/lib/export/exportSizePresets';
 import {
-  Checkbox, DraftNumberInput, Dropdown, IconButton, NumberInput, Tooltip, TooltipIconButton,
+  Checkbox, DraftNumberInput, Dropdown, IconButton, NumberInput, ToggleGroup, Tooltip, TooltipIconButton,
   type DropdownItem,
 } from '@/ui/primitives';
 import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
@@ -102,9 +102,13 @@ interface ExportQueuePanelProps {
   /** Essentials' simple form: the active size's Scale, Width and Height, without the queue around them. */
   simple?: boolean;
   showDimensions?: boolean;
+  /** The file is a square with the whole photo inside; null when it takes the photo's own shape. */
+  square?: { size: number; max: number; notice: string | null; onChange: (size: number) => void; onClamp: (typed: number, committed: number) => void } | null;
+  /** Switches between the two shapes, keeping the long side. */
+  onSquare?: (square: boolean) => void;
 }
 
-export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limitNote = null, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher, simple = false, showDimensions = true }: ExportQueuePanelProps) {
+export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limitNote = null, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher, simple = false, showDimensions = true, square = null, onSquare }: ExportQueuePanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const removalFocusRef = useRef<RemovalFocusIntent | null>(null);
   // Why a typed size was moved into range; shown while that field still holds the number.
@@ -224,13 +228,23 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
         <p className="text-[11px] leading-4 text-muted">{deepColor ? COPY.deepQueue : COPY.inclusionHint}</p>
       </>}
       {showDimensions ? <div className="space-y-1">
-        {/* Long edge is the one visible size field, with the output read-out beside it; Scale, Width
-            and Height sit under one disclosure and share Long edge's label column. */}
+        {/* One visible size field, with the size of the file beside it; Scale, Width and Height sit under one disclosure. */}
         <div className="space-y-1 [&_label>span:first-child]:min-w-[4.5rem]">
+        {/* One row for both shapes, so choosing Shop or Web changes what it says and moves nothing. */}
         {dimensionsAvailable ? <div className="flex items-center gap-2">
+          <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.sizeShape} value={square ? 'square' : 'edge'}
+            items={[
+              { value: 'edge', label: EXPORT_FLOW_COPY.longEdge, tooltip: EXPORT_FLOW_COPY.longEdgeHint, disabled: deepColor, disabledReason: deepColor ? COPY.deepNative : undefined },
+              { value: 'square', label: EXPORT_FLOW_COPY.squareShape, tooltip: EXPORT_FLOW_COPY.squareHint, disabled: deepColor, disabledReason: deepColor ? COPY.deepNative : undefined },
+            ]}
+            onValueChange={(shape) => { setSizeNotice(null); onSquare?.(shape === 'square'); }} />
           <div className="min-w-0 flex-1">
-            <DraftNumberInput
-              disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef} label={EXPORT_FLOW_COPY.longEdge} math unit="px"
+            {square ? <DraftNumberInput
+              aria-label={EXPORT_FLOW_COPY.square} inputRef={scaleInputRef} key="square" label="" math max={square.max} min={1} step={1} unit="px" value={square.size}
+              onClamp={square.onClamp} onCommit={(value) => square.onChange(Math.round(value))}
+            /> : <DraftNumberInput
+              aria-label={EXPORT_FLOW_COPY.longEdge} key="edge"
+              disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef} label="" math unit="px"
               {...exportSideRange(longEdge, savable)} step={1} value={Math.max(dimensions.width!, dimensions.height!)}
               onClamp={(typed, committed) => setSizeNotice(heldClampNotice(EXPORT_FLOW_COPY.longEdge, typed, committed, 'px'))}
               onCommit={(value) => {
@@ -239,10 +253,10 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
                   onEdit({ type: 'scale', scale: exportScaleForSide(longEdge, value, savable), repeatLongEdge: Math.round(value) });
                 }
               }}
-            />
+            />}
           </div>
-          <output aria-label={EXPORT_FLOW_COPY.outputSize} className="numeric shrink-0 text-[11px] tabular-nums text-secondary" data-export-output-size="">
-            {dimensionText(dimensions.width!, dimensions.height!)}
+          <output aria-label={EXPORT_FLOW_COPY.outputSize} className="numeric min-w-[5.75rem] shrink-0 whitespace-nowrap text-right text-[11px] tabular-nums text-secondary" data-export-output-size="">
+            {dimensionText(square?.size ?? dimensions.width!, square?.size ?? dimensions.height!)}
           </output>
         </div> : null}
         {dimensionsAvailable ? <ExportOptionsDisclosure title={EXPORT_FLOW_COPY.moreSizes}>
@@ -256,15 +270,15 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
             />
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.width} math unit="px"
-              {...exportSideRange(source.width!, savable)} step={1} value={dimensions.width!}
-              onClamp={(typed, committed) => setSizeNotice(heldClampNotice(COPY.width, typed, committed, 'px'))}
-              onCommit={(value) => { setSizeNotice(null); if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleForSide(source.width, value, savable) }); }}
+              {...exportSideRange(source.width!, savable)} step={1} {...(square ? { min: 1, max: square.max } : null)} value={square?.size ?? dimensions.width!}
+              onClamp={(typed, committed) => square ? square.onClamp(typed, committed) : setSizeNotice(heldClampNotice(COPY.width, typed, committed, 'px'))}
+              onCommit={(value) => { setSizeNotice(null); if (square) square.onChange(Math.round(value)); else if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleForSide(source.width, value, savable) }); }}
             />
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.height} math unit="px"
-              {...exportSideRange(source.height!, savable)} step={1} value={dimensions.height!}
-              onClamp={(typed, committed) => setSizeNotice(heldClampNotice(COPY.height, typed, committed, 'px'))}
-              onCommit={(value) => { setSizeNotice(null); if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleForSide(source.height, value, savable) }); }}
+              {...exportSideRange(source.height!, savable)} step={1} {...(square ? { min: 1, max: square.max } : null)} value={square?.size ?? dimensions.height!}
+              onClamp={(typed, committed) => square ? square.onClamp(typed, committed) : setSizeNotice(heldClampNotice(COPY.height, typed, committed, 'px'))}
+              onCommit={(value) => { setSizeNotice(null); if (square) square.onChange(Math.round(value)); else if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleForSide(source.height, value, savable) }); }}
             />
           </div>
         </ExportOptionsDisclosure> : <>
@@ -281,7 +295,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
         </>}
         </div>
       </div> : null}
-      {showDimensions ? <ClampNotice text={sizeNoticeText ?? limitNote} /> : null}
+      {showDimensions ? <ClampNotice text={square ? square.notice : sizeNoticeText ?? limitNote} /> : null}
       {showDimensions && !dimensionsAvailable ? <p className="text-[11px] leading-4 text-secondary" id="export-dimensions-unavailable">{source.unavailableReason}</p> : null}
       {simple ? null : <>
         <div className="flex flex-wrap items-center gap-1.5">

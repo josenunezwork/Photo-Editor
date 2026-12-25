@@ -143,6 +143,8 @@ import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
 import { mergeEditorStoreSlices, type EditorStoreCore } from './editorStoreSlices';
+import { createParkedTabCommands, type ParkedTabCommands } from './parkedTabCommands';
+import { noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
 import type { Homography } from '@/lib/homography';
@@ -803,7 +805,7 @@ const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract alpha from selection',
 };
 
-export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -4179,7 +4181,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       whole.effects = placement.effects;
     }
     const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, whole.parentId);
-    const layer = planNewShapeLayer(whole, content, get().resourceBridge?.maxTextureSize ?? Infinity);
+    const bridge = get().resourceBridge;
+    const layer = planNewShapeLayer(whole, content, bridge?.maxTextureSize ?? Infinity, bridge?.effectReach?.(whole.effects, before));
     // A layer placed under another belongs to it, so that one stays chosen and the next step works on it.
     const insert = (document: Document) => placement
       ? { ...insertLayer(document, layer, index), activeLayerId: placement.below.id } : insertLayer(document, layer, index);
@@ -4274,7 +4277,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
 
-    appendConfiguredNode(build(histogram), label);
+    const node = build(histogram);
+    noteMeasuredOnPhoto(node.id, label, node.params);
+    appendConfiguredNode(node, label);
   };
 
   /** One-shot refusal toast (CanvasView projects `documentByteAdmissionWarning`) for an edit that changed nothing. */
@@ -8349,7 +8354,28 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
   };
 
-  return mergeEditorStoreSlices(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
+  return mergeEditorStoreSlices(state, createParkedTabCommands({
+      assertIdle: () => {
+        assertHistoryTransactionIdle();
+        assertDocumentTransitionAllowed();
+        if (activeDocumentIsolation) throw new Error('Automation owns the active document until the variant is restored.');
+      },
+      publishFromCommand: (document, selectedLayerIds) => setDocumentFromCommand(document, undefined, selectedLayerIds),
+      recordCommit: (command, before, after, plan, previous) => {
+        billRetainedSelectionMask(command, before, after);
+        recordHistoryCommandDocuments(command, before, after);
+        completedDocumentCommandWitnesses.set(command, { before, after, initialPublishedAfter: after, resourceReplayPublication: null });
+        // The tab's open file may only be overwritten by a document descended from the one it was read into.
+        linkPublishedDocuments(command, after, before);
+        publishedCommandsByDocument.set(after, command);
+        cleanHistory.push(previous, plan.history, command);
+        groupFolds.record(previous, command);
+        layerVisibility.record(previous, command, before, after);
+      },
+      recordUndo: (command, previous, next) => cleanHistory.replay(previous, next, command, 'undo'),
+      park: (session) => { get().parkDocumentSession(session); },
+      settle: disposeRetiredHistoryAfterPublish,
+    }), createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
       set,
       get,
       assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed,
@@ -8408,6 +8434,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       executeCommand: (command, options) => executeCommand(command, options),
       publishCommandDocument: (document) => setDocumentFromCommand(document),
       admitDocumentGrowthOrWarn,
+      roomForMask: (document, layer) => {
+        const bridge = get().resourceBridge;
+        const { w, h } = layerSourceSize(layer);
+        if (!layer.vector || !bridge?.effectReach || !canGrowVectorLayer(bridge) || (w >= document.width && h >= document.height)) return null;
+        const reach = bridge.effectReach(layer.effects, document);
+        return reach > 0 ? growShapeLayer(layer, layer.vector, document, bridge.maxTextureSize ?? Infinity, reach) : null;
+      },
       maskPropertiesDraft: { ...modelDraft, begin: (layerId) => modelDraft.begin(layerId, null) },
     }), createLayerPropertyDraftSlice({
       get,

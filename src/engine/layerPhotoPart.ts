@@ -55,9 +55,19 @@ function styleReach(style: Style, photo: PhotoSize): number {
   return blur + (type === 'drop-shadow' ? Math.abs(Number(params.distance ?? 8)) : 0);
 }
 
+/** How far the smooth rim of a warped layer goes past its corners: the sharper the corner, the further. */
+function rimReach(layer: Layer): number {
+  const corners = quadCorners(layer);
+  if (!corners) return 0;
+  return Math.max(...corners.map((corner, index) => {
+    const [a, b] = [corners[(index + 1) % 4]!, corners[(index + 3) % 4]!].map((next) => Math.atan2(next.y - corner.y, next.x - corner.x)) as [number, number];
+    return 0.5 / Math.abs(Math.sin((a - b) / 2));
+  }));
+}
+
 /** The part of the photo that `layer` with these styles can change, or null for the whole photo. */
 export function styledPhotoPart(layer: Layer, styles: Layer['styles'], photo: PhotoSize): PhotoPart | null {
-  return layerPhotoPart(layer, Math.max(0, ...styles.map((style) => styleReach(style, photo))), photo);
+  return layerPhotoPart(layer, rimReach(layer) + Math.max(0, ...styles.map((style) => styleReach(style, photo))), photo);
 }
 
 /**

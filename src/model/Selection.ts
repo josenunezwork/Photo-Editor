@@ -1416,9 +1416,13 @@ export function shrinkSelection(selection: Selection, radius: number, edgeLock =
   return morphSelection(selection, Math.max(0, Math.round(radius)), 'min', edgeLock);
 }
 
-export function borderSelection(selection: Selection, radius: number, feathered = false): Selection {
-  const grow = growSelection(selection, radius);
-  const shrink = shrinkSelection(selection, radius, true);
+export function borderSelection(
+  selection: Selection,
+  radius: number,
+  feathered = false,
+  grow = growSelection(selection, radius),
+  shrink = shrinkSelection(selection, radius, true),
+): Selection {
   const data = new Float32Array(selection.width * selection.height);
   const growData = grow.data;
   const shrinkData = shrink.data;

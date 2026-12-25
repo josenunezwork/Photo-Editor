@@ -109,6 +109,8 @@ interface KeymapDialogs {
   openImageSize?: () => void;
   openCanvasSize?: () => void;
   copyEditorHandoffPack: () => void;
+  copyAdjustments?: () => void;
+  pasteAdjustments?: () => void;
 }
 
 export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
@@ -313,6 +315,14 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
           if (key === 'h') {
             dialogs.copyEditorHandoffPack();
+            event.preventDefault();
+            return;
+          }
+
+          // Handled even with nothing to paste, so the browser never pastes a picture for this chord.
+          if (key === 'c' || key === 'v') {
+            if (hasDocument && key === 'c') dialogs.copyAdjustments?.();
+            else if (hasDocument && admitEdit()) dialogs.pasteAdjustments?.();
             event.preventDefault();
             return;
           }
@@ -889,9 +899,16 @@ export function clampBrushSize(value: number, tool?: ToolId, automatic = false):
 export function brushSizeStep(size: number): number {
   if (size >= 500) return 50;
   if (size >= 200) return 20;
-  if (size >= 96) return 10;
-  if (size >= 32) return 5;
+  if (size >= 100) return 10;
+  if (size >= 30) return 5;
+  if (size >= 10) return 2;
   return 1;
+}
+
+/** Lands on whole steps, and steps down by the band below, so `[` always undoes `]`. */
+function steppedBrushSize(size: number, direction: 1 | -1): number {
+  const step = brushSizeStep(direction > 0 ? size : size - 1);
+  return direction > 0 ? (Math.floor(size / step) + 1) * step : (Math.ceil(size / step) - 1) * step;
 }
 
 /** What a bracket press asks of the brush: which property, and in which direction. */
@@ -1111,11 +1128,11 @@ export function brushKeyPatch(
   }
   const own = ownBrushSize(activeTool);
   if (own) {
-    const next = Math.round(options[own.option] + direction * brushSizeStep(options[own.option]));
+    const next = steppedBrushSize(options[own.option], direction);
     return { [own.option]: Math.min(own.max, Math.max(own.min, next)) };
   }
   const size = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
-  return { brushSize: clampBrushSize(size + direction * brushSizeStep(size), activeTool, options.healAutomatic === true) };
+  return { brushSize: clampBrushSize(steppedBrushSize(size, direction), activeTool, options.healAutomatic === true) };
 }
 
 /**
