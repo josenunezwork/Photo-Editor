@@ -1,9 +1,10 @@
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useEffect } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { clsx } from 'clsx';
 
 import { rememberBrushTip, ROUND_TIP_ID } from '@/lib/recent/recentBrushTips';
+import { decodeStoredBrushTip } from '@/lib/shell/brushTipImages';
 import { HEAL_HARDNESS_MAX, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
 import { toolSliderMeta } from '@/lib/shell/toolOptionControls';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
@@ -49,11 +50,17 @@ function TipRow({ tool }: { tool: 'brush' | 'eraser' }) {
   const options = useEditorStore((state) => state.toolOptions);
   const update = useEditorStore((state) => state.updateToolOptions);
   const imported = useEditorStore((state) => state.decodedBrushTips);
+  const stored = useEditorStore((state) => state.customBrushTips);
+  // An imported tip is read from storage at its first use; the menu shows them all, so it reads the rest as it opens.
+  useEffect(() => {
+    const { cacheDecodedBrushTip, decodedBrushTips } = useEditorStore.getState();
+    for (const tip of stored) if (!decodedBrushTips[tip.id]) void decodeStoredBrushTip(tip).then(cacheDecodedBrushTip, () => { /* the options row says so when it is picked there */ });
+  }, [stored]);
   const tipId = tool === 'eraser' ? options.eraserTipId : options.brushTipId;
   const choices: TipChoice[] = [
     { id: 'soft', name: 'Soft Round', hardness: 0 },
     { id: 'hard', name: 'Hard Round', hardness: 100 },
-    ...[...getStarterBrushTips(), ...Object.values(imported)].map((tip) => ({ id: tip.id, name: tip.name, tip })),
+    ...[...getStarterBrushTips(), ...stored.flatMap(({ id }) => imported[id] ?? [])].map((tip) => ({ id: tip.id, name: tip.name, tip })),
   ];
   const current = tipId ?? choices.find((choice) => choice.hardness === options.brushHardness)?.id ?? '';
   return (

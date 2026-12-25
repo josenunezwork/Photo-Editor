@@ -36,6 +36,7 @@ const COPY = {
   mask: 'A mask holds no picture to fill from',
   misses: 'The selection does not overlap this layer.',
   noSelection: 'Make a selection first',
+  noSurround: 'Everything is selected: nothing is left to fill from',
   reading: 'Reading the layer…',
   unreadable: 'Could not read this layer’s transparency.',
   working: 'Filling from around the selection…',
@@ -89,7 +90,12 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
     return { selected: Boolean(bounds), title: `${own?.target.kind === 'mask' ? `${name} mask` : name} · ${bounds ? `selection ${dimensionText(bounds.w, bounds.h)}` : 'all of it'}` };
   });
   const isMask = own?.target.kind === 'mask';
-  const noContentAware = isMask ? COPY.mask : place.selected ? null : COPY.noSelection;
+  const [coversAll] = useState(() => {
+    if (!own?.coverage) return false;
+    const { bytes, rect } = own.coverage;
+    return rect.w >= own.target.width && rect.h >= own.target.height && (!bytes || bytes.every((strength) => strength > 0));
+  });
+  const noContentAware = isMask ? COPY.mask : !place.selected ? COPY.noSelection : coversAll ? COPY.noSurround : null;
   const start = noContentAware ? START : START_SELECTED;
   const [draft, setDraft] = useState<FillSettings>(() => (
     lastUsed?.with === 'content-aware' && noContentAware ? { ...lastUsed, with: 'foreground' } : lastUsed ?? start

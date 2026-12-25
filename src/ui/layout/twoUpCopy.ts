@@ -13,6 +13,7 @@ export const TWO_UP_COPY = {
   fitLabel: 'Fit this photo',
   actualSizeLabel: 'Show this photo at 100%',
   sync: 'Sync zoom and pan',
+  syncTip: 'Same zoom and place in both photos. Shift-drag here moves only this one.',
   missing: 'No picture yet',
   missingHint: 'Switch to this document once to make one.',
   resize: 'Drag to resize. Double-click for equal halves. Arrow keys adjust width.',

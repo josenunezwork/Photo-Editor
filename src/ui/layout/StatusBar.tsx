@@ -1,7 +1,8 @@
+import { openedPhotoOf } from '@/lib/effect/openedPhoto';
 import * as Popover from '@radix-ui/react-popover';
 import { DialogWait } from '@/ui/primitives/Waiting';
 import { Component, Suspense, useId, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { Check, CircleHelp, SquareDashed, type LucideIcon } from 'lucide-react';
+import { Check, CircleHelp, EyeOff, SquareDashed, type LucideIcon } from 'lucide-react';
 
 import {
   useEditorStore,
@@ -46,6 +47,7 @@ import { retryableSurface } from './LazySurfaceBoundary';
 import { PhotoOnItsWay } from './PhotoOnItsWay';
 import { leadingGesture, type ToolGestureContext } from './toolGestures';
 import { useAskAreaHint } from './askAreaHint';
+import { toggleSelectionEdges, useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
 import { useFindSpecksOpen } from '@/ui/canvas/findSpecksState';
@@ -317,10 +319,12 @@ export function StatusBar() {
   const selection = document?.selection;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const hasSelection = Boolean(selection?.bounds);
+  const outlineHidden = useSelectionEdgesHidden(selection);
   const effectComparisonMeta = statusBarEffectComparisonMeta(
     compareEffectsEnabled,
     compareEffectsSplit,
     compareEffectsPeek,
+    document !== null && openedPhotoOf(document.id) !== null,
   );
   const linkedProjectId = useProjectDocumentLinkStore(() => document ? getProjectDocumentLink(document.id)?.projectId ?? null : null);
   const linkedProject = useLibraryStore((state) => linkedProjectId ? state.projects.find((entry) => entry.id === linkedProjectId) ?? null : null);
@@ -419,6 +423,15 @@ export function StatusBar() {
             </span>
           ) : null}
           {selected ? <span className={statusBarFieldClass('selection') + ' px-1.5'}><StatusValue className="text-secondary" icon={SquareDashed} meta={selected} /></span> : null}
+          {/* An edit that stops at an outline nobody can see reads as a fault, so this stays while it is hidden. */}
+          {selection && hasSelection && outlineHidden ? (
+            <Tooltip content="The selection is still in force. Show its outline" shortcut={SHORTCUTS.selectionEdges} side="top">
+              <button aria-label="Selection outline hidden. Show it" className={BAR_BUTTON + ' !text-primary'} data-status-outline=""
+                onClick={() => toggleSelectionEdges(selection, shortcutGlyphLabel(SHORTCUTS.selectionEdges))} type="button">
+                <EyeOff aria-hidden="true" className="h-3 w-3 shrink-0" />Outline hidden
+              </button>
+            </Tooltip>
+          ) : null}
           <Tooltip content="Image Size" shortcut={SHORTCUTS.imageSize} side="top">
             <button aria-haspopup="dialog" aria-label={'Image size: ' + size + '. Change it'} className={BAR_BUTTON} data-status-size="" onClick={openImageSize} type="button">{size}</button>
           </Tooltip>

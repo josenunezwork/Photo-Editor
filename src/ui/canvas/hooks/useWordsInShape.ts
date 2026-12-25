@@ -1,9 +1,11 @@
 import { useCallback, useMemo, useRef, type MutableRefObject } from 'react';
 
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
-import { planPointTextLayerV1 } from '@/lib/text/pointTextSourcePlan';
+import { planPointTextLayerV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1 } from '@/lib/text/pointTextSourcePlan';
+import { edgesForTextLayer } from '@/lib/text/textBoxGrowth';
 import type { TextDraftLayout, TextDraftSession } from '@/lib/text/textDraft';
 import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
+import { TEXT_EDGE_SHARE } from '@/lib/text/textStyleOnPhoto';
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer, type TextContent } from '@/model/Layer';
 import { shapeWithWords } from '@/model/shapeWithWords';
@@ -29,6 +31,10 @@ export function useWordsInShape({ editRef, sessionRef, setEdit }: Ports) {
   const open = useCallback((document: Document, layer: Layer) => {
     heldRef.current = null;
     const pair = shapeWithWords(document, layer);
+    if (!pair && sessionRef.current && pointTextGrowthEligibleV1(layer, pointTextHasClippedDependentsV1(layer, document.layers))) {
+      // Nothing holds these words but the photo.
+      sessionRef.current = { ...sessionRef.current, edges: edgesForTextLayer(layer, document, TEXT_EDGE_SHARE) ?? undefined };
+    }
     if (!pair || layer.id !== pair.text.id) return;
     const held: { readonly layerId: string; seat: WordSeat | null } = { layerId: layer.id, seat: null };
     heldRef.current = held;
