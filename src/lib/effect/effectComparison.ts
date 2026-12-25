@@ -2,6 +2,7 @@ import type { Document } from '@/model/Document';
 import type { Layer, LayerStyle } from '@/model/Layer';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import { hasOp } from '@/engine/ops/registry';
+import { openedPhotoOf } from '@/lib/effect/openedPhoto';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const DEFAULT_EFFECT_COMPARISON_SPLIT = 0.5;
@@ -14,6 +15,8 @@ export const CAPTURE_KEY_VERSION = 1;
 export interface EffectComparisonSummary {
   adjustmentLayerCount: number;
   affectedLayerCount: number;
+  /** Before is the photo as it was opened; otherwise it is the edited photo without its effects. */
+  asOpened: boolean;
   available: boolean;
   effectCount: number;
   label: string;
@@ -236,6 +239,7 @@ export function effectComparisonSummary(document: Document | null): EffectCompar
     return {
       adjustmentLayerCount: 0,
       affectedLayerCount: 0,
+      asOpened: false,
       available: false,
       effectCount: 0,
       label: 'No visible live effects',
@@ -290,14 +294,19 @@ export function effectComparisonSummary(document: Document | null): EffectCompar
 
   const totalCount = effectCount + styleCount;
   const label = comparisonCountLabel(effectCount, styleCount);
-  const scope = totalCount > 0
+  const opened = openedPhotoOf(document.id);
+  const asOpened = opened !== null && opened.revision !== document.revision;
+  const scope = asOpened
+    ? 'Before is the photo as it was opened.'
+    : totalCount > 0
     ? 'Before leaves out ' + label.toLowerCase() + '. Pixel edits, masks, transforms, opacity, visibility, and blending remain visible.'
     : 'Add or enable an effect, layer style, or adjustment layer to compare.';
 
   return {
     adjustmentLayerCount,
     affectedLayerCount,
-    available: totalCount > 0,
+    asOpened,
+    available: asOpened || totalCount > 0,
     effectCount,
     label,
     scope,
@@ -331,7 +340,7 @@ export function effectComparisonControlMeta(
   const entryDisabledReason = !document
     ? 'Open or create a document to compare effects'
     : !summary.available
-      ? 'Add or enable an effect, layer style, or adjustment layer to compare'
+      ? openedPhotoOf(document.id) ? 'Nothing has changed since the photo was opened' : 'Add or enable an effect, layer style, or adjustment layer to compare'
       : null;
   // Never strand an active comparison without an exit during a transient
   // document/eligibility race.

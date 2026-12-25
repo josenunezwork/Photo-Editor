@@ -94,20 +94,6 @@ export const TextStylesPicture = () => (
   </>
 );
 
-/** One stroke, from a height. */
-const stroke = (y: number) => `M66 ${y.toString()}c13-11 25-11 38 0s25 11 38 0`;
-export const BrushesPicture = () => (
-  <>
-    <rect height={84} rx={5} width={132} x={22} y={10} />
-    <circle cx={42} cy={25} r={2.5} fill="currentColor" stroke="none" /><path d={stroke(25)} strokeWidth={2} />
-    <path d="M38 77h.01M42 74h.01M46 78h.01M41 81h.01" strokeWidth={2.4} /><path d={stroke(78)} strokeDasharray="0.1 5.4" strokeWidth={3.4} />
-    <Part at={0.1} lasts={0.6} move="show"><rect height={28} rx={5} width={120} x={28} y={38} {...MARK_TINT} /></Part>
-    <circle cx={42} cy={52} r={5} {...MARK_FILL} />
-    <Drawn at={0.6} d={stroke(52)} lasts={1.3} width={6} />
-    <Part dx={14} dy={30} lasts={0.7}><Pointer x={136} y={58} /></Part>
-  </>
-);
-
 export const ArrowPicture = () => (
   <>
     <rect height={76} rx={5} width={116} x={30} y={14} />
@@ -134,20 +120,6 @@ export const TwoUpPicture = () => (
     <Photo h={62} w={66} x={92} y={21} />
     <rect height={22} rx={3} strokeDasharray="2.5 4" width={24} x={32} y={40} />
     <Part at={0.3} dx={-74} lasts={1.4}><rect height={22} rx={3} width={24} x={106} y={40} {...PAPER} /><rect height={22} rx={3} width={24} x={106} y={40} {...MARK_TINT} /><Pointer x={122} y={54} /></Part>
-  </>
-);
-
-const PanelRow = ({ y, ...ink }: { y: number; fill?: string; fillOpacity?: number; stroke?: string }) => (
-  <><rect height={20} rx={4} width={44} x={100} y={y} {...PAPER} /><rect height={20} rx={4} width={44} x={100} y={y} {...ink} /><path d={`M107 ${(y + 7).toString()}h14M107 ${(y + 13).toString()}h24`} stroke={ink.stroke} /></>
-);
-export const PanelsPicture = () => (
-  <>
-    <rect height={84} rx={5} width={124} x={26} y={10} />
-    <path d="M94 10v84" />
-    <path d="M26 74l20-22 16 16 11-9 21 20" />
-    <Part at={0.5} dy={-24}><PanelRow y={42} /></Part>
-    <Part at={0.7} dy={-24}><PanelRow y={66} /></Part>
-    <Part at={0.2} dy={48} lasts={1.4}><PanelRow y={18} {...MARK_TINT} /><Pointer x={136} y={27} /></Part>
   </>
 );
 
@@ -195,6 +167,34 @@ export const SearchPicture = () => (
       <rect height={18} rx={5} width={124} x={26} y={42} {...MARK_TINT} /><circle cx={38} cy={51} r={4} {...MARK} /><path d="M38 47v8" {...MARK} /><path d="M52 51h46" {...MARK} />
     </Part></Part>
     <Part at={1.45} dy={-6} lasts={0.7}><Part at={1.45} lasts={0.7} move="show"><circle cx={38} cy={71} r={4} /><path d="M52 71h32" /><circle cx={38} cy={88} r={4} /><path d="M52 88h40" /></Part></Part>
+  </>
+);
+
+export const ShopReadyPicture = () => (
+  <>
+    <Part at={0.2} lasts={0.9} move="grow"><rect height={84} rx={3} width={84} x={46} y={10} {...PAPER} /><rect height={84} rx={3} width={84} x={46} y={10} {...MARK} /></Part>
+    <Part at={1.1} lasts={0.7} move="show"><ellipse cx={88} cy={78} rx={27} ry={4} {...MARK_TINT} stroke="none" /></Part>
+    <path d="M70 32h30v36a9 9 0 0 1-9 9H79a9 9 0 0 1-9-9z" {...PAPER} /><path d="M70 32h30v36a9 9 0 0 1-9 9H79a9 9 0 0 1-9-9z" {...TINT} />
+    <path d="M100 42h5a9 9 0 0 1 0 18h-5" />
+  </>
+);
+
+export const LargestFilePicture = () => (
+  <>
+    <Photo h={52} w={72} x={52} y={12} />
+    <path d="M40 82h96" />
+    <path d="M108 74v16" strokeDasharray="2.5 3" {...MARK} />
+    <Part at={0.2} dx={30} lasts={1.5}><circle cx={98} cy={82} r={6} {...PAPER} /><circle cx={98} cy={82} r={6} {...MARK_TINT} /></Part>
+  </>
+);
+
+export const KeysPicture = () => (
+  <>
+    <rect height={62} rx={7} width={128} x={24} y={21} />
+    {[0, 1, 2, 3, 4, 5].map((key) => <rect height={14} key={key} rx={3} width={14} x={33 + key * 19} y={30} />)}
+    <rect height={14} rx={3} width={52} x={71} y={60} /><rect height={14} rx={3} width={14} x={128} y={60} />
+    <Part at={0.3} dy={-5} lasts={0.7}><rect height={14} rx={3} width={33} x={33} y={60} {...PAPER} /><rect height={14} rx={3} width={33} x={33} y={60} {...MARK_TINT} /></Part>
+    <Part at={0.9} dy={-5} lasts={0.7}><rect height={14} rx={3} width={14} x={90} y={30} {...PAPER} /><rect height={14} rx={3} width={14} x={90} y={30} {...MARK_TINT} /></Part>
   </>
 );
 
