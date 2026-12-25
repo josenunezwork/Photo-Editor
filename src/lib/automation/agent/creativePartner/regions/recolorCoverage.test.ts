@@ -33,6 +33,17 @@ describe('paint coverage of a marked thing', () => {
     }
   });
 
+  it('paints a rim that catches the light, and leaves a glow in the backdrop beside it', () => {
+    // Sunlit hem, two pixels wide and as pale as the backdrop is warm, just outside the mark; below, a soft glow runs into it.
+    const HEM: Rgb = [250, 240, 214], WARM: Rgb = [150, 128, 100];
+    const glow = (x: number, y: number): Rgb => WARM.map(v => Math.round(v * (1 + 0.5 * Math.max(0, 1 - Math.hypot(x - 28, y - 100) / 12)))) as unknown as Rgb;
+    const alpha = cover(photo((x, y) => x < 38 || x >= 120 || y < 30 || y >= 130 ? glow(x, y) : x < 40 ? HEM : YELLOW), mark((x, y) => x >= 40 && x < 120 && y >= 30 && y < 130));
+    for (let y = 40; y < 120; y++) {
+      for (const x of [38, 39]) expect(alpha(x, y), `hem ${x},${y}`).toBeGreaterThan(200);
+      for (let x = 20; x < 37; x++) expect(alpha(x, y), `backdrop ${x},${y}`).toBeLessThan(20);
+    }
+  });
+
   it('leaves a neighbour of the same colour that the mark stops at', () => {
     const alpha = cover(photo((x, y) => y < 40 || y >= 120 || x < 40 ? WEAVE : YELLOW), mark((x, y) => x >= 40 && x < 90 && y >= 40 && y < 120));
     for (let y = 50; y < 110; y++) for (let x = 90; x < size; x++) expect(alpha(x, y), `${x},${y}`).toBe(0);
