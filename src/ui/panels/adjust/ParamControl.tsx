@@ -27,6 +27,7 @@ import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
 import { BALANCE_RANGE_LABELS } from './rangeAdjustmentCopy';
 import { effectParamApplies, effectParamDisplaySpec, readsAsPercent } from '@/lib/effect/effectParamLabels';
 import { isSeedLocked, setSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
+import { MEASURED_LABEL, noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import { AngleDial } from './custom/AngleDial';
 import { CHANNEL_MIXER_CELLS, ChannelMixerMatrix, type ChannelMixerCell } from './custom/ChannelMixerMatrix';
 import { HistogramThresholdTrack } from './custom/HistogramThresholdTrack';
@@ -414,7 +415,9 @@ function WhiteBalanceItem({ createGroupGesture, nodeId, temperature, tint, tempe
     };
     if (next.temperature === temperatureValue && next.tint === tintValue) return;
     const handle = wbGesture();
-    if (handle?.preview(next)) handle.commit();
+    if (!handle?.preview(next)) return;
+    handle.commit();
+    if (nodeId) noteMeasuredOnPhoto(nodeId, MEASURED_LABEL.pickedWhiteBalance, { [temperature.name]: next.temperature, [tint.name]: next.tint });
   };
 
   return (

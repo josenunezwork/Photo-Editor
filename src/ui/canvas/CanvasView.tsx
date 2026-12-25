@@ -7743,6 +7743,7 @@ export function CanvasView() {
     showToast,
   });
 
+  const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   useAgentCanvasGateway({
     activeDocumentTabId,
     documentTabs,
@@ -7763,6 +7764,8 @@ export function CanvasView() {
       publishCreativeStudioSelection,
       releaseCreativeStudioReview,
       prepareAskSetPaging,
+      drawPhotoVersions: async (versions, longEdge) => (await import('./photoVersionPictures')).drawPhotoVersions(otherPhotoPorts, versions, longEdge),
+      refreshTabPictures: async (tabIds) => (await import('./photoVersionPictures')).refreshTabPictures(otherPhotoPorts, tabIds),
       previewAskSetLook: async (document, look, mode) => {
         const renderer = compositorRef.current;
         if (!renderer) throw new Error('Renderer unavailable');

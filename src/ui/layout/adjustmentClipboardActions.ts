@@ -1,0 +1,23 @@
+import type { Document } from '@/model/Document';
+import type { ShowNotification } from '@/lib/platform/notifications';
+import type { CopiedAdjustments } from '@/state/adjustmentClipboardStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+
+/** Whether anything on the photo, or on one of `layerIds`, can be copied. Cheap: menus ask on every change. */
+export function hasAdjustmentsToCopy(document: Document | null, layerIds?: readonly string[]): boolean {
+  return document?.layers.some((layer) => (!layerIds || layerIds.includes(layer.id)) && layer.effects.some(({ enabled }) => enabled)) ?? false;
+}
+
+/** Copies the adjustments of the photo on screen, or only those of `layerIds`. The copying itself loads on first use. */
+export function copyAdjustmentsOnScreen(showToast: ShowNotification | undefined, layerIds?: readonly string[]): void {
+  const { document } = useEditorStore.getState();
+  if (!document) return;
+  void import('@/ui/dialogs/pasteAdjustments').then(({ copyAdjustments }) => copyAdjustments(document, layerIds, showToast),
+    () => showToast?.('Copy Adjustments did not load. Check your connection, then try again.', 'error'));
+}
+
+/** The open photos other than the one the adjustments came from. */
+export function useOtherPhotoCount(copied: CopiedAdjustments | null): number {
+  return useDocumentTabsStore((state) => state.tabs.filter(({ session }) => session?.document && session.document.id !== copied?.documentId).length);
+}

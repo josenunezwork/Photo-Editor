@@ -163,6 +163,9 @@ import { layerStyleTargetRefusal } from '@/state/slices/layerStyleSlice';
 import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { closePasteAdjustments, requestPasteAdjustments, useAdjustmentClipboardStore } from '@/state/adjustmentClipboardStore';
+import { copyAdjustmentsOnScreen, hasAdjustmentsToCopy, useOtherPhotoCount } from './adjustmentClipboardActions';
+import { ADJUSTMENT_CLIPBOARD_COPY, pasteToOthersLabel } from './adjustmentClipboardCopy';
 import { canShowTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { useRevertToSavedRefusal } from '@/ui/canvas/hooks/savedRevertSource';
@@ -183,7 +186,7 @@ import {
   AboutDialog, BrandKitsDialog, CanvasSizeDialog, ClearHistoryDialog, ColorRangeDialog, CommandPalette, DocumentInfoDialog,
   DocumentSizeDialog, DuplicateLayerDialog, EditorHandoffFallbackDialog, ExportDialog, FilterDialog, FilterPreviewHost,
   LayerMaskReviewDialogHost, LayerUngroupDialogHost, LayeredExportDialog, MarketplaceBatchDialog, MaskCommandDialog,
-  NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PreferencesDialog, RecentFilesDialog,
+  NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PasteAdjustmentsDialog, PreferencesDialog, RecentFilesDialog,
   RenameLayerDialog, RotateImageDialog, SaveProjectAsDialog, SavedSelectionDialog, ShortcutsDialog, SizeOnlyDialog,
   TextLayerDialog, TrimDialog, prefetchMenuBarDialogs,
 } from './menuBar/lazyMenuBarDialogs';
@@ -499,6 +502,10 @@ export function MenuBar() {
   const zenMode = useEditorStore((state) => state.zenMode);
   const twoUpOpen = useTwoUpStore((state) => state.open);
   const twoUpPossible = useDocumentTabsStore(canShowTwoUp);
+  const copiedAdjustments = useAdjustmentClipboardStore((state) => state.copied);
+  const pasteAdjustmentsOpen = useAdjustmentClipboardStore((state) => state.request !== null);
+  const otherPhotoCount = useOtherPhotoCount(copiedAdjustments);
+  const canCopyAdjustments = hasAdjustmentsToCopy(document);
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
   const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
@@ -2004,8 +2011,13 @@ export function MenuBar() {
       openImageSize: () => setScaleDialogOpen(true),
       openCanvasSize: () => setCanvasDialogOpen(true),
       copyEditorHandoffPack,
+      copyAdjustments: () => copyAdjustmentsOnScreen(actions?.showToast),
+      pasteAdjustments: () => {
+        if (useAdjustmentClipboardStore.getState().copied) requestPasteAdjustments({ into: 'this', layerId: null });
+        else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
+      },
     }),
-    [copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -2321,6 +2333,17 @@ export function MenuBar() {
               };
             }),
           },
+          { label: '-' },
+          { commandId: 'editor.edit.copy-adjustments', humanOnly: true, label: ADJUSTMENT_CLIPBOARD_COPY.copy, shortcut: SHORTCUTS.copyAdjustments,
+            disabled: !canCopyAdjustments, disabledReason: !hasDocument ? noDocumentReason : ADJUSTMENT_CLIPBOARD_COPY.nothingToCopy,
+            onSelect: () => copyAdjustmentsOnScreen(actions?.showToast) },
+          { commandId: 'editor.edit.paste-adjustments', humanOnly: true, label: ADJUSTMENT_CLIPBOARD_COPY.paste, opensDialog: true, shortcut: SHORTCUTS.pasteAdjustments,
+            disabled: !hasDocument || !copiedAdjustments, disabledReason: !hasDocument ? noDocumentReason : ADJUSTMENT_CLIPBOARD_COPY.nothingCopied,
+            onSelect: () => requestPasteAdjustments({ into: 'this', layerId: null }) },
+          { commandId: 'editor.edit.paste-adjustments-to-other-photos', commandTitle: 'Paste Adjustments to Other Photos', humanOnly: true, opensDialog: true,
+            label: pasteToOthersLabel(copiedAdjustments ? otherPhotoCount : 0), disabled: !copiedAdjustments || otherPhotoCount === 0,
+            disabledReason: !copiedAdjustments ? ADJUSTMENT_CLIPBOARD_COPY.nothingCopied : ADJUSTMENT_CLIPBOARD_COPY.noOthers,
+            onSelect: () => requestPasteAdjustments({ into: 'others' }) },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : undefined, onSelect: openFindSpecks },
@@ -3008,7 +3031,7 @@ export function MenuBar() {
       ...(menu.paletteOnly ? { paletteOnly: withMenuMetadata(menu.label, menu.paletteOnly) } : {}),
     }));
   }, [
-    actions, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
+    actions, canCopyAdjustments, copiedAdjustments, otherPhotoCount, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
@@ -3754,6 +3777,9 @@ export function MenuBar() {
           onDismiss={clearHistoryWorkflow.dismissLoadFailure}
           visit={clearHistoryWorkflow.loadFailure.visit}
         />
+      ) : null}
+      {copiedAdjustments ? (
+        <Suspense fallback={null}><PasteAdjustmentsDialog loadOpen={pasteAdjustmentsOpen} onLoadClose={closePasteAdjustments} /></Suspense>
       ) : null}
       {pendingDeleteLayer ? (
         <ConfirmDialog
