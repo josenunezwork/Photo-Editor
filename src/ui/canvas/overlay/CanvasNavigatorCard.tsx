@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 
+import { PhotoOnItsWay } from '@/ui/layout/PhotoOnItsWay';
 import { NavigatorMap } from '@/ui/panels/NavigatorMap';
 import { leaveGhost } from '@/ui/primitives/motion';
 
@@ -31,6 +32,7 @@ export default function CanvasNavigatorCard() {
       style={NAVIGATOR_CARD_STYLE}
     >
       <NavigatorMap className="rounded-[calc(var(--radius-floating)-4px)]" maxHeight={168} maxWidth={208} wheelZooms />
+      <PhotoOnItsWay place="photo" />
     </div>
   );
 }

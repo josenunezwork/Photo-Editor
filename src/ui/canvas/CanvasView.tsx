@@ -265,10 +265,11 @@ import {
 } from '@/lib/shell/guides';
 import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
+import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
 import { holdKeyForNextPhoto, isPasteChord, notePhotoLeaving, pressKeyHeldForNextPhoto } from '@/ui/canvas/keyHeldForNextPhoto';
 import { useWindowTitle } from '@/ui/canvas/hooks/useWindowTitle';
-import { photoPressedMeanwhile } from '@/ui/canvas/photoPressedMeanwhile';
-import { goToPhoto } from '@/ui/layout/stepPhoto';
+import { closePressedMeanwhile, photoPressedMeanwhile } from '@/ui/canvas/photoPressedMeanwhile';
+import { closePhotoWhenFree, goToPhoto } from '@/ui/layout/stepPhoto';
 import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import {
   conditionNotificationPolicy,
@@ -1378,7 +1379,7 @@ export function CanvasView() {
     return () => window.clearTimeout(timer);
   }, [documentTabsBusy, tabOperationBusyRef]);
 
-  const photoOpenerRef = useRef<{ switchDocumentTab: (tabId: string) => Promise<void> } | null>(null);
+  const photoOpenerRef = useRef<{ closeDocumentTab: (tabId: string) => Promise<void>; switchDocumentTab: (tabId: string) => Promise<void> } | null>(null);
   useEffect(() => {
     const blockUserInputDuringTabTransition = (event: Event) => {
       // A paste is aimed at the text nearest the last click, not at the keyboard (`useCanvasKeyboardInteraction`).
@@ -1401,7 +1402,9 @@ export function CanvasView() {
       ) {
         return;
       }
-      const pressedTabId = photoPressedMeanwhile(event);
+      const closedTabId = closePressedMeanwhile(event);
+      if (closedTabId !== null) void closePhotoWhenFree(closedTabId, () => photoOpenerRef.current);
+      const pressedTabId = closedTabId === null ? photoPressedMeanwhile(event) : null;
       if (pressedTabId !== null) void goToPhoto(pressedTabId, () => photoOpenerRef.current);
       holdKeyForNextPhoto(event);
       if (event.cancelable && !isPasteChord(event)) event.preventDefault();
@@ -1410,6 +1413,7 @@ export function CanvasView() {
       if (event.type === 'click' && hubKeepRunning() && useEditorStore.getState().hubOpen) contextRestoreNoticeRef.current?.(HUB_KEEP_WAIT);
     };
     const blockedEvents = [
+      'auxclick',
       'beforeinput',
       'click',
       'contextmenu',
@@ -4834,7 +4838,7 @@ export function CanvasView() {
     nativeSave: saveProject,
     readDestination: readProjectSaveDestination,
   });
-  photoOpenerRef.current = { switchDocumentTab };
+  photoOpenerRef.current = { closeDocumentTab, switchDocumentTab };
   autosaveSaveProjectActionRef.current = (tabId?: string) => {
     // Write straight to the opened `.gimpshop` file handle or download a `.gimpshop` file,
     // bypassing IndexedDB Library storage when browser storage itself is unavailable or failing.
@@ -8016,8 +8020,9 @@ export function CanvasView() {
     }
   }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, engineError, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, takeMadeFrame, viewport]);
   const rulersShown = Boolean(document) && showRulers;
-  const horizontalRulerTicks = useRulerTicks(rulersShown, document?.width ?? 0, canvasSize.width, viewport.panX, viewport.zoom);
-  const verticalRulerTicks = useRulerTicks(rulersShown, document?.height ?? 0, canvasSize.height, viewport.panY, viewport.zoom);
+  const measured = useArrivingPhotoView() ?? { document, viewport };
+  const horizontalRulerTicks = useRulerTicks(rulersShown, measured.document?.width ?? 0, canvasSize.width, measured.viewport.panX, measured.viewport.zoom);
+  const verticalRulerTicks = useRulerTicks(rulersShown, measured.document?.height ?? 0, canvasSize.height, measured.viewport.panY, measured.viewport.zoom);
   const selectionBounds = document?.selection?.bounds ?? null;
   const selectionIsEmpty = Boolean(document?.selection) && selectionBounds === null;
   // One bar per selection: where the next-steps strip stands it carries these actions, and this bar covers its absences.

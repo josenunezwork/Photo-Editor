@@ -3,7 +3,8 @@
 // while it reloads, the bar holds the system's own items only.
 //
 // Keys belong to the page. Chromium offers every key to the page first and to the menu only when the page leaves it, so a
-// page's row chosen by its key does nothing here, or the command would run twice. Close Photo is this file's own: no page hears Cmd+W.
+// page's row chosen by its key does nothing here, or the command would run twice. Close Photo is this file's own: the page takes Cmd+W
+// only while a photo is on its way (stepPhoto.ts).
 //
 // Undo to Select All are this file's own rows, words and keys. The page cannot draw, name or key anything that edits text
 // or pastes; it says only whether a text field has the keyboard (`window.editing`).
