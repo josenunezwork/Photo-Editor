@@ -31,13 +31,14 @@ export const OpenDocumentsHost = retryableSurface(async () => ({ default: (await
 // dialogs are store-driven, so the render gate unions the mount latch with
 // every open request rather than trusting callbacks alone.
 const importMenuBarDialogs = () => import('@/ui/dialogs/menuBarDialogs');
-// These two are stored in the background, not at install, so each has a file of its own. They are warmed with the group.
+// These three are stored in the background, not at install, so each has a file of its own. They are warmed with the group.
+const importRareMenuBarDialogs = () => import('@/ui/dialogs/rareMenuBarDialogs');
 const importSavedSelectionDialog = () => import('@/ui/dialogs/SavedSelectionDialog');
 const importShortcutsDialog = () => import('@/ui/dialogs/ShortcutsDialog');
 // Warm the dialog chunk once the browser is idle so the first open resolves
 // from cache (AppShell's `warmEditorChrome` precedent).
 export const prefetchMenuBarDialogs = (): void => {
-  const warm = () => void Promise.allSettled([importMenuBarDialogs(), importSavedSelectionDialog(), importShortcutsDialog()]);
+  const warm = () => void Promise.allSettled([importMenuBarDialogs(), importRareMenuBarDialogs(), importSavedSelectionDialog(), importShortcutsDialog()]);
   if (typeof window.requestIdleCallback === 'function') {
     window.requestIdleCallback(warm, { timeout: 2000 });
   } else {
@@ -47,14 +48,14 @@ export const prefetchMenuBarDialogs = (): void => {
 export const DocumentSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DocumentSizeDialog }), 'New Canvas', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5 });
 export const NewLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewLayerDialog }), 'New Layer', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]' });
 export const NewGroupDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGroupDialog }), 'New Group', 'dialog', { rows: 1 });
-export const DuplicateLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DuplicateLayerDialog }), 'Duplicate Layer', 'inline');
+export const DuplicateLayerDialog = retryableSurface(async () => ({ default: (await importRareMenuBarDialogs()).DuplicateLayerDialog }), 'Duplicate Layer', 'inline');
 export const RenameLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }), 'Rename Layer', 'dialog', { rows: 1 });
-export const TextLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }), 'Text Layer', 'dialog', { widthClass: 'w-[min(460px,calc(100vw-24px))]', rows: 5, title: 'Add Text Layer' });
+export const TextLayerDialog = retryableSurface(async () => ({ default: (await importRareMenuBarDialogs()).TextLayerDialog }), 'Text Layer', 'dialog', { widthClass: 'w-[min(460px,calc(100vw-24px))]', rows: 5, title: 'Add Text Layer' });
 export const CanvasSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).CanvasSizeDialog }), 'Canvas Size', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
-export const RotateImageDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RotateImageDialog }), 'Rotate Image', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 4 });
-export const TrimDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TrimDialog }), 'Trim', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
+export const RotateImageDialog = retryableSurface(async () => ({ default: (await importRareMenuBarDialogs()).RotateImageDialog }), 'Rotate Image', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 4 });
+export const TrimDialog = retryableSurface(async () => ({ default: (await importRareMenuBarDialogs()).TrimDialog }), 'Trim', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
 export const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
-export const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
+export const NewGuideDialog = retryableSurface(async () => ({ default: (await importRareMenuBarDialogs()).NewGuideDialog }), 'New Guide');
 export const FilterDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterDialog')).FilterDialog }), 'Photo Action', 'dialog', { title: null });
 export const FilterPreviewHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterPreviewHost')).FilterPreviewHost }), 'Photo Action Preview', 'inline');
 export const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-24px))]', rows: 6, title: 'Open Recent' });

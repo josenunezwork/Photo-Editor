@@ -81,7 +81,6 @@ import { NavigatorPanel as NavigatorPanelBody } from '@/ui/panels/NavigatorPanel
 import { AdjustPanel as AdjustPanelBody } from '@/ui/panels/AdjustPanel';
 import { channelBadgeDetail, channelBadgeLabel } from '@/lib/shell/channelsMeta';
 import { ChannelsPanel as ChannelsPanelBody } from '@/ui/panels/ChannelsPanel';
-import { ScopesPanel as ScopesPanelBody } from '@/ui/panels/ScopesPanel';
 import { useStartingPointPicture } from '@/ui/panels/useStartingPointPicture';
 import { Panel as PanelFrame, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { BUTTON_ICON, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -104,7 +103,6 @@ const LayersPanel = memo(LayersPanelBody);
 const NavigatorPanel = memo(NavigatorPanelBody);
 const AdjustPanel = memo(AdjustPanelBody);
 const ChannelsPanel = memo(ChannelsPanelBody);
-const ScopesPanel = memo(ScopesPanelBody);
 
 // The AutomationPanel statically pulls in the whole `src/lib/automation/` stack
 // (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
@@ -113,6 +111,9 @@ const ScopesPanel = memo(ScopesPanelBody);
 // expanded. Mirrors the HostedAccessGate lazy() pattern used for @supabase.
 const AutomationPanel = retryableSurface(async () => ({ default: (await import('@/ui/panels/AutomationPanel')).AutomationPanel }),
   'Automation', 'inline');
+
+// Few people open Scopes: the worker stores it in the background (`menu-rare-scopes`), not at install.
+const ScopesPanel = retryableSurface(async () => ({ default: (await import('@/ui/panels/ScopesPanel')).ScopesPanel }), 'Scopes', 'inline');
 
 // The Pro-only ProjectPanel pulls in the IMP6 library layer (libraryStore +
 // IndexedDB helpers). It is loaded lazily behind a fixed-size placeholder for the
@@ -869,7 +870,7 @@ function proPanelBody(id: Exclude<PanelColumnId, 'navigator'>, historyHeight: nu
     case 'color': return <ColorPanel />;
     case 'properties': return <FullResolutionEditControls><AdjustPanel /></FullResolutionEditControls>;
     case 'automation': return <Suspense fallback={<WaitRows name="automation" rows={4} />}><AutomationPanel /></Suspense>;
-    case 'scopes': return <ScopesPanel />;
+    case 'scopes': return <Suspense fallback={<WaitRows name="scopes" rows={4} />}><ScopesPanel /></Suspense>;
     case 'channels': return <FullResolutionEditControls><ChannelsPanel /></FullResolutionEditControls>;
     case 'project': return <Suspense fallback={<WaitRows name="projects" rows={4} rowClassName="h-10" />}><ProjectPanel /></Suspense>;
   }
