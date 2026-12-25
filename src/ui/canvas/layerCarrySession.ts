@@ -1,4 +1,5 @@
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { photoForFrame, photoFrameAt, photoFrameBox, photoFrameHolding, photoInFrame } from '@/lib/layer/photoFrame';
 import type { Document as PhotoDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -29,7 +30,8 @@ function unionOf(boxes: readonly Box[]): Box | null {
 /** The box a person sees of the layers held; null for layers without pixels, which act on the whole photo. */
 function heldBounds(photo: PhotoDocument, rootIds: readonly string[]): Box | null {
   const ids = expandedLayerTreeIds(photo, rootIds);
-  const pictures = photo.layers.filter((layer) => ids.has(layer.id) && layer.type === 'raster');
+  const pictures = photo.layers.filter((layer) => ids.has(layer.id) && layer.type === 'raster'
+    && !(layer.clipToBelow && ids.has(photoFrameHolding(photo.layers, layer)?.id ?? '')));
   const shown = pictures.filter((layer) => layer.visible);
   return unionOf((shown.length > 0 ? shown : pictures).map(layerContentBounds));
 }
@@ -123,9 +125,19 @@ export function openLayerCarry(drag: LayerCarryDrag, readActions: () => LayerCar
   const stopRest = () => { if (rest) window.clearTimeout(rest.timer); rest = null; };
   const release = () => { if (!released) { released = true; drag.release(); } };
 
+  const framePhoto = photoForFrame(source.layers, drag.rootIds);
+  /** The empty frame of that photo under the pointer, when one photo is held. */
+  const frameUnder = (target: CarryTarget, photo: PhotoDocument) => {
+    if (!framePhoto || !target.view) return null;
+    const frame = photoFrameAt(photo, { x: (last.x - target.view.left) / target.view.zoom, y: (last.y - target.view.top) / target.view.zoom });
+    return frame && !photoInFrame(photo.layers, frame) ? frame : null;
+  };
+
   /** Where the layers' box would lie on that photo. */
   const landing = (target: CarryTarget, photo: PhotoDocument): Box | null => {
     if (!bounds) return null;
+    const frame = frameUnder(target, photo);
+    if (frame) return photoFrameBox(frame);
     const middle = { ...bounds, x: Math.round((photo.width - bounds.w) / 2), y: Math.round((photo.height - bounds.h) / 2) };
     // A layer as large as the photo has no better place than all of it.
     if (!target.view || (bounds.w >= photo.width && bounds.h >= photo.height)) return middle;
@@ -180,12 +192,13 @@ export function openLayerCarry(drag: LayerCarryDrag, readActions: () => LayerCar
 
   const copyTo = async (target: CarryTarget) => {
     const photo = photoOf(target.tabId);
-    const at = photo && landing(target, photo);
+    const at = photo && landing(target, photo), frame = photo && frameUnder(target, photo);
     settling = true;
     stopRest();
     release();
     try {
-      await readActions().copyLayersToPhoto({ sourceTabId, targetTabId: target.tabId, rootIds: drag.rootIds,
+      await readActions().copyLayersToPhoto({ sourceTabId, targetTabId: target.tabId,
+        ...(frame ? { rootIds: [framePhoto!.id], intoFrame: frame.id } : { rootIds: drag.rootIds }),
         shift: at && bounds ? { x: at.x - bounds.x, y: at.y - bounds.y } : { x: 0, y: 0 } });
     } finally { settling = false; end(); }
   };
