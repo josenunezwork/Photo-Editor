@@ -196,6 +196,8 @@ import { MenuBarMenu } from './menuBar/MenuBarMenu';
 import { menuCommandTitle, menuLeafPaletteId } from './menuBar/menuCommandTitle';
 import { selectMenu } from './menuBar/selectMenu';
 import { viewMenu } from './menuBar/viewMenu';
+import { cutSelectionToLayer, FillDialogMount, openFillDialog, withSelectionEdges } from './fillAndCut';
+import { useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { windowMenu } from './menuBar/windowMenu';
 import { filterMenu } from './menuBar/filterMenu';
 import { imageMenu } from './menuBar/imageMenu';
@@ -829,6 +831,7 @@ export function MenuBar() {
   ));
   const canApplyMask = !layerMaskApplyDisabledReason(activeLayer);
   const hasSelection = Boolean(document?.selection?.bounds);
+  const edgesHidden = useSelectionEdgesHidden(document?.selection);
   // A group or several selected layers turn and flip together, about their shared frame.
   const turnTarget = layerSetTarget(document, activeLayer?.id, selectedLayerIds);
   const turnSet = turnTarget !== null;
@@ -1733,6 +1736,8 @@ export function MenuBar() {
       openSaveAs: openSaveAsDialog,
       quickExport: () => { void quickExportLast(); },
       openMergeDown: mergeDownOrSelection,
+      openFill: () => openFillDialog(actions?.showToast),
+      cutToNewLayer: () => cutSelectionToLayer(actions?.showToast),
       openUngroupLayer: () => {
         const layer = activeLayerOf(useEditorStore.getState().document);
         if (layer?.type === 'group') ungroupOrAsk(layer.id);
@@ -2076,6 +2081,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : undefined, onSelect: openFindSpecks },
+          { commandId: 'editor.edit.fill', label: 'Fill…', opensDialog: true, shortcut: SHORTCUTS.fill, disabled: !hasActiveLayer, disabledReason: hasDocument ? 'Select a layer first' : noDocumentReason, onSelect: () => openFillDialog(actions?.showToast) },
           ...menuFamily('Fill & Retouch', [
             { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
             { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
@@ -2233,6 +2239,7 @@ export function MenuBar() {
             children: [
               // Cmd/Ctrl+J: the selected pixels on a new layer, or the whole layer when nothing is selected.
               { label: 'Layer via Copy', commandId: 'editor.layer.layer-via-copy', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openLayerViaCopy },
+              { label: 'Layer via Cut', commandId: 'editor.layer.layer-via-cut', shortcut: SHORTCUTS.layerViaCut, disabled: !canCutPixels || !hasSelection, disabledReason: canCutPixels ? MASK_COMMAND_COPY.noSelection : 'Select an unlocked pixel layer first', onSelect: () => cutSelectionToLayer(actions?.showToast) },
               { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
               { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
             ],
@@ -2704,14 +2711,14 @@ export function MenuBar() {
       filterMenu({
         actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters,
       }),
-      viewMenu({
+      withSelectionEdges(document?.selection, edgesHidden, actions?.showToast, viewMenu({
         actions, allPanelsItem, appearance, canFitViewToActiveLayer, canFitViewToSelection, changeExperienceMode,
         clearGuides, compareEffectsEnabled, copyNavigatorViewSummary, effectComparisonMeta, experienceMode,
         fitViewToActiveLayer, fitViewToSelection, hasDocument, hasGuides, openNewGuideDialog, setAppearanceTheme,
         showAnnotations, showGuides, showPerfHud, showPixelGrid, showRulers, snapToGuides, toggleAnnotations,
         toggleCompareEffects, toggleGuides, toggleGuideSnapping, togglePerfHud, togglePixelGrid, toggleRulers, twoUpOpen,
         twoUpPossible, zenMode,
-      }),
+      })),
       windowMenu({
         actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem,
         automationPanelFocused, canResetWorkspace, copyWorkspaceSummary, essentialsFocusDock,
@@ -2776,7 +2783,7 @@ export function MenuBar() {
     downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
-    focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hiddenPanels, hidePanel, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection,
+    focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hiddenPanels, hidePanel, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection, edgesHidden,
     goToPanel, invertSelection, isolateLayerVisibility, recentFilters, lastPickDisabledReason, lastPickedColor,
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, cropToSelection,
@@ -3583,6 +3590,7 @@ export function MenuBar() {
           />
         </Suspense>
       ) : null}
+      <FillDialogMount />
       {pendingClearRecent ? (
         <ConfirmDialog
           body={pendingClearRecent.body}
