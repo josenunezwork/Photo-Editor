@@ -81,7 +81,7 @@ export function useInspectorTextStyle({ actions, layer, runEdit, settled, textar
   const letters = range && text ? text.content.slice(range.start, range.end).replace(/\s+/g, ' ').trim() : '';
   const phrase = Array.from(letters).length > PHRASE_LIMIT ? Array.from(letters).slice(0, PHRASE_LIMIT).join('') + '…' : letters;
   return {
-    apply, phrase, readSelection, styleWholeText, text,
+    apply, contentRange, phrase, readSelection, styleWholeText, text,
     partial: range !== null,
     /** The content field's own selection can be dropped from here; one on the canvas is changed on the canvas. */
     canStyleWholeText: contentRange !== null,
