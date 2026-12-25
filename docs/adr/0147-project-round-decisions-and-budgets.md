@@ -30,5 +30,5 @@ boundary instead of being installed (it reaches Ask's matte code only through `a
 Non-Agent on-demand moves from 780 kB to 785 kB (measured 780.23 kB), and the agentic variant from 785 kB to 790 kB to
 keep its 5 kB mode allowance. Whole-set Ask's set controller, review grid, reference look and ordinal resolution load
 on the first set request from the marketplace first-use group so the Agent Run aggregate stays under 450 kB
-(measured 434 kB on the branch). Entry, boot and Agent Run ceilings are unchanged. The ADR 0145 rule stands: dormant
+(measured 434 kB on the branch). Entry, boot and Agent Run ceilings are unchanged. One rule stands: dormant
 or optional code never joins boot or precache to fit a raised fence.
