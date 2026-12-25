@@ -9,7 +9,7 @@ export const toolPressBlockCopy = {
   shape: 'Shape layers can’t be painted on',
   locked: 'The selected layer is locked',
   'not-pixels': 'Select a pixel layer to use this tool',
-  'transparency-locked': 'Unlock the layer’s transparent pixels to use this tool',
+  'transparency-locked': 'The layer’s transparent pixels are locked',
   mask: 'This tool works on pixels, not masks',
   'move-locked': 'The selected layer is locked, so it can’t move',
   'transform-locked': 'The selected layer is locked, so it can’t be transformed',

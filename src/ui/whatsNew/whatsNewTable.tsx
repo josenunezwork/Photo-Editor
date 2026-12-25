@@ -41,7 +41,7 @@ const MOST_ROWS = 15;
 const WHATS_NEW = [
   {
     id: 'put-behind', group: 'Arrange', title: 'Words Behind Things', short: 'words behind a person', day: '2026-12-25', picture: PutBehindPicture,
-    sentence: 'Put words or a picture behind a person or thing in the photo, and it stays behind when you move it.',
+    sentence: 'Put words or a picture behind a person or thing, and it stays behind when you move it.',
     tryIt: async (app) => {
       await app.showPhoto();
       if (await app.canRun('editor.layer.put-behind')) await app.run('editor.layer.put-behind');

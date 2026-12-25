@@ -132,7 +132,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-back-to-original': ['src/ui/projects/photosBackToOriginal.ts'],
   'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
-  'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts'],
+  'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/PutBehindFinderAsk.tsx'],
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
@@ -229,6 +229,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/editor-coach-lazy/ToolHint.tsx',
     'src/ui/canvas/editor-coach-lazy/toolHintLessons.ts',
     'src/ui/canvas/editor-coach-lazy/toolHintMemory.ts',
+    'src/ui/canvas/editor-coach-lazy/toolHintPlace.ts',
     // The cards behind the status bar's "?" and photo facts: one of them switches these hints.
     'src/lib/shell/paintToolStatus.ts',
     'src/lib/shell/statusBarFacts.ts',
@@ -338,8 +339,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/whatsNew/whatsNewTable.tsx',
   ],
   'menu-rare-match-color': [
+    'src/ui/canvas/hooks/matchColorLook.ts',
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
-    'src/ui/canvas/pixelOps/matchColorRun.ts',
   ],
   'menu-rare-find-specks': [
     'src/lib/specks/speckAmount.ts',
@@ -723,7 +724,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/viewportSlice.ts',
   'src/state/slices/workspaceSlice.ts',
   'src/state/sourceLayerPixels.ts',
-  'src/state/textLayerInk.ts',
+  'src/state/textKeptOnPhoto.ts', 'src/state/textLayerInk.ts',
   'src/state/textSourceHistory.ts',
   'src/state/textStateHelpers.ts',
   'src/state/textStyleLayer.ts',

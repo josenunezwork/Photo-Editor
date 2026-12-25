@@ -2,6 +2,7 @@ import type { Document } from '@/model/Document';
 import { findLayerById, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import { tryNormalizeTextUpdate } from '@/state/textStateHelpers';
+import { offsetKeepingWordsOnPhoto } from '@/state/textKeptOnPhoto';
 import { planPointTextLayerV1, textBoxRoomV1 } from '@/lib/text/pointTextSourcePlan';
 
 type Editor = ReturnType<typeof useEditorStore.getState>;
@@ -143,7 +144,9 @@ export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value
   const candidate = needsCompanion ? tryNormalizeTextUpdate(text, patch, size.w, size.h, room) : requested;
   if (!candidate.ok) return 'refused';
   if (needsCompanion && sameFields(candidate.text, baseline.text)) return 'unchanged';
-  const sourcePlan = planPointTextLayerV1(layer, candidate.text, before.document.layers);
+  // Enlarged words stay on the photo, so the store may move the layer with its size.
+  const placed = field === 'fontSize' ? { ...layer, offset: offsetKeepingWordsOnPhoto(layer, candidate.text, before.document) } : layer;
+  const sourcePlan = planPointTextLayerV1(placed, candidate.text, before.document.layers);
   if (sourcePlan.kind === 'refused' || !presented() || !ownsTextMetric(owner, useEditorStore.getState())) return 'refused';
   if (sourcePlan.kind === 'grow' && (!before.resourceBridge?.captureLayerResourceSnapshot
     || !before.resourceBridge.restoreLayerResourceSnapshotChecked || !before.resourceBridge.installLayerPixelsChecked

@@ -127,7 +127,7 @@ function pixelEditKindReason(layer: Layer, verb: 'fit' | 'fill' | 'crop', textRe
 
 function cropDisabledReason(document: Document, layer: Layer, target: LayerAlignTarget): string | null {
   return pixelEditKindReason(layer, 'crop')
-    ?? (layer.locked ? 'Unlock the layer first' : croppedLayerRefusal(layer, layerAlignTargetBounds(document, target), target)?.reason ?? null);
+    ?? layerMaskEditLockedReason(document, layer) ?? croppedLayerRefusal(layer, layerAlignTargetBounds(document, target), target)?.reason ?? null;
 }
 
 /** Why a move, rotate, flip or reset is unavailable, naming an adjustment layer as one. */
@@ -147,13 +147,14 @@ export function layerContextMenuItems(
   hasStyleClipboard = false,
   selectedLayerIds: ReadonlySet<string> = new Set(),
 ): LayerContextMenuItem[] {
-  const maskCreateOptions = layerMaskCreateOptions(layer, hasSelection, document);
-  // A lock on the layer or a group it sits in refuses every mask edit, as Layer > Mask says;
+  // A lock on the layer or a group it sits in refuses every edit of it, its mask's too;
   // view and read rows (Show Mask, Mask to Selection, Copy Mask) stay open.
-  const maskLockedReason = layerMaskEditLockedReason(document, layer);
-  const maskEditReason = !layer.hasMask ? MASK_COMMAND_COPY.noMask : maskLockedReason;
-  const maskEditDisabled = !layer.hasMask || maskLockedReason !== undefined;
-  const maskApplyDisabledReason = layerMaskApplyDisabledReason(layer) ?? maskLockedReason;
+  const lockedReason = layerMaskEditLockedReason(document, layer);
+  const locked = lockedReason !== undefined;
+  const maskCreateOptions = layerMaskCreateOptions(layer, hasSelection, document);
+  const maskEditReason = !layer.hasMask ? MASK_COMMAND_COPY.noMask : lockedReason;
+  const maskEditDisabled = !layer.hasMask || locked;
+  const maskApplyDisabledReason = layerMaskApplyDisabledReason(layer) ?? lockedReason;
   const mergeDownMeta = layerMergeDownActionMeta(document, layer);
   const stampVisibleMeta = stampVisibleActionMeta(document);
   const setGroupPassThroughMeta = layerGroupCompositingContextActionMeta('pass-through', layer);
@@ -164,13 +165,11 @@ export function layerContextMenuItems(
   const turnTarget = layerSetTarget(document, layer.id, [...selectedLayerIds]);
   const turnRow = (adjustmentReason: string): Pick<LayerContextMenuItem, 'disabled' | 'disabledReason'> => {
     const reason = turnTarget ? layerSetFixedReason(turnTarget)
-      : placementKindReason(layer, adjustmentReason) ?? (layer.locked ? 'Unlock the layer first' : null);
+      : placementKindReason(layer, adjustmentReason) ?? lockedReason ?? null;
     return { disabled: reason !== null, disabledReason: reason ?? undefined };
   };
   const layerAnchorDisabledReason = placementKindReason(layer)
-    ?? (layer.locked
-      ? 'Unlock the layer first'
-      : undefined);
+    ?? lockedReason;
   const selectionLayerAnchorDisabledReason = !hasSelection
     ? 'Make a selection first'
       : layerAnchorDisabledReason;
@@ -231,8 +230,8 @@ export function layerContextMenuItems(
     ...(batchSelection || layer.type !== 'raster' || layer.text || layer.vector ? [] : [{
       label: layer.smartObject ? 'Rasterize Smart Object' : 'Convert to Smart Object',
       action: layer.smartObject ? 'rasterize-smart-object' : 'convert-smart-object',
-      disabled: layer.locked,
-      disabledReason: layer.locked ? 'Unlock the layer first' : undefined,
+      disabled: locked,
+      disabledReason: lockedReason,
     }]),
     { label: batchSelection ? 'Delete ' + selectedLayerCountLabel : 'Delete', action: 'delete', shortcut: 'Delete', tone: 'danger' },
     { label: '-' },
@@ -315,12 +314,10 @@ export function layerContextMenuItems(
     {
       label: 'Rasterize Text Layer',
       action: 'rasterize-text',
-      disabled: !layer.text || layer.locked,
+      disabled: !layer.text || locked,
       disabledReason: !layer.text
         ? 'Select an editable text layer first'
-        : layer.locked
-          ? 'Unlock the text layer first'
-          : undefined,
+        : lockedReason,
     },
     {
       label: 'Text to Selection',
@@ -407,42 +404,30 @@ export function layerContextMenuItems(
     {
       label: 'Fit Layer to Canvas',
       action: 'fit-layer-canvas',
-      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
+      disabled: layer.type !== 'raster' || Boolean(layer.text) || locked,
       disabledReason: pixelEditKindReason(layer, 'fit', 'Use Fit text to canvas for editable text')
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : undefined),
+        ?? lockedReason,
     },
     {
       label: 'Fit Layer to Selection',
       action: 'fit-layer-selection',
-      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
+      disabled: layer.type !== 'raster' || Boolean(layer.text) || locked || !hasSelection,
       disabledReason: pixelEditKindReason(layer, 'fit', 'Use Fit text to selection for editable text')
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : !hasSelection
-            ? 'Make a selection first'
-            : undefined),
+        ?? lockedReason ?? (hasSelection ? undefined : 'Make a selection first'),
     },
     {
       label: 'Fill Layer to Canvas',
       action: 'fill-layer-canvas',
-      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
+      disabled: layer.type !== 'raster' || Boolean(layer.text) || locked,
       disabledReason: pixelEditKindReason(layer, 'fill')
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : undefined),
+        ?? lockedReason,
     },
     {
       label: 'Fill Layer to Selection',
       action: 'fill-layer-selection',
-      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
+      disabled: layer.type !== 'raster' || Boolean(layer.text) || locked || !hasSelection,
       disabledReason: pixelEditKindReason(layer, 'fill')
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : !hasSelection
-            ? 'Make a selection first'
-            : undefined),
+        ?? lockedReason ?? (hasSelection ? undefined : 'Make a selection first'),
     },
     {
       label: 'Crop Layer to Canvas',
@@ -471,11 +456,9 @@ export function layerContextMenuItems(
     {
       label: 'Center Layer in Canvas',
       action: 'center-layer-canvas',
-      disabled: layer.type !== 'raster' || layer.locked,
+      disabled: layer.type !== 'raster' || locked,
       disabledReason: placementKindReason(layer)
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : undefined),
+        ?? lockedReason,
     },
     ...layerAnchorOptions.map((option) => ({
       action: layerAnchorAction('canvas', option.anchor),
@@ -486,11 +469,9 @@ export function layerContextMenuItems(
     {
       label: 'Reset Layer Transform',
       action: 'reset-layer-transform',
-      disabled: layer.type !== 'raster' || layer.locked,
+      disabled: layer.type !== 'raster' || locked,
       disabledReason: placementKindReason(layer, 'Adjustment layers have no transform to reset')
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : undefined),
+        ?? lockedReason,
     },
     {
       label: 'Rotate Layer 90° Left',
@@ -515,13 +496,11 @@ export function layerContextMenuItems(
     {
       label: 'Center Layer in Selection',
       action: 'center-layer-selection',
-      disabled: layer.type !== 'raster' || layer.locked || !hasSelection,
+      disabled: layer.type !== 'raster' || locked || !hasSelection,
       disabledReason: !hasSelection
         ? 'Make a selection first'
         : placementKindReason(layer)
-          ?? (layer.locked
-            ? 'Unlock the layer first'
-            : undefined),
+          ?? lockedReason,
     },
     ...layerAnchorOptions.map((option) => ({
       action: layerAnchorAction('selection', option.anchor),
@@ -532,32 +511,26 @@ export function layerContextMenuItems(
     {
       label: 'Center Text in Canvas',
       action: 'center-text',
-      disabled: !layer.text || layer.locked,
+      disabled: !layer.text || locked,
       disabledReason: !layer.text
         ? 'Select an editable text layer first'
-        : layer.locked
-          ? 'Unlock the text layer first'
-          : undefined,
+        : lockedReason,
     },
     {
       label: 'Fit Text to Canvas Width',
       action: 'fit-text-canvas',
-      disabled: !layer.text || layer.locked,
+      disabled: !layer.text || locked,
       disabledReason: !layer.text
         ? 'Select an editable text layer first'
-        : layer.locked
-          ? 'Unlock the text layer first'
-          : undefined,
+        : lockedReason,
     },
     {
       label: 'Fit Text to Canvas',
       action: 'fit-text-bounds',
-      disabled: !layer.text || layer.locked,
+      disabled: !layer.text || locked,
       disabledReason: !layer.text
         ? 'Select an editable text layer first'
-        : layer.locked
-          ? 'Unlock the text layer first'
-          : undefined,
+        : lockedReason,
     },
     {
       label: 'Copy Text Content',
@@ -629,8 +602,8 @@ export function layerContextMenuItems(
       disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask,
     })),
     { label: MASK_COMMAND_COPY.copy, action: 'mask-copy', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
-    { label: MASK_COMMAND_COPY.paste, action: 'mask-paste', disabled: maskLockedReason !== undefined || !hasMaskClipboard,
-      disabledReason: layer.locked ? MASK_COMMAND_COPY.locked : maskLockedReason ?? MASK_COMMAND_COPY.noClipboard },
+    { label: MASK_COMMAND_COPY.paste, action: 'mask-paste', disabled: locked || !hasMaskClipboard,
+      disabledReason: layer.locked ? MASK_COMMAND_COPY.locked : lockedReason ?? MASK_COMMAND_COPY.noClipboard },
     { label: MASK_COMMAND_COPY.copyTo, action: 'mask-copy-to', disabled: !layer.hasMask || !document.layers.some(candidate => candidate.id !== layer.id && !layerMaskEditLockedReason(document, candidate)),
       disabledReason: !layer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noDestination },
     ...(['feather', 'density'] as const).map(kind => ({ label: MASK_COMMAND_COPY[kind], action: 'mask-' + kind,
@@ -644,7 +617,7 @@ export function layerContextMenuItems(
       label: layer.maskEnabled ? 'Disable Layer Mask' : 'Enable Layer Mask',
       action: 'mask-toggle',
       disabled: maskEditDisabled,
-      disabledReason: !layer.hasMask ? 'Add a layer mask first' : maskLockedReason,
+      disabledReason: !layer.hasMask ? 'Add a layer mask first' : lockedReason,
     },
     {
       label: 'Apply Layer Mask',
@@ -657,7 +630,7 @@ export function layerContextMenuItems(
       action: 'mask-delete',
       tone: 'danger',
       disabled: maskEditDisabled,
-      disabledReason: !layer.hasMask ? 'Add a layer mask first' : maskLockedReason,
+      disabledReason: !layer.hasMask ? 'Add a layer mask first' : lockedReason,
     },
     { label: 'Put Behind…', action: 'put-behind', disabled: putBehindRefusal(document, layer) !== undefined, disabledReason: putBehindRefusal(document, layer) },
     // One layer at a time: Style Selected Layers… adds to several.

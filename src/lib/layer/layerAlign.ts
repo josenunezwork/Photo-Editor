@@ -281,9 +281,9 @@ export function croppedLayerRefusal(layer: Layer, bounds: LayerAlignBounds | nul
     && Math.abs(sourceRect.x) < 1e-6 && Math.abs(sourceRect.y) < 1e-6
     && Math.abs(sourceRect.w - layer.sourceSize.w) < 1e-6 && Math.abs(sourceRect.h - layer.sourceSize.h) < 1e-6;
   // A selection is judged by its bounding box, so a layer can be inside that and still cross a round selection's edge.
-  return unchanged
-    ? { reason: 'The layer is already inside the ' + (target === 'selection' ? "selection's bounds" : 'canvas'), alreadySatisfied: true }
-    : null;
+  if (unchanged) return { reason: 'The layer is already inside the ' + (target === 'selection' ? "selection's bounds" : 'canvas'), alreadySatisfied: true };
+  // Cropping makes pixels clear, which is what this lock forbids.
+  return layer.transparencyLocked ? { reason: 'Unlock the layer’s transparent pixels first', alreadySatisfied: false } : null;
 }
 
 export function croppedLayerRect(

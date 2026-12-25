@@ -15,6 +15,8 @@ export const FILL_CASES: readonly FillCase[] = [
   { name: 'small', width: 4000, height: 3000, selected: (x, y) => ((x - 1900) / 170) ** 2 + ((y - 1500) / 140) ** 2 < 1 },
   { name: 'medium', width: 4000, height: 3000, selected: (x, y) => ((x - 1900) / 520) ** 2 + ((y - 1500) / 430) ** 2 < 1 },
   { name: 'half12', width: 4000, height: 3000, selected: box(500, 400, 3500, 2600) },
+  { name: 'person24', width: 6000, height: 4000, selected: (x, y) => ((x - 3000) / 420) ** 2 + ((y - 2300) / 950) ** 2 < 1 },
+  { name: 'half24', width: 6000, height: 4000, selected: box(880, 590, 5120, 3410) },
   { name: 'half48', width: 8000, height: 6000, selected: box(1170, 880, 6830, 5120) },
   { name: 'thin', width: 4000, height: 3000, selected: (x, y) => x > 150 && x < 3850 && Math.abs(y - 1500 - 900 * Math.sin(x / 900)) < 8 },
   { name: 'stripes', width: 4000, height: 3000, selected: (x, y) => x >= 200 && x < 3800 && y >= 200 && y < 2800 && (y - 200) % 110 < 20 },

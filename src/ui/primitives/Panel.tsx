@@ -93,7 +93,7 @@ function PanelHeader({ title, badge, contentId, menu, onFold, onKeyDown, onPoint
     // it folds the panel, a drag moves it, and only the actions above it answer for themselves. Its 4 px inset plus the
     // dock's 1px left border keeps it clear of the 4px vertical dock resize handle's 24px spacing box.
     <PanelContextMenu items={menu} label={title + ' panel'}>
-      <header className={'group/header relative z-10 flex h-8 shrink-0 items-center justify-end gap-0.5 border-b border-border bg-panel-raised pr-9' + (title === 'Layers' ? ' [@media(pointer:coarse)]:h-12' : '')}>
+      <header className={'group/header relative z-10 flex h-8 shrink-0 items-center justify-end gap-0.5 border-b border-border bg-panel-raised pr-9' + (title === 'Layers' || title === 'Adjust' ? ' [@media(pointer:coarse)]:h-12' : '')}>
         <Tooltip content={'Fold ' + title} detail="Drag to move" more={option + '-click folds the others'} side="left">
           <button
             aria-controls={contentId}
@@ -131,6 +131,7 @@ function PanelHeader({ title, badge, contentId, menu, onFold, onKeyDown, onPoint
           triggerTooltipSide="left"
         />
         {title === 'Layers' ? <div className="relative flex items-center" data-layer-header-actions="true" /> : null}
+        {title === 'Adjust' ? <div className="relative flex items-center" data-adjust-header-actions="true" /> : null}
       </header>
     </PanelContextMenu>
   );
