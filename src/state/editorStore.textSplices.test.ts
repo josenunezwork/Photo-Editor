@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createRasterLayer, createTextContent } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
@@ -362,6 +362,26 @@ describe('editorStore.textPlacement', () => {
       expect(useEditorStore.getState().document).toBe(before.document);
       expect(useEditorStore.getState().history.undoStack).toEqual(before.history.undoStack);
       expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+    });
+
+    it('retypes a new shape with words inside the step that added it, so one Undo takes it all away', () => {
+      place();
+      const before = useEditorStore.getState();
+      const size = { width: 6000, height: 4000 };
+      const group = createGroupLayer({ ...size, name: 'Badge 1' });
+      const shape = createRasterLayer({ ...size, name: 'Circle', parentId: group.id });
+      const text = { ...createRasterLayer({ ...size, name: 'New', parentId: group.id }), text: { ...createTextContent(6000, 4000), content: 'New' } };
+      const command = before.addShapeWithWords({ group, shape, text }, 'Add badge', text.id)!;
+      const typed = { ...text, text: { ...text.text, content: '$9' } };
+      expect(useEditorStore.getState().cancelTextLayerCreation(text.id, command)).toBe(true);
+      expect(before.addShapeWithWords({ group, shape, text: typed }, 'Add badge', group.id)).not.toBeNull();
+      const added = useEditorStore.getState();
+      expect(added.history.undoStack.map((step) => step.label).slice(-1)).toEqual(['Add badge']);
+      expect(added.history.undoStack).toHaveLength(before.history.undoStack.length + 1);
+      added.undo();
+      expect(useEditorStore.getState().document!.layers).toEqual(before.document!.layers);
+      added.redo();
+      expect(useEditorStore.getState().document!.layers.slice(-3).map((layer) => layer.text?.content ?? layer.name)).toEqual(['Badge 1', 'Circle', '$9']);
     });
 
     it('refuses cancellation after a committed edit or document replacement', () => {

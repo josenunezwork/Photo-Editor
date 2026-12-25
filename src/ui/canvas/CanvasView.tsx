@@ -8,6 +8,7 @@ import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
+import { commitPlacedWords, edgesWithShape, selectShapeWithWords, undoPlacedWords, useWordsInShape } from './hooks/useWordsInShape';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { ArrivingPhoto } from './overlay/ArrivingPhoto';
@@ -1461,9 +1462,12 @@ export function CanvasView() {
     sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit, toastRef: inlineTextToastRef, visibilityTargetRef: inlineTextVisibilityTargetRef });
   const readUnderNewText = useCallback((target: EditorDocument, rect: RectShape) =>
     compositorRef.current?.readCompositeRegionPixelsSrgb(target, rect) ?? null, [compositorRef]);
+  const undoPlacedWordsRef = useRef<() => void>(() => undefined);
+  const wordsInShape = useWordsInShape({ editRef: inlineTextEditRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit });
+  const { open: openWordsInShape, settle: settleWordsInShape } = wordsInShape;
   const inlineTextBox = useInlineTextBox({
     editRef: inlineTextEditRef, inputRef: inlineTextAreaRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit,
-    onStyleRefused: refuseInlineTextStyle, readUnder: readUnderNewText,
+    onStyleRefused: refuseInlineTextStyle, onUndoPlaced: () => undoPlacedWordsRef.current(), readUnder: readUnderNewText, words: wordsInShape,
   });
   const sourceDocumentDraftIsActive = useCallback((): boolean => {
     const state = useEditorStore.getState();
@@ -4488,7 +4492,9 @@ export function CanvasView() {
     containerRef, editRef: inlineTextEditRef, reopen: reopenInlineText, showToast,
   });
 
-  const beginInlineTextEdit = useCallback((layer: Layer, creationCommand?: Command, press?: InlineTextPress) => {
+  undoPlacedWordsRef.current = () => undoPlacedWords(inlineTextEditRef.current, () => { setInlineTextEdit(null); leaveInlineText(); });
+
+  const beginInlineTextEdit = useCallback((layer: Layer, creationCommand?: Command, press?: InlineTextPress, placedBy?: Command) => {
     const currentDocument = useEditorStore.getState().document;
     // The inline plane and pointer hit mapping share the layer's affine or
     // projective transform; the draft still requires an editable live target.
@@ -4532,14 +4538,16 @@ export function CanvasView() {
       original: editLayer.text.content,
       splices: [],
       ...(press ? { openedAt: press } : {}),
+      ...(placedBy ? { placedBy } : {}),
     });
     inlineTextDraftSessionRef.current = createTextDraftSession(editLayer.text, {
       direction: 'forward',
       end: editLayer.text.content.length,
       start: 0,
     });
+    openWordsInShape(editDocument, editLayer);
     return true;
-  }, [borrowTextTool, setInlineTextEdit, setLayerPicker]);
+  }, [borrowTextTool, openWordsInShape, setInlineTextEdit, setLayerPicker]);
 
   const cancelInlineTextEdit = useCallback(() => {
     if (inlineTextComposingRef.current) return;
@@ -4549,9 +4557,10 @@ export function CanvasView() {
     else if (edit) offerBringBack(edit, inlineTextDraftSessionRef.current);
     setInlineTextEdit(null);
     leaveInlineText();
+    if (edit) selectShapeWithWords(edit.layerId);
   }, [leaveInlineText, offerBringBack, setInlineTextEdit]);
 
-  const editActiveTextOnCanvas = useCallback((documentId: string, layerId: string): boolean => {
+  const editActiveTextOnCanvas = useCallback((documentId: string, layerId: string, placedBy?: Command): boolean => {
     const state = useEditorStore.getState();
     const tabs = useDocumentTabsStore.getState();
     const document = state.document;
@@ -4564,7 +4573,7 @@ export function CanvasView() {
     if (!layer?.text || layerHasLockedAncestry(document, layer) || !layerHasVisibleAncestry(document, layer)) return false;
     const origin = trySourceToDocumentPoint(layer, layer.text);
     const workspace = containerRef.current;
-    if (!origin || !workspace || !beginInlineTextEdit(layer)) return false;
+    if (!origin || !workspace || !beginInlineTextEdit(layer, undefined, undefined, placedBy)) return false;
 
     const { panX, panY, zoom } = state.viewport;
     const screenX = panX + origin.x * zoom;
@@ -4604,7 +4613,7 @@ export function CanvasView() {
     }
 
     const draftText = inlineTextDraftSessionRef.current?.current.currentText ?? edit.currentText;
-    const status = beforeEdit.commitTextSplices(edit.layerId, {
+    const status = commitPlacedWords(edit, draftText) ? 'committed' : beforeEdit.commitTextSplices(edit.layerId, {
       baseContent: edit.baseContent,
       baseRevision: edit.baseRevision,
       documentId: edit.documentId,
@@ -4620,6 +4629,7 @@ export function CanvasView() {
     }
     setInlineTextEdit(null);
     leaveInlineText();
+    selectShapeWithWords(edit.layerId);
     if (status === 'committed') noticeEmptied(edit.documentId, edit.layerId);
     return { kind: 'settled', status };
   }, [leaveInlineText, noticeEmptied, setInlineTextEdit, settleInlineTextOnDocument, showInlineTextToast]);
@@ -4643,10 +4653,11 @@ export function CanvasView() {
     if (!applied.ok) {
       return { ok: false as const, reason: 'unrepresentable-input' as const, restoreSelection: session.current.selection, restoreValue: session.current.currentText.content };
     }
-    inlineTextDraftSessionRef.current = applied.session;
-    setInlineTextEdit({ ...current, currentText: applied.session.current.currentText, draft: applied.session.current.currentText.content, splices: applied.session.splices.slice(0, applied.session.current.spliceCount) });
+    const next = settleWordsInShape(applied.session, session.current.currentText);
+    inlineTextDraftSessionRef.current = next;
+    setInlineTextEdit({ ...current, currentText: next.current.currentText, draft: next.current.currentText.content, splices: next.splices.slice(0, next.current.spliceCount) });
     return { ok: true as const };
-  }, [setInlineTextEdit]);
+  }, [setInlineTextEdit, settleWordsInShape]);
 
   const handleInlineTextComposition = useCallback((change: TextInputCompositionChange) => {
     inlineTextComposingRef.current = change.phase === 'start';
@@ -8221,12 +8232,12 @@ export function CanvasView() {
           x: viewport.panX + point.x * viewport.zoom,
           y: viewport.panY + point.y * viewport.zoom,
         }));
-        return {
+        return edgesWithShape(document, inlineTextLayer, viewport, {
           bottom: Math.max(...screenPoints.map((point) => point.y)),
           left: Math.min(...screenPoints.map((point) => point.x)),
           right: Math.max(...screenPoints.map((point) => point.x)),
           top: Math.min(...screenPoints.map((point) => point.y)),
-        };
+        });
       })()
     : null;
   const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;

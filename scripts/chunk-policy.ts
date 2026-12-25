@@ -118,6 +118,15 @@ export const WORK_RECOVERY_SOURCE_PATHS = Object.freeze([
  * `import()`. The search words have their own chunk because Ask reads them and must not load the palette for them.
  */
 export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
+  'menu-rare-badges': [
+    'src/lib/badge/badgeColors.ts',
+    'src/lib/badge/badgeDesigns.ts',
+    'src/lib/badge/badgeWords.ts',
+    'src/lib/badge/calmCorner.ts',
+    'src/ui/badges/BadgePanel.tsx',
+    'src/ui/badges/makeBadge.ts',
+  ],
+  'menu-rare-words-in-shape': ['src/state/textInShape.ts'],
   'menu-rare-command-words': [
     'src/lib/command/commandAliases.ts',
     'src/lib/command/commandPalette.ts',
