@@ -550,6 +550,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/selectionSlices.ts',
   'src/state/slices/viewportSlice.ts',
   'src/state/slices/workspaceSlice.ts',
+  'src/state/textLayerInk.ts',
   'src/state/textSourceHistory.ts',
   'src/state/textStateHelpers.ts',
   'src/tools/paint/brush.ts',
