@@ -49,7 +49,7 @@ export function MoveSetPosition() {
   );
 }
 
-/** The size of all of them together, where one layer's size stands. */
+/** A group's size, where one layer's size stands. */
 export function MoveSetSize() {
   const { units } = useSelectedUnits();
   const bounds = arrangedBounds(units);

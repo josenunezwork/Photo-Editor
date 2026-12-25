@@ -1245,8 +1245,8 @@ export const cloneSessionMachine = createLayerSessionMachine<
       return null;
     }
 
-    const layerPoint = documentToSourcePoint(target.layer, docPoint);
-    if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) return null;
+    const layerPoint = strokeStartPoint(target, docPoint);
+    if (!layerPoint) return null;
     const sampleMerged = ports.toolOptions.cloneSampleMerged;
     const sourceBufferPoint = cloneSourceBufferPoint(sourcePoint, currentDocument, target.layer, sampleMerged);
     if (!sourceBufferPoint) {

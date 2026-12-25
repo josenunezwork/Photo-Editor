@@ -249,7 +249,7 @@ export function ChannelMixerMatrix({ label, values, min, max, step, defaultValue
 
   return (
     <div aria-label={label} className="space-y-1" data-reduced-motion={reduced ? '' : undefined} role="group">
-      <div className="grid grid-cols-[2.5rem_repeat(3,minmax(0,1fr))_2.75rem] items-center gap-1 text-[11px] text-muted">
+      <div className="grid grid-cols-[2.5rem_repeat(3,minmax(0,1fr))_3rem] items-center gap-1 text-[11px] text-muted">
         <span aria-hidden="true" />
         {CHANNELS.map(source => (
           <span className="flex items-center justify-end gap-1 pr-1.5" key={source.key}>
@@ -262,9 +262,11 @@ export function ChannelMixerMatrix({ label, values, min, max, step, defaultValue
       {CHANNELS.map(output => {
         const cells = CHANNELS.map(source => (output.key + source.key) as ChannelMixerCell);
         const sum = cells.reduce((total, cell) => total + values[cell], 0);
-        const off = Math.abs(sum - 1) > SUM_TOLERANCE;
+        // A row with nothing but its own weight mixes nothing: it is a plain gain, as every white balance is, and its tile says it.
+        const mixed = cells.some(cell => cell !== output.key + output.key && values[cell] !== 0);
+        const off = mixed && Math.abs(sum - 1) > SUM_TOLERANCE;
         return (
-          <div className="grid grid-cols-[2.5rem_repeat(3,minmax(0,1fr))_2.75rem] items-center gap-1" data-row={output.key} key={output.key}>
+          <div className="grid grid-cols-[2.5rem_repeat(3,minmax(0,1fr))_3rem] items-center gap-1" data-row={output.key} key={output.key}>
             <span className="flex items-center gap-1 text-[11px] text-secondary">
               <span aria-hidden="true" className={clsx('inline-block size-1.5 shrink-0 rounded-full', output.wash)} />
               {output.name}
@@ -273,12 +275,13 @@ export function ChannelMixerMatrix({ label, values, min, max, step, defaultValue
               <MixerCell defaultValue={defaultFor(cell, defaultValues)} key={cell} max={max} min={min} name={cell}
                 open={open} output={output.name} reduced={reduced} source={CHANNELS[index]} step={step} value={values[cell]} />
             ))}
-            <span className={clsx('numeric flex items-center justify-end gap-0.5 rounded px-1 text-[11px]',
+            <span className={clsx('numeric flex items-center justify-end gap-0.5 rounded px-0.5 text-[11px]',
               off ? 'bg-warn-surface text-warn' : 'text-muted')} data-sum={output.key} data-warn={off ? '' : undefined}
               title={off ? 'Row total is not 100%, so this channel gets brighter or darker' : undefined}>
               {off ? <TriangleAlert aria-hidden="true" className="shrink-0" size={11} strokeWidth={1.5} /> : null}
               <span className="sr-only">{output.name} output total </span>
-              {percentText(sum)}%
+              {/* Whole percent beside the triangle: a decimal would push it over the blue tile. */}
+              {off ? Math.round(sum * 100) : percentText(sum)}%
             </span>
           </div>
         );

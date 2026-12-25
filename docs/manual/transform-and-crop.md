@@ -38,6 +38,8 @@ Lines appear when the layer lines up with the photo, with another layer, or stan
 between three things are equal. **X** and **Y** in the settings take exact numbers.
 
 **Align** in the settings lines up one layer with the photo, or several with each other, and spreads three or more evenly.
+With several layers selected, **Each** gives all of them one width (**W**) or one height (**H**), each in its own shape.
+The same buttons stand under **Layer tools** in the Layers panel.
 
 ## Free Transform
 

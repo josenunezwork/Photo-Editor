@@ -33,7 +33,7 @@ import { createCreativePartnerKeptLookMemoryV1, keptLooksAfterV1 } from '@/ui/ca
 import { moveTargetOffsets, updateMovedLayerOffsets } from '@/ui/canvas/hooks/gestureGeometry';
 import { duplicateEffectNode } from './effectStateHelpers';
 import { cloneLayerForest } from './layerStateHelpers';
-import { commitLayerSetMap } from './layerSetTransform';
+import { commitLayerSetMap, sizeEachLayer } from './layerSetTransform';
 import { planUniformTextScale } from './textUniformScale';
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
 
@@ -248,6 +248,14 @@ describe('an adjustment layer transformed together with its photo', () => {
     expect(shown(store().document!)).toEqual(Object.fromEntries(ids.map((id) => [id, AREA])));
   });
 
+  it.each([['a group', true], ['several layers', false]] as const)('one height for each of %s: every area stays on the picture', (_kind, grouped) => {
+    const before = pictureSet(grouped);
+    store().setDocument(before);
+    useEditorStore.setState({ selectedLayerIds: grouped ? ['group'] : ['photo', 'look'] });
+    expect(sizeEachLayer('h', 24)).toBe(true);
+    expect(shown(store().document!)).toEqual(Object.fromEntries(before.layers.map(({ id }) => [id, { x: 6, y: 2, w: 8, h: 4 }])));
+  });
+
   it('previews what it commits when the frame is turned and stretched at once', () => {
     const before = pictureSet(true);
     const target = layerSetTarget(before, 'group')!;
@@ -281,7 +289,7 @@ const PLACE_ONE: Record<string, () => void> = {
   'a typed corner': () => store().setLayerCorner('photo', 0, { x: 3, y: 1 }),
   'the Turn menu': () => store().rotateLayerByDegrees('photo', 180),
   'the Align menu': () => store().alignLayer('photo', 'right'),
-  'the Align panel': () => store().alignLayerSelection({ expectedDocument: store().document!, memberIds: ['photo'], kind: 'right', target: 'canvas' }),
+  'the Align buttons': () => store().commitDocumentChange('Align', store().document!, arrangeLayers(store().document!, ['photo'], 'right', 'canvas')),
   'Snap to a corner': () => store().snapLayerToAnchor('photo', 'bottom-right'),
   Center: () => store().centerLayer('photo'),
   Fit: () => store().fitLayerToBounds('photo'),
