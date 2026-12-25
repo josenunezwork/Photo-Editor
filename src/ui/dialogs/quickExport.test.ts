@@ -58,6 +58,13 @@ describe('Quick Export', () => {
       .toEqual([['Photo-web.jpg', .5], ['Photo-small.jpg', .25]]);
     expect(actions.showToast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('2 files'), 'success', undefined, undefined, expect.anything());
   });
+  it('writes the paper size again, for the pixels of the new photo', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(6000, 4000, 'Photo'));
+    saveLastExportPreset({ ...QUICK_EXPORT_PRESETS.find(({ id }) => id === 'print')!, paper: 'photo-4-6' });
+    const actions = actionsFor();
+    await runQuickExport(actions, vi.fn());
+    expect(actions.exportCompositeWithMetadata).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scale: .3, ppi: 300 }));
+  });
   it('treats a legacy remembered long edge as a maximum for a smaller photo', async () => {
     useEditorStore.getState().setDocument(createBlankDocument(320, 320, 'Photo'));
     localStorage.setItem('gimpshop:export-last-used:v1', JSON.stringify({

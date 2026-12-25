@@ -92,7 +92,7 @@ function holdsSelectedPixels(document: EditorDocument, layer: Layer | null, copy
   const { activeEditTarget, quickMaskActive, resourceBridge, selectedLayerIds } = useEditorStore.getState();
   const bounds = document.selection?.bounds;
   // A quad is a bent perspective: a straight step on the canvas is not one step in its pixels.
-  if (!bounds || !layer || quickMaskActive || layer.type !== 'raster' || layer.text || layer.vector || layer.smartObject || layer.quad
+  if (!bounds || !layer || quickMaskActive || layer.type !== 'raster' || layer.text || layer.vector || layer.smartObject || layer.quad || layer.transparencyLocked
     || (activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === layer.id)
     || (selectedLayerIds.length > 1 && selectedLayerIds.includes(layer.id))
     || !layerHasVisibleAncestry(document, layer) || layerHasLockedAncestry(document, layer)) return false;

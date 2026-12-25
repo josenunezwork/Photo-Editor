@@ -239,8 +239,8 @@ the pixels in the document.
 ## Palettes
 
 The Color panel has five swatch sections. Clicking any swatch applies it to the
-current edit target (foreground or background), and every tooltip names both the
-color and the target it will fill.
+current edit target (foreground or background). With text or shapes selected and the foreground as the target, it colors
+them too, in one Undo step; you can also drop a swatch on a text or a shape on the photo. The tooltip says which it will do.
 
 **Swatches** — sixteen fixed starter colors. Not editable. When this device has **Brand Kits**, their
 colors sit just below.
@@ -264,6 +264,7 @@ Header actions:
 - **Clear**, **Copy** (HEX list), **Copy CSS tokens** (numbered `:root`
   variables in the form `--gimpshop-palette-01`), **Sort by hue** ("by hue, then
   neutrals light to dark"), and **Save active color**.
+- The field under the swatches names the saved color in use. The name shows wherever the Palette does.
 - Hovering a saved swatch reveals a small ✕ to remove that one color.
 - Drag a saved swatch onto another to put it there, or press `Shift` with an arrow key while it has focus.
 
@@ -319,7 +320,8 @@ to Palette**, **Clear Recent Colors**. Palette searches: `paste palette css`,
 **Select ▸ Color Range…** opens a dialog described as *"Selects every pixel
 close to the reference color, across all visible layers."* It is global:
 matching pixels are selected wherever they are. It stands beside the photo, which stays sharp. Click or drag on
-the photo, or in the dialog's preview, to choose the reference color.
+the photo, or in the dialog's preview, to choose the reference color. **Shift**-click adds a color and **Alt/Option**-click
+takes one away, for a surface with several shades.
 
 Controls:
 
@@ -505,6 +507,9 @@ The **Alpha** row shows the document's composite transparency as grayscale. It
 is there to look at: selecting it does not re-aim the brush, because
 transparency is edited with the eraser and with masks rather than by painting a
 channel.
+
+The selection button on a row makes a selection from that channel: strong where it is light, weak where it is dark. On the RGB
+row it goes by brightness, and on **Alpha** it selects what is not see-through.
 
 The restriction reaches six tools — **Brush**, **Pencil**, **Eraser**, **Bucket
 Fill**, **Dodge / Burn** and **Sponge** — the ones that write through the paint

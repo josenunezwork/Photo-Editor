@@ -4,6 +4,7 @@ import { shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels
 export const OPEN_DOCUMENTS_COPY = {
   title: 'Open Documents',
   menuLabel: 'Open Documents…',
+  saveAll: 'Save All',
   reviewTabsToClose: 'Review Tabs to Close…',
   reviewTabsWaiting: 'Available once the document switch finishes.',
   reviewTabsComposing: 'Available once you finish typing.',

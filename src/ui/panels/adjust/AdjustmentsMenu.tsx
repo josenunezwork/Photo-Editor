@@ -4,7 +4,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { requestPasteAdjustments, useAdjustmentClipboardStore } from '@/state/adjustmentClipboardStore';
-import { copyAdjustmentsOnScreen, useOtherPhotoCount } from '@/ui/layout/adjustmentClipboardActions';
+import { copyAdjustmentsOnScreen, giveEditOnScreen, useOtherPhotoCount } from '@/ui/layout/adjustmentClipboardActions';
 import { ADJUSTMENT_CLIPBOARD_COPY as COPY, pasteToOthersLabel } from '@/ui/layout/adjustmentClipboardCopy';
 import { MENU_KEYS_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
 
@@ -32,6 +32,7 @@ export function AdjustmentsMenu({ canCopy, showToast }: { readonly canCopy: bool
         <DropdownMenu.Content align="end" {...MENU_PLACEMENT} className={'min-w-[220px] ' + MENU_SURFACE_CLASS} data-gimpshop-focus-layer="true" sideOffset={4}>
           {row(COPY.copy, !canCopy, () => copyAdjustmentsOnScreen(showToast), SHORTCUTS.copyAdjustments)}
           {row(COPY.paste, !copied, () => requestPasteAdjustments({ into: 'this', layerId: null }), SHORTCUTS.pasteAdjustments)}
+          {row(COPY.give, !canCopy, () => giveEditOnScreen(showToast))}
           {row(pasteToOthersLabel(copied ? others : 0), !copied || others === 0, () => requestPasteAdjustments({ into: 'others' }))}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

@@ -165,6 +165,7 @@ import {
   frameAngle, layerSetFrame, layerSetTarget, mapBetweenFrames, mappedFrame, mappedLayerSet, rememberLayerSetFrame, translationMap,
 } from '@/lib/layer/layerSetTransform';
 import { commitLayerSetMap } from '@/state/layerSetTransform';
+import { rememberTransform } from '@/state/transformAgain';
 import { redrawScaledShape } from '@/state/sharpLayerScale';
 import { isPlainPhotoFrame } from '@/state/slices/photoFrameSlice';
 import { photoFrameBox } from '@/lib/layer/photoFrame';
@@ -276,7 +277,7 @@ import { keepMoveCopy, showMoveCopy, shownMoveCopy } from './moveCopy';
 import { layerCarriedTo, transformSnapScene, transformStep, type TransformSnapScene } from './transformDrag';
 import { paintPickerLoupe, patchCovers, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
-import { moveRefusedByLock, toolPressBlock } from './toolPressBlock';
+import { moveRefusedByLock, toolPressBlock, transparencyLockRefuses } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
   CanvasInteraction,
@@ -4334,6 +4335,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // final geometry. A failed claim means another mutation won the race;
       // leave that state untouched rather than restoring the drag start.
       if (after && !unchanged) {
+        rememberTransform(transformCorners(beforeLayer), transformCorners(afterLayer));
         const uniformTextScale = draft.mode === 'corner' && !draft.distort && beforeLayer && afterLayer
           ? detectUniformTextCornerScale(beforeLayer, transformCorners(beforeLayer), transformCorners(afterLayer))
           : null;
@@ -4370,6 +4372,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       layerSetCornersRef.current = null;
       const claimed = claimDragPreviewForCommit(draft.before);
       const map = claimed && corners && draft.startCorners ? mapBetweenFrames(draft.startCorners, corners) : null;
+      if (map && draft.startCorners && corners) rememberTransform(draft.startCorners, corners);
       if (map) commitLayerSetMap('Free transform', map);
       setInteraction(null);
     },
@@ -5142,6 +5145,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (protectedTarget.layer.text || protectedTarget.layer.vector) {
           refuseLiveContentGesture(document, protectedTarget.layer, activeTool);
+          event.preventDefault();
+          return;
+        }
+
+        if (!settingSource && !(activeTool === 'heal' && ports.askSpotPointActive?.() === true) && transparencyLockRefuses(activeTool, protectedTarget.layer)) {
+          straightPaintGesture?.retire();
+          showToast(toolPressBlockCopy['transparency-locked'], 'info');
           event.preventDefault();
           return;
         }

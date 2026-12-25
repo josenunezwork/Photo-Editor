@@ -801,9 +801,8 @@ export function AskExperience(props: AskExperienceProps) {
     activeStarter.current = null;
     photo?.endAudition();
     // A held row keeps the list open: the same row is the next press.
-    if (row.action !== 'open-setup' && row.action !== 'write' && (pickSendable || row.engine && props.onOpenEngineStarter) && holdPick(row.text)) return;
+    if (row.action !== 'write' && (pickSendable || row.engine && props.onOpenEngineStarter) && holdPick(row.text)) return;
     setJobListState('auto');
-    if (row.action === 'open-setup') { (onOpenEngineDoor ?? openEngineOptions)(); return; }
     if (row.action === 'write') { writeStarter(row.text); return; }
     if (row.id === 'set-consistent' && setSelectedCount === 0 && props.onMakeConsistent) {
       if (draft.text.length > 0) onDraftChange({ text: '', context: null });
@@ -2061,7 +2060,7 @@ export function AskExperience(props: AskExperienceProps) {
         onIdeas={jobListSeated ? () => { if (jobListOpen) setJobListState('closed'); else if (jobListFits(draft.text)) openJobList(false); else setJobListState('all'); } : undefined}
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
-        keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} />
+        keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} onPlaceImage={jobEngine === 'off' ? props.onPlaceImage : undefined} />
       {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations} keptBefore={keptBefore}
         refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill} seatHeld={draftOnPhoto ? barSeatHeld : false}
         strengthLook={view.strength?.earlierLook ?? null}

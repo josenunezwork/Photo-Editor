@@ -15,6 +15,7 @@ export interface FilterMenuContext {
   hasDocument: boolean;
   opItemsForCategories: (categories: OpCategory[]) => DropdownItem[];
   recentFilters: ReturnType<typeof useRecentFilters>;
+  setFilterGalleryOpen: (open: boolean) => void;
 }
 
 /**
@@ -23,7 +24,7 @@ export interface FilterMenuContext {
  */
 export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
   const {
-    actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters,
+    actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters, setFilterGalleryOpen,
   } = context;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
 
@@ -40,6 +41,7 @@ export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
     // Denoise lives once, in Image ▸ Repair & Detail beside the other noise removers; the
     // palette and search still find it from anywhere.
     items: [
+      { label: 'All Filters…', commandId: 'editor.filter.all-filters', humanOnly: true, opensDialog: true, sideEffect: 'view', disabled: !hasDocument, onSelect: () => setFilterGalleryOpen(true) },
       {
         label: repeatLastFilterLabel(lastFilter),
         commandId: 'editor.filter.repeat-last-filter',

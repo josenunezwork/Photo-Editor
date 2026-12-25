@@ -43,6 +43,9 @@ import {
   type GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+// Loaded with the file: these modules would otherwise load inside a test's own wait.
+import '@/automationRuntime/generalImage/generalImageProgramTask';
+import '@/ui/automation/agentRun/generalImage/EngineDoor';
 
 // The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
 beforeAll(() => Promise.all([preloadEngineDoorBody()]));

@@ -6,6 +6,8 @@
 import { Suspense, useRef, type ComponentProps } from 'react';
 
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
+import { useAnotherSizeDialog } from '@/lib/shell/anotherSizeState';
+import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { useShopReadyRequests } from '@/lib/shell/shopReadyState';
 import { useEditorStore } from '@/state/editorStore';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
@@ -17,6 +19,8 @@ const GuideStrips = retryableSurface(async () => ({ default: (await importEditor
 const Selection = retryableSurface(async () => ({ default: (await importEditorChrome()).SelectionBar }), 'Selection Controls', 'corner', false, { group: editingTools });
 const NextSteps = retryableSurface(async () => ({ default: (await importEditorChrome()).NextStepsStripMount }), 'Next Steps', 'corner', false, { group: editingTools });
 const ShopReady = retryableSurface(async () => ({ default: (await import('@/ui/canvas/shop-ready-lazy/ShopReadyCard')).ShopReadyCard }), 'Make Shop-Ready', 'corner', false);
+const PutBehind = retryableSurface(async () => ({ default: (await import('@/ui/canvas/put-behind-lazy/PutBehind')).PutBehind }), 'Put Behind', 'corner', false);
+const AnotherSize = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/AnotherSizeDialog')).AnotherSizeDialog }), 'Same in Another Size', 'dialog', { rows: 4 });
 const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorChrome()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
 
 registerEditorEntryWarmup(() => {
@@ -46,10 +50,14 @@ export function SelectionBar(props: ComponentProps<typeof Selection>) {
 export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const strip = useOnceNeeded(props.visible);
   const shopReady = useShopReadyRequests() > 0;
+  const behind = usePutBehindRequest();
+  const anotherSize = useAnotherSizeDialog((state) => state.asked);
   return (
     <>
       {strip ? <Suspense fallback={null}><NextSteps {...props} /></Suspense> : null}
       {shopReady ? <Suspense fallback={null}><ShopReady /></Suspense> : null}
+      {behind ? <Suspense fallback={null}><PutBehind key={behind.layerId} request={behind} /></Suspense> : null}
+      {anotherSize ? <Suspense fallback={null}><AnotherSize /></Suspense> : null}
     </>
   );
 }

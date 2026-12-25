@@ -5,6 +5,7 @@ import { toggleSelectionEdges } from '@/lib/shell/selectionEdges';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+import { activeLayerOf } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
@@ -18,6 +19,7 @@ const COPY = {
   misses: 'The selection does not overlap the active layer.',
   noSelection: 'Make a selection first',
   oneLayer: 'Select one layer to cut from',
+  transparencyLocked: 'Unlock the layer’s transparent pixels first',
 } as const;
 
 /** Why the active layer's pixels cannot be changed now, in the words the Fill tool uses on the photo. */
@@ -27,15 +29,24 @@ export function pixelRefusal(activeEditTarget: ActiveEditTarget | null): string 
     ?? toolPressBlock({ activeEditTarget, activeTool: 'bucket', document, quickMaskActive, settingSource: false })?.reason ?? null;
 }
 
-/** Layer via Cut: the selected pixels leave the layer for a new one above it, in one Undo step. */
-export function cutSelectionToLayer(notify: ShowNotification | undefined): void {
-  const before = useEditorStore.getState();
+/** Layer via Cut: the selected pixels leave the layer for a new one above it, in one Undo step, without the old background's color in their edge. */
+export function cutSelectionToLayer(notify: ShowNotification | undefined): void { void cutToLayer(notify); }
+
+async function cutToLayer(notify: ShowNotification | undefined): Promise<void> {
+  let before = useEditorStore.getState();
   if (!before.document) return;
   const refusal = !before.document.selection?.bounds ? COPY.noSelection
-    : before.selectedLayerIds.length > 1 ? COPY.oneLayer : pixelRefusal(null);
+    : before.selectedLayerIds.length > 1 ? COPY.oneLayer
+      : pixelRefusal(null) ?? (activeLayerOf(before.document)?.transparencyLocked ? COPY.transparencyLocked : null);
   if (refusal) { notify?.(refusal, 'info'); return; }
+  const { document, resourceBridge } = before, layer = activeLayerOf(document), selection = document.selection;
+  // The cut goes on without it when the photo cannot be read.
+  const edge = await import('@/ui/canvas/photoMask')
+    .then(({ edgeOfCut }) => (layer?.type === 'raster' && selection ? edgeOfCut(layer, selection, resourceBridge?.readLayerPixels?.(layer)) : [])).catch(() => []);
+  before = useEditorStore.getState();
+  if (before.document !== document) return;
   const warning = before.documentByteAdmissionWarning?.id ?? 0;
-  before.duplicateActiveLayer({ cut: true, fromSelection: true }, false);
+  before.duplicateActiveLayer({ cut: true, edge, fromSelection: true }, false);
   const after = useEditorStore.getState();
   if (after.document !== before.document) showDocumentEditSuccess(notify, COPY.cut, before);
   else if ((after.documentByteAdmissionWarning?.id ?? 0) === warning) notify?.(COPY.misses, 'info');

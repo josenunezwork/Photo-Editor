@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -15,16 +15,18 @@ import {
   persistNextStepsStripCollapsed,
   toolQuietsNextStepsStrip,
 } from '@/lib/shell/nextStepsStrip';
-import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import { pixelLayerSteps, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { requestShopReady, useShopReadyOpen } from '@/lib/shell/shopReadyState';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useCutoutMending } from '@/ui/canvas/cutoutMendState';
+import { personCommands } from '@/ui/layout/menuBar/personCommands';
 
 import { NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
 import { NextStepsStrip } from './NextStepsStrip';
 import { COPY_SELECTED_ID, MEND_SELECTION_ID, SHOP_READY_ID } from './stepGlyphs';
+import { usePixelLayerKind } from './usePixelLayerKind';
 import { auditionPlace } from './useStepPreview';
 
 /** The open photo's id while nothing has been done to it and it looks like one product on a plain backdrop. */
@@ -38,8 +40,10 @@ function useUntouchedProductPhoto(wanted: boolean): boolean {
     const look = async () => {
       const { looksLikeProductPhoto } = await import('@/ui/canvas/shop-ready-lazy/measureShopReady');
       const { document, resourceBridge } = useEditorStore.getState();
-      const sample = !gone && document?.id === id ? resourceBridge?.captureCompositeSample(160) : null;
-      if (sample) setProduct(looksLikeProductPhoto(sample) ? id : null);
+      if (gone || document?.id !== id) return;
+      // Without a wait: the photo's pixels may still be on their way to the graphics card.
+      const sample = resourceBridge?.captureCompositeSampleAsync ? await resourceBridge.captureCompositeSampleAsync(160) : resourceBridge?.captureCompositeSample(160);
+      if (sample && !gone) setProduct(looksLikeProductPhoto(sample) ? id : null);
     };
     // The photo and the tools come first.
     const timer = window.setTimeout(() => { look().catch(() => { /* Only the offer is missing; the menu has the command. */ }); }, 400);
@@ -98,6 +102,10 @@ export function NextStepsStripMount({
   const cutoutMending = useCutoutMending();
   const shopReadyOpen = useShopReadyOpen();
   const productPhoto = useUntouchedProductPhoto(visible);
+  // Photo corrections are offered for pixels; some pixels are no photo, or are one that has yet to find its place.
+  const offersCorrections = !productPhoto && suggestions.some(({ preview }) => preview?.kind === 'auto' || preview?.kind === 'look');
+  const layerKind = usePixelLayerKind(visible && offersCorrections);
+  const commands = useSyncExternalStore(personCommands.subscribe, personCommands.get);
   // Every suggestion would act on the document under text that is still being typed.
   const typingOnCanvas = useCanvasDraftHistoryStore((state) => state.draft !== null);
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
@@ -115,6 +123,8 @@ export function NextStepsStripMount({
   // Copying only the selected area and mending its edge by brush have no menu command, so the strip is where they are offered.
   const steps = useMemo((): readonly ContextualCommandSuggestion[] => {
     if (!hasSelection) {
+      const own = layerKind ? pixelLayerSteps(layerKind.kind, commands, layerKind.hasMask) : [];
+      if (own.length > 0) return own;
       return productPhoto ? [{
         command: { id: SHOP_READY_ID, title: 'Make Shop-Ready', group: 'Image', enabled: true, run: requestShopReady },
         label: 'Make Shop-Ready',
@@ -135,7 +145,7 @@ export function NextStepsStripMount({
       label: CLIPBOARD_SELECTION_COPY.action,
       rationale: 'Copy what the photo shows inside the selection.',
     }, ...suggestions.slice(at)];
-  }, [hasSelection, productPhoto, suggestions]);
+  }, [commands, hasSelection, layerKind, productPhoto, suggestions]);
 
   useEffect(() => {
     setPortal(globalThis.document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID));

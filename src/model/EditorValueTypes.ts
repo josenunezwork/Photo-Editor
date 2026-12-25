@@ -123,6 +123,8 @@ export interface DuplicateLayerOptions {
   fromSelection?: boolean;
   /** With `fromSelection`: also take those pixels out of the layer they came from, in the same History step. */
   cut?: boolean;
+  /** With `cut`: squares of the new layer whose edge has lost the old background's color. */
+  edge?: readonly import('@/lib/selection/cutoutEdgeColor').CutoutEdgeTile[];
   /** Put the copies here, as a drop would, instead of above their sources. */
   dropAt?: { readonly targetId: string; readonly position: LayerDropPosition };
   /** Copy exactly these layers, and let `place` move the copies, in the same History step. `copyIds` leads from a layer to its copy. */
@@ -283,7 +285,10 @@ export interface ChannelView {
  * watching the full-colour image while you paint into red alone. Deriving the write mask from
  * visibility instead would mean hiding a channel silently stopped you painting it.
  */
-export type ChannelTarget = ChannelView;
+export type ChannelTarget = ChannelView & {
+  /** The layer's transparent pixels are locked: colors are written, coverage is not. */
+  readonly keepAlpha?: boolean;
+};
 
 export const ALL_CHANNELS_TARGETED: ChannelTarget = Object.freeze({
   red: true,
@@ -313,7 +318,7 @@ export function isCompositeChannelView(view: ChannelView): boolean {
  */
 export function channelWriteMask(target: ChannelTarget): [number, number, number, number] {
   if (target.red && target.green && target.blue) {
-    return [1, 1, 1, 1];
+    return [1, 1, 1, target.keepAlpha ? 0 : 1];
   }
 
   return [target.red ? 1 : 0, target.green ? 1 : 0, target.blue ? 1 : 0, 0];

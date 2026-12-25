@@ -2795,7 +2795,7 @@ describe('useDocumentLifecycle save identity', () => {
 
     // Another app replaced the file before it could be read back: those bytes are nobody's save here.
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
-    vi.mocked(handle.getFile).mockResolvedValueOnce(new File([new Uint8Array(9)], 'opened.gimpshop'));
+    vi.mocked(handle.getFile).mockResolvedValueOnce(written).mockResolvedValueOnce(new File([new Uint8Array(9)], 'opened.gimpshop'));
     await expect(result.current.saveProject()).resolves.toBe(true);
     expect(savedRevertFileFor(savedObject.id)).toBeNull();
   });
@@ -3268,6 +3268,19 @@ describe('hub drop of several photos', () => {
       await result.current.openPickedFiles(pngs('a.png', 'b.png'), 'place');
       expect(openImage.mock.calls.map(([file, mode]) => [file.name, mode])).toEqual([['a.png', 'open'], ['b.png', 'open']]);
       expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it('puts the transform frame on one placed file', async () => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+      useEditorStore.getState().setActiveTool('brush');
+      const { result, openImage } = renderDropHook();
+      openImage.mockImplementationOnce(async () => {
+        const { commitDocumentChange, document } = useEditorStore.getState();
+        const logo = createRasterLayer({ name: 'logo', width: 4, height: 4 });
+        commitDocumentChange('Place image', document!, replaceLayers(document!, [...document!.layers, logo], logo.id));
+      });
+      await result.current.openPickedFiles(pngs('logo.png'), 'place');
+      expect(useEditorStore.getState().activeTool).toBe('transform');
     });
 
     it('refuses the whole batch once while the document is still loading its full pixels', async () => {
@@ -3803,7 +3816,7 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     /** Each pick, open and drop hands out its own handle object, as browsers do. */
     function handleOn(disk: { bytes: number[] }, isSameEntry: Same = async (other) => (other as unknown as { disk: unknown }).disk === disk, write?: () => Promise<void>) {
       return { kind: 'file', name: 'shared.gimpshop', disk, isSameEntry, queryPermission: async () => 'granted',
-        getFile: async () => new File([new Uint8Array(disk.bytes)], 'shared.gimpshop'),
+        getFile: async () => new File([new Uint8Array(disk.bytes)], 'shared.gimpshop', { lastModified: 1 }),
         createWritable: async () => ({ write: write ?? (async (bytes: ArrayBuffer) => { disk.bytes = [...new Uint8Array(bytes)]; }), close: async () => {}, abort: async () => {} }),
       } as unknown as FileSystemFileHandle;
     }
@@ -3860,6 +3873,27 @@ describe('saving to a file chosen in the browser Save dialog', () => {
       await expect(result.current.saveProject()).resolves.toBe(false);
       expect(picker).toHaveBeenCalledTimes(asked + 1);
       expect(disk.bytes).toEqual([66]);
+    });
+
+    // 2026-12-25: a file changed by a synced folder was written over without a word.
+    it('leaves a file alone that another program changed since the last save, and asks for a place at the next Save', async () => {
+      const disk = { bytes: [] as number[] };
+      const { ports, result } = mount();
+      picker.mockResolvedValueOnce(handleOn(disk));
+      vi.mocked(createGimpshopArchive).mockResolvedValue(new Uint8Array([65]));
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      const saved = useEditorStore.getState().document!;
+      useEditorStore.getState().commitDocumentChange('Rename', saved, { ...saved, name: 'Edited' });
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      disk.bytes = [1, 2, 3];
+      await expect(result.current.saveProject()).resolves.toBe(false);
+      expect(disk.bytes).toEqual([1, 2, 3]);
+      expect(useEditorStore.getState().dirty).toBe(true);
+      expect(ports.showToast).toHaveBeenLastCalledWith(expect.stringContaining('changed outside this editor'), 'error', undefined, undefined, expect.anything());
+      const asked = picker.mock.calls.length;
+      picker.mockRejectedValueOnce(named('AbortError'));
+      await expect(result.current.saveProject()).resolves.toBe(false);
+      expect(picker).toHaveBeenCalledTimes(asked + 1);
     });
 
     it('unbinds and unsaves it after Close > Save a Copy', async () => {

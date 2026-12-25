@@ -10,9 +10,9 @@ import { ASK_JOB_LIST_COPY, ASK_JOB_LIST_MAX, ASK_JOB_LOOKS, ASK_JOB_LOOKS_ID, A
 
 /**
  * What choosing a row does. `send` drafts the job's words; `write` puts them in the box with the caret at the end;
- * `open-setup` opens the image engine's set-up and sends nothing; `open-looks` opens the mood filmstrip in place.
+ * `open-looks` opens the mood filmstrip in place.
  */
-export type AskJobAction = 'send' | 'write' | 'open-setup' | 'open-looks';
+export type AskJobAction = 'send' | 'write' | 'open-looks';
 
 export type AskJobRow = Readonly<{
   id: string;
@@ -49,6 +49,9 @@ export type AskJobListInput = Readonly<{
   fit?: AskStarterFit | null;
 }>;
 
+/** The plain fix that stands in for each background job or Clean up while that one is left out. */
+const PLACE_FILLS: Readonly<Record<string, string>> = { 'clean-up': 'brighter', 'white-background': 'warmer', 'blur-background': 'contrast' };
+
 /** The operation kinds a job produces, for the area test and for `recent`. */
 export function askJobKinds(job: AskJob, measured: CreativeAssignmentGraphV1 | null = null): readonly string[] {
   if (job.kinds) return job.kinds;
@@ -84,15 +87,16 @@ export function askJobMatch(job: AskJob, query: string): 0 | 1 | 2 | null {
 }
 
 function row(job: AskJob, input: AskJobListInput, hero: boolean): AskJobRow {
-  const engine = job.route === 'engine';
-  const off = engine && input.engine === 'off';
-  const action: AskJobAction = job.route === 'looks' ? 'open-looks' : off ? 'open-setup' : isOpenEndedStarter(job.text) ? 'write' : 'send';
-  const tag = off ? ASK_JOB_LIST_COPY.needsEngine : job.paid ? ASK_JOB_LIST_COPY.paid : null;
+  // With no engine an engine job is asked of this device, which draws the shadow or recolor and points to Heal itself.
+  const engine = job.route === 'engine' && input.engine === 'on';
+  const text = job.route === 'engine' && !engine ? job.deviceText ?? job.text : job.text;
+  const paid = engine && job.paid === true;
+  const action: AskJobAction = job.route === 'looks' ? 'open-looks' : isOpenEndedStarter(text) ? 'write' : 'send';
   const set = input.jobs === 'set';
   return {
-    id: job.id, name: job.name, text: job.text, action, tag, paid: job.paid === true, engine, hero,
-    // An engine row has no on-device picture of its result, so it shows the photo as it is.
-    thumb: engine || set ? null : job.route === 'looks' ? ASK_JOB_LOOKS[0]!.text : job.text,
+    id: job.id, name: job.name, text, action, tag: paid ? ASK_JOB_LIST_COPY.paid : null, paid, engine, hero,
+    // An engine job has no small picture of its result, so it shows the photo as it is.
+    thumb: job.route === 'engine' || set ? null : job.route === 'looks' ? ASK_JOB_LOOKS[0]!.text : job.text,
     previews: !set && !input.area && job.route === 'device' && !job.subject,
     kinds: askJobKinds(job, input.measuredEnhance ?? null),
   };
@@ -127,12 +131,14 @@ export function askJobList(input: AskJobListInput): AskJobRow[] | null {
       const { hide = [], first = [], last = [] } = input.fit ?? {};
       const fits = (job: AskJob) => offered(job) && !hide.includes(job.id);
       const looks = ASK_JOBS_DEFAULT.filter(job => job.id === ASK_JOB_LOOKS_ID && !hide.includes(job.id));
-      const lead = ASK_JOBS_DEFAULT.filter(job => job.id !== ASK_JOB_LOOKS_ID && fits(job));
-      // A place a recent job left empty goes to the next plain fix, so the list stays six rows with Looks last.
-      const fill = ASK_JOBS_MORE.filter(job => job.route === 'device' && !job.subject && fits(job));
       // Sort keeps the catalogue's order between equals: `first` in its own order, then the rest, then `last`.
       const place = (job: AskJob) => first.includes(job.id) ? first.indexOf(job.id) - first.length : last.includes(job.id) ? 1 : 0;
-      jobs = [...[...lead, ...fill].sort((a, b) => place(a) - place(b)).slice(0, ASK_JOB_LIST_MAX - looks.length), ...looks];
+      const lead = ASK_JOBS_DEFAULT.filter(job => job.id !== ASK_JOB_LOOKS_ID).sort((a, b) => place(a) - place(b));
+      // A job left out gives its own place to a plain fix, always the same one, so no other row moves under the pointer.
+      const fill = new Map(ASK_JOBS_MORE.filter(job => job.route === 'device' && !job.subject && fits(job)).map(job => [job.id, job]));
+      const take = (id: string | undefined): AskJob[] => { const found = id === undefined ? undefined : fill.get(id); fill.delete(id ?? ''); return found ? [found] : []; };
+      const own = lead.map(job => fits(job) ? [job] : take(PLACE_FILLS[job.id]));
+      jobs = [...own.flatMap((kept, index) => kept.length > 0 || fits(lead[index]!) ? kept : take(fill.keys().next().value)), ...looks];
     }
     if (jobs.length === 0) return null;
     return jobs.slice(0, ASK_JOB_LIST_MAX).map((job, index) => row(job, input, index === 0 && !input.area && job.route === 'device'));

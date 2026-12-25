@@ -6,7 +6,7 @@ import { applyTextSplice, type TextSplice } from './textSplice';
 import type { TextContent } from '@/model/Layer';
 
 import type { ReadableText } from './readableText';
-import { pastedTextWrapped, textBoxGrownToWords } from './textBoxGrowth';
+import { textAboveFoot, textBoxGrownToWords, textWrappedAtEdge, type TextEdges } from './textBoxGrowth';
 import { textKeptInPlace, withQuietLines } from './textStyleOnPhoto';
 import type { TextStylePreset } from './textStylePresets';
 
@@ -43,8 +43,8 @@ export interface TextDraftSession {
   readonly future: readonly TextDraftFrame[];
   readonly past: readonly TextDraftFrame[];
   readonly splices: readonly TextSplice[];
-  /** Room from the point new words hang from to the photo's edge; words pasted into empty text wrap there. */
-  readonly pasteWidth?: number;
+  /** How far words begun at a point may reach on the photo; a line that would pass it wraps there. */
+  readonly edges?: TextEdges;
 }
 
 export type TextDraftMutationResult =
@@ -84,8 +84,7 @@ export function applyTextDraftMutation(session: TextDraftSession, mutation: Text
 
   const splices = [...session.splices.slice(0, before.spliceCount), mutation.splice];
   const styled = before.style ? withQuietLines(applied.text, before.style) : applied.text;
-  const isPasted = before.currentText.content === '' && mutation.splice.insert.length > 1 && !mutation.isComposing;
-  const typed = keepTextLinesInPlace(before.currentText, isPasted ? pastedTextWrapped(styled, session.pasteWidth) : styled);
+  const typed = textAboveFoot(keepTextLinesInPlace(before.currentText, textWrappedAtEdge(styled, session.edges)), session.edges);
   const current: TextDraftFrame = {
     ...before,
     currentText: textBoxGrownToWords(before.currentText, typed, roomBelow),
@@ -105,7 +104,7 @@ export function applyTextDraftMutation(session: TextDraftSession, mutation: Text
       current,
       future: [],
       past: boundedPast(session.past, before),
-      pasteWidth: session.pasteWidth,
+      edges: session.edges,
       splices,
     },
   };
@@ -132,6 +131,7 @@ export function finishTextDraftComposition(session: TextDraftSession): TextDraft
     return {
       composition: null,
       current: checkpoint.current,
+      edges: session.edges,
       future: checkpoint.future,
       past: checkpoint.past,
       splices: checkpoint.splices,
@@ -142,7 +142,7 @@ export function finishTextDraftComposition(session: TextDraftSession): TextDraft
     current: session.current,
     future: [],
     past: boundedPast(checkpoint.past, checkpoint.current),
-    pasteWidth: session.pasteWidth,
+    edges: session.edges,
     splices: session.splices,
   };
 }
@@ -232,8 +232,9 @@ export function updateTextDraftLayout(
   const { style } = session.current;
   const range = options?.range ?? null;
   const dressed = !range && style ? withQuietLines(styled.text, style) : styled.text;
-  const aligned = patch.x === undefined ? textKeptInPlace(currentText, dressed) : dressed;
-  const nextText = patch.boxHeight === undefined && patch.boxWidth === undefined ? textBoxGrownToWords(currentText, aligned, options?.roomBelow ?? 0) : aligned;
+  const aligned = patch.x === undefined ? textWrappedAtEdge(textKeptInPlace(currentText, dressed), 'boxWidth' in patch ? undefined : session.edges) : dressed;
+  const nextText = patch.boxHeight === undefined && patch.boxWidth === undefined
+    ? textBoxGrownToWords(currentText, patch.y === undefined ? textAboveFoot(aligned, session.edges) : aligned, options?.roomBelow ?? 0) : aligned;
   const changed = (Object.keys(nextText) as Array<keyof TextContent>).some((key) => !Object.is(currentText[key], nextText[key]));
   if (!changed) return session;
   const coalesce = options?.coalesce === true && session.past.length > 0;
