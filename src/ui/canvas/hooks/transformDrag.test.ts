@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createRasterLayer, type Layer } from '@/model/Layer';
+import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { createRasterLayer, createTextContent, findLayerById, type Layer } from '@/model/Layer';
 import type { TransformCorners } from '@/ui/canvas/geometry/rectTransform';
 
 import type { TransformInteraction } from './interactionTypes';
@@ -21,7 +22,7 @@ function step(more: Partial<TransformInteraction>, to: [number, number], keys: P
     startRotation: 0, rotation: 0, corners: startCorners, handleIndex: 0, ...more, startCorners,
   };
   const point = { x: draft.start.x + to[0], y: draft.start.y + to[1] };
-  return transformStep(draft, point, { ...none, ...keys }, moving, snaps ? scene : null, 1);
+  return transformStep(draft, point, { ...none, ...keys }, findLayerById(draft.before.layers, draft.layerId) ?? null, snaps ? scene : null, 1);
 }
 
 describe('moving with Free Transform', () => {
@@ -41,6 +42,15 @@ describe('moving with Free Transform', () => {
     const { corners, marks } = step({}, [57, 33], { [key]: true });
     expect(corners).toEqual(box(157, 133, 80, 40));
     expect([marks.lines, marks.gaps]).toEqual([[], []]);
+  });
+
+  it('lands words by their letters, not by the wider frame the Text tool draws round them', () => {
+    const words = { ...layer('words', 0, 0, 400, 300), text: { ...createTextContent(400, 300), content: 'Sale', fontSize: 40, x: 60, y: 90 } };
+    const { x, y, w, h } = layerContentBounds(words);
+    const frame = { layerId: 'words', before: { ...photo, layers: [...photo.layers, words] }, startCorners: box(x - 6, y - 9, w + 14, h + 20) };
+    expect(step(frame, [302 - x - w, 0]).corners[0]).toEqual({ x: 300 - w - 6, y: y - 9 });
+    const sized = step({ ...frame, mode: 'edge', handleIndex: 1 }, [298 - x - w, 0]).corners;
+    expect(sized[0].x + (sized[1].x - sized[0].x) * (w + 6) / (w + 14)).toBeCloseTo(300);
   });
 
   it('keeps to one axis with Shift, and to whole pixels', () => {
