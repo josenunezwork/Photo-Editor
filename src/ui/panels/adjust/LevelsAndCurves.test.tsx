@@ -863,9 +863,10 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
     fireEvent.pointerDown(black, { pointerId: 1, clientX: 40, button: 0 });
     fireEvent.pointerMove(black, { pointerId: 1, clientX: 180 });
     expect(editor.levels().value.lowInput).toBeCloseTo(0.6, 5);
-    // The held handle rises above white by z-index; moving it in the page would drop the pointer.
+    // Black comes first for the keyboard. The held handle rises above white by z-index; moving it in the page would drop
+    // the pointer.
     expect([...document.querySelectorAll('[data-levels-markers="true"] [data-levels-marker]')].map(handle => handle.getAttribute('data-levels-marker')))
-      .toEqual(['gamma', 'lowInput', 'highInput']);
+      .toEqual(['lowInput', 'gamma', 'highInput']);
     expect(editor.levels().value.lowInput).toBeLessThanOrEqual(editor.levels().value.highInput);
     fireEvent.pointerUp(black, { pointerId: 1 });
     expect(historySize()).toBe(1);
