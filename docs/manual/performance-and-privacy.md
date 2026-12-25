@@ -3,8 +3,9 @@
 What is kept on your computer, what works without the internet, what is sent anywhere, and what to do when it gets slow or
 full.
 
-**In short:** your photos stay on your computer. The app has no account, no tracking and no server that takes your pictures.
-Your projects live in this browser, so keep a copy as a file of anything you cannot lose.
+**In short:** your photos stay on your computer unless you choose to send one. The normal app has no account, no tracking
+and no server that takes your pictures. Your projects live in this browser, so keep a copy as a file of anything you cannot
+lose.
 
 ## Where your work is kept
 
@@ -15,8 +16,10 @@ Your projects live in this browser, so keep a copy as a file of anything you can
 | Unsaved work | A recovery copy in this browser, a few seconds after each change |
 | Exported photos | Where you save them |
 
-Another browser or another computer does not see your projects. To move or keep them, use **Back Up Project** (see
-[Projects](project-hub.md#portable-project-archives-gimpshoproj)), or save a photo with its layers as a file.
+Another browser or another computer does not see your projects, except those you
+[back up online](hosted-access.md#back-up-a-project-online) in the version with a sign-in. To move or keep them, use
+**Back Up Project** (see [Projects](project-hub.md#portable-project-archives-gimpshoproj)), or save a photo with its layers
+as a file.
 
 A browser may clear its storage when the disk is nearly full, and "clear site data" or a private window removes everything.
 Two things help:
@@ -89,8 +92,10 @@ or folders. It is copied for you to paste into a report; the app does not send i
 
 - One project: delete it in Projects, then choose **Delete Permanently…** under **Recently deleted**. Its prepared pictures
   go with it.
-- Everything: use your browser's "clear site data" for this page. This also removes your projects and cannot be undone, so
-  back them up first. Photos on your disk are not touched.
+- Everything in this browser: use your browser's "clear site data" for this page. This also removes your projects and cannot
+  be undone, so back them up first. Photos on your disk are not touched.
+- A project you [backed up online](hosted-access.md#back-up-a-project-online): neither of these removes its copy in your
+  account. Delete that one under **In cloud** on the Projects page.
 
 ## When it is slow or a photo is too large
 
