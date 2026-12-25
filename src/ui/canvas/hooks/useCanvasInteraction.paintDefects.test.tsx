@@ -2434,14 +2434,28 @@ describe('strokes that start off the photo or off the layer', () => {
     unmount();
   });
 
-  it('Bucket Fill, Clone Stamp and Healing Brush still ignore a press beside the photo', () => {
-    for (const tool of ['bucket', 'clone', 'heal'] as const) {
-      const { env, drag, labels, unmount } = setup(tool);
-      drag([[-8, 16], [20, 16]]);
-      expect(env.bridge.copyLayer, tool).not.toHaveBeenCalled();
-      expect(labels(), tool).toEqual([]);
-      unmount();
-    }
+  it('Clone Stamp pressed beside the photo copies from where it enters, and Option pressed there keeps the source', () => {
+    const { env, layer, drag, labels, unmount } = setup('clone');
+    // Red above, the photo's own colour below: row 48 is copied from row 8.
+    env.ensureLayer(layer.id).set(Array.from({ length: 64 * 32 }, () => [200, 0, 0, 255]).flat());
+    act(() => useEditorStore.getState().setCloneSource({ documentId: useEditorStore.getState().document!.id, point: { x: 16, y: 8 } }));
+    drag([[-8, 40], [20, 40]], { altKey: true });
+    expect(useEditorStore.getState().cloneSource?.point).toEqual({ x: 16, y: 8 });
+    drag([[-8, 48], [20, 48]]);
+    expect(env.pixelOf('layer', layer.id, 0, 48)).toEqual([200, 0, 0, 255]);
+    expect(env.pixelOf('layer', layer.id, 40, 48)).toEqual([20, 40, 60, 255]);
+    expect(labels()).toEqual(['Clone stroke']);
+    act(() => useEditorStore.getState().undo());
+    expect(env.pixelOf('layer', layer.id, 0, 48)).toEqual([20, 40, 60, 255]);
+    unmount();
+  });
+
+  it('Bucket Fill still ignores a press beside the photo', () => {
+    const { env, drag, labels, unmount } = setup('bucket');
+    drag([[-8, 16], [20, 16]]);
+    expect(env.bridge.copyLayer).not.toHaveBeenCalled();
+    expect(labels()).toEqual([]);
+    unmount();
   });
 
   it('Quick Mask paints from where the stroke enters the photo', () => {
