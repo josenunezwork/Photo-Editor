@@ -87,7 +87,8 @@ or folders. It is copied for you to paste into a report; the app does not send i
 
 ## Remove your data
 
-- One project: delete it in Projects, then delete it again under **Recently deleted**. Its prepared pictures go with it.
+- One project: delete it in Projects, then choose **Delete Permanently…** under **Recently deleted**. Its prepared pictures
+  go with it.
 - Everything: use your browser's "clear site data" for this page. This also removes your projects and cannot be undone, so
   back them up first. Photos on your disk are not touched.
 
