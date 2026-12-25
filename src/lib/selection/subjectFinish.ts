@@ -3,6 +3,7 @@ import { findSubjectByOutline, joinOutlined, type SubjectByOutline } from './sub
 import { completePerson } from './subjectPerson';
 import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
 import { settleSubjectEdge, WHOLE } from './subjectEdge';
+import { settlePersonEdge } from './personEdge';
 import { fitSubjectOutline } from './subjectOutline';
 import { outlineWithPieces } from './subjectPieces';
 
@@ -119,15 +120,19 @@ export async function finishFoundSubject(
   if (found?.person) {
     const person = completePerson(found.alpha, width, height, small);
     const anew = person && await atFullSize(person.seed, person.width, person.height);
+    let alpha = found.alpha;
     if (person && anew?.length === width * height) {
-      // Hair and the rest of the edge stay as the finder drew them.
-      const alpha = found.alpha.slice();
+      // The rest of the edge stays as the finder drew it.
+      alpha = alpha.slice();
       for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
         const how = person.changed[Math.floor((y + 0.5) * person.height / height) * person.width + Math.floor((x + 0.5) * person.width / width)];
         if (how) alpha[y * width + x] = how === 2 ? 255 : anew[y * width + x]!;
       }
-      return { alpha, unsure: true };
     }
+    // In front of a plain ground the whole outline is read anew: a bitten sleeve comes back, and hair ends in its own strands.
+    const photo = width * height <= WHOLE && small.width !== width ? await full() : small, own = photo?.width === width && photo.height === height;
+    const read = own ? settlePersonEdge(alpha, photo) : settlePersonEdge(sampled(alpha, width, height, small.width, small.height), small);
+    if (read || alpha !== found.alpha) return { alpha: !read ? alpha : own ? read : enlarged(read, small.width, small.height, width, height), unsure: true };
   }
   if (!found || found.byContrast) {
     const whole = findSubjectAcrossSurfaces(small);
@@ -170,6 +175,17 @@ function sampled(mask: Uint8Array, width: number, height: number, w: number, h: 
   return out;
 }
 
+/** `mask` of `w` by `h` at the photo's size. */
+function enlarged(mask: Uint8Array, w: number, h: number, width: number, height: number): Uint8Array {
+  const large = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const gx = Math.max(0, Math.min(w - 1.001, (x + 0.5) * w / width - 0.5)), gy = Math.max(0, Math.min(h - 1.001, (y + 0.5) * h / height - 0.5));
+    const ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy, at = iy * w + ix;
+    large[y * width + x] = Math.round((mask[at]! * (1 - fx) + mask[at + 1]! * fx) * (1 - fy) + (mask[at + w]! * (1 - fx) + mask[at + w + 1]! * fx) * fy);
+  }
+  return large;
+}
+
 /** The edge drawn anew along the outline of the product, or, where that outline tells another story, along the answer's own. */
 function settled(alpha: Uint8Array, photo: Photo, small: Photo, outline: SubjectByOutline | null): Uint8Array {
   const { width, height } = photo;
@@ -184,11 +200,6 @@ function settled(alpha: Uint8Array, photo: Photo, small: Photo, outline: Subject
   const line = { width: small.width, height: small.height, data: trusted ? fitSubjectOutline(outline.seed, outline.width, outline.height, small, FAINT_EDGE)
     : fitSubjectOutline(sampled(alpha, width, height, w, h).map(v => v >= 128 ? 255 : 0), w, h, small, FAINT_EDGE) };
   if (width * height <= WHOLE) return settleSubjectEdge(alpha, photo, line, trusted);
-  const mended = settleSubjectEdge(sampled(alpha, width, height, small.width, small.height), small, line, trusted), large = new Uint8Array(alpha.length);
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const gx = Math.max(0, Math.min(small.width - 1.001, (x + 0.5) * small.width / width - 0.5)), gy = Math.max(0, Math.min(small.height - 1.001, (y + 0.5) * small.height / height - 0.5));
-    const ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy, at = iy * small.width + ix;
-    large[y * width + x] = Math.round((mended[at]! * (1 - fx) + mended[at + 1]! * fx) * (1 - fy) + (mended[at + small.width]! * (1 - fx) + mended[at + small.width + 1]! * fx) * fy);
-  }
-  return settleSubjectEdge(large, photo, line, false);
+  const mended = settleSubjectEdge(sampled(alpha, width, height, small.width, small.height), small, line, trusted);
+  return settleSubjectEdge(enlarged(mended, small.width, small.height, width, height), photo, line, false);
 }
