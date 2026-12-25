@@ -17,7 +17,6 @@ import {
   readStrokeCoverageRegion,
   strokeCoverageSource,
   strokeDirtyRect,
-  type BrushOptions,
   type BrushStroke,
   type StrokeDirtyRect,
 } from '@/tools/paint/brush';
