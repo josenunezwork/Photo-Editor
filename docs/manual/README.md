@@ -45,7 +45,7 @@ In the app, `⌘K` finds every command by name, and `?` shows all keys.
 | --- | --- |
 | [Projects](project-hub.md) | Keeping photos together, choosing the best ones, older versions, backups |
 | [Repeat your steps on other photos](automations.md) | Recording an edit once, then running it on a project or a folder |
-| [Recipes and looks for scripts](automation-recipes.md) | Steps in a small text file, and saved looks without clicking |
+| [Recipes, and looks from the command line](automation-recipes.md) | For scripts: steps in a small text file, and saved looks without clicking |
 | [Batch tools](../BATCH_TOOLS.md) | Hundreds of pictures from the command line: product photos, sizes, price cards |
 | [Prepare a shop catalog](catalogue.md) | A folder of product photos made ready in one go |
 | [Even out a catalog](catalogue-consistency.md) | Finding and correcting photos that do not match the others |
@@ -56,8 +56,8 @@ In the app, `⌘K` finds every command by name, and `?` shows all keys.
 | Page | For |
 | --- | --- |
 | [The image engine](general-image-editing.md) | Bigger changes in Ask, with an online AI service; off until you turn it on |
-| [Why is this pixel that color?](provenance-inspector.md) | Finding the layer or adjustment that causes something |
-| [Hosted version: accounts and plans](hosted-access.md) | Only if you use a version with a sign-in |
+| [Why does this pixel have this color?](provenance-inspector.md) | Finding the layer or adjustment that causes something |
+| [The version with a sign-in](hosted-access.md) | Accounts and plans, only if your version asks you to sign in |
 | [Agent Run](agent-run.md) | An older way of working that has been replaced by Ask |
 
 What the app can do today, and what it does not promise, is listed in the [Capability Matrix](../CAPABILITY_MATRIX.md).
