@@ -310,6 +310,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
+  'menu-rare-another-size': [
+    'src/lib/document/sameInAnotherSize.ts',
+    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
+    'src/ui/canvas/another-size-lazy/anotherSize.ts',
+    'src/ui/canvas/another-size-lazy/copy.ts',
+  ],
   'menu-rare-whats-new': [
     'src/ui/whatsNew/WhatsNewDialog.tsx',
     'src/ui/whatsNew/tryWhatsNew.ts',
@@ -690,6 +696,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/layerThumbnailSlice.ts',
   'src/state/slices/photoFrameSlice.ts',
   'src/state/slices/presetSlices.ts',
+  'src/state/slices/putLayerBehind.ts',
   'src/state/slices/quickMaskSlice.ts',
   'src/state/slices/recentFilesSlice.ts',
   'src/state/slices/selectionSlices.ts',

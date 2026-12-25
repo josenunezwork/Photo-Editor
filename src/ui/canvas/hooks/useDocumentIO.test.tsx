@@ -3270,6 +3270,19 @@ describe('hub drop of several photos', () => {
       expect(showToast).not.toHaveBeenCalled();
     });
 
+    it('puts the transform frame on one placed file', async () => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+      useEditorStore.getState().setActiveTool('brush');
+      const { result, openImage } = renderDropHook();
+      openImage.mockImplementationOnce(async () => {
+        const { commitDocumentChange, document } = useEditorStore.getState();
+        const logo = createRasterLayer({ name: 'logo', width: 4, height: 4 });
+        commitDocumentChange('Place image', document!, replaceLayers(document!, [...document!.layers, logo], logo.id));
+      });
+      await result.current.openPickedFiles(pngs('logo.png'), 'place');
+      expect(useEditorStore.getState().activeTool).toBe('transform');
+    });
+
     it('refuses the whole batch once while the document is still loading its full pixels', async () => {
       const photo = createBlankDocument(8, 8, 'Upgrading');
       useEditorStore.getState().setDocument(photo);
