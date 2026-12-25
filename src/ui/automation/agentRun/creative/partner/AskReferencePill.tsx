@@ -108,7 +108,7 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
         {/* Inner radius = outer 10px minus the 2px padding; the inset hairline keeps a dark photo's edge on the panel. */}
         {ready ? <span data-ask-reference-thumbnail="true" title={name} className={TILE}>
           {fading ? <SkeletonSheen /> : null}
-          {previewUrl ? <img ref={imageRef} src={previewUrl} alt={name} draggable={false} className="relative h-full w-full object-cover" />
+          {previewUrl ? <img ref={imageRef} src={previewUrl} alt={name} draggable={false} className="relative h-full w-full bg-[var(--reference-ground)] object-cover" />
             : <span className="sr-only">{name}</span>}
         </span> : <span aria-hidden="true" className={TILE}><SkeletonSheen /></span>}
         {/* The thumbnail already names the image to assistive technology, so the visible name is not read twice. */}

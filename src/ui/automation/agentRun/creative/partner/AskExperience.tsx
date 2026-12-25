@@ -43,6 +43,7 @@ import { AskEnginePausedLine, useAskEngineHeldReply } from './AskEnginePausedLin
 import { askGlareOffer } from './AskGlareOffer';
 import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
+import { useAskWordsFollowRun } from './useAskWordsFollowRun';
 import { holdSendForWaitingMark, sendDropsAskMark } from './area/askAreaFinderQuestion';
 import {
   beginAskAreaPendingRequest,
@@ -1582,6 +1583,8 @@ export function AskExperience(props: AskExperienceProps) {
     && !statusShown && !questionInConversation && !showProgressive && view.source !== null && view.sourceStatus === 'current'
     && view.publication !== 'committing' && view.publication !== 'uncertain' ? stageLine : null;
   const shownWorkingLine = useAskWorkingLine(workingLine);
+  const requestRuns = !setReviewOpen && !taskWorkspaceActive && (Boolean(acknowledged) || ASK_RUNNING_PHASES.includes(view.execution));
+  const noteWords = useAskWordsFollowRun({ running: requestRuns, stale: sourceMismatch, view, draft, onDraftChange });
   // The turn's one Stop is the send button's seat (live-line): an engine turn's own, an acknowledged request's, or the
   // runtime's while a request runs or waits to run. Nothing else in the panel draws a Stop, except while an engine turn's
   // box holds words: the seat is Send then, and the engine's live row (the rail's stand-in) draws the turn's Stop (`composerHoldsWords`).
@@ -2051,9 +2054,12 @@ export function AskExperience(props: AskExperienceProps) {
         primary={view.decision === null && view.publicationReview === null}
         submitLabel={needsAnswer || action === 'steer' ? ASK_COPY.submit : slots?.submitLabel ?? ASK_COPY.submit}
         submitKind={needsAnswer ? 'reply' : action === 'steer' ? 'steer' : 'show'}
-        onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
+        onChange={text => {
+          noteWords(text);
+          onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext });
+        }}
         onSubmit={submitComposer} holdSend={holdSend} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
-        holdSendWhileReloading={hasOpenPhoto && view.sourceStatus === 'changed' && view.publication !== 'uncertain'}
+        holdSendWhileReloading={view.publication !== 'uncertain' && (requestRuns || hasOpenPhoto && view.sourceStatus === 'changed')}
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }}
