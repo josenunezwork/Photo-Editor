@@ -2,14 +2,14 @@ import { exportedNames, freeExportName } from '@/lib/export/exportedNames';
 import { canonicalExportFileName } from '@/lib/export/exportFormats';
 import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
 import { exportOutputDimensions } from '@/lib/export/exportOptions';
-import { loadLastExportMetadata, loadLastExportPreset, quickExportScale } from '@/lib/export/quickPresets';
+import { loadLastExportMetadata, loadLastExportPreset, quickExportPpi, quickExportScale } from '@/lib/export/quickPresets';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { QUICK_EXPORT_COPY } from './quickExportCopy';
+import { everyLayerHidden, QUICK_EXPORT_COPY } from './quickExportCopy';
 
 let active = false;
 /** The shortcut reuses local settings; every invocation still starts with the person's own gesture. */
@@ -24,6 +24,8 @@ async function repeatLastExport(actions: CanvasActions, openSettings: () => void
   if (!preset) { openSettings(); return; }
   const { document, documentReplacementEpoch } = useEditorStore.getState();
   if (!document) return;
+  // Export says it and shows the empty picture; a white file nobody asked for would only be found later.
+  if ((preset.scope ?? 'document') === 'document' && everyLayerHidden(document)) { openSettings(); return; }
   if (preset.scope === 'selection' && !document.selection?.bounds) { openSettings(); return; }
   if (preset.scope === 'active-layer') {
     const layer = activeLayerOf(document);
@@ -34,7 +36,7 @@ async function repeatLastExport(actions: CanvasActions, openSettings: () => void
   const wanted = canonicalExportFileName(askedName ?? document.name, preset.format);
   const scaleOf = (value: typeof preset) => value.scopedScale ?? quickExportScale(value, document.width, document.height);
   // Only an export of several files needs the dialog's naming, which loads with the dialog.
-  const set = preset.files ? (await import('./lastExportFiles')).planRepeatedExport(preset, scaleOf, wanted, exportedNames()) : null;
+  const set = preset.files ? (await import('./lastExportFiles')).planRepeatedExport(preset, scaleOf, Math.max(document.width, document.height), wanted, exportedNames()) : null;
   const size = preset.size.kind === 'square' ? { width: preset.size.pixels, height: preset.size.pixels }
     : exportOutputDimensions(document.width, document.height, { scale: scaleOf(preset) });
   // A selection's or a layer's size is known only once it is read; its second file gets a number.
@@ -68,6 +70,8 @@ async function repeatLastExport(actions: CanvasActions, openSettings: () => void
         metadata: loadLastExportMetadata({ documentId: document.id, replacementEpoch: documentReplacementEpoch }),
         scope: preset.scope, bitDepth: preset.bitDepth,
         scale: file.scale,
+        // A layer's or a selection's own size is not known here: it is written at the plain print resolution.
+        ppi: (preset.scope ?? 'document') === 'document' ? quickExportPpi({ ...preset, size: file.size }, document.width, document.height, file.scale) : preset.ppi,
         ...(file.size.kind === 'square' ? { squareSize: file.size.pixels } : {}),
         reduceToFit: true,
         signal: controller.signal,

@@ -13,6 +13,8 @@ const MESSAGES: Readonly<Record<ProjectChangeField, { readonly done: string; rea
   products: { done: COPY.productDetailsUndone, again: COPY.productDetailsNothingToUndo },
   productFamily: { done: COPY.groupingUndone, again: COPY.groupingNothingToUndo },
   name: { done: COPY.projectNameUndone, again: COPY.projectNameNothingToUndo },
+  picture: { done: COPY.picturesUndone, again: COPY.picturesNothingToUndo },
+  photos: { done: COPY.photosUndone, again: COPY.photosNothingToUndo },
   delivery: { done: COPY.deliveryUndone, again: COPY.deliveryNothingToUndo },
 };
 

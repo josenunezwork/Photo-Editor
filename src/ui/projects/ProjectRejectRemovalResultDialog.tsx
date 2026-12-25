@@ -14,7 +14,7 @@ interface ProjectRejectRemovalResultDialogProps {
   returnFocusFallback?: () => HTMLElement | null;
 }
 
-/** Explicit, recoverable acknowledgement for an all-success or partial batch removal. */
+/** Says what a removal left behind. One that removed every reject says so in a notice instead. */
 export function ProjectRejectRemovalResultDialog({ onOpenChange, open, result, returnFocusFallback }: ProjectRejectRemovalResultDialogProps) {
   const hasFailures = result.failed.length > 0;
 
@@ -43,7 +43,7 @@ export function ProjectRejectRemovalResultDialog({ onOpenChange, open, result, r
         {hasFailures ? (
           <DialogChecklist
             facts={result.failed.map((failure) => ({ label: `\u201C${failure.title}\u201D: ${failure.message}`, tone: 'warn' as const }))}
-            label="Documents that could not be removed"
+            label="Photos that could not be removed"
           />
         ) : null}
       </div>

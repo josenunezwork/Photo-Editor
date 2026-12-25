@@ -23,6 +23,9 @@ import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_KEEP_PROBLEM_COPY as KEEP_COPY, generalImageKeepProblem } from './generalImageKeepProblem';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
+// Loaded with the file: these modules would otherwise load inside a test's own wait.
+import '@/automationRuntime/generalImage/generalImageProgramTask';
+import '@/ui/automation/agentRun/generalImage/EngineDoor';
 
 beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 afterEach(() => { cleanup(); generalImageSessionSetup.clear(); localStorage.clear(); vi.restoreAllMocks(); });

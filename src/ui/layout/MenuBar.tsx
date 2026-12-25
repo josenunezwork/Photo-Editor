@@ -198,7 +198,7 @@ import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { windowMenu } from './menuBar/windowMenu';
 import { filterMenu } from './menuBar/filterMenu';
-import { imageMenu } from './menuBar/imageMenu';
+import { hasPhotoColors, imageMenu } from './menuBar/imageMenu';
 import { fileMenu } from './menuBar/fileMenu';
 import { helpMenu } from '@/ui/layout/menuBar/helpMenu';
 import { usePhotoLayoutDialog } from '@/ui/layout/menuBar/usePhotoLayoutDialog';
@@ -751,10 +751,10 @@ export function MenuBar() {
     activeLayer !== null && document !== null
       ? document.layers
           .slice(0, activeLayerIndex)
-          .some((layer) => layer.parentId === activeLayer.parentId && layer.type === 'raster')
+          .some((layer) => layer.parentId === activeLayer.parentId && hasPhotoColors(layer))
       : false;
   const hasMatchColorReference = hasOtherPhotoTab || Boolean(document?.layers.some(
-    layer => layer.type === 'raster' && layer.id !== activeLayer?.id,
+    layer => hasPhotoColors(layer) && layer.id !== activeLayer?.id,
   ));
   const canApplyMask = !layerMaskApplyDisabledReason(activeLayer);
   const hasSelection = Boolean(document?.selection?.bounds);
@@ -2408,6 +2408,7 @@ export function MenuBar() {
         format: target.format,
         ...(target.maxBytes !== undefined ? { maxBytes: target.maxBytes } : {}),
         ...(target.metadata ? { metadata: target.metadata } : {}),
+        ...(target.ppi !== undefined ? { ppi: target.ppi } : {}),
         quality: target.quality ?? submission.quality,
         scale: target.scale,
         ...(target.squareSize !== undefined ? { squareSize: target.squareSize } : {}),
