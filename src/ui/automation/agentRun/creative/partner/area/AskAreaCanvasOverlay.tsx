@@ -1042,6 +1042,8 @@ export function AskAreaCanvasOverlay({
       },
     });
     abort.signal.addEventListener('abort', pickEnded, { once: true });
+    // The mark an earlier click made: a plain click that finds the same thing again asks for all of it.
+    const marked = combine === 'replace' && pendingConfirm === null ? resolveActiveAskArea(openDocument).featheredMask : null;
     let refused = false;
     let noPixels = false;
     let warning = null as AskAreaPickWarning | null;
@@ -1066,6 +1068,7 @@ export function AskAreaCanvasOverlay({
       ...(computeCutout ? { computeCutout } : {}),
       ...(confirmingSubject ? { onFallbackRefused: () => { refused = true; } } : {
         selector: { mode: 'click' as const, points: [pt] },
+        again: isAskAreaPointPick(marked) ? marked : null,
         // The quick pick is on the photo at once, dashed, while the object finder works (or downloads).
         onQuickPick: (mask: Float32Array) => { if (pickAbortRef.current === abort) setQuickPick({ pick: abort, mask }); },
         onPickWarning: (kind: AskAreaPickWarning) => { warning = kind; },

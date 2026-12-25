@@ -352,6 +352,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
+  'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
 } as const);
 
 /** Small files that start-up reads, and the bridge reads some of: unpinned, Rollup splits them into one more start-up chunk. */
