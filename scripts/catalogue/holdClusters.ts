@@ -76,8 +76,10 @@ export function holdClusters(input: unknown): HoldClusters {
     // An unfinished run holds what it had not reached; otherwise Method's reasons, when it held the photo for any;
     // otherwise the row's reasons (Method held it with none, or never saw it, as with an unreadable PNG or JPEG).
     const deciding = row.reasons.includes('run-incomplete') ? ['run-incomplete'] : row.methodReasons.length ? row.methodReasons : row.reasons;
-    const groups = [...new Set(deciding.map(releaseGroupOf))].sort();
     const own = memberships.get(row.source) ?? new Set<string>();
+    const found = [...new Set(deciding.map(releaseGroupOf))].sort();
+    // The release lists a room scene, or a photo that is too small, under that one group although it has more reasons.
+    const groups = own.size === 1 && found.some(group => own.has(group)) ? [...own] : found;
     for (const group of groups) if (!own.has(group)) throw new Error(`${row.source}: cluster ${group} is not one of its hold groups.`);
     const key = JSON.stringify(groups);
     const cluster = clusters.get(key) ?? { groups, count: 0, photos: [] };
