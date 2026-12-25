@@ -8579,7 +8579,7 @@ export function CanvasView() {
               aria-valuemin={0}
               aria-valuenow={Math.round(compareEffectsSplit * 100)}
               aria-valuetext={comparisonValueText}
-              className="group absolute z-[13] w-9 -translate-x-1/2 touch-none cursor-ew-resize outline-none"
+              className={`group absolute z-[13] w-9 -translate-x-1/2 touch-none cursor-ew-resize outline-none ${canvasInteractionState.spacePanning ? 'pointer-events-none' : ''}`}
               data-effect-comparison-divider={comparisonGeometry.divider.visible ? 'ready' : 'offscreen'}
               onDoubleClick={(event) => {
                 event.stopPropagation();
