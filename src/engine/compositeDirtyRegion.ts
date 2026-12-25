@@ -7,6 +7,7 @@ import { buildLayerSequence } from '@/model/LayerClipping';
 
 import { tileRectsForDirtyRect } from './gl/rawTextureTileSnapshot';
 import { gaussianHalfUnbounded } from './ops/curveMath';
+import { needsEffectRoom } from './shapeEffectRoom';
 import { effectStackIsPointwise, effectStackSpatialPadPx, gaussianReachPx } from './ops/opSpatialClass';
 
 /**
@@ -349,6 +350,9 @@ export function planIncrementalComposite(
     if (!rect) {
       continue; // degenerate rect: contributes nothing
     }
+
+    // Its effects are drawn on the photo's area, past the layer the edit is counted in.
+    if (needsEffectRoom(layer, source, { w: document.width, h: document.height })) return fullPlan('own-spatial-unbounded');
 
     let pad = 0;
     if (edit.kind === 'layer') {
