@@ -14,7 +14,6 @@ import { shortenSteps } from './shorten';
 import { Dice, sayStep, walkSteps, type WalkStep } from './steps';
 import { Walker, type Broken, type WalkSetting } from './walker';
 
-const BUSY_LOAD = 40;
 /** One walk ends after this many steps, so that no document grows without end. */
 const STEPS_IN_A_WALK = 400;
 const SHORTEN_MS = 5 * 60_000;
@@ -32,10 +31,10 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 const stamp = (): string => new Date().toISOString().slice(0, 19).replace(/[:T]/gu, '-');
 
 /** Waits while the Mac is busy with other work; the time waited. */
-async function waitForRoom(until: number): Promise<number> {
+async function waitForRoom(until: number, busyLoad: number): Promise<number> {
   const start = Date.now();
   let told = false;
-  while (loadavg()[0]! > BUSY_LOAD && Date.now() < until) {
+  while (loadavg()[0]! > busyLoad && Date.now() < until) {
     if (!told) log(`waiting: the load is ${loadavg()[0]!.toFixed(0)}`);
     told = true;
     await sleep(5000);
@@ -75,11 +74,17 @@ class WalkRun {
     return this.walker;
   }
 
+  /** night.sh ends what is named here when the walk itself dies. */
+  private async noteRunning(): Promise<void> {
+    await writeFile(join(this.dir, 'running'), `${this.serverPid?.toString() ?? ''}\n${this.walker?.profileDir ?? ''}\n`);
+  }
+
   /** Walks until the time is up. A walk that cannot start is told and tried again with the next seed. */
   async go(): Promise<void> {
     let failedStarts = 0;
+    await this.noteRunning();
     while (Date.now() < this.until) {
-      this.state.waitedMs += await waitForRoom(this.until);
+      this.state.waitedMs += await waitForRoom(this.until, this.options.load);
       if (Date.now() >= this.until) break;
       const seed = this.state.nextSeed;
       this.state.nextSeed += 1;
@@ -102,8 +107,7 @@ class WalkRun {
     const { state } = this;
     const walker = await this.walkerFor(settingFor(this.options, this.url, seed));
     await walker.start();
-    // night.sh ends what is named here when the walk itself dies.
-    await writeFile(join(this.dir, 'running'), `${this.serverPid?.toString() ?? ''}\n${walker.profileDir ?? ''}\n`);
+    await this.noteRunning();
     walker.notes.length = 0;
     log(`seed ${seed.toString()}, ${settingWords(walker.setting)}`);
     state.walks += 1;
@@ -111,7 +115,7 @@ class WalkRun {
     let step = steps.next().value as WalkStep;
     let met: { broken: Broken; walked: readonly WalkStep[]; pictures: readonly { after: number; jpeg: Buffer }[]; console: readonly string[] } | null = null;
     for (let count = 0; count < STEPS_IN_A_WALK && met === null && !walker.isOver && Date.now() < this.until; count += 1) {
-      if (count % 20 === 19) state.waitedMs += await waitForRoom(this.until);
+      if (count % 20 === 19) state.waitedMs += await waitForRoom(this.until, this.options.load);
       const next = steps.next().value as WalkStep;
       const start = Date.now();
       const broken = await walker.play(step, next);
@@ -175,7 +179,7 @@ class WalkRun {
     let waited = 0;
     const breaks = async (steps: readonly WalkStep[]): Promise<boolean> => {
       // Never past the end of the run: a Mac that stays busy would hold it for hours.
-      const wait = await waitForRoom(Math.min(Date.now() + SHORTEN_MS, this.until));
+      const wait = await waitForRoom(Math.min(Date.now() + SHORTEN_MS, this.until), this.options.load);
       waited += wait;
       until = Math.min(until + wait, Math.max(this.until, start + 120_000));
       return walker.breaks(steps, signature).catch((error: unknown) => {

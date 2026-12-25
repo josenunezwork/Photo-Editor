@@ -1,11 +1,11 @@
 #!/bin/zsh
-# A night of walking: scripts/drive/walk/night.sh <hours> [output folder]
+# A night of walking: scripts/drive/walk/night.sh <hours> [output folder [walk options, such as --load 60]]
 # Starts its own server on port 7758, changes seed, window, theme and photo size with every walk, starts again when the
 # walk itself falls over, stops by itself, and leaves one report.md. Nothing here schedules it.
 set -u
 hours=${1:-}
 if [[ ! $hours =~ '^[0-9]+(\.[0-9]+)?$' ]] || (( hours <= 0 || hours > 24 )); then
-  print -u2 'Usage: scripts/drive/walk/night.sh <hours, up to 24> [output folder]'
+  print -u2 'Usage: scripts/drive/walk/night.sh <hours, up to 24> [output folder [walk options]]'
   exit 2
 fi
 cd "${0:A:h}/../../.."
@@ -36,7 +36,7 @@ caffeinate -i -w $$ &
 while [[ -z $stopping ]] && (( $(date +%s) < end - 60 && failures < 20 )); do
   minutes=$(( (end - $(date +%s)) / 60.0 ))
   # The seed goes on from state.json when there is one, so a new start never walks the same way again.
-  node_modules/.bin/vite-node scripts/drive/walk/cli.ts --vary --minutes $minutes --seed $(( $(date +%s) % 1000000 )) --out "$out" >> "$out/night.log" 2>&1 &
+  node_modules/.bin/vite-node scripts/drive/walk/cli.ts --vary --minutes $minutes --seed $(( $(date +%s) % 1000000 )) --out "$out" "${@:3}" >> "$out/night.log" 2>&1 &
   child=$!
   renice -n 10 -p $child > /dev/null
   # Shortening the last fault may take two minutes more; a walk that is still there after ten hangs.

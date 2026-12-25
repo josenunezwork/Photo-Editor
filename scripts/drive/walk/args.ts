@@ -15,6 +15,8 @@ export interface WalkOptions {
   readonly big: boolean;
   /** Window, theme and photo size change with every seed. */
   readonly vary: boolean;
+  /** No new walk starts, and a walk pauses, while the one-minute load is above this. */
+  readonly load: number;
   readonly help: boolean;
 }
 
@@ -33,6 +35,7 @@ export const WALK_USAGE = `Usage: npm run app:walk -- [options]
   --size <w>x<h>    window (default 1440x900)     --scheme dark|light   (default dark)
   --big             photos of 24 MP
   --vary            another window, theme and photo size with every seed (what the night run uses)
+  --load <n>        wait while the one-minute load of this Mac is above this (default 40)
   --out <dir>       output folder (default .tmp/walk/<time>/); a folder with an earlier walk is added to
 
 Exit code: 0 nothing broke, 1 something broke, 2 it could not run.`;
@@ -44,7 +47,7 @@ function whole(text: string | undefined, flag: string, low: number, high: number
 }
 
 export function parseWalkArgs(args: readonly string[]): WalkOptions {
-  const options = { minutes: 10, seed: 1, url: null as string | null, port: WALK_PORT, replay: null as string | null, out: null as string | null, width: 1440, height: 900, scheme: 'dark' as 'dark' | 'light', big: false, vary: false, help: false };
+  const options = { minutes: 10, seed: 1, url: null as string | null, port: WALK_PORT, replay: null as string | null, out: null as string | null, width: 1440, height: 900, scheme: 'dark' as 'dark' | 'light', big: false, vary: false, load: 40, help: false };
   for (let index = 0; index < args.length; index += 1) {
     const flag = args[index]!;
     const value = (): string => {
@@ -74,6 +77,7 @@ export function parseWalkArgs(args: readonly string[]): WalkOptions {
         break;
       }
       case '--big': options.big = true; break;
+      case '--load': options.load = whole(value(), flag, 1, 1000); break;
       case '--vary': options.vary = true; break;
       case '--help': case '-h': options.help = true; break;
       default: throw new Error(`Unknown option ${flag}. --help lists them.`);

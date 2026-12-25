@@ -11,7 +11,7 @@ npm run app:walk -- --replay .tmp/walk/<time>/faults/1/steps.json
 scripts/drive/walk/night.sh 8                                # a night: other windows, themes and photo sizes each time
 ```
 
-`--help` lists the rest (`--size`, `--scheme`, `--big` for photos of 24 MP, `--vary`, `--out`). `--url` needs a dev server:
+`--help` lists the rest (`--size`, `--scheme`, `--big` for photos of 24 MP, `--vary`, `--load`, `--out`). `--url` needs a dev server:
 the walk reads the open photo and its History through `scripts/drive/page/walkProbe.ts`, which no build serves. Do not edit
 `src/` or that file while a walk uses the server, because the page would load itself again.
 
@@ -45,10 +45,13 @@ reached. A project keeps 8 bits a channel, so the saved picture may differ in a 
 `faults/<n>/` holds `steps.json` (the shortest list), `whole-walk.json`, the last pictures and the console. `state.json` is
 written after every walk, so a run that is stopped keeps its findings, and the same `--out` folder is added to.
 
+The night run always ends: a walk that hangs is ended ten minutes after its time, and what a walk that died left running
+(its server and browser, named in the file `running`) is ended before the next one starts.
+
 A new fault is tried again and shortened for at most five minutes. Faults with the same message at the same place count as
 one. “Did not come back” means timing: replay it a few times, on a quiet Mac and on a busy one.
 
-The walk runs at low priority and waits while the one-minute load is above 40. One run uses one browser; run two at most.
+The walk runs at low priority and waits while the one-minute load is above 40 (`--load`). One run uses one browser; run two at most.
 
 ## What it cannot see
 
