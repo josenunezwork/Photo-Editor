@@ -26,7 +26,7 @@ import { repeatLastFilter } from './repeatLastFilter';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
-import { redoCanvasDraft, undoCanvasDraft } from './canvasDraftUndo';
+import { canvasPathIsOpen, redoCanvasDraft, undoCanvasDraft } from './canvasDraftUndo';
 import { HUB_KEEP_WAIT, hubKeepRunning } from './agentWorkspaceLayout';
 import { toolDefinition, toolHasFamily, toolIdForKey, toolRailSlots } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
@@ -287,18 +287,24 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       // Photoshop's two keys for Edit ▸ Fill. Shift+F5 would reload the page.
       if (event.shiftKey && !(command && event.altKey) && ['Backspace', 'Delete', 'F5'].includes(event.key) && !(event.key === 'F5' && (command || event.altKey))) {
-        if (hasDocument && !event.repeat && admitEdit()) {
+        const fill = () => {
+          if (canvasPathIsOpen() || !admitEdit()) return;
           if (command || event.altKey) dialogs.fillKeepingTransparency?.(command ? 'background' : 'foreground');
           else dialogs.openFill?.();
-        }
-        event.preventDefault();
+        };
+        if (event.key === 'F5') event.preventDefault();
+        if (hasDocument && !event.repeat) unlessCanvasTakes(event, fill);
         return;
       }
 
       const menuCommand = commandForKey(event);
       if (menuCommand) {
-        if (hasDocument && !event.repeat) dialogs.runCommand?.(menuCommand);
-        event.preventDefault();
+        const run = () => dialogs.runCommand?.(menuCommand);
+        if (event.key !== 'Enter') event.preventDefault();
+        if (hasDocument && !event.repeat) {
+          if (event.key === 'Enter') unlessCanvasTakes(event, run);
+          else run();
+        }
         return;
       }
 
@@ -1029,6 +1035,15 @@ function optionChordLetter(event: Pick<KeyboardEvent, 'code' | 'key'>): string {
   if (/^[a-z]$/.test(key)) return key;
 
   return /^Key([A-Z])$/.exec(event.code)?.[1]?.toLowerCase() ?? key;
+}
+
+/**
+ * Runs once every listener has had the key. An open path takes back a point on Shift+Backspace, a picked guide goes with
+ * it, and a frame is applied on Enter; the canvas listens after the key map whenever it registers again.
+ */
+function unlessCanvasTakes(event: KeyboardEvent, run: () => void): void {
+  const claimed = event.key === 'F5' ? () => false : () => event.defaultPrevented;
+  window.setTimeout(() => { if (!claimed()) run(); }, 0);
 }
 
 /** Adds the next layer below or above the selected ones to the selection; the active layer stays the active one. */

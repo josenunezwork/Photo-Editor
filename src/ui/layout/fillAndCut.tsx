@@ -17,6 +17,7 @@ const COPY = {
   cut: 'Selection cut to a new layer',
   misses: 'The selection does not overlap the active layer.',
   noSelection: 'Make a selection first',
+  oneLayer: 'Select one layer to cut from',
 } as const;
 
 /** Why the active layer's pixels cannot be changed now, in the words the Fill tool uses on the photo. */
@@ -30,7 +31,8 @@ export function pixelRefusal(activeEditTarget: ActiveEditTarget | null): string 
 export function cutSelectionToLayer(notify: ShowNotification | undefined): void {
   const before = useEditorStore.getState();
   if (!before.document) return;
-  const refusal = before.document.selection?.bounds ? pixelRefusal(null) : COPY.noSelection;
+  const refusal = !before.document.selection?.bounds ? COPY.noSelection
+    : before.selectedLayerIds.length > 1 ? COPY.oneLayer : pixelRefusal(null);
   if (refusal) { notify?.(refusal, 'info'); return; }
   const warning = before.documentByteAdmissionWarning?.id ?? 0;
   before.duplicateActiveLayer({ cut: true, fromSelection: true }, false);
