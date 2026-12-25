@@ -7743,6 +7743,7 @@ export function CanvasView() {
 
   useLayerCarryActions({ switchDocumentTab, copyLayersToPhoto });
 
+  const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   useAgentCanvasGateway({
     activeDocumentTabId,
     documentTabs,
@@ -7766,6 +7767,8 @@ export function CanvasView() {
       loadDocumentTabAhead,
       applyOpenText: () => { if (inlineTextEditRef.current) commitInlineTextEdit(); },
       copyShownPhoto: () => (compositorRef.current?.isContextLost() === false ? copyShownPhoto(canvasRef, dirtyRef, renderNowRef.current) : null),
+      drawPhotoVersions: async (versions, longEdge) => (await import('./photoVersionPictures')).drawPhotoVersions(otherPhotoPorts, versions, longEdge),
+      refreshTabPictures: async (tabIds) => (await import('./photoVersionPictures')).refreshTabPictures(otherPhotoPorts, tabIds),
       previewAskSetLook: async (document, look, mode) => {
         const renderer = compositorRef.current;
         if (!renderer) throw new Error('Renderer unavailable');

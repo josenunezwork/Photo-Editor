@@ -203,6 +203,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
   // The top bar holds the seat; the picture in it arrives after the photo.
+  'menu-rare-paste-adjustments': [
+    'src/lib/effect/copiedAdjustments.ts',
+    'src/ui/canvas/photoVersionPictures.ts',
+    'src/ui/dialogs/PasteAdjustmentsDialog.tsx',
+    'src/ui/dialogs/pasteAdjustments.ts',
+    'src/ui/dialogs/pasteAdjustmentsCopy.ts',
+  ],
   'menu-rare-drag-out': [
     'src/ui/canvas/hooks/dragOutFile.ts',
     'src/ui/layout/PhotoDragOut.tsx',
@@ -568,6 +575,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/libraryStore.ts',
   'src/state/memoryLimitNotice.ts',
   'src/state/memoryRefusalNotices.ts',
+  'src/state/parkedTabCommands.ts',
   'src/state/savedSelectionHistory.ts',
   'src/state/selectionMemoryBilling.ts',
   'src/state/slices/annotationSlice.ts',

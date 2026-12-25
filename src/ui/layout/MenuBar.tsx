@@ -128,6 +128,7 @@ import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/shell/navigator';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
+import { includeAutomationInWorkspaceReset } from '@/ui/layout/menuBar/workspaceResetWithAutomation';
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
@@ -163,6 +164,9 @@ import { layerStyleTargetRefusal } from '@/state/slices/layerStyleSlice';
 import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { closePasteAdjustments, requestPasteAdjustments, useAdjustmentClipboardStore } from '@/state/adjustmentClipboardStore';
+import { copyAdjustmentsOnScreen, hasAdjustmentsToCopy, useOtherPhotoCount } from './adjustmentClipboardActions';
+import { ADJUSTMENT_CLIPBOARD_COPY, pasteToOthersLabel } from './adjustmentClipboardCopy';
 import { canShowTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { useRevertToSavedRefusal } from '@/ui/canvas/hooks/savedRevertSource';
@@ -182,7 +186,7 @@ import {
   AboutDialog, BadgePanel, BrandKitsDialog, CanvasSizeDialog, ClearHistoryDialog, ColorRangeDialog, CommandPalette, DocumentInfoDialog,
   DocumentSizeDialog, DuplicateLayerDialog, EditorHandoffFallbackDialog, ExportDialog, FilterDialog, FilterPreviewHost,
   LayerMaskReviewDialogHost, LayeredExportDialog, MarketplaceBatchDialog, MaskCommandDialog,
-  NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PreferencesDialog, RecentFilesDialog,
+  NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PasteAdjustmentsDialog, PreferencesDialog, RecentFilesDialog,
   RenameLayerDialog, RotateImageDialog, SaveProjectAsDialog, SavedSelectionDialog, ShortcutsDialog, SizeOnlyDialog,
   TextLayerDialog, TrimDialog, prefetchMenuBarDialogs,
 } from './menuBar/lazyMenuBarDialogs';
@@ -315,47 +319,6 @@ const layerColorOptions: Array<{ value: LayerColorLabel; label: string }> = [
 function projectFileNameDraft(documentName: string): string {
   const trimmed = documentName.trim() || 'Untitled';
   return /\.gimpshop$/i.test(trimmed) ? trimmed : trimmed + '.gimpshop';
-}
-
-function includeAutomationInWorkspaceReset(
-  summary: WorkspaceResetSummary | null,
-  automationPanelCollapsed: boolean,
-): WorkspaceResetSummary | null {
-  if (automationPanelCollapsed) {
-    return summary;
-  }
-
-  if (summary) {
-    return {
-      ...summary,
-      body: summary.body.replace(
-        ' The current document, layers, and history stay unchanged.',
-        ' This will also collapse the Automation panel. The current document, layers, and history stay unchanged.',
-      ),
-    };
-  }
-
-  return {
-    body: 'Reset workspace layout? This will collapse the Automation panel. The current document, layers, and history stay unchanged.',
-    collapsedPanelCount: 0,
-    collapsedPanelLabels: [],
-    confirmLabel: 'Reset Workspace',
-    hiddenPanelLabels: [],
-    restoresPanelOrder: false,
-    expandedPanelCount: 0,
-    expandedPanelLabels: [],
-    restoresPanelDock: false,
-    restoresPanelWidth: false,
-    restoresPerfHud: false,
-    restoresPixelGrid: false,
-    restoresRulers: false,
-    restoresGuides: false,
-    restoresGuideSnapping: false,
-    restoresEssentialPanel: false,
-    restoresEffectComparison: false,
-    restoresEffectComparisonSplit: false,
-    title: 'Reset Workspace',
-  };
 }
 
 // ── 3. Command and rendering closure ─────────────────────────────────────────
@@ -501,6 +464,10 @@ export function MenuBar() {
   const zenMode = useEditorStore((state) => state.zenMode);
   const twoUpOpen = useTwoUpStore((state) => state.open);
   const twoUpPossible = useDocumentTabsStore(canShowTwoUp);
+  const copiedAdjustments = useAdjustmentClipboardStore((state) => state.copied);
+  const pasteAdjustmentsOpen = useAdjustmentClipboardStore((state) => state.request !== null);
+  const otherPhotoCount = useOtherPhotoCount(copiedAdjustments);
+  const canCopyAdjustments = hasAdjustmentsToCopy(document);
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
   const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
@@ -1903,8 +1870,13 @@ export function MenuBar() {
       openImageSize: () => setScaleDialogOpen(true),
       openCanvasSize: () => setCanvasDialogOpen(true),
       copyEditorHandoffPack,
+      copyAdjustments: () => copyAdjustmentsOnScreen(actions?.showToast),
+      pasteAdjustments: () => {
+        if (useAdjustmentClipboardStore.getState().copied) requestPasteAdjustments({ into: 'this', layerId: null });
+        else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
+      },
     }),
-    [copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, quickExportLast, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, quickExportLast, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -2220,6 +2192,17 @@ export function MenuBar() {
               };
             }),
           },
+          { label: '-' },
+          { commandId: 'editor.edit.copy-adjustments', humanOnly: true, label: ADJUSTMENT_CLIPBOARD_COPY.copy, shortcut: SHORTCUTS.copyAdjustments,
+            disabled: !canCopyAdjustments, disabledReason: !hasDocument ? noDocumentReason : ADJUSTMENT_CLIPBOARD_COPY.nothingToCopy,
+            onSelect: () => copyAdjustmentsOnScreen(actions?.showToast) },
+          { commandId: 'editor.edit.paste-adjustments', humanOnly: true, label: ADJUSTMENT_CLIPBOARD_COPY.paste, opensDialog: true, shortcut: SHORTCUTS.pasteAdjustments,
+            disabled: !hasDocument || !copiedAdjustments, disabledReason: !hasDocument ? noDocumentReason : ADJUSTMENT_CLIPBOARD_COPY.nothingCopied,
+            onSelect: () => requestPasteAdjustments({ into: 'this', layerId: null }) },
+          { commandId: 'editor.edit.paste-adjustments-to-other-photos', commandTitle: 'Paste Adjustments to Other Photos', humanOnly: true, opensDialog: true,
+            label: pasteToOthersLabel(copiedAdjustments ? otherPhotoCount : 0), disabled: !copiedAdjustments || otherPhotoCount === 0,
+            disabledReason: !copiedAdjustments ? ADJUSTMENT_CLIPBOARD_COPY.nothingCopied : ADJUSTMENT_CLIPBOARD_COPY.noOthers,
+            onSelect: () => requestPasteAdjustments({ into: 'others' }) },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : undefined, onSelect: openFindSpecks },
@@ -2908,7 +2891,7 @@ export function MenuBar() {
       ...(menu.paletteOnly ? { paletteOnly: withMenuMetadata(menu.label, menu.paletteOnly) } : {}),
     }));
   }, [
-    actions, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
+    actions, canCopyAdjustments, copiedAdjustments, otherPhotoCount, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelFocused, legacyRunActive, canAddEffect,
@@ -3665,6 +3648,9 @@ export function MenuBar() {
         title={'Ungroup “' + (findLayerById(document?.layers, ungroupAsked?.groupId)?.name ?? '') + '”?'}
         tone="warn"
       />
+      {copiedAdjustments ? (
+        <Suspense fallback={null}><PasteAdjustmentsDialog loadOpen={pasteAdjustmentsOpen} onLoadClose={closePasteAdjustments} /></Suspense>
+      ) : null}
       <LayerMaskReviewLoadBoundary visit={layerMaskReviewVisit}>
         <Suspense fallback={null}><LayerMaskReviewDialogHost loadOpen={layerMaskReviewVisit !== null} onLoadClose={closeLayerMaskReview} /></Suspense>
       </LayerMaskReviewLoadBoundary>
