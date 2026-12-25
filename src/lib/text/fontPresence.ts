@@ -80,20 +80,3 @@ function pageFontFamilyIsThere(family: string): boolean {
 export function pageFontIsReady(font: string, families: string, text?: string): boolean {
   return document.fonts.check(font, text) && fontFamilyListIsThere(families, pageFontFamilyIsThere);
 }
-
-/**
- * The family that draws a list whose first font this device does not have, as the list writes it; null when the first
- * one is there, or is a page font still on its way. Empty when nothing in the list is there but the browser's own choice.
- */
-export function missingFontSubstitute(list: string): string | null {
-  const [asked, ...rest] = splitFamilies(list);
-  if (!asked || isGenericFontFamily(asked)) return null;
-  const bare = (family: string) => family.replace(/^["']|["']$/g, '').toLowerCase();
-  try {
-    if (Array.from(document.fonts).some(face => bare(face.family) === bare(asked))) return null;
-    if (pageFontFamilyIsThere(asked)) return null;
-    return rest.find(family => isGenericFontFamily(family) || pageFontFamilyIsThere(family)) ?? '';
-  } catch {
-    return null;
-  }
-}

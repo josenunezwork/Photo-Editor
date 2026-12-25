@@ -65,7 +65,6 @@ import {
 import { createLayerStackSlice, type LayerStackSlice } from './slices/layerStackSlice';
 import { createPhotoFrameSlice, type PhotoFrameSlice } from './slices/photoFrameSlice';
 import type { LayerResourceBridge } from './layerResourceBridge';
-import { layerInTextStyle, layerWithReadableRefit, layerWithReadableText } from './textStyleLayer';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
 import { createViewportSlice, fitViewport, fitViewportForDocument, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
@@ -160,13 +159,11 @@ import {
 } from '@/model/Document';
 import { lutAssetByteLength, type LutAsset } from '@/model/LutAsset';
 import { buildLutEffect } from '@/lib/layer/lutEffect';
-import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, layerSourceSize, normalizeBlendIf, normalizeTextRuns, parseTextTypographyDefaults, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, layerSourceSize, normalizeBlendIf, normalizeTextRuns, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
-import type { ReadableText } from '@/lib/text/readableText';
-import type { PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
 import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { canReplaceBackground, planNewBackground, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
@@ -315,8 +312,6 @@ export interface TextSpliceCommitRequest {
   readonly splices: readonly TextSplice[];
   /** Styles of single letters in `finalContent` as the draft shows them; null for none. Left out, the splices carry the stored ones. */
   readonly runs?: TextContent['runs'] | null;
-  /** The shadow chosen during the edit; null takes it away. Left out, the layer keeps its own. */
-  readonly readable?: ReadableText | null;
 }
 
 export interface TextRunStyleCommitRequest extends TextFormatRange {
@@ -1149,8 +1144,7 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
    * nothing otherwise. The caller decides the node is untouched (every parameter at its default).
    */
   discardJustAddedEffect: (layerId: string, nodeId: string) => boolean;
-  /** `photo` tells which ink reads under the words; without it the photo is taken for a dark, calm one. */
-  applyTextStylePreset: (presetId: string, options?: DocumentMutationOptions, photo?: PhotoForTextStyle) => void;
+  applyTextStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
   customTextStylePresets: TextStylePreset[];
   saveCurrentTextStyleAsPreset: (label?: string) => void;
   saveTextStylePreset: (candidate: TextStylePreset) => TextStylePresetSaveResult;
@@ -1177,9 +1171,8 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
   /**
    * Puts a group with its live shape and text on top of everything as one History step, and selects `selectedLayerId`.
    * Null when there was no room. `cancelTextLayerCreation` takes the step back while nothing came after it.
-   * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
-  addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
+  addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string) => Command | null;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -4028,12 +4021,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       capture: source.resourceBridge.captureLayerResourceSnapshot, restoreSnapshot: source.resourceBridge.restoreLayerResourceSnapshotChecked,
       maxTextureSize: source.resourceBridge.maxTextureSize,
     };
-    const built = buildNext(sourceDocument);
-    const builtLayer = findLayerById(built.layers, layerId);
-    if (built === sourceDocument || !builtLayer?.text || (textContentEquivalent(layer.text, builtLayer.text) && builtLayer.styles === layer.styles)) return true;
-    const candidateLayer = layerWithReadableRefit(layer, builtLayer);
-    if (!candidateLayer.text) return true;
-    const candidate = candidateLayer.styles === builtLayer.styles ? built : { ...built, layers: built.layers.map(entry => entry === builtLayer ? candidateLayer : entry) };
+    const candidate = buildNext(sourceDocument);
+    const candidateLayer = findLayerById(candidate.layers, layerId);
+    if (candidate === sourceDocument || !candidateLayer?.text || textContentEquivalent(layer.text, candidateLayer.text)) return true;
     const plan = source.resourceBridge && !options?.preserveTextSourceSize
       ? planPointTextLayerV1(candidateLayer, candidateLayer.text, candidate.layers)
       : { kind: 'legacy-source' as const, layer: candidateLayer };
@@ -4271,7 +4261,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }, undefined, undefined, undefined, undefined, options);
   };
 
-  const applyTextStylePresetDefinition = (preset: TextStylePreset, options?: DocumentMutationOptions, photo?: PhotoForTextStyle) => {
+  const applyTextStylePresetDefinition = (preset: TextStylePreset, options?: DocumentMutationOptions) => {
     const targetId = get().document?.activeLayerId;
     if (!targetId) return;
     const target = findLayerById(get().document?.layers, targetId);
@@ -4282,7 +4272,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     runTextDocumentCommand('Apply ' + preset.label + ' text style', targetId, (document) => {
       const layer = findLayerById(document.layers, targetId);
       if (!layer?.text || layer.locked) return document;
-      return updateLayer(document, targetId, (current) => layerInTextStyle(current, document.layers, preset, photo ?? document, Boolean(get().resourceBridge)));
+      return updateLayer(document, targetId, (current) => {
+        if (!current.text || current.locked) return current;
+        const sourceSize = layerSourceSize(current);
+        return { ...current, text: normalizeTextUpdate(current.text, preset.patch, sourceSize.w, sourceSize.h) };
+      });
     }, options);
   };
 
@@ -7138,11 +7132,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const overflow = options.overflow === 'clip' || options.overflow === 'auto-fit' || options.overflow === 'visible'
         ? options.overflow
         : baseText.overflow;
-      const caps = parseTextTypographyDefaults({ caps: options.caps });
       const text = position
         ? {
             ...baseText,
-            ...caps,
             align,
             bold,
             content,
@@ -7161,7 +7153,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             x: Math.max(0, Math.min(before.width - 1, Math.round(position.x))),
             y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
           }
-        : { ...baseText, ...caps, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow, ...(runs ? { runs } : {}) };
+        : { ...baseText, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow, ...(runs ? { runs } : {}) };
       let layer = createRasterLayer({
         name: options.name?.trim() ? options.name : layerName(before, 'Text'),
         width: before.width,
@@ -7170,7 +7162,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
       layer.text = text;
       layer = planNewPointTextLayerV1(layer);
-      if (options.readable) layer = layerWithReadableText(layer, options.readable);
       if (get().document !== before || get().history !== beforeState.history
         || get().documentReplacementEpoch !== beforeState.documentReplacementEpoch || get().resourceBridge !== beforeState.resourceBridge) return;
       if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, insertionIndexAboveActive(before, layer.parentId)))) return;
@@ -7622,24 +7613,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               ...(request.layout.lineHeight !== undefined ? { lineHeight: request.layout.lineHeight } : {}),
               ...(request.layout.letterSpacing !== undefined ? { letterSpacing: request.layout.letterSpacing } : {}),
               ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
-              ...(request.layout.caps !== undefined ? { caps: request.layout.caps } : {}),
               } : {}),
             }, size.w, size.h) : keepTextLinesInPlace(layer.text, replayed.text);
             // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.
             const keptY = request.layout?.y;
             if (request.layout && get().resourceBridge) finalText = pointTextAtDraftOriginV1(layer, document.layers, finalText, request.layout);
             if (finalText.runs?.length && keptY !== undefined && keptY < 0 && keptY >= -finalText.fontSize / 2) finalText = { ...finalText, y: keptY };
-            if (textContentEquivalent(finalText, layer.text) && request.readable === undefined) {
+            if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';
               return document;
             }
 
             result.status = 'committed';
-            result.after = updateLayer(document, layerId, (current) => {
-              if (!current.text || current.locked) return current;
-              const next = { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, finalText.content), text: finalText };
-              return request.readable === undefined ? next : layerWithReadableText(next, request.readable);
-            });
+            result.after = updateLayer(document, layerId, (current) => (
+              current.text && !current.locked
+                ? { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, finalText.content), text: finalText } : current
+            ));
             return result.after;
           },
           undefined,
@@ -7697,36 +7686,25 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         throw error;
       }
     },
-    addShapeWithWords: ({ group, shape, text }, label, selectedLayerId, replaces) => {
+    addShapeWithWords: ({ group, shape, text }, label, selectedLayerId) => {
       settleRasterEditsBeforeHistoryMoves();
       const before = get().document;
       if (!before) return null;
       const made = [group, shape, text];
-      const old = findLayerById(before.layers, replaces);
-      if (replaces && (!old?.text || old.locked || old.hasMask)) return null;
-      const kept = old && createId('replaced-text');
-      const withMade = (document: Document) => replaceLayers(document, [...document.layers.filter((layer) => layer !== old), ...made], selectedLayerId);
+      const withMade = (document: Document) => replaceLayers(document, [...document.layers, ...made], selectedLayerId);
       if (!admitDocumentGrowthOrWarn(before, withMade(before))) return null;
       const dispose = () => { for (const { id } of [shape, text]) get().resourceBridge?.disposeLayer(id); };
-      const bringBack = () => { dispose(); if (old && kept) get().resourceBridge?.replaceLayer(kept, old.id); };
-      let hasCopy = false;
-      const oldSize = old && layerSourceSize(old);
       try {
         runDocumentCommand(label, withMade, () => {
           try {
             for (const layer of [shape, text]) get().resourceBridge?.createLayer(layer);
             renderVectorLayerPixels(shape);
             renderTextLayerPixels(text);
-            if (old && kept) {
-              if (!hasCopy) get().resourceBridge?.copyLayer(old.id, kept);
-              hasCopy = true;
-              get().resourceBridge?.disposeLayer(old.id);
-            }
           } catch (error) {
             dispose();
             throw error;
           }
-        }, bringBack, kept ? [kept] : undefined, oldSize ? oldSize.w * oldSize.h * 8 : undefined, { consumesFreshCanvas: true });
+        }, dispose, undefined, undefined, { consumesFreshCanvas: true });
       } catch (error) {
         // The graphics card had no room, and the notice has said so.
         if (error instanceof TextureRefusedError) return null;
@@ -8495,7 +8473,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get,
       createId,
       customPresetLabel,
-      applyTextStylePreset: (preset, options, photo) => applyTextStylePresetDefinition(preset, options as DocumentMutationOptions, photo),
+      applyTextStylePreset: (preset, options) => applyTextStylePresetDefinition(preset, options as DocumentMutationOptions),
     }));
 });
 
