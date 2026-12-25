@@ -9,7 +9,9 @@ import { addAdjustments } from '@/model/AdjustmentArea';
 import { activeLayerOf } from '@/model/Layer';
 import type { HistogramData } from '@/model/Histogram';
 import { useEditorStore } from '@/state/editorStore';
+import { noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import { newNodeForPhoto } from '@/lib/effect/patternSize';
+import { AUTO_ENHANCE_COMMAND_LABELS } from './autoEnhanceCopy';
 import { requestProgramWarmup } from './programWarmupRequest';
 import { canvasDraftPresent } from './canvasDraftPresence';
 import type { LookPresetPreviewRequest } from './lookPresetPreview';
@@ -111,6 +113,7 @@ export function menuEffectPreviewBinding(
       const after = { ...added.document, revision: before.revision };
       prepared = null;
       const node = nodes[0]!;
+      if ('auto' in source) noteMeasuredOnPhoto(node.id, label, node.params, AUTO_ENHANCE_COMMAND_LABELS.find((command) => command === label));
       const witness = 'type' in source ? bindHistoryRecipeMintWitnessPlanV1(createExactHistoryRecipeMintWitnessV1({
         type: 'minted-effect-add', op: node.type, scope: 'layer',
         params: node.params as unknown as AutomationMintedStepParams, opacityBps: 10_000,

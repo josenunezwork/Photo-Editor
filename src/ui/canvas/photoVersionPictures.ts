@@ -1,12 +1,20 @@
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
+import { histogramFromPixels } from '@/engine/histogram';
+import { encodePixelsToBlob } from '@/lib/export/exportFormats';
+import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import type { Document } from '@/model/Document';
+import type { HistogramData } from '@/model/Histogram';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { acquireDocumentResourceVisit, captureDocumentTabPreview, loadDocumentAhead, pageInactiveDocument, photosFitTogether } from './hooks/documentTabPaging';
+import type { OpenBatchFailure } from './hooks/openImportCopy';
 
 type RegionRect = Readonly<{ x: number; y: number; w: number; h: number }>;
 /** Pixels of a photo, and the place in it they cover. */
 export interface PhotoPart { readonly picture: ReadbackPixels; readonly rect: RegionRect }
+
+/** The photos for a new layout, in the order of its frames, and those that could not be read. */
+export interface PhotosForLayout { readonly files: readonly File[]; readonly missed: readonly OpenBatchFailure[] }
 
 /** What the canvas lends for pictures of photos that are open in other tabs. */
 export interface OtherPhotoPorts {
@@ -56,6 +64,18 @@ export async function drawPhotoVersions(ports: OtherPhotoPorts, versions: readon
   });
 }
 
+/** The tones that reach the adjustment `nodeId` in `version`, with all that lies under it at work. Null when they cannot be read. */
+export type ReadTonesUnder = (version: Document, nodeId: string) => Promise<HistogramData | null>;
+
+/** Loads one open photo once for all the tones `work` reads in versions of it. Null when it cannot be read now. */
+export async function measurePhoto<T>(ports: OtherPhotoPorts, document: Document, work: (tonesUnder: ReadTonesUnder) => Promise<T>): Promise<T | null> {
+  return visitPhoto(ports, document, (renderer) => work(async (version, nodeId) => {
+    const layer = version.layers.find(({ effects }) => effects.some(({ id }) => id === nodeId));
+    const pixels = layer && await renderer.captureCurveInputAsync(version, layer.id, nodeId);
+    return pixels ? histogramFromPixels(pixels.data, 256) : null;
+  }));
+}
+
 function fitsBesideOpenPhoto(document: Document): boolean {
   const { activeTabId, tabs } = useDocumentTabsStore.getState();
   const open = tabs.find((tab) => tab.id === activeTabId);
@@ -82,6 +102,30 @@ export async function drawPhotoPart(ports: OtherPhotoPorts, document: Document, 
     if (!picture && isWanted()) throw new Error('The photo could not be drawn.');
     return picture && { picture, rect: whole ? { x: 0, y: 0, w: document.width, h: document.height } : asked };
   }, () => fitsBesideOpenPhoto(document));
+}
+
+/** Photos ready to be placed: a file as it is, and the photo of a tab, given by its id, as it looks now: whole and with every edit. */
+export async function photosAsFiles(ports: OtherPhotoPorts, photos: readonly (File | string)[]): Promise<PhotosForLayout> {
+  const files: File[] = [];
+  const missed: OpenBatchFailure[] = [];
+  // One after another: a photo's pixels take up to 200 MB until they are packed.
+  for (const photo of photos) {
+    if (typeof photo !== 'string') { files.push(photo); continue; }
+    const { activeTabId, tabs } = useDocumentTabsStore.getState();
+    const tab = tabs.find(({ id }) => id === photo);
+    const document = photo === activeTabId ? useEditorStore.getState().document : tab?.session?.document;
+    if (!tab || !document) continue;
+    const name = `${tab.displayTitle ?? tab.title}.png`;
+    try {
+      await awaitPendingFullResolutionUpgrade(document.id);
+      const pixels = await visitPhoto(ports, document, (renderer) => renderer.readCompositePixelsSrgbAsync(document));
+      if (!pixels) throw new Error('The photo was not read.');
+      files.push(new File([await encodePixelsToBlob(pixels, { format: 'png' }, true)], name, { type: 'image/png' }));
+    } catch {
+      missed.push({ name, reason: 'stalled' });
+    }
+  }
+  return { files, missed };
 }
 
 /** Draws the picture of each tab again after its photo changed behind the scenes. One that fails keeps its older picture. */

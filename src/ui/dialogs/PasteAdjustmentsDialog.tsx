@@ -4,6 +4,7 @@ import { clsx } from 'clsx';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { fittedLeftOutText } from '@/lib/effect/fittedSteps';
 import { ADJUSTMENT_PARTS, adjustmentPartOf, type AdjustmentPart } from '@/lib/effect/copiedAdjustments';
+import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import type { Document } from '@/model/Document';
 import { closePasteAdjustments, useAdjustmentClipboardStore, type CopiedAdjustment, type CopiedAdjustments, type PasteAdjustmentsRequest } from '@/state/adjustmentClipboardStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -13,8 +14,9 @@ import { Adjustment } from '@/ui/icons/glyphs/correct';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
-import { pasteAdjustments, previewPaste } from './pasteAdjustments';
-import { ADJUSTMENT_PART_LABEL, boundReasonText, PASTE_ADJUSTMENTS_COPY as COPY, PASTE_REFUSAL_TEXT, pasteActionLabel } from './pasteAdjustmentsCopy';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { measuredForPhoto, pasteAdjustments, previewPaste } from './pasteAdjustments';
+import { ADJUSTMENT_PART_LABEL, boundReasonText, PASTE_ADJUSTMENTS_COPY as COPY, PASTE_REFUSAL_TEXT, pasteActionLabel, PASTING_LABEL } from './pasteAdjustmentsCopy';
 
 /** The longest side of a picture, in device pixels: one photo alone is shown twice as large as a tile of many. */
 const PICTURE_EDGE = { alone: 640, tile: 320 } as const;
@@ -27,6 +29,8 @@ interface PhotoRow {
   /** Null when the photo cannot take the paste; `refusal` says why. */
   readonly after: Document | null;
   readonly refusal: string | null;
+  /** What an Auto command measured is still being measured on this photo. */
+  readonly isMeasuring: boolean;
 }
 
 interface PhotoPictures {
@@ -34,6 +38,31 @@ interface PhotoPictures {
   readonly after: ReadbackPixels | null;
   /** The version `after` shows; another one means the picture is out of date. */
   readonly shows: Document | null;
+}
+
+type OwnItems = readonly CopiedAdjustment[] | null;
+
+/** The adjustments each photo gets, the one on screen first. A photo that is still being measured is missing; one that could not be is null. */
+function useOwnItems(tabs: readonly DocumentTabSession[], items: readonly CopiedAdjustment[], layerId: string | null, open: boolean, measurePhoto: CanvasActions['measurePhoto']): ReadonlyMap<string, OwnItems> {
+  const isMeasured = items.some(({ measuredBy }) => measuredBy);
+  const [found, setFound] = useState<{ readonly items: readonly CopiedAdjustment[]; readonly byTab: ReadonlyMap<string, OwnItems> }>({ items, byTab: new Map() });
+  // Reading a photo makes the canvas hand out a new reader; as a dependency it would start the round over before the second photo.
+  const reader = useRef(measurePhoto);
+  reader.current = measurePhoto;
+  useEffect(() => {
+    if (!isMeasured || !open) return undefined;
+    let isOver = false;
+    void (async () => {
+      const { activeTabId } = useDocumentTabsStore.getState();
+      for (const tab of [...tabs].sort((a, b) => Number(b.id === activeTabId) - Number(a.id === activeTabId))) {
+        const own = await measuredForPhoto(tab, items, layerId, reader.current).catch(() => null);
+        if (isOver) return;
+        setFound((now) => ({ items, byTab: new Map(now.items === items ? now.byTab : []).set(tab.id, own) }));
+      }
+    })();
+    return () => { isOver = true; };
+  }, [isMeasured, items, layerId, open, tabs]);
+  return useMemo(() => (!isMeasured ? new Map(tabs.map(({ id }) => [id, items])) : found.items === items ? found.byTab : new Map<string, OwnItems>()), [found, isMeasured, items, tabs]);
 }
 
 /** Draws the ticked photos one after another, the one on screen first. A picture stays up until its next one is ready. */
@@ -47,12 +76,14 @@ function usePastePictures(rows: readonly PhotoRow[], ticked: ReadonlySet<string>
       setPictures(held.current);
     };
     void (async () => {
-      for (const { after, before, tabId } of [...rows].sort((a, b) => Number(b.isOnScreen) - Number(a.isOnScreen))) {
+      for (const { after, before, isMeasuring, tabId } of [...rows].sort((a, b) => Number(b.isOnScreen) - Number(a.isOnScreen))) {
         const have = held.current.get(tabId);
-        if (have && (have.shows === after || !ticked.has(tabId))) continue;
+        if (isMeasuring || (have && (have.shows === after || !ticked.has(tabId)))) continue;
         const drawn = await draw?.(after ? [before, after] : [before], edge).catch(() => null) ?? null;
+        // Another photo was measured meanwhile: this picture is still the right one, and says which version it shows.
+        if (drawn?.[0]) put(tabId, { before: drawn[0], after: drawn[1] ?? null, shows: after });
         if (isOver) return;
-        put(tabId, drawn?.[0] ? { before: drawn[0], after: drawn[1] ?? null, shows: after } : null);
+        if (!drawn?.[0]) put(tabId, null);
       }
     })();
     return () => { isOver = true; };
@@ -85,8 +116,8 @@ function Picture({ isStale, label, pixels }: { isStale: boolean; label: string; 
 }
 
 function PhotoTile({ isTicked, onToggle, pictures, row }: { isTicked: boolean; onToggle: () => void; pictures: PhotoPictures | null | undefined; row: PhotoRow }) {
-  const { after, isOnScreen, name, refusal } = row;
-  const isStale = pictures === undefined || (isTicked && pictures !== null && pictures.shows !== after);
+  const { after, isMeasuring, isOnScreen, name, refusal } = row;
+  const isStale = pictures === undefined || (isTicked && pictures !== null && (isMeasuring || pictures.shows !== after));
   return (
     <li className="flex min-w-0 flex-col" data-paste-photo={row.tabId}>
       {/* The pictures are a larger target for the tick box under them, which is what a keyboard or screen reader uses. */}
@@ -124,7 +155,7 @@ function PasteAdjustmentsBody({ copied, onClose, open, request }: { copied: Copi
   const tabs = useMemo(() => (request.into === 'others' ? others : showsOthers ? [...onScreen, ...others] : onScreen), [onScreen, others, request, showsOthers]);
   const layerId = request.into === 'this' ? request.layerId : null;
   const [left, setLeft] = useState<ReadonlySet<AdjustmentPart>>(new Set());
-  const [added, setAdded] = useState<ReadonlySet<CopiedAdjustment>>(new Set());
+  const [added, setAdded] = useState<ReadonlySet<CopiedAdjustment>>(() => new Set(copied.items.filter(({ measuredBy }) => measuredBy)));
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set([...onScreen, ...others].map(({ id }) => id)));
 
   const free = copied.items.filter(({ bound }) => bound === null);
@@ -134,13 +165,15 @@ function PasteAdjustmentsBody({ copied, onClose, open, request }: { copied: Copi
     return items.length > 0 ? [{ items, part }] : [];
   });
   const items = useMemo(() => copied.items.filter((item) => (item.bound === null ? !left.has(adjustmentPartOf(item.node.type)) : added.has(item))), [added, copied, left]);
+  const ownItems = useOwnItems(tabs, items, layerId, open, actions?.measurePhoto);
   const rows = useMemo(() => tabs.map((tab): PhotoRow => {
     const isOnScreen = tab.id === activeTabId;
     const before = (isOnScreen ? useEditorStore.getState().document : null) ?? tab.session!.document!;
-    const outcome = items.length > 0 ? previewPaste(tab, items, layerId) : null;
+    const own = ownItems.get(tab.id);
+    const outcome = items.length > 0 && own ? previewPaste(tab, own, layerId) : null;
     return { tabId: tab.id, name: tab.displayTitle ?? tab.title, isOnScreen, before, after: outcome?.ok ? outcome.document : null,
-      refusal: outcome && !outcome.ok ? PASTE_REFUSAL_TEXT[outcome.reason] : null };
-  }), [activeTabId, items, layerId, tabs]);
+      isMeasuring: own === undefined, refusal: own === null ? PASTE_REFUSAL_TEXT.unread : outcome && !outcome.ok ? PASTE_REFUSAL_TEXT[outcome.reason] : null };
+  }), [activeTabId, items, layerId, ownItems, tabs]);
   const ticked = useMemo(() => new Set(rows.filter(({ refusal, tabId }) => !refusal && chosen.has(tabId)).map(({ tabId }) => tabId)), [chosen, rows]);
   const isAlone = tabs.length === 1;
   const pictures = usePastePictures(rows, ticked, isAlone ? PICTURE_EDGE.alone : PICTURE_EDGE.tile, actions?.drawPhotoVersions);
@@ -150,6 +183,18 @@ function PasteAdjustmentsBody({ copied, onClose, open, request }: { copied: Copi
   const isOnlyThis = ticked.size === 1 && activeTabId !== null && ticked.has(activeTabId);
   const refusal = items.length === 0 ? COPY.nothingChosen
     : ticked.size === 0 ? (rows.length === 1 && rows[0]!.refusal ? rows[0]!.refusal : COPY.noPhotos) : null;
+
+  // A press before every ticked photo is measured waits for that; one that turns out to need nothing keeps the dialog open.
+  const [isPasting, setIsPasting] = useState(false);
+  const isMeasuring = rows.some((row) => row.isMeasuring && ticked.has(row.tabId));
+  useEffect(() => {
+    if (!isPasting || (open && isMeasuring)) return;
+    setIsPasting(false);
+    // Closed meanwhile: Cancel holds for a paste that was still waiting.
+    if (!open || refusal || !actions) return;
+    onClose();
+    pasteAdjustments(new Map([...ticked].map((tabId) => [tabId, ownItems.get(tabId) ?? []])), layerId, actions);
+  }, [actions, isMeasuring, isPasting, layerId, onClose, open, ownItems, refusal, ticked]);
 
   return (
     <Dialog
@@ -162,7 +207,7 @@ function PasteAdjustmentsBody({ copied, onClose, open, request }: { copied: Copi
           <button aria-describedby={refusal ? reasonId : undefined} aria-disabled={refusal ? 'true' : undefined}
             className={clsx(DIALOG_SUBMIT_BUTTON_CLASS, refusal && DIALOG_SUBMIT_REASON_CLASS)} form={formId}
             onClick={refusal ? (event) => event.preventDefault() : undefined} ref={submitRef} title={refusal ?? undefined} type="submit">
-            {pasteActionLabel(ticked.size, isOnlyThis || ticked.size === 0)}
+            <SteadyLabel busy={isPasting} rest={pasteActionLabel(ticked.size, isOnlyThis || ticked.size === 0)} working={PASTING_LABEL} />
           </button>
           {refusal ? <span className="sr-only" id={reasonId}>{refusal}</span> : null}
         </>
@@ -178,9 +223,7 @@ function PasteAdjustmentsBody({ copied, onClose, open, request }: { copied: Copi
     >
       <form className="space-y-4" id={formId} onSubmit={(event) => {
         event.preventDefault();
-        if (refusal || !actions) return;
-        onClose();
-        pasteAdjustments([...ticked], items, layerId, actions);
+        if (!refusal) setIsPasting(true);
       }}>
         <fieldset className="grid grid-cols-2 gap-x-4">
           <legend className="pb-1 text-[12px] text-secondary">{COPY.parts}</legend>
@@ -188,7 +231,8 @@ function PasteAdjustmentsBody({ copied, onClose, open, request }: { copied: Copi
             <Checkbox checked={!left.has(part)} description={namesOf(held)} key={part} label={ADJUSTMENT_PART_LABEL[part]} onChange={() => setLeft((current) => toggled(current, part))} />
           ))}
           {bound.map((item) => (
-            <Checkbox checked={added.has(item)} description={boundReasonText(item.bound!, copied.photoName)} key={item.node.id} label={item.label}
+            <Checkbox checked={added.has(item)} description={item.measuredBy ? (isAlone ? COPY.measuredHere : COPY.measuredOnEach) : boundReasonText(item.bound!, copied.photoName)}
+              key={item.node.id} label={item.label}
               onChange={() => setAdded((current) => toggled(current, item))} />
           ))}
           {copied.leftBehind ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{fittedLeftOutText(copied.leftBehind)}.</p> : null}
