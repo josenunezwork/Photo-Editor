@@ -211,4 +211,20 @@ describe('refineHair', () => {
     expect(refined.data.slice(45 * width)).toEqual(source.data.slice(45 * width));
     expect(refineHair(source, photo, [over, { ...over, size: 60, take: true }]).data).toEqual(source.data);
   });
+
+  it('keeps dark hair whole where light streaks run through it, and still opens a true gap', () => {
+    const width = 160, height = 120, data = new Uint8Array(width * height * 4), mask = new Float32Array(width * height);
+    const gap = (x: number, y: number) => x >= 74 && x < 84 && y >= 76 && y < 92, streak = (x: number, y: number) => x < 90 && (x + y) % 14 < 3;
+    for (let at = 0; at < mask.length; at += 1) {
+      const x = at % width, y = Math.floor(at / width);
+      data.set(x >= 90 || gap(x, y) ? [190, 125, 98, 255] : streak(x, y) ? [104, 66, 48, 255] : [34, 22, 18, 255], at * 4);
+      mask[at] = x < 90 ? 1 : 0;
+    }
+    const refined = refineHair(createSelectionFromNormalizedMask(width, height, mask, 0), { width, height, data }, [{ points: [80, 10, 80, 110], size: 50, take: false }]);
+    let torn = 0;
+    for (let y = 20; y < 66; y += 1) for (let x = 58; x < 86; x += 1) if (refined.data[y * width + x]! < 0.8) torn += 1;
+    expect(torn).toBeLessThan(20);
+    expect(refined.data[84 * width + 79]!).toBeLessThan(0.1);
+    expect(refined.data[60 * width + 98]!).toBeLessThan(0.05);
+  });
 });

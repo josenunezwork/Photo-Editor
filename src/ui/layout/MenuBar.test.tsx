@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { APP_NAME } from '@/lib/brand';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -1209,21 +1210,21 @@ describe('app title button', () => {
     useEditorStore.setState({ document: null, hubOpen: true });
     render(<MenuBar />);
 
-    const hub = screen.getByText('GIMPshop Web').closest('button');
+    const hub = screen.getByText(APP_NAME).closest('button');
 
     expect(hub?.getAttribute('aria-disabled')).toBe('true');
     expect(hub?.getAttribute('aria-current')).toBe('page');
-    expect(hub?.getAttribute('aria-label')).toBe('GIMPshop Web, Project Hub');
+    expect(hub?.getAttribute('aria-label')).toBe(`${APP_NAME}, Project Hub`);
 
     cleanup();
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
     render(<MenuBar />);
 
-    const editorHub = screen.getByText('GIMPshop Web').closest('button');
+    const editorHub = screen.getByText(APP_NAME).closest('button');
 
     // Six Playwright call sites click this button from the editor by the
     // hub-closed sentence, and `aria-current` is the hub state only.
-    expect(editorHub?.getAttribute('aria-label')).toBe('GIMPshop Web, open the Project Hub');
+    expect(editorHub?.getAttribute('aria-label')).toBe(`${APP_NAME}, open the Project Hub`);
     expect(editorHub?.getAttribute('aria-current')).toBeNull();
   });
 });

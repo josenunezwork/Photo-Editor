@@ -143,6 +143,11 @@ function hasPartBox(expr: unknown): boolean {
   return Object.values(record).some(hasPartBox);
 }
 
+/** An adjustment the CPU path has no kernel for: only the editor's renderer draws it, over the whole photo. */
+export function recordedNeedsEditorRendererV1(layer: RoleLayer): boolean {
+  return layer.kind === 'adjust' && !cpuDrawsAdjustment(layer.node);
+}
+
 /** Splits a recorded automation into its role tier and document tier. */
 export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCompiledPlanV1 {
   const pre: RoleLayer[] = [];
@@ -171,7 +176,7 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
     switch (step.kind) {
       case 'role-layer': {
         // Replays and runs draw on the CPU. Held here, so automations saved before this are refused too, unrewritten.
-        if (step.literal.kind === 'adjust' && !cpuDrawsAdjustment(step.literal.node)) {
+        if (recordedNeedsEditorRendererV1(step.literal)) {
           hold(step.id, 'editor-only');
           continue;
         }

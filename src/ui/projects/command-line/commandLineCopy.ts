@@ -1,8 +1,10 @@
+import { APP_NAME } from '@/lib/brand';
+
 /** The words of the Copy the Command dialog. */
 export const COMMAND_LINE_COPY = {
   title: 'Run a look from the command line',
   stepSave: 'Save the look to a file: Looks… → Saved Looks → More → Save Look to a File…',
-  stepRun: 'In the GIMPshop Web folder, run:',
+  stepRun: `In the ${APP_NAME} folder, run:`,
   placeholders: 'Put your own paths in place of the three names in capitals. The results folder must be new and outside the photos folder.',
   readsLabel: 'It reads',
   reads: 'the look file, and the photos in the folder you name.',

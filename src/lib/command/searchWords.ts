@@ -1,3 +1,5 @@
+import { APP_NAME } from '@/lib/brand';
+
 /**
  * The words people use for what Search Commands can do. Data only: `commandPaletteSearch` reads it, Ask does not, so a
  * phrase added here never makes Ask offer a tool. A target is the menu and the registered title.
@@ -136,7 +138,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Color Picker'], ['pick color', 'pick color from', 'match this color', 'what color', 'get color']],
   [['Window > Go to Color Panel', 'Tools > Color Picker'], ['color wheel', 'color palette', 'choose color', 'choose colors', 'palette']],
   [['Select > Subject', 'Select > Replace Background'], ['cut out dog', 'cut out product', 'cut out of', 'cut out from']],
-  [['Help > Keyboard Shortcuts', 'Help > About GIMPshop Web'], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support']],
+  [['Help > Keyboard Shortcuts', `Help > About ${APP_NAME}`], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support']],
 ];
 
 /**

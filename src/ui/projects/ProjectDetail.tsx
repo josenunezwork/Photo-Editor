@@ -4089,7 +4089,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onRoute={({ route, repeatGoal, automationId }) => {
           setRunAutomationOpen(false);
           setRunAutomationPreselect(null);
-          setMethodsOpen({ reviewJobId: null, repeatGoal, ...(route === 'recipe-batch' ? { recipeAutomationId: automationId } : {}) });
+          // "Run on this project" means every photo, not the one tile a person clicked to open it.
+          setMethodsOpen({ reviewJobId: null, repeatGoal, ...(runAutomationPreselect !== null ? { wholeProject: true } : {}), ...(route === 'recipe-batch' ? { recipeAutomationId: automationId } : {}) });
         }} /></Suspense> : null}
       {commandLine === 'copy' ? <Suspense fallback={null}><CommandLineCard open onClose={() => setCommandLine(null)} /></Suspense> : null}
       {commandLine === 'results' ? <Suspense fallback={null}><CommandLineResultsCard open onClose={() => setCommandLine(null)}
@@ -4154,7 +4155,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           if (active) rememberClosedProjectMethodRun(project.id, active.id);
           setMethodsOpen(null);
         }}
-        selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
+        selectedIds={methodsOpen.wholeProject ? [] : selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
         onOpenInEditor={actions && !openSessionBlocked ? (refId, opener) => {
           const ref = project.documents.find(photo => photo.id === refId);
           if (!ref || ref.source.kind === 'placeholder') return;

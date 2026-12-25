@@ -39,6 +39,7 @@ import {
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import { hasOpenableExtension } from '../openableFiles';
 import { createOpenedPaths } from '../openedPaths';
+import { APP_SHORT_NAME } from '../brand';
 
 /** The `app` event main emits with an array of absolute paths (kept equal to main.ts's constant by a test). */
 export const OPEN_PATHS_EVENT = 'gimpshop-open-paths';
@@ -244,7 +245,7 @@ export function refusedFilesMessage(names: readonly string[]): { readonly messag
   const more = names.length - MOST_NAMED;
   return {
     message: `${shown}${more > 0 ? ` and ${String(more)} more` : ''} couldn’t be opened`,
-    detail: 'The file may be missing, empty, too large, or of a kind GIMPshop doesn’t open.',
+    detail: `The file may be missing, empty, too large, or of a kind ${APP_SHORT_NAME} doesn’t open.`,
   };
 }
 

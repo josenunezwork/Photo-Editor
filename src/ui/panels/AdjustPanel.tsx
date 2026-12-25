@@ -72,6 +72,7 @@ import { blendIfSummary } from '@/lib/shell/blendIfMeta';
 import { HISTOGRAM_COPY, histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { effectSoloControlMeta } from '@/lib/effect/effectSoloControlMeta';
+import { startSpecs } from '@/lib/effect/patternSize';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import {
   adjacentLayerStyleOption,
@@ -1655,7 +1656,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{ADJUSTMENT_LIST_COPY.noMatches}</p> : null}
             {effectBrowser.rows.map(({ node, known, label, meta }) => (
               <EffectRow
-                atDefaults={!known || node.type === '3d-lut' || effectAtDefaults(node)}
+                atDefaults={!known || node.type === '3d-lut' || effectAtDefaults(node, document!)}
                 active={selectedNode?.id === node.id}
                 browsing={effectBrowser.activeResultId === node.id && effectBrowser.browsing}
                 dragging={effectDrag.sourceId === node.id}
@@ -3954,6 +3955,9 @@ function NodeEditor({
   const setParam = useCallback((paramName: string, value: AdjustmentParamValue) =>
     setEffectParam(layerId, nodeId, paramName, value), [layerId, nodeId, setEffectParam]);
   const isComposing = useCallback(() => rangeComposingRef.current, []);
+  const width = useEditorStore((state) => state.document?.width ?? 0);
+  const height = useEditorStore((state) => state.document?.height ?? 0);
+  const specs = useMemo(() => (hasOp(node.type) ? startSpecs(node.type, { height, width }) : []), [height, node.type, width]);
   if (!hasOp(node.type)) return null;
   const definition = getOpDefinition(node.type);
   const rangeLayout = rangeAdjustmentLayout(node, definition);
@@ -3987,7 +3991,7 @@ function NodeEditor({
             openColorReview={openColorReview}
             setParam={setParam}
             skip={foldedParam}
-            specs={definition.params}
+            specs={specs}
           />
         )}
       </div>

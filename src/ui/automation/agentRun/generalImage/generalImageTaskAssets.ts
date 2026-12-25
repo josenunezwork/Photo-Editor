@@ -44,3 +44,10 @@ export function taskAssetsForCapture(assets: readonly GeneralImageAsset[], captu
   }
   return [source, ...(mask ? [mask] : []), ...assets.filter(asset => asset.role === 'reference')];
 }
+
+/** Pixels of the attached images, which share the request's limit with the photo. */
+export const attachedPixels = (assets: readonly GeneralImageAsset[]): number => assets.reduce((sum, asset) => asset.role === 'reference' ? sum + asset.width * asset.height : sum, 0);
+
+/** The last arguments of `captureCurrentPhoto`: only what differs from a plain capture is named. */
+export const captureRoom = (allowImageServices: boolean, attached: number): [undefined?, boolean?, number?] =>
+  attached > 0 ? [undefined, allowImageServices, attached] : allowImageServices ? [undefined, true] : [];

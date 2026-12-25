@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { Box } from './pixels/index';
 import type { Report, Row } from './produce';
@@ -24,7 +25,7 @@ export const logoText = (logo: NonNullable<Report['logo']>): string =>
 
 export const COPY = {
   title: 'Studio Asset Proof',
-  intro: 'Local production review for GIMPshop Web. Only the deliverables folder contains production images. Review every image before release.',
+  intro: `Local production review for ${APP_NAME}. Only the deliverables folder contains production images. Review every image before release.`,
   method: 'Native pixels are never resized. Overviews are sampled for navigation only; gold outlines locate the source crop or logo placement. Coordinates use the top-left origin and half-open pixel rectangles. Transparent areas use a dark checkerboard.',
   colour: 'Colour is treated as sRGB. The receipt records explicit sRGB tags or the operator’s sRGB assumption; unsupported profiles and orientation metadata are held.',
   visibility: 'The mark visibility count measures RGB changes of at least 8 byte levels. It does not establish legibility, taste, subject clearance or client approval.',

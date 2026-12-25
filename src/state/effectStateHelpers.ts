@@ -1,4 +1,5 @@
-import { cloneParamValue, getOpDefinition, splitOpVersionedParams, stableParamHash } from '@/engine/ops/registry';
+import { cloneParamValue, splitOpVersionedParams, stableParamHash } from '@/engine/ops/registry';
+import { startSpecs, type PhotoSize } from '@/lib/effect/patternSize';
 import { isSeedLocked } from '@/lib/effect/seedLock';
 import {
   INITIAL_TRANSIENT_RENDER_REVISION,
@@ -96,12 +97,11 @@ export function removeEffect(document: Document, layerId: string, nodeId: string
   return pruneUnreferencedLutAssets(updateLayer(document, layerId, (layer) => ({ ...layer, effects: layer.effects.filter((effect) => effect.id !== nodeId) })));
 }
 
-/** The parameters Reset gives this node. */
-function effectResetParams(node: AdjustmentNode): AdjustmentNode['params'] {
-  const definition = getOpDefinition(node.type);
+/** The parameters Reset gives this node: where a new one starts on this photo. */
+function effectResetParams(node: AdjustmentNode, photo: PhotoSize): AdjustmentNode['params'] {
   const params: AdjustmentNode['params'] = {};
 
-  for (const spec of definition.params) {
+  for (const spec of startSpecs(node.type, photo)) {
     // A locked seed is the one value Reset keeps: the person pinned it so the look stays reproducible.
     params[spec.name] = spec.name === 'seed' && isSeedLocked(node.id) && typeof node.params.seed === 'number'
       ? node.params.seed : cloneParamValue(spec.defaultValue);
@@ -112,8 +112,8 @@ function effectResetParams(node: AdjustmentNode): AdjustmentNode['params'] {
 }
 
 /** Whether Reset would leave this node as it is; the Reset button and the reset itself ask the same question. */
-export function effectAtDefaults(node: AdjustmentNode): boolean {
-  const params = effectResetParams(node);
+export function effectAtDefaults(node: AdjustmentNode, photo: PhotoSize): boolean {
+  const params = effectResetParams(node, photo);
   return (node.opacity ?? 1) === 1
     && Object.keys(node.params).length === Object.keys(params).length
     && stableParamHash(node.params) === stableParamHash(params);
@@ -122,11 +122,11 @@ export function effectAtDefaults(node: AdjustmentNode): boolean {
 export function resetEffectParamsValue(document: Document, layerId: string, nodeId: string): Document {
   const node = findLayerEffect(document, layerId, nodeId);
 
-  if (!node || effectAtDefaults(node)) {
+  if (!node || effectAtDefaults(node, document)) {
     return document;
   }
 
-  const params = effectResetParams(node);
+  const params = effectResetParams(node, document);
 
   return pruneUnreferencedLutAssets(updateEffect(document, layerId, nodeId, (effect) => ({ ...effect, opacity: 1, params })));
 }

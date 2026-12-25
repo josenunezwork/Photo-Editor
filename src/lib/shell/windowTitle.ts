@@ -1,4 +1,4 @@
-const APP_NAME = 'GIMPshop Web';
+import { APP_NAME } from '@/lib/brand';
 
 /** The hub's own name in the browser tab when it shows the project grid rather than one project. */
 export const WINDOW_TITLE_HUB = 'Projects';

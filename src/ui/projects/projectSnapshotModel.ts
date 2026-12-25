@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand';
 import type { ProjectSnapshotCapacityAssessment } from '@/lib/library/projectDocuments';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
@@ -34,7 +35,7 @@ export function editableSnapshotDecision(assessment: ProjectSnapshotCapacityAsse
  */
 export function snapshotStorageUnavailableMessage(host?: PlatformHost): string {
   return savesGoStraightToDownloads(host)
-    ? 'Projects can’t store anything on this device right now. Quit and reopen GIMPshop Web, then try again.'
+    ? `Projects can’t store anything on this device right now. Quit and reopen ${APP_NAME}, then try again.`
     : 'This browser isn’t letting Projects store anything on this device. Allow site data for this page in your browser settings (private windows block it), then try again.';
 }
 
