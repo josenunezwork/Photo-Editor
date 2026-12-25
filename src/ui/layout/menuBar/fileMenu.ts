@@ -7,12 +7,13 @@ import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { Layer } from '@/model/Layer';
 import type { EditorState } from '@/state/editorStore';
-import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { peekPublishedCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { REVERT_COPY } from '@/ui/canvas/hooks/savedRevertSource';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
+import { closeAllPhotos } from '@/ui/layout/stepPhoto';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { IMAGE_SIZE_PACK_ENTRY } from '@/ui/projects/imageSizePackCopy';
@@ -161,6 +162,8 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         // of the same sentence AND rode on the row even when it was enabled.
         onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
       },
+      // Not "Close All": the Mac app keeps those words for the system's own rows and would refuse the whole menu.
+      { commandId: 'editor.file.close-all', humanOnly: true, label: 'Close All Photos', sideEffect: 'destructive', disabled: !hasDocument, onSelect: () => { void closeAllPhotos(peekPublishedCanvasActions); } },
     ],
     // Copy Composite (Edit) is the same action under another name.
     paletteOnly: [
