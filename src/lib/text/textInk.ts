@@ -43,7 +43,9 @@ function veilNeeded(sorted: readonly number[], ink: number): number {
   const isDark = contrast(ink, 1) > contrast(ink, 0);
   const hardest = at(isDark ? 1 - NEARLY_ALL : NEARLY_ALL);
   const wanted = isDark ? CLEAR_CONTRAST * (ink + 0.05) - 0.05 : (ink + 0.05) / CLEAR_CONTRAST - 0.05;
-  const veil = isDark ? (wanted - hardest) / (1 - hardest || 1) : 1 - Math.max(0, wanted) / (hardest || 1);
+  // Enough contrast already; pure black behind light ink ends here too, and must not reach the division.
+  if (isDark ? hardest >= Math.min(1, wanted) : hardest <= Math.max(0, wanted)) return 0;
+  const veil = isDark ? (wanted - hardest) / (1 - hardest) : 1 - Math.max(0, wanted) / hardest;
   return Math.max(0, Math.min(1, veil));
 }
 

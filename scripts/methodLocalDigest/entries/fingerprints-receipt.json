@@ -1,14 +1,14 @@
 {
-  "base": "a690890c0d051928caf1aa959f72d2d68cd030b30382f0d322b704167f06855a",
-  "result": "6abdbc39561533ddcddae15bba4ebcfbfe1e2c7741ae362b6ee8e220a6627e56",
+  "base": "6abdbc39561533ddcddae15bba4ebcfbfe1e2c7741ae362b6ee8e220a6627e56",
+  "result": "70c6a558b537d4ce0fa4e592c55411eff901c8aa7cbb5b204c7456867ffe5080",
   "declarations": [
     {
-      "lane": "mb-u5-slim2",
+      "lane": "mb-u5-oldkeep",
       "files": [
-        "src/lib/library/projectDocuments.ts"
+        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only an import path changed: projectDocuments.ts reads getRecoveryResourcePoolSize from the new recoveryResourcePoolSize.ts, where the function and its three constants moved word for word out of recoveryResourceClient.ts. The pool size is the same number as before, so what is stored, decoded and drawn is the same."
+      "reason": "The worker only gains one more exact comparison of the photo with its own saved picture, asked after the two existing ones said no and only for results made before 2026-12-16T23:28:11Z. It decides whether Keep may go on; the result, its layers and its composite are built by the same unchanged lines from the same inputs, so no saved Look, prepared photo or hold comes out differently. projectMethodKeep.worker.test.ts covers the accepted and both refused cases."
     }
   ]
 }

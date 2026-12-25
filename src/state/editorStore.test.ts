@@ -6,6 +6,7 @@ import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey } from '@/engi
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import { setSeedLocked } from '@/lib/effect/seedLock';
 import { readableTextOf } from '@/lib/text/readableText';
+import { judgeTextInk } from '@/lib/text/textInk';
 import { getTextStylePreset } from '@/lib/text/textStylePresets';
 import { createBlankDocument, createDocument, replaceLayers } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
@@ -6052,6 +6053,15 @@ describe('editorStore.applyTextStylePreset', () => {
     expect(activeLayer().styles.map((style) => style.type)).toEqual(['inner-shadow']);
     useEditorStore.getState().undo();
     expect(activeLayer().styles).toEqual(before);
+  });
+
+  it('asks for no shadow behind white words on pure black, or dark words on pure white', () => {
+    const on = (value: number) => {
+      const data = new Uint8Array(16 * 16 * 4).fill(value).map((byte, index) => (index % 4 === 3 ? 255 : byte));
+      return judgeTextInk({ h: 60, w: 200, x: 0, y: 0 }, () => ({ data }), '#ffffff', '#101014');
+    };
+    expect(on(0)).toMatchObject({ dark: false, veil: { light: 0 } });
+    expect(on(255)).toMatchObject({ dark: true, veil: { dark: 0 } });
   });
 
   it('ignores missing presets and non-text active layers', () => {

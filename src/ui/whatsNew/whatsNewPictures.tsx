@@ -83,6 +83,31 @@ export const BadgePicture = () => (
   </>
 );
 
+export const TextStylesPicture = () => (
+  <>
+    <Photo h={76} hasSun={false} w={128} x={24} y={14} />
+    <Part at={0.9} lasts={0.8} move="show"><rect height={52} rx={9} width={80} x={48} y={26} {...PAPER} stroke="none" /><rect height={52} rx={9} width={80} x={48} y={26} {...MARK_TINT} stroke="none" /></Part>
+    <Drawn at={0.1} d="M57 68L72 34 87 68" lasts={0.9} width={4} />
+    <Drawn at={0.5} d="M62.5 56h19" lasts={0.5} width={4} />
+    <Drawn at={0.7} d="M117 57.5a10.5 10.5 0 1 0-21 0 10.5 10.5 0 0 0 21 0" lasts={0.7} width={4} />
+    <Drawn at={1.1} d="M117 47v21" lasts={0.4} width={4} />
+  </>
+);
+
+/** One stroke, from a height. */
+const stroke = (y: number) => `M66 ${y.toString()}c13-11 25-11 38 0s25 11 38 0`;
+export const BrushesPicture = () => (
+  <>
+    <rect height={84} rx={5} width={132} x={22} y={10} />
+    <circle cx={42} cy={25} r={2.5} fill="currentColor" stroke="none" /><path d={stroke(25)} strokeWidth={2} />
+    <path d="M38 77h.01M42 74h.01M46 78h.01M41 81h.01" strokeWidth={2.4} /><path d={stroke(78)} strokeDasharray="0.1 5.4" strokeWidth={3.4} />
+    <Part at={0.1} lasts={0.6} move="show"><rect height={28} rx={5} width={120} x={28} y={38} {...MARK_TINT} /></Part>
+    <circle cx={42} cy={52} r={5} {...MARK_FILL} />
+    <Drawn at={0.6} d={stroke(52)} lasts={1.3} width={6} />
+    <Part dx={14} dy={30} lasts={0.7}><Pointer x={136} y={58} /></Part>
+  </>
+);
+
 export const ArrowPicture = () => (
   <>
     <rect height={76} rx={5} width={116} x={30} y={14} />

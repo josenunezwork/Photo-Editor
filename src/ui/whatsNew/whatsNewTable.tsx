@@ -6,12 +6,12 @@ import type { WHATS_NEW_DAY } from '@/ui/layout/menuBar/whatsNewStore';
 
 import type { WhatsNewTry } from './tryWhatsNew';
 import {
-  ArrowPicture, BadgePicture, DragOutPicture, HealPicture, LayoutPicture, MendPicture, PanelsPicture, SameEditsPicture, SearchPicture,
-  SharpPicture, SpecksPicture, TwoUpPicture, type WhatsNewPicture,
+  ArrowPicture, BadgePicture, BrushesPicture, DragOutPicture, HealPicture, LayoutPicture, MendPicture, PanelsPicture, SameEditsPicture, SearchPicture,
+  SharpPicture, SpecksPicture, TextStylesPicture, TwoUpPicture, type WhatsNewPicture,
 } from './whatsNewPictures';
 
 /** What a person wants to do. The page shows the groups in this order. */
-const GROUPS = ['Repair', 'Cut Out', 'Text and Badges', 'Layouts', 'Arrange', 'Adjust', 'Export and Share', 'Find Your Way'] as const;
+const GROUPS = ['Repair', 'Cut Out', 'Text and Badges', 'Layouts', 'Arrange', 'Paint', 'Export and Share', 'Adjust', 'Find Your Way'] as const;
 
 interface WhatsNewRow {
   readonly id: string;
@@ -31,7 +31,7 @@ interface WhatsNewRow {
 }
 
 /** The page is something to look through, not an archive: older rows drop off its end. */
-const MOST_ROWS = 12;
+const MOST_ROWS = 15;
 
 /**
  * Everything What's New shows, newest first: add a row at the top, and the compiler asks for its day in `menuBar/whatsNewStore.ts`.
@@ -48,6 +48,11 @@ const WHATS_NEW = [
     id: 'badges', group: 'Text and Badges', title: 'Ready-Made Badges', short: 'badges', day: '2026-12-24', picture: BadgePicture,
     sentence: 'Put a price, a discount or a “New” on the photo, in colors taken from it.',
     tryIt: async (app) => { await app.showPhoto(); await app.run('editor.layer.add-badge'); },
+  },
+  {
+    id: 'text-styles', group: 'Text and Badges', title: 'Text That Stands Out', day: '2026-12-24', picture: TextStylesPicture,
+    sentence: 'Pick a ready style for your words, and Readable keeps them clear on any photo.',
+    tryIt: async (app) => { await app.showPhoto(); if (await app.run('tool:text')) await app.openOptionsList('text-styles'); },
   },
   {
     id: 'arrows', group: 'Text and Badges', title: 'Arrows', day: '2026-12-24', picture: ArrowPicture,
@@ -101,6 +106,11 @@ const WHATS_NEW = [
       app.showPanels();
       await app.run('editor.window.focus-layers-panel');
     },
+  },
+  {
+    id: 'brushes', group: 'Paint', title: 'Brushes You Can See', day: '2026-12-24', picture: BrushesPicture,
+    sentence: 'See the stroke each brush makes, in your color, before you pick one.',
+    tryIt: async (app) => { await app.showPhoto(); if (await app.run('tool:brush')) await app.openOptionsList('brush-tips'); },
   },
   {
     id: 'drag-out', group: 'Export and Share', title: 'Drag the Photo Out', day: '2026-12-24', picture: DragOutPicture, isHere: canDragFileOut,
