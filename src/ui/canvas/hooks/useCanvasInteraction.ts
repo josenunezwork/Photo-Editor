@@ -1996,7 +1996,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const sourcePlace = aim.source;
     session.scratch?.dab(targetCenter, sourcePlace?.score);
     if (!sourcePlace) {
-      const layerOnly = !sampleMerged && cachedSearch && !spotHealSourceRegionIsOpaque(cachedSearch.pixels);
+      const layerOnly = !sampleMerged && cachedSearch
+        && !spotHealSourceRegionIsOpaque({ ...cachedSearch.pixels, data: session.pixels.keepHidden(cachedSearch.rect, cachedSearch.pixels.data) });
       queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal, layerOnly ? sampleAllLayersAction(currentDocument) : undefined);
       return 'refused';
     }
@@ -2180,12 +2181,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
           dabs: new HealStrokeDabs(applyBoundedSpotHeal, cancelHealStroke),
           tiles: new HealStrokeTiles(), sourceOffset: sampled?.offset ?? null, endpoint: docPoint,
-          pixels: new HealStrokePixels(target.width, target.height, (rect) => compositorRef.current?.readLayerRegionPixelsSrgb(healReadableLayer(target.layer), rect) ?? null),
+          pixels: new HealStrokePixels(target.width, target.height, (rect) => compositorRef.current?.readLayerRegionPixelsSrgb(healReadableLayer(target.layer), rect) ?? null,
+            toolOptions.healAutomatic && !toolOptions.cloneSampleMerged ? { layer: target.layer, canvas: doc } : undefined),
           mergedPixels: toolOptions.cloneSampleMerged
             ? new HealStrokePixels(doc.width, doc.height, (rect) => compositorRef.current?.readCompositeRegionPixelsSrgb(doc, rect) ?? null)
             : undefined,
-          scratch: toolOptions.healAutomatic && !toolOptions.cloneSampleMerged && healLayerIsPlain(target.layer)
-            ? new HealScratchStroke(healEffectiveDiameter(toolOptions.brushSize, true) / 2) : undefined,
+          scratch: toolOptions.healAutomatic && !toolOptions.cloneSampleMerged
+            ? HealScratchStroke.on(target.layer, healEffectiveDiameter(toolOptions.brushSize, true) / 2) : undefined,
           options: { ...toolOptions },
         };
         if (toolOptions.healAutomatic === false && !source) {
