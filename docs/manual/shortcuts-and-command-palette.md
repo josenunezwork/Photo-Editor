@@ -473,7 +473,8 @@ tool keys, with Ask open too; press **/** or click the box to type to Ask:
 | New canvas | Cmd/Ctrl+N |
 | Open file | Cmd/Ctrl+O |
 | Save | Cmd/Ctrl+S |
-| Export Image | Shift+Cmd/Ctrl+E |
+| Save Project As | Shift+Cmd/Ctrl+S |
+| Export Image | Shift+Cmd/Ctrl+E · Alt+Shift+Cmd/Ctrl+S |
 | Quick Export | Alt+Shift+Cmd/Ctrl+E |
 
 ### Edit
@@ -489,7 +490,7 @@ tool keys, with Ask open too; press **/** or click the box to type to Ask:
 | Clear selected pixels | Delete |
 | Fill selection or layer with foreground color | Alt+Backspace |
 | Fill selection or layer with background color | Cmd/Ctrl+Backspace |
-| Undo | Cmd/Ctrl+Z |
+| Undo | Cmd/Ctrl+Z · Alt+Cmd+Z on a Mac |
 | Redo | Shift+Cmd/Ctrl+Z |
 | Redo alternate | Ctrl+Y |
 
@@ -570,9 +571,12 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Delete focused layer | Delete / Backspace |
 | Set layer or active paint tool opacity | 1–9, 0 |
 | Next or previous layer blend mode | Shift++ / Shift+- |
+| Blend mode by its Photoshop letter (M Multiply, S Screen, O Overlay, N Normal, and so on) | Alt+Shift+letter |
+| Select every layer | Cmd/Ctrl+Alt+A |
 
 Bare digits set the active paint or fill tool's opacity when one is active, or the active layer's
-opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
+opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%, and two quick digits give the exact figure
+(**4** **5** is 45%). **Shift** with the digits does the same for a paint tool's flow.
 
 ### View
 
@@ -649,6 +653,10 @@ counts the rows once:
 | Color picker | I |
 | Zoom | Z |
 | Hand | H |
+
+**Shift** with the letter of the tool in hand goes on to the next tool in the same place in the rail: Brush and
+Pencil, Healing Brush and Clone, Bucket and Gradient. From Move it picks Free Transform, which is the way to it in a
+browser tab that keeps **Cmd/Ctrl+T** for itself. **Shift+S** does nothing.
 
 Pressing **M** while the Marquee is already active cycles its shape between rectangle and ellipse.
 Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut <key>"*.
@@ -811,7 +819,7 @@ deferred; it will not run later.
 
 **The palette says "Dimmed commands work in the editor."**
 The Project Hub is open. Return to the editor with **Cmd/Ctrl+Shift+P**, or pick one of the hub-safe
-commands (New Project, Import Folder, New, Open, Open Recent, Review Recovery Copies, Open Folder in Tabs, Prepare Image Sizes, Make Marketplace-Ready Images, Preferences, Appearance, and Help).
+commands (New Project, Import Folder, New, New from Photos, Open, Open Recent, Review Recovery Copies, Open Folder in Tabs, Prepare Image Sizes, Make Marketplace-Ready Images, Preferences, Appearance, and Help).
 
 **Undo did nothing.**
 Same three boundaries: focus is in a text control that owns its own undo, the Project Hub is open, or

@@ -26,6 +26,9 @@ const LAYER_ALPHA_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift
 const TEXT_STYLE_SHORTCUT = displayShortcut('Cmd+B / Cmd+I');
 const TEXT_MOVE_SHORTCUT = displayShortcut('Cmd+drag');
 const LAYER_FOCUS_ONLY_SHORTCUT = displayShortcut('Cmd+Arrows');
+const SAVE_AS_SHORTCUT = displayShortcut('Shift+Cmd+S');
+const ALL_LAYERS_SHORTCUT = displayShortcut('Cmd+Alt+A');
+const SHORTCUTS_IN_WORDS = { close: displayShortcut('Cmd+W'), transform: displayShortcut('Cmd+T') };
 
 const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   ...PRIMARY_SHORTCUT_VALUES,
@@ -37,6 +40,8 @@ const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   TEXT_STYLE_SHORTCUT,
   TEXT_MOVE_SHORTCUT,
   LAYER_FOCUS_ONLY_SHORTCUT,
+  SAVE_AS_SHORTCUT,
+  ALL_LAYERS_SHORTCUT,
   ...[...COMMAND_PALETTE_SHORTCUT_HINTS, ...ASK_SHORTCUT_HINTS]
     .filter(({ shortcut }) => shortcut.startsWith('Cmd+'))
     .map(({ shortcut }) => displayShortcut(shortcut)),
@@ -173,6 +178,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'New canvas', shortcut: SHORTCUTS.newDocument },
       { action: 'Open file', shortcut: SHORTCUTS.open },
       { action: 'Save', shortcut: SHORTCUTS.save },
+      { action: 'Save Project As', shortcut: SAVE_AS_SHORTCUT },
       { action: EXPORT_IMAGE_COPY.title, shortcut: SHORTCUTS.export },
       { action: 'Quick Export', shortcut: SHORTCUTS.quickExport },
     ],
@@ -257,8 +263,10 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Open the focused layer’s menu', shortcut: 'Shift+F10' },
       { action: 'Rename focused layer', shortcut: 'F2 / Enter' },
       { action: 'Delete focused layer', shortcut: 'Delete / Backspace' },
-      { action: 'Set layer or active paint tool opacity', shortcut: SHORTCUTS.opacity },
+      { action: 'Set layer or active paint tool opacity; two quick digits make 45%', shortcut: SHORTCUTS.opacity },
+      { action: 'Select every layer', shortcut: ALL_LAYERS_SHORTCUT },
       { action: 'Next or previous layer blend mode', shortcut: 'Shift++ / Shift+-' },
+      { action: 'Blend mode by its Photoshop letter: M Multiply, S Screen, O Overlay, N Normal', shortcut: 'Alt+Shift+M' },
     ],
   },
   {
@@ -283,6 +291,19 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     // Derived in toolbar order, so a tool documents itself the moment it joins the registry — the
     // hand-written list is what let Direct Selection publish an `A` row no dispatch branch honoured.
     rows: TOOL_IDS.map((id) => ({ action: toolShortcutHelpLabel(id), shortcut: TOOL_SHORTCUTS[id] })),
+  },
+  {
+    // The one place for a hand that knows Photoshop: keys a browser tab never hands over, and keys that differ here.
+    title: 'Coming from Photoshop',
+    rows: [
+      { action: `Free Transform when the browser takes ${SHORTCUTS_IN_WORDS.transform}`, shortcut: 'V, then Shift with V' },
+      { action: `Start a blank photo when the browser takes ${SHORTCUTS.newDocument}`, shortcut: '+ beside the tabs' },
+      { action: `Close one photo; ${SHORTCUTS_IN_WORDS.close} closes the browser tab`, shortcut: '× on its tab' },
+      { action: 'Hide the panels, as Tab does in Photoshop', shortcut: 'F, Zen mode' },
+      { action: 'Paint a selection as a mask; Q alone is Quick Selection', shortcut: 'Shift with Q' },
+      { action: 'Go on to the next tool in the same place in the rail', shortcut: 'Shift with its letter' },
+      { action: 'Stamp the visible layers into a new one', shortcut: 'Layer menu, Arrange' },
+    ],
   },
   {
     title: 'Brush and Color',
@@ -320,7 +341,7 @@ const sectionTitled = (title: string): ShortcutHelpSection[] => {
 /** The editor's sections as the sheet shows them: what a hand reaches for while editing first, moving around the app last. */
 const EDITOR_SECTION_ORDER: readonly string[] = [
   'General', 'Edit', 'Tools', 'Brush and Color', 'Canvas and Pointer', 'View',
-  'Layer', 'Select', 'Image', 'File', 'Document Tabs', 'Search Commands', 'Project Hub',
+  'Layer', 'Select', 'Image', 'File', 'Coming from Photoshop', 'Document Tabs', 'Search Commands', 'Project Hub',
 ];
 
 /** A second key for a command, printed beside the first instead of on a row of its own. */

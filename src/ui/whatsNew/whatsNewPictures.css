@@ -1,0 +1,23 @@
+/* The pictures of What's New. Each plays once: `wait` holds the first moment, `play` runs to the drawing as it stands in the markup. */
+.whats-new-picture { --beat: calc(var(--mo-move) * 3); }
+.whats-new-picture :is(.wn-from, .wn-show, .wn-gone, .wn-draw, .wn-grow) {
+  animation: 1ms var(--ease-ai) calc(var(--beat) * var(--at, 0)) both;
+  animation-duration: calc(var(--beat) * var(--for, 1));
+}
+.whats-new-picture .wn-from { animation-name: wn-from; }
+.whats-new-picture .wn-show { animation-name: wn-show; }
+.whats-new-picture .wn-gone { animation-name: wn-gone; opacity: 0; }
+.whats-new-picture .wn-draw { animation-name: wn-draw; stroke-dasharray: 1; }
+.whats-new-picture .wn-grow { animation-name: wn-grow; transform-box: fill-box; transform-origin: center; }
+.whats-new-picture[data-play='wait'] * { animation-play-state: paused; }
+
+@keyframes wn-from { from { transform: translate(var(--dx, 0), var(--dy, 0)); } }
+@keyframes wn-show { from { opacity: 0; } }
+@keyframes wn-gone { from { opacity: 1; } }
+/* A round cap would show as a dot before the line starts. */
+@keyframes wn-draw { from { opacity: 0; stroke-dashoffset: 1; } 1% { opacity: 1; } }
+@keyframes wn-grow { from { opacity: 0; transform: scale(0.5); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .whats-new-picture * { animation: none !important; }
+}

@@ -13,7 +13,7 @@
     "runs": ["src/lib/automation/project/jobs/"],
     "ui-kit": ["src/ui/primitives/", "src/ui/icons/", "src/ui/hooks/"],
     "editor-ui": ["src/ui/canvas/", "src/ui/panels/", "src/ui/dialogs/", "src/ui/badges/", "src/ui/layout/"],
-    "projects-ui": ["src/ui/projects/", "src/ui/hub/"],
+    "projects-ui": ["src/ui/projects/", "src/ui/hub/", "src/ui/whatsNew/"],
     "ask-ui": ["src/ui/automation/", "src/ui/creativeStudio/", "src/ui/canvas/agent/", "src/ui/canvas/creativePartner", "src/ui/canvas/creativeStudio", "src/ui/panels/Automation"],
     "app": ["src/*", "src/driver/", "src/theme/", "src/types/", "src/lib/hosted/", "src/ui/*", "src/ui/hosted/", "src/ui/layout/AppShell"],
     "tools": ["scripts/"],

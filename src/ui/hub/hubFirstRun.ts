@@ -1,11 +1,11 @@
+import { FIRST_RUN_HINT_STORAGE_KEY } from '@/lib/library/firstRunDevice';
+
 /**
  * The one first-run hint, remembered per device. A device that had no projects when the Library first
  * loaded is `waiting`: its first project with photos shows one nudge toward Make These Consistent.
  * Acting on it or dismissing it makes it `done` for good. A device that already had projects is `done`
  * from the start, and storage that is missing or throws reads as `done`, so the hint never nags.
  */
-export const FIRST_RUN_HINT_STORAGE_KEY = 'gimpshop:firstRunNextStep';
-
 export type FirstRunHintState = 'waiting' | 'done';
 
 /** The hint needs a set to make consistent. */
@@ -30,11 +30,6 @@ function write(value: FirstRunHintState): void {
 
 export function firstRunHintState(): FirstRunHintState {
   return read() ?? 'done';
-}
-
-/** True until the Library has loaded once on this device; missing storage reads as false. */
-export function deviceNeverHadLibrary(): boolean {
-  return read() === null;
 }
 
 /** Arms the hint once, from the project count the Library loaded with (archived and deleted included). */

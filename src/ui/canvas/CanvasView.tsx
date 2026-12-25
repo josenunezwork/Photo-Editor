@@ -12,7 +12,7 @@ import { copyShownPhoto } from './copyShownPhoto';
 import { layerCarryTakes, useLayerCarryActions } from './layerCarry';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitPlacedWords, edgesWithShape, selectShapeWithWords, undoPlacedWords, useWordsInShape } from './hooks/useWordsInShape';
-import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
+import { commitInlineTextPlacement, draftCommitRequest, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { ArrivingPhoto } from './overlay/ArrivingPhoto';
 import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
@@ -113,6 +113,7 @@ import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, setTextDraftSelection, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
+import { readableTextOf } from '@/lib/text/readableText';
 import { draftTextShown, inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
 import { lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textStyleRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel } from './busyOverlayCopy';
@@ -4510,6 +4511,7 @@ export function CanvasView() {
     if (!editDocument || !editLayer?.text || layerHasLockedAncestry(editDocument, editLayer)) return false;
     setLayerPicker(null);
     borrowTextTool();
+    const readable = readableTextOf(editLayer.styles);
     inlineTextVisibilityTargetRef.current = {
       documentId: editDocument.id,
       layerId: editLayer.id,
@@ -4524,6 +4526,7 @@ export function CanvasView() {
       baseRevision: editDocument.revision,
       baseText: editLayer.text,
       currentText: editLayer.text,
+      readable,
       documentId: editDocument.id,
       expectedDocument: editDocument,
       draft: editLayer.text.content,
@@ -4537,7 +4540,7 @@ export function CanvasView() {
       direction: 'forward',
       end: editLayer.text.content.length,
       start: 0,
-    });
+    }, readable);
     openWordsInShape(editDocument, editLayer);
     return true;
   }, [borrowTextTool, openWordsInShape, setInlineTextEdit, setLayerPicker]);
@@ -4605,17 +4608,9 @@ export function CanvasView() {
       return { kind: 'retained', status: 'target-unavailable' };
     }
 
-    const draftText = inlineTextDraftSessionRef.current?.current.currentText ?? edit.currentText;
-    const status = commitPlacedWords(edit, draftText) ? 'committed' : beforeEdit.commitTextSplices(edit.layerId, {
-      baseContent: edit.baseContent,
-      baseRevision: edit.baseRevision,
-      documentId: edit.documentId,
-      expectedDocument: edit.expectedDocument,
-      layout: draftText,
-      ...(draftText.runs === layer.text.runs ? {} : { runs: draftText.runs ?? null }),
-      finalContent: inlineTextDraftSessionRef.current?.current.currentText.content ?? edit.draft,
-      splices: (inlineTextDraftSessionRef.current?.splices ?? edit.splices).slice(0, inlineTextDraftSessionRef.current?.current.spliceCount ?? edit.splices.length),
-    });
+    const session = inlineTextDraftSessionRef.current;
+    const status = commitPlacedWords(edit, session?.current.currentText ?? edit.currentText) ? 'committed'
+      : beforeEdit.commitTextSplices(edit.layerId, draftCommitRequest(edit, layer, session));
     if (status !== 'committed' && status !== 'unchanged') {
       showInlineTextToast(textCommitRefusalMessage(status), 'error');
       return { kind: 'retained', status };
@@ -4642,7 +4637,7 @@ export function CanvasView() {
     if (!current || !session) {
       return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: '' };
     }
-    const applied = applyTextDraftMutation(session, mutation);
+    const applied = applyTextDraftMutation(session, mutation, (current.newLayer ?? findLayerById(current.expectedDocument.layers, current.layerId))?.sourceSize.h);
     if (!applied.ok) {
       return { ok: false as const, reason: 'unrepresentable-input' as const, restoreSelection: session.current.selection, restoreValue: session.current.currentText.content };
     }
@@ -4682,7 +4677,7 @@ export function CanvasView() {
   }, [commitInlineTextEdit, setInlineTextEdit, settleInlineTextOnDocument, showInlineTextToast]);
 
   useInlineTextHistoryPublication({ edit: inlineTextEdit, sessionRef: inlineTextDraftSessionRef, showToast, stepHistory: inlineTextBox.stepHistory });
-  const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onHistoryIntent: inlineTextBox.stepHistory });
+  const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onEscape: commitInlineTextEdit, onHistoryIntent: inlineTextBox.stepHistory });
 
   const rejectInlineTextInput = useCallback((rejection: TextInputRejected) => {
     showToast(textInputRefusalMessage(rejection.reason), 'error');
@@ -7739,7 +7734,8 @@ export function CanvasView() {
       startCropPreview: cropPreviewEntry.start,
       editActiveTextOnCanvas,
       hasInlineTextDraft,
-      updateInlineTextStyle: inlineTextBox.changeLayout,
+      ...inlineTextBox.actions,
+      finishInlineText: () => commitInlineTextEdit().kind === 'settled',
       focusInlineText,
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,

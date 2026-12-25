@@ -39,7 +39,7 @@ Nothing else in this chapter is Pro-only except where explicitly labeled — tha
 **Project** panel and the docked **Automation** panel (recipes, runs, handoffs). **Window ▸ Ask…** opens Ask without changing workspace mode.
 
 While the **Project Hub** is open, the File menu offers **New Project…** and **Import Folder…**, then its
-library-relevant items (**New…**, **Open…**, **Open Recent…**, **Open Folder in Tabs…**,
+library-relevant items (**New…**, **New from Photos…**, **Open…**, **Open Recent…**, **Open Folder in Tabs…**,
 **Review Recovery Copies…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**). Save, Quick Export, and Export Image are not offered
 there — open a document first.
 

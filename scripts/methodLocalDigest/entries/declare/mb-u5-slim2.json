@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-slim2",
+  "files": [
+    "src/lib/library/projectDocuments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only an import path changed: projectDocuments.ts reads getRecoveryResourcePoolSize from the new recoveryResourcePoolSize.ts, where the function and its three constants moved word for word out of recoveryResourceClient.ts. The pool size is the same number as before, so what is stored, decoded and drawn is the same."
+}
