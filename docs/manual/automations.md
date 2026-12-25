@@ -5,7 +5,7 @@ Do an edit once, save it, and let the app repeat it on a whole project or a fold
 For one look on many product photos (background, size, room around the product) you do not need to record anything: a
 [project](project-hub.md#give-every-photo-the-same-look) does that by itself.
 
-See it: [a short film of recording an edit and running it on a project](../readme/record-automation.gif).
+See it: [a short film of recording an edit and running it on a project](../readme/record-automation.webp).
 
 ## Record
 
