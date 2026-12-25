@@ -44,6 +44,7 @@ import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import type { LayerPhotographicMergeActions } from '@/lib/layer/layerPhotographicMergeContract';
 import type { ReadbackPixels } from '@/engine/Compositor';
+import type { PhotoPart } from '@/ui/canvas/photoVersionPictures';
 import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
 import type { MaskFill, NewDocumentFill } from '@/model/EditorValueTypes';
@@ -303,6 +304,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   applyOpenText?: () => void;
   /** The photo as the canvas shows it now, at screen resolution and in the same turn. Null when it cannot draw. */
   copyShownPhoto?: () => HTMLCanvasElement | null;
+  /** Two Up: a part of the photo in another tab at screen sharpness. Null while an edit or a change of photos is under way. */
+  drawPhotoPart?: (document: Document, asked: PhotoPart['rect'], scale: number, isWanted: () => boolean) => Promise<PhotoPart | null>;
   /** Small pictures of one open photo, in any tab, as each of `versions` would look. */
   drawPhotoVersions?: (versions: readonly Document[], longEdge: number) => Promise<readonly ReadbackPixels[] | null>;
   /** Draws the tab pictures again of photos that changed without being on screen. */

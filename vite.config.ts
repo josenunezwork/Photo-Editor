@@ -1648,6 +1648,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Optional surfaces that open on first use, each behind its own `import()`: stored in the background, not at install.
   { chunk: 'menu-rare-annotations', match: 'exact', path: 'src/ui/canvas/overlay/AnnotationOverlay.tsx' },
   { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/TwoUpPane.tsx' },
+  { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/TwoUpSharpPhoto.tsx' },
   { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/twoUpCopy.ts' },
   { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/twoUpView.ts' },
   { chunk: 'menu-rare-layer-carry', match: 'exact', path: 'src/ui/canvas/layerCarrySession.ts' },
