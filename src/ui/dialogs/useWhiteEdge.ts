@@ -25,10 +25,7 @@ export function useWhiteEdge(url: string | null): boolean | null {
     let live = true;
     const image = new Image();
     image.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = SIDE;
-      canvas.height = SIDE;
-      const context = canvas.getContext('2d', { willReadFrequently: true });
+      const context = new OffscreenCanvas(SIDE, SIDE).getContext('2d', { willReadFrequently: true });
       if (!live || !context) return;
       context.drawImage(image, 0, 0, SIDE, SIDE);
       setWhite(edgeIsWhite(context.getImageData(0, 0, SIDE, SIDE).data, SIDE));
