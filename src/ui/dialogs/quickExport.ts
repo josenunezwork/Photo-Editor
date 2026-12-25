@@ -21,10 +21,10 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
 }
 
 async function repeatLastExport(actions: CanvasActions, openSettings: () => void, format?: 'png' | 'jpeg'): Promise<void> {
-  const last = loadLastExportPreset();
+  const { document, documentReplacementEpoch } = useEditorStore.getState();
+  const last = loadLastExportPreset(document?.id);
   if (!last) { openSettings(); return; }
   const preset = format ? { ...last, format, files: undefined } : last;
-  const { document, documentReplacementEpoch } = useEditorStore.getState();
   if (!document) return;
   // Export says it and shows the empty picture; a white file nobody asked for would only be found later.
   if ((preset.scope ?? 'document') === 'document' && everyLayerHidden(document)) { openSettings(); return; }
