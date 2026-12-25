@@ -51,7 +51,7 @@ const SURE_MIDDLE = 0.14;
 /** Color steps up to this are grain; one this much larger is a whole edge. In ΔE. */
 const GRAIN = 2;
 const EDGE_STEP = 14;
-/** What a step costs for color that belongs to the other side, and for distance alone. */
+/** What a live cell of the way costs for color that belongs to the other side, and for distance alone; a smaller cell costs less. */
 const COLOR_COST = 0.5;
 const STEP_COST = 0.012;
 /** What is to stay starts this far behind: without an edge in between, everything in the ring goes with the stroke. */
@@ -230,7 +230,7 @@ function withoutSlips(steps: readonly Step[], isForeign: (step: Step) => boolean
 }
 
 /** The cheapest way to every cell from the marked ones. */
-function spread({ w, h, lab }: Map, from: Uint8Array, start: number, unlike: Float32Array): Float32Array {
+function spread({ w, h, lab }: Map, from: Uint8Array, start: number, step: Float32Array): Float32Array {
   const cost = new Float32Array(w * h).fill(FARTHEST);
   const queue: number[][] = Array.from({ length: FARTHEST * BUCKETS_PER_COST }, () => []);
   for (let at = 0; at < from.length; at += 1) if (from[at]) { cost[at] = start; queue[Math.floor(start * BUCKETS_PER_COST)]!.push(at); }
@@ -245,7 +245,7 @@ function spread({ w, h, lab }: Map, from: Uint8Array, start: number, unlike: Flo
         const next = side === 0 ? at - 1 : side === 1 ? at + 1 : side === 2 ? at - w : at + w;
         if (cost[next]! <= paid) continue;
         const dl = lab[at * 3]! - lab[next * 3]!, da = lab[at * 3 + 1]! - lab[next * 3 + 1]!, db = lab[at * 3 + 2]! - lab[next * 3 + 2]!;
-        const total = paid + STEP_COST + Math.max(0, Math.sqrt(dl * dl + da * da + db * db) - GRAIN) / EDGE_STEP + unlike[next]!;
+        const total = paid + Math.max(0, Math.sqrt(dl * dl + da * da + db * db) - GRAIN) / EDGE_STEP + step[next]!;
         if (total > cost[next]! - WORTH_IT || total >= FARTHEST) continue;
         cost[next] = total;
         queue[Math.floor(total * BUCKETS_PER_COST)]!.push(next);
@@ -258,7 +258,7 @@ function spread({ w, h, lab }: Map, from: Uint8Array, start: number, unlike: Flo
 
 /** 1 for each cell that goes the way of the stroke. */
 function decide(map: Map, path: readonly MendPoint[], radius: number): Uint8Array {
-  const { covered, lab, opposed, w, h } = map, size = w * h;
+  const { covered, lab, opposed, w, h, cell } = map, size = w * h;
   const already = new Float32Array(BINS), staying = new Float32Array(BINS), bins = new Int32Array(size);
   for (let at = 0; at < size; at += 1) {
     const bin = bins[at] = binOf(lab, at * 3);
@@ -277,7 +277,7 @@ function decide(map: Map, path: readonly MendPoint[], radius: number): Uint8Arra
     const x = Math.round(step.x), y = Math.round(step.y);
     return x < 0 || y < 0 || x >= w || y >= h ? -1 : y * w + x;
   };
-  const middle = middleCells(map, withoutSlips(line, (step) => {
+  const meantSteps = new Set(withoutSlips(line, (step) => {
     const at = cellUnder(step);
     if (at < 0) return false;
     const bin = bins[at]!, mine = 0.65 * beganShare[bin]! + 0.35 * alreadyShare[bin]!, other = stayingShare[bin]!;
@@ -286,16 +286,23 @@ function decide(map: Map, path: readonly MendPoint[], radius: number): Uint8Arra
     const cells = some.map(cellUnder).filter((at) => at >= 0), share = 1 / Math.max(1, cells.length);
     const mean = (channel: number) => cells.reduce((sum, at) => sum + lab[at * 3 + channel]! * share, 0);
     return [mean(0), mean(1), mean(2)];
-  }), radius);
+  }));
+  const middle = middleCells(map, line.filter((step) => meantSteps.has(step)), radius);
+  // The round spot under the last step before a neighbour reaches into it.
+  const crossed = middleCells(map, line.filter((step) => !meantSteps.has(step)), radius);
+  for (let at = 0; at < size; at += 1) if (crossed[at]) middle[at] = 0;
   const drawnShare = sharesUnder(middle);
-  const own = (bin: number) => 0.65 * drawnShare[bin]! + 0.35 * alreadyShare[bin]!;
+  // On one even surface the stroke and what lies round it look alike, whatever is already done elsewhere: then nothing stays.
+  const own = (bin: number) => Math.max(drawnShare[bin]!, 0.65 * drawnShare[bin]! + 0.35 * alreadyShare[bin]!);
+  // The same way costs the same in the small cells of the last look, so that letting go of the button changes nothing.
+  const length = RING_CELLS * cell / radius;
   const stays = new Uint8Array(size), unlikeStroke = new Float32Array(size), unlikeStaying = new Float32Array(size);
   let anything = false, meant = false;
   for (let at = 0; at < size; at += 1) {
     const bin = bins[at]!, mine = own(bin), other = stayingShare[bin]!;
     const share = (mine + 1e-4) / (mine + other + 2e-4);
-    unlikeStroke[at] = COLOR_COST * (1 - share);
-    unlikeStaying[at] = COLOR_COST * share;
+    unlikeStroke[at] = length * (STEP_COST + COLOR_COST * (1 - share));
+    unlikeStaying[at] = length * (STEP_COST + COLOR_COST * share);
     // More of what the stroke is on lies outside the ring too. It says nothing about what is to stay.
     if (covered[at]! <= 0.02 && opposed[at]! > 0.9 && share < 0.4 && !middle[at]) { stays[at] = 1; anything = true; }
     if (middle[at] && share < SLIPPED) middle[at] = 0; else if (middle[at]) meant = true;
