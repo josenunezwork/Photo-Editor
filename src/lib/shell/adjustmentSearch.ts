@@ -306,11 +306,12 @@ function plainWords(text: string): string {
 
 /** How well a match fits, best first: Enter in the picker adds the first row, so a typed name must win over a mention. */
 function opMatchRank(op: OpDefinition, normalizedQuery: string): number {
-  const label = plainWords(op.label);
+  // The name on the row, and the registered one it may stand for ("color temperature" for White Balance).
+  const labels = [op.label, opDisplayLabel(op.type)].map(plainWords);
   const query = plainWords(normalizedQuery);
-  if (query && label === query) return 0;
-  if (query && label.startsWith(query)) return 1;
-  if (query && (' ' + label).includes(' ' + query)) return 2;
+  if (query && labels.includes(query)) return 0;
+  if (query && labels.some((label) => label.startsWith(query))) return 1;
+  if (query && labels.some((label) => (' ' + label).includes(' ' + query))) return 2;
   if (op.label.toLowerCase().includes(normalizedQuery)) return 3;
   return adjustmentSearchMetadata(op).keywords.some((keyword) => keyword.toLowerCase().startsWith(normalizedQuery)) ? 4 : 5;
 }

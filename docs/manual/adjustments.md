@@ -376,7 +376,7 @@ you can type `50` or `50%`.
 | Color Balance | Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes. | Cyan / Red, Magenta / Green, Yellow / Blue (3 bands each, −1..1, default 0); Preserve luminosity (default on) |
 | Selective Color | Shift CMYK ink balance within individual color and tonal ranges, Photoshop-style. | Cyan, Magenta, Yellow, Black (9 ranges each, −1..1, default 0); Method (Relative / Absolute, default Relative) |
 | Vibrance | Boost muted colors while protecting already saturated areas. | Vibrance (−1..1, default 0); Saturation (−1..1, default 0) |
-| Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0); **Pick neutral point on photo** white-balance eyedropper (applies Temperature and Tint in one History entry) |
+| White Balance | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0); **Pick neutral point on photo** white-balance eyedropper (applies Temperature and Tint in one History entry) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds 0.4, Yellows 0.6, Greens 0.4, Cyans 0.6, Blues 0.2, Magentas 0.8 (each −2..3) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | Nine `Out ← In` weights (−2..2; identity by default); Monochrome (default off) |
 | Gradient Map | Map shadows and highlights through custom colors for duotone grading. | 2–32 ordered stops (color, position, opacity). Stop opacity multiplies the source alpha. |

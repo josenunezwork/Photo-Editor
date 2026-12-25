@@ -568,7 +568,7 @@ input histogram with shaded clip bands and draggable black, gamma, and white tri
 Input and Output black/white pairs (0–255), Gamma (0.1–10), and **Clip input** / **Clip
 output** checkboxes. **Curves** offers the same five channels (hiding the RGB histogram on Alpha), a draggable
 control-point graph (double-click to add a point), a **Reset channel** button,
-and a live point count. **Color Temperature** also provides a **Pick neutral point on photo**
+and a live point count. **White Balance** also provides a **Pick neutral point on photo**
 white-balance eyedropper. Graph guides, the neutral/value curve, and red, green, and blue channel
 marks use theme-aware graph colors, so their meaning remains distinct on both the dark and light
 workspace surfaces.

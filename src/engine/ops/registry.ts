@@ -874,12 +874,17 @@ export function hasOp(type: string): type is AdjustmentOpType {
   return opMap.has(type as AdjustmentOpType);
 }
 
+const DISPLAY_LABELS: Partial<Record<AdjustmentOpType, string>> = {
+  'color-temperature': 'White Balance',
+  scanlines: 'CRT Scanlines',
+};
+
 /**
  * The name people read for an effect. `label` stays as registered: command ids are made from it and the Ask policy
  * matches a goal against it, so a clearer name on screen must not change either.
  */
 export function opDisplayLabel(type: AdjustmentOpType): string {
-  return type === 'scanlines' ? 'CRT Scanlines' : getOpDefinition(type).label;
+  return DISPLAY_LABELS[type] ?? getOpDefinition(type).label;
 }
 
 export function getOpDefinition(type: AdjustmentOpType): OpDefinition {
