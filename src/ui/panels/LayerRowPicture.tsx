@@ -1,11 +1,13 @@
+import type { Layer } from '@/model/Layer';
 import { ROW_CHECKER_CLASS, ROW_PICTURE_CLASS } from './LayerRowParts';
 import { useLayerPictureCrop } from './layerPictureCrop';
+import { useAdjustedLayerPicture } from './useAdjustedLayerPicture';
 
 const TILE_PX = 32;
 
 /** A layer's picture. One that is mostly empty shows its content instead, with a corner mark that says so. */
-export function LayerRowPicture({ src }: { src: string }) {
-  const { crop, url } = useLayerPictureCrop(src);
+export function LayerRowPicture({ layer, src }: { layer: Layer; src: string }) {
+  const { crop, url } = useLayerPictureCrop(useAdjustedLayerPicture(layer, src));
   if (!crop) return <img alt="" className={ROW_PICTURE_CLASS + ' ' + ROW_CHECKER_CLASS} draggable={false} src={url} />;
   const scale = TILE_PX / Math.max(crop.w, crop.h);
   return (

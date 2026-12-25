@@ -1,6 +1,7 @@
 import { TOOL_IDS, toolShortcutHelpLabel } from '@/model/toolRegistry';
 import { ASK_SHORTCUT_HINTS } from './askShortcutHints';
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from './commandPaletteShortcutHints';
+import { commandKeyLabel, commandKeyLabels } from './commandKeys';
 import { CULL_SHORTCUT_HINTS } from './cullShortcutHints';
 import { EXPORT_IMAGE_COPY } from './exportImageCopy';
 import {
@@ -28,6 +29,9 @@ const TEXT_MOVE_SHORTCUT = displayShortcut('Cmd+drag');
 const LAYER_FOCUS_ONLY_SHORTCUT = displayShortcut('Cmd+Arrows');
 const SAVE_AS_SHORTCUT = displayShortcut('Shift+Cmd+S');
 const ALL_LAYERS_SHORTCUT = displayShortcut('Cmd+Alt+A');
+const NEW_LAYER_NOW_SHORTCUT = displayShortcut('Alt+Shift+Cmd+N');
+const FILL_OPAQUE_SHORTCUT = displayShortcut('Alt+Shift+Backspace / Shift+Cmd+Backspace');
+const MENU_COMMAND_KEYS = commandKeyLabels();
 const SHORTCUTS_IN_WORDS = { close: displayShortcut('Cmd+W'), transform: displayShortcut('Cmd+T') };
 
 const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
@@ -41,7 +45,10 @@ const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   TEXT_MOVE_SHORTCUT,
   LAYER_FOCUS_ONLY_SHORTCUT,
   SAVE_AS_SHORTCUT,
+  NEW_LAYER_NOW_SHORTCUT,
+  FILL_OPAQUE_SHORTCUT,
   ALL_LAYERS_SHORTCUT,
+  ...MENU_COMMAND_KEYS.filter((keys) => /Cmd|Ctrl/.test(keys)),
   ...[...COMMAND_PALETTE_SHORTCUT_HINTS, ...ASK_SHORTCUT_HINTS]
     .filter(({ shortcut }) => shortcut.startsWith('Cmd+'))
     .map(({ shortcut }) => displayShortcut(shortcut)),
@@ -198,6 +205,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Clear selected pixels', shortcut: SHORTCUTS.clearSelection },
       { action: 'Fill selection or layer with foreground color', shortcut: SHORTCUTS.fillForeground },
       { action: 'Fill selection or layer with background color', shortcut: SHORTCUTS.fillBackground },
+      { action: 'The same two fills, keeping what is transparent', shortcut: FILL_OPAQUE_SHORTCUT },
       { action: 'Fill with a color, black, white, gray or what is around', shortcut: SHORTCUTS.fill },
       { action: 'Undo', shortcut: SHORTCUTS.undo },
       { action: 'Redo', shortcut: SHORTCUTS.redo },
@@ -215,6 +223,11 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Color Balance adjustment', shortcut: SHORTCUTS.colorBalance },
       { action: 'Invert colors', shortcut: SHORTCUTS.invertColors },
       { action: 'Desaturate', shortcut: SHORTCUTS.desaturate },
+      { action: 'Black & White adjustment', shortcut: commandKeyLabel('editor.image.black-white')! },
+      { action: 'Auto Levels', shortcut: commandKeyLabel('editor.image.auto-levels')! },
+      { action: 'Auto Contrast', shortcut: commandKeyLabel('editor.image.auto-contrast')! },
+      { action: 'Auto Color', shortcut: commandKeyLabel('editor.image.auto-color')! },
+      { action: 'Content-Aware Scale', shortcut: commandKeyLabel('editor.image.content-aware-scale')! },
       { action: 'Repeat last filter with the same settings', shortcut: SHORTCUTS.repeatLastFilter },
     ],
   },
@@ -226,6 +239,10 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Reselect the last selection', shortcut: SHORTCUTS.reselect },
       { action: 'Invert selection', shortcut: SHORTCUTS.selectInvert },
       { action: 'Quick mask', shortcut: SHORTCUTS.quickMask },
+      { action: 'Feather the selection', shortcut: commandKeyLabel('editor.select.feather')! },
+      { action: 'Refine the edge of the selection', shortcut: commandKeyLabel('editor.select.refine-edge')! },
+      { action: 'Select the bright parts (luminosity)', shortcut: commandKeyLabel('editor.select.luminosity')! },
+      { action: 'Select the outline of a shape', shortcut: commandKeyLabel('editor.layer.vector-path-to-selection')! },
       { action: 'Switch an active Marquee between rectangle and ellipse', shortcut: TOOL_SHORTCUTS.marquee },
       { action: 'Add to, subtract from or intersect a selection', shortcut: 'Shift+drag / Alt+drag / Shift+Alt+drag' },
       { action: 'Draw a marquee with equal sides, or from its center', shortcut: 'Shift+drag / Alt+drag' },
@@ -243,6 +260,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Layer',
     rows: [
       { action: 'New layer', shortcut: SHORTCUTS.newLayer },
+      { action: 'New layer without the dialog', shortcut: NEW_LAYER_NOW_SHORTCUT },
       { action: 'New layer via copy (duplicates the layer when nothing is selected)', shortcut: SHORTCUTS.duplicateLayer },
       { action: 'New layer via cut: moves the selected pixels to their own layer', shortcut: SHORTCUTS.layerViaCut },
       { action: 'Group selected layers', shortcut: SHORTCUTS.groupLayer },
@@ -253,6 +271,9 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Move layer to top', shortcut: SHORTCUTS.moveLayerToTop },
       { action: 'Select layer below', shortcut: SHORTCUTS.selectLayerBelow },
       { action: 'Select layer above', shortcut: SHORTCUTS.selectLayerAbove },
+      { action: 'Add the layer below or above to the selected ones', shortcut: 'Alt+Shift+[ / Alt+Shift+]' },
+      { action: 'Select the bottom or top layer', shortcut: 'Alt+, / Alt+.' },
+      { action: 'Stamp the visible layers into a new one', shortcut: commandKeyLabel('editor.layer.stamp-visible')! },
       { action: 'Create or release clipping mask', shortcut: SHORTCUTS.toggleClippingMask },
       { action: 'Clip a layer to the one below it, or release it', shortcut: 'Alt+click between rows' },
       { action: 'Expand or collapse every group', shortcut: 'Alt+click group arrow' },
@@ -284,6 +305,9 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Show or hide rulers', shortcut: SHORTCUTS.showRulers },
       { action: 'Show or hide guides', shortcut: SHORTCUTS.showGuides },
       { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
+      { action: 'Snap to guides', shortcut: commandKeyLabel('editor.view.toggle-snap-to-guides')! },
+      { action: 'Show or hide the Layers panel', shortcut: 'F7' },
+      { action: 'Show or hide the Color panel', shortcut: 'F6' },
       { action: 'Show or hide the outline of the selection', shortcut: SHORTCUTS.selectionEdges },
       { action: 'Compare Before and After', shortcut: SHORTCUTS.compareEffects },
       { action: 'Hold to see Before; with a mask targeted, show its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
@@ -308,7 +332,6 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Hide the panels, as Tab does in Photoshop', shortcut: 'F, Zen mode' },
       { action: 'Paint a selection as a mask; Q alone is Quick Selection', shortcut: 'Shift with Q' },
       { action: 'Go on to the next tool in the same place in the rail', shortcut: 'Shift with its letter' },
-      { action: 'Stamp the visible layers into a new one', shortcut: 'Layer menu, Arrange' },
     ],
   },
   {

@@ -7,7 +7,7 @@ import type { NotificationAction } from '@/lib/platform/notifications';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import type { ReviewedSubjectReceiver, SubjectReview, SubjectReviewRequest } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
+import type { SubjectNextStep, SubjectReview, SubjectReviewRequest } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 type Controller = ReturnType<typeof import('@/ui/canvas/segmentation-lazy/subjectSelectionCanvas')['createCanvasSubjectSelectionController']>;
@@ -95,7 +95,7 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
     frame = requestAnimationFrame(() => { frame = requestAnimationFrame(afterPaint); });
     return () => { cancelled = true; cancelAnimationFrame(frame); window.cancelIdleCallback(idle); controller.current?.pause(); };
   }, [load, photo]);
-  const select = useCallback(async (target: 'subject' | 'background', mode?: SelectionCombineMode, reviewDetachedParts = true, next?: { accept: ReviewedSubjectReceiver; action: string; backdrop: string | null }) => {
+  const select = useCallback(async (target: 'subject' | 'background', mode?: SelectionCombineMode, reviewDetachedParts = true, next?: SubjectNextStep) => {
     if (active.current) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.busy };
     if (ports.current.editIsActive()) { ports.current.notify(SUBJECT_SELECTION_COPY.busy); return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.busy }; }
     closeReview();

@@ -188,6 +188,15 @@ export const NEXT_STEPS_STRIP_ROW_REM = 2.25;
 export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex justify-center sm:absolute sm:bottom-3 sm:left-[calc(var(--editor-left-gutter,var(--toolbar-w))+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)]';
 
 /**
+ * Where the row has no room for the pill (a narrow canvas beside Ask and the panels), it stands one row up, over the
+ * view bar, and two up while the Pro selection bar has that place. Put after the seat class, these win at `sm`.
+ */
+export const INSTANT_EFFECT_PILL_LIFTED_CLASS = {
+  one: 'sm:!bottom-14 sm:!right-[calc(var(--editor-right-gutter,0px)+0.75rem)]',
+  two: 'sm:!bottom-[6.25rem] sm:!right-[calc(var(--editor-right-gutter,0px)+0.75rem)]',
+} as const;
+
+/**
  * The view bar's own element, as `CanvasViewBar` marks it. Ask's manual card
  * measures it to decide whether it stands under seat 1 and so owes the peek
  * inset (`AskPanel`); the census finds the bar by the same marker.

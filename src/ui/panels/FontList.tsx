@@ -3,16 +3,16 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { clsx } from 'clsx';
 import { Check, HardDrive, Star, TriangleAlert } from 'lucide-react';
 
+import { primaryFontFamily, type FontCatalogEntry } from '@/lib/shell/fontCatalog';
 import {
   buildFontCatalog,
+  discoverLocalFonts,
   filterFontCatalog,
   fontBrowserListKeyboardAction,
   groupFontCatalog,
   nearestFont,
-  primaryFontFamily,
   shelvedFonts,
-  type FontCatalogEntry,
-} from '@/lib/shell/fontCatalog';
+} from '@/lib/shell/fontCatalogList';
 import { getFontShelf, rememberFont, subscribeFontShelf, toggleFavoriteFont } from '@/lib/shell/fontShelf';
 import {
   canLoadSessionLocalFonts,
@@ -30,7 +30,7 @@ import { DialogEmptyState, DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/di
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { useBrandKitFonts } from '@/ui/primitives/useBrandKitColors';
 
-import { textFontPreviewFrame } from './adjust/stylePresetPreviewFrame';
+import { textFontPreviewFrame } from './adjust/textPreviewFrame';
 import { useStylePresetPreview } from './adjust/useStylePresetPreview';
 
 const GENERIC_FALLBACK_NAMES: Readonly<Record<string, string>> = {
@@ -149,7 +149,7 @@ export function FontList({ mixed, onPick, previewOnText, value }: {
   const loadLocalFonts = () => {
     if (!canRequestLocalFonts) return;
     initiatedLoadRef.current = true;
-    void loadSessionLocalFonts();
+    void loadSessionLocalFonts(discoverLocalFonts);
   };
 
   const focusOption = (optionId: string) => {

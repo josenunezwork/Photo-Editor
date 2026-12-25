@@ -11,6 +11,7 @@ import { pointAtPhotoFrame } from '@/ui/canvas/photoFrameTarget';
 
 import type { DocumentIOActions } from './documentIoContracts';
 import { layersAtDocumentPoint } from './gestureGeometry';
+import { framePlaced } from './placedSet';
 import { useWindowFileDrop } from './useWindowFileDrop';
 
 interface PhotoFramePorts extends Pick<DocumentIOActions, 'handleCanvasDrop' | 'placeFiles'> {
@@ -56,7 +57,8 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
     pointAtPhotoFrame(null);
     setOverFrame(null);
     const under = files.length === 1 && !event.altKey ? frameUnder(event) : null;
-    void portsRef.current.handleCanvasDrop(files, handles, event.altKey, under?.photo?.locked ? undefined : under?.frame.id);
+    const showFrame = framePlaced();
+    void portsRef.current.handleCanvasDrop(files, handles, event.altKey, under?.photo?.locked ? undefined : under?.frame.id).then(showFrame);
   }, [frameUnder]);
 
   /** With the Move tool: into a frame, to move and size its photo, or, when it is empty, to choose one. */

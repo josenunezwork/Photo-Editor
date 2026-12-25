@@ -158,7 +158,7 @@ export function selectedCompositePixels(composite: ReadbackPixels, selection: Se
 /**
  * Build the single-layer (or single-group) document used by active-layer
  * export: the target is unclipped and reparented to the root so it composites
- * alone, and the selection is dropped. Shared by the 8-bit and deep (16-bit)
+ * alone, a hidden one is shown (its own picture was asked for), and the selection is dropped. Shared by the 8-bit and deep (16-bit)
  * scoped-export paths.
  */
 export function isolatedActiveLayerDocument(document: EditorDocument): { isolated: EditorDocument; includedIds: ReadonlySet<string> } {
@@ -178,7 +178,7 @@ export function isolatedActiveLayerDocument(document: EditorDocument): { isolate
   const layers = document.layers
     .filter((layer) => includedIds.has(layer.id))
     .map((layer) => layer.id === active.id
-      ? { ...layer, clipToBelow: false, parentId: null }
+      ? { ...layer, clipToBelow: false, parentId: null, visible: true }
       : layer);
   const isolated: EditorDocument = {
     ...document,

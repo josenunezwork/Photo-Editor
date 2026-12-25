@@ -42,6 +42,7 @@ export let spotHealDabRect: CanvasEditing['spotHealDabRect'];
 export let spotHealEdgeDabRect: CanvasEditing['spotHealEdgeDabRect'];
 export let spotHealSearchHasRoom: CanvasEditing['spotHealSearchHasRoom'];
 export let spotHealSearchRect: CanvasEditing['spotHealSearchRect'];
+export let spotHealSourceFits: CanvasEditing['spotHealSourceFits'];
 export let spotHealSourceRegionIsOpaque: CanvasEditing['spotHealSourceRegionIsOpaque'];
 export let calmHealRim: CanvasEditing['calmHealRim'];
 export let DEFAULT_DECIMATION_TOLERANCE: CanvasEditing['DEFAULT_DECIMATION_TOLERANCE'];
@@ -73,8 +74,8 @@ export let drawLassoDragOverlay: CanvasEditing['drawLassoDragOverlay'];
 export let drawMagneticLassoDragOverlay: CanvasEditing['drawMagneticLassoDragOverlay'];
 export let drawMarqueeDragOverlay: CanvasEditing['drawMarqueeDragOverlay'];
 export let drawSelectionCarryReadout: CanvasEditing['drawSelectionCarryReadout'];
-export let BoundedRegionPixelOpIntegrityError: CanvasEditing['BoundedRegionPixelOpIntegrityError'];
 export let commitBoundedRegionPixelOpTransaction: CanvasEditing['commitBoundedRegionPixelOpTransaction'];
+export let BoundedRegionPixelOpIntegrityError: CanvasEditing['BoundedRegionPixelOpIntegrityError'];
 export let applyBucketFillToDrawable: CanvasEditing['applyBucketFillToDrawable'];
 export let bucketFillCoverage: CanvasEditing['bucketFillCoverage'];
 export let bucketFillCoverageToFullBytes: CanvasEditing['bucketFillCoverageToFullBytes'];
@@ -90,7 +91,9 @@ export let rectOnImage: CanvasEditing['rectOnImage'];
 export let HealStrokeDabs: CanvasEditing['HealStrokeDabs'];
 export let HealStrokeSpacing: CanvasEditing['HealStrokeSpacing'];
 export let HealStrokeTiles: CanvasEditing['HealStrokeTiles'];
-export let healStrokeTileRects: CanvasEditing['healStrokeTileRects'];
+export let healScratchAgain: CanvasEditing['healScratchAgain'];
+export let HealScratchStroke: CanvasEditing['HealScratchStroke'];
+export let uploadHealedRect: CanvasEditing['uploadHealedRect'];
 export let HealStrokePixels: CanvasEditing['HealStrokePixels'];
 export let documentPixelsOnLayer: CanvasEditing['documentPixelsOnLayer'];
 export let healDocumentRect: CanvasEditing['healDocumentRect'];
@@ -128,7 +131,7 @@ export function loadCanvasEditing(): Promise<void> {
       strokeCoverageStore, strokeDirtyRect, strokeHasCoverage, strokePendingDirtyRect, strokeSelectionClip,
       blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm, applyLiquifyPath, composeQuickMaskSelection,
       largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_REDUCTION, spotHealAutomaticSearchPlan, spotHealDabRect,
-      spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque, calmHealRim,
+      spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceFits, spotHealSourceRegionIsOpaque, calmHealRim,
       DEFAULT_DECIMATION_TOLERANCE, LivewireWorkerHost, buildCostMap, computeLivewireLinkField, decimatePath,
       livewireRegion, regionContainsPoint, regionExceedsBudget, traceLivewirePath, contextReopenAvailable,
       reopenContextFromSources, restoreContextFromCheckpoint, brushOptionsForRasterEffect, cloneSessionMachine,
@@ -139,7 +142,7 @@ export function loadCanvasEditing(): Promise<void> {
       BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction, applyBucketFillToDrawable,
       bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes, computeBucketFillRegion,
       aimHealDab, clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge, rectOnImage,
-      HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, healStrokeTileRects, HealStrokePixels,
+      HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, HealStrokePixels, healScratchAgain, HealScratchStroke, uploadHealedRect,
       documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset,
       healSourcePoint, turnedHealCoverage, turnedHealDabGeometry, createCompatibleRegionTileDiffCommandParts,
       fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects,

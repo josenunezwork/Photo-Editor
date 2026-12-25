@@ -6,6 +6,7 @@
 import { Suspense, useRef, type ComponentProps } from 'react';
 
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
+import { useShopReadyRequests } from '@/lib/shell/shopReadyState';
 import { useEditorStore } from '@/state/editorStore';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { editingTools, importEditorChrome } from '@/ui/layout/editorChromeImport';
@@ -15,6 +16,7 @@ const ViewBar = retryableSurface(async () => ({ default: (await importEditorChro
 const GuideStrips = retryableSurface(async () => ({ default: (await importEditorChrome()).CanvasGuideStrips }), 'Guides', 'corner', false, { group: editingTools });
 const Selection = retryableSurface(async () => ({ default: (await importEditorChrome()).SelectionBar }), 'Selection Controls', 'corner', false, { group: editingTools });
 const NextSteps = retryableSurface(async () => ({ default: (await importEditorChrome()).NextStepsStripMount }), 'Next Steps', 'corner', false, { group: editingTools });
+const ShopReady = retryableSurface(async () => ({ default: (await import('@/ui/canvas/shop-ready-lazy/ShopReadyCard')).ShopReadyCard }), 'Make Shop-Ready', 'corner', false);
 const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorChrome()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
 
 registerEditorEntryWarmup(() => {
@@ -42,7 +44,14 @@ export function SelectionBar(props: ComponentProps<typeof Selection>) {
 }
 
 export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
-  return useOnceNeeded(props.visible) ? <Suspense fallback={null}><NextSteps {...props} /></Suspense> : null;
+  const strip = useOnceNeeded(props.visible);
+  const shopReady = useShopReadyRequests() > 0;
+  return (
+    <>
+      {strip ? <Suspense fallback={null}><NextSteps {...props} /></Suspense> : null}
+      {shopReady ? <Suspense fallback={null}><ShopReady /></Suspense> : null}
+    </>
+  );
 }
 
 /** If the question itself cannot load, closing its notice answers Cancel, so the photo stays open. */

@@ -22,6 +22,7 @@ export const SELECTION_REFINEMENT_COPY = {
   previewFailed: 'The preview could not be prepared. Try a smaller radius or another adjustment.',
   view: 'View',
   viewHint: 'Press V to switch views. Drag the title to move this panel.',
+  hairHint: 'Hair or fur: draw the edge halfway into the strands and set Radius to about their length.',
   views: { ants: 'Marching Ants', overlay: 'Overlay', black: 'On Black', white: 'On White', mask: 'Black and White' },
   current: 'Reviewed selection',
   radius: 'Radius (px)',

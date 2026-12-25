@@ -5,8 +5,19 @@ export interface LayerNameCandidate {
 
 const LAYER_COPY_SUFFIX = /\s+copy(?:\s+\d+)?$/i;
 
+/** Names longer than this are cut in the panel; their last words are often all that tells them apart. */
+const LONG_NAME = 22;
+const KEPT_END = 12;
+
+/** The part of a name that may be cut, and the end that stays in sight: " copy 2", or the last word or two of a long one. */
 export function splitLayerCopyName(name: string): { base: string; suffix: string } {
-  const start = name.search(LAYER_COPY_SUFFIX);
+  let start = name.search(LAYER_COPY_SUFFIX);
+  if (start <= 0 && name.length > LONG_NAME) {
+    const characters = Array.from(name);
+    const end = characters.slice(-KEPT_END).join('');
+    const word = end.search(/\s\S/);
+    start = name.length - end.length + Math.max(0, word);
+  }
   return start > 0 ? { base: name.slice(0, start), suffix: name.slice(start) } : { base: name, suffix: '' };
 }
 

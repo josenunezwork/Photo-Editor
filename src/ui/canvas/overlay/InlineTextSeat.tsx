@@ -1,5 +1,7 @@
-import { Suspense, type ComponentProps, type MutableRefObject } from 'react';
-import type { Layer } from '@/model/Layer';
+import { Suspense, useEffect, type ComponentProps, type MutableRefObject } from 'react';
+import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
+import { findLayerById, type Layer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
 import type { InlineTextEditState } from '@/ui/canvas/hooks/interactionTypes';
 import type { useInlineTextBox } from '@/ui/canvas/hooks/useInlineTextBox';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
@@ -11,6 +13,8 @@ import { InlineTextStrip } from './InlineTextStrip';
 // together until a person opens a text layer, while remaining precached for
 // cold offline document editing.
 const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
+const loadTypingSurface = () => { void InlineTextEditorPlaneLazy.preload().catch(() => undefined); };
+registerEditorEntryWarmup(loadTypingSurface);
 
 type InputProps = ComponentProps<typeof InlineTextInput>;
 type StripProps = ComponentProps<typeof InlineTextStrip>;
@@ -40,6 +44,9 @@ export function InlineTextSeat({
   inlineTextAreaRef, inlineTextBox, inlineTextBoxControlsRef, inlineTextEdit, inlineTextEditVersion, inlineTextLayer,
   inlineTextScreenBounds, inlineTextScreenOrigin, rejectInlineTextInput, viewport,
 }: InlineTextSeatProps) {
+  // Without this a fast typist saw only the strip for the first letters: the code that draws them was still on its way.
+  const willType = useEditorStore(state => state.activeTool === 'text' || Boolean(findLayerById(state.document?.layers, state.activeLayerId)?.text));
+  useEffect(() => { if (willType) loadTypingSurface(); }, [willType]);
   return <>
       {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
         <div

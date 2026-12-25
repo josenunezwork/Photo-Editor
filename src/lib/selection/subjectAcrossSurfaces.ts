@@ -9,6 +9,8 @@ const GRID = 288;
 const END = 0.035;
 /** How far up or down a row's ends may lie from the row itself, as a share of the height: a photo tilted by a few degrees. */
 const TILT = 0.06;
+/** A wall's pattern is read from this share of the height at the top, checked on this share of the width at either side, and is one from this mean change, in levels. */
+const PATTERN_STRIP = 0.05, PATTERN_SIDE = 0.2, PATTERN_LEAST = 2;
 /** Darkest shade a surface takes, and brightest light, as a factor on its colour. */
 const DARKEST = 0.42, BRIGHTEST = 1.18;
 /**
@@ -40,6 +42,8 @@ const HANDLE = 0.08, LEAST_OPENING = 0.0006;
 const HANDLE_RIM = 0.55, HANDLE_THIN = 0.4;
 /** Widest notch in an outline that is doubtful, half of it in cells, and the share of the product all of them may take up. */
 const NOTCH = 3, MOST_NOTCHED = 0.006;
+/** Widest notch that is filled, half of it in cells, and its least size: a gap in a product has an edge all round, a side that fades through the wall's tone has none. */
+const FADED = 7, LEAST_FADED = 12;
 /** Smallest and largest share of the photo such a product fills. */
 const LEAST_AREA = 0.015, MOST_AREA = 0.6;
 /** A second piece larger than this share of the first makes it a photo of several things. */
@@ -56,7 +60,7 @@ export interface SubjectAcrossSurfaces {
   /** Share of the surroundings that read as backdrop, and of the outline on an edge of the photo. */
   readonly explained: number;
   readonly onEdge: number;
-  /** Narrow notches run into the outline, or thrown shade was cut from it: part of the product may have the backdrop's very colour. */
+  /** Narrow notches run into the outline or were filled, or thrown shade was cut from it: part of the product may have the backdrop's very colour. */
   readonly notched: boolean;
   /** Whether this is the better answer: `mask` (at any size, 0 to 255) lacks a real piece of it or carries its shade along, and what only `mask` holds is backdrop. */
   completes(mask: Uint8Array, width: number, height: number): boolean;
@@ -91,18 +95,54 @@ function rowEnds(rgb: Float32Array, w: number, h: number, from: number, to: numb
   return out;
 }
 
+/**
+ * A wall whose pattern repeats down its columns (stripes, tiles, panels): what each cell of it should show, read from
+ * the strip above the product and the row's own ends. Only for the rows that this tells better than their ends alone.
+ */
+function patternedWall(rgb: Float32Array, w: number, h: number, left: Float32Array, right: Float32Array, end: number): { rows: Uint8Array; at(x: number, y: number, c: number): number } | null {
+  const strip = Math.max(3, Math.round(h * PATTERN_STRIP)), above = new Float32Array(w * 3), rows = new Uint8Array(h), start = [0, 0, 0, 0, 0, 0];
+  for (let y = 1; y <= strip; y += 1) for (let c = 0; c < 3; c += 1) {
+    for (let x = 0; x < w; x += 1) above[x * 3 + c]! += rgb[(y * w + x) * 3 + c]! / strip;
+    start[c]! += left[y * 3 + c]! / strip; start[c + 3]! += right[y * 3 + c]! / strip;
+  }
+  const at = (x: number, y: number, c: number): number => { const t = x / (w - 1); return above[x * 3 + c]! + (left[y * 3 + c]! - start[c]!) * (1 - t) + (right[y * 3 + c]! - start[c + 3]!) * t; };
+  const side = Math.round(w * PATTERN_SIDE);
+  let any = false;
+  for (let y = 0; y < h; y += 1) {
+    let plain = 0, pattern = 0;
+    for (let k = end; k < side; k += 1) for (const x of [k, w - 1 - k]) for (let c = 0; c < 3; c += 1) {
+      const t = x / (w - 1), v = rgb[(y * w + x) * 3 + c]!;
+      plain += Math.abs(v - left[y * 3 + c]! * (1 - t) - right[y * 3 + c]! * t); pattern += Math.abs(v - at(x, y, c));
+    }
+    if (plain > (side - end) * 6 * PATTERN_LEAST && pattern < plain * 0.5) { rows[y] = 1; any = true; }
+  }
+  return any ? { rows, at } : null;
+}
+
+/** What is left of a photo once its patterned wall, and the table under it, are taken away; null where no wall has a pattern. */
+export function withoutPatternedWall(rgb: Float32Array, w: number, h: number): Float32Array | null {
+  const end = Math.max(2, Math.round(w * END)), left = rowEnds(rgb, w, h, 1, 1 + end), right = rowEnds(rgb, w, h, w - 1 - end, w - 1), wall = patternedWall(rgb, w, h, left, right, end), out = new Float32Array(rgb.length);
+  if (!wall) return null;
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) for (let c = 0; c < 3; c += 1) {
+    const i = (y * w + x) * 3 + c, t = x / (w - 1);
+    out[i] = rgb[i]! - (wall.rows[y] ? wall.at(x, y, c) : left[y * 3 + c]! * (1 - t) + right[y * 3 + c]! * t);
+  }
+  return out;
+}
+
 /** How unlike the surfaces at both ends of its row each cell is, shade and light on them left out, and where it is plainly their shade. */
 function unlikeBackdrop(rgb: Float32Array, w: number, h: number): { unlike: Float32Array; shade: Uint8Array } {
   const end = Math.max(2, Math.round(w * END)), tilt = Math.max(1, Math.round(h * TILT));
   const left = rowEnds(rgb, w, h, 1, 1 + end), right = rowEnds(rgb, w, h, w - 1 - end, w - 1);
-  const out = new Float32Array(w * h), shade = new Uint8Array(w * h);
+  const out = new Float32Array(w * h), shade = new Uint8Array(w * h), wall = patternedWall(rgb, w, h, left, right, end);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const i = (y * w + x) * 3, r = rgb[i]!, g = rgb[i + 1]!, b = rgb[i + 2]!, t = x / (w - 1);
     let least = Infinity;
-    for (let step = -tilt; step <= tilt; step += 1) {
+    const patterned = wall?.rows[y] === 1, turn = patterned ? 0 : tilt;
+    for (let step = -turn; step <= turn; step += 1) {
       // One line through the photo: as far up at one end as down at the other, seen from this place.
       const l = Math.max(0, Math.min(h - 1, Math.round(y - step * t * 2))) * 3, k = Math.max(0, Math.min(h - 1, Math.round(y + step * (1 - t) * 2))) * 3;
-      const br = left[l]! * (1 - t) + right[k]! * t, bg = left[l + 1]! * (1 - t) + right[k + 1]! * t, bb = left[l + 2]! * (1 - t) + right[k + 2]! * t;
+      const br = patterned ? wall!.at(x, y, 0) : left[l]! * (1 - t) + right[k]! * t, bg = patterned ? wall!.at(x, y, 1) : left[l + 1]! * (1 - t) + right[k + 1]! * t, bb = patterned ? wall!.at(x, y, 2) : left[l + 2]! * (1 - t) + right[k + 2]! * t;
       const own = (r * br + g * bg + b * bb) / Math.max(1, br * br + bg * bg + bb * bb), level = Math.max(DARKEST, Math.min(BRIGHTEST, own));
       if (own >= SHADE_FROM && own <= SHADE_TO && Math.max(br, bg, bb) - Math.min(br, bg, bb) >= (br + bg + bb) / 3 * COLOURED
         && Math.hypot(r - br * own, g - bg * own, b - bb * own) <= Math.hypot(br, bg, bb) * own * SHADE_HUE) shade[y * w + x] = 1;
@@ -174,7 +214,7 @@ function throughHandles(seed: Uint8Array, unlike: Float32Array, change: (i: numb
 }
 
 /** Grows (`value` 1) or shrinks (`value` 0) `plane` by a square of half width `radius`. */
-function squareMost(plane: Uint8Array, w: number, h: number, radius: number, value: 0 | 1): Uint8Array {
+export function squareMost(plane: Uint8Array, w: number, h: number, radius: number, value: 0 | 1): Uint8Array {
   let from = plane;
   for (const [step, length, next, lines] of [[1, w, w, h], [w, h, 1, w]] as const) {
     const to = from.slice();
@@ -279,6 +319,15 @@ export function findSubjectAcrossSurfaces(photo: Photo): SubjectAcrossSurfaces |
   for (const cells of pieces(outside, w, h)) if (!cells.some(i => i % w === 0 || i % w === w - 1 || i < w || i >= n - w)) for (const i of cells) seed[i] = 255;
   for (const i of throughHandles(seed, unlike, change, w, h, even)) seed[i] = 0;
 
+  const unnotched = squareMost(squareMost(seed.map(v => v ? 1 : 0), w, h, FADED, 1), w, h, FADED, 0);
+  let faded = false;
+  for (const cells of pieces(unnotched.map((v, i) => v && !seed[i] ? 1 : 0), w, h)) {
+    if (cells.length < LEAST_FADED) break;
+    const steps: number[] = [];
+    for (const i of cells) for (const d of [-1, 1, -w, w]) if (seed[i + d]) steps.push(change(i - d, i + d * 2));
+    if (quantile(steps, 0.25) < even) { faded = true; for (const i of cells) seed[i] = 255; }
+  }
+
   const closed = squareMost(squareMost(seed.map(v => v ? 1 : 0), w, h, NOTCH, 1), w, h, NOTCH, 0);
   let notched = 0, area = 0;
   for (let i = 0; i < n; i += 1) { area += seed[i] ? 1 : 0; if (closed[i] && !seed[i]) notched += 1; }
@@ -292,7 +341,7 @@ export function findSubjectAcrossSurfaces(photo: Photo): SubjectAcrossSurfaces |
   }
   const explained = read / Math.max(1, backdrop), onEdge = held / Math.max(1, outline);
   return explained < LEAST_EXPLAINED || onEdge < LEAST_ON_EDGE ? null : {
-    width: w, height: h, seed, explained, onEdge, notched: cut || notched > area * MOST_NOTCHED,
+    width: w, height: h, seed, explained, onEdge, notched: cut || faded || notched > area * MOST_NOTCHED,
     completes(mask, width, height) {
       let area = 0, missing = 0, extra = 0, extraBackdrop = 0, extraShade = 0;
       for (let i = 0; i < n; i += 1) {

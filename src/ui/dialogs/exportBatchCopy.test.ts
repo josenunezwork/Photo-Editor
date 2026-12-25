@@ -12,6 +12,7 @@ describe('export failure copy', () => {
   it('counts several photos and mentions the ones that went through', () => {
     expect(exportBatchFailureMessage(2, 5, 3, null, false)).toBe('2 of 5 photos could not be exported. The other 3 were sent to Downloads. Your photos are unchanged. Try again.');
     expect(exportBatchFailureMessage(4, 5, 1, null, false)).toContain('The other 1 was sent to Downloads.');
+    expect(exportBatchFailureMessage(1, 3, 2, 'a.png', false, 'Too large.')).toBe('a.png: Too large. The other 2 were sent to Downloads.');
   });
 
   it('uses no jargon on any failure line', () => {

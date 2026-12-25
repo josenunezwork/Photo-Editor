@@ -55,7 +55,7 @@ describe('SHORTCUTS', () => {
     expect(SHORTCUTS.redoAlt).toBe('Ctrl+Y');
     expect(SHORTCUTS.save).toBe('Cmd+S');
     expect(SHORTCUTS.export).toBe('Shift+Cmd+E');
-    expect(SHORTCUTS.quickExport).toBe('Alt+Shift+Cmd+E');
+    expect(SHORTCUTS.quickExport).toBe("Shift+Cmd+'");
     expect(SHORTCUTS.copyEditorHandoffPack).toBe('Shift+Cmd+H');
     expect(SHORTCUTS.showRulers).toBe('Cmd+R');
     expect(SHORTCUTS.showGuides).toBe('Cmd+;');
@@ -530,6 +530,7 @@ describe('shortcut search helpers', () => {
 
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'guides').flatMap((section) => section.rows)).toEqual([
       { action: 'Show or hide guides', shortcut: SHORTCUTS.showGuides },
+      { action: 'Snap to guides', shortcut: 'Shift+Cmd+;' },
     ]);
 
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'before and after').flatMap((section) => section.rows)).toEqual([
@@ -556,10 +557,11 @@ describe('shortcut search helpers', () => {
     }
     expect(actions('Ctrl+Shift+Z')).toEqual(['Redo']);
     expect(actions('Shift+Cmd+Z')).toEqual(['Redo']);
-    expect(actions('Alt+Shift+Ctrl+E')).toEqual(['Quick Export']);
+    expect(actions("Shift+Ctrl+'")).toEqual(['Quick Export']);
+    expect(actions('Alt+Shift+Ctrl+E')).toEqual(['Stamp the visible layers into a new one']);
     expect(actions('Ctrl+Backspace')).toEqual(['Fill selection or layer with background color']);
     expect(actions('Ctrl+Home')).toEqual(['Jump to first or last result']);
-    expect(actions('Ctrl+Enter')).toEqual(['Send the request']);
+    expect(actions('Ctrl+Enter')).toEqual(['Send the request', 'Select the outline of a shape']);
     expect(actions('Ctrl+Shift+Alt+click')).toEqual([
       'Mask to selection (replace / add / subtract / intersect)',
       'Layer alpha to selection (replace / add / subtract / intersect)',
@@ -662,7 +664,7 @@ describe('shortcut accessibility helpers', () => {
   it('preserves shifted tool shortcuts while normalizing command chords', () => {
     expect(ariaKeyShortcut(TOOL_SHORTCUTS.bucket)).toBe('Shift+G');
     expect(ariaKeyShortcut(SHORTCUTS.export)).toBe('Shift+Meta+E Shift+Control+E');
-    expect(ariaKeyShortcut(SHORTCUTS.quickExport)).toBe('Alt+Shift+Meta+E Alt+Shift+Control+E');
+    expect(ariaKeyShortcut(SHORTCUTS.quickExport)).toBe("Shift+Meta+' Shift+Control+'");
     expect(ariaKeyShortcut(SHORTCUTS.copyEditorHandoffPack)).toBe('Shift+Meta+H Shift+Control+H');
     expect(ariaKeyShortcut(SHORTCUTS.peekBeforeEffects)).toBe('\\');
   });
