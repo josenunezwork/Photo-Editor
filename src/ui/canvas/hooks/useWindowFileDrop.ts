@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isDraggingFileOut } from '@/lib/export/dragOut';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 /** What a drag shows before the drop: how many items, the type when there is only one, and whether Option asks for a tab of its own. */
@@ -23,14 +24,16 @@ export function useWindowFileDrop(onDrop: (event: DragEvent) => void): WindowFil
     };
     const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
     const enter = (event: DragEvent) => {
-      if (!hasFiles(event)) return;
+      if (!hasFiles(event) || isDraggingFileOut()) return;
       depth += 1;
       show(event);
     };
     const over = (event: DragEvent) => {
       if (!hasFiles(event)) return;
-      show(event);
       event.preventDefault();
+      // Prevented and refused: left alone, a dropped file would replace the page.
+      if (isDraggingFileOut()) { if (event.dataTransfer) event.dataTransfer.dropEffect = 'none'; return; }
+      show(event);
     };
     const leave = () => {
       depth = Math.max(0, depth - 1);
@@ -39,7 +42,7 @@ export function useWindowFileDrop(onDrop: (event: DragEvent) => void): WindowFil
     const drop = (event: DragEvent) => {
       if (!hasFiles(event) || event.defaultPrevented) return;
       event.preventDefault();
-      onDrop(event);
+      if (!isDraggingFileOut()) onDrop(event);
     };
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') reset(); };
     window.addEventListener('dragenter', enter);

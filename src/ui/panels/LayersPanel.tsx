@@ -43,6 +43,7 @@ import { Shapes } from '@/ui/icons/toolIcons';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import { nothingOpenableMessage } from '@/ui/canvas/hooks/openImportCopy';
+import { isDraggingFileOut } from '@/lib/export/dragOut';
 import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
@@ -269,7 +270,7 @@ function openableDroppedFiles(fileList: FileList | File[]): File[] {
 }
 
 function dataTransferHasFiles(dataTransfer: DataTransfer | null): boolean {
-  return Boolean(dataTransfer) && Array.from(dataTransfer?.types ?? []).includes('Files');
+  return !isDraggingFileOut() && Array.from(dataTransfer?.types ?? []).includes('Files');
 }
 
 interface LayerContextMenuItem {
