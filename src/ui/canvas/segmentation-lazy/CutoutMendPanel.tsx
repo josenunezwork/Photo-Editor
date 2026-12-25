@@ -154,7 +154,7 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
         activeTool: 'brush', toolOptions: { ...toolOptions, ...brush, brushTipId: null }, tip: null, quickMaskActive: true,
         document, viewport, canvasBox, controlsHeight: 0, foregroundColor, canvasInk: readCanvasInk(),
         toScreen: (point) => ({ x: viewport.panX + point.x * viewport.zoom, y: viewport.panY + point.y * viewport.zoom }),
-        pointer: pointer.current, pressBlocked: false, ringHidden: false, ringState: null, mark: keeps ? 'plus' : 'minus',
+        pointer: pointer.current, pressBlocked: false, ringHidden: false, hintsPaint: false, ringState: null, mark: keeps ? 'plus' : 'minus',
         answer: answer.current.adjusting, answerLevel: level,
         drawPlate: (text, anchor) => { drawReadout(context, text, (size) => pointerPillPlacement(anchor, size, canvasBox, [])); },
       });
