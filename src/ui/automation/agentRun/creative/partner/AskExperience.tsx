@@ -2060,7 +2060,7 @@ export function AskExperience(props: AskExperienceProps) {
         onIdeas={jobListSeated ? () => { if (jobListOpen) setJobListState('closed'); else if (jobListFits(draft.text)) openJobList(false); else setJobListState('all'); } : undefined}
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
-        keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} noImageEngine={jobEngine === 'off'} />
+        keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} onPlaceImage={jobEngine === 'off' ? props.onPlaceImage : undefined} />
       {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations} keptBefore={keptBefore}
         refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill} seatHeld={draftOnPhoto ? barSeatHeld : false}
         strengthLook={view.strength?.earlierLook ?? null}

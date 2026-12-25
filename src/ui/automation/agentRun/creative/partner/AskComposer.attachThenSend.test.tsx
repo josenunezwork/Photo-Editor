@@ -18,11 +18,6 @@ vi.mock('./askReferenceAttachmentState', async importOriginal => {
   };
 });
 
-const canvas = vi.hoisted(() => ({ actions: null as { openImageFile: (file: File, mode?: string) => Promise<void> } | null }));
-vi.mock('@/ui/canvas/CanvasActionsContext', async importOriginal => ({
-  ...await importOriginal<typeof import('@/ui/canvas/CanvasActionsContext')>(), useOptionalCanvasActions: () => canvas.actions,
-}));
-
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_HELD_SEND_MS, AskComposer, type AskComposerProps } from './AskComposer';
 import { ASK_COPY } from './askCopy';
@@ -60,7 +55,6 @@ beforeEach(() => { reads.pending.length = 0; reads.calls = 0; });
 afterEach(() => {
   cleanup();
   resetAskReferenceAttachmentState();
-  canvas.actions = null;
   vi.useRealTimers();
 });
 
@@ -211,16 +205,15 @@ describe('AskComposer: an added image where there is no image engine', () => {
 
   it.each([true, false])('offers only what this device does with it: a layer in the photo (placed: %s)', async placed => {
     const onChange = vi.fn(), file = png('badge.png'), history = useEditorStore.getState().history;
-    const openImageFile = vi.fn(async () => {
+    const onPlaceImage = vi.fn(async () => {
       if (placed) useEditorStore.setState({ history: { ...history, undoStack: [...history.undoStack, { label: 'Place image' } as never] } });
     });
-    canvas.actions = { openImageFile };
-    render(<AskComposer {...props({ noImageEngine: true, onChange })} />);
+    render(<AskComposer {...props({ onPlaceImage, onChange })} />);
     drop(file);
     await settle({ width: 40, height: 40 });
     expect(uses().map(use => use.dataset.askReferenceUse)).toEqual(['insert']);
     await act(async () => { fireEvent.click(uses()[0]!); await Promise.resolve(); });
-    expect(openImageFile).toHaveBeenCalledWith(file, 'place');
+    expect(onPlaceImage).toHaveBeenCalledWith(file);
     expect(onChange).not.toHaveBeenCalled();
     // Refused, the image stays for another try.
     expect(pill() === null).toBe(placed);
@@ -229,12 +222,10 @@ describe('AskComposer: an added image where there is no image engine', () => {
 
   it('still writes the request for an engine that can take the image', async () => {
     const onChange = vi.fn();
-    canvas.actions = { openImageFile: vi.fn(async () => {}) };
     render(<AskComposer {...props({ onChange })} />);
     drop(png('badge.png'));
     await settle({ width: 40, height: 40 });
     fireEvent.click(uses().find(use => use.dataset.askReferenceUse === 'insert')!);
     expect(onChange).toHaveBeenCalledWith('Put this image in the photo.');
-    expect(canvas.actions.openImageFile).not.toHaveBeenCalled();
   });
 });

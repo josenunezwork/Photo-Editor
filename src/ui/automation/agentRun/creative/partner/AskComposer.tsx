@@ -10,7 +10,6 @@ import { AskTip } from './AskTip';
 import { AskSendButton, launchAskSendGlyph, type AskSendHeld } from './AskSendButton';
 import type { AskWordsSendKind } from './askSendKind';
 import { useEditorStore } from '@/state/editorStore';
-import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { canvasDraftPresent, useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { EnergyEdge, useEnergyLive } from '@/ui/primitives/energyEdge';
 import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/energy';
@@ -97,8 +96,8 @@ export interface AskComposerProps {
   readonly stopsEngine?: boolean;
   /** Where Send would take the words; an attached image's pill says whether it would leave the device. */
   readonly sendRoute?: AskReferenceRoute;
-  /** No image engine can take an added image. Ask then offers the one use this device has for it: a layer in the photo. */
-  readonly noImageEngine?: boolean;
+  /** Given where no image engine can take an added image. Ask then offers the one use this device has for it: a layer in the photo. */
+  readonly onPlaceImage?: (file: File) => Promise<unknown>;
   /** Replaces the empty box's placeholder (a project request says how many photos it covers); a draft's own two stay. */
   readonly placeholder?: string;
   /** Replaces the Ideas tip's words. */
@@ -128,7 +127,7 @@ const DEVICE_IMAGE_USES = ['insert'] as const;
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit, holdSend,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
-  onStop = null, stopsEngine = false, sendRoute, noImageEngine = false, placeholder: situationPlaceholder,
+  onStop = null, stopsEngine = false, sendRoute, onPlaceImage, placeholder: situationPlaceholder,
   ideasTooltip = ASK_COMPOSER_COPY.ideasTooltip }: AskComposerProps) {
   useEffect(() => { void preloadAskReferenceSurfaces(); }, []);
   const id = useId();
@@ -220,12 +219,10 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     if (attachDocumentId !== null) clearAskReference(attachDocumentId);
     fieldRef.current?.focus({ preventScroll: true });
   };
-  const canvasActions = useOptionalCanvasActions();
-  const placesImage = noImageEngine && canvasActions !== null;
   /** Place as Layer says itself why an image could not be placed; the pill then stays. */
   const placeAttached = async (file: File) => {
     const before = useEditorStore.getState().history.undoStack.at(-1);
-    await canvasActions?.openImageFile(file, 'place');
+    await onPlaceImage?.(file);
     if (useEditorStore.getState().history.undoStack.at(-1) !== before && attached?.file === file) removeAttachment();
   };
   const pasteImage = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -469,8 +466,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {readPending || attached ? <Suspense fallback={null}><AskReferencePill state={readPending ? 'reading' : 'ready'} name={readPending ? readingName.current : attached!.name}
       previewUrl={readPending ? null : attachedPreview} width={readPending ? 0 : attached!.width} height={readPending ? 0 : attached!.height}
       unused={!readPending && attachedUnused} disabled={compositionActive} onRemove={() => { if (!composing.current) removeAttachment(); }}
-      route={sendRoute} use={attachedUse} uses={placesImage ? DEVICE_IMAGE_USES : undefined}
-      onUse={readPending ? undefined : use => { if (placesImage && attached) void placeAttached(attached.file); else chooseAskReferenceUse(attachDocumentId, use, text, onChange, fieldRef.current); }} /></Suspense> : null}
+      route={sendRoute} use={attachedUse} uses={onPlaceImage ? DEVICE_IMAGE_USES : undefined}
+      onUse={readPending ? undefined : use => { if (onPlaceImage && attached) void placeAttached(attached.file); else chooseAskReferenceUse(attachDocumentId, use, text, onChange, fieldRef.current); }} /></Suspense> : null}
     {unreadable !== null || imageMissing && !readPending ? <Suspense fallback={null}><AskReferenceRefusal line={unreadable ?? (attached ? ASK_REFERENCE_DROP_COPY.taken : ASK_REFERENCE_DROP_COPY.missing)} /></Suspense> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
