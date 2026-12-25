@@ -6,7 +6,7 @@
 import { Suspense, useEffect, useRef, type ComponentProps } from 'react';
 
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
-import { useAnotherSizeDialog } from '@/lib/shell/anotherSizeState';
+import { useAnotherSizeDialog, useSizeQuestions } from '@/lib/shell/anotherSizeState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
 import { registerSmoothSkin } from '@/lib/shell/smoothSkinRequest';
@@ -24,6 +24,7 @@ const NextSteps = retryableSurface(async () => ({ default: (await importEditorCh
 const ShopReady = retryableSurface(async () => ({ default: (await import('@/ui/canvas/shop-ready-lazy/ShopReadyCard')).ShopReadyCard }), 'Make Shop-Ready', 'corner', false);
 const PutBehind = retryableSurface(async () => ({ default: (await import('@/ui/canvas/put-behind-lazy/PutBehind')).PutBehind }), 'Put Behind', 'corner', false);
 const AnotherSize = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/AnotherSizeDialog')).AnotherSizeDialog }), 'Same in Another Size', 'dialog', { rows: 4 });
+const SizeQuestions = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/SizeQuestionsDialog')).SizeQuestionsDialog }), 'Update Sizes', 'dialog', { rows: 2 });
 const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorChrome()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
 
 registerEditorEntryWarmup(() => {
@@ -69,6 +70,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const shopReady = useShopReadyRequests() > 0;
   const behind = usePutBehindRequest();
   const anotherSize = useAnotherSizeDialog((state) => state.asked);
+  const answer = useSizeQuestions((state) => state.answer), asksWhich = useOnceNeeded(answer !== null);
   useSizeWatch();
   useEffect(() => registerSmoothSkin((settings) => { void countAsWork(import('@/ui/canvas/smooth-skin-lazy/smoothSkinRun').then((module) => module.addSmoothSkin(settings),
     () => shopReadyPort()?.notify('Smooth Skin did not load. Check your connection, then try again.', 'error'))); }), []);
@@ -78,6 +80,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {shopReady ? <Suspense fallback={null}><ShopReady /></Suspense> : null}
       {behind ? <Suspense fallback={null}><PutBehind key={behind.layerId} request={behind} /></Suspense> : null}
       {anotherSize ? <Suspense fallback={null}><AnotherSize /></Suspense> : null}
+      {asksWhich ? <Suspense fallback={null}><SizeQuestions onLoadClose={() => answer?.(null)} /></Suspense> : null}
     </>
   );
 }
