@@ -287,7 +287,7 @@ export const ASK_SET_REVIEW_COPY = {
   replySetCropAlone: 'Ask crops or straightens several photos as a request of its own. Ask for that first, then for the rest. These photos are unchanged.',
   /** A photo a crop or straighten leaves as it is. */
   noteAlreadyShape: 'Already this shape; there is no change to apply.',
-  noteNoLine: 'No clear line to straighten by. Open the photo to straighten it by hand.',
+  noteNoLine: 'I am not sure this photo is crooked. Open it to level it by hand.',
   /** A crop's place, after the draft's note. */
   noteCropPlacement: { product: 'Centered on the product', 'product-cut': 'The product is larger than this shape, so part of it is cut off', center: 'Centered; no product found for certain' },
   /** A photo whose crop cannot be kept: thrown by Keep and shown on its tile. */
