@@ -104,6 +104,21 @@ export const SMOOTH_RGB_SHIFT_PARAM = 'smoothShift';
  */
 export const EVEN_GRAIN_PARAM = 'evenGrain';
 
+/**
+ * Hidden versioned setting of Ripple and Waves: `1` mirrors the picture at its frame; absent is the older rule, which
+ * leaves the frame's scallops empty, kept so stored edits do not change.
+ */
+export const MIRRORED_FRAME_PARAM = 'mirroredFrame';
+
+/**
+ * Hidden versioned setting of Comic: `1` steps the brightness and keeps each color, with an outline that grows with the
+ * photo; absent is the older rule, which steps red, green and blue apart, kept so stored edits do not change.
+ */
+export const BRIGHTNESS_STEPS_PARAM = 'brightnessSteps';
+
+/** Above 8, Oil Paint reads every other pixel, so the largest radius costs what 8 does. */
+export const OIL_PAINT_MAX_RADIUS = 16;
+
 export interface OpDefinition {
   type: AdjustmentOpType;
   label: string;
@@ -575,6 +590,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
         ],
       },
     ],
+    versionedParams: { [MIRRORED_FRAME_PARAM]: 1 },
   },
   'waves': {
     label: 'Waves',
@@ -586,6 +602,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'centerX', label: 'Center X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'centerY', label: 'Center Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
     ],
+    versionedParams: { [MIRRORED_FRAME_PARAM]: 1 },
   },
   'pinch': {
     label: 'Pinch / Bulge',
@@ -749,7 +766,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Oil Paint',
     category: 'Stylize',
     params: [
-      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 6, step: 1, suffix: ' px', defaultValue: 4 },
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: OIL_PAINT_MAX_RADIUS, step: 1, suffix: ' px', defaultValue: 4 },
     ],
   },
   'smooth-skin': {
@@ -804,6 +821,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'levels', label: 'Levels', kind: 'slider', min: 2, max: 8, step: 1, defaultValue: 4 },
       { name: 'edge', label: 'Edge', kind: 'slider', min: 0, max: 4, step: 0.1, defaultValue: 2 },
     ],
+    versionedParams: { [BRIGHTNESS_STEPS_PARAM]: 1 },
   },
   'sketch': {
     label: 'Sketch',
@@ -989,6 +1007,16 @@ export function usesSmoothRgbShift(type: string, params: Readonly<Record<string,
 /** True when a Film Grain node draws grain with no repeat (`EVEN_GRAIN_PARAM`). */
 export function usesEvenGrain(params: Readonly<Record<string, unknown>>): boolean {
   return opSelectsVersionedRule('film-grain', params, EVEN_GRAIN_PARAM);
+}
+
+/** True when a Ripple or Waves node mirrors the picture at its frame (`MIRRORED_FRAME_PARAM`). */
+export function usesMirroredFrame(type: string, params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule(type, params, MIRRORED_FRAME_PARAM);
+}
+
+/** True when a Comic node steps the brightness alone (`BRIGHTNESS_STEPS_PARAM`). */
+export function usesBrightnessSteps(params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule('comic', params, BRIGHTNESS_STEPS_PARAM);
 }
 
 /** True when a Lens Flare node reads Position Y from the top (`LENS_FLARE_TOP_Y_PARAM`). */

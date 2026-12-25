@@ -167,3 +167,29 @@ describe('Gradient Map on real WebGL2', () => {
     expectPixels([out[0]!.slice(0, 3)], [[1, 1, 1]], 1e-3);
   }, 60_000);
 });
+
+describe('the newer rules of Comic, Ripple, Waves and Oil Paint on real WebGL2', () => {
+  const wall = Array.from({ length: 96 }, (_, i) => [0.8, 0.55, 0.42].map((c) => c * (0.45 + i / 175)).concat(1));
+
+  it('Comic levels the brightness of a wall and leaves its hue alone', async () => {
+    const out = await render({ type: 'comic', params: { levels: 6, edge: 1, brightnessSteps: 1 } }, wall);
+    for (const [r, g, b] of out) {
+      expect(r! / g!).toBeCloseTo(0.8 / 0.55, 1);
+      expect(b! / g!).toBeCloseTo(0.42 / 0.55, 1);
+    }
+    const before = await render({ type: 'comic', params: { levels: 6, edge: 1 } }, wall);
+    expect(before.some(([r, g]) => Math.abs(r! / g! - 0.8 / 0.55) > 0.2)).toBe(true);
+  }, 60_000);
+
+  it.each(['ripple', 'waves'] as const)('%s leaves no pixel at the frame empty', async (type) => {
+    const params = { amplitude: 6, wavelength: 8 };
+    const clear = (pixels: number[][]) => pixels.filter(([, , , a]) => a! < 1).length;
+    expect(clear(await render({ type, params }, wall))).toBeGreaterThan(0);
+    expect(clear(await render({ type, params: { ...params, mirroredFrame: 1 } }, wall))).toBe(0);
+  }, 60_000);
+
+  it('Oil Paint with a wide radius takes no color from under clear pixels', async () => {
+    const cut = wall.map((_, i) => (i % 7 < 2 ? [1, 0, 1, 0] : [0.3, 0.5, 0.4, 1]));
+    for (const radius of [9, 16]) expectPixels(await render({ type: 'oil-paint', params: { radius } }, cut), cut, 0.002);
+  }, 60_000);
+});

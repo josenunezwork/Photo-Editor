@@ -39,6 +39,7 @@ uniform vec2 uTexel;
 uniform float uAmplitude;
 uniform float uWavelength;
 uniform int uOrient;
+uniform int uMirror;
 out vec4 outColor;
 ${bilinearGLSL}
 void main() {
@@ -47,6 +48,7 @@ void main() {
   if (uOrient == 0 || uOrient == 2) off.x = sin(px.y / uWavelength * TAU) * uAmplitude;
   if (uOrient == 1 || uOrient == 2) off.y = sin(px.x / uWavelength * TAU) * uAmplitude;
   vec2 uv = vUv + off / uResolution;
+  if (uMirror == 1) uv = 1.0 - abs(1.0 - abs(uv));
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
   outColor = sampleBilinear(uSource, uv, uTexel);
 }`;
@@ -54,7 +56,7 @@ void main() {
 // Waves: concentric rings emanating from a center point (GIMP Distorts > Waves). Distance
 // from the center is measured in pixels, so rings stay circular regardless of aspect. Each
 // pixel is displaced radially (along the center->pixel direction) by a sine of that distance,
-// mirroring ripple's displace-then-sample structure and out-of-bounds/abyss handling.
+// like ripple; both either mirror the picture at its frame (uMirror) or leave what lies outside it empty.
 export const wavesFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -67,6 +69,7 @@ uniform float uAmplitude;
 uniform float uWavelength;
 uniform float uPhase;
 uniform vec2 uCenter;
+uniform int uMirror;
 out vec4 outColor;
 ${bilinearGLSL}
 void main() {
@@ -77,6 +80,7 @@ void main() {
   vec2 dir = dist > 1e-4 ? d / dist : vec2(0.0);
   float disp = sin(dist / uWavelength * TAU + uPhase * TAU) * uAmplitude;
   vec2 uv = vUv + (dir * disp) / uResolution;
+  if (uMirror == 1) uv = 1.0 - abs(1.0 - abs(uv));
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
   outColor = sampleBilinear(uSource, uv, uTexel);
 }`;
