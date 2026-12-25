@@ -5930,7 +5930,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const resized = get().document;
       const resizeCommand = resized && resized !== before ? publishedCommandsByDocument.get(resized) : undefined;
       if (before && resized && resizeCommand?.label === 'Canvas size') {
-        attachHistoryRecordedWitnessV1(resizeCommand, { kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor }, before, resized);
+        attachHistoryRecordedWitnessV1(resizeCommand, { kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor, of: { width: before.width, height: before.height } }, before, resized);
       }
     },
     setActiveLayer: (layerId) => {

@@ -67,6 +67,8 @@ export type RecordedBrandCornerV1 = 'top-left' | 'top-right' | 'bottom-left' | '
 
 export interface RecordedStepContextV1 {
   readonly size: Readonly<{ width: number; height: number }>;
+  /** Only for a step that sets the canvas size: the canvas before it. `size` may already be the new one. */
+  readonly sizeBefore?: Readonly<{ width: number; height: number }>;
   readonly layers: readonly RecordedLayerSummaryV1[];
   /** Layers beyond the first 12 (counted, not described). */
   readonly moreLayers: number;

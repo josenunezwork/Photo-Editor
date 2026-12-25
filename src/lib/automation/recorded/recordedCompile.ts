@@ -708,7 +708,9 @@ function bindDocumentStep(
   }
   if (step.type === 'resize-canvas' && binding.kind === 'relative-box') {
     const box = boxOn(binding, reference);
-    const width = Math.round(box.width), height = Math.round(box.height);
+    // Each stored edge is rounded to a thousandth: within that, it is the size as it was recorded.
+    const sized = (size: number, recorded: number, of: number) => (Math.abs(size - recorded) <= of / 1000 + 0.5 ? recorded : Math.round(size));
+    const width = sized(box.width, step.width, reference.width), height = sized(box.height, step.height, reference.height);
     if (width < 1 || height < 1 || width > ROLE_PROGRAM_LIMITS.maxDimension || height > ROLE_PROGRAM_LIMITS.maxDimension) return { reason: 'box-outside' };
     return { step: { ...step, width, height } };
   }
