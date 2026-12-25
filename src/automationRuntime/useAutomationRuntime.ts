@@ -16,6 +16,7 @@ import type {
 import type { AutomationExecutionAuthority } from '@/lib/automation/agent/canvasPort';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { photoUnderWords } from '@/state/photoUnderWords';
 import type { Document } from '@/model/Document';
 import {
   useCanvasActions,
@@ -252,7 +253,12 @@ export function useAutomationRuntime(): AutomationRuntime {
       applyLayerStylePreset: (presetId, authority, scale) => applyLayerStylePreset(presetId, documentMutationOptions(authority), scale),
       applyLookPreset: (presetId, authority) => applyLookPreset(presetId, documentMutationOptions(authority)),
       applyCapturedLookPreset: (preset, authority) => applyCapturedLookPreset(preset, documentMutationOptions(authority)),
-      applyTextStylePreset: (presetId, authority) => applyTextStylePreset(presetId, documentMutationOptions(authority)),
+      applyTextStylePreset: (presetId, authority) => {
+        // Read when the step runs, so a style that picks its ink from the photo sees the one the recipe is on.
+        const { document } = useEditorStore.getState();
+        applyTextStylePreset(presetId, documentMutationOptions(authority),
+          document ? photoUnderWords(document, document.activeLayerId, actions?.smallPhotoSource?.()) : undefined);
+      },
       getDocumentWitness: () => {
         const document = useEditorStore.getState().document;
         return document ? { documentId: document.id, revision: document.revision } : null;

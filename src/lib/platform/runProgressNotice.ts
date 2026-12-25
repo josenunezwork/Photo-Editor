@@ -39,6 +39,20 @@ export function normalizeRunProgress(counts: RunProgressCounts): RunProgressCoun
   return { done: Math.min(whole(counts.done), total), total, held: Math.min(whole(counts.held), total) };
 }
 
+/**
+ * What each reporter on the platform host shows now. The Dock has one badge and one bar, so work going on side by side
+ * (a run and an export) is shown as one sum, and the end of one leaves the other's counts there.
+ */
+const shownOnHost = new Map<object, RunProgressCounts>();
+
+function sumOnHost(): RunProgressCounts | null {
+  let sum = null as RunProgressCounts | null;
+  for (const { done, held, total } of shownOnHost.values()) {
+    sum = { done: (sum?.done ?? 0) + done, held: (sum?.held ?? 0) + held, total: (sum?.total ?? 0) + total };
+  }
+  return sum;
+}
+
 export function createRunProgressReporter(environment: RunProgressReporterEnvironment = {}): RunProgressReporter {
   const notify = environment.notify ?? (() => getPlatformHost().notify);
   const now = environment.now ?? (() => Date.now());
@@ -48,8 +62,15 @@ export function createRunProgressReporter(environment: RunProgressReporterEnviro
   let pending = null as RunProgressCounts | null;
   let timer = null as unknown;
   let shown = false;
+  const self = {};
 
-  const send = (value: RunProgressCounts | null): void => {
+  const send = (own: RunProgressCounts | null): void => {
+    let value = own;
+    if (!environment.notify) {
+      if (own) shownOnHost.set(self, own);
+      else shownOnHost.delete(self);
+      value = sumOnHost();
+    }
     const section = notify();
     if (section === null) return;
     try {
