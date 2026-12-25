@@ -4,6 +4,7 @@ import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { useEffect, useRef } from 'react';
 
 import { normalizeLayerOperationIds, useEditorStore } from '@/state/editorStore';
+import { blendModeForLetter, createToolDigits, singleDigitPercent } from './photoshopKeys';
 import { toggleTwoUp } from '@/state/twoUpStore';
 import { blendModeOptionGroupsForLayerType } from './blendModeOptions';
 import type { BlendMode } from '@/model/types';
@@ -23,7 +24,7 @@ import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effect
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { redoCanvasDraft, undoCanvasDraft } from './canvasDraftUndo';
 import { HUB_KEEP_WAIT, hubKeepRunning } from './agentWorkspaceLayout';
-import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
+import { toolDefinition, toolHasFamily, toolIdForKey, toolRailSlots } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
 import {
@@ -104,6 +105,7 @@ interface KeymapDialogs {
   openNewDocument: () => void;
   openNewLayer: () => void;
   openExport: () => void;
+  openSaveAs?: () => void;
   quickExport?: () => void;
   openMergeDown: () => void;
   openUngroupLayer?: () => void;
@@ -126,6 +128,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
   useEffect(() => {
     const opacityChord = { current: null as OpacityDigitChord | null, repeat: false };
+    const toolDigits = createToolDigits();
     const onKeyDown = (event: KeyboardEvent) => {
       // Any key other than a bare digit ends a pending two-digit layer opacity.
       if (!/^[0-9]$/.test(event.key) || (event.shiftKey && !shiftTypesDigit(event)) || event.metaKey || event.ctrlKey || event.altKey) {
@@ -302,10 +305,24 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             return;
           }
 
+          // Photoshop's Select All Layers: the active layer stays the active one.
+          if (letter === 'a') {
+            const active = activeLayerOf(store.document);
+            if (store.document && active) store.setLayerSelection(store.document.layers.map((layer) => layer.id), active.id);
+            event.preventDefault();
+            return;
+          }
+
           return;
         }
 
         if (shift && !alt) {
+          if (key === 's') {
+            if (hasDocument) dialogs.openSaveAs?.();
+            event.preventDefault();
+            return;
+          }
+
           if (key === 'n') {
             if (hasDocument && admitEdit()) {
               dialogs.openNewLayer();
@@ -393,6 +410,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (alt && shift) {
+          // Photoshop's Save for Web is Export Image here.
+          if (optionChordLetter(event) === 's') {
+            if (hasDocument) dialogs.openExport();
+            event.preventDefault();
+            return;
+          }
+
           // Cmd+Alt+Shift+E repeats the last export. `code` is checked as well because
           // Option+E is a dead key on macOS layouts, so `key` is not reliably 'e' there.
           if (key === 'e' || event.code === 'KeyE') {
@@ -623,6 +647,9 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             }
             event.preventDefault();
           }
+        } else {
+          const mode = blendModeForLetter(optionChordLetter(event));
+          if (mode && !event.repeat && setBlendModeKey(store, mode, admitEdit)) event.preventDefault();
         }
         return;
       }
@@ -683,7 +710,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       // or the active layer's opacity otherwise (1–9 → 10–90%, 0 → 100%; two quick digits → 0–99%).
       if (/^[0-9]$/.test(event.key) && (!event.shiftKey || shiftTypesDigit(event))) {
         opacityChord.repeat = event.repeat;
-        if (applyOpacityKey(store, Number(event.key), admitEdit, opacityChord)) {
+        const toolPercent = (digit: number) => toolDigits(`opacity:${store.activeTool}`, digit, event.repeat);
+        if (applyOpacityKey(store, Number(event.key), admitEdit, opacityChord, toolPercent)) {
           event.preventDefault();
         }
 
@@ -717,7 +745,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       // character, so this reads the physical digit. Keys that print "?", "+" or a bracket were claimed above; one
       // that prints "/" (German and Spanish Shift+7) stays the Ask key, so it is left alone.
       const flowDigit = event.shiftKey && !event.altKey && event.key !== '/' ? /^Digit([0-9])$/.exec(event.code)?.[1] : undefined;
-      if (flowDigit !== undefined && applyFlowKey(store, Number(flowDigit))) {
+      if (flowDigit !== undefined && applyFlowKey(store, Number(flowDigit), (digit) => toolDigits(`flow:${store.activeTool}`, digit, event.repeat))) {
         event.preventDefault();
         return;
       }
@@ -835,6 +863,13 @@ export function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): 
 
   if (shortcut?.kind === 'key' && shortcut.cyclesOption === 'marqueeShape' && activeTool === tool) {
     return cycleMarqueeShape();
+  }
+
+  // Shift with the letter of the tool in hand goes on to the next tool of its place in the rail, as in Photoshop.
+  // From Move that is Free Transform, whose own Cmd+T a browser tab never hands over.
+  if (shiftKey && activeTool === tool) {
+    const slot = toolRailSlots().find((tools) => tools.includes(tool)) ?? [];
+    return slot[(slot.indexOf(tool) + 1) % slot.length] ?? tool;
   }
 
   return tool;
@@ -977,7 +1012,7 @@ let opacityDigitChordSerial = 0;
  * Apply a bare 0–9 opacity key to the active paint/fill tool, or the active layer otherwise.
  * With `layerChord`, a second digit within {@link OPACITY_DIGIT_CHORD_MS} on the same layer makes a
  * two-digit percentage (`3` `5` → 35%, `0` `0` → 0%) and merges into the first digit's History entry.
- * Paint and fill tools keep the single-digit mapping.
+ * `toolPercent` reads the digits for paint and fill tools, two quick ones as one figure.
  */
 export function applyOpacityKey(
   store: Pick<
@@ -987,16 +1022,19 @@ export function applyOpacityKey(
   digit: number,
   admitLayerEdit: () => boolean = () => true,
   layerChord?: { current: OpacityDigitChord | null; repeat?: boolean; nowMs?: number },
+  toolPercent: (digit: number) => number | null = singleDigitPercent,
 ): boolean {
   const percent = digit === 0 ? 100 : digit * 10;
 
   if (toolHasFamily(store.activeTool, 'paint-dab') && store.activeTool !== 'smudge') {
-    store.updateToolOptions({ brushOpacity: percent });
+    const next = toolPercent(digit);
+    if (next !== null) store.updateToolOptions({ brushOpacity: next });
     return true;
   }
 
   if (store.activeTool === 'bucket' || store.activeTool === 'gradient') {
-    store.updateToolOptions({ fillOpacity: percent });
+    const next = toolPercent(digit);
+    if (next !== null) store.updateToolOptions({ fillOpacity: next });
     return true;
   }
 
@@ -1038,9 +1076,11 @@ function shiftTypesDigit(event: Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey'>
 export function applyFlowKey(
   store: Pick<ReturnType<typeof useEditorStore.getState>, 'activeTool' | 'updateToolOptions'>,
   digit: number,
+  toolPercent: (digit: number) => number | null = singleDigitPercent,
 ): boolean {
   if (!toolHasFamily(store.activeTool, 'paint-dab') || store.activeTool === 'smudge' || store.activeTool === 'heal') return false;
-  store.updateToolOptions({ brushFlow: digit === 0 ? 100 : digit * 10 });
+  const next = toolPercent(digit);
+  if (next !== null) store.updateToolOptions({ brushFlow: next });
   return true;
 }
 
@@ -1054,6 +1094,31 @@ export function blendModeKeyDirection(
   return null;
 }
 
+/** The modes the active layer and the layers selected with it can all take; none when one of them has no choice. */
+function blendModesForKeys(store: Pick<ReturnType<typeof useEditorStore.getState>, 'document' | 'selectedLayerIds'>): BlendMode[] {
+  const activeLayer = activeLayerOf(store.document);
+  if (!store.document || !activeLayer) return [];
+  const ids = new Set(normalizeLayerOperationIds(store.document, store.selectedLayerIds, 'property'));
+  const targets = store.document.layers.filter((layer) => ids.has(layer.id));
+  if (targets.length === 0 || targets.some((layer) => layer.type === 'adjustment')) return [];
+  const groupsOnly = targets.every((layer) => layer.type === 'group');
+  return blendModeOptionGroupsForLayerType(activeLayer.type)
+    .flatMap((group) => group.options.map((option) => option.value as BlendMode))
+    .filter((mode) => groupsOnly || mode !== 'pass-through');
+}
+
+/** Shift+Option with a letter: Photoshop's own letter for a blend mode, on the same layers as {@link cycleBlendModeKey}. */
+function setBlendModeKey(
+  store: Pick<ReturnType<typeof useEditorStore.getState>, 'document' | 'selectedLayerIds' | 'setLayerBlendMode'>,
+  mode: BlendMode,
+  admitLayerEdit: () => boolean,
+): boolean {
+  const activeLayer = activeLayerOf(store.document);
+  if (!activeLayer || !blendModesForKeys(store).includes(mode)) return false;
+  if (activeLayer.blendMode !== mode && admitLayerEdit()) store.setLayerBlendMode(activeLayer.id, mode);
+  return true;
+}
+
 /**
  * Step the active layer (and the layers selected with it) to the next or previous blend mode in the
  * Layers panel's list, wrapping at either end. Adjustment layers have only Normal, so they refuse;
@@ -1065,14 +1130,8 @@ export function cycleBlendModeKey(
   admitLayerEdit: () => boolean = () => true,
 ): boolean {
   const activeLayer = activeLayerOf(store.document);
-  if (!store.document || !activeLayer) return false;
-  const ids = new Set(normalizeLayerOperationIds(store.document, store.selectedLayerIds, 'property'));
-  const targets = store.document.layers.filter((layer) => ids.has(layer.id));
-  if (targets.length === 0 || targets.some((layer) => layer.type === 'adjustment')) return false;
-  const groupsOnly = targets.every((layer) => layer.type === 'group');
-  const modes = blendModeOptionGroupsForLayerType(activeLayer.type)
-    .flatMap((group) => group.options.map((option) => option.value as BlendMode))
-    .filter((mode) => groupsOnly || mode !== 'pass-through');
+  const modes = blendModesForKeys(store);
+  if (!activeLayer) return false;
   if (modes.length < 2) return false;
   const index = modes.indexOf(activeLayer.blendMode);
   const next = modes[index < 0 ? 0 : (index + direction + modes.length) % modes.length]!;

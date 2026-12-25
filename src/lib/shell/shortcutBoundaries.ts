@@ -57,11 +57,13 @@ function editorControlShortcutTarget(target: EventTarget | null): Element | null
     && target.closest(EDITOR_CONTROL_SHORTCUT_BOUNDARY_SELECTOR) ? target : null;
 }
 
-type HistoryShortcutEvent = Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'>;
+type HistoryShortcutEvent = Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'> & Partial<Pick<KeyboardEvent, 'code'>>;
 type EditorKeymapEvent = HistoryShortcutEvent & Pick<KeyboardEvent, 'defaultPrevented' | 'isComposing' | 'keyCode' | 'target'>;
 
 export function documentHistoryShortcut(event: HistoryShortcutEvent): 'undo' | 'redo' | null {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;
+  if (!(event.metaKey || event.ctrlKey)) return null;
+  // Photoshop's Step Backward. Option changes the character on a Mac, so the physical key answers there.
+  if (event.altKey) return event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyZ' ? 'undo' : null;
   const key = event.key.toLowerCase();
   if (key === 'z') return event.shiftKey ? 'redo' : 'undo';
   if (key === 'y' && !event.metaKey && !event.shiftKey) return 'redo';
