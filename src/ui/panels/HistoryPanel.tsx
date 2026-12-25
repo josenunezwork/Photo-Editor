@@ -713,9 +713,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // view. When the dock then resizes History, the newest step's counters line goes back to the
   // view's bottom edge, which starts the view on a whole row. Only History's own dock viewport moves.
   const dockHeightRef = useRef(dockHeight);
-  useLayoutEffect(() => {
-    if (dockHeightRef.current === dockHeight) return;
-    dockHeightRef.current = dockHeight;
+  const keepNewestStepInView = useCallback(() => {
     const timeline = historyTimelineRef.current;
     const stats = historyStatsRef.current;
     const follow = historyTimelineFollowRef.current;
@@ -731,7 +729,20 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     const rowOverTop = newestRow.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
     if (rowOverTop < 0) viewport.scrollTop += rowOverTop;
     historyScrollPositionsRef.current = new Map(historyTimelineScrollports(timeline).map(scrollport => [scrollport, scrollport.scrollTop]));
-  }, [active, dockHeight, filtering]);
+  }, [active, filtering]);
+  useLayoutEffect(() => {
+    if (dockHeightRef.current === dockHeight) return;
+    dockHeightRef.current = dockHeight;
+    keepNewestStepInView();
+  }, [dockHeight, keepNewestStepInView]);
+  // A folded panel opens over several frames after its height is announced, so the view it ends with is followed too.
+  useEffect(() => {
+    const viewport = historyTimelineRef.current?.closest<HTMLElement>('[data-pro-dock-scroll]');
+    if (!viewport || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(keepNewestStepInView);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [documentId, keepNewestStepInView]);
   useLayoutEffect(() => {
     const timeline = historyTimelineRef.current;
     if (!active || !timeline) return;
