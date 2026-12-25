@@ -16,6 +16,8 @@ export interface StageOptions {
   readonly scheme: 'dark' | 'light';
   readonly width: number;
   readonly height: number;
+  /** Picture pixels for each page pixel; 2 when left out. */
+  readonly scale?: number;
   /** Copy the on-device models into this browser first; see models.ts. */
   readonly models: boolean;
   /** Takes a picture at every mark instead of filming, to work on a take quickly. */
@@ -60,7 +62,7 @@ export class Stage {
 
   static async open(options: StageOptions): Promise<Stage> {
     const events = emptyRunEvents();
-    const browser = await launchDriveBrowser({ width: options.width, height: options.height, scale: 2, scheme: options.scheme, profile: null, cursor: true, headed: false, browser: 'chromium' }, events, new URL(options.url).origin, () => undefined);
+    const browser = await launchDriveBrowser({ width: options.width, height: options.height, scale: options.scale ?? 2, scheme: options.scheme, profile: null, cursor: true, headed: false, browser: 'chromium' }, events, new URL(options.url).origin, () => undefined);
     const stage = new Stage(browser, events, options);
     if (options.models) await seedLocalModels(stage.page, new URL(options.url).origin);
     await stage.page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: 120_000 });

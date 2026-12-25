@@ -1,6 +1,6 @@
 // Looks and live adjustments on the mountain lake, and the README's first picture.
 import type { Stage } from '../stage';
-import { ASIDE } from './hand';
+import { ASIDE, setField } from './hand';
 import type { Clip, Still, Take } from './types';
 
 /** Turns the wheel over the Adjust panel the way a hand does, in small steps. */
@@ -119,15 +119,7 @@ export const takes: Record<string, Take> = {
   },
 };
 
-/** Types a value into a labelled field and applies it. */
-async function setField(s: Stage, label: string | RegExp, value: number): Promise<void> {
-  await s.page.getByLabel(label, typeof label === 'string' ? { exact: true } : {}).last().click({ clickCount: 3 });
-  await s.type(value.toString(), 0);
-  await s.key('Enter');
-  await s.pause(250);
-}
-
-/** The same in the bar of the tool in hand. */
+/** Types a value into a field in the bar of the tool in hand. */
 async function setNumber(s: Stage, label: string, value: number): Promise<void> {
   await s.click(s.role('spinbutton', label), 0);
   await s.key('Meta+a');

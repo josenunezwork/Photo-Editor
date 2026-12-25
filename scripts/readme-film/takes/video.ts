@@ -64,7 +64,7 @@ export const clips: Record<string, Clip> = {
     ...under('Type a headline', 'glyphs/NewText', [{ take: 'peak', from: 'type-0.9', to: 'typed+0.35' }]),
     ...under('Put it behind the mountain', 'glyphs/PutBehind', [
       { take: 'peak', from: 'menu-0.5', to: 'press', seconds: 1.6, view: PHOTO },
-      { take: 'peak', from: 'pressed-0.75', to: 'pressed+0.25', view: PHOTO },
+      { take: 'peak', from: 'pressed-0.95', to: 'pressed+0.05', view: PHOTO },
       { take: 'peak', from: 'behind-0.35', to: 'behind+0.6', view: PHOTO },
       { take: 'peak', from: 'raise-0.15', to: 'raised+0.15', seconds: 1.8, view: PHOTO },
       { take: 'peak', from: 'clear', to: 'clear+1.7', view: PHOTO },

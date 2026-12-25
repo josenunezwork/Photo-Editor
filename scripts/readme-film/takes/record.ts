@@ -40,6 +40,8 @@ export const takes: Record<string, Take> = {
       await s.photoProject({ name: 'New arrivals', photos: ARRIVALS });
       await s.idle();
       await press(s, s.role('button', 'Not Now'), 0);
+      // The note that they were added can come seconds later.
+      await s.page.getByText(/^8 photos added to/).first().waitFor({ timeout: 8000 }).catch(() => undefined);
       await s.pause(600);
       await s.tidy();
     },
