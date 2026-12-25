@@ -513,7 +513,7 @@ export const LayerRow = memo(function LayerRow({
               // The actions lie over the name's end; the name fades out under them instead of moving.
               !renaming && !dragging && hideUndoCount === 0 && '[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_var(--row-fade),black_calc(var(--row-fade)+16px))]')}
             role="gridcell"
-            style={{ '--row-fade': `${String(hideUndoCount > 0 ? 0 : ROW_ACTION_PX * 3 - pinnedActionsPx)}px` } as CSSProperties}
+            style={{ '--row-fade': `${String(hideUndoCount > 0 ? 0 : ROW_ACTION_PX * 2 - pinnedActionsPx)}px` } as CSSProperties}
           >
             {renaming ? (
               <LayerRenameField handlers={handlers} layer={layer} />
