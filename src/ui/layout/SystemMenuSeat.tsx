@@ -1,8 +1,12 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { startPhotoKeys } from './stepPhoto';
+
+// Without this file the menu keeps the editor's own rows, "Open Recent…" among them.
+const SystemMenuFileRows = lazy(() => import('./SystemMenuFileRows')
+  .then(({ SystemMenuFileRows: Rows }) => ({ default: Rows }), () => ({ default: () => null })));
 
 /** Fills the system's own menu bar and hears the keys that go with its tabs. Mounted only where there is one (the Mac app). */
 export function SystemMenuSeat() {
@@ -21,5 +25,5 @@ export function SystemMenuSeat() {
     }, () => undefined);
     return () => { gone = true; stop?.(); };
   }, []);
-  return null;
+  return getPlatformHost().window.systemMenu ? <Suspense fallback={null}><SystemMenuFileRows /></Suspense> : null;
 }

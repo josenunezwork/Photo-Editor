@@ -14,7 +14,6 @@ import { hostedAccessConfig } from './lib/hosted/config';
 import { isRetiredOfflineCacheName } from './lib/hosted/retiredOfflineCaches';
 import { bootPlatformHost } from './lib/platform/host/platformHost';
 import { announceOpenWindow } from './lib/platform/openWindows';
-import { startDesktopFileOpen } from './lib/platform/desktopFileOpen';
 import {
   markServiceWorkerUpdateReady,
   scheduleServiceWorkerUpdateChecks,
@@ -87,7 +86,6 @@ function mount(): void {
       </AppErrorBoundary>
     </React.StrictMode>,
   );
-  startDesktopFileOpen();
 }
 
 // A browser mounts synchronously, exactly as before; a desktop shell's host is installed first.

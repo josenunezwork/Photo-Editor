@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, webContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, clipboard, Notification, protocol, screen, session, shell, webContents } from 'electron';
 
 import {
   createEmitter,
@@ -30,8 +30,10 @@ import {
 import { APP_MENU_NAME, createAppMenu } from './appMenu';
 import { batchProofRequest, createBatchCommand } from './batch/command';
 import { electronBatchDeps } from './batch/electron';
+import { readClipboardPicture } from './clipboardPicture';
 import { fileAccessSmoke } from './fileAccessSmoke';
 import { applyMemoryFlags } from './memoryFlags';
+import { hasOpenableExtension } from './openableFiles';
 import { realUseChecks } from './smokeRealUse';
 import { aliveReason, closeAction, hiddenNotice, quitSheet, type AliveReason, type UnloadKind } from './stayAlive';
 import { attachWindowChrome, attachWindowTitle, isWindowLook, keepWindowKeys, TRAFFIC_LIGHTS, WINDOW_LOOK_CHANNEL, windowBackground } from './windowChrome';
@@ -84,12 +86,15 @@ protocol.registerSchemesAsPrivileged([{
 
 /** The `app` event the `files` section listens for (the same string as `OPEN_PATHS_EVENT` in sections/files.ts). */
 export const OPEN_PATHS_EVENT = 'gimpshop-open-paths';
-const OPENABLE_EXTENSION = /\.(?:jpe?g|png|webp|tiff?|heic|heif|psd)$/iu;
+/** The `app` event that carries a copied picture (the same string as `OPEN_PICTURE_EVENT` in sections/files.ts). */
+export const OPEN_PICTURE_EVENT = 'gimpshop-open-picture';
+/** Finder names several files one at a time; those this close together are one opening. */
+const OPEN_TOGETHER_MS = 80;
 const MAX_QUEUED_OPEN_PATHS = 200;
 
 /** The absolute image paths in an argv; flags and relative or other names are ignored. */
 export function pathsFromArgv(args: readonly string[]): string[] {
-  return args.filter(arg => typeof arg === 'string' && !arg.startsWith('-') && nodePath.isAbsolute(arg) && OPENABLE_EXTENSION.test(arg));
+  return args.filter(arg => typeof arg === 'string' && !arg.startsWith('-') && nodePath.isAbsolute(arg) && hasOpenableExtension(nodePath.basename(arg)));
 }
 
 export interface OpenPathRouter {
@@ -138,6 +143,15 @@ export function openSettingsScript(): string {
   return `window.dispatchEvent(new Event('${OPEN_SETTINGS_EVENT}')); true`;
 }
 
+/** The event the page answers by storing its recovery copies (the same string as in src/lib/platform/keepUnsavedEdits.ts). */
+export const KEEP_EDITS_EVENT = 'gimpshop-desktop-keep-edits';
+const KEEP_EDITS_WAIT_MS = 10_000;
+
+/** A fixed script, no input: true once the page has stored a copy of every unsaved edit. */
+export function keepEditsScript(): string {
+  return `(async () => { const ask = new CustomEvent('${KEEP_EDITS_EVENT}', { detail: {} }); window.dispatchEvent(ask); return (await ask.detail.kept) === true; })()`;
+}
+
 /** The window events the page's run presence listens for (the same strings as in src/automationRuntime/AutomationJobCoordinatorProvider.tsx). */
 export const QUIT_ANSWERED_EVENT = 'gimpshop-desktop-quit-answered';
 export const QUIT_WITHDRAWN_EVENT = 'gimpshop-desktop-quit-withdrawn';
@@ -173,9 +187,16 @@ export { unsavedChangesMessage, type UnloadKind } from './stayAlive';
  * Quit Anyway, or Cancel to go back and save. `windowClose` records a close; `willPreventUnload` shows
  * one sheet and lets the unload go ahead only on "… Anyway". A Cancel clears every mark and takes the
  * answer back from the page, so a later close is asked about as a close and is hidden again while work is on.
+ *
+ * With `keepEdits`, a refused close or quit first stores a copy of the unsaved edits, so the one sheet can say truthfully
+ * whether anything is lost. That takes a moment, so the refusal stands meanwhile, and a yes starts the close or quit again;
+ * the unload it leads to is let through without a second question.
  */
 export function createUnloadGuard(deps: {
-  confirm: (kind: UnloadKind, reason: AliveReason | null) => boolean;
+  confirm: (kind: UnloadKind, reason: AliveReason | null, kept?: boolean) => boolean;
+  /** Stores a copy of every unsaved edit; false when it could not, or not in time. */
+  keepEdits?: () => Promise<boolean>;
+  close?: () => void;
   reason?: () => AliveReason | null;
   /** Tells the page the work sheet was answered (true) or that the quit was cancelled (false). */
   answerPage?: (answered: boolean) => Promise<unknown>;
@@ -189,7 +210,14 @@ export function createUnloadGuard(deps: {
   let quitting = false;
   let closing = false;
   let workQuitConfirmed = false;
+  let keeping = false;
+  let agreed = null as UnloadKind | null;
   const reason = (): AliveReason | null => deps.reason?.() ?? null;
+  const stay = (): void => {
+    quitting = false;
+    if (workQuitConfirmed) void deps.answerPage?.(false).catch(() => undefined);
+    workQuitConfirmed = false;
+  };
   return {
     beforeQuit: (event) => {
       if (quitting) return;
@@ -210,11 +238,26 @@ export function createUnloadGuard(deps: {
     willPreventUnload: (event) => {
       const kind: UnloadKind = quitting ? 'quit' : closing ? 'close' : 'reload';
       closing = false;
+      if (agreed === kind) { agreed = null; event.preventDefault(); return; }
+      // The sheet is on its way for an earlier press; the unload stays refused.
+      if (keeping) return;
       // After the work sheet, a refusal is for unsaved edits: the sheet a quit with no work on shows.
-      if (deps.confirm(kind, kind === 'quit' && workQuitConfirmed ? null : reason())) { event.preventDefault(); return; }
-      quitting = false;
-      if (workQuitConfirmed) void deps.answerPage?.(false).catch(() => undefined);
-      workQuitConfirmed = false;
+      const why = () => (kind === 'quit' && workQuitConfirmed ? null : reason());
+      const again = kind === 'quit' ? deps.quit : deps.close;
+      if (deps.keepEdits && again && kind !== 'reload') {
+        keeping = true;
+        void deps.keepEdits().catch(() => false).then((kept) => {
+          keeping = false;
+          // A quit pressed while a close was being asked about is asked about as the quit it is.
+          const now: UnloadKind = quitting ? 'quit' : kind;
+          if (!deps.confirm(now, why(), kept)) { stay(); return; }
+          agreed = now;
+          (now === 'quit' ? deps.quit ?? again : again)();
+        });
+        return;
+      }
+      if (deps.confirm(kind, why())) { event.preventDefault(); return; }
+      stay();
     },
     isQuitting: () => quitting,
   };
@@ -447,6 +490,20 @@ async function run(): Promise<void> {
         if (appMenu.offers(id)) context.emit('window.menuCommand', { id });
       }).catch(() => undefined);
     },
+    newFromClipboard: () => {
+      pageInView();
+      app.focus({ steal: true });
+      void readClipboardPicture(clipboard).catch(() => null).then((copied) => {
+        if (copied !== null) {
+          if ('paths' in copied) app.emit(OPEN_PATHS_EVENT, copied.paths);
+          else app.emit(OPEN_PICTURE_EVENT, copied);
+          return;
+        }
+        if (window === null || window.isDestroyed()) return;
+        void dialog.showMessageBox(window, { type: 'info', buttons: ['OK'], message: 'There is no picture to open', detail: 'Copy a picture, or a photo in Finder, then choose New from Clipboard again.' }).catch(() => undefined);
+      });
+    },
+    showInDock: (rows) => { app.dock?.setMenu(Menu.buildFromTemplate(rows)); },
     editText: (action) => { pageInView()?.[action](); },
     ...(existsSync(batchFolder) ? {
       runBatch: () => { void runChosenBatch().catch((error: unknown) => { dialog.showErrorBox('The batch did not start', String(error)); }); },
@@ -462,10 +519,20 @@ async function run(): Promise<void> {
       await target.webContents.executeJavaScript(quitAnswerScript(answered), true);
     },
     quit: () => app.quit(),
-    confirm: (kind, reason) => {
+    close: () => window?.close(),
+    keepEdits: async () => {
+      const target = window;
+      if (isSmoke || target === null || target.isDestroyed()) return false;
+      let timer = undefined as ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), KEEP_EDITS_WAIT_MS); });
+      try {
+        return await Promise.race([target.webContents.executeJavaScript(keepEditsScript(), true).then(kept => kept === true), late]);
+      } finally { clearTimeout(timer); }
+    },
+    confirm: (kind, reason, kept) => {
       // Nobody answers a sheet in a smoke run, and a sheet stops this process, its time limit included.
       if (isSmoke) return true;
-      const options = quitSheet({ reason, kind });
+      const options = quitSheet({ reason, kind, kept });
       const parent = window !== null && !window.isDestroyed() ? window : null;
       // A sheet hangs off its window, so a hidden window is shown first.
       if (parent !== null) showHiddenWindow(parent);
@@ -489,7 +556,18 @@ async function run(): Promise<void> {
 
   for (const name of await startSections(sections)) process.stderr.write(`desktop: section ${name} did not start in time\n`);
   // Paths Finder handed over before the sections existed are delivered now; the `files` section listens.
-  openRouter.attach(paths => { app.emit(OPEN_PATHS_EVENT, paths); });
+  let together: string[] = [];
+  openRouter.attach((paths) => {
+    together.push(...paths);
+    if (together.length > paths.length) return;
+    setTimeout(() => {
+      const opening = together;
+      together = [];
+      // A window that is hidden or in the Dock comes back, or the photo would open unseen.
+      pageInView();
+      app.emit(OPEN_PATHS_EVENT, opening);
+    }, OPEN_TOGETHER_MS);
+  });
   const hash = initialHash(sections);
 
   const statePath = nodePath.join(app.getPath('userData'), 'window-state.json');
@@ -511,6 +589,8 @@ async function run(): Promise<void> {
     }),
   });
   const applyLook = attachWindowChrome(window);
+  window.on('enter-full-screen', () => appMenu.setFullScreen(true));
+  window.on('leave-full-screen', () => appMenu.setFullScreen(false));
   attachWindowTitle(window, APP_MENU_NAME);
   keepWindowKeys(window);
   ipcMain.on(WINDOW_LOOK_CHANNEL, (event, look: unknown) => {

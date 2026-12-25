@@ -42,6 +42,7 @@ import {
   type RecoveryCheckpointWitness,
 } from '@/lib/platform/lazySessionRecovery';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { openFileAgain } from '@/lib/platform/openedFilesAgain';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy, type RecoveryHoldReason } from '@/lib/platform/recoveryHold';
 import { announceReplacedFile, onFileReplacedElsewhere } from '@/lib/platform/replacedFiles';
@@ -4394,6 +4395,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           }
         }
       }
+
+      if (!rememberedAccessFailed && await openFileAgain(name)) return;
 
       if (rememberedAccessFailed && recentAccessNoticeRef.current === noticeIdentity) {
         try {

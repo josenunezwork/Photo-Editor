@@ -4,6 +4,7 @@ import type { AskSetFullSizeApplyRequest } from '@/ui/canvas/agent/partner/askSe
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
 import type { CollectionIndividualSourceRequest, OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
 import type { CollectionLearningSourceRequest, OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
+import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { RefinementKind } from '@/lib/selection/refinementMask';
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
 import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
@@ -329,6 +330,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   openFileByMode: (file: File, mode: 'open' | 'place', options?: OpenImageFileOptions, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   /** Open every supported file in the list into its own document tab, stopping at the residency cap. */
   openFileList: (files: File[], options?: OpenFileListOptions, handles?: readonly (FileSystemFileHandle | null)[]) => Promise<void>;
+  /** Reopens a file Recents lists, as the hub does; it asks for the file when nothing remembers where it was. */
+  openRecentEntry?: (entry: RecentFileEntry) => Promise<void>;
   /** Import a folder of supported images (File System Access), falling back to the multi-file picker. */
   openFolderPicker: () => Promise<void>;
   /** Hydrate an already-constructed document (resources uploaded by the caller) into a new tab. */

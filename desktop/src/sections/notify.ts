@@ -4,7 +4,7 @@
 //   with the tag. A second notice with the same tag replaces the first.
 // - `progress`: `{ done, total, held }` sets the Dock badge (the held count while any photo is held, else
 //   how many remain) and a menu-bar item whose title reads `640 of 3,600 · 2 need you` and whose menu has
-//   Show Window, that line and Quit GIMPshop. `null` clears both. Both are also cleared when the app window
+//   Show Window, that line and Quit GIMPshop, and fills a bar on the Dock icon. `null` clears them. All are also cleared when the app window
 //   closes and when the app quits, so a crashed or closed run never leaves a stale badge. A hidden window
 //   is not closed, so the item stays while the window is hidden and is the way back to it.
 //
@@ -51,7 +51,13 @@ export function createSection(context: SectionContext): DesktopSection {
   let tray = null as InstanceType<typeof Tray> | null;
   let watching = null as AppWindowLike | null;
 
+  /** The bar on the Dock icon; -1 takes it away. */
+  const setBar = (fraction: number): void => {
+    const window = context.getWindow() as (AppWindowLike & { setProgressBar?: (fraction: number) => void }) | null;
+    if (window !== null && !window.isDestroyed()) window.setProgressBar?.(fraction);
+  };
   const clearProgress = (): void => {
+    setBar(-1);
     try { app.dock?.setBadge(''); } catch { /* No Dock on this system. */ }
     if (tray !== null) {
       try { tray.destroy(); } catch { /* Already gone. */ }
@@ -100,6 +106,7 @@ export function createSection(context: SectionContext): DesktopSection {
     if (value === null) { clearProgress(); return null; }
     watchWindow();
     try { app.dock?.setBadge(badgeText(value)); } catch { /* No Dock on this system. */ }
+    setBar(value.total > 0 ? value.done / value.total : -1);
     const label = progressLabel(value);
     const template = [
       { label: 'Show Window', click: () => focusWindow(context.getWindow()) },
