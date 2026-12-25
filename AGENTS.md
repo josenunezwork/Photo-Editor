@@ -55,7 +55,8 @@ docs/HOSTED_DEPLOYMENT.md first.
   contract once, at its declaration.
 - Copy says things the way a person would. Delete destroys; Remove detaches.
 - When a pin or menu diff appears, ask whether you meant to change identity or danger class.
-- Write a `.codex/` spec only for a source move, a new subsystem, or lanes sharing a contract.
+- Plans, work orders, specs, reports and pictures of a check stay in `.tmp/`, never in git. A page goes into `docs/` only
+  when somebody who uses the app or changes its code will look it up; first see whether one sentence on an existing page does.
 - Lanes report their decisions; the integrator numbers ADRs and writes CHANGELOG [Unreleased]
   (what a person would notice) and PLAN.
 - One writer per checkout; parallel work gets its own worktree; copy (never symlink) node_modules.
