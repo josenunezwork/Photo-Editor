@@ -426,6 +426,21 @@ container captures everything the pipeline holds — roughly 11–12 effective b
 encoding. It is strictly better than 8-bit and immune to 8-bit readback quantization. It is not
 sixteen independent bits of scene information, and the app does not claim it is.
 
+### Print
+
+**Print** writes a full-size JPEG with 300 ppi in it, and its tile says how large that is on paper, in centimetres and
+inches. **Paper** then fits the picture to a paper (4 × 6 in to A3): a photo with more pixels than the paper needs is
+made smaller, one with fewer keeps its pixels, and the line below says when it will look soft and up to what size it is
+sharp. The paper size is written into JPEG, PNG, TIFF, BMP and PDF files; WebP and AVIF cannot hold it.
+
+### A second size
+
+**Add a Second Size** under the size writes the same picture once more, smaller, in the same export. Each size is a row
+with its pixels and its file name, for example `photo-2000px.jpg` and `photo-1200px.jpg`; press a row to change that size, or
+its × to leave it out. **Last used** and **Quick Export** repeat all of them.
+
+When every layer is hidden, Export says the file will be empty, and **Quick Export** opens **Export Image** instead.
+
 ### Largest file
 
 Type a number beside **Largest file**, in KB or MB (1 KB is 1,000 bytes, as in Finder), when a website or a shop accepts

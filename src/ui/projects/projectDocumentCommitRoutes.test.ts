@@ -71,6 +71,8 @@ it('classifies each direct project head writer reachable from the editor', () =>
     'lib/automation/project/jobs/projectMethodLibrary.ts',
     'ui/automation/shared/automationProjectManagement.ts',
     'ui/projects/saveProjectEdit.ts',
+    // Saves documents made off screen and refuses a photo open in any tab, so no editor document has a receipt to publish.
+    'ui/projects/shop-ready-lazy/projectShopReadyRun.ts',
     'ui/projects/useProjectVersionSaveWorkflow.ts',
   ]);
 });
