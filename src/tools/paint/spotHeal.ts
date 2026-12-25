@@ -126,12 +126,12 @@ export function spotHealAutomaticSearchPlan(radiusInput: number, reach = 6): Spo
   return { radius, boundary, exclusion, maxSearchRadius, searchPad: maxSearchRadius + radius + boundary };
 }
 
-/** Proves the full source footprint and the Poisson boundary are opaque. */
 /** False where the best source found for a large dab is still too unlike its surroundings to be used. */
 export function spotHealSourceFits(found: SpotHealSource, radius: number): boolean {
   return radius < LARGE_HEAL_RADIUS || found.score <= LARGE_HEAL_WORST_SCORE;
 }
 
+/** Proves the full source footprint and the Poisson boundary are opaque. */
 export function spotHealSourceRegionIsOpaque(image: SpotHealImage): boolean {
   for (let index = 3; index < image.data.length; index += 4) if ((image.data[index] ?? 0) !== 255) return false;
   return true;
