@@ -22,7 +22,7 @@ Undo brings all of them back.
 ## Move
 
 Drag. With **Auto-select** on, the layer you press on is the one that moves; turn it off to move only the layer chosen in
-the panel, whatever lies over it.
+the panel, whatever lies over it. The photo under everything stays where it is until you have clicked it.
 
 | To | Do this |
 | --- | --- |

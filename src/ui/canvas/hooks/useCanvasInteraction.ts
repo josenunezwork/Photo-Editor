@@ -203,7 +203,7 @@ import {
   type DrawableTarget,
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickableColor } from '@/ui/canvas/pixelOps/pickerSample';
-import { lockRefusal, moveLockRefusal, paintLockRefusal, refuseWithoutPixelLayer } from '@/ui/canvas/lockRefusal';
+import { lockRefusal, lockRefusalCopy, moveLockRefusal, paintLockRefusal, refuseWithoutPixelLayer } from '@/ui/canvas/lockRefusal';
 // The clone/heal source sentences are shared with the Tool Options control that
 // arms the gesture, so they live in that surface's copy module — a leaf with no
 // runtime of its own — rather than being written twice.
@@ -235,6 +235,7 @@ import {
   moveTargetOffsets,
   moveTargetVisibleBounds,
   nearestGuideAtPoint,
+  photoUnderTheRest,
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
 } from './gestureGeometry';
@@ -5536,7 +5537,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       let before = currentDocument ?? document;
-      if (document.activeLayerId !== layer.id) {
+      const staysPut = document.activeLayerId !== layer.id && !selection && !event.altKey && photoUnderTheRest(document, layer);
+      if (document.activeLayerId !== layer.id && !staysPut) {
         if (selection) useEditorStore.getState().setLayerSelection(selection, layer.id);
         else useEditorStore.getState().setActiveLayer(layer.id);
         // Activating the layer publishes a new document; the drag preview may
@@ -5555,6 +5557,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         offsets: moveTargetOffsets(document, layer, editTarget?.kind === 'mask' ? layer.id : undefined, selection),
         copies: event.altKey && editTarget?.kind !== 'mask',
         commandPressed: event.metaKey || event.ctrlKey,
+        staysPut,
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -6093,7 +6096,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
-      if (carryMoveToOtherPhoto(move, event, docPoint, { guideSnapMarksRef, moveRef, restoreDragStartDocument, schedulePreviewDocument })) {
+      if (carryMoveToOtherPhoto(move, event, docPoint, { guideSnapMarksRef, moveRef, restoreDragStartDocument, schedulePreviewDocument }) || move.staysPut) {
         event.preventDefault();
         return;
       }
@@ -6751,6 +6754,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         restoreDragStartDocument(move.before);
         if (cancelled) move.carry?.end();
         else move.carry?.drop(event.clientX, event.clientY);
+      } else if (move.staysPut) {
+        const released = screenToDocument(getLocalPoint(event.clientX, event.clientY));
+        if (moveDragStarted(move.start, released, viewport.zoom)) showToast(lockRefusalCopy.photoStays, 'info');
+        else useEditorStore.getState().setActiveLayer(move.layerId);
       } else if (move.copy) {
         if (restoreDragStartDocument(move.before)) keepMoveCopy(move);
       } else if (after && after !== move.before) {
