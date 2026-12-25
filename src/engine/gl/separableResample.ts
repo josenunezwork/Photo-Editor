@@ -117,7 +117,12 @@ export class SeparableResampler {
   private weights(source: number, target: number): WeightTexture {
     const key = `${source}:${target}`;
     const cached = this.weightCache.get(key);
-    if (cached) return cached;
+    if (cached) {
+      // The newest again: `draw` asks for two tables, and making the second must not throw the first away.
+      this.weightCache.delete(key);
+      this.weightCache.set(key, cached);
+      return cached;
+    }
     const gl = this.gl;
     const axis = resampleWeights(source, target);
     const stride = 1 + Math.ceil(axis.reduce((most, entry) => Math.max(most, entry.values.length), 0) / 4);

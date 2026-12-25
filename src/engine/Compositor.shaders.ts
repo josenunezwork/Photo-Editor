@@ -157,6 +157,7 @@ uniform float uOpacity;
 uniform int uHasMask;
 uniform int uHasClipBase;
 uniform int uPremultiplied;
+// 1: uLayer is as large as the photo. 2: it holds the part of it that begins at uLayerOffset (GL pixels), clear beyond.
 uniform int uLayerIsDocument;
 // 0: the layer's own box cuts whole pixels, or 1: its rim fades, 2: it fills every pixel its rim crosses.
 uniform int uRim;
@@ -188,7 +189,7 @@ void main() {
   vec2 layerUv;
   float rim = 1.0;
 
-  if (uLayerIsDocument == 1) {
+  if (uLayerIsDocument != 0) {
     layerUv = vUv;
     // A finished clipping run fades by its base's rim.
     if (uRim == 1) rim = layer_rim(vUv);
@@ -227,10 +228,17 @@ void main() {
     layerUv = vec2(layerPx.x / uLayerSize.x, 1.0 - layerPx.y / uLayerSize.y);
   }
 
-  vec4 layer = texture(uLayer, layerUv);
+  vec4 layer;
+  if (uLayerIsDocument == 2) {
+    ivec2 at = ivec2(gl_FragCoord.xy) - ivec2(uLayerOffset);
+    layer = all(greaterThanEqual(at, ivec2(0))) && all(lessThan(at, textureSize(uLayer, 0))) ? texelFetch(uLayer, at, 0) : vec4(0.0);
+  } else {
+    layer = texture(uLayer, layerUv);
+  }
   if (uPremultiplied == 1 && layer.a > 0.0) layer.rgb /= layer.a;
   float mask = (uHasMask == 1) ? texture(uMask, layerUv).r : 1.0;
-  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
+  // 2: the clip base holds the same part of the photo as the target.
+  float clipBase = (uHasClipBase == 2) ? texelFetch(uClipBase, ivec2(gl_FragCoord.xy), 0).a : (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
   // Blend If changes COVERAGE, never colour, so it folds into the same term as opacity/mask/clip
   // base. That is what makes every blend mode honour it — including the structural modes (erase,
   // merge, split, anti-erase, colour erase) that return before the ordinary blend path.
@@ -279,6 +287,8 @@ uniform float uZoom;
 uniform float uDevicePixelRatio;
 // How many texels of the document one screen pixel covers.
 uniform vec2 uFootprint;
+// 1 when uAccumulator is read by photo pixel and these end within a screen pixel, see crispPan.ts.
+uniform int uPixelsMeet;
 // 1 when uAccumulator holds a premultiplied linear-light pyramid level; 0 on the exact base texture.
 uniform int uAccumulatorPremul;
 uniform vec3 uBackdropSrgb;
@@ -307,9 +317,10 @@ vec4 asCanvasStores(vec4 texel) {
   return vec4(unpackHalf2x16(packHalf2x16(texel.rg)), unpackHalf2x16(packHalf2x16(texel.ba)));
 }
 
-// Zoomed out, a screen pixel shows the average of everything beneath it; otherwise the texture's own filter applies.
+// Zoomed out, a screen pixel shows the average of everything beneath it, and so does one in which photo pixels meet;
+// otherwise the texture's own filter applies.
 vec4 documentColor(vec2 uv) {
-  if (uFootprint.x <= 1.0 && uFootprint.y <= 1.0) {
+  if (uPixelsMeet == 0 && uFootprint.x <= 1.0 && uFootprint.y <= 1.0) {
     vec4 sampled = texture(uAccumulator, uv);
     if (uAccumulatorPremul == 1) {
       return sampled.a > 0.0 ? vec4(sampled.rgb / sampled.a, sampled.a) : vec4(0.0);
@@ -319,7 +330,7 @@ vec4 documentColor(vec2 uv) {
   ivec2 last = textureSize(uAccumulator, 0) - 1;
   vec2 centre = uv * vec2(last + 1);
   // Barely zoomed out, a full-width average looks softer than the photo, so it starts narrower.
-  vec2 reach = max(uFootprint * mix(vec2(0.8), vec2(1.0), clamp((uFootprint - 1.5) / 1.5, 0.0, 1.0)), vec2(1.0)) * 0.5;
+  vec2 reach = (uPixelsMeet == 1 ? uFootprint : max(uFootprint * mix(vec2(0.8), vec2(1.0), clamp((uFootprint - 1.5) / 1.5, 0.0, 1.0)), vec2(1.0))) * 0.5;
   ivec2 from = max(ivec2(floor(centre - reach)), ivec2(0));
   ivec2 to = min(ivec2(ceil(centre + reach)) - 1, last);
   vec4 sum = vec4(0.0);

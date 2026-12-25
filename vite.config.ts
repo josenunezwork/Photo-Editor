@@ -926,8 +926,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // A shape's own box, for the store's edits and the options row; it measures shapes with editor-core's vector code.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/vector/shapeSourcePlan.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerOnPixelRect.ts' },
-  { chunk: 'editor-core', match: 'exact', path: 'src/state/vectorTileChange.ts' },
-  { chunk: 'editor-core', match: 'exact', path: 'src/state/vectorSourceHistory.ts' },
+  ...(['src/state/vectorTileChange.ts', 'src/state/vectorSourceHistory.ts', 'src/state/maskRoom.ts'] as const).map(path => ({ chunk: 'editor-core' as const, match: 'exact' as const, path })),
   // Subscribes to the document tabs store; a shared shell chunk would import that store back from editor-core.
   { chunk: 'editor-core', match: 'exact', path: 'src/state/twoUpStore.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),

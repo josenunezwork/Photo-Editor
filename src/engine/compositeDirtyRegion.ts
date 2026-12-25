@@ -228,7 +228,6 @@ function mapSourceRectToDocAabb(layer: Layer, rect: Aabb): Aabb | null {
  * content), never "the backdrop at this node's stack position", and a cold
  * effect-LRU entry can force ANY isolated group's effects to recompute from a
  * region-only accumulator and cache the poisoned result. So:
- * - any drawn layer with an active style bails ('styles-active');
  * - any drawn group with an enabled effect bails ('ancestor-group-effects');
  * - any drawn adjustment layer with a non-pointwise op bails
  *   ('backdrop-spatial-adjustment').
@@ -253,11 +252,7 @@ function scanDrawnLayer(layer: Layer, document: Document): IncrementalBailReason
     return scanLayers(children, document);
   }
 
-  // Raster path (drawLayer): styles blur their own document-space intermediates.
-  if (Array.isArray(layer.styles) && layer.styles.some((style) => style.enabled)) {
-    return 'styles-active';
-  }
-
+  // A raster layer's styles are made from the layer alone, whole, and only laid over the replayed part.
   return null;
 }
 
@@ -297,6 +292,11 @@ function scanLayers(layers: Layer[], document: Document): IncrementalBailReason 
   }
 
   return null;
+}
+
+/** Whether every layer draws a part of the photo as it draws all of it, whatever the backdrop holds beyond that part. */
+export function replaysInPart(document: Document): boolean {
+  return scanLayers(document.layers.filter((layer) => layer.parentId === null), document) === null;
 }
 
 /**
@@ -353,6 +353,9 @@ export function planIncrementalComposite(
 
     // Its effects are drawn on the photo's area, past the layer the edit is counted in.
     if (needsEffectRoom(layer, source, { w: document.width, h: document.height })) return fullPlan('own-spatial-unbounded');
+
+    // Its styles reach past the edited pixels.
+    if (layer.styles?.some((style) => style.enabled)) return fullPlan('styles-active');
 
     let pad = 0;
     if (edit.kind === 'layer') {

@@ -29,6 +29,7 @@ import {
   type DrawableRegionEdit,
   type RegionRect,
 } from './compositeDirtyRegion';
+import { changedPhotoPart, entryReach } from './entryPhotoPart';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
 import { createAdjustmentNode as createAdjustmentNode2 } from '@/engine/ops/registry';
 import { homographyFromRect, invertHomography, type QuadCorners } from '@/lib/homography';
@@ -371,9 +372,9 @@ describe('compositeVariant admission', () => {
     expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 1, incrementalComposites: 0 });
   });
 
-  it('falls back to full when the planner bails (styles active)', () => {
-    const styled = { ...createRasterLayer({ id: 'S', name: 'S', width: 64, height: 64 }), styles: [createLayerStyle('drop-shadow')] };
-    const document = paintDocument([styled]);
+  it('falls back to full when the planner bails (a blur over the whole photo)', () => {
+    const blur = createAdjustmentLayer({ id: 'S', name: 'S', width: 64, height: 64, effects: [createAdjustmentNode('gaussian-blur')] });
+    const document = paintDocument([blur]);
     const harness = makeHarness(document);
     const { compositor, gl } = harness;
 
@@ -960,10 +961,11 @@ describe('compositeDirtyRegion', () => {
       expect(planIncrementalComposite(document, smallEdit())).toEqual({ mode: 'full', reason: 'own-spatial-unbounded' });
     });
 
-    it('bails styles-active for any drawn layer with an enabled style', () => {
+    it('bails styles-active only when the edited layer itself has an enabled style', () => {
       const styled = { ...raster('S', { width: 64, height: 64 }), styles: [createLayerStyle('drop-shadow')] };
       const document = doc([styled, raster('L')]);
-      expect(planIncrementalComposite(document, smallEdit())).toEqual({ mode: 'full', reason: 'styles-active' });
+      expect(planIncrementalComposite(document, smallEdit('S'))).toEqual({ mode: 'full', reason: 'styles-active' });
+      expect(planIncrementalComposite(document, smallEdit()).mode).toBe('region');
     });
 
     it('bails ancestor-group-effects for an edited layer inside an effected group', () => {
@@ -1018,9 +1020,9 @@ describe('compositeDirtyRegion', () => {
 
     it('scans clipped members of a run', () => {
       const base = raster('base');
-      const clipped = { ...raster('c'), clipToBelow: true, styles: [createLayerStyle('outer-glow')] };
+      const clipped = { ...createAdjustmentLayer({ id: 'c', name: 'c', width: 1024, height: 768, effects: [createAdjustmentNode('gaussian-blur')] }), clipToBelow: true };
       const document = doc([base, clipped, raster('L')]);
-      expect(planIncrementalComposite(document, smallEdit())).toEqual({ mode: 'full', reason: 'styles-active' });
+      expect(planIncrementalComposite(document, smallEdit())).toEqual({ mode: 'full', reason: 'backdrop-spatial-adjustment' });
     });
 
     it('bails area-over-threshold above the ratio and admits at it', () => {
@@ -1478,6 +1480,25 @@ describe('Compositor.drawTextureLayer with a quad', () => {
     expect(uniform(compositor, 'uUseHomography')).toEqual({ kind: 'int', value: 0 });
     expect(uniform(compositor, 'uLayerIsDocument')).toEqual({ kind: 'int', value: 1 });
     expect(uniformNames(compositor)).not.toContain('uInverseHomography');
+  });
+});
+
+/** Copy and export read the kept picture, so what was drawn last must be cleared wherever it reached. */
+describe('the part of the photo two layer lists differ in', () => {
+  it('is all of it when a group drawn last had an effect or could leave a stray Dissolve pixel, at any depth', () => {
+    const small = createRasterLayer({ id: 'small', name: 'Small', width: 40, height: 40, parentId: 'inner' });
+    const drawn = (key: string, outer: Partial<Layer>, inner: Partial<Layer> = {}) => {
+      const layers = [{ ...createGroupLayer({ id: 'outer', name: 'Outer', width: 900, height: 900 }), ...outer },
+        { ...createGroupLayer({ id: 'inner', name: 'Inner', width: 900, height: 900, parentId: 'outer' }), ...inner }, small];
+      const document = { ...createDocument({ name: 'Photo', width: 900, height: 900 }), layers };
+      return { keys: [key], reach: [entryReach({ kind: 'layer', layer: layers[0]! }, document, { drawnLayer: (layer) => layer, hasTwoSides: () => false })] };
+    };
+    const blur = { effects: [createAdjustmentNode('gaussian-blur')] };
+    const changed = (before: ReturnType<typeof drawn>) => changedPhotoPart(before, drawn('now', {}), { width: 900, height: 900 });
+    expect(changed(drawn('before', {}))).not.toBeNull();
+    for (const before of [drawn('before', blur), drawn('before', {}, blur), drawn('before', { hasMask: true, maskEnabled: true }), drawn('before', {}, { blendMode: 'legacy-dissolve' })]) {
+      expect(changed(before)).toBeNull();
+    }
   });
 });
 });

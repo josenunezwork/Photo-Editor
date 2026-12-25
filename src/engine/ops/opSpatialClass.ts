@@ -259,6 +259,14 @@ export function drawsPartAlike(effects: readonly AdjustmentNode[]): boolean {
   return effects.every((effect) => !effect.enabled || (!effect.area && OP_SPATIAL_CLASS[effect.type]?.partAlike === true));
 }
 
+/** Whether every enabled node goes by the pixel's own colour, wherever it lies. Levels and Curves may also fill what is clear. */
+export function goesByColour(effects: readonly AdjustmentNode[]): boolean {
+  return effects.every(({ enabled, area, type }) => {
+    const spatialClass = OP_SPATIAL_CLASS[type] as OpSpatialClass | undefined;
+    return !enabled || (!area && spatialClass?.kind === 'pointwise' && (spatialClass.partAlike === true || type === 'levels' || type === 'curves'));
+  });
+}
+
 /** Whether every enabled node is pointwise (the adjustment-layer admission test). */
 export function effectStackIsPointwise(effects: readonly AdjustmentNode[]): boolean {
   return effects.every((effect) => {

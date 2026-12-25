@@ -285,6 +285,8 @@ export class DisplayPyramid {
     docWidth: number,
     docHeight: number,
     contentGeneration: number,
+    /** Set when a new revision of the document differs from the last one in this part only. */
+    revision?: number,
   ): void {
     if (
       this.disposed
@@ -315,6 +317,7 @@ export class DisplayPyramid {
         }
       : { x0, y0, x1, y1 };
     this.dirtyContentGeneration = contentGeneration;
+    if (revision !== undefined) this.cachedKey = { ...this.cachedKey, revision };
   }
 
   /** Marks cached levels for a full redraw on the next zoomed-out present without freeing FBOs. */
