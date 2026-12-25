@@ -6,7 +6,15 @@ export interface SkinPhoto { readonly width: number; readonly height: number; re
 export interface PhotoPart { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
 /** How far, in Lab, a pixel may lie from the skin round it: shine may be much lighter, brows and lashes are not much darker. */
-const DARKER = 26, LIGHTER = 46, REDDER = 9, PALER = 15, YELLOWER = 17;
+const DARKER = 26, LIGHTER = 46, REDDER = 26, PALER = 15, YELLOWER = 17;
+/**
+ * A lip is told from a red cheek, nose or chin by its hue beside the skin close by: it turns from yellow to red at a
+ * line, a flush little by little. The turn, in Lab, that may be a lip; the turn that a tenth of a lip has at least, which
+ * no flush has; and how close by, as a share of the face's width.
+ */
+const TURN = 4.5, LIP_CORE = 9.5, CORE_SHARE = 0.1, CLOSE_BY = 0.13;
+/** Skin in shade is as strong in colour as the skin in light or stronger; brows, lashes and hair are weaker. So shade may be this much darker again. */
+const SHADE = 1;
 /** Those distances are for skin this light; on darker or shaded skin a brow or a lip differs by less, in proportion. */
 const LIGHT = 62;
 /** What did not pass still counts this much, so a place where nothing did is compared with itself. */
@@ -15,6 +23,12 @@ const LEAST = 0.03;
 const MARK = 0.05;
 /** Unless it is as dark as a nostril. */
 const NOSTRIL = 34;
+
+/** How far a colour is turned to red from the one close by, across the line from grey; nothing where it is only paler. */
+function lipTurn(a: number, b: number, nearA: number, nearB: number): number {
+  const red = a - nearA, yellow = b - nearB, reach = Math.hypot(nearA - 128, nearB - 128);
+  return red > 0 && reach > 1 ? Math.max(0, (red * (nearB - 128) - yellow * (nearA - 128)) / reach) : 0;
+}
 
 /** Mean of `values` within `radius`, counting only where `weight` says so. Two passes of a running box. */
 function localMean(values: Float32Array, weight: Float32Array, width: number, height: number, radius: number): Float32Array {
@@ -64,18 +78,24 @@ export function refineSkin({ data, height, width }: SkinPhoto, found: Uint8Array
     if (sure[i]) { weight[i] = 1; seeds += 1; }
   }
   if (seeds < 40) return null;
-  const keep = new Float32Array(size), darker = new Float32Array(size);
+  const keep = new Float32Array(size), darker = new Float32Array(size), turned = new Float32Array(size);
   // Twice: the first mean still holds eyes and lips, the second only what passed.
   for (let round = 0; round < 2; round += 1) {
     const [l, a, b] = lab.map((plane) => localMean(plane, weight, width, height, faceWidth * (round ? 0.22 : 0.4))) as [Float32Array, Float32Array, Float32Array];
+    const [nearA, nearB] = [lab[1], lab[2]].map((plane) => localMean(plane, weight, width, height, faceWidth * CLOSE_BY)) as [Float32Array, Float32Array];
     for (let i = 0; i < size; i += 1) {
       if (!reach[i] || Number.isNaN(l[i]!)) { keep[i] = 0; continue; }
       const light = lab[0][i]! - l[i]!, red = lab[1][i]! - a[i]!, yellow = lab[2][i]! - b[i]!;
       darker[i] = -light;
       const near = Math.min(1, Math.max(0.3, l[i]! / LIGHT));
-      const far = Math.hypot(light < 0 ? light / DARKER : light / LIGHTER, red > 0 ? red / REDDER : red / PALER, yellow / YELLOWER) / near;
+      const strength = Math.hypot(lab[1][i]! - 128, lab[2][i]! - 128) / Math.max(1, Math.hypot(a[i]! - 128, b[i]! - 128));
+      const dark = DARKER * (1 + SHADE * Math.min(1, Math.max(0, (strength - 0.85) / 0.25)));
+      const far = Math.hypot(light < 0 ? light / dark : light / LIGHTER, red > 0 ? red / REDDER : red / PALER, yellow / YELLOWER) / near;
+      const turn = lipTurn(lab[1][i]!, lab[2][i]!, nearA[i]!, nearB[i]!) / near;
       darker[i]! /= near;
-      keep[i] = Math.min(1, Math.max(0, (1.15 - far) / 0.3));
+      // Below zero: left out for its turn alone.
+      turned[i] = far < 1 ? -turn : turn;
+      keep[i] = Math.min(1, Math.max(0, (1.15 - Math.hypot(far, turn / TURN)) / 0.3));
     }
     if (round === 0) for (let i = 0; i < size; i += 1) weight[i] = sure[i] ? Math.max(LEAST, keep[i]!) : 0;
   }
@@ -84,11 +104,17 @@ export function refineSkin({ data, height, width }: SkinPhoto, found: Uint8Array
     const plane = new Uint8Array(size);
     for (let i = 0; i < size; i += 1) if (reach[i] && (keep[i]! >= 0.5) === (inside === 1)) plane[i] = 1;
     const { components, labels } = labelComponents(plane, width, height, inside ? 4 : 8);
-    const depth = new Float32Array(components.length + 1);
-    if (!inside) for (let i = 0; i < size; i += 1) depth[labels[i]!]! += darker[i]!;
+    const depth = new Float32Array(components.length + 1), core = new Float32Array(components.length + 1), alone = new Float32Array(components.length + 1);
+    if (!inside) for (let i = 0; i < size; i += 1) {
+      const id = labels[i]!;
+      depth[id]! += darker[i]!;
+      if (Math.abs(turned[i]!) > LIP_CORE) core[id]! += 1;
+      if (turned[i]! < 0) alone[id]! += 1;
+    }
     const turn = new Uint8Array(components.length + 1);
     for (const { id, pixels } of components) {
-      if (inside ? pixels < small * 6 : pixels < small && depth[id]! < pixels * NOSTRIL) turn[id] = 1;
+      const flush = alone[id]! > pixels / 2 && core[id]! < pixels * CORE_SHARE;
+      if (inside ? pixels < small * 6 : flush || (pixels < small && depth[id]! < pixels * NOSTRIL)) turn[id] = 1;
     }
     // A mark belongs to the skin only where the model saw skin, so no crumb of the rim grows outward.
     for (let i = 0; i < size; i += 1) if (turn[labels[i]!]) keep[i] = inside ? 0 : found[i] ? 1 : keep[i]!;
