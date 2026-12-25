@@ -81,8 +81,8 @@ On a new layer, set both tools to **All layers**, or they find nothing to copy.
 - **Gradient**: drag from where it starts to where it ends; ⇧ keeps it straight. The line stays, so you can pull its
   ends, change their colors and the shape, until you take another tool. **Custom colors** adds more than two.
 
-For a color or a gradient that stays changeable, use **Filter ▸ All Filters…** or an
-[adjustment layer](adjustments.md) instead.
+All three put color into the layer for good. **Color Overlay** and **Gradient Overlay**, two
+[layer styles](layers.md#layer-styles), color a layer and can be changed at any time.
 
 ## Light, color and sharpness in one place
 
