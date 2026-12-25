@@ -3,7 +3,7 @@ import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Layer } from '@/model/Layer';
 import type { Point } from '@/model/types';
 import { findSpotHealSource, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
-import { findSpotUnderBrush, spotUnderBrushWindow, type SpotUnderBrush } from '@/tools/paint/spotUnderBrush';
+import { findStandingOut, seekSpotUnderBrush, spotUnderBrushWindow, type SpotUnderBrush } from '@/tools/paint/spotUnderBrush';
 import { healGeometryHasSourceRoom, type healDabGeometry } from '@/ui/canvas/hooks/gesturePolicies';
 import { reduceHealSearch, type HealSourcePlace } from './healTurnedLayer';
 import type { PixelRegionRect } from './regionTileHistory';
@@ -61,20 +61,21 @@ export function* aimHealDab(input: {
   let from: PixelRegionRect | null = search?.rect ?? null;
   /** The dab for a repair of `grown` searched pixels. Whole diameters only: a rectangle's side is one more than the diameter. */
   const sized = (grown: number) => geometryAt(Math.ceil(diameter * grown * reduction / radius));
+  let look: Parameters<typeof seekSpotUnderBrush> | null = null;
   if (geometry.kind === 'sampled') {
     const half = Math.ceil(spotUnderBrushWindow(radius)) + 1;
     const x = Math.max(0, Math.floor(center.x) - half);
     const y = Math.max(0, Math.floor(center.y) - half);
     from = { x, y, w: Math.min(space.width, Math.floor(center.x) + half) - x, h: Math.min(space.height, Math.floor(center.y) + half) - y };
     const pixels = from.w > 0 && from.h > 0 ? read(from) : null;
-    if (pixels) spot = findSpotUnderBrush(pixels, { x: center.x - from.x, y: center.y - from.y }, radius,
-      (grown) => firstDab && sized(grown) !== null);
+    if (pixels) look = [pixels, { x: center.x - from.x, y: center.y - from.y }, radius, (grown) => firstDab && sized(grown) !== null];
   } else if (search) {
     const { searchTarget } = geometry;
-    spot = findSpotUnderBrush(reduceHealSearch(search.pixels, reduction), searchTarget, radius / reduction,
-      (grown) => { const at = sized(grown); return at !== null && healGeometryHasSourceRoom(at); });
+    look = [reduceHealSearch(search.pixels, reduction), searchTarget, radius / reduction,
+      (grown) => { const at = sized(grown); return at !== null && healGeometryHasSourceRoom(at); }];
   }
-
+  // The later dabs of a stroke are steered by the person: only what stands out by itself is looked for.
+  if (look) spot = firstDab ? yield* seekSpotUnderBrush(...look) : findStandingOut(...look);
   yield;
 
   const pickSource = (at: HealGeometry, seen: typeof search): HealSourcePlace | null => {

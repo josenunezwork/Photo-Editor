@@ -5,6 +5,19 @@ import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import type { OpenedImage } from '@/lib/image/open';
 import { createId, layerSourceSize, type Layer } from '@/model/Layer';
 
+/** Puts the opened picture into a private layer resource. */
+export function installReplacement(compositor: Compositor, stage: Layer, opened: OpenedImage, width: number, height: number): void {
+  if (opened.pixels) {
+    if (opened.pixels.width !== width || opened.pixels.height !== height
+      || !compositor.installLayerPixelsChecked(stage, width, height, opened.pixels.data)) {
+      throw new Error(REPLACE_CONTENTS_COPY.imageStageFailed);
+    }
+    return;
+  }
+  compositor.uploadImageToLayer(stage.id, opened.bitmap);
+  if (!compositor.layerResourceMatches(stage.id, width, height)) throw new Error(REPLACE_CONTENTS_COPY.imageStageFailed);
+}
+
 /** Prepare the replacement in private resources before touching the live layer. */
 export function stageReplaceContents(
   compositor: Compositor,
@@ -27,15 +40,7 @@ export function stageReplaceContents(
   try {
     if (!compositor.layerResourceAbsent(imageId)) throw new Error(REPLACE_CONTENTS_COPY.imageStageUnavailable);
     stages.push(imageId);
-    if (opened.pixels) {
-      if (opened.pixels.width !== width || opened.pixels.height !== height
-        || !compositor.installLayerPixelsChecked({ ...layer, id: imageId, hasMask: false, sourceSize: { w: width, h: height } }, width, height, opened.pixels.data)) {
-        throw new Error(REPLACE_CONTENTS_COPY.imageStageFailed);
-      }
-    } else {
-      compositor.uploadImageToLayer(imageId, opened.bitmap);
-      if (!compositor.layerResourceMatches(imageId, width, height)) throw new Error(REPLACE_CONTENTS_COPY.imageStageFailed);
-    }
+    installReplacement(compositor, { ...layer, id: imageId, hasMask: false, sourceSize: { w: width, h: height } }, opened, width, height);
     assertOwner();
     const image = compositor.captureLayerResourceSnapshot(imageId, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
     if (!image || image.id !== imageId || image.mask || image.source.width !== width || image.source.height !== height) {

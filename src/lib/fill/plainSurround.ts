@@ -13,7 +13,9 @@ const REACH = 26;
 /** A colour that at least this share of the outline resembles is ground. */
 const COMMON = 0.12;
 /** With more of the outline than this taken up by objects, the selection does not lie on plain ground. */
-const MOST_OBJECT = 0.25;
+const MOST_OBJECT = 0.45;
+/** The same for a single object: one this large is itself a surface the selection lies on. */
+const LARGEST_OBJECT = 0.25;
 /** An object has a step of at least this much between neighbours somewhere; a soft shadow has none, and is ground. */
 const HARD_STEP = 30;
 /** Two sides of an object are different ground from this colour distance on; between, it is the soft edge of the object. */
@@ -23,10 +25,13 @@ const PATTERN_STEP = 12;
 const MOST_PATTERN = 0.12;
 /** Fewest cells of an object at the outline; less is grain. */
 const LEAST_RUN = 2;
-/** How far a selection may reach into an object it only grazes, as a share of its shorter side and in cells. */
-const GRAZE_SHARE = 0.05;
+/** How far a selection may reach into an object it only grazes, as a share of the way to its middle and in cells. */
+const GRAZE_SHARE = 0.1;
 const GRAZE_LEAST = 2;
 const GRAZE_MOST = 20;
+/** More than this of the hole taken up by something beside a line, in cells and as a share: that is what goes, not the line. */
+const BESIDE_LEAST = 12;
+const BESIDE_SHARE = 0.005;
 /** Ground that must be left to copy from, as a share of what was known. */
 const LEAST_GROUND = 0.2;
 
@@ -52,11 +57,23 @@ class Ground {
 
   add(key: number): void { this.counts.set(key, (this.counts.get(key) ?? 0) + 1); this.total += 1; }
   settle(): void {
-    for (const key of this.counts.keys()) {
-      let alike = 0;
-      for (const [other, count] of this.counts) if (Ground.alike(key, other)) alike += count;
-      if (alike >= this.total * COMMON) this.ground.push(key);
+    for (const key of this.counts.keys()) if (this.share(key) >= this.total * COMMON) this.ground.push(key);
+  }
+  /** How many outline cells look like this colour. */
+  share(key: number): number {
+    let alike = 0;
+    for (const [other, count] of this.counts) if (Ground.alike(key, other)) alike += count;
+    return alike;
+  }
+  /** Whether shades of the ground lead from one colour to the other in small steps, as they do on lit paper or a wall. */
+  runsInto(from: number, to: number): boolean {
+    const reached = [from];
+    const left = new Set(this.ground);
+    for (let n = 0; n < reached.length; n += 1) {
+      if (Ground.alike(reached[n]!, to)) return true;
+      for (const other of left) if (Ground.alike(reached[n]!, other)) { left.delete(other); reached.push(other); }
     }
+    return false;
   }
   /** Colours of a soft shadow join the ground. */
   accept(keys: Iterable<number>): void { this.ground.push(...keys); this.known.clear(); }
@@ -65,6 +82,18 @@ class Ground {
     if (is === undefined) { is = this.ground.some((other) => Ground.alike(key, other)); this.known.set(key, is); }
     return is;
   }
+}
+
+/** How many cells the middle of the hole lies from its nearest edge. */
+function deepest(role: Uint8Array, w: number, h: number): number {
+  const depth = new Uint16Array(w * h);
+  let most = 0;
+  for (let q = 0; q < depth.length; q += 1) if (role[q] === FILL_HOLE) depth[q] = 1 + Math.min(q % w > 0 ? depth[q - 1]! : 0, q >= w ? depth[q - w]! : 0);
+  for (let q = depth.length - 1; q >= 0; q -= 1) if (role[q] === FILL_HOLE) {
+    depth[q] = Math.min(depth[q]!, 1 + Math.min(q % w < w - 1 ? depth[q + 1]! : 0, q < depth.length - w ? depth[q + w]! : 0));
+    most = Math.max(most, depth[q]!);
+  }
+  return most;
 }
 
 /**
@@ -124,14 +153,19 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array):
   ground.settle();
 
   // A pattern (doors, bricks, print) has to be continued with all that belongs to it, not only with its usual colour.
-  let patterned = 0;
+  let patterned = 0, meets = false;
   for (const q of outline) {
     if (!ground.has(key[q]!)) continue;
     let step = 0;
-    around(q, 1, (cell) => { if (onOutline[cell] && ground.has(key[cell]!)) step = Math.max(step, Math.abs(luma[cell]! - luma[q]!)); });
+    around(q, 1, (cell) => {
+      if (!onOutline[cell] || !ground.has(key[cell]!)) return;
+      step = Math.max(step, Math.abs(luma[cell]! - luma[q]!));
+      // Two surfaces that meet right here: the edge between them has to go on through the hole.
+      meets ||= !Ground.alike(key[q]!, key[cell]!, OTHER_GROUND) && !ground.runsInto(key[q]!, key[cell]!);
+    });
     if (step >= PATTERN_STEP) patterned += 1;
   }
-  if (patterned > outline.length * MOST_PATTERN) return null;
+  if (meets || patterned > outline.length * MOST_PATTERN) return null;
 
   // What is not ground on the outline, in connected runs.
   const runs: { readonly cells: number[]; readonly ends: number[]; readonly step: number }[] = [];
@@ -154,21 +188,66 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array):
     if (cells.length >= LEAST_RUN) runs.push({ cells, ends, step });
   }
   const objects = runs.filter((run) => run.step >= HARD_STEP);
+
+  /** The cells of the hole that `like` accepts and that hang together with these outline cells. */
+  const reachedFrom = (cells: readonly number[], like: (cell: number) => boolean): Uint8Array => {
+    const reached = new Uint8Array(w * h);
+    const list: number[] = [];
+    const take = (from: number, reach: number): void => around(from, reach, (cell) => {
+      if (role[cell] === FILL_HOLE && !reached[cell] && like(cell)) { reached[cell] = 1; list.push(cell); }
+    });
+    for (const q of cells) take(q, 2);
+    for (let n = 0; n < list.length; n += 1) take(list[n]!, 1);
+    return reached;
+  };
+  const touches = (reached: Uint8Array, cells: readonly number[]): boolean => cells.some((q) => {
+    let is = false;
+    around(q, 2, (cell) => { if (reached[cell]) is = true; });
+    return is;
+  });
+  /**
+   * Whether the same thing comes out on two sides of what is being removed: a cable behind a bottle has to go on. Two
+   * drawings that end in the selection are not that, and neither is a cable seen all the way through it with nothing
+   * else there: that cable is what is being removed.
+   */
+  const goesOnBehind = (parts: readonly (readonly number[])[]): boolean => parts.some((one, index) => {
+    const colors = [...new Set(one.map((q) => key[q]!))];
+    const like = (cell: number): boolean => colors.some((color) => Ground.alike(color, key[cell]!));
+    const matching = parts.slice(index + 1).filter((other) => other.filter(like).length > other.length / 2);
+    if (matching.length === 0) return false;
+    const covered = reachedFrom(one, (cell) => !ground.has(key[cell]!));
+    const joined = matching.filter((other) => touches(covered, other));
+    if (joined.length === 0) return false;
+    const seen = reachedFrom(one, (cell) => like(cell) && !ground.has(key[cell]!));
+    if (joined.some((other) => !touches(seen, other))) return true;
+    // Something of the line's own color sits on it: what was followed is thicker than the line where it comes in.
+    if (deepest(seen, w, h) > one.length / 4 + 2) return true;
+    let holes = 0, beside = 0;
+    for (let q = 0; q < role.length; q += 1) if (role[q] === FILL_HOLE) {
+      holes += 1;
+      if (seen[q] || ground.has(key[q]!)) continue;
+      let edge = false;
+      around(q, 2, (cell) => { if (seen[cell]) edge = true; });
+      if (!edge) beside += 1;
+    }
+    return beside > Math.max(BESIDE_LEAST, holes * BESIDE_SHARE);
+  });
   ground.accept(new Set(runs.filter((run) => run.step < HARD_STEP).flatMap((run) => run.cells.map((q) => key[q]!))));
   if (objects.reduce((sum, run) => sum + run.cells.length, 0) > outline.length * MOST_OBJECT) return null;
+  if (objects.some((run) => run.cells.length > outline.length * LARGEST_OBJECT)) return null;
   for (const run of objects) {
     // Different ground on its two sides: the edge between two surfaces, which has to go on through the hole.
-    const counts = new Map<number, number>();
-    for (const end of run.ends) counts.set(end, (counts.get(end) ?? 0) + 1);
-    const usual = [...counts].reduce((most, entry) => (entry[1] > most[1] ? entry : most), [0, 0])[0];
-    if (run.ends.filter((end) => !Ground.alike(usual, end, OTHER_GROUND)).length > run.ends.length * 0.25) return null;
-    // The same thing on another side of the hole: a cable or a line that passes behind what is being removed.
-    for (const other of objects) {
-      if (other === run) continue;
-      const matching = run.cells.filter((q) => other.cells.some((p) => Ground.alike(key[p]!, key[q]!))).length;
-      if (matching > run.cells.length / 2) return null;
-    }
+    // The end that most of the outline looks like: the few cells right beside the object are half object.
+    let usual = 0, most = -1;
+    for (const end of new Set(run.ends)) { const share = ground.share(end); if (share > most) { most = share; usual = end; } }
+    const others = run.ends.filter((end) => !Ground.alike(usual, end, OTHER_GROUND));
+    if (others.length <= run.ends.length * 0.25) continue;
+    // A soft edge has such colors too, but only a few cells of each; a second surface goes on along the outline.
+    const surface = outline.filter((q) => !Ground.alike(usual, key[q]!, OTHER_GROUND) && others.some((end) => Ground.alike(end, key[q]!))
+      && !run.cells.includes(q)).length;
+    if (surface > outline.length * COMMON) return null;
   }
+  if (goesOnBehind(objects.map((run) => run.cells))) return null;
 
   // Everything known that is not this ground, with two cells around it for its soft edge.
   const foreign = new Uint8Array(w * h);
@@ -187,26 +266,29 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array):
   if (aside === 0 || known - aside < known * LEAST_GROUND) return null;
 
   // Objects the selection only grazes: their edge inside it is theirs, not what is being removed.
-  const graze = Math.min(GRAZE_MOST, Math.max(GRAZE_LEAST, Math.round(GRAZE_SHARE * Math.min(x1 - x0 + 1, y1 - y0 + 1))));
+  // Along a hair or a scratch the selection is so narrow that all of it lies near its edge: there nothing is grazed.
+  const middle = deepest(role, w, h);
+  const graze = Math.min(GRAZE_MOST, Math.max(GRAZE_LEAST, Math.round(GRAZE_SHARE * middle)));
   const inside = new Uint8Array(w * h);
-  for (const run of objects) {
+  for (const run of middle < GRAZE_LEAST * 4 ? [] : objects) {
     const cells: number[] = [];
     const take = (from: number): void => around(from, 1, (cell) => {
       if (role[cell] === FILL_HOLE && !inside[cell] && !ground.has(key[cell]!)) { inside[cell] = 1; cells.push(cell); }
     });
     for (const q of run.cells) take(q);
-    let deepest = 0;
-    for (let n = 0; n < cells.length && deepest <= graze; n += 1) {
+    let reached = 0;
+    for (let n = 0; n < cells.length && reached <= graze; n += 1) {
       const q = cells[n]!;
       const x = q % w, y = (q / w) | 0;
       // Straight out to the nearest side of the hole.
       let depth = 1;
       while (depth <= graze && x - depth >= 0 && x + depth < w && y - depth >= 0 && y + depth < h
         && role[q - depth] === FILL_HOLE && role[q + depth] === FILL_HOLE && role[q - depth * w] === FILL_HOLE && role[q + depth * w] === FILL_HOLE) depth += 1;
-      deepest = Math.max(deepest, depth);
+      reached = Math.max(reached, depth);
       take(q);
     }
-    if (deepest > graze) continue;
+    // A hair just inside the edge stays shallow as well, but it runs on far longer than it is wide where it comes in.
+    if (reached > graze || cells.length > run.cells.length * (graze + 2)) continue;
     for (const q of cells) { wide[q] = 1; around(q, 1, (cell) => { if (role[cell] === FILL_HOLE) wide[cell] = 1; }); }
   }
 
