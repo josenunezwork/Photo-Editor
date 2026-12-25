@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-smooth",
+  "files": [
+    "src/model/Selection.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "borderSelection only gained two optional arguments whose defaults are the two calls it made before (growSelection and shrinkSelection with the same radius). Only the editor's Select > Modify panel passes them; every other caller passes at most three arguments and runs the same code. growSelection, shrinkSelection and the feather are untouched, and Selection.test.ts passes unchanged."
+}
