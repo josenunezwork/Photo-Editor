@@ -65,7 +65,7 @@ import {
   RECOVERY_REVIEW_COPY,
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
-import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
+import { canvasDraftPresent, publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPresentationHeld, whenCanvasPresentationFree } from '@/lib/shell/canvasPresentationHold';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
@@ -6884,7 +6884,9 @@ export function CanvasView() {
   });
 
   const markCanvasDirty = useCallback(() => { dirtyRef.current = true; }, []);
-  const subjectSelection = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, (message, action) => showToast(message, 'info', action), markCanvasDirty,
+  // A Look or an adjustment tried on by resting the pointer changes nothing, so it must not end a search that is running.
+  const subjectEditIsActive = useCallback(() => sourceDocumentEditIsActive() || canvasDraftPresent(), [sourceDocumentEditIsActive]);
+  const subjectSelection = useSubjectSelectionCommand(compositorRef, subjectEditIsActive, (message, action) => showToast(message, 'info', action), markCanvasDirty,
     () => !!latestRef.current.document && !tabTransitionRef.current && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
       && deferHeavyWorkRef.current.size === 0 && !wholeLayerWorkerHostRef.current?.busy && contentAwareScaleOperationRef.current === null
       && !globalThis.document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)
