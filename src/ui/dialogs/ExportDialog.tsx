@@ -303,7 +303,7 @@ export function ExportDialog({
   // Use Current Photo unmounts itself once the source is current; a keyboard press hands focus to Export.
   const refreshFocusRef = useRef<HTMLButtonElement | null>(null);
   const terminalFocusRef = useRef<{
-    target: HTMLButtonElement; surface: Element; visit: ExportDialogVisit;
+    target: HTMLButtonElement; origin: Element; surface: Element; visit: ExportDialogVisit;
     controller: AbortController; retired: boolean; dispose: () => void;
   } | null>(null);
   const exportAbortRef = useRef<AbortController | null>(null);
@@ -649,7 +649,7 @@ export function ExportDialog({
   const matchingQuickPreset = driftedFromQuickPreset ? quickPresets.find((preset) => !quickPresetDiffers(preset)) : undefined;
   const shownQuickPreset = matchingQuickPreset ?? selectedQuickPreset;
   const quickPresetIsModified = driftedFromQuickPreset && matchingQuickPreset === undefined;
-  const lastPreset = loadLastExportPreset();
+  const lastPreset = loadLastExportPreset(documentId);
   // Saved as chosen; the file it wrote had the fill its format needs.
   if (lastPreset?.background === 'transparent' && (lastPreset.format === 'jpeg' || lastPreset.format === 'bmp')) lastPreset.background = 'white';
   const activeQuickPresetId = quickPresetId === 'last-used' && lastPreset && !quickPresetDiffers(lastPreset) ? 'last-used'
@@ -1004,7 +1004,7 @@ export function ExportDialog({
     // Open ready: the last-used settings, else the photo at its own size — never an empty "Choose a preset".
     const requestedId = requestedExportPreset(review.summary.documentId);
     const requested = quickPresets.find((preset) => preset.id === requestedId);
-    const last = loadLastExportPreset();
+    const last = loadLastExportPreset(review.summary.documentId);
     const opening = quickPresets.find((preset) => preset.id === EXPORT_OPENING_PRESET_ID);
     if (requested) applyQuickPreset(requested);
     else if (last) applyQuickPreset({ ...last, id: 'last-used' });
@@ -1588,9 +1588,11 @@ export function ExportDialog({
     }
     const primary = primaryActionRef.current;
     const surface = primary?.closest('[role="dialog"]');
-    if (primary && surface && document.activeElement === primary
+    // Enter in a field exports too; the finished screen has no fields, so Done takes the keyboard from either.
+    const origin = document.activeElement;
+    if (primary && surface && origin && primary.form?.contains(origin)
       && document.hasFocus() && document.visibilityState === 'visible') {
-      const intent = { target: primary, surface, visit, controller, retired: false, dispose: () => {} };
+      const intent = { target: primary, origin, surface, visit, controller, retired: false, dispose: () => {} };
       const retire = () => { intent.retired = true; };
       const focusChanged = (event: FocusEvent) => {
         // Radix may focus the same surface after native disabled-button blur.
@@ -1761,7 +1763,8 @@ export function ExportDialog({
     if (settledComplete && !exportError && !intent.retired && !intent.controller.signal.aborted
       && open && visit.active && intent.visit === visit && mountedRef.current
       && document.hasFocus() && document.visibilityState === 'visible'
-      && (document.activeElement === document.body || document.activeElement === surface)
+      && (document.activeElement === document.body || document.activeElement === surface
+        || (document.activeElement === intent.origin && intent.origin.getClientRects().length === 0))
       && target === primaryActionRef.current && target.isConnected && !target.disabled
       && surface === target.closest('[role="dialog"]') && surface.getAttribute('data-state') === 'open'
       && !target.closest('[hidden], [inert], [aria-hidden="true"]')
@@ -2192,7 +2195,7 @@ export function ExportDialog({
                     }}
                     fileSize={(id) => choiceSize('preset:' + id)}
                     onPick={(id) => {
-                      const preset = id === 'last-used' ? loadLastExportPreset() : quickPresets.find((value) => value.id === id);
+                      const preset = id === 'last-used' ? loadLastExportPreset(documentId) : quickPresets.find((value) => value.id === id);
                       if (!preset) return;
                       // A preset is a fresh start: an earlier size must not come back with the next format.
                       formatDraftsRef.current = {};

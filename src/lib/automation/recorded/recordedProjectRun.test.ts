@@ -258,6 +258,26 @@ describe('runRecordedProjectBatchV1 with text steps (rec-textrun)', () => {
     expect(recordedRunRefusalV1(automation([look, resize]))?.sentence).toBe('“Resize the canvas” changes the canvas size, which needs the editor.');
   });
 
+  it('crops to the same pixels on the recorded size and to the same proportions on another, equal to Try on', async () => {
+    const whole = { ...brighten, literal: { ...brighten.literal, where: { role: 'full-frame' } }, binding: { kind: 'role', where: { role: 'full-frame' } } } as RecordedStepV1;
+    const crop: RecordedStepV1 = { id: 'c', say: 'Crop to 4:5', from: { historyIndex: 2, producer: 'operator-crop' }, kind: 'crop',
+      literal: { x: 20, y: 16, width: 64, height: 80, of: { width: 128, height: 128 } }, binding: { kind: 'literal' }, status: 'decided' };
+    const wide = { width: 200, height: 60, data: shot(200, 0).data.slice(0, 200 * 60 * 4) };
+    const run = async (steps: readonly RecordedStepV1[], pixels: RecordedRoleSampleV1) => {
+      let out = null as RecordedProjectRasterV1 | null;
+      await runRecordedProjectBatchV1(automation(steps), ['x'], async () => pixels, (_row, raster) => { out = raster; });
+      expect(out!.data).toEqual((await recordedReplayDraftPhotoV1(automation(steps), { photoId: 'x', name: 'x', pixels })).after!.data);
+      return out!;
+    };
+    const [uncut, same, other] = [await run([whole], textPhotos.a!), await run([whole, crop], textPhotos.a!), await run([whole, crop], wide)];
+    expect([same.width, same.height, other.width, other.height]).toEqual([64, 80, 30, 38]);
+    for (let y = 0; y < 80; y += 1) {
+      const from = ((16 + y) * 128 + 20) * 4;
+      expect(same.data.slice(y * 256, (y + 1) * 256)).toEqual(uncut.data.slice(from, from + 256));
+    }
+    expect(recordedRunRefusalV1(automation([crop]))).toBeNull();
+  });
+
   it('still holds a document kind the renderer refuses as needs-the-app', async () => {
     const resize: RecordedStepV1 = { ...caption, id: 'r', literal: { type: 'resize-canvas', width: 100, height: 100 }, binding: { kind: 'literal' } } as RecordedStepV1;
     const rows: RecordedProjectRunRowV1[] = [];

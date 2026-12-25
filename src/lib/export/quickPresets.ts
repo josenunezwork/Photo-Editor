@@ -86,6 +86,8 @@ interface AuthoredExportMetadata extends ExportMetadataOwner {
 
 // Last used can repeat authorship within the open document. A filename in storage cannot establish that ownership.
 let lastAuthoredMetadata: AuthoredExportMetadata | undefined;
+/** How each photo went out since the app was opened: a square exported in between must not send the print poster out as a square. */
+const lastOfPhoto = new Map<string, { readonly preset: QuickExportPreset; readonly authored: AuthoredExportMetadata | undefined }>();
 
 function isStoredScale(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 8;
@@ -180,15 +182,20 @@ export function requestedExportPreset(documentId: string): string | null {
 }
 export function clearRequestedExportPreset(): void { requestedPreset = null; }
 
-export function loadLastExportPreset(): QuickExportPreset | null { return parsePreset(read(LAST_KEY)); }
+/** How this photo went out last, else how the last photo did. */
+export function loadLastExportPreset(documentId?: string | null): QuickExportPreset | null {
+  const last = parsePreset(read(LAST_KEY));
+  return last && documentId ? parsePreset(lastOfPhoto.get(documentId)?.preset) ?? last : last;
+}
 export function loadLastExportMetadata(owner: ExportMetadataOwner): ExportMetadata | undefined {
-  const authored = lastAuthoredMetadata;
+  const authored = lastOfPhoto.get(owner.documentId)?.authored ?? lastAuthoredMetadata;
   if (authored?.documentId === owner.documentId && authored.replacementEpoch === owner.replacementEpoch) {
     return authored.values;
   }
   return undefined;
 }
-export function saveLastExportPreset(preset: QuickExportPreset, authored?: AuthoredExportMetadata): boolean {
+/** Without `documentId` it counts for every photo. */
+export function saveLastExportPreset(preset: QuickExportPreset, authored?: AuthoredExportMetadata, documentId?: string | null): boolean {
   const settings = parsePreset(preset);
   if (!settings) return false;
   let values: ExportMetadata | null;
@@ -196,6 +203,8 @@ export function saveLastExportPreset(preset: QuickExportPreset, authored?: Autho
   catch { return false; }
   if (!write(LAST_KEY, settings)) return false;
   lastAuthoredMetadata = authored && values ? { ...authored, values } : undefined;
+  if (documentId) lastOfPhoto.set(documentId, { preset: settings, authored: lastAuthoredMetadata });
+  else lastOfPhoto.clear();
   return true;
 }
 export function quickExportScale(preset: QuickExportPreset, width: number, height: number): number {

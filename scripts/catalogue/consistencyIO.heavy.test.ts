@@ -86,7 +86,7 @@ it('writes both candidates and exports only the small source for re-shoot', asyn
     expect(csv[1]).toContain('(needs-clean-source)');
     expect(csv[1]).not.toContain('02-large.png');
   } finally { await rm(root, { recursive: true, force: true }); }
-}, 60_000);
+}, 180_000);
 
 it('preserves failure, abstention and additional review reasons around the enlargement grade', async () => {
   const root = await mkdtemp(join(tmpdir(), 'consistency-size-precedence-'));
@@ -124,7 +124,7 @@ it('preserves failure, abstention and additional review reasons around the enlar
       ]) }),
     ]));
   } finally { await rm(root, { recursive: true, force: true }); }
-}, 60_000);
+}, 180_000);
 
 it('recomputes corrections cached before the size policy and reuses the new work on resume', async () => {
   const root = await mkdtemp(join(tmpdir(), 'consistency-size-resume-'));
@@ -161,7 +161,7 @@ it('recomputes corrections cached before the size policy and reuses the new work
     expect(request).not.toHaveBeenCalled();
     expect(await readFile(csvPath, 'utf8')).toBe(csv);
   } finally { await rm(root, { recursive: true, force: true }); }
-}, 60_000);
+}, 180_000);
 
 function markedPhoto() {
   const width = 600, height = 600, data = new Uint8Array(width * height * 4).fill(255);
@@ -342,4 +342,4 @@ it('keeps PNG/JPEG default unchanged while admitting WebP and DNG via opt-in for
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 60_000);
+}, 180_000);

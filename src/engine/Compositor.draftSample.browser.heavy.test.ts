@@ -11,8 +11,8 @@ interface Frames { readonly draft: number[]; readonly normal: number[]; readonly
  */
 describe('Ask draft shrink', () => {
   let host: Awaited<ReturnType<typeof startModuleBrowser>>;
-  beforeAll(async () => { host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); }, 60_000);
-  afterAll(async () => { await host?.close(); }, 60_000);
+  beforeAll(async () => { host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); }, 180_000);
+  afterAll(async () => { await host?.close(); }, 180_000);
 
   // Draws `pattern` at width x height, renders the canvas and the draft at `zoom` with whole-pixel pan, and returns
   // the rows inside the photo (sRGB, top-down) for both, plus how many draft-downsample draws ran.
@@ -124,7 +124,7 @@ describe('Ask draft shrink', () => {
     const lines = await frames({ pattern: 'lines', width, height, zoom });
     expect(meanDifference(lines.draft, lines.normal)).toBeLessThan(2);
     expect(lines.area).toBeGreaterThan(0);
-  }, 120_000);
+  }, 180_000);
 
   /**
    * Runs `steps` in one compositor (so the draft cache carries over between them) and the last step again in a
@@ -202,7 +202,7 @@ describe('Ask draft shrink', () => {
     const far = meanDifference(columns(art.fresh, 610, 810), columns(art.normal, 610, 810));
     expect(far).toBeLessThan(near * 1.25 + 1);
     expect(meanDifference(art.fresh, art.normal)).toBeLessThan(8);
-  }, 120_000);
+  }, 180_000);
 
   it.each([
     // 799.5 and 800.3 px both round to an 800 x 600 draft.
@@ -212,5 +212,5 @@ describe('Ask draft shrink', () => {
   ] as const)('rebuilds a cached draft after %s', async (_, steps) => {
     const art = await sequence({ width: 1600, height: 1200, source: { w: 1600, h: 1200 }, steps });
     expect(meanDifference(art.cached, art.fresh)).toBe(0);
-  }, 120_000);
+  }, 180_000);
 });

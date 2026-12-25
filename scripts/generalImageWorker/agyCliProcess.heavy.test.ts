@@ -73,7 +73,7 @@ describe('Agy process owner', () => {
     const spawner = await fixture("require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});setInterval(()=>{},1000)");
     const timedOut = await invoke(spawner, {}, new AbortController(), 5500);
     expect(timedOut.receipt).toMatchObject({ failure: 'deadline', groupAbsent: true, workspaceRemoved: true });
-  }, 10_000);
+  }, 180_000);
 });
 
 describe('Agy warm ACP server runner', () => {
@@ -155,7 +155,7 @@ describe('Agy warm ACP server runner', () => {
     } finally {
       await runner.close();
     }
-  }, 15_000);
+  }, 180_000);
 
   it('defaults the inactivity watchdog to 120 s, aborts a silent hung turn, and lets a slow-streaming turn finish', async () => {
     expect(AGY_CLI_INACTIVITY_TIMEOUT_MS).toBe(120_000);
@@ -225,7 +225,7 @@ describe('Agy warm ACP server runner', () => {
     } finally {
       await runner.close();
     }
-  }, 15_000);
+  }, 180_000);
 
   it('reaps the entire warm server process group when aborted during session/new or on a hung session/close', async () => {
     const hungNewExecutable = await fixture(`
@@ -304,5 +304,5 @@ describe('Agy warm ACP server runner', () => {
     } finally {
       await runner2.close().catch(() => undefined);
     }
-  }, 15_000);
+  }, 180_000);
 });

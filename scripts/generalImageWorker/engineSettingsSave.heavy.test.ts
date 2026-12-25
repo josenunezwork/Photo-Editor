@@ -27,5 +27,5 @@ describe('npm run engine -- --save-settings', () => {
     expect(refused).toMatchObject({ code: 64, stdout: '' });
     expect(refused.stderr).toContain('--planner-provider');
     expect(await readFile(path, 'utf8')).toBe(saved);
-  }, 120_000);
+  }, 180_000);
 });

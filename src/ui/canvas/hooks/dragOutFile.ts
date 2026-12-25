@@ -44,7 +44,7 @@ function readSource(layerId: string | null): DragOutSource | null {
   const { document, documentReplacementEpoch: epoch } = useEditorStore.getState();
   if (!document) return null;
   const { height, id, layers, lutAssets, name, revision, width } = document;
-  return { epoch, height, id, layerId, layers, lutAssets, name, revision, settings: layerId === null ? JSON.stringify(loadLastExportPreset()) : '', width };
+  return { epoch, height, id, layerId, layers, lutAssets, name, revision, settings: layerId === null ? JSON.stringify(loadLastExportPreset(id)) : '', width };
 }
 
 function sameSource(a: DragOutSource, b: DragOutSource | null): boolean {
@@ -53,7 +53,7 @@ function sameSource(a: DragOutSource, b: DragOutSource | null): boolean {
 
 /** The whole photo as the last export wrote it; before any export, as the Export dialog would offer it. */
 function photoRequest(document: Document, epoch: number): InteractiveExportRequest {
-  const preset = loadLastExportPreset();
+  const preset = loadLastExportPreset(document.id);
   if (!preset) {
     const format = offeredExportFormat(document);
     return { format, quality: 0.92, background: format === 'jpeg' || format === 'bmp' ? 'white' : 'transparent', metadataPolicy: 'strip-location', reduceToFit: true };

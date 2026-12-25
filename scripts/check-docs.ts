@@ -181,7 +181,7 @@ function markdownReferences(markdown: string): LocalReference[] {
   const references: LocalReference[] = [];
   const markdownPattern = /(!?)\[([^\]]*)\]\((?:<([^>]+)>|([^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\)/g;
   const markdownImagePattern = /!\[([^\]]*)\]\((?:<([^>]+)>|([^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\)/g;
-  const htmlPattern = /<(a|img)\b[^>]*?\b(?:href|src)="([^"]+)"[^>]*>/gi;
+  const htmlPattern = /<(a|img|source)\b[^>]*?\b(?:href|src|srcset)="([^"]+)"[^>]*>/gi;
 
   // Parse images independently as well as through the generic reference
   // pattern. In the common `[![alt](image)](image)` thumbnail idiom, the

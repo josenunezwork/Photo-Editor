@@ -2439,7 +2439,7 @@ export function MenuBar() {
           size: quickExportSizeForTarget({ ...target, repeatLongEdge }) },
         documentId !== undefined && target.metadata ? {
           documentId, replacementEpoch: sourceExpectation.replacementEpoch, values: target.metadata,
-        } : undefined);
+        } : undefined, documentId);
       }
       completed += 1;
       controls.onProgress(completed, targets.length, null);

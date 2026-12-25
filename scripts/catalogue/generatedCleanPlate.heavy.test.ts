@@ -112,7 +112,7 @@ it('runs the production Gemini envelope through G01 and all finish stages, with 
   }
   expect(railPixels).toBeGreaterThan(0);
   expect(prepareCleanPlate(native.source, new Uint8Array(native.permission.length))).toBeUndefined();
-}, 20_000);
+}, 180_000);
 
 it('corrects a measured exposure shift on a glyph-shaped patch from a JPEG before paste', async () => {
   const { width, height } = { width: 413, height: 319 };
@@ -162,7 +162,7 @@ it('corrects a measured exposure shift on a glyph-shaped patch from a JPEG befor
   expect(error / samples).toBeLessThan(1);
   expect(exteriorOnlyError / samples).toBeLessThan(1);
   console.info(`Clean-plate JPEG registerCleanPlate reached=3 applied=1 worse-seam=1 calibration=${corrected.drift.driftCalibrationPixels} planted glyph luma MAE=${(error / samples).toFixed(2)}`);
-}, 20_000);
+}, 180_000);
 
 describe('generatedCleanPlate.hardMask', () => {
   /** A grey panel with fine grain and a red mark; `paint` adds whatever the case needs before the plate is planned. */

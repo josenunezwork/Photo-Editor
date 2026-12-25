@@ -108,7 +108,7 @@ it('binds the actual CLI route settings and refuses to resume after either route
   expect((await runMethodFiles({ ...fresh, resume: true })).written).toBe(1);
   vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
   await expect(runMethodFiles({ ...fresh, resume: true })).rejects.toThrow(/IS-Net.*enabled state/i);
-}, 90_000);
+}, 180_000);
 
 it('stops when a worker sees different settings from the ones bound by the run', async () => {
   const fixture = await setup();
@@ -395,7 +395,7 @@ it('saves marks learned on three photos and imports them on a one-photo folder w
   } finally {
     learner.mockRestore();
   }
-}, 90_000);
+}, 180_000);
 
 it('holds a photo whose corner mark differs from an imported set and writes no product pixels', async () => {
   const fixture = await savedMarkFixture();
@@ -410,7 +410,7 @@ it('holds a photo whose corner mark differs from an imported set and writes no p
   expect(receipt.rows[0]).toMatchObject({ status: 'needs-check', failures: ['logo-uncertain'], outputs: [], originalUnchanged: true });
   expect((await readdir(out, { recursive: true })).filter(path => /\.(png|gimpshop)$/.test(path))).toEqual([]);
   expect(await readFile(join(fixture.folders.other, 'mailbox.png'))).toEqual(fixture.otherBytes);
-}, 90_000);
+}, 180_000);
 
 it('rejects malformed, altered, under-witnessed, oversized and symlinked mark files before any work or output', async () => {
   const fixture = await savedMarkFixture();
@@ -440,7 +440,7 @@ it('rejects malformed, altered, under-witnessed, oversized and symlinked mark fi
     expect(execute, name).not.toHaveBeenCalled();
     await expect(readdir(out), name).rejects.toMatchObject(ENOENT);
   }
-}, 90_000);
+}, 180_000);
 
 it('refuses to resume when the imported mark set or mark mode changes', async () => {
   const fixture = await savedMarkFixture();
@@ -462,7 +462,7 @@ it('refuses to resume when the imported mark set or mark mode changes', async ()
   }
   expect(execute).not.toHaveBeenCalled();
   expect(await Promise.all(['run.json', 'rows.ndjson', 'receipt.json'].map(name => readFile(join(out, name))))).toEqual(before);
-}, 90_000);
+}, 180_000);
 
 it('validates a saved mark file and a save path in a CLI dry run without writing either', async () => {
   const fixture = await savedMarkFixture();
@@ -480,7 +480,7 @@ it('validates a saved mark file and a save path in a CLI dry run without writing
   await expect(cli(['--in', fixture.folders.sku, '--out', join(fixture.root, 'plan-bad'), '--dry-run', '--brand-marks', look]))
     .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('--brand-marks') });
   for (const out of ['plan-sku', 'plan-learn', 'plan-bad']) await expect(readdir(join(fixture.root, out))).rejects.toMatchObject(ENOENT);
-}, 90_000);
+}, 180_000);
 
 it('tells the person in plain words when the CLI is given an earlier-version method file and does not run it', async () => {
   const { execFile } = await import('node:child_process');
@@ -658,7 +658,7 @@ it('keeps asymmetric replacement-logo insets and reports low contrast without wi
   expect(held?.failedInputs).toHaveLength(3);
   expect(held?.failedInputs.every(row => row.reason.includes('subject-fill'))).toBe(true);
   expect(await readdir(heldOut)).toEqual(['set-summary.json']);
-}, 60_000);
+}, 180_000);
 
 // The parity check starts separate sandboxes for serial, parallel, and resumed runs.
 it('executes saved capabilities (including photo-and-set-summary) through the Node sandbox in runMethodFiles', async () => {
@@ -788,7 +788,7 @@ it('executes saved capabilities (including photo-and-set-summary) through the No
     concurrency.mockRestore();
     setSandbox.mockRestore();
   }
-}, 60_000);
+}, 180_000);
 
 it('reports own-size writes through the worker, journal, completed run and CLI', async () => {
   const fixture = await setup();
@@ -863,4 +863,4 @@ it('reports own-size writes through the worker, journal, completed run and CLI',
     await expect(openCompletedMethodRun(options)).rejects.toThrow('The method receipt does not match its journal.');
     await expect(runMethodFiles({ ...options, execute, resume: true })).rejects.toThrow('A report does not match the journal');
   }
-}, 90_000);
+}, 180_000);

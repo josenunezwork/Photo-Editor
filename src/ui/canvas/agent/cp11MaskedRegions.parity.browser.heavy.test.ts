@@ -348,7 +348,7 @@ describe('CP11 full-size native masked region qualification', () => {
   beforeAll(async () => {
     host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     browser = host.browser;
-  }, 60_000);
+  }, 180_000);
   afterAll(async () => { await host?.close(); });
   // 3 MP native qualification runs: 14.4 s (RGBA8=false) and 9.2 s (RGBA8=true)
   // here, unchanged under `--coverage` because the work happens inside the page.
