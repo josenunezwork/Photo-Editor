@@ -47,6 +47,20 @@ export function measureContactShadow(layer: Layer, pixels: Sample, mask: Sample 
   const subjectHeight = bottom - top;
   if (subjectHeight <= 0 || bottom >= canvas.height - 2) return null;
   const floorBand = Math.max(2, subjectHeight * 0.08);
+  const feet = findFeet(footprint, subjectHeight, bottom);
+  const back = Math.min(...feet.map((foot) => foot.y));
+  if (feet.length > 1 && bottom - back > floorBand) {
+    // Legs that end at different heights stand at different depths: one soft pool lies under them all. Measured at the
+    // lowest edge alone, a chair would get a speck under its nearest leg.
+    const footLeft = Math.min(...feet.map((foot) => foot.left));
+    const footRight = Math.max(...feet.map((foot) => foot.right));
+    const poolW = Math.max(4, (footRight - footLeft) * 1.16);
+    const poolH = Math.min(poolW * 0.6, (bottom - back) * 1.3 + subjectHeight * 0.03);
+    return {
+      rect: { x: (footLeft + footRight - poolW) / 2, y: (back + bottom - poolH) / 2, w: poolW, h: poolH },
+      blur: Math.min(300, Math.max(0.7, poolH * 0.16)),
+    };
+  }
   let left = canvas.width, right = 0;
   for (const point of footprint) {
     if (point.y < bottom - floorBand) continue;
@@ -59,4 +73,47 @@ export function measureContactShadow(layer: Layer, pixels: Sample, mask: Sample 
     rect: { x: (left + right - w) / 2, y: bottom - h * 0.35, w, h },
     blur: Math.min(300, Math.max(0.7, h * 0.45)),
   };
+}
+
+const FOOT_COLUMNS = 96;
+
+/**
+ * Where the subject reaches down to the floor: the low points of its lower outline, each parted from the next by a rise.
+ * Only the lowest third counts, so a handle, an armrest or a hanging hand is no foot.
+ */
+function findFeet(footprint: readonly { x: number; y: number }[], subjectHeight: number, bottom: number): { left: number; right: number; y: number }[] {
+  let minX = Infinity, maxX = -Infinity;
+  for (const point of footprint) { minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x); }
+  const step = Math.max(1e-6, (maxX - minX) / FOOT_COLUMNS);
+  const outline = new Float64Array(FOOT_COLUMNS).fill(-Infinity);
+  for (const point of footprint) {
+    const column = Math.min(FOOT_COLUMNS - 1, Math.floor((point.x - minX) / step));
+    outline[column] = Math.max(outline[column]!, point.y);
+  }
+  const rise = subjectHeight * 0.08;
+  const lows: number[] = [];
+  let low = -1, gap = Infinity;
+  for (let column = 0; column < FOOT_COLUMNS; column++) {
+    const y = outline[column]!;
+    // A small subject can leave a column without a sample.
+    if (y === -Infinity) continue;
+    if (low < 0) {
+      gap = Math.min(gap, y);
+      if (y > gap + rise || lows.length === 0) low = column;
+    } else if (y > outline[low]!) {
+      low = column;
+    } else if (y < outline[low]! - rise) {
+      lows.push(low);
+      low = -1;
+      gap = y;
+    }
+  }
+  if (low >= 0) lows.push(low);
+  return lows.filter((column) => outline[column]! >= bottom - subjectHeight * 0.33).map((column) => {
+    const y = outline[column]!;
+    let first = column, last = column;
+    while (first > 0 && outline[first - 1]! >= y - rise / 2) first--;
+    while (last < FOOT_COLUMNS - 1 && outline[last + 1]! >= y - rise / 2) last++;
+    return { left: minX + first * step, right: minX + (last + 1) * step, y };
+  });
 }

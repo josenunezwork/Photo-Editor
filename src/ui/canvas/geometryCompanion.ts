@@ -1,7 +1,7 @@
 import { insertLayer } from '@/state/layerStateHelpers';
 import { useEditorStore } from '@/state/editorStore';
 import type { Document } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createRasterLayer, type Layer } from '@/model/Layer';
 import type { Rgb } from '@/lib/document/canvasFrame';
 
 /** Pixels one geometry step adds beside its own work, so one History step puts both in and takes both out. */
@@ -16,6 +16,14 @@ export interface GeometryCompanion {
 }
 
 export const CANVAS_FILL_LAYER_NAME = 'Canvas Fill';
+
+/** Whether the lowest layer is such a fill as it was made, in this very color: it can be stretched further instead of getting another one under it. */
+function isCanvasFillOf(layer: Layer | undefined, color: Rgb): layer is Layer {
+  if (!layer || layer.type !== 'raster' || layer.sourceSize.w !== 1 || layer.sourceSize.h !== 1 || !layer.locked || !layer.visible || layer.parentId
+    || layer.opacity !== 1 || layer.blendMode !== 'normal' || layer.rotation || layer.quad || layer.hasMask || layer.effects.length > 0 || layer.styles.length > 0 || layer.blendIf) return false;
+  const pixel = useEditorStore.getState().resourceBridge?.readLayerPixels?.(layer)?.data;
+  return pixel?.[3] === 255 && color.every((value, channel) => pixel[channel] === value);
+}
 
 /**
  * One colored pixel stretched under the whole canvas: History and the GPU hold 4 bytes however large the photo is.
@@ -34,6 +42,10 @@ export function canvasFillCompanion(color: Rgb): GeometryCompanion {
   };
   return {
     attach: (after) => {
+      const [lowest, ...above] = after.layers;
+      if (isCanvasFillOf(lowest, color)) {
+        return { ...after, layers: [{ ...lowest, offset: { x: 0, y: 0 }, size: { h: after.height, w: after.width } }, ...above] };
+      }
       layer = createRasterLayer({ height: after.height, locked: true, name: CANVAS_FILL_LAYER_NAME, sourceSize: { h: 1, w: 1 }, width: after.width });
       install();
       return { ...insertLayer(after, layer, 0), activeLayerId: after.activeLayerId, revision: after.revision };

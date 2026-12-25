@@ -57,7 +57,10 @@ const setHistory = (set: PlacedSet) => ({ coalesceKey: set.coalesceKey, undoDocu
 
 /** What the next file's History command is called, and how it joins the ones before it. */
 export function placedSetStep(set: PlacedSet | undefined): { label: string; history: Partial<ReturnType<typeof setHistory>> } {
-  return set ? { label: setLabel(set.layerIds.length + 1), history: setHistory(set) } : { label: setLabel(1), history: {} };
+  const { document, history } = useEditorStore.getState();
+  // After an edit made while the files loaded, the rest are steps of their own: joined, one Undo would take that edit too.
+  const joins = set && (document === set.start || history.undoStack.at(-1)?.coalesceKey === set.coalesceKey);
+  return joins ? { label: setLabel(set.layerIds.length + 1), history: setHistory(set) } : { label: setLabel(1), history: {} };
 }
 
 /** Closes the gaps that files left out would leave in the grid, and selects every layer in it. */
@@ -79,6 +82,24 @@ export function settlePlacedSet({ cells, layerIds, looseIds, ...set }: PlacedSet
   }
   // Photos in frames are not picked together: a drag of one is meant for that one.
   if (looseIds.length > 1) useEditorStore.getState().setLayerSelection(looseIds, looseIds.at(-1));
+}
+
+/**
+ * Call before placing; the function it returns puts the transform frame on what was placed, whatever tool was in hand,
+ * and Enter gives that tool back. Not for a photo in a frame, which already fills it, nor once another tool was picked.
+ */
+export function framePlaced(): () => void {
+  const { activeTool, document } = useEditorStore.getState();
+  return () => {
+    const live = useEditorStore.getState();
+    const placed = live.document?.layers.find((layer) => layer.id === live.document?.activeLayerId);
+    if (!document || live.document?.id !== document.id || live.activeTool !== activeTool || !placed || placed.clipToBelow) return;
+    if (document.layers.some((layer) => layer.id === placed.id)) return;
+    live.setActiveTool('transform');
+    // The File menu keeps the focus after a pick, and Enter would open it again. Somebody typing keeps their field.
+    const { activeElement } = globalThis.document;
+    if (!activeElement?.matches('input, textarea, [contenteditable="true"]')) globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
+  };
 }
 
 const sizeAndOffset = ({ offset, size }: ReturnType<typeof cellPlacement>) => ({ offset, size });

@@ -7,6 +7,24 @@ import type { SaveStepsWorkflow } from '@/ui/panels/useSaveSteps';
 interface Endpoint { readonly command: WeakRef<Command> }
 export interface HistoryRecorderRow { readonly index: number; readonly label: string }
 
+/** The longest part of History that can be repeated, the latest of two as long; the whole when no part can. */
+function repeatableRange(commands: readonly Command[]): { start: number; end: number } {
+  const last = commands.length - 1;
+  const whole = { start: 0, end: last };
+  const details = { name: '', description: '' };
+  const blocked = mintHistoryRecipeV1(commands, { startIndex: 0, endIndex: last }, details).blockers.map((blocker) => blocker.historyIndex);
+  if (blocked.length === 0) return whole;
+  let best: { start: number; end: number } | null = null;
+  let start = 0;
+  for (const stop of [...blocked, last + 1]) {
+    const end = stop - 1;
+    if (end >= start && (!best || end - start >= best.end - best.start)
+      && mintHistoryRecipeV1(commands, { startIndex: start, endIndex: end }, details).recipe) best = { start, end };
+    start = stop + 1;
+  }
+  return best ?? whole;
+}
+
 /** Only weak endpoint identities and scalar rows survive the native stack read. */
 export function useHistoryRecorderRange(workflow: SaveStepsWorkflow, name: string, description: string) {
   const endpointsRef = useRef<{ from: Endpoint | null; through: Endpoint | null }>({ from: null, through: null });
@@ -16,6 +34,8 @@ export function useHistoryRecorderRange(workflow: SaveStepsWorkflow, name: strin
   const [rows, setRows] = useState<readonly HistoryRecorderRow[]>([]);
   const [preview, setPreview] = useState<HistoryRecipeMintResultV1 | null>(null);
   const [endpointLost, setEndpointLost] = useState(false);
+  /** The visit opened on a part of History, and the person has not picked another. */
+  const [narrowed, setNarrowed] = useState(false);
   const review = workflow.review;
   const read = workflow.read;
   const visit = review?.visit;
@@ -27,12 +47,14 @@ export function useHistoryRecorderRange(workflow: SaveStepsWorkflow, name: strin
     const live = read(visit);
     if (!live) { setPreview(null); return; }
     const commands = live.history.undoStack;
-    // Start each visit on the whole history (first → last) so a recipe is one Save away.
+    // Start each visit on what can be saved, so a recipe is one Save away; the dialog says when that is not all of it.
     if (defaultedVisitRef.current !== visit) {
       defaultedVisitRef.current = visit;
-      const first = commands[0];
-      const last = commands[commands.length - 1];
+      const picked = repeatableRange(commands);
+      const first = commands[picked.start];
+      const last = commands[picked.end];
       if (first && last && !endpointsRef.current.from && !endpointsRef.current.through) {
+        setNarrowed(picked.end - picked.start + 1 < commands.length);
         endpointsRef.current = { from: { command: new WeakRef(first) }, through: { command: new WeakRef(last) } };
       }
     }
@@ -50,6 +72,7 @@ export function useHistoryRecorderRange(workflow: SaveStepsWorkflow, name: strin
     if (!visit) return;
     const live = read(visit);
     if (!live) return;
+    setNarrowed(false);
     const command = index === null ? null : live.history.undoStack[index];
     endpointsRef.current[kind] = command && index !== null ? { command: new WeakRef(command) } : null;
     const start = kind === 'from' ? index : from;
@@ -75,5 +98,5 @@ export function useHistoryRecorderRange(workflow: SaveStepsWorkflow, name: strin
     }
     return current.recipe;
   };
-  return { rows, from, through, preview: phase === 'reviewed' ? preview : null, endpointLost, select, admittedRecipe };
+  return { rows, from, through, preview: phase === 'reviewed' ? preview : null, endpointLost, narrowed, select, admittedRecipe };
 }

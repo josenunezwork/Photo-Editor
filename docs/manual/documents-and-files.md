@@ -706,6 +706,7 @@ opens **Export Image** when none are remembered or the remembered scope no longe
 The first export starts at the photo's own size; later ones start from your last settings.
 **File ▸ Quick Export PNG** encodes the visible document composite as a lossless PNG at native size
 and downloads it immediately. No dialog, no options.
+If that export wrote several sizes or formats, all of its files are written again.
 
 ### Export Image (Shift+Cmd/Ctrl+E)
 

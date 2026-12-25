@@ -127,6 +127,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/badges/BadgePanel.tsx',
     'src/ui/badges/makeBadge.ts',
   ],
+  'menu-rare-shop-ready': [
+    'src/lib/layer/shopReadyPlan.ts',
+    'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
+    'src/ui/canvas/shop-ready-lazy/measureShopReady.ts',
+    'src/ui/canvas/shop-ready-lazy/shopReadyCopy.ts',
+    'src/ui/canvas/shop-ready-lazy/shopReadyRun.ts',
+  ],
   // The Add adjustment list shows plain names until they are stored.
   'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
   // The font button shows its font without them.
@@ -604,6 +611,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/experienceMode.ts',
   'src/lib/shell/focusLayer.ts',
   'src/lib/shell/guides.ts',
+  'src/lib/shell/commandKeys.ts',
   'src/lib/shell/healReadout.ts',
   'src/lib/shell/heldCommandMove.ts',
   'src/lib/shell/heldToolKey.ts',
@@ -1233,6 +1241,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportPreviewState.ts',
   'src/ui/dialogs/useExportChoiceSizes.ts',
   'src/ui/dialogs/exportSizeFit.ts',
+  'src/ui/dialogs/lastExportFiles.ts',
+  'src/ui/dialogs/useWhiteEdge.ts',
   'src/ui/dialogs/useExportSizeFit.ts',
   'src/ui/dialogs/exportChoiceFile.ts',
   'src/ui/dialogs/useExportPreviewDetail.ts',

@@ -20,11 +20,30 @@ export function textBoxGrownToWords(before: TextContent, after: TextContent, roo
   return needed > boxHeight ? { ...after, boxHeight: needed } : after;
 }
 
-/** Fewer letters than this to a line is a column, not a paragraph. */
-const LEAST_EMS = 4;
+/** A paragraph narrower than this breaks its words. */
+const LEAST_EMS = 8;
 
-/** A long text pasted at a point ran off the photo in one line. It becomes a paragraph as wide as the room there; typed lines never wrap by themselves. */
-export function pastedTextWrapped(text: TextContent, room: number | undefined): TextContent {
-  if (room === undefined || room < text.fontSize * LEAST_EMS || text.boxWidth !== undefined || text.align !== 'left') return text;
-  try { return textFrameBox(text, measureTextEditingLayout(text)).w > room ? { ...text, boxWidth: Math.floor(room) } : text; } catch { return text; }
+/** Where new words may reach on the photo, in the layer's own pixels. */
+export interface TextEdges { readonly left: number; readonly right: number }
+
+/**
+ * Words written at a point ran off the photo in one line. As soon as a line would, they become a paragraph that ends at
+ * its edge and hangs from the same point; begun too close to the edge for one, they step away from it as they grow.
+ * A box of any width was given by a person or a style, and stays as it is.
+ */
+export function textWrappedAtEdge(text: TextContent, edges: TextEdges | undefined): TextContent {
+  if (!edges || text.boxWidth !== undefined || !text.content) return text;
+  const { align, x } = text;
+  const toRight = edges.right - x, toLeft = x - edges.left, all = edges.right - edges.left;
+  const room = align === 'left' ? toRight : align === 'right' ? toLeft : 2 * Math.min(toLeft, toRight);
+  try {
+    const frame = textFrameBox(text, measureTextEditingLayout(text));
+    if (all < 1 || frame.w <= room) return text;
+    if (room >= Math.min(all, text.fontSize * LEAST_EMS)) {
+      return { ...text, boxWidth: Math.floor(room), x: Math.round(align === 'left' ? x : align === 'right' ? x - room : x - room / 2) };
+    }
+    if (frame.w > all) return { ...text, boxWidth: Math.floor(all), x: edges.left };
+    const from = x + frame.x;
+    return { ...text, x: Math.round(x + Math.max(edges.left, Math.min(from, edges.right - frame.w)) - from) };
+  } catch { return text; }
 }

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
-import { refitCropRect, sessionCropRatio, sessionCropRect, useCropSession } from '@/tools/cropSession';
+import { refitCropRect, rememberCutPhoto, sessionCropRatio, sessionCropRect, useCropSession } from '@/tools/cropSession';
 import type { Compositor } from '@/engine/Compositor';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Document } from '@/model/Document';
@@ -207,6 +207,7 @@ export function useCropPreviewEntry(ports: Ports) {
     if (applied && (live.document === applied.source || applied === landingRef.current)) return;
     if (applied && live.document?.id === applied.source.id
       && live.document.width === applied.rect.w && live.document.height === applied.rect.h) {
+      rememberCutPhoto(live.toolOptions.cropAspectRatio, live.document);
       // The view has already moved to the result: show the way there from where the box sat.
       replayViewportGlide(useEditorStore.getState, {
         zoom: from.zoom, panX: from.panX + applied.rect.x * from.zoom, panY: from.panY + applied.rect.y * from.zoom,

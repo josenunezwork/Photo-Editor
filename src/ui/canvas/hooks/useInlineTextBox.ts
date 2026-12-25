@@ -9,6 +9,7 @@ import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
 import { dropCanvasDrag } from '@/lib/shell/canvasDraftUndo';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
+import { carryReadableInk } from '@/lib/text/readableInk';
 import { readableTextOf, sameReadableText, type ReadableText } from '@/lib/text/readableText';
 import { textBoxGrownToWords } from '@/lib/text/textBoxGrowth';
 import { TEXT_EDGE_SHARE, textInStyle, textStylePatchForPhoto, type PhotoForTextStyle, type TextInStyle } from '@/lib/text/textStyleOnPhoto';
@@ -53,11 +54,12 @@ function newTextColor(document: Document, box: RectShape, readUnder: Ports['read
 
 /** New text in the ready-made style chosen last, where it was pressed. A size or color picked by hand since then stays. */
 function newTextInStyle(text: TextContent, style: TextStylePreset, document: Document, words: string, readUnder: Ports['readUnder']): TextInStyle {
-  const judge: PhotoForTextStyle['judge'] = (box, light, dark) => {
-    try { return readUnder ? judgeTextInk(box, rect => readUnder(document, rect), light, dark) : null; } catch { return null; }
+  const judge: PhotoForTextStyle['judge'] = (box, light, dark, gap) => {
+    try { return readUnder ? judgeTextInk(box, rect => readUnder(document, rect), light, dark, gap) : null; } catch { return null; }
   };
   const worn = textInStyle({ ...text, content: words }, style, { height: document.height, judge, width: document.width }, null, null);
-  const inked = textInStyle({ ...text, content: words }, style, { height: document.height, judge, width: document.width }, { x: 0, y: 0 }, null);
+  // Which words will fall where is not known yet, so they get one ink and the shadow it needs.
+  const inked = textInStyle({ ...text, content: words }, style, { height: document.height, judge, width: document.width }, { x: 0, y: 0 }, null, true);
   const chosen = [style.patch.color, style.ready?.darkColor].includes(text.color) ? inked.text.color : text.color;
   return { readable: inked.readable, text: { ...worn.text, color: chosen, content: '', fontSize: text.fontSize, runs: undefined } };
 }
@@ -133,7 +135,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     // A box or a turned layer keeps its place; text not placed yet, and click-made text, can also move in from the photo's edge.
     const layer = editRef.current?.newLayer ?? findLayerById(useEditorStore.getState().document?.layers, editRef.current?.layerId ?? '');
     const plain = layer && layer.rotation === 0 && !layer.quad && layer.size.w === layer.sourceSize.w;
-    const worn = textInStyle(currentText.content ? currentText : { ...currentText, content: useEditorStore.getState().toolOptions.textContent }, preset, photo, plain ? layer.offset : null, readable);
+    const worn = textInStyle(currentText.content ? currentText : { ...currentText, content: useEditorStore.getState().toolOptions.textContent }, preset, photo, plain ? layer.offset : null, readable, !currentText.content);
     const text = currentText.content ? worn.text : { ...worn.text, content: '', runs: undefined };
     return { ...worn, text: textBoxGrownToWords(currentText, text, roomBelow(editRef.current)) };
   }, [editRef]);
@@ -259,8 +261,11 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     const boxWidth = Math.max(1, Math.min(Math.round(rect.w) - (x - Math.round(rect.x)), document.width - x));
     const boxHeight = Math.max(1, Math.min(Math.round(rect.h) - (y - Math.round(rect.y)), document.height - y));
     const fontSize = state.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : options.textFontSize;
-    // A click has no box yet, and a drawn one can be far larger than its caption: judge a short first line or two.
-    const color = newTextColor(document, { x, y, w: Math.min(bounded ? boxWidth : Infinity, Math.ceil(fontSize * 8), document.width - x),
+    // A click has no box yet, and a drawn one can be far larger than its caption: judge a short first line or two,
+    // where the words will be: round the point when they are centred, and back from an edge they will step away from.
+    const w = Math.min(bounded ? boxWidth : Infinity, Math.ceil(fontSize * 8), document.width);
+    const lead = bounded || options.textAlign === 'left' || options.textAlign === 'justify' ? 0 : options.textAlign === 'right' ? w : Math.round(w / 2);
+    const color = newTextColor(document, { x: Math.max(0, Math.min(x - lead, document.width - w)), y, w,
       h: Math.min(bounded ? boxHeight : Infinity, Math.ceil(fontSize * options.textLineHeight * (bounded ? 2 : 1)), document.height - y) }, readUnder);
     const layer = createRasterLayer({ name: 'Text', width: document.width, height: document.height });
     const text: TextContent = {
@@ -279,8 +284,9 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     if (styled) Object.assign(text, styled.text);
     const readable = styled?.readable ?? null;
     layer.text = text;
+    const edge = Math.round(Math.min(document.width, document.height) * TEXT_EDGE_SHARE);
     sessionRef.current = { ...createTextDraftSession(text, { start: 0, end: text.content.length, direction: 'forward' }, readable, style),
-      pasteWidth: document.width - text.x - Math.round(Math.min(document.width, document.height) * TEXT_EDGE_SHARE) };
+      edges: { left: edge, right: document.width - edge } };
     setEdit({ bounds: { x: text.x, y: text.y, w: text.boxWidth ?? 160, h: text.boxHeight ?? text.fontSize * text.lineHeight },
       baseContent: text.content, baseRevision: document.revision, currentText: text, documentId: document.id,
       expectedDocument: document, draft: text.content, layerId: layer.id, original: text.content, readable, splices: [], newLayer: layer });
@@ -353,7 +359,7 @@ export function useInlineTextHistoryPublication({ edit, sessionRef, showToast, s
 export function useInlineTextFocus({ active, inputRef, onEscape, onHistoryIntent }: {
   active: boolean;
   inputRef: MutableRefObject<HTMLTextAreaElement | null>;
-  /** Escape on a control beside the photo (a color just picked) does what it does in the words. */
+  /** Escape and Cmd/Ctrl+Enter on a control beside the photo (a color just picked) keep the words, as they do in them. */
   onEscape?: () => void;
   onHistoryIntent: (intent: 'undo' | 'redo') => void;
 }) {
@@ -380,7 +386,7 @@ export function useInlineTextFocus({ active, inputRef, onEscape, onHistoryIntent
         event.stopImmediatePropagation();
         input.focus({ preventScroll: true });
         onHistoryIntent(history);
-      } else if (event.key === 'Escape' && onEscape) {
+      } else if ((event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey))) && onEscape) {
         event.preventDefault();
         event.stopImmediatePropagation();
         onEscape();
@@ -481,6 +487,7 @@ export function commitInlineTextPlacement(edit: InlineTextEditState, text: TextC
   catch { return 'publication-unconfirmed'; }
   const after = useEditorStore.getState();
   const layer = after.document?.layers.find(candidate => candidate.id === after.activeLayerId);
+  if (layer) carryReadableInk(edit.layerId, layer.id);
   return layer?.text?.content === text.content && !before.document?.layers.some(candidate => candidate.id === layer.id)
     && after.history.undoStack.at(-1) !== before.history.undoStack.at(-1)
     ? 'committed' : 'publication-unconfirmed';

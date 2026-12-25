@@ -1,5 +1,5 @@
 import type { DocumentSortOrder } from './browserModel';
-import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
+import { arrivalScrollTop, PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
 import { EMPTY_PROJECT_PHOTO_QUERY, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 
 export interface ProjectGridViewState {
@@ -46,7 +46,7 @@ export function readProjectGridView(projectId: string): ProjectGridViewState {
     const saved = value as Record<string, unknown>;
     if (['added', 'capture', 'rating', 'title'].includes(String(saved.sort))) state.sort = saved.sort as DocumentSortOrder;
     if (Array.isArray(saved.selected)) state.selected = saved.selected.filter((id): id is string => typeof id === 'string' && id.length <= 256).slice(0, 10000);
-    if (typeof saved.scrollTop === 'number' && Number.isFinite(saved.scrollTop)) state.scrollTop = Math.max(0, saved.scrollTop);
+    state.scrollTop = arrivalScrollTop(projectId, saved.scrollTop);
     if (saved.size === 0 || saved.size === 1 || saved.size === 2) state.size = saved.size;
     if (typeof saved.dismissedNewLookPhotos === 'string' && /^[0-9a-f]{64}$/.test(saved.dismissedNewLookPhotos)) state.dismissedNewLookPhotos = saved.dismissedNewLookPhotos;
     if (typeof saved.cullPhotoId === 'string' && saved.cullPhotoId.length <= 256) state.cullPhotoId = saved.cullPhotoId;

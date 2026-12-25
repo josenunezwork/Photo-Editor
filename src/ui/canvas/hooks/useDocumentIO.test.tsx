@@ -636,6 +636,24 @@ describe('useDocumentIO', () => {
     useEditorStore.getState().setDocument(null);
   });
 
+  it('keeps an edit made while files are still being placed out of their Undo step', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(300, 200, 'Composite'));
+    const set = beginPlacedSet(useEditorStore.getState().document!, 2);
+    const place = (name: string) => {
+      const before = useEditorStore.getState().document!;
+      const layer = createRasterLayer({ name, width: 100, height: 100 });
+      const step = placedSetStep(set);
+      useEditorStore.getState().commitDocumentChange(step.label, before, replaceLayers(before, [...before.layers, layer], layer.id), step.history);
+      set.layerIds.push(layer.id);
+    };
+    place('a');
+    useEditorStore.getState().setLayerOpacity(set.layerIds[0]!, 0.5);
+    place('b');
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers.at(-1)).toMatchObject({ name: 'a', opacity: 0.5 });
+    useEditorStore.getState().setDocument(null);
+  });
+
   it('stops placing picked files once the document they were placed into is gone, naming the unplaced ones', async () => {
     const showToast = vi.fn();
     const files = ['a.png', 'b.png', 'c.png'].map((name) => new File(['x'], name, { type: 'image/png' }));

@@ -43,7 +43,9 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
   if (request) lastTitleRef.current = request.title;
   const title = request?.title ?? lastTitleRef.current;
 
-  const lines = request?.saveToProject ? [saveToProjectNotice(request.saveToProject)]
+  // The project lives in the same full storage, so saving there would most likely fail; a file does not.
+  const copyFirst = request?.storagePressure === true && Boolean(request.saveToProject) && request.canSaveCopy === true;
+  const lines = request?.saveToProject ? (copyFirst ? [] : [saveToProjectNotice(request.saveToProject)])
     : request?.canSave === false && request.canSwitchToSave
     ? [CLOSE_DOCUMENT_DIALOG_COPY.switchToSave(title)]
     // Once a copy has gone out, its own status line says what is left to do.
@@ -101,19 +103,18 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
         >
           {request?.storagePressure ? DOCUMENT_PAGING_COPY.keepWorking : CLOSE_DOCUMENT_DIALOG_COPY.cancel}
         </button>
-        {/* The project may live in the same full storage; a file does not. */}
-        {request?.storagePressure && request.saveToProject && request.canSaveCopy ? (
-          <button className={`${CONFIRM_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`} onClick={() => request.resolve('save-copy')} type="button">
-            {closeCopyDelivered(request.feedback) ? CLOSE_DOCUMENT_DIALOG_COPY.saveAnotherCopy : CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
-          </button>
-        ) : null}
         {request?.saveToProject ? (
-          <button className={primaryClass} onClick={() => request.resolve('save-to-project')} type="button">
+          <button className={copyFirst ? `${CONFIRM_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap` : primaryClass} onClick={() => request.resolve('save-to-project')} type="button">
             {CLOSE_DOCUMENT_DIALOG_COPY.saveAndClose}
           </button>
         ) : request?.canSave ? (
           <button className={primaryClass} onClick={() => request.resolve('save')} type="button">
             {request?.storagePressure ? DOCUMENT_PAGING_COPY.saveAndClose : CLOSE_DOCUMENT_DIALOG_COPY.saveAndClose}
+          </button>
+        ) : null}
+        {copyFirst ? (
+          <button className={primaryClass} onClick={() => request?.resolve('save-copy')} type="button">
+            {closeCopyDelivered(request?.feedback) ? CLOSE_DOCUMENT_DIALOG_COPY.saveAnotherCopy : CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
           </button>
         ) : null}
         {!request?.saveToProject && request?.canSave === false && request.canSwitchToSave ? (

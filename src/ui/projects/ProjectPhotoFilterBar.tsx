@@ -123,6 +123,12 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
         : query.lookState === 'destination'
           ? [...LOOK_STATE_OPTIONS, { value: 'destination', label: COPY.destinationPhotos }]
           : LOOK_STATE_OPTIONS;
+  // The count and Clear Filters stand with the filters they are about. In the toolbar they pushed Cull and Select onto a
+  // second line at every desktop width; only a pressed stage, which has no row of its own, leaves them there.
+  const activeRow = activeChips.length > 0 || query.title !== '';
+  // With nothing shown, the empty message below carries the one Clear Filters button.
+  const clearButton = active && shown > 0 ? <button className={PROJECT_TOOLBAR_GHOST} data-project-photo-clear="true" type="button"
+    onClick={() => { titleInputRef.current?.focus(); onClear(); }}>{COPY.clear}</button> : null;
   const showSourceFields = sourceInventory.linkedFiles + sourceInventory.cloudPlaceholders + sourceInventory.otherDeviceFiles > 0
     || query.source !== 'any' || query.structure !== 'any' || query.versions !== 'any';
   useEffect(() => {
@@ -174,10 +180,9 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
             {expanded ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" />}
           </button>
-          {/* With nothing shown, the empty message below carries the one Clear Filters button. */}
-          {active && shown > 0 ? <button className={PROJECT_TOOLBAR_GHOST} data-project-photo-clear="true" type="button"
-            onClick={() => { titleInputRef.current?.focus(); onClear(); }}>{COPY.clear}</button> : null}
-          <p aria-atomic="true" aria-live="polite" className={count ? 'numeric whitespace-nowrap px-1 text-[11px] text-secondary' : 'sr-only'}
+          {activeRow ? null : clearButton}
+          {/* One live region that never remounts, so every change is read out; the row below draws its own copy. */}
+          <p aria-atomic="true" aria-live="polite" className={count && !activeRow ? 'numeric whitespace-nowrap px-1 text-[11px] text-secondary' : 'sr-only'}
             data-project-photo-count="true">
             {count}
           </p>
@@ -241,18 +246,20 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
         </div>
       </div>
       {/* Below the drawer, so turning a filter on never moves the control just pressed. */}
-      {activeChips.length > 0 ? <div aria-label={COPY.activeFilters} className="flex flex-wrap items-center gap-1.5" data-project-photo-active-filters="true" role="group">
+      {activeRow ? <div aria-label={COPY.activeFilters} className="flex min-h-7 flex-wrap items-center gap-1.5" data-project-photo-active-filters="true" role="group">
         {activeChips.map(filter => <button aria-label={COPY.clearOne(filter.label)} className={ACTIVE_CHIP} key={filter.key}
           onClick={event => {
-            // The chip goes with its filter, so focus moves on before it does.
+            // The chip goes with its filter, so focus moves on before it does; Clear Filters goes with the last one too.
             const chip = event.currentTarget;
-            const next = chip.nextElementSibling ?? chip.previousElementSibling;
-            if (next instanceof HTMLElement) next.focus();
+            const next = [chip.nextElementSibling, chip.previousElementSibling].find(beside => beside instanceof HTMLButtonElement && !beside.dataset.projectPhotoClear);
+            if (next instanceof HTMLButtonElement) next.focus();
             else titleInputRef.current?.focus();
             onChange(filter.clear);
           }} title={COPY.clearOne(filter.label)} type="button">
           <span className="truncate">{filter.label}</span><X aria-hidden="true" className="h-3 w-3 shrink-0 text-secondary" />
         </button>)}
+        {count ? <span aria-hidden="true" className="numeric whitespace-nowrap px-1 text-[11px] text-secondary">{count}</span> : null}
+        {clearButton}
       </div> : null}
     </div>
   );
