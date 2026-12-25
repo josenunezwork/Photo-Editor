@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { selectFromChannel } from './channelSelection';
 import { ChannelsPanel } from './ChannelsPanel';
 import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
 
@@ -17,7 +19,7 @@ afterEach(() => {
 });
 
 function renderPanel() {
-  return render(<TooltipProvider><ChannelsPanel /></TooltipProvider>);
+  return render(<CanvasActionsProvider><TooltipProvider><ChannelsPanel /></TooltipProvider></CanvasActionsProvider>);
 }
 
 describe('ChannelsPanel', () => {
@@ -79,5 +81,27 @@ describe('ChannelsPanel', () => {
 
     expect(screen.queryByText(/Painting changes/)).toBeNull();
     expect(useEditorStore.getState().channelTarget).toMatchObject({ blue: true, green: true, red: true });
+  });
+
+  it('loads a channel as a selection as strong as the channel is light, in one step that Undo takes back', async () => {
+    const document = createBlankDocument(2, 1, 'Channels');
+    const bridge = useEditorStore.getState().resourceBridge;
+    useEditorStore.setState({
+      document,
+      resourceBridge: {
+        captureCompositeSampleAsync: () => Promise.resolve({ width: 2, height: 1, data: new Uint8Array([255, 51, 0, 255, 255, 255, 0, 102]) }),
+      } as unknown as NonNullable<typeof bridge>,
+    });
+    const steps = useEditorStore.getState().history.undoStack.length;
+
+    expect(await selectFromChannel('green', 'replace')).toBe('applied');
+    const { data } = useEditorStore.getState().document!.selection!;
+    expect(data[0]).toBeCloseTo(0.2, 5);
+    expect(data[1]).toBeCloseTo(0.4, 5);
+    expect(await selectFromChannel('blue', 'replace')).toBe('empty');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(steps + 1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+    useEditorStore.setState({ resourceBridge: bridge });
   });
 });
