@@ -1,0 +1,75 @@
+/**
+ * What a gray thing in this photo looks like: `[red, green, blue]` of its encoded color with green at 1, so `[1, 1, 1]`
+ * means the light is already neutral.
+ */
+export type PhotoNeutral = readonly [number, number, number];
+
+export const UNCAST: PhotoNeutral = [1, 1, 1];
+
+/** Log-chroma plane: red/green across, blue/green down, a cell every 0.04, no color at the center. */
+const CELL = 0.04;
+const CENTER = 25;
+const SIDE = 2 * CENTER + 1;
+/** Light varies along warm to cool far more than along green to magenta. */
+const WARM_SPREAD = 0.6;
+const GREEN_SPREAD = 0.25;
+/** Beyond this it is a colored thing, not colored light. */
+const FARTHEST = 0.9;
+const CLUSTER_RADIUS = 0.05;
+/** A smaller share of the photo than this is no evidence. */
+const SMALLEST_SHARE = 0.1;
+
+/**
+ * Finds the grays by looking for the densest group of like colors that light could have given a gray thing. The plain
+ * average of all colors does not do: an orange table would count as orange light, and the correction would turn grays blue.
+ */
+export function photoNeutral(pixels: ArrayLike<number>, weights: Uint8Array | null = null): PhotoNeutral {
+  const plane = new Float64Array(SIDE * SIDE);
+  let total = 0;
+  for (let index = 0; index < pixels.length; index += 4) {
+    if (pixels[index + 3]! < 128 || (weights && !weights[index / 4])) continue;
+    const red = pixels[index]!, green = pixels[index + 1]!, blue = pixels[index + 2]!;
+    const light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    if (light < 20 || Math.min(red, green, blue) < 4) continue;
+    // With some channels clipped the color is no longer the thing's own; with all three it is plain white.
+    const clipped = Number(red > 252) + Number(green > 252) + Number(blue > 252);
+    if (clipped === 1 || clipped === 2) continue;
+    // Squared: a pale wall says more about the light than a dark blue door does.
+    const weight = light * light;
+    total += weight;
+    const x = Math.log(red / green) / CELL + CENTER, y = Math.log(blue / green) / CELL + CENTER;
+    if (x < 0 || y < 0 || x >= SIDE - 1 || y >= SIDE - 1) continue;
+    // Shared between the four nearest cells, which keeps the average color of a group exact.
+    const column = Math.floor(x), row = Math.floor(y), right = x - column, down = y - row, at = row * SIDE + column;
+    plane[at]! += weight * (1 - right) * (1 - down);
+    plane[at + 1]! += weight * right * (1 - down);
+    plane[at + SIDE]! += weight * (1 - right) * down;
+    plane[at + SIDE + 1]! += weight * right * down;
+  }
+
+  let best = 0, bestU = 0, bestV = 0;
+  for (let row = 1; row < SIDE - 1; row += 1) for (let column = 1; column < SIDE - 1; column += 1) {
+    const u = (column - CENTER) * CELL, v = (row - CENTER) * CELL;
+    if (Math.hypot(u, v) > FARTHEST) continue;
+    let near = 0;
+    for (let down = -1; down <= 1; down += 1) for (let right = -1; right <= 1; right += 1) {
+      near += plane[(row + down) * SIDE + column + right]! / (1 + Math.abs(right)) / (1 + Math.abs(down));
+    }
+    const score = near * Math.exp(-(((u - v) / WARM_SPREAD) ** 2 + ((u + v) / GREEN_SPREAD) ** 2) / 2);
+    if (score > best) { best = score; bestU = u; bestV = v; }
+  }
+
+  let share = 0;
+  for (let pass = 0; pass < 4 && best > 0; pass += 1) {
+    let sum = 0, sumU = 0, sumV = 0;
+    for (let row = 0; row < SIDE; row += 1) for (let column = 0; column < SIDE; column += 1) {
+      const amount = plane[row * SIDE + column]!;
+      const u = (column - CENTER) * CELL, v = (row - CENTER) * CELL;
+      if (!amount || (u - bestU) ** 2 + (v - bestV) ** 2 > CLUSTER_RADIUS ** 2) continue;
+      sum += amount; sumU += amount * u; sumV += amount * v;
+    }
+    if (!sum) break;
+    bestU = sumU / sum; bestV = sumV / sum; share = sum / total;
+  }
+  return share < SMALLEST_SHARE ? UNCAST : [Math.exp(bestU), 1, Math.exp(bestV)];
+}
