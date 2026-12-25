@@ -34,6 +34,8 @@ function selectionFromCoverage(width: number, height: number, alpha: Uint8Array 
 export interface SubjectSelectionPorts extends SubjectBackgroundPreparationPorts {
   publish(source: NonNullable<ReturnType<SubjectBackgroundPreparationPorts['read']>>, selection: Selection, mode: SelectionCombineMode, label: string): boolean | 'review';
   notify(message: string): void;
+  /** Fits the outline of a found subject to the photo, at full size. */
+  fitEdge?(source: NonNullable<ReturnType<SubjectBackgroundPreparationPorts['read']>>, subject: Uint8Array): Uint8Array;
 }
 
 /** A command invocation is the person's acceptance; inference alone never publishes. */
@@ -73,10 +75,16 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
                   : SUBJECT_SELECTION_COPY.unavailable,
           );
         }
+        let fitted = alpha;
+        if (alpha && ports.fitEdge) {
+          const flip = target === 'background' ? alpha.map(value => 255 - value) : alpha;
+          const subject = ports.fitEdge(source, flip);
+          if (subject !== flip) fitted = target === 'background' ? subject.map(value => 255 - value) : subject;
+        }
         // History owns immutable selection planes; weak references reuse them without retaining old photos.
         const selection = retained ? { ...retained, id: createId('selection') } : opposite
           ? selectionFromCoverage(source.width, source.height, opposite.data, 1, true)
-          : subjectAlphaSelection(source.width, source.height, alpha!);
+          : subjectAlphaSelection(source.width, source.height, fitted!);
         const publication = publish(source, selection, mode, SUBJECT_SELECTION_COPY[target]);
         if (!publication) return refused(SUBJECT_SELECTION_COPY.stale);
         if (source.versionKey !== undefined && source.cacheScope) {

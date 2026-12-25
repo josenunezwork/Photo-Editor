@@ -1,5 +1,6 @@
 import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import type { Compositor } from '@/engine/Compositor';
+import { fitHardCutoutEdge, hasHardOutline } from '@/lib/selection/hardCutoutEdge';
 import { createSubjectSelection, type SubjectSelectionPorts } from '@/lib/selection/subjectSelection';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { useEditorStore } from '@/state/editorStore';
@@ -170,6 +171,13 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
     publish,
+    fitEdge: (source, subject) => {
+      const renderer = readRenderer(), document = useEditorStore.getState().document;
+      if (!renderer || document !== source.identity || !hasHardOutline(subject, source.width, source.height)) return subject;
+      const sample = renderer.captureCompositeSample(withoutSelection(document), Math.max(source.width, source.height));
+      markDirty();
+      return fitHardCutoutEdge(subject, sample);
+    },
     notify: message => { if (!answersRefusals || !ANSWERED_ON_PHOTO[message]) notify(message); },
   });
   const review = ({ accept, action, back, backdrop = null, doubt, found, history, inverted = false, mend, mode = 'replace' }: SubjectReviewRequest): SubjectReview | null => {
