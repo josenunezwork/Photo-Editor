@@ -217,6 +217,14 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     return healStatusHint(platform, context.healSampled, context.retouchSourceSet);
   }
 
+  if (activeTool === 'historyBrush') {
+    if (!canEditRasterLayer(context) || context.editingMask) {
+      return 'Select an unlocked pixel layer to use this brush.';
+    }
+
+    return 'Drag to bring a place back as it was opened, Shift-click for a line; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
+  }
+
   if (activeTool === 'liquify') {
     if (!canEditRasterLayer(context)) {
       return 'Select an unlocked pixel layer to liquify.';

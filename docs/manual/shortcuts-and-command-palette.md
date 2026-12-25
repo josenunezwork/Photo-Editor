@@ -40,17 +40,17 @@ modes.
 
 | Key | Tool | Key | Tool |
 | --- | --- | --- | --- |
-| `V` | Move | `S` | Clone Stamp |
+| `V` | Move | `S`, ⇧S | Clone Stamp, History Brush |
 | ⌘T | Free Transform | `J` | Healing Brush |
 | `C` | Crop | `O` | Dodge / Burn |
 | `M` | Marquee | ⇧O | Sponge |
 | `L` | Lasso | ⇧U | Blur / Sharpen |
-| ⇧W | Magnetic Lasso | `U` | Smudge |
+| ⇧W | Magnetic Lasso | `R` | Smudge |
 | `W` | Magic Wand | ⇧L | Liquify |
 | `Q` | Quick Selection | `T` | Text |
 | `B` | Brush | `P` | Pen |
 | `N` | Pencil | `A` | Direct Selection |
-| `E` | Eraser | ⇧P | Shape |
+| `E` | Eraser | `U` | Shape |
 | `G` | Gradient | `I` | Color Picker |
 | ⇧G | Bucket Fill | `Z`, `H` | Zoom, Hand |
 
