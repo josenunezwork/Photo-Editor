@@ -8,7 +8,7 @@
     { "step": "idle", "timeoutMs": 60000 },
     { "step": "click", "role": "button", "name": "History panel", "exact": true },
     { "step": "click", "anchor": "history-record" },
-    { "step": "click", "role": "button", "name": "Brightness-Contrast" },
+    { "step": "click", "role": "button", "name": "Add Brightness-Contrast" },
     { "step": "idle", "timeoutMs": 60000 },
     { "step": "click", "role": "button", "name": "More Brightness-Contrast" },
     { "step": "idle", "timeoutMs": 60000 },

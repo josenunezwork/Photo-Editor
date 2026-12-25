@@ -441,3 +441,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2116 | [Draft ADR — A shape's layer is as large as the shape](2116-draft-adr-a-shape-s-layer-is-as-large-as-the-shape.md) |
 | 2117 | [Draft ADR — A badge is a group with one shape and one text](2117-draft-adr-a-badge-is-a-group-with-one-shape-and-one-text.md) |
 | 2118 | [Draft ADR: the Mac app opens recent files by name, reads the clipboard on request and shares](2118-draft-adr-the-mac-app-opens-recent-files-by-name-reads-the.md) |
+| 2119 | [A person arranges the Pro panels, and the column plans their heights](2119-a-person-arranges-the-pro-panels-and-the-column-plans-their.md) |

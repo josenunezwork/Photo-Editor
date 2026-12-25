@@ -24,7 +24,7 @@ export const RECENT_WORK_COPY = {
   inProject: (name: string) => `In project ${name}`,
   onComputer: 'On this computer',
   get inBrowser() { return savesGoStraightToDownloads() ? 'Only in this app' : 'This browser only'; },
-  unsaved: 'Unsaved',
+  unsaved: 'Unsaved changes',
   openNow: 'Open now',
   restoreLabel: (name: string) => `Restore unsaved work on ${name}`,
   /** A card's second way in: the state its work was made from. */

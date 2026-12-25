@@ -19,6 +19,8 @@ export interface OpenDocumentsProps {
   tabs: readonly DocumentTabSummary[];
   activeTabId: string | null;
   busy: boolean;
+  /** Whether a photo is saved, in the status bar's words. */
+  saveText?: (tab: DocumentTabSummary) => string;
   onActivate: (tabId: string, isCurrentRequest: () => boolean) => Promise<boolean>;
   onReviewRecovery?: () => void;
   onReviewTabsToClose?: (opener: HTMLElement) => void;
@@ -27,7 +29,7 @@ export interface OpenDocumentsProps {
   showTrigger?: boolean;
 }
 
-export function OpenDocumentsDialog({ tabs, activeTabId, busy, onActivate, onReviewRecovery, onReviewTabsToClose,
+export function OpenDocumentsDialog({ tabs, activeTabId, busy, saveText = (tab) => (tab.dirty ? copy.unsavedState : copy.cleanState), onActivate, onReviewRecovery, onReviewTabsToClose,
   onOpenChange }: Omit<OpenDocumentsProps, 'open' | 'showTrigger' | 'onOpenChange'> & { onOpenChange: (open: boolean) => void }) {
   const [query, setQuery] = useState('');
   const [unsavedOnly, setUnsavedOnly] = useState(false);
@@ -206,7 +208,7 @@ export function OpenDocumentsDialog({ tabs, activeTabId, busy, onActivate, onRev
                     <li className="border-b border-hairline last:border-b-0" key={tab.id} role="presentation">
                       <button aria-current={tab.id === activeTabId ? 'page' : undefined}
                         aria-disabled={busy || pending} aria-selected={tab.id === selectedId}
-                        aria-label={copy.rowName(ordinal, tab.title, tab.id === activeTabId, tab.dirty, tab.width && tab.height ? dimensionText(tab.width, tab.height) : undefined)}
+                        aria-label={copy.rowName(ordinal, tab.title, tab.id === activeTabId, saveText(tab), tab.width && tab.height ? dimensionText(tab.width, tab.height) : undefined)}
                         className={'focus-ring flex min-h-11 w-full items-start gap-2 border-l-2 px-3 py-2 text-left text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-dim '
                           + (tab.id === selectedId ? 'border-accent bg-accent-surface' : 'border-transparent')}
                         id={listId + '-' + tab.id} role="option" tabIndex={tab.id === selectedId || (!selectedId && index === 0) ? 0 : -1}
@@ -220,7 +222,7 @@ export function OpenDocumentsDialog({ tabs, activeTabId, busy, onActivate, onRev
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block break-words text-[12px]">{tab.title}</span>
-                          <span className="numeric mt-1 block text-[11px] text-secondary">{tab.dirty ? copy.editedState : copy.savedState}{tab.width && tab.height ? ' · ' + dimensionText(tab.width, tab.height) : ''}</span>
+                          <span className="numeric mt-1 block text-[11px] text-secondary">{saveText(tab)}{tab.width && tab.height ? ' · ' + dimensionText(tab.width, tab.height) : ''}</span>
                         </span>
                         {tab.id === activeTabId ? <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-accent-surface px-2.5 text-[12px] font-medium text-primary">{copy.current}</span> : null}
                       </button>
