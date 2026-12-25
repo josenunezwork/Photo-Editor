@@ -14,12 +14,14 @@ import {
 import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
 import { PaintBucket, TransformBox } from '@/ui/icons/toolIcons';
 
+export const BADGE_WORDS_ID = 'strip.edit-badge-words';
 export const COPY_SELECTED_ID = 'strip.copy-selected-pixels';
 export const MEND_SELECTION_ID = 'strip.mend-selection';
 export const SHOP_READY_ID = 'strip.make-shop-ready';
 
 /** From the family files, never from `commandGlyphs`: the strip loads at start-up and that file names the whole set. */
 const STEP_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
+  [BADGE_WORDS_ID]: EditText,
   [COPY_SELECTED_ID]: Copy,
   [MEND_SELECTION_ID]: MendAdd,
   'editor.edit.content-aware-fill': FillFromAround,

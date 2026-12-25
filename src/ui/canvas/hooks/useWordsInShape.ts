@@ -1,17 +1,21 @@
 import { useCallback, useMemo, useRef, type MutableRefObject } from 'react';
 
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { planPointTextLayerV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1 } from '@/lib/text/pointTextSourcePlan';
+import { readableTextOf, sameReadableText } from '@/lib/text/readableText';
 import { edgesForTextLayer } from '@/lib/text/textBoxGrowth';
 import type { TextDraftLayout, TextDraftSession } from '@/lib/text/textDraft';
 import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
 import { TEXT_EDGE_SHARE } from '@/lib/text/textStyleOnPhoto';
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer, type TextContent } from '@/model/Layer';
-import { shapeWithWords } from '@/model/shapeWithWords';
+import { shapeWithWords, type ShapeWithWords } from '@/model/shapeWithWords';
 import { useEditorStore } from '@/state/editorStore';
+import type { FittedLabel, labelForWords } from '@/state/labelGround';
 import { layerWithReadableText } from '@/state/textStyleLayer';
 import type { WordSeat } from '@/state/textInShape';
+import type { recolorTogether } from '@/ui/panels/color/recolorTogether';
 
 import type { InlineTextEditState } from './interactionTypes';
 
@@ -24,9 +28,21 @@ interface Ports {
 const withText = (session: TextDraftSession, currentText: TextContent): TextDraftSession => (
   currentText === session.current.currentText ? session : { ...session, current: { ...session.current, currentText } });
 
-/** While the words of a shape in one group with it are typed, they stay in its middle and get smaller before they leave it. */
+/** What is loaded as the words of a shape are opened. */
+interface Held {
+  readonly layerId: string;
+  seat: WordSeat | null;
+  fit: typeof labelForWords | null;
+  /** Changes a text and its shape in one step. */
+  change: typeof recolorTogether | null;
+}
+
+/**
+ * While the words of a shape in one group with it are typed, they stay in its middle and get smaller before they leave
+ * it. When they are done a label gets as long as they need, and they are as large as before.
+ */
 export function useWordsInShape({ editRef, sessionRef, setEdit }: Ports) {
-  const heldRef = useRef<{ readonly layerId: string; seat: WordSeat | null } | null>(null);
+  const heldRef = useRef<Held | null>(null);
 
   const open = useCallback((document: Document, layer: Layer) => {
     heldRef.current = null;
@@ -36,8 +52,12 @@ export function useWordsInShape({ editRef, sessionRef, setEdit }: Ports) {
       sessionRef.current = { ...sessionRef.current, edges: edgesForTextLayer(layer, document, TEXT_EDGE_SHARE) ?? undefined };
     }
     if (!pair || layer.id !== pair.text.id) return;
-    const held: { readonly layerId: string; seat: WordSeat | null } = { layerId: layer.id, seat: null };
+    const held: Held = { layerId: layer.id, seat: null, fit: null, change: null };
     heldRef.current = held;
+    void Promise.all([import('@/state/labelGround'), import('@/ui/panels/color/recolorTogether')]).then(([ground, together]) => {
+      held.fit = ground.labelForWords;
+      held.change = together.recolorTogether;
+    }, () => undefined);
     void import('@/state/textInShape').then(({ openWordSeat }) => {
       if (heldRef.current !== held) return;
       held.seat = openWordSeat(pair);
@@ -63,24 +83,41 @@ export function useWordsInShape({ editRef, sessionRef, setEdit }: Ports) {
 
   const release = useCallback(() => { heldRef.current = null; }, []);
 
-  return useMemo(() => ({ open, release, settle }), [open, release, settle]);
+  /** Finished words that are more than an edit of their own text. False where they are just that. */
+  const commit = useCallback((edit: InlineTextEditState, text: TextContent): boolean => {
+    const { document, resourceBridge } = useEditorStore.getState();
+    const layer = findLayerById(document?.layers, edit.layerId);
+    const pair = document && layer && shapeWithWords(document, layer);
+    if (!document || !layer?.text || !pair || !text.content.trim() || text === layer.text) return false;
+    const held = heldRef.current?.layerId === layer.id ? heldRef.current : null;
+    const label = held?.seat && !layerHasLockedAncestry(document, pair.shape)
+      ? held.fit?.(pair, text, held.seat.largest(), document, resourceBridge?.maxTextureSize ?? Infinity) ?? null : null;
+    return commitPlacedWords(edit, pair, text, label) || Boolean(label && held?.change && document === edit.expectedDocument
+      && held.change('Edit text', document, new Map([[pair.shape.id, label.shape], [layer.id, finishedWords(edit, layer, label.text)]]), label.growth));
+  }, []);
+
+  return useMemo(() => ({ commit, open, release, settle }), [commit, open, release, settle]);
 }
+
+/** `next` as the typing leaves it: with the shadow it wears now, and named after its words. */
+const finishedWords = (edit: InlineTextEditState, layer: Layer, next: Layer): Layer => ({
+  ...(sameReadableText(edit.readable ?? null, readableTextOf(layer.styles)) ? next : layerWithReadableText(next, edit.readable ?? null)),
+  name: textLayerNameAfterEdit(layer.name, layer.text!.content, next.text!.content),
+});
 
 /**
  * The first words typed into a badge that was just added become part of adding it, so one Undo takes the badge away.
  * False when something came between, and the words are then an edit of their own.
  */
-export function commitPlacedWords(edit: InlineTextEditState, text: TextContent): boolean {
+function commitPlacedWords(edit: InlineTextEditState, pair: ShapeWithWords, text: TextContent, label: FittedLabel | null): boolean {
   const state = useEditorStore.getState();
-  const layer = findLayerById(state.document?.layers, edit.layerId);
-  const pair = state.document && layer && shapeWithWords(state.document, layer);
-  if (!edit.placedBy || !state.document || !layer?.text || !pair || !text.content.trim() || text === layer.text) return false;
-  const plan = planPointTextLayerV1(layer, text, state.document.layers);
-  if (plan.kind === 'refused' || !state.cancelTextLayerCreation(layer.id, edit.placedBy)) return false;
-  const words = { ...(edit.readable ? layerWithReadableText(plan.layer, edit.readable) : plan.layer), name: textLayerNameAfterEdit(layer.name, layer.text.content, text.content) };
-  if (state.addShapeWithWords({ ...pair, text: words }, 'Add badge', pair.group.id)) return true;
+  if (!edit.placedBy || !state.document) return false;
+  const plan = planPointTextLayerV1(pair.text, text, state.document.layers);
+  if (plan.kind === 'refused' || !state.cancelTextLayerCreation(pair.text.id, edit.placedBy)) return false;
+  const words = finishedWords(edit, pair.text, label?.text ?? plan.layer);
+  if (state.addShapeWithWords({ ...pair, shape: label?.shape ?? pair.shape, text: words }, 'Add badge', pair.group.id)) return true;
   // No room for the new words: the badge itself was there a moment ago and goes back.
-  state.addShapeWithWords(pair, 'Add badge', layer.id);
+  state.addShapeWithWords(pair, 'Add badge', pair.text.id);
   return false;
 }
 
