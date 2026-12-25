@@ -11,10 +11,11 @@ import * as record from './record';
 import * as cutout from './cutout';
 import * as hub from './hub';
 import * as remove from './remove';
+import * as skin from './skin';
 import * as video from './video';
 import type { Clip, Still, Take } from './types';
 
-const PARTS = [behind, shop, heal, looks, filters, ask, sizes, catalog, record, cutout, hub, remove, video];
+const PARTS = [behind, shop, heal, looks, filters, ask, sizes, catalog, record, cutout, hub, remove, skin, video];
 
 export const TAKES: Readonly<Record<string, Take>> = Object.assign({}, ...PARTS.map((part) => part.takes));
 export const STILLS: Readonly<Record<string, Still>> = Object.assign({}, ...PARTS.map((part) => part.stills));
