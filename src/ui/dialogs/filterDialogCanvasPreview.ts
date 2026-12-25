@@ -26,6 +26,14 @@ function maskForSize(mask: { width: number; height: number; data: Uint8Array }, 
   return out;
 }
 
+/** The frame with the mask worked into its transparency. */
+function maskedFrame(frame: PreviewFrame, mask: Parameters<typeof maskForSize>[0]): PreviewFrame {
+  const data = new Uint8Array(frame.data);
+  const share = maskForSize(mask, frame.width, frame.height);
+  for (let at = 0; at < share.length; at += 1) data[at * 4 + 3] = Math.round(data[at * 4 + 3]! * share[at]!);
+  return { data, height: frame.height, width: frame.width };
+}
+
 export interface FilterCanvasPreview {
   /** Draws the frame in the layer's place on the photo; false when the photo cannot show it now. */
   readonly show: (frame: PreviewFrame) => boolean;
@@ -47,6 +55,9 @@ export function openFilterCanvasPreview(preview: PreviewPort | undefined, onLost
   const masked = layer.hasMask && layer.maskEnabled;
   if (masked && (!bridge.readEffectiveMaskPixelsAsync || !bridge.uploadMaskTopDown)) return null;
 
+  // The zoomed-out photo is drawn from a reduced copy, and that would reduce the stand-in's small mask a second time and
+  // smear its edge. With no filter or style of the layer's own to come between, the mask can go into the pixels instead.
+  const plain = layer.effects.length === 0 && layer.styles.length === 0;
   const ownerToken = createId('photo-action-preview');
   let leaseToken: string | null = null;
   let installed: string | null = null;
@@ -70,8 +81,8 @@ export function openFilterCanvasPreview(preview: PreviewPort | undefined, onLost
   const show = (frame: PreviewFrame): boolean => {
     if (disposed || useEditorStore.getState().resourceBridge !== bridge) return false;
     if (masked && !mask) { waiting = frame; return true; }
-    const next = standIn(source, layer, frame, masked);
-    if (!install(bridge, next.layer, frame, mask)) { discard(next.layer.id); return false; }
+    const next = standIn(source, layer, frame, masked && !plain);
+    if (!install(bridge, next.layer, mask && plain ? maskedFrame(frame, mask) : frame, plain ? null : mask)) { discard(next.layer.id); return false; }
     const before = installed;
     // The canvas ends our last lease inside this call; it must not read as the photo being taken away.
     installed = null;
