@@ -406,6 +406,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // coalesced drag-preview frame — must not re-render a timeline whose content did not change.
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const recordedSession = useHistoryRecordingStore((state) => state.session);
+  const isRecordingStopping = useHistoryRecordingStore((state) => state.stopAsked);
   // Actions admit by what the panel renders from: document id, replacement epoch and History.
   // A layer switch rewraps the document object without changing any of them, so it must not
   // refuse them. See useHistoryBookmarkWorkflow for the mutation review.
@@ -1320,7 +1321,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             <span aria-hidden="true"><span className="font-medium">{HISTORY_RECORDING_BAR_LABEL}</span>{' · ' + historyRecordingStepCount(recordingStepCount)}</span>
             <span className="sr-only">{historyRecordingStatusLabel(recordingStepCount)}</span>
           </span>
-          <button className={HISTORY_RECORDING_BUTTON_CLASS} data-history-recording-stop="" onClick={askHistoryRecordingToStop} type="button">{HISTORY_RECORDING_STOP_LABEL}</button>
+          <button className={HISTORY_RECORDING_BUTTON_CLASS} data-history-recording-stop="" disabled={isRecordingStopping} onClick={askHistoryRecordingToStop} type="button">{HISTORY_RECORDING_STOP_LABEL}</button>
           <button aria-label={HISTORY_RECORDING_CANCEL_LABEL} className={HISTORY_RECORDING_BUTTON_CLASS} onClick={endHistoryRecording} title={HISTORY_RECORDING_CANCEL_LABEL} type="button">Cancel</button>
         </div>
       ) : null}

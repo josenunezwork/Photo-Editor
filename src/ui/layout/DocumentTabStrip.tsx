@@ -741,6 +741,7 @@ export function DocumentTabStrip() {
  * They sit on the recording document's tab; the pill names it and brings that tab and History forward.
  */
 function DocumentRecordingPill({ disabled, onShow, tabTitle }: { disabled?: boolean; onShow: (origin: HTMLElement) => void; tabTitle?: string }) {
+  const isStopping = useHistoryRecordingStore((state) => state.stopAsked);
   const action = tabTitle ? `Recording in ${tabTitle}: show it and History to stop or cancel` : DOCUMENT_TAB_STRIP_COPY.recordingAction;
   return (
     <>
@@ -763,6 +764,7 @@ function DocumentRecordingPill({ disabled, onShow, tabTitle }: { disabled?: bool
       className="btn btn-ghost focus-ring mo-press mr-1 inline-flex h-5 shrink-0 items-center rounded bg-[color-mix(in_srgb,currentColor_16%,transparent)] px-1.5 text-[11px] font-medium text-current hover:bg-[color-mix(in_srgb,currentColor_28%,transparent)]"
       data-recording-stop=""
       data-tab-no-drag="true"
+      disabled={isStopping}
       onClick={askHistoryRecordingToStop}
       title={DOCUMENT_TAB_STRIP_COPY.stopRecordingHint}
       type="button"
