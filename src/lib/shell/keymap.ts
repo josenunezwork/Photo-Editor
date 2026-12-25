@@ -113,7 +113,6 @@ interface KeymapDialogs {
   openNewDocument: () => void;
   openNewLayer: () => void;
   openExport: () => void;
-  openSaveAs?: () => void;
   /** Runs a menu command by its id, or says why it cannot run. */
   runCommand?: (id: string) => void;
   /** Fills with the foreground or background color and keeps the layer's transparency. */
@@ -357,12 +356,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (shift && !alt) {
-          if (key === 's') {
-            if (hasDocument) dialogs.openSaveAs?.();
-            event.preventDefault();
-            return;
-          }
-
           if (key === 'n') {
             if (hasDocument && admitEdit()) {
               dialogs.openNewLayer();
