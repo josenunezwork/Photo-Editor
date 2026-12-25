@@ -103,9 +103,11 @@ export function HistoryTransitionAnnouncer() {
   }, [automationDocumentIsolationActive, documentId, history]);
   useEffect(() => () => window.clearTimeout(newStepTimerRef.current), []);
 
-  // Showing or hiding a layer adds no History step, so it is told from the layers themselves.
+  // Showing or hiding a layer adds no History step, so it is told from the layers themselves,
+  // unless the Layers panel has just told it (its text differs each time it speaks).
   const layers = useEditorStore((state) => state.document?.layers);
   const shownRef = useRef({ documentId, layers, undoTop: history.undoStack.at(-1) });
+  const panelToldRef = useRef('');
   useEffect(() => {
     const previous = shownRef.current;
     const undoTop = history.undoStack.at(-1);
@@ -114,7 +116,11 @@ export function HistoryTransitionAnnouncer() {
       || previous.undoTop !== undoTop || automationDocumentIsolationActive) return;
     const wasShown = new Map(previous.layers.map((layer) => [layer.id, layer.visible]));
     const changed = layers.filter((layer) => (wasShown.get(layer.id) ?? layer.visible) !== layer.visible);
-    if (changed.length > 0) setAnnouncement(APP_SHELL_HISTORY_COPY.shown(changed.map((layer) => layer.name), changed.at(-1)!.visible));
+    if (changed.length === 0) return;
+    const panelTold = document.querySelector('[data-layers-panel-told]')?.textContent ?? '';
+    const isToldByPanel = panelTold !== panelToldRef.current;
+    panelToldRef.current = panelTold;
+    if (!isToldByPanel) setAnnouncement(APP_SHELL_HISTORY_COPY.shown(changed.map((layer) => layer.name), changed.at(-1)!.visible));
   }, [automationDocumentIsolationActive, documentId, history, layers]);
 
   return (
