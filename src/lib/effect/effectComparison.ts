@@ -376,6 +376,24 @@ export function effectComparisonSliderValueText(split: number): string {
   return before.toString() + '% Before, ' + (100 - before).toString() + '% After';
 }
 
+/** The split whose divider stands in the middle of the part of the photo that is on screen. */
+export function effectComparisonSplitOnScreen(document: Pick<Document, 'height' | 'width'> | null, viewport: Viewport, canvasSize: CanvasSize): number {
+  const shown = effectComparisonVisibleGeometry(document, viewport, canvasSize, DEFAULT_EFFECT_COMPARISON_SPLIT);
+  if (!shown) return DEFAULT_EFFECT_COMPARISON_SPLIT;
+  const { documentRect: photo, visibleDocumentRect: seen } = shown;
+  if (seen.left === photo.left && seen.right === photo.right) return DEFAULT_EFFECT_COMPARISON_SPLIT;
+  return effectComparisonSplitFromPointer((seen.left + seen.right) / 2, photo.left, photo.width);
+}
+
+/** Half the divider's grip and a little air: closer to an edge of the photo on screen than this, the grip stands off its line. */
+const COMPARISON_GRIP_REACH = 14;
+
+/** Where the grip stands: on the divider, but whole and within reach when the line is at or past the edge of what is on screen. */
+export function effectComparisonGripX({ divider, visibleDocumentRect: seen }: EffectComparisonGeometry): number {
+  const reach = Math.min(COMPARISON_GRIP_REACH, seen.width / 2);
+  return Math.min(seen.right - reach, Math.max(seen.left + reach, divider.x));
+}
+
 export function effectComparisonSplitFromPointer(
   clientX: number,
   documentLeft: number,
