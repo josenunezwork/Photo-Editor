@@ -92,7 +92,7 @@ function spreadAlongDiagonal(data: Float32Array, width: number, height: number, 
  * Select > Grow and Shrink. Photoshop's Expand cuts a rectangle's corners into an octagon rather than keeping them
  * square, so the square pass covers part of the radius and the two diagonals the rest; straight edges still move by
  * exactly `radius`. Below 3 px the two shapes are the same. `growSelection` and `shrinkSelection` stay square: cut-out
- * and Ask code uses them to close gaps.
+ * code uses them to close gaps.
  */
 function resizeSelectionRound(source: Selection, radius: number, grow: boolean): Selection {
   const r = Math.max(0, Math.round(radius));

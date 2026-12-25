@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createFullSelection, createSelectionFromMask } from '@/model/Selection';
+import { refinementMask } from '@/lib/selection/refinementMask';
 import { useEditorStore } from '@/state/editorStore';
 import { createRasterLayer } from '@/model/Layer';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
@@ -24,6 +25,16 @@ describe('agent selection execution', () => {
       expect(useEditorStore.getState().document?.selection === null).toBe(originalSelection === null);
       useEditorStore.getState().redo(); expect(useEditorStore.getState().document?.selection?.data).toEqual(after?.selection?.data);
     }
+  });
+  it.each(['feather', 'grow', 'shrink', 'border'] as const)('gives the same %s as the Select menu, corners and all', async operation => {
+    const document = createDocument({ id: 'corners', name: 'Corners', width: 48, height: 48 });
+    const source = createSelectionFromMask(48, 48, Float32Array.from({ length: 48 * 48 }, (_, i) => i % 48 >= 16 && i % 48 < 32 && i >= 16 * 48 && i < 32 * 48 ? 1 : 0));
+    document.selection = source;
+    useEditorStore.getState().setDocument(document);
+    expect((await executeAgentManageSelectionV1(binding(document), { operation, radius: 7 }, { gate: gate() })).code).toBe('committed');
+    const { data } = useEditorStore.getState().document!.selection!;
+    expect(data).toEqual(refinementMask(source, operation, 7).data);
+    if (operation === 'grow') expect([data[9 * 48 + 24], data[9 * 48 + 9]]).toEqual([1, 0]);
   });
   it('returns a private receipt without sensitive fields', async () => { const document = fixture(); useEditorStore.getState().setDocument(document); const outcome = await executeAgentManageSelectionV1(binding(document), { operation: 'select-all' }, { expectedDocument: document, gate: gate() }); expect(outcome).toEqual({ code: 'committed', receipt: { operation: 'select-all', revisionBefore: 8, revisionAfter: 9, hasSelection: true, hasBounds: true } }); expect(JSON.stringify(outcome)).not.toMatch(/private|documentId|"data"|"mask"|"name"|"x"|"y"/i); });
   it('reports no selection and no bounds after clear while retaining its Undo mask allocation', async () => { const document = fixture(); document.selection = createFullSelection(4, 3); useEditorStore.getState().setDocument(document); await expect(executeAgentManageSelectionV1(binding(document), { operation: 'clear' }, { expectedDocument: document, gate: gate() })).resolves.toEqual({ code: 'committed', receipt: { operation: 'clear', revisionBefore: 8, revisionAfter: 9, hasSelection: false, hasBounds: false } }); expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(4 * 3 * Float32Array.BYTES_PER_ELEMENT); });

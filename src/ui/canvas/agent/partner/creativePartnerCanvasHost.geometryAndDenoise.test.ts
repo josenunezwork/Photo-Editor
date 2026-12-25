@@ -24,6 +24,7 @@ import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/cr
 import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { askPreviousDraftLine } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { buildGeometryKeepOperationV1, cutAreaMaskOnFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
+import { proposeSureStraighten, straightenTenths } from '@/tools/sureStraighten';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
 import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import { observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from '@/ui/panels/recorded-lazy/recordedContextCapture';
@@ -1099,8 +1100,23 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(useEditorStore.getState().document!.height).toBe(240);
   });
 
-  it('refuses "straighten it" honestly when no confident line exists on the photo', async () => {
-    const h = createRealSessionHarness({ width: 200, height: 150 });
+  it('turns a photo by the angle Crop\'s Auto finds', async () => {
+    const pixels = createTiltedHorizonPixels(400, 300, 2.6);
+    const ask = await conversing(pixels);
+    await ask.say('straighten it');
+    const found = proposeSureStraighten({ width: 400, height: 300, data: pixels })!;
+    expect(ask.operation('straighten')).toMatchObject({ angleMillidegrees: straightenTenths(found.angle) * 100 });
+  });
+
+  it.each(['nothing in it', 'a pen lying askew on a plain backdrop'])('says it is not sure and turns nothing: %s', async scene => {
+    const pixels = new Uint8Array(200 * 150 * 4).fill(240), lean = 8 * Math.PI / 180;
+    for (let y = 0; y < 150; y++) for (let x = 0; x < 200; x++) {
+      const dx = x - 100, dy = y - 75;
+      const pen = Math.abs(dx * Math.cos(lean) + dy * Math.sin(lean)) < 60 && Math.abs(dy * Math.cos(lean) - dx * Math.sin(lean)) < 5;
+      if (scene !== 'nothing in it' && pen) pixels.fill(60, (y * 200 + x) * 4, (y * 200 + x) * 4 + 3);
+    }
+    for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+    const h = createRealSessionHarness({ width: 200, height: 150, pixels });
     expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
 
     expect(
