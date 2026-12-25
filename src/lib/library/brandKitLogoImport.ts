@@ -9,7 +9,6 @@ import { readSrgbExportBitmapPixels } from '@/lib/image/readSrgbExportBitmapPixe
 import { preloadExportResizeWasm, resizeExportPixels } from '@/lib/export/resize';
 import { inspectPlainPngBytes, probeStillLogoHeader } from '@/lib/image/plainPng';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
-import { drawSvgPicture } from '@/lib/image/svgPicture';
 
 import { BRAND_KIT_LIMITS } from './brandKitStore';
 
@@ -48,7 +47,7 @@ export async function importBrandLogoFile(file: File): Promise<BrandLogoImport> 
   if (file.size > (svg ? BRAND_LOGO_FILE_LIMITS.maxSvgBytes : BRAND_LOGO_FILE_LIMITS.maxBytes)) return refuse('too-large');
   let pixels: Rgba8Pixels | null = null;
   try {
-    if (svg) pixels = await drawSvgPicture(await file.text(), BRAND_KIT_LIMITS.maxLogoDimension);
+    if (svg) pixels = await (await import('@/lib/image/svgPicture')).drawSvgPicture(await file.text(), BRAND_KIT_LIMITS.maxLogoDimension);
     else {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const header = probeStillLogoHeader(bytes);

@@ -48,6 +48,7 @@
         "image/bmp": [".bmp"],
         "image/avif": [".avif"],
         "image/tiff": [".tif", ".tiff"],
+        "image/svg+xml": [".svg"],
         "image/heic": [".heic"],
         "image/heif": [".heif", ".hif"],
         "image/x-adobe-dng": [".dng"],
