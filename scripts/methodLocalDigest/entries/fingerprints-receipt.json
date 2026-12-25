@@ -1,14 +1,14 @@
 {
-  "base": "619fd7e585b54511be11f20c3e1e14e308688110ce02598988c4b18227f8cb40",
-  "result": "c4a9799df58b454c60af6c8fbf0ec184c745261baee0aa91a95cce5cdd254c3f",
+  "base": "c4a9799df58b454c60af6c8fbf0ec184c745261baee0aa91a95cce5cdd254c3f",
+  "result": "7ba3d64ed50d146da8aa6ef6ed50fcaf665c8cc458bf06a594275ed121aa7691",
   "declarations": [
     {
-      "lane": "mb-u5-edges-goodoutline",
+      "lane": "mb-u5-fixmatch",
       "files": [
-        "src/lib/marketplace/outlineFromPhoto.ts"
+        "src/lib/pixelOps/filtersWasm.ts"
       ],
-      "kind": "identity-change",
-      "reason": "The outline mending no longer cuts into or holds an outline that is only a pixel off, and keeps highlights, stripes and thin joins that have the backdrop's colour. A saved Look can so release a photo it held, or keep an edge it cut."
+      "kind": "equivalent",
+      "reason": "Only the Match Color wrapper and its export match_color_rgba are gone; no Look calls them. filters.wasm was rebuilt from the same source without that function. Median, retinex, resize, NLM, Kuwahara, TV, anisotropic, XDoG, bilateral, SLIC, CLAHE, Catmull-Rom, detail-transfer composite and harmonic SOR gave the same bytes with the old and the new file on a smooth and a noisy picture, and inpaintSource.wasm.test.ts proves the patch search against JS bit for bit."
     }
   ]
 }

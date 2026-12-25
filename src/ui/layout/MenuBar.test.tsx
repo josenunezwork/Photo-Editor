@@ -1763,21 +1763,22 @@ describe('menu information architecture', () => {
 
     const bakedFilterRows = () => capturedMenu('Image').flatMap((item) => {
       if (item.label === 'Repair & Detail' || item.label === 'Artistic') {
-        return item.children?.filter((child) => child.label !== '-' && child.label !== MATCH_COLOR_COPY.menu) ?? [];
+        return item.children?.filter((child) => child.label !== '-' && !child.label.startsWith('Match Color')) ?? [];
       }
       return [];
     });
-    const referencePicker = () => capturedMenu('Image').find((item) => item.label === 'Repair & Detail')
-      ?.children?.find((item) => item.label === MATCH_COLOR_COPY.menu);
+    // Both add an adjustment, so they work on these layers too.
+    const matchColorRows = () => capturedMenu('Image').find((item) => item.label === 'Repair & Detail')
+      ?.children?.filter((item) => item.label.startsWith('Match Color')) ?? [];
     const cannyInPalette = () => [...registeredCommands.current].reverse()
       .find((command) => command.id === 'editor.image.canny-edges');
 
     const blocked = bakedFilterRows();
     const disabledReason = BAKED_FILTER_SOURCE_COPY[kind];
-    expect(blocked).toHaveLength(22);
+    expect(blocked).toHaveLength(21);
     for (const row of blocked) expect(row, row.label).toMatchObject({ disabled: true, disabledReason });
     expect(cannyInPalette()).toMatchObject({ enabled: false, disabledReason });
-    expect(referencePicker()).toMatchObject({ disabled: false });
+    expect(matchColorRows().map(({ label, disabled }) => [label, disabled])).toEqual([[MATCH_COLOR_COPY.menu, false], ['Match Color to Layer Below', false]]);
 
     act(() => useEditorStore.setState({ document: rasterDocument }));
     for (const row of bakedFilterRows()) expect(row.disabled, row.label).toBe(false);

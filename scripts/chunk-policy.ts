@@ -338,8 +338,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/whatsNew/whatsNewTable.tsx',
   ],
   'menu-rare-match-color': [
+    'src/ui/canvas/hooks/matchColorLook.ts',
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
-    'src/ui/canvas/pixelOps/matchColorRun.ts',
   ],
   'menu-rare-find-specks': [
     'src/lib/specks/speckAmount.ts',

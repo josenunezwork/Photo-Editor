@@ -9,7 +9,6 @@ type src/lib/photoNoise.ts -> src/lib/pixelOps/rgbaImage.ts
 type src/lib/pixelOutput.ts -> src/model/Document.ts
 type src/lib/wholeLayerFilterParams.ts -> src/lib/automation/recipe/editorCommands.ts
 value src/lib/autoEnhance.ts -> src/engine/ops/registry.ts
-value src/lib/matchColor.ts -> src/lib/pixelOps/filtersWasm.ts
 value src/lib/matchColor.ts -> src/model/LutAsset.ts
 value src/lib/poisson.ts -> src/tools/paint/healMembraneMultigrid.ts
 value src/lib/stampVisible.ts -> src/model/Document.ts

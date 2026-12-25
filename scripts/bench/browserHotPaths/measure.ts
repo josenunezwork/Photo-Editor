@@ -22,7 +22,6 @@ import { encodeTiff } from '@/lib/export/tiff';
 import { encodeWebpLossless } from '@/lib/export/webpLossless';
 import { measurePhoto } from '@/lib/library/photoMeasurements';
 import { plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
-import { matchColor } from '@/lib/matchColor';
 import { filtersWasmCallCount } from '@/lib/pixelOps/filtersWasm';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { refinementMask } from '@/lib/selection/refinementMask';
@@ -184,8 +183,6 @@ function registryPaths(): HotPath[] {
 
 const ENC = 'export encoder worker (encoderWorker)';
 const otherPaths: readonly HotPath[] = [
-  { id: 'matchColor', group: 'filter', sizes: 'mp', runsOn: W, shape: 'float-simd', estRatio: 2.5, note: 'Lab statistics of target and reference, then a per-pixel Lab transfer',
-    prepare: (size) => { const t = carve(size, 7), r = carve(MP_SIZES[0]!.width > size.width ? size : MP_SIZES[0]!, 11); return () => matchColor(t, r); } },
   { id: 'export.tiff', group: 'export', sizes: 'mp', runsOn: ENC, shape: 'memory-bound', estRatio: 1.5, note: 'TIFF writer: byte shuffles + deflate (fflate, JS)', prepare: (size) => { const p = bytes(size); return () => encodeTiff(p); } },
   { id: 'export.bmp', group: 'export', sizes: 'mp', runsOn: ENC, shape: 'memory-bound', estRatio: 1.1, note: 'BMP writer: BGR row copy, no compression', prepare: (size) => { const p = bytes(size); return () => encodeBmp(p); } },
   { id: 'export.pdf-rgba', group: 'export', sizes: 'mp', runsOn: ENC, shape: 'memory-bound', estRatio: 1.5, note: 'PDF with an RGB+SMask image stream (deflate)', prepare: (size) => { const p = bytes(size); return () => encodePdf({ kind: 'rgba', pixels: p }); } },
