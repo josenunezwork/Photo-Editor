@@ -141,7 +141,7 @@ export function findSubjectOpenings(mask: Uint8Array, { width: w, height: h, dat
     const apart: number[] = [];
     for (const i of cells) {
       const x = i % w, y = (i - x) / w;
-      for (const [d, most] of [[-1, x], [1, w - 1 - x], [-w, y], [w, h - 1 - y]] as const) {
+      for (const [d, most, back] of [[-1, x, w - 1 - x], [1, w - 1 - x, x], [-w, y, h - 1 - y], [w, h - 1 - y, y]] as const) {
         if (label[i + d] === id) continue;
         rim += 1;
         if (data[i * 4]! + data[i * 4 + 1]! + data[i * 4 + 2]! >= grey * 3 * (1 - SAME_LIGHT * 2)) lit += 1;
@@ -153,7 +153,7 @@ export function findSubjectOpenings(mask: Uint8Array, { width: w, height: h, dat
           // Past the soft rim of the product, to plain backdrop.
           let j = i + d * k;
           for (let more = 0; more < 3 && k + more < most && mask[j]! > 4; more += 1) j += d;
-          apart.push(step(i - d * 2, j + (k + 4 < most ? d * 2 : 0)));
+          apart.push(step(i - d * Math.min(2, back), j + (k + 4 < most ? d * 2 : 0)));
           break;
         }
       }
