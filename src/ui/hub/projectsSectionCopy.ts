@@ -1,5 +1,6 @@
 import type { LibraryHydrationFailure } from '@/state/libraryStore';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { snapshotStorageUnavailableMessage } from '@/ui/projects/projectSnapshotModel';
 import type { HubProjectStatusKind } from './hubProjectStatus';
 
@@ -94,7 +95,7 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
       case 'blocked':
         return 'Another GIMPshop Web tab has the library database open. Close that tab, then try again.';
       case 'unknown':
-        return 'Reload the page, then choose Try Again.';
+        return `Reload the page, then choose Try Again. If that fails too, quit ${savesGoStraightToDownloads() ? 'GIMPshop' : 'your browser'} and open it again.`;
     }
   },
   /**
