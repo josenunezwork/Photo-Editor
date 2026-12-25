@@ -21,7 +21,7 @@ export interface SmallPhotoSource {
   readonly renderer: SubjectPhotoRenderer & {
     createDraftThumbnailSampler(document: Document, longEdge: number): DraftThumbnailSampler | null;
     /** The photo itself, as a Look is fitted to it. */
-    captureCompositeSample?(document: Document, maxEdge: number): ReadbackPixels;
+    captureCompositeSample?(document: Document, maxEdge: number, averaged?: boolean): ReadbackPixels;
   };
   /** A stroke, drag or unfinished edit is live, so pictures wait. */
   readonly isBusy: () => boolean;

@@ -5,13 +5,24 @@ import { applyTextSplice, type TextSplice } from './textSplice';
 
 import type { TextContent } from '@/model/Layer';
 
+import type { ReadableText } from './readableText';
+import { textBoxGrownToWords } from './textBoxGrowth';
+import { textKeptInPlace, withQuietLines } from './textStyleOnPhoto';
+import type { TextStylePreset } from './textStylePresets';
+
 const MAX_DRAFT_HISTORY_FRAMES = 100;
+/** What a style's quiet lines set for themselves. */
+const QUIET_FIELDS = ['bold', 'fontSize', 'fontWeight', 'letterSpacing'] as const;
 
 export interface TextDraftFrame {
   readonly currentText: TextContent;
   readonly selection: TextInputSelection;
   /** Number of ordered session splices needed to recreate this exact frame. */
   readonly spliceCount: number;
+  /** The shadow that keeps the words readable. */
+  readonly readable?: ReadableText | null;
+  /** The style chosen during this edit, while it still shapes lines to come: a headline's second line is typed quiet. */
+  readonly style?: TextStylePreset;
 }
 
 interface TextDraftCompositionCheckpoint {
@@ -43,10 +54,10 @@ function boundedPast(past: readonly TextDraftFrame[], frame: TextDraftFrame): re
   return next.length > MAX_DRAFT_HISTORY_FRAMES ? next.slice(next.length - MAX_DRAFT_HISTORY_FRAMES) : next;
 }
 
-export function createTextDraftSession(text: TextContent, selection: TextInputSelection): TextDraftSession {
+export function createTextDraftSession(text: TextContent, selection: TextInputSelection, readable: ReadableText | null = null, style?: TextStylePreset): TextDraftSession {
   return {
     composition: null,
-    current: { currentText: text, selection, spliceCount: 0 },
+    current: { currentText: text, readable, selection, spliceCount: 0, style },
     future: [],
     past: [],
     splices: [],
@@ -63,15 +74,17 @@ export function setTextDraftSelection(session: TextDraftSession, selection: Text
   return { ...session, current: { ...session.current, selection } };
 }
 
-/** Applies one exact native mutation, retaining the complete styled result. */
-export function applyTextDraftMutation(session: TextDraftSession, mutation: TextInputMutation): TextDraftMutationResult {
+/** Applies one exact native mutation, retaining the complete styled result. A box the words outgrow gets taller, down to `roomBelow`. */
+export function applyTextDraftMutation(session: TextDraftSession, mutation: TextInputMutation, roomBelow = 0): TextDraftMutationResult {
   const before = { ...session.current, selection: mutation.selectionBefore };
   const applied = applyTextSplice(before.currentText, mutation.splice);
   if (!applied.ok || applied.text.content !== mutation.afterValue) return { ok: false };
 
   const splices = [...session.splices.slice(0, before.spliceCount), mutation.splice];
+  const typed = keepTextLinesInPlace(before.currentText, before.style ? withQuietLines(applied.text, before.style) : applied.text);
   const current: TextDraftFrame = {
-    currentText: keepTextLinesInPlace(before.currentText, applied.text),
+    ...before,
+    currentText: textBoxGrownToWords(before.currentText, typed, roomBelow),
     selection: mutation.selectionAfter,
     spliceCount: splices.length,
   };
@@ -152,7 +165,7 @@ export function redoTextDraft(session: TextDraftSession): TextDraftSession {
 
 export type TextDraftLayout = Partial<Pick<
   TextContent,
-  'x' | 'y' | 'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize' | 'fontFamily' | 'bold' | 'fontWeight' | 'italic' | 'align' | 'lineHeight' | 'letterSpacing' | 'color'
+  'caps' | 'x' | 'y' | 'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize' | 'fontFamily' | 'bold' | 'fontWeight' | 'italic' | 'align' | 'lineHeight' | 'letterSpacing' | 'color'
 >>;
 
 /** The same words in another size and place, letters with a size of their own included. `coalesce` as in `updateTextDraftLayout`. */
@@ -162,6 +175,17 @@ export function resizeTextDraft(session: TextDraftSession, text: TextContent, co
   return {
     ...session,
     current: { ...session.current, currentText: text },
+    future: [],
+    past: coalesce && session.past.length > 0 ? session.past : boundedPast(session.past, session.current),
+  };
+}
+
+/** Puts a style or a shadow on the draft as one Undo step. */
+export function dressTextDraft(session: TextDraftSession, worn: Pick<TextDraftFrame, 'currentText' | 'readable' | 'style'>, coalesce = false): TextDraftSession {
+  if (session.composition) return session;
+  return {
+    ...session,
+    current: { ...session.current, ...worn },
     future: [],
     past: coalesce && session.past.length > 0 ? session.past : boundedPast(session.past, session.current),
   };
@@ -188,7 +212,7 @@ function styledDraftText(
 export function updateTextDraftLayout(
   session: TextDraftSession,
   patch: TextDraftLayout,
-  options?: { readonly coalesce?: boolean; readonly range?: TextFormatRange | null; readonly onRefused?: (reason: TextRunFormatFailure) => void },
+  options?: { readonly coalesce?: boolean; readonly range?: TextFormatRange | null; readonly roomBelow?: number; readonly onRefused?: (reason: TextRunFormatFailure) => void },
 ): TextDraftSession {
   if (session.composition) return session;
   const resolvedPatch: TextDraftLayout = {
@@ -199,13 +223,18 @@ export function updateTextDraftLayout(
   const currentText = session.current.currentText;
   const styled = styledDraftText(currentText, resolvedPatch, options?.range ?? null);
   if (!styled.ok) { options?.onRefused?.(styled.reason); return session; }
-  const nextText = styled.text;
+  const { style } = session.current;
+  const range = options?.range ?? null;
+  const dressed = !range && style ? withQuietLines(styled.text, style) : styled.text;
+  const aligned = patch.x === undefined ? textKeptInPlace(currentText, dressed) : dressed;
+  const nextText = patch.boxHeight === undefined && patch.boxWidth === undefined ? textBoxGrownToWords(currentText, aligned, options?.roomBelow ?? 0) : aligned;
   const changed = (Object.keys(nextText) as Array<keyof TextContent>).some((key) => !Object.is(currentText[key], nextText[key]));
   if (!changed) return session;
   const coalesce = options?.coalesce === true && session.past.length > 0;
   return {
     ...session,
-    current: { ...session.current, currentText: nextText },
+    // Letters sized by hand keep their size: the style no longer shapes the lines typed after them.
+    current: { ...session.current, currentText: nextText, ...(range && QUIET_FIELDS.some((field) => patch[field] !== undefined) ? { style: undefined } : {}) },
     future: [],
     past: coalesce ? session.past : boundedPast(session.past, session.current),
   };
