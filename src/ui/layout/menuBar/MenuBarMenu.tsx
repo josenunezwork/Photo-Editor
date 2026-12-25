@@ -56,7 +56,7 @@ export const MenuBarMenu = memo(function MenuBarMenu({
       tabIndex={isActive ? 0 : -1}
       type="button"
     >
-      {label}{label === 'Help' ? <WhatsNewDot /> : null}
+      {label === 'Help' ? <>{label}<WhatsNewDot /></> : label}
     </button>
   ), [index, isActive, label, prepareIcons, onTriggerFocus, onTriggerKeyDown, onTriggerPointerEnter, triggerRef]);
   const beforeSelect = useCallback((item: DropdownItem) => admit(label, item), [admit, label]);

@@ -39,8 +39,8 @@ function readyCommand(id: string) {
 
 const SECOND_SAMPLE = { url: secondSampleUrl, fileName: 'Hills.jpg' };
 
-/** Specks and one scratch, as fractions of the photo and a radius in its pixels. */
-const DUST = [[0.16, 0.2, 2.4], [0.31, 0.11, 1.8], [0.44, 0.31, 2.8], [0.63, 0.16, 2], [0.78, 0.27, 2.6], [0.9, 0.12, 1.8], [0.12, 0.47, 2.2], [0.86, 0.5, 2.4]] as const;
+/** Specks that Find Specks rings at its first setting, as fractions of the photo and a radius in its pixels. */
+const DUST = [[0.16, 0.2, 2.4], [0.31, 0.11, 1.8], [0.44, 0.31, 2.8], [0.63, 0.16, 2], [0.9, 0.12, 1.8], [0.12, 0.47, 2.2], [0.86, 0.5, 2.4]] as const;
 
 /** The sample as it might come off a dusty table, so that cleaning it shows something. */
 async function dustySampleFile(): Promise<File> {
