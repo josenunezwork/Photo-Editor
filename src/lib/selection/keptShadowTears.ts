@@ -8,6 +8,8 @@ interface Box { readonly x0: number; readonly x1: number; readonly y0: number; r
 const SHADOW_TEAR_STEP = 0.05;
 /** Tears per pixel of product outline past which the shadow is not kept. On 371 pictures whole ones measured under 0.08, torn ones 0.13 to 1.6 and one 0.09. */
 const SHADOW_TEAR_MAX = 0.1;
+/** The same for shade kept as Prepare keeps it. On 96 pictures accepted shadows measured under 0.004, torn ones 0.047 to 0.33. */
+const PREPARED_TEAR_MAX = 0.03;
 
 type ShadeReaders = Pick<typeof frameRenderHelpersForTest,
   'filterKeptStudioShadowField' | 'keptShadeWeight' | 'lumaDropAgainstSweep' | 'measureAgainstSweep' | 'reachBounds' | 'sampleSweepAt' | 'squaredDistanceLean'>;
@@ -25,8 +27,15 @@ const ramp = (from: number, to: number, value: number): number => {
  * Asked on the sweep model's own grid and never on the output's: a reduced draft carries that very grid, so the draft and
  * the full-size picture get one answer. The shade itself is read as `frameSubjectOnBackground` reads it.
  */
-export function keptShadowIsTorn(input: Pick<FramedSubjectInput, 'width' | 'height' | 'rgba' | 'subjectAlpha' | 'refractiveTrimap'>,
-  sweep: NonNullable<FramedSubjectInput['sweep']>, read: ShadeReaders): boolean {
+export function keptShadowIsTorn(input: ShadowPhoto, sweep: Sweep, read: ShadeReaders, asPrepared = false): boolean {
+  return keptShadowTears(input, sweep, read, asPrepared) > (asPrepared ? PREPARED_TEAR_MAX : SHADOW_TEAR_MAX);
+}
+
+type ShadowPhoto = Pick<FramedSubjectInput, 'width' | 'height' | 'rgba' | 'subjectAlpha' | 'refractiveTrimap'>;
+type Sweep = NonNullable<FramedSubjectInput['sweep']>;
+
+/** Tears per pixel of product outline. `asPrepared` reads the shade as Prepare keeps it: all or nothing, where the sweep model marks shadow. */
+export function keptShadowTears(input: ShadowPhoto, sweep: Sweep, read: ShadeReaders, asPrepared: boolean): number {
   const { width, height } = sweep, size = { width, height }, n = width * height;
   const alpha8 = areaAverageAlpha(input.subjectAlpha, input.width, input.height, width, height);
   const alpha = new Float32Array(n), half = new Uint8Array(n);
@@ -38,7 +47,7 @@ export function keptShadowIsTorn(input: Pick<FramedSubjectInput, 'width' | 'heig
     const x = i % width, y = (i - x) / width;
     left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = y;
   }
-  if (right < 0) return false;
+  if (right < 0) return 0;
   const tall = bottom + 1 - top;
   const maxReach = Math.max(8, Math.round(Math.max(right + 1 - left, tall) * 0.065));
   const distSq = read.squaredDistanceLean(half, width, height), reach = read.reachBounds(distSq, width, height, maxReach * maxReach);
@@ -57,10 +66,11 @@ export function keptShadowIsTorn(input: Pick<FramedSubjectInput, 'width' | 'heig
       const low = measured[1]!, high = measured[2]!, drop = Math.max(0, 1 - measured[0]! / 3);
       if (high <= 1.02 && high - low <= 0.08) srgbDrop[i] = read.lumaDropAgainstSweep(rgba, p, backdrop);
       seen[i] = drop * (1 - ramp(maxReach * 0.45, maxReach, d)) * ramp(deadband, deadband * 2.8, drop) * grounding * (1 - alpha[i]!);
-      kept[i] = seen[i]! * read.keptShadeWeight(rgba, p, backdrop, low, high, true);
+      if (asPrepared && !sweep.sweepShadow[i]) continue;
+      kept[i] = seen[i]! * read.keptShadeWeight(rgba, p, backdrop, low, high, !asPrepared);
     }
   }
-  read.filterKeptStudioShadowField({ darkening: kept, srgbDrop, alpha, distSq, maxReach, productTop: top, productBottom: bottom + 1,
+  if (!asPrepared) read.filterKeptStudioShadowField({ darkening: kept, srgbDrop, alpha, distSq, maxReach, productTop: top, productBottom: bottom + 1,
     refractiveTrimap: input.refractiveTrimap, width, height, reach });
   let tears = 0, outline = 0;
   const step = (i: number, j: number): void => {
@@ -76,7 +86,7 @@ export function keptShadowIsTorn(input: Pick<FramedSubjectInput, 'width' | 'heig
       if (y + 1 < height) step(i, i + width);
     }
   }
-  return tears > outline * SHADOW_TEAR_MAX;
+  return outline ? tears / outline : 0;
 }
 
 /** The 3x3 mean of the luma darkening outside the product, whose own pixels never count. */
