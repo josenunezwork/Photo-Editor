@@ -4015,7 +4015,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   /** Read when the notice's button is pressed; the openers are made after the one that shows it. */
   const projectPhotoOpenersRef = useRef<Pick<CanvasActions, 'closeDocumentTab' | 'openFileByMode' | 'openLibrarySnapshotInTab' | 'showToast' | 'switchDocumentTab'> | null>(null);
   const tabShowingFile = useCallback((file: File, handle: FileSystemFileHandle | null | undefined): Promise<string | null> => (
-    handle && switchDocumentTab ? findTabShowingFile(file, handle, documentTabsRef.current, activeDocumentTabIdRef.current, documentFileHandlesRef.current,
+    switchDocumentTab ? findTabShowingFile(file, handle, documentTabsRef.current, activeDocumentTabIdRef.current, documentFileHandlesRef.current,
       (documentId) => getProjectDocumentLink(documentId) !== undefined || detachedProjectPhotos.has(documentId)) : Promise.resolve(null)
   ), [activeDocumentTabIdRef, documentFileHandlesRef, documentTabsRef, switchDocumentTab]);
 
@@ -4042,7 +4042,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
   const openFileByMode = useCallback(
     async (file: File, mode: FilePickerMode, options: BatchOpenFileOptions = {}, handle?: FileSystemFileHandle): Promise<OpenFileResult> => {
-      if (options.goToOpenTab && mode === 'open' && handle && switchDocumentTab && !useDocumentTabsStore.getState().busy) {
+      if (options.goToOpenTab && mode === 'open' && switchDocumentTab && !useDocumentTabsStore.getState().busy) {
         const tabId = await tabShowingFile(file, handle);
         if (tabId) {
           clearHubOpenTransitionFrame();
@@ -4050,11 +4050,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           await switchDocumentTab(tabId);
           if (activeDocumentTabIdRef.current !== tabId) return createOpenFileResult(false);
           useEditorStore.getState().setHubOpen(false);
-          await rememberReopenedFile(file, handle);
+          if (handle) await rememberReopenedFile(file, handle);
+          else useEditorStore.getState().rememberRecentFile(file.name, recentKindOf(file));
           showToast(IO_COPY.alreadyOpen(file.name), 'info');
           return createOpenFileResult(true);
         }
-        rememberOpenedFileHandle(file, handle);
+        if (handle) rememberOpenedFileHandle(file, handle);
       }
       // Every successful same-name open participates in ordering, including a
       // hidden-input/drop open with no File System Access handle. Otherwise a
