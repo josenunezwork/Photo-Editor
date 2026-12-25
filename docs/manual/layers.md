@@ -28,7 +28,7 @@ layers, the badge is not drawn; the tooltip and the tab's accessible name keep t
 
 To reach the panel from the keyboard or the menus:
 
-- **Window ▸ Panels ▸ Layers** in Essentials, where a tick marks the panel that is showing. In Pro the same entry reads **Window ▸ Panels ▸ Layers** (a checkable toggle).
+- **Window ▸ Panels ▸ Layers** in Essentials, where a tick marks the panel that is showing. In Pro the same entry hides or shows the panel; a tick means it is in the dock, open or folded.
   (The "… in Pro" / "… in Pro Workspace" wording belongs to the Pro-only panels — Automation, Scopes,
   Navigator, Channels, and Project — never to Layers.)
 - **Window ▸ Go to Panel ▸ Go to Layers Panel** selects Layers and moves keyboard focus to its Pro header or
@@ -240,6 +240,8 @@ From the **Layer** menu, with more options:
 - **Layer ▸ Groups ▸ New Group…** opens a dialog with a **Name** field; the name is required. Its summary
   reads `… · Group layer · Empty, blends with layers below · 1600 × 1000 px`.
 - **Layer ▸ Add Text Layer…**
+- **Layer ▸ Add Badge…** puts a price, a discount or a "New" on the photo; see
+  [Badges](text-and-vector.md#badges).
 - **Layer ▸ Add Contact Shadow** adds a grounded contact shadow below the active raster layer.
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels Adjustment Layer**,
   **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**, and **New White Balance Adjustment Layer**.
@@ -400,6 +402,22 @@ Rules worth knowing:
   one ordered block; an unselected clipped layer is never dragged along.
 - If other layers are clipped to the layer you are deleting, the confirmation says so before you
   commit: the lowest one is released onto the backdrop and the rest re-anchor to it.
+
+### Photo frames and layouts
+
+A photo frame is a shape layer with a photo clipped to it, so a project with frames opens like any other.
+
+- **File ▸ New from Photos…** makes a new image from a layout: two, three or four photos, one large with
+  three small, before / after with a dividing line, or a row. **Gap** (or **Line**), **Margin** and
+  **Corners** act on the preview while you drag; the background is a color or none.
+- **Layer ▸ New Frame** adds one rectangle, rounded or circle frame, in the selection's box if there is one.
+- Drop or paste a photo and it fills the frame. Several photos fill the empty frames in order. A photo
+  dropped on a full frame replaces the one in it, as one Undo step.
+- With the **Move** tool, drag one frame's photo onto another frame to swap them. Double-click a frame to
+  move and scale the photo inside it, or, when it is empty, to choose a photo.
+- **Layer ▸ Change Photo Layout…** rearranges the frames that are there. The photos keep their order.
+
+"Drop a photo" is a hint over the canvas. An empty frame is exported in its own color, white at first.
 
 ### Reviewing a clipping relationship change
 

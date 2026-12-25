@@ -9,6 +9,7 @@ import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } fro
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { OPEN_BATCH_INFO_POLICY } from '@/ui/canvas/hooks/openImportCopy';
 import { useDocumentIO } from '@/ui/canvas/hooks/useDocumentIO';
 import { INGEST_SKIP_REASONS } from '@/lib/library/bulkIngestSummary';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice } from '@/ui/projects/folderScanCopy';
@@ -433,7 +434,7 @@ it('openFolderPicker still opens tabs with hubOpen true', async () => {
   await result.current.openFolderPicker();
   expect(entries.filter(entry => entry.getFile.mock.calls.length > 0)).toHaveLength(200);
   expect(openImage).toHaveBeenCalledTimes(MAX_DOCUMENT_TABS);
-  expect(showToast).toHaveBeenCalledWith(folderScanLimitNotice('tabs'), 'info');
+  expect(showToast).toHaveBeenCalledWith(folderScanLimitNotice('tabs'), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
   expect(getPendingDropProjectCount()).toBe(0);
   expect(useLibraryStore.getState()).toMatchObject({ hubSection: 'start', hubProjectId: 'previous' });
 });

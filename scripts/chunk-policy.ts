@@ -118,6 +118,15 @@ export const WORK_RECOVERY_SOURCE_PATHS = Object.freeze([
  * `import()`. The search words have their own chunk because Ask reads them and must not load the palette for them.
  */
 export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
+  'menu-rare-badges': [
+    'src/lib/badge/badgeColors.ts',
+    'src/lib/badge/badgeDesigns.ts',
+    'src/lib/badge/badgeWords.ts',
+    'src/lib/badge/calmCorner.ts',
+    'src/ui/badges/BadgePanel.tsx',
+    'src/ui/badges/makeBadge.ts',
+  ],
+  'menu-rare-words-in-shape': ['src/state/textInShape.ts'],
   'menu-rare-command-words': [
     'src/lib/command/commandAliases.ts',
     'src/lib/command/commandPalette.ts',
@@ -232,6 +241,11 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/savedSelectionReturn.ts',
   ],
   'menu-rare-shortcuts': ['src/ui/dialogs/ShortcutsDialog.tsx'],
+  'menu-rare-photo-layout': [
+    'src/lib/layer/photoLayouts.ts',
+    'src/ui/dialogs/PhotoLayoutDialog.tsx',
+    'src/ui/dialogs/photoLayoutCopy.ts',
+  ],
   'menu-rare-match-color': [
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
     'src/ui/canvas/pixelOps/matchColorRun.ts',
@@ -258,11 +272,19 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/ui/automation/shared/EditorCommandRegistry.tsx',
 ] as const;
 
+/** Mend Cut-Out works on what the subject finder found, so it is stored with it and not in every install. */
+const CUTOUT_MEND_SOURCE_PATHS = [
+  'src/tools/paint/cutoutMend.ts',
+  'src/ui/canvas/segmentation-lazy/CutoutMendPanel.tsx',
+  'src/ui/canvas/segmentation-lazy/cutoutMendCopy.ts',
+] as const;
+
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
 export const AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS = Object.freeze([
   ...AUTOMATION_RUNTIME_SOURCE_PATHS.map((path) => ({ chunk: 'AutomationRoot', match: 'exact' as const, path })),
   ...WORK_RECOVERY_SOURCE_PATHS.map((path) => ({ chunk: 'work-recovery', match: 'exact' as const, path })),
   ...START_UP_SHARED_SOURCE_PATHS.map((path) => ({ chunk: 'start-up-shared', match: 'exact' as const, path })),
+  ...CUTOUT_MEND_SOURCE_PATHS.map((path) => ({ chunk: 'local-segmentation', match: 'exact' as const, path })),
   ...Object.entries(BACKGROUND_FEATURE_SOURCE_PATHS).flatMap(([chunk, paths]) =>
     paths.map((path) => ({ chunk, match: 'exact' as const, path }))),
 ]);
@@ -450,6 +472,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/layer/layerTransform.ts',
   'src/lib/layer/layerUngroup.ts',
   'src/lib/layer/layerWorkflowFilters.ts',
+  'src/lib/layer/photoFrame.ts',
   'src/lib/library/imageCollectionSchema.ts',
   'src/lib/library/imageCollectionTransactions.ts',
   'src/lib/library/libraryDb.ts',
@@ -554,9 +577,12 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/effectDraft.ts',
   'src/state/effectStateHelpers.ts',
   'src/state/history.ts',
+  'src/state/graphicsMemoryNotice.ts',
   'src/state/layerOpacityDraft.ts',
   'src/state/layerStateHelpers.ts',
   'src/state/libraryStore.ts',
+  'src/state/memoryLimitNotice.ts',
+  'src/state/memoryRefusalNotices.ts',
   'src/state/parkedTabCommands.ts',
   'src/state/savedSelectionHistory.ts',
   'src/state/selectionMemoryBilling.ts',
@@ -572,6 +598,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/layerStyleSelectionSlice.ts',
   'src/state/slices/layerStyleSlice.ts',
   'src/state/slices/layerThumbnailSlice.ts',
+  'src/state/slices/photoFrameSlice.ts',
   'src/state/slices/presetSlices.ts',
   'src/state/slices/quickMaskSlice.ts',
   'src/state/slices/recentFilesSlice.ts',

@@ -1,6 +1,6 @@
 # Painting, filling, and retouching
 
-**Quick start:** select an unlocked raster layer or mask, choose the tool, check Tool Options, and make a short test stroke before working across the image.
+**Quick start:** select an unlocked pixel layer or mask, choose the tool, check Tool Options, and make a short test stroke before working across the image.
 
 This chapter covers every tool that writes pixels with a pointer gesture: Brush, Pencil, Eraser,
 Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and
@@ -71,7 +71,7 @@ and then hold Shift.
 
 ### Painting into one channel
 
-In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels** makes that channel
+In the Pro workspace, selecting a channel row in the **Channels** panel makes that channel
 the paint target: Brush, Pencil, Eraser, Bucket Fill, Dodge / Burn and Sponge then write only that
 channel and leave the others exactly as they were, whether or not the canvas is showing the
 single-channel grayscale view. Gradient, Clone, Healing Brush, Blur / Sharpen, Smudge and Liquify are
@@ -671,7 +671,7 @@ selection untouched, and both preserve the layer's alpha.
 
 Their refusals are explicit:
 
-- *Select an unlocked raster layer to fill.*
+- *Select an unlocked pixel layer to fill.*
 - *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.*
 - *The selection does not overlap the active layer.*
 - *No selected pixels on the active layer.*

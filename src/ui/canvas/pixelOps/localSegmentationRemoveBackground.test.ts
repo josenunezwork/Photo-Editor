@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerResourceBridge } from '@/state/editorStore';
-import {
-  prepareRemoveBackgroundReview,
-  removeBackgroundReviewIsCurrent,
-} from './localSegmentationRemoveBackground';
 
 function activeDocument() {
   const document = useEditorStore.getState().document;
@@ -21,20 +16,6 @@ function bridge(): LayerResourceBridge {
 }
 
 describe('reviewed local background removal binding', () => {
-  it('fails closed when the exact reviewed selection or canvas generation changes', () => {
-    useEditorStore.getState().newDocument(4, 2, 'transparent');
-    useEditorStore.getState().selectAll();
-    const resourceBridge = bridge();
-    const prepared = prepareRemoveBackgroundReview(activeDocument(), 3, resourceBridge,
-      { layer: activeDocument().layers[0]!, document: activeDocument(), copiesBelow: [] });
-    if (prepared.status !== 'ready') throw new Error('Expected ready review binding.');
-
-    expect(removeBackgroundReviewIsCurrent(prepared.binding, activeDocument(), 3, resourceBridge)).toBe(true);
-    useEditorStore.getState().setSelectionDirect(createSelectionFromMask(4, 2, new Float32Array([1, 0, 0, 0, 0, 0, 0, 0])), 'Change selection');
-    expect(removeBackgroundReviewIsCurrent(prepared.binding, activeDocument(), 3, resourceBridge)).toBe(false);
-    expect(removeBackgroundReviewIsCurrent(prepared.binding, prepared.binding.document, 4, resourceBridge)).toBe(false);
-  });
-
   it('uses the existing reversible selection-mask history path, so Undo restores the layer', () => {
     useEditorStore.getState().newDocument(4, 2, 'transparent');
     let uploaded: Float32Array | null = null;

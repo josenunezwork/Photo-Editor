@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import type { EditorNotification } from '@/lib/platform/notifications';
+import { notificationsInTurn, type EditorNotification } from '@/lib/platform/notifications';
 import { notificationAutoDismissDelay } from '@/lib/platform/notificationTiming';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
@@ -37,7 +37,7 @@ function PlainNotices({ active, onDismiss, onRetry }: Pick<NotificationCenterPro
     window.addEventListener('online', onRetry);
     return () => window.removeEventListener('online', onRetry);
   }, [onRetry]);
-  return <EditorNotice>{liveNotificationSlice(active).shown.map(notice => <PlainNotice key={notice.id} notice={notice} onDismiss={onDismiss} />)}</EditorNotice>;
+  return <EditorNotice>{liveNotificationSlice(notificationsInTurn(active)).shown.map(notice => <PlainNotice key={notice.id} notice={notice} onDismiss={onDismiss} />)}</EditorNotice>;
 }
 
 /**

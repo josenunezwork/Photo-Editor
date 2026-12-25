@@ -37,7 +37,7 @@ export interface ManagementWorkflowProps {
 export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit, renewed }: ManagementWorkflowProps) {
   const [view, setView] = useState<ManagementView>(() => {
     const rows = managementRows(request);
-    return { decision: {}, rows, selectedId: rows[0]?.id ?? '', name: rows[0]?.name ?? '', composing: false, deleting: false,
+    return { decision: {}, rows, selectedId: rows[0]?.id ?? '', name: rows[0]?.name ?? '', composing: false,
       ready: false, hold: 'away', message: null, outcome: null, documentName: request.document.deref()?.name ?? '' };
   });
   const visitRef = useRef<Visit | null>(null);
@@ -146,11 +146,11 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the body admits one cold-load visit; native request renewal preserves its drafts
   }, []);
 
-  const change = useCallback((patch: { selectedId?: string; name?: string; composing?: boolean; deleting?: boolean }) => {
+  const change = useCallback((patch: { selectedId?: string; name?: string; composing?: boolean }) => {
     const visit = visitRef.current;
     if (!visit || visit.dispatch) return;
     const selected = patch.selectedId === undefined ? null : visit.view.rows.find((row) => row.id === patch.selectedId);
-    publish(visit, { ...visit.view, ...patch, ...(selected ? { name: selected.name, composing: false, deleting: false } : {}), decision: {}, ...(visit.view.ready ? { message: null } : {}) });
+    publish(visit, { ...visit.view, ...patch, ...(selected ? { name: selected.name, composing: false } : {}), decision: {}, ...(visit.view.ready ? { message: null } : {}) });
   }, [publish]);
 
   /** Reads the list again. False while it cannot yet; `byPerson` answers for another photo or an unconfirmed change. */
@@ -190,7 +190,7 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
     // A name being typed stays; a Delete being confirmed stays only when the entry it names is still the same one.
     const typed = kept !== undefined && visit.view.name !== before?.name;
     publish(visit, { ...visit.view, decision: {}, rows, selectedId: selected?.id ?? '',
-      name: typed ? visit.view.name : selected?.name ?? '', deleting: visit.view.deleting && samePhoto && !changed,
+      name: typed ? visit.view.name : selected?.name ?? '',
       documentName: after.document?.name ?? '', composing: false, ready: true, hold: null, message: changed ? RETURN.changed : null });
     return true;
   }, [publish, renew, renewed, surfaceRef, watch]);
@@ -207,7 +207,7 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
   const apply = useCallback((kind: 'rename' | 'delete', decision: object) => {
     const visit = visitRef.current;
     if (!visit || visit.retired || visit.dispatch || !visit.view.ready || visit.view.composing || visit.view.decision !== decision
-      || (kind === 'delete' && !visit.view.deleting) || !visit.drain()) return;
+      || !visit.drain()) return;
     const claim = visit.claim, before = useEditorStore.getState(), document = before.document;
     const row = visit.view.rows.find((entry) => entry.id === visit.view.selectedId);
     if (!claim || !document || !row || !exactManagementClaim(claim, before)) { retire(visit); return; }
@@ -257,7 +257,7 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
       if (!safeRefusal) retire(visit, 'person');
       return;
     }
-    publish(visit, { ...visit.view, ready: false, message: null, deleting: false, outcome: managementApplied(kind, row.slot, row.name, name, document.name) });
+    publish(visit, { ...visit.view, ready: false, message: null, outcome: managementApplied(kind, row.slot, row.name, name, document.name) });
     const fresh = renew(visit, after, claim);
     visit.stop();
     const nextState = useEditorStore.getState(), nextClaim = fresh ? captureManagementClaim(nextState, fresh) : null;

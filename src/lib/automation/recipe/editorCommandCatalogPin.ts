@@ -213,6 +213,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Image', id: 'editor.image.trim', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Trim' },
   { group: 'Image', id: 'editor.image.tritone', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Tritone' },
   { group: 'Image', id: 'editor.image.vibrance', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Vibrance' },
+  { group: 'Layer', id: 'editor.layer.add-badge', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Add Badge' },
   { group: 'Layer', id: 'editor.layer.add-black-layer-mask', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Hide All' },
   { group: 'Layer', id: 'editor.layer.add-contact-shadow', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Add Contact Shadow' },
   { group: 'Layer', id: 'editor.layer.add-layer-bounds-to-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Add Layer Bounds to Selection' },

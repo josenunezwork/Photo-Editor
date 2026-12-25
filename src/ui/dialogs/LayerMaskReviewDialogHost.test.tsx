@@ -29,7 +29,7 @@ vi.mock('./layerMaskReviewConfirm', async () => {
 });
 
 function review(extra: Partial<LayerMaskReview['facts']> = {}): LayerMaskReview {
-  return { visit: {}, documentId: 'document', layerId: 'product', operation: 'apply', phase: 'review', message: null,
+  return { visit: {}, documentId: 'document', layerId: 'product', phase: 'review', message: null,
     facts: { layerName: 'Product', documentName: 'Scene', path: '1. “Product”', kind: 'raster', enabled: true,
       effects: 0, styles: 0, passThrough: false, dependents: 0, base: null, ...extra },
     origin: { opener: null, panel: null, query: null, color: null, filterKey: null } };
@@ -60,16 +60,6 @@ describe('Apply Mask confirmation', () => {
     expect(screen.queryByText(COPY.effects(0))).toBeNull();
     expect(screen.queryByText(COPY.styles(0))).toBeNull();
     expect((screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement).type).toBe('submit');
-  });
-  it('names the layer a delete touches and draws Delete as the danger action', () => {
-    useLayerMaskReviewStore.setState({ review: { ...review({ enabled: false }), operation: 'delete' } });
-    render(<LayerMaskReviewDialogHost />);
-    expect(screen.getByText('The mask on “Product” is deleted. The layer is kept. You can undo this.')).toBeTruthy();
-    expect(COPY.deleteConfirmation('Product', true)).toContain('the areas it hides show again');
-    expect(screen.getByText(COPY.disabledDelete)).toBeTruthy();
-    const action = screen.getByRole('button', { name: COPY.delete });
-    expect(action.className).toContain('bg-danger-action');
-    expect(action.className.split(' ')).not.toContain('bg-action');
   });
   it('cancels on Escape', () => {
     useLayerMaskReviewStore.setState({ review: review({ effects: 1 }) });

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
+import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { findLookAgain } from '@/lib/effect/findLookAgain';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
@@ -18,10 +19,11 @@ import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCutoutMending } from '@/ui/canvas/cutoutMendState';
 
 import { NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
 import { NextStepsStrip } from './NextStepsStrip';
-import { COPY_SELECTED_ID } from './stepGlyphs';
+import { COPY_SELECTED_ID, MEND_SELECTION_ID } from './stepGlyphs';
 import { auditionPlace } from './useStepPreview';
 
 export interface NextStepsStripMountProps {
@@ -71,6 +73,7 @@ export function NextStepsStripMount({
   // underneath the draft, and its audition would replace the draft's pixels.
   const askOpen = useAgentWorkspaceStore(state => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
   const draftOnPhoto = useCanvasDraftPresent();
+  const cutoutMending = useCutoutMending();
   // Every suggestion would act on the document under text that is still being typed.
   const typingOnCanvas = useCanvasDraftHistoryStore((state) => state.draft !== null);
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
@@ -85,11 +88,16 @@ export function NextStepsStripMount({
   const auditionRef = useRef<{ layerId: string; presetId: string } | null>(null);
   const placeRef = useRef<{ hide: () => void } | null>(null);
 
-  // Copying only the selected area has no menu command of its own, so the strip is where it is offered.
+  // Copying only the selected area and mending its edge by brush have no menu command, so the strip is where they are offered.
   const steps = useMemo((): readonly ContextualCommandSuggestion[] => {
     if (!hasSelection) return suggestions;
-    const at = suggestions.findIndex(({ command }) => command.id === 'editor.layer.add-mask-from-selection') + 1;
+    // After Add Mask, or after whatever leads where a mask cannot be added: the first step is the one with words.
+    const at = Math.max(1, suggestions.findIndex(({ command }) => command.id === 'editor.layer.add-mask-from-selection') + 1);
     return [...suggestions.slice(0, at), {
+      command: { id: MEND_SELECTION_ID, title: SUBJECT_SELECTION_COPY.mend, group: 'Select', enabled: true, run: () => canvasActionsRef.current?.mendSelection() },
+      label: SUBJECT_SELECTION_COPY.mend,
+      rationale: SUBJECT_SELECTION_COPY.mendHint,
+    }, {
       command: {
         id: COPY_SELECTED_ID, title: CLIPBOARD_SELECTION_COPY.action, group: 'Edit', enabled: true,
         run: () => canvasActionsRef.current?.copyCompositeToClipboard(undefined, 'selection'),
@@ -146,7 +154,7 @@ export function NextStepsStripMount({
     }
   }, []);
 
-  if (!portal || !visible || draftOnPhoto || askOpen || typingOnCanvas) {
+  if (!portal || !visible || draftOnPhoto || cutoutMending || askOpen || typingOnCanvas) {
     return null;
   }
 
@@ -165,7 +173,7 @@ export function NextStepsStripMount({
       onMoreActions={onMoreActions}
       onPreview={previewSuggestion}
       onRun={(suggestion) => {
-        if (suggestion.command.id === COPY_SELECTED_ID) void suggestion.command.run();
+        if (suggestion.command.id === COPY_SELECTED_ID || suggestion.command.id === MEND_SELECTION_ID) void suggestion.command.run();
         else onRun(suggestion);
       }}
       quiet={brushInHand && !hasSelection}

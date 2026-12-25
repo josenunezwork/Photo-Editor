@@ -85,7 +85,7 @@ function presented(visit: ShapeSelectionVisit, records: MutationRecord[] = []): 
   const canvas = visit.canvas.deref();
   const opener = visit.opener.deref();
   const own = ownSurface(visit);
-  if (!canvas?.isConnected || globalThis.document.visibilityState !== 'visible'
+  if (!canvas?.isConnected || (!visit.presented && globalThis.document.visibilityState !== 'visible')
     || !opener?.isConnected
     || PREVIEW_ATTRIBUTES.some(name => canvas.getAttribute(name) === 'true')
     || canvas.querySelector('[data-inline-text-editor="true"], [data-crop-preview="true"]')
@@ -190,11 +190,13 @@ export function useShapeSelectionWorkflow(editIsActive?: () => boolean) {
       else if (!visit.busy) available(visit);
     });
     const leave = () => retire();
-    const visibility = () => { if (globalThis.document.visibilityState !== 'visible') retire(); };
+    // Once shown, another window leaves the box as it is; the store watch still ends it when the photo moves on.
+    const away = () => { if (!visit.presented) retire(); };
+    const visibility = () => { if (!visit.presented && globalThis.document.visibilityState !== 'visible') retire(); };
     const loadingDeparture = (event: FocusEvent) => { if (!visit.presented && event.target === visit.opener.deref()) retire(); };
     const stop = () => {
       observer.disconnect();
-      window.removeEventListener('blur', leave); window.removeEventListener('pagehide', leave);
+      window.removeEventListener('blur', away); window.removeEventListener('pagehide', leave);
       globalThis.document.removeEventListener('visibilitychange', visibility);
       visit.canvas.deref()?.removeEventListener('pointerdown', leave, true);
       globalThis.document.removeEventListener('focusout', loadingDeparture, true);
@@ -202,7 +204,7 @@ export function useShapeSelectionWorkflow(editIsActive?: () => boolean) {
     observationRef.current = { observer, stop };
     observer.observe(globalThis.document.body, { subtree: true, childList: true, attributes: true, attributeOldValue: true,
       attributeFilter: [...PREVIEW_ATTRIBUTES, 'hidden', 'style', 'inert', 'aria-hidden', 'data-state'] });
-    window.addEventListener('blur', leave); window.addEventListener('pagehide', leave);
+    window.addEventListener('blur', away); window.addEventListener('pagehide', leave);
     globalThis.document.addEventListener('visibilitychange', visibility);
     visit.canvas.deref()?.addEventListener('pointerdown', leave, true);
     globalThis.document.addEventListener('focusout', loadingDeparture, true);

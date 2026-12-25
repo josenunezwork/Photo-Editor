@@ -50,7 +50,7 @@ function ownsSource(visit: GuideVisit, state: GuideEditorState): boolean {
 
 function presented(visit: GuideVisit, records: MutationRecord[] = []): boolean {
   const canvas = visit.canvas.deref();
-  if (!canvas?.isConnected || globalThis.document.visibilityState !== 'visible'
+  if (!canvas?.isConnected || (!visit.presented && globalThis.document.visibilityState !== 'visible')
     || PREVIEW_ATTRIBUTES.some((name) => canvas.getAttribute(name) === 'true')
     || records.some((record) => (record.target === canvas && PREVIEW_ATTRIBUTES.includes(record.attributeName ?? '') && record.oldValue === 'true')
       || (record.type === 'childList' && [...record.removedNodes].some((node) => node === canvas || node.contains(canvas)))
@@ -119,8 +119,10 @@ export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLaun
         if (!visit.publication(next, previous)) retire();
       } else if (!ownsSource(visit, previous) || !ownsSource(visit, next) || !ownsSource(visit, useEditorStore.getState())) retire();
     });
-    const leave = () => retire();
-    const visibility = () => { if (globalThis.document.visibilityState !== 'visible') retire(); };
+    // Once shown, another window leaves the box as it is; the store watch still ends it when the photo moves on.
+    const leave = () => { if (!visit.presented) retire(); };
+    const gone = () => retire();
+    const visibility = () => { if (!visit.presented && globalThis.document.visibilityState !== 'visible') retire(); };
     const focus = (event: FocusEvent) => {
       const target = event.target;
       const own = workspace(visit);
@@ -133,7 +135,7 @@ export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLaun
     const stop = () => {
       unsubscribe();
       window.removeEventListener('blur', leave);
-      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pagehide', gone);
       globalThis.document.removeEventListener('visibilitychange', visibility);
       globalThis.document.removeEventListener('focusin', focus, true);
     };
@@ -145,7 +147,7 @@ export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLaun
         observer.observe(parent, { childList: true, attributes: true, attributeOldValue: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'style'] });
       }
       window.addEventListener('blur', leave);
-      window.addEventListener('pagehide', leave);
+      window.addEventListener('pagehide', gone);
       globalThis.document.addEventListener('visibilitychange', visibility);
       globalThis.document.addEventListener('focusin', focus, true);
     } catch { retire(); }

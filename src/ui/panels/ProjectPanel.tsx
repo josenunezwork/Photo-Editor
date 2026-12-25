@@ -33,7 +33,7 @@ import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { downloadBlob } from '@/lib/export/exportFormats';
-import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
+import { isAnyLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 // The dock caption is an 11px line with no room for a persistence control, and a
@@ -51,10 +51,11 @@ import {
   projectDocumentLink,
   projectPhotoIsStale,
 } from '@/ui/projects/projectDocumentLinkage';
+import { openLinkedProjectPhoto } from '@/ui/canvas/openLinkedProjectPhoto';
 import { openProjectPhotoWithGuard } from '@/ui/projects/openProjectPhotoGuard';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
-import { LINKED_FILE_PERMISSION_DENIED_ERROR, linkedReadFailureMessage, PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
+import { LINKED_FILE_PERMISSION_DENIED_ERROR, PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -335,8 +336,7 @@ export function ProjectPanel() {
     }
 
     setWorking(true);
-    // Only a failure of the linked read itself is explained as a missing file or refused access.
-    const linkedRead: { failure?: { readonly error: unknown; readonly kind: LibraryDocumentRef['source']['kind'] } } = {};
+    let onItsOwn = false;
 
     try {
       const { tabs, activeTabId } = useDocumentTabsStore.getState();
@@ -368,20 +368,12 @@ export function ProjectPanel() {
           if (!isAnyLinkedSource(activeRef.source)) {
             return { opened: false, reason: PROJECT_DETAIL_COPY.openReplacedWhileOpening };
           }
-          let file: File | null;
-          try {
-            file = await resolveDocumentFile(activeRef);
-          } catch (error) {
-            linkedRead.failure = { error, kind: activeRef.source.kind };
-            throw error;
-          }
-          if (!file) {
-            return { opened: false, reason: PROJECT_DETAIL_COPY.openPixelsUnavailable };
-          }
-          const opened = await actions.openFileByMode(file, 'open', {}, linkedFileHandle(activeRef.source));
-          return opened.opened ? { opened: true } : { opened: false };
+          const result = await openLinkedProjectPhoto(activeRef, activeRef.source, actions);
+          onItsOwn = result.onItsOwn;
+          return result;
         },
         onConfirmedOpen: (confirmedRef, projectCreatedAt) => {
+          if (onItsOwn) return;
           // Record the in-memory linkage so "Save version" can archive THIS ref's
           // head instead of minting a sibling. Linked files retain their original handle.
           const openedId = useEditorStore.getState().document?.id;
@@ -398,12 +390,9 @@ export function ProjectPanel() {
         return;
       }
       // Best-effort open-tracking analytics (never blocks or fails the open).
-      void touchProjectOpened(project.id, guarded.ref.id);
-    } catch (error) {
-      const failure = linkedRead.failure?.error === error ? linkedRead.failure : null;
-      const message = (failure ? linkedReadFailureMessage(error, failure.kind, PROJECT_DETAIL_COPY.openLinkedPanelPermissionDenied) : null)
-        ?? PROJECT_DETAIL_COPY.openDocumentFailed;
-      actions.showToast(message, 'error');
+      if (!onItsOwn) void touchProjectOpened(project.id, guarded.ref.id);
+    } catch {
+      actions.showToast(PROJECT_DETAIL_COPY.openDocumentFailed, 'error');
     } finally {
       setWorking(false);
     }

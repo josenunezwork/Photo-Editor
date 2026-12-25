@@ -77,7 +77,7 @@ describe('Layers panel editing safety', () => {
     await user.type(search, 'Background');
     expect(screen.getByRole('row', { name: 'Background' })).toBeTruthy();
     expect(screen.queryByRole('row', { name: 'Logo' })).toBeNull();
-    expect(screen.getByText(selectedLayersOutsideFilteredViewNotice(1).message)).toBeTruthy();
+    expect(screen.getByText(selectedLayersOutsideFilteredViewNotice(1))).toBeTruthy();
     expect(useEditorStore.getState().activeLayerId).toBe(top.id);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount);
 
@@ -88,8 +88,8 @@ describe('Layers panel editing safety', () => {
     act(() => useEditorStore.getState().undo());
     expect(layers().map((layer) => layer.id)).toEqual([bottom.id, top.id]);
     expect(screen.queryByRole('row', { name: 'Logo' })).toBeNull();
-    expect(screen.getByText(selectedLayersOutsideFilteredViewNotice(1).message)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Clear Filters' }));
+    expect(screen.getByText(selectedLayersOutsideFilteredViewNotice(1))).toBeTruthy();
+    await user.clear(search);
     expect((search as HTMLInputElement).value).toBe('');
     expect(screen.getByRole('row', { name: 'Logo' })).toBeTruthy();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount);

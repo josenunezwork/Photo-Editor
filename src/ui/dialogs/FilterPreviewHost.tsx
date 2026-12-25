@@ -2,6 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type Keyboard
 
 import { Eye } from 'lucide-react';
 
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -52,6 +53,7 @@ const PHOTO_DRAFT_BUDGET_MS = 60;
 /** The veil waits this long after Apply, so quick work shows none. */
 const APPLY_SHEEN_DELAY_MS = 150;
 const PREVIEW_UNAVAILABLE_NOTICE = 'Live preview unavailable — applying the filter still works.';
+const PREVIEW_NO_ROOM_NOTICE = 'This device is out of graphics memory, so there is no preview. Close other photos, then open this again.';
 
 type PreviewTier = 'draft' | 'refined';
 
@@ -80,6 +82,22 @@ function screenEdge(): number {
 }
 
 type LayerSample = NonNullable<ReturnType<NonNullable<CanvasActions['sampleActiveLayerPixels']>>>;
+
+/** The layer reduced to `edge`; 'no room' when the graphics card refused the reduced picture. */
+function sampleLayer(actions: CanvasActions | null, edge: number): LayerSample | 'no room' | null {
+  try {
+    return actions?.sampleActiveLayerPixels?.(edge) ?? null;
+  } catch (error) {
+    if (error instanceof TextureRefusedError) return 'no room';
+    throw error;
+  }
+}
+
+/** A sharper sample there is no room for leaves the one already shown. */
+function sampleOrNull(actions: CanvasActions | null, edge: number): LayerSample | null {
+  const sampled = sampleLayer(actions, edge);
+  return sampled === 'no room' ? null : sampled;
+}
 
 function sampleTiers(
   method: string,
@@ -465,10 +483,11 @@ export function FilterPreviewHost({
       veilRef.current?.setWorking(false);
     };
     const canvasPreview = openFilterCanvasPreview(actionsRef.current?.previewTransientDocument, lost);
-    const sampled = actionsRef.current?.sampleActiveLayerPixels?.(canvasPreview ? screenEdge() : REFINED_MAX_EDGE) ?? null;
+    const sampled = sampleLayer(actionsRef.current, canvasPreview ? screenEdge() : REFINED_MAX_EDGE);
     costRef.current = null;
     sharpForRef.current = null;
-    if (!sampled || sampled.pixels.width <= 0 || sampled.pixels.height <= 0) {
+    if (sampled === 'no room' || !sampled || sampled.pixels.width <= 0 || sampled.pixels.height <= 0) {
+      if (sampled === 'no room') setPreviewError(PREVIEW_NO_ROOM_NOTICE);
       canvasPreview?.dispose();
       buffersRef.current = null;
       setHasSample(false);
@@ -479,7 +498,7 @@ export function FilterPreviewHost({
     setOnPhoto(canvasPreview !== null);
     const veil = canvasPreview ? createPhotoVeil() : null;
     veilRef.current = veil;
-    const buffers = sampleTiers(method, sampled, (edge) => actionsRef.current?.sampleActiveLayerPixels?.(edge) ?? null);
+    const buffers = sampleTiers(method, sampled, (edge) => sampleOrNull(actionsRef.current, edge));
     const { refined } = buffers;
     const draft = buffers.at(DRAFT_MAX_EDGE);
     buffersRef.current = buffers;
@@ -538,9 +557,9 @@ export function FilterPreviewHost({
         const have = Math.max(buffers.refined.width, buffers.refined.height);
         const wanted = Math.min(screenEdge(), buffers.sourceLongEdge);
         if (wanted <= have * 1.2) return;
-        const sampled = actionsRef.current?.sampleActiveLayerPixels?.(wanted);
+        const sampled = sampleOrNull(actionsRef.current, wanted);
         if (!sampled) return;
-        buffersRef.current = sampleTiers(method, sampled, (edge) => actionsRef.current?.sampleActiveLayerPixels?.(edge) ?? null);
+        buffersRef.current = sampleTiers(method, sampled, (edge) => sampleOrNull(actionsRef.current, edge));
         sharpForRef.current = null;
         queuedJobRef.current = { method, tier: 'refined', values: latestValuesRef.current };
         pumpQueueRef.current();
@@ -647,7 +666,7 @@ export function FilterPreviewHost({
   }, [behind, previewState.seq]);
   useEffect(() => { veilRef.current?.setWorking(onPhoto && behind && slow); }, [behind, onPhoto, slow]);
 
-  if (!hasSample) return null;
+  if (!hasSample) return previewError ? <p className="text-[12px] leading-4 text-secondary" role="status">{previewError}</p> : null;
 
   // With the filter on the photo itself, the small picture only says where the 100% view is.
   const inset = onPhoto && loupe !== null;

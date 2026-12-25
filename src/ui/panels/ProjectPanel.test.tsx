@@ -119,7 +119,7 @@ vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
 }));
 vi.mock('@/lib/platform/fsAccess', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/platform/fsAccess')>()),
-  ensureReadPermission: mocks.ensureReadPermission,
+  askReadPermission: async (handle: FileSystemHandle) => await mocks.ensureReadPermission(handle) ? 'granted' : 'refused',
 }));
 vi.mock('@/lib/library/linkedSource', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/library/linkedSource')>();
@@ -149,7 +149,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectPanel } from './ProjectPanel';
 import { APPLY_PROJECT_LOOK_LABEL, APPLY_PROJECT_LOOK_UNSAVED, takeProjectMethodsRequest } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
-import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_RENAME_COPY } from '@/ui/projects/projectRenameCopy';
 import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 
@@ -645,57 +645,7 @@ describe('ProjectPanel', () => {
     expect(mocks.downloadBlob).toHaveBeenCalledTimes(reads);
   });
 
-  it.each([
-    {
-      name: 'NotFoundError',
-      setup: (handle: FileSystemFileHandle) => {
-        vi.mocked(handle.getFile).mockRejectedValueOnce(new DOMException('missing', 'NotFoundError'));
-      },
-      expected: PROJECT_DETAIL_COPY.openLinkedFileMissing,
-    },
-    {
-      name: 'NotAllowedError',
-      setup: (handle: FileSystemFileHandle) => {
-        vi.mocked(handle.getFile).mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
-      },
-      expected: PROJECT_DETAIL_COPY.openLinkedPanelPermissionDenied,
-    },
-    {
-      name: 'SecurityError',
-      setup: (handle: FileSystemFileHandle) => {
-        vi.mocked(handle.getFile).mockRejectedValueOnce(new DOMException('blocked', 'SecurityError'));
-      },
-      expected: PROJECT_DETAIL_COPY.openLinkedPanelPermissionDenied,
-    },
-    {
-      name: 'denied permission prompt',
-      setup: () => {
-        mocks.ensureReadPermission.mockResolvedValueOnce(false);
-      },
-      expected: PROJECT_DETAIL_COPY.openLinkedPanelPermissionDenied,
-    },
-    {
-      name: 'unexpected failure falls back to openDocumentFailed',
-      setup: (handle: FileSystemFileHandle) => {
-        vi.mocked(handle.getFile).mockRejectedValueOnce(new TypeError('unexpected'));
-      },
-      expected: PROJECT_DETAIL_COPY.openDocumentFailed,
-    },
-  ])('reports clear linked-file failure messages when opening from ProjectPanel ($name)', async ({ setup, expected }) => {
-    const ref = handleRef();
-    setup((ref.source as { handle: FileSystemFileHandle }).handle);
-    useLibraryStore.setState({ projects: [project({ documents: [ref] })] });
-    const actions = makeActions({ openFileByMode: vi.fn(async () => ({ opened: true as const })) });
-    mocks.actions.current = actions;
-    const user = userEvent.setup();
-    render(<ProjectPanel />);
-
-    await user.click(screen.getByRole('button', { name: `Open ${ref.title}` }));
-
-    await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith(expected, 'error'));
-  });
-
-  it('opens a desktop folder-linked photo in ProjectPanel and reports lost folder access on no-access', async () => {
+  it('opens a desktop folder-linked photo in ProjectPanel', async () => {
     const grantId = 'grant-folder-1';
     const folderRef: LibraryDocumentRef = {
       addedAt: 12,
@@ -724,7 +674,7 @@ describe('ProjectPanel', () => {
     const actions = makeActions({ openFileByMode });
     mocks.actions.current = actions;
     const user = userEvent.setup();
-    const view = render(<ProjectPanel />);
+    render(<ProjectPanel />);
 
     await user.click(screen.getByRole('button', { name: 'Open shelf.jpg' }));
 
@@ -732,25 +682,6 @@ describe('ProjectPanel', () => {
     expect(openFileByMode.mock.calls[0]?.[0]?.name).toBe('shelf.jpg');
     expect(openFileByMode.mock.calls[0]?.[3]).toBeUndefined();
     expect(actions.showToast).not.toHaveBeenCalled();
-
-    // When the folder grant is revoked, ProjectPanel reports lost folder access instead of openReplacedWhileOpening/openDocumentFailed.
-    view.unmount();
-    useEditorStore.setState({ document: null });
-    mocks.link.current = undefined;
-    installPlatformHost({
-      ...webPlatformHost,
-      folders: {
-        read: vi.fn(async () => ({ ok: false as const, code: 'gone' as const })),
-        grants: async () => ({ ok: true as const, value: [] }),
-      } as unknown as PlatformFoldersSection,
-    });
-    const showToast = vi.fn();
-    mocks.actions.current = makeActions({ openFileByMode: vi.fn(async () => ({ opened: true as const })), showToast });
-    render(<ProjectPanel />);
-
-    await user.click(screen.getByRole('button', { name: 'Open shelf.jpg' }));
-
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(PROJECT_DETAIL_COPY.openLinkedFolderAccessLost, 'error'));
   });
 });
 

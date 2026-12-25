@@ -4,6 +4,7 @@ import { type Compositor } from '@/engine/Compositor';
 import { type Layer, createId } from '@/model/Layer';
 import { type Selection } from '@/model/Selection';
 import { type LayerResourceBridge, type DocumentIsolationToken, type CompletedResourceCommandOptions, type DocumentCommitWitness, useEditorStore } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { type AutomationTransientDocumentLease, type CanvasActionOutcome } from '@/ui/canvas/CanvasActionsContext';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import { fillSelectionRegion } from './selectionRegionFill';
@@ -70,7 +71,7 @@ export async function executeReviewedContentAwareFill({
     // document/layer fence, and no concurrent raster edit session.
     const sourcePixels = compositor.readLayerPixelsSrgb(currentLayer);
     if (!sourcePixels) {
-      noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
+      noOpReason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable);
       return;
     }
 
@@ -182,7 +183,7 @@ export async function executeReviewedOpaqueCover({
 
     const sourcePixels = compositor.readLayerPixelsSrgb(currentLayer);
     if (!sourcePixels) {
-      noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
+      noOpReason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable);
       return;
     }
     const result = applyOpaqueCoverReviewedMask(currentLayer, sourcePixels, snapshot);

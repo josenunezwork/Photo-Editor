@@ -303,6 +303,28 @@ describe('Replace Contents on a layered scene', () => {
     } finally { check.mockRestore(); }
   });
 
+  it('leaves the photo, its pixels and History alone when Undo or Redo would pass the memory limit, and says so', async () => {
+    const { target, original, resources, result } = setup();
+    await result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }));
+    const store = () => useEditorStore.getState();
+    const refusal = { code: 'document-bytes-over-ceiling', message: '', predictedBytes: 2, ceilingBytes: 1 } as const;
+    const pressAtLimit = (step: 'undo' | 'redo') => {
+      const { document, history } = store();
+      const pixels = resources.get(target.id);
+      const limit = vi.spyOn(admission, 'admitPredictedDocumentByteGrowth').mockReturnValue({ admitted: false, refusal });
+      try { store()[step]('press'); } finally { limit.mockRestore(); }
+      expect(store()).toMatchObject({ document, history, automationIsolationQuarantine: null });
+      expect(resources.get(target.id)).toBe(pixels);
+      expect(store().documentByteAdmissionWarning?.message).toContain('still in History');
+    };
+    pressAtLimit('undo');
+    store().undo('press');
+    expect(resources.get(target.id)?.source.data).toEqual(original.source.data);
+    pressAtLimit('redo');
+    store().redo('press');
+    expect(resources.get(target.id)?.source.data).toEqual(new Uint8Array(16).fill(9));
+  });
+
   it('does not compensate through a foreign bridge after undo loses its owner', async () => {
     const { compositor, resources, target, result } = setup();
     await result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }));

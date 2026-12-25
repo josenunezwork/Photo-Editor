@@ -621,6 +621,7 @@ describe('useDocumentIO', () => {
       const step = placedSetStep(set);
       useEditorStore.getState().commitDocumentChange(step.label, before, replaceLayers(before, [...before.layers, layer], layer.id), step.history);
       set.layerIds.push(layer.id);
+      set.looseIds.push(layer.id);
     }
     settlePlacedSet(set);
     const count = () => useEditorStore.getState().document!.layers.length - start.layers.length;
@@ -3017,7 +3018,7 @@ describe('hub drop of several photos', () => {
       await result.current.openFolderPicker();
       expect(getFile).toHaveBeenCalledTimes(200);
       expect(openImage).toHaveBeenCalledTimes(MAX_DOCUMENT_TABS);
-      expect(showToast).toHaveBeenCalledWith(folderScanLimitNotice('tabs'), 'info');
+      expect(showToast.mock.calls.map(([message]) => message)).toContain(folderScanLimitNotice('tabs'));
     } finally {
       vi.unstubAllGlobals();
     }

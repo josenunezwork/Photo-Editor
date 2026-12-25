@@ -1,18 +1,22 @@
 import type { LayerWorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
-import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_WORKFLOW_FILTER_COPY = {
-  group: 'Layer filters',
+  menu: 'Filter and select',
+  menuUnavailable: 'Open or create a document to filter layers',
+  group: 'Show only',
   type: 'Type',
   visibility: 'Visibility',
   lock: 'Lock',
   mask: 'Mask',
-  meaning: 'Filters combine with search. A layer in a hidden group still counts as visible here.',
-  clear: 'Clear all layer filters',
-  typeLabel: 'Filter layers by type',
-  visibilityLabel: 'Filter layers by visibility',
-  lockLabel: 'Filter layers by lock',
-  maskLabel: 'Filter layers by mask',
+  label: 'Color Label',
+  clear: 'Clear Filters',
+  clearNothing: 'Nothing is filtered',
+  selectMatches: 'Select Matches',
+  addMatches: 'Add Matches to Selection',
+  collectNeedsFilter: 'Search or filter first',
+  collectNothing: 'No layers match',
+  reviewSelected: 'Selected Layers…',
+  reviewNothing: 'No layer is selected',
 } as const;
 
 type FilterOptions<K extends keyof LayerWorkflowFilters> = Array<{ value: LayerWorkflowFilters[K]; label: string }>;
@@ -43,10 +47,3 @@ export const LAYER_WORKFLOW_MASK_OPTIONS: FilterOptions<'mask'> = [
   { value: 'enabled-mask', label: 'Mask on' },
   { value: 'disabled-mask', label: 'Mask off' },
 ];
-
-export function layerWorkflowDisclosureMeta(hasDocument: boolean, count: number, expanded: boolean) {
-  const action = expanded ? 'Hide' : 'Show';
-  const suffix = count > 0 ? ', ' + countNoun(count, 'active filter') : '';
-  const description = hasDocument ? action + ' layer filters' + suffix : 'Open or create a document to filter layers';
-  return { ariaLabel: description, tooltip: description, label: count > 0 ? 'Filters · ' + count.toString() + ' active' : 'Filters' };
-}

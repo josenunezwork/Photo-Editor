@@ -1,4 +1,5 @@
 import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
+import { beginOpening, OpeningCancelled } from '@/lib/platform/openingWait';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 
 export type ProjectPhotoWriteRefusal = 'open-in-other-tab' | 'peer-tab' | 'editor-busy';
@@ -78,6 +79,7 @@ export function syncOpenProjectPhotoLocks(keys: ReadonlySet<string>): void {
 export async function acquireOpeningProjectPhotoPresence(
   projectId: string,
   refId: string,
+  name = '',
 ): Promise<() => void> {
   const key = projectPhotoLockKey(projectId, refId);
   openingCounts.set(key, (openingCounts.get(key) ?? 0) + 1);
@@ -92,8 +94,16 @@ export async function acquireOpeningProjectPhotoPresence(
   };
   try {
     const ready = ensurePresence(key);
-    if (ready) await ready;
-  } catch {
+    if (ready) {
+      const opening = beginOpening(name, 'queued');
+      try { await opening.race(ready); } catch (error) {
+        if (!opening.signal.aborted) throw error;
+        releaseOpening();
+        throw new OpeningCancelled();
+      } finally { opening.end(); }
+    }
+  } catch (error) {
+    if (error instanceof OpeningCancelled) throw error;
     // Post-open head verification still guards against a winning replacement if Web Locks fails.
   }
   return releaseOpening;

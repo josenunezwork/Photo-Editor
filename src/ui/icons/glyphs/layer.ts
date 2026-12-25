@@ -5,6 +5,7 @@ export const NewLayer = glyph('new-layer', OPEN_FRAME + PLUS);
 export const NewAdjustment = glyph('new-adjustment', 'M2.25 4.75H13.75M2.25 11.25H7' + PLUS, disc(9.75, 4.75, 2.25) + disc(5, 11.25, 2.25));
 export const NewText = glyph('new-text', OPEN_FRAME + PLUS + 'M5.25 5.5H9.75M7.5 5.5V10');
 export const PlaceImage = glyph('place-image', OPEN_FRAME + PLUS + 'M2.75 10L5.5 7L8 9.25', disc(9.5, 5.5, 1));
+export const NewFrame = glyph('new-frame', OPEN_FRAME + PLUS + 'M4.75 9.75V6.25A1.5 1.5 0 0 1 6.25 4.75H9.75');
 export const NewGroup = glyph('new-group', OPEN_FOLDER + PLUS);
 export const DuplicateLayer = glyph('duplicate-layer', box(5.25, 5.25, 8.5, 8.5, 1.75) + 'M2.25 9V3.75A1.5 1.5 0 0 1 3.75 2.25H9M9.5 7.75V11.25M7.75 9.5H11.25');
 

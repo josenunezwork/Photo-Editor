@@ -6,6 +6,7 @@ import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { openTransformSelection } from '@/ui/canvas/transformSelectionState';
@@ -115,7 +116,7 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
           if (result === 'empty') {
             actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityEmpty, 'info');
           } else if (result !== 'applied' && result !== 'superseded') {
-            actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityUnavailable, 'error');
+            actions?.showToast(pixelFailureReason(MENU_BAR_SELECTION_COPY.luminosityUnavailable, 'other'), 'error');
           }
         },
       },
@@ -135,7 +136,7 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
           if (result === 'empty') {
             actions?.showToast(MENU_BAR_SELECTION_COPY.alphaEmpty, 'info');
           } else if (result !== 'applied' && result !== 'superseded') {
-            actions?.showToast(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error');
+            actions?.showToast(pixelFailureReason(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'other'), 'error');
           }
         },
       },

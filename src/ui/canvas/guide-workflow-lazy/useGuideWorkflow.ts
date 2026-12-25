@@ -17,7 +17,6 @@ interface Draft {
   readonly coordinate: string;
   readonly filter: GuideFilter;
   readonly page: number;
-  readonly deleteReview: boolean;
   readonly outcome: string;
 }
 
@@ -27,7 +26,7 @@ function openingDraft(visit: GuideWorkspaceProps['visit']): Draft {
   const index = visit.guideId !== undefined && document && validGuideInventory(document)
     ? document.guides.findIndex((guide) => guide.id === visit.guideId) : -1;
   const selected = index >= 0 ? selectGuide(document, { ...document!.guides[index]!, ordinal: index + 1 }) : null;
-  return { visit, selected, coordinate: selected?.position.toString() ?? '', filter: 'all', page: selected ? Math.floor(index / GUIDE_PAGE_SIZE) : 0, deleteReview: false, outcome: '' };
+  return { visit, selected, coordinate: selected?.position.toString() ?? '', filter: 'all', page: selected ? Math.floor(index / GUIDE_PAGE_SIZE) : 0, outcome: '' };
 }
 
 /** Each explicit action rechecks the visit, and only exact native publication renews its source. */
@@ -37,7 +36,7 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
   const draftRef = useRef(draft);
   draftRef.current = draft;
   useLayoutEffect(() => {
-    setDraft((previous) => previous.visit === visit ? previous : { ...previous, visit, selected: null, coordinate: '', page: 0, deleteReview: false, outcome: '' });
+    setDraft((previous) => previous.visit === visit ? previous : { ...previous, visit, selected: null, coordinate: '', page: 0, outcome: '' });
   }, [visit]);
   const inventory = guidePage(visit.document.deref(), draft.filter, draft.page);
   const editable = draft.visit === visit && !visit.retired && !visit.busy && inventory.valid;
@@ -52,7 +51,7 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
     if (!editable || !available(visit)) return;
     const selected = selectGuide(visit.document.deref(), row);
     if (!selected) { retire(); return; }
-    setDraft((previous) => ({ ...previous, selected, coordinate: selected.position.toString(), deleteReview: false, outcome: '' }));
+    setDraft((previous) => ({ ...previous, selected, coordinate: selected.position.toString(), outcome: '' }));
   };
 
   const dispatch = (action: GuideAction) => {
@@ -63,7 +62,7 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
     const { selected, state: before } = source;
     const beforeDocument = before.document!;
     if (action.kind === 'move' && selected && Math.abs(selected.position - action.position) < 1e-6) {
-      setDraft((previous) => ({ ...previous, coordinate: selected.position.toString(), deleteReview: false, outcome: COPY.unchanged }));
+      setDraft((previous) => ({ ...previous, coordinate: selected.position.toString(), outcome: COPY.unchanged }));
       return;
     }
     const publication: {
@@ -117,7 +116,7 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
       const added = action.kind === 'add' ? current.document?.guides.at(-1) : null;
       const nextSelected = added ? selectGuide(current.document ?? undefined, { ...added, ordinal: current.document!.guides.length })
         : action.kind === 'move' && selected ? selectGuide(current.document ?? undefined, { ...selected, position: action.position }) : null;
-      setDraft((previous) => ({ ...previous, selected: nextSelected, coordinate: nextSelected?.position.toString() ?? '', deleteReview: false,
+      setDraft((previous) => ({ ...previous, selected: nextSelected, coordinate: nextSelected?.position.toString() ?? '',
         filter: action.kind === 'add' ? 'all' : previous.filter,
         page: action.kind === 'add' ? Math.floor((current.document!.guides.length - 1) / GUIDE_PAGE_SIZE) : previous.page,
         outcome: action.kind === 'add' ? COPY.added : action.kind === 'move' ? COPY.applied : COPY.deleted }));
@@ -128,17 +127,11 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
   };
   const move = () => {
     const selected = draftRef.current.selected;
-    if (!selected || draftRef.current.deleteReview) return;
+    if (!selected) return;
     const coordinate = parseGuideCoordinate(draftRef.current.coordinate, selected, visit);
     if (coordinate === null) { feedback(COPY.invalidCoordinate); return; }
     dispatch({ kind: 'move', position: coordinate });
   };
-  const prepareDelete = () => {
-    if (!selectedSource() || visit.busy) { retire(); return; }
-    setDraft((previous) => ({ ...previous, deleteReview: true, outcome: '' }));
-  };
-  const confirmDelete = () => { if (draftRef.current.deleteReview) dispatch({ kind: 'delete' }); };
-
   const show = () => {
     if (!editable || !available(visit)) return;
     const before = useEditorStore.getState();
@@ -166,7 +159,7 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
 
   const locate = () => {
     const source = selectedSource();
-    if (!source || visit.busy || draftRef.current.deleteReview) { retire(); return; }
+    if (!source || visit.busy) { retire(); return; }
     const { selected, state: before } = source;
     if (!before.showGuides) { feedback(COPY.hidden); return; }
     const { width, height } = before.canvasSize;
@@ -216,13 +209,12 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
         setDraft((previous) => ({ ...previous, filter: 'all', page: Math.floor(index / GUIDE_PAGE_SIZE) }));
       } else dispatch({ kind: 'add', orientation, position });
     },
-    prepareDelete, confirmDelete, show, locate,
+    remove: () => dispatch({ kind: 'delete' }), show, locate,
     coordinateValid: Boolean(draft.selected && parseGuideCoordinate(draft.coordinate, draft.selected, visit) !== null),
     maxPosition: draft.selected ? guideAxisLength(draft.selected.orientation, visit) : 0,
-    setCoordinate: (coordinate: string) => setDraft((previous) => ({ ...previous, coordinate, deleteReview: false, outcome: '' })),
+    setCoordinate: (coordinate: string) => setDraft((previous) => ({ ...previous, coordinate, outcome: '' })),
     resetCoordinate: () => setDraft((previous) => ({ ...previous, coordinate: previous.selected?.position.toString() ?? '', outcome: '' })),
     setFilter: (filter: GuideFilter) => setDraft((previous) => ({ ...previous, filter, page: 0 })),
     setPage: (page: number) => setDraft((previous) => ({ ...previous, page })),
-    cancelDelete: () => setDraft((previous) => ({ ...previous, deleteReview: false })),
   };
 }

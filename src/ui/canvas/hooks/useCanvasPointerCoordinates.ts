@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import type { CursorPosition } from '@/model/EditorValueTypes';
+import { useTwoUpStore } from '@/state/twoUpStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
 export interface CanvasPointerCoordinatePorts {
@@ -41,8 +42,11 @@ export function useCanvasPointerCoordinates(ports: CanvasPointerCoordinatePorts)
   useEffect(() => {
     window.addEventListener('resize', invalidateContainerOrigin);
     window.addEventListener('scroll', invalidateContainerOrigin, true);
+    // In Two Up the canvas changes sides without changing size, which the observer below does not see.
+    const stopFollowingSides = useTwoUpStore.subscribe(invalidateContainerOrigin);
 
     return () => {
+      stopFollowingSides();
       window.removeEventListener('resize', invalidateContainerOrigin);
       window.removeEventListener('scroll', invalidateContainerOrigin, true);
       containerObserverRef.current?.disconnect();

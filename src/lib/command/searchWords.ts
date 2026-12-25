@@ -59,6 +59,12 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
   [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
   [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
+  [['File > New from Photos', 'Layer > Change Photo Layout', 'File > Place as Layer'], [
+    'collage', 'make collage', 'photo collage', 'photo grid', 'grid', 'grid of photos', 'layout', 'photo layout', 'layouts', 'template', 'templates', 'mood board', 'moodboard',
+    'photos in one', 'several photos', 'photos in grid', 'photos in row', 'diptych', 'triptych', 'multiple photos']],
+  [['File > New from Photos', 'View > Show Before and After'], ['before after', 'before after photo', 'before and after photo', 'before after picture', 'before and after picture', 'comparison photo']],
+  [['Layer > New Rectangle Frame', 'Layer > New Rounded Frame', 'Layer > New Circle Frame'], ['frame', 'frames', 'photo frame', 'picture frame', 'add frame', 'placeholder', 'image frame']],
+  [['Layer > New Circle Frame'], ['round photo', 'circle photo', 'photo in circle', 'photo in shape', 'round frame']],
   // Below: what people ask of a photo in words no menu uses.
   [['Tools > Dodge / Burn', 'Image > Shadows-Highlights', 'Image > Brightness-Contrast'], ['brighten face', 'brighter face', 'lighten face', 'dark face', 'brighten eyes', 'brighter eyes', 'under eye', 'dark circles', 'eye bags']],
   [['Tools > Dodge / Burn', 'Tools > Sponge'], ['whiten teeth', 'whiter teeth', 'white teeth', 'teeth', 'yellow teeth', 'teeth whitening']],
@@ -135,8 +141,6 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
     words: ['video', 'videos', 'movie', 'film clip', 'mp4', 'slideshow', 'slide show', 'music'] },
   { says: 'Nothing here can move: a photo is saved as a still picture. Closest:', nearest: ['File > Export Image', 'File > Open'], anywhere: true,
     words: ['animate', 'animated', 'animation', 'gif', 'gifs'] },
-  { says: 'There is no collage maker. Place each photo as a layer, then arrange them:', nearest: ['File > Place as Layer', 'Image > Canvas Size'], anywhere: true,
-    words: ['collage', 'photo grid', 'photo collage', 'mood board', 'moodboard'] },
   { says: 'There is no code maker. A code saved as a picture can be placed:', nearest: ['File > Place as Layer'], anywhere: true,
     words: ['qr', 'qr code', 'qrcode', 'barcode', 'bar code'] },
   { says: 'There is no print command. Export the photo, then print the file:', nearest: ['File > Export Image'],

@@ -5,6 +5,8 @@ import {
   essentialPanelDockPanelLabel,
   visiblePanelDockPanelIds,
   type EssentialPanelDockPanelId,
+  panelColumnLabel,
+  type PanelColumnId,
   type PanelDockPanelId,
 } from './panelDock';
 import { experienceModeOption, type ExperienceMode } from './experienceMode';
@@ -15,6 +17,8 @@ export interface WorkspaceSummaryInput {
   activeEssentialPanel?: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelDockPanelId, boolean>;
   experienceMode: ExperienceMode;
+  hiddenPanels?: readonly PanelColumnId[];
+  panelOrder?: readonly PanelColumnId[];
   panelWidth: number;
   showPanels: boolean;
   showPixelGrid: boolean;
@@ -79,6 +83,8 @@ function resetDriftLabel(input: WorkspaceSummaryInput): string {
   return [
     resetSummary.restoresPanelDock ? 'show dock' : null,
     resetSummary.restoresPanelWidth ? 'restore width' : null,
+    resetSummary.hiddenPanelLabels.length > 0 ? 'show ' + formatPanelList(resetSummary.hiddenPanelLabels) : null,
+    resetSummary.restoresPanelOrder ? 'restore panel order' : null,
     resetSummary.collapsedPanelLabels.length > 0 ? 'expand ' + formatPanelList(resetSummary.collapsedPanelLabels) : null,
     resetSummary.expandedPanelLabels.length > 0 ? 'collapse ' + formatPanelList(resetSummary.expandedPanelLabels) : null,
     resetSummary.restoresEssentialPanel ? 'open Layers in Focus Dock' : null,
@@ -94,11 +100,12 @@ function resetDriftLabel(input: WorkspaceSummaryInput): string {
 
 export function workspaceSummaryPayload(input: WorkspaceSummaryInput): WorkspaceSummaryPayload {
   const visiblePanels = visiblePanelDockPanelIds(input.experienceMode);
+  const hiddenPanels = input.hiddenPanels ?? [];
   const expandedPanels = visiblePanels
     .filter((panel) => !input.collapsedPanels[panel])
     .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const collapsedPanels = visiblePanels
-    .filter((panel) => input.collapsedPanels[panel])
+    .filter((panel) => input.collapsedPanels[panel] && !hiddenPanels.includes(panel))
     .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const focusedPanel = input.showPanels && expandedPanels.length === 1 ? expandedPanels[0] : null;
 
@@ -111,6 +118,7 @@ export function workspaceSummaryPayload(input: WorkspaceSummaryInput): Workspace
     : [
       'Expanded panels: ' + formatPanelList(expandedPanels),
       'Collapsed panels: ' + formatPanelList(collapsedPanels),
+      ...(hiddenPanels.length > 0 ? ['Hidden panels: ' + formatPanelList(hiddenPanels.map(panelColumnLabel))] : []),
       'Focused panel: ' + (focusedPanel ?? 'None'),
     ];
 

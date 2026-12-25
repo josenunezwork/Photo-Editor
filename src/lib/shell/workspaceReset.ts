@@ -9,6 +9,9 @@ import {
   PANEL_DOCK_PANEL_IDS,
   PANEL_DOCK_PANEL_LABELS,
   type EssentialPanelDockPanelId,
+  isDefaultPanelOrder,
+  panelColumnLabel,
+  type PanelColumnId,
   visiblePanelDockPanelIds,
   type PanelDockPanelId,
 } from './panelDock';
@@ -32,6 +35,9 @@ export interface WorkspaceResetState {
   showAnnotations?: boolean;
   /** A saved Pro dock divider; Essentials does not show it. */
   hasCustomProSplit?: boolean;
+  /** Both belong to the Pro column; Essentials does not show them. */
+  hiddenPanels?: readonly PanelColumnId[];
+  panelOrder?: readonly PanelColumnId[];
 }
 
 export interface WorkspaceResetSummary {
@@ -40,6 +46,8 @@ export interface WorkspaceResetSummary {
   collapsedPanelLabels: string[];
   confirmLabel: string;
   expandedPanelCount: number;
+  hiddenPanelLabels: string[];
+  restoresPanelOrder: boolean;
   expandedPanelLabels: string[];
   restoresPanelDock: boolean;
   restoresPanelWidth: boolean;
@@ -73,10 +81,13 @@ function formatList(items: string[]): string {
 export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceResetSummary | null {
   const isEssentials = state.experienceMode === 'essentials';
   const visiblePanels = state.experienceMode ? visiblePanelDockPanelIds(state.experienceMode) : PANEL_DOCK_PANEL_IDS;
+  const hiddenPanels = isEssentials ? [] : state.hiddenPanels ?? [];
+  const hiddenPanelLabels = hiddenPanels.map(panelColumnLabel);
+  const restoresPanelOrder = !isEssentials && state.panelOrder !== undefined && !isDefaultPanelOrder(state.panelOrder);
   const collapsedPanelLabels = isEssentials
     ? []
     : visiblePanels
-      .filter((panel) => state.collapsedPanels[panel] && !DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
+      .filter((panel) => !hiddenPanels.includes(panel) && state.collapsedPanels[panel] && !DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
       .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const expandedPanelLabels = isEssentials
     ? []
@@ -111,7 +122,9 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     !restoresEffectComparisonSplit &&
     !restoresEssentialPanel &&
     !restoresAnnotations &&
-    !restoresProSplit
+    !restoresProSplit &&
+    !restoresPanelOrder &&
+    hiddenPanelLabels.length === 0
   ) {
     return null;
   }
@@ -120,6 +133,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     restoresPanelDock ? 'show the panel dock' : null,
     restoresPanelWidth ? 'restore panel width to ' + PANEL_DOCK_DEFAULT_WIDTH.toString() + ' px' : null,
     restoresProSplit ? 'restore the automatic panel split' : null,
+    hiddenPanelLabels.length > 0 ? 'show ' + countNoun(hiddenPanelLabels.length, 'hidden panel') + ' (' + formatList(hiddenPanelLabels) + ')' : null,
+    restoresPanelOrder ? 'put the panels back in their usual order' : null,
     collapsedPanelLabels.length > 0 ? 'expand ' + countNoun(collapsedPanelLabels.length, 'panel') + ' (' + formatList(collapsedPanelLabels) + ')' : null,
     expandedPanelLabels.length > 0 ? 'collapse ' + countNoun(expandedPanelLabels.length, 'panel') + ' (' + formatList(expandedPanelLabels) + ')' : null,
     restoresEssentialPanel ? 'open Layers in the Essentials dock' : null,
@@ -141,6 +156,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     collapsedPanelCount: collapsedPanelLabels.length,
     collapsedPanelLabels,
     confirmLabel: 'Reset Workspace',
+    hiddenPanelLabels,
+    restoresPanelOrder,
     expandedPanelCount: expandedPanelLabels.length,
     expandedPanelLabels,
     restoresPanelDock,

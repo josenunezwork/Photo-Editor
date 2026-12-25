@@ -7,6 +7,7 @@ import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { combineSelectionsOwned, type Selection } from '@/model/Selection';
 import { attachCombinedSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { useEditorStore } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import { samplePixels } from '@/ui/canvas/pixelOps/coverage';
@@ -370,14 +371,12 @@ export function ColorRangeDialogHost() {
       }
 
       setSubmitError({ message: COLOR_RANGE_SAMPLE_ERROR, session });
-      actions?.showToast(COLOR_RANGE_SAMPLE_ERROR, 'error');
       return;
     }
 
     const expectedDocument = useEditorStore.getState().document;
     if (!expectedDocument) {
       setSubmitError({ message: COLOR_RANGE_SAMPLE_ERROR, session });
-      actions?.showToast(COLOR_RANGE_SAMPLE_ERROR, 'error');
       return;
     }
 
@@ -398,7 +397,6 @@ export function ColorRangeDialogHost() {
 
     const fail = (message: string) => {
       setSubmitError({ message, session });
-      actions.showToast(message, 'error');
     };
 
     void computeAsync(settings, controller.signal).then((selection) => {
@@ -408,7 +406,7 @@ export function ColorRangeDialogHost() {
       submitAbortRef.current = null;
       setSubmitting(false);
       if (!selection) {
-        fail(COLOR_RANGE_SAMPLE_ERROR);
+        fail(pixelFailureReason(COLOR_RANGE_SAMPLE_ERROR, 'other'));
         return;
       }
       if (useEditorStore.getState().document !== expectedDocument) {
@@ -426,7 +424,7 @@ export function ColorRangeDialogHost() {
       setSubmitting(false);
       fail(COLOR_RANGE_COMPUTE_ERROR);
     });
-  }, [actions, computeAsync, cancelPendingPreview, closeDialog, commitResolvedSelection, computeSelection, refuseEmptyMatch, session, settings]);
+  }, [computeAsync, cancelPendingPreview, closeDialog, commitResolvedSelection, computeSelection, refuseEmptyMatch, session, settings]);
 
   return (
     <ColorRangeDialog

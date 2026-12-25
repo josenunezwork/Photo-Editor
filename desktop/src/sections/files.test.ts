@@ -15,12 +15,13 @@ vi.mock('electron', () => ({
 }));
 
 import {
-  createOpenPathRouter, OPEN_PATHS_EVENT as MAIN_EVENT, pathsFromArgv, registerOpenHandlers, type OpenEventApp,
+  createOpenPathRouter, OPEN_PATHS_EVENT as MAIN_EVENT, OPEN_PICTURE_EVENT as MAIN_PICTURE_EVENT, pathsFromArgv, registerOpenHandlers, type OpenEventApp,
 } from '../main';
 import {
-  createSection, DRAG_OUT_PREFIX, hasOpenableExtension, OPEN_PATHS_EVENT, readOpenedFile, type FilesDeps,
+  createSection, DRAG_OUT_PREFIX, OPEN_PATHS_EVENT, OPEN_PICTURE_EVENT, readOpenedFile, type FilesDeps,
 } from './files';
 import type { SectionContext } from '../ipcRouter';
+import { hasOpenableExtension } from '../openableFiles';
 
 let dir = '';
 beforeEach(() => { dir = mkdtempSync(nodePath.join(tmpdir(), 'files-section-test-')); });
@@ -29,14 +30,17 @@ afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 const bytesOf = (n: number): Uint8Array => new Uint8Array(n).fill(7);
 const put = (name: string, size = 16): string => { const p = nodePath.join(dir, name); writeFileSync(p, bytesOf(size)); return p; };
 
-function setup(overrides: Partial<FilesDeps> = {}) {
+function setup(overrides: Parameters<typeof createSection>[1] = {}) {
   let listener = (_paths: readonly string[]) => undefined as void;
   const emitted = [] as unknown[];
   const dragged = [] as Array<{ file: string; bytes: number; content: string }>;
   const tempRoot = nodePath.join(dir, 'tmp');
   mkdirSync(tempRoot);
-  const deps: FilesDeps = {
+  const deps: FilesDeps & typeof overrides = {
     onOpenPaths: (fn) => { listener = fn; return () => { listener = () => undefined; }; },
+    onOpenPicture: () => () => undefined,
+    tellRefused: () => undefined,
+    showShare: () => true,
     startDrag: (file, bytes) => { dragged.push({ file, bytes: bytes.byteLength, content: readFileSync(file).toString('hex') }); return true; },
     tempRoot: () => tempRoot,
     maxFileBytes: 1024,
@@ -60,6 +64,26 @@ describe('files section: opened files', () => {
     expect(Object.keys(first.files[0]!).sort()).toEqual(['bytes', 'name']);
     expect(JSON.stringify(first)).not.toContain(dir);
     expect(s.take().files).toEqual([]);
+  });
+
+  it('remembers where an opened file was only while Recents lists it, and never says the path', async () => {
+    const s = setup({ fileExists: existsSync });
+    const keep = (names: string[]) => (s.section.handlers['files.keepOpened'] as unknown as (r: unknown) => { names: string[] })({ names }).names;
+    const reopen = (name: string) => (s.section.handlers['files.reopen'] as unknown as (r: unknown) => null)({ name });
+    const stored = nodePath.join(s.tempRoot, 'opened-files.json');
+    s.send([put('a.png')]);
+    await vi.waitFor(() => expect(s.take().files).toHaveLength(1));
+    // A list sent before the photo reached Recents does not lose it, and nothing is written for it yet.
+    expect(keep(['other.png'])).toEqual([]);
+    expect(existsSync(stored)).toBe(false);
+    expect(keep(['a.png', 'other.png'])).toEqual(['a.png']);
+    expect(statSync(stored).mode & 0o777).toBe(0o600);
+    reopen('a.png');
+    await vi.waitFor(() => expect(s.take().files.map(f => f.name)).toEqual(['a.png']));
+    keep(['a.png']);
+    expect(keep([])).toEqual([]);
+    expect(readFileSync(stored, 'utf8')).toBe('[]');
+    expect(() => reopen('a.png')).toThrow();
   });
 
   it('refuses non-regular, symlinked-away, oversized, empty, wrong-extension and relative paths', async () => {
@@ -96,11 +120,12 @@ describe('files section: opened files', () => {
 
   it('knows the declared extensions', () => {
     for (const ext of ['jpg', 'JPEG', 'png', 'webp', 'tif', 'tiff', 'heic', 'heif', 'psd']) expect(hasOpenableExtension(`x.${ext}`)).toBe(true);
-    for (const name of ['x.gif', 'x', '.png', 'x.png.exe']) expect(hasOpenableExtension(name)).toBe(false);
+    for (const name of ['x.txt', 'x', '.png', 'x.png.exe']) expect(hasOpenableExtension(name)).toBe(false);
   });
 
   it('uses the same event name as main', () => {
     expect(OPEN_PATHS_EVENT).toBe(MAIN_EVENT);
+    expect(OPEN_PICTURE_EVENT).toBe(MAIN_PICTURE_EVENT);
   });
 });
 
@@ -171,6 +196,6 @@ describe('main: open-file routing', () => {
   });
 
   it('pathsFromArgv keeps only absolute image paths', () => {
-    expect(pathsFromArgv(['--smoke', '/a/b.heic', 'c.png', '/d.gif', '/e.psd'])).toEqual(['/a/b.heic', '/e.psd']);
+    expect(pathsFromArgv(['--smoke', '/a/b.heic', 'c.png', '/d.txt', '/e.psd'])).toEqual(['/a/b.heic', '/e.psd']);
   });
 });
