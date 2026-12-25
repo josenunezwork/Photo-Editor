@@ -3,7 +3,7 @@ import type { WalkReading } from '../page/walkProbe';
 import type { WalkStep } from './steps';
 
 /** Worst first: the order of the report. */
-export const FAULT_KINDS = ['stopped', 'crashed', 'undo', 'saved', 'empty', 'error', 'failure', 'slow'] as const;
+export const FAULT_KINDS = ['stopped', 'crashed', 'undo', 'saved', 'empty', 'error', 'ignored', 'failure', 'slow'] as const;
 export type FaultKind = (typeof FAULT_KINDS)[number];
 
 export const FAULT_WORDS: Readonly<Record<FaultKind, string>> = {
@@ -13,6 +13,7 @@ export const FAULT_WORDS: Readonly<Record<FaultKind, string>> = {
   saved: 'The saved photo came back different',
   empty: 'The photo was suddenly empty',
   error: 'An error in the page',
+  ignored: 'Something asked for did not happen, and nothing said why',
   failure: 'A failure notice the step does not explain',
   slow: 'The page did not answer for more than two seconds',
 };

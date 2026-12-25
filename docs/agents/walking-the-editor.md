@@ -32,8 +32,8 @@ own, answers no file dialog, and keeps its data in a temporary profile that is d
 
 | Looked at | A fault when |
 | --- | --- |
-| after each step it waited for | a “stopped working” panel, an error or unhandled rejection, a failure notice, a photo that is suddenly empty (in the document or, every third step, in the window) although nothing changed it, or a page that stood still for more than 2 seconds |
-| every 30 steps | Undo to the start and Redo to the end do not give the same picture at the same step of History, or History lists other steps |
+| after each step it waited for | a “stopped working” panel, an error or unhandled rejection, a failure notice, a photo that is suddenly empty (in the document or, every third step, in the window) although nothing changed it, a photo in the project that a double click does not open, or a page that stood still for more than 2 seconds |
+| every 30 steps | Undo to the start and Redo to the end do not give the same picture at the same step of History, or History lists other steps, or two presses do nothing |
 | every 60 steps | save, reload and open again do not give the same layers and the same picture |
 
 Undo and saved pictures are the drawn document at 512 pixels, never the window. Undo stops going back after 20 seconds and compares what it

@@ -9,7 +9,7 @@ import { Pointer } from '../lib/pointer';
 import { emptyRunEvents, type RunEvents } from '../lib/runner';
 import type { WalkReading } from '../page/walkProbe';
 import { faultsBetween, signatureOf, type Fault } from './faults';
-import { perform, returnToPhoto, settleDialog, type Hand } from './perform';
+import { perform, returnToPhoto, settleDialog, type Hand, type Performed } from './perform';
 import type { WalkStep } from './steps';
 
 export interface WalkSetting {
@@ -184,12 +184,22 @@ export class Walker {
    */
   async play(step: WalkStep, next: WalkStep | null): Promise<Broken[]> {
     const start = Date.now();
-    let done = { step, skipped: null as string | null, first: null as string | null };
+    let done: Performed = { step, skipped: null, first: null };
     let found: Fault[] = [];
     try {
+      // The last photo was closed, or a double click on a tile did not open it: a person opens a photo and goes on.
+      const last = this.last!;
+      if ((last.hub || last.photo === null) && step.hurry !== true) {
+        await settleDialog(this.hand!, 0);
+        const now = await this.read();
+        if (now.photo === null) await within(this.openPhotos(null), 'opening the photos again');
+        else if (now.hub) await this.page.evaluate(() => window.__gimpshopDriver!.goto!('editor'));
+        this.last = { ...await this.read(), errors: last.errors };
+      }
       if (step.do === 'checkUndo') found = await this.checkUndo();
       else if (step.do === 'checkSaved') found = await this.checkSaved();
       else done = await within(perform(this.hand!, step), `the step ${step.do}`);
+      if (done.ignored !== undefined) found.push({ kind: 'ignored', message: done.ignored, place: step.do });
       if (next?.hurry !== true) found.push(...await this.look(done.step));
     } catch (error) {
       // The walk's own mistake, never a finding.
@@ -202,7 +212,7 @@ export class Walker {
       } else if (/Execution context was destroyed|reading '\w+'/u.test(words)) found.push({ kind: 'crashed', message: 'The page loaded itself again', place: step.do });
       else done = { ...done, skipped: words.slice(0, 160) };
     }
-    this.played.push({ ...done, ms: Date.now() - start, stoodStillMs: this.last?.stoodStillMs ?? 0 });
+    this.played.push({ step: done.step, skipped: done.skipped, first: done.first, ms: Date.now() - start, stoodStillMs: this.last?.stoodStillMs ?? 0 });
     return found.map((fault) => ({ fault, after: this.played.length }));
   }
 
@@ -266,14 +276,17 @@ export class Walker {
     return open === null ? null : `“${open}” stayed open`;
   }
 
-  /** Presses Undo or Redo once and waits for History to move; the new number of steps to undo, or null when it stood still. */
+  /** Presses Undo or Redo and waits for History to move; the new number of steps to undo, or null when a second press did nothing either. */
   private async travel(way: 'undo' | 'redo', from: number): Promise<number | null> {
-    await this.page.keyboard.press(way === 'undo' ? 'Meta+z' : 'Shift+Meta+z');
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      const now = await this.page.evaluate(() => window.__gimpshopWalk!.history().length);
-      if (now !== from) return now;
-      await this.page.waitForTimeout(8);
+    for (let press = 1; press <= 2; press += 1) {
+      await this.page.keyboard.press(way === 'undo' ? 'Meta+z' : 'Shift+Meta+z');
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const now = await this.page.evaluate(() => window.__gimpshopWalk!.history().length);
+        if (now !== from) return now;
+        await this.page.waitForTimeout(8);
+      }
+      if (press === 1) this.note(`${way === 'undo' ? 'Undo' : 'Redo'} needed a second press`);
     }
     return null;
   }
@@ -318,10 +331,7 @@ export class Walker {
     if (await take(`undo-${at.toString()}`)) seen.set(at, true);
     while (at > 0 && Date.now() < deadline - UNDO_CHECK_MS / 2) {
       const next = await this.travel('undo', at);
-      if (next === null) {
-        this.note(`Undo stood still at “${steps[at - 1] ?? ''}”`);
-        break;
-      }
+      if (next === null) return [{ kind: 'undo', message: `Undo does nothing at “${steps[at - 1] ?? ''}”, with ${at.toString()} step(s) left`, place: (steps[at - 1] ?? '').replace(/[“"].*[”"]/u, '…') }];
       at = next;
       if (await take(`undo-${at.toString()}`)) seen.set(at, true);
     }
@@ -352,7 +362,7 @@ export class Walker {
       const now = await this.read();
       if (now.failures.length > 0) return [];
       if (now.dialog !== null) return this.note(`Saving was not checked: it asked “${now.dialog}”`);
-      if (Date.now() > deadline) return [{ kind: 'saved', message: 'Save neither finished nor said why within 25 s', place: '' }];
+      if (Date.now() > deadline) return [{ kind: 'ignored', message: 'Save neither finished nor said why within 25 s', place: 'save' }];
       await page.waitForTimeout(150);
     }
     const layers = await page.evaluate(() => window.__gimpshopWalk!.layers());

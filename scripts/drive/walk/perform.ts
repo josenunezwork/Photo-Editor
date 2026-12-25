@@ -25,6 +25,8 @@ export interface Performed {
   readonly skipped: string | null;
   /** A dialog that was settled first, in words. */
   readonly first: string | null;
+  /** What was pressed and did nothing, with no notice on screen: a fault. */
+  readonly ignored?: string;
 }
 
 export interface Hand {
@@ -119,7 +121,10 @@ async function chooseCommand(hand: Hand, step: Extract<WalkStep, { do: 'command'
 
 const LINKED_BACK = '[data-tab-return-project]';
 
-/** Goes to the open photo's project and opens the photo `pick` chooses there, with a double click on its tile. */
+/** A photo on its project's grid that a double click did not open. */
+const WOULD_NOT_OPEN = 'A double click on a photo in its project did not open it, and nothing said why';
+
+/** Goes to the open photo's project and opens the photo `pick` chooses there, with a double click on its tile. Null when it opened. */
 async function throughProject(hand: Hand, pick: number | null): Promise<string | null> {
   const { page } = hand;
   if (!await page.evaluate(() => window.__gimpshopWalk!.read().hub)) {
@@ -136,8 +141,8 @@ async function throughProject(hand: Hand, pick: number | null): Promise<string |
   const tile = tiles[pick === null ? 0 : Math.floor(pick * tiles.length)];
   if (!tile) return 'the project showed no photo';
   await doubleClick(hand, middle(tile), false);
-  await page.waitForFunction(() => !window.__gimpshopWalk!.read().hub, null, { timeout: 8000 }).catch(() => undefined);
-  return null;
+  const opened = await page.waitForFunction(() => !window.__gimpshopWalk!.read().hub || document.querySelector('[data-notification-tone]') !== null, null, { timeout: 8000 }).then(() => true, () => false);
+  return opened ? null : WOULD_NOT_OPEN;
 }
 
 /** Back in the editor with a photo open; false when that did not work. */
@@ -156,6 +161,7 @@ export async function perform(hand: Hand, step: WalkStep): Promise<Performed> {
   async function act(): Promise<Performed> {
     const done = (chosen: WalkStep = step): Performed => ({ step: chosen, skipped: null, first: null });
     const skip = (why: string): Performed => ({ step, skipped: why, first: null });
+    const through = (why: string | null): Performed => (why === null ? done() : why === WOULD_NOT_OPEN ? { ...done(), ignored: why } : skip(why));
     switch (step.do) {
       case 'tool': {
         const tool = TOOL_DEFINITIONS.find((entry) => entry.id === step.tool)!;
@@ -264,12 +270,10 @@ export async function perform(hand: Hand, step: WalkStep): Promise<Performed> {
         return done({ ...step, on: title(tab.name) });
       }
       case 'openPhoto': {
-        const why = await throughProject(hand, step.pick);
-        return why === null ? done() : skip(why);
+        return through(await throughProject(hand, step.pick));
       }
       case 'projectAndBack': {
-        const why = await throughProject(hand, null);
-        return why === null ? done() : skip(why);
+        return through(await throughProject(hand, null));
       }
       case 'resize': {
         // A dragged window edge passes through many sizes.
