@@ -296,7 +296,7 @@ const SPECKLED = 6;
  * Fills the pinholes a cut leaves in a product that shares colours with its backdrop (a grey knit on a grey sheet): the
  * photo shows product there, in the product's own colour. A hole that shows something else stays. Null when nothing is filled.
  */
-function fillPinholes({ width: w, height: h, rgba }: OutlinePhoto, alpha: Uint8Array): Uint8Array | null {
+function fillPinholes({ width: w, height: h, rgba }: OutlinePhoto, alpha: Uint8Array, background: Rgb): Uint8Array | null {
   const seen = new Uint8Array(w * h), stack: number[] = [];
   const pinholes: number[][] = [];
   for (let start = 0; start < seen.length; start++) {
@@ -314,7 +314,8 @@ function fillPinholes({ width: w, height: h, rgba }: OutlinePhoto, alpha: Uint8A
     }
     if (open || hole.length > PINHOLE) continue;
     const mean = (pixels: Iterable<number>, c: number) => { let sum = 0, count = 0; for (const k of pixels) { sum += rgba[k * 4 + c]!; count++; } return sum / count; };
-    if (Math.max(...[0, 1, 2].map(c => Math.abs(mean(hole, c) - mean(rim, c)))) > PINHOLE_LEVELS) continue;
+    const most = (other: (c: number) => number) => Math.max(...[0, 1, 2].map(c => Math.abs(mean(hole, c) - other(c))));
+    if (most(c => mean(rim, c)) > PINHOLE_LEVELS || most(c => background[c]!) < SHOWS) continue;
     pinholes.push([...hole, ...rim]);
   }
   if (pinholes.length < SPECKLED) return null;
@@ -383,7 +384,7 @@ function mendRounds(photo: OutlinePhoto, alpha: Uint8Array, before: Judged, back
 export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, rounds = 3) {
   const grid = reduce(photo, alpha);
   if (!grid) return null;
-  const { small, smallAlpha, x0, y0, by } = grid, { width: w, height: h } = small, whole = fillPinholes(small, smallAlpha) ?? smallAlpha;
+  const { small, smallAlpha, x0, y0, by } = grid, { width: w, height: h } = small, whole = fillPinholes(small, smallAlpha, background) ?? smallAlpha;
   const before = judgeOutline(small, whole, background);
   if (!before) return null;
   let { mended, judged } = mendRounds(small, whole, before, background, rounds, true);

@@ -924,9 +924,11 @@ export function decontaminateSubjectForeground(input: {
   // planes (two of them Int32) are gone before the foreground, coverage and glass planes are made.
   // Every per-pixel pass below skips uncovered pixels first, so the fast path visits only the box around the subject.
   const subjectBox = frameFastPaths ? coverageBounds(subjectAlpha, width, height, 1, 0) : fullBox(width, height);
+  const background = input.background ?? WHITE;
   const enclosedBackdrop = normalizeGlass && input.glassBodyOnlyWhenRecognised && !refractiveTrimap
-    ? searchEnclosedBackdrop({ width, height, rgba, subjectAlpha, sweep, reach: Math.max(3, edgeWidth), subjectBox }) : null;
-  const background = input.background ?? WHITE, targetLin = linearBackground(background);
+    ? searchEnclosedBackdrop({ width, height, rgba, subjectAlpha, sweep, reach: Math.max(3, edgeWidth), subjectBox,
+        shows: studioSweepContrast(sweep, background, EDGE_BACKDROP_MIN_VISIBLE) > 0 }) : null;
+  const targetLin = linearBackground(background);
   const backdropInOpenings = !enclosedBackdrop?.includes(PATCH_DOUBT) || !sweep ? 0
     : GREY_LEVELS_PER_LAB * studioSweepContrast(tonedStudioSweep(sweep, toneLuts), background, OPENING_BACKDROP_MIN_VISIBLE, { width, height, holds: i => enclosedBackdrop[i] === PATCH_DOUBT });
   const measuresEdge = !!sweep && !!input.glassBodyOnlyWhenRecognised && !refractiveTrimap && !input.sourceHasStraightAlpha
@@ -1735,7 +1737,6 @@ function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
   for (let l = 1; l < count; l += 1) if (cards[l] === CARD_PRINTED) verdict[l] = PATCH_PRODUCT; else if (doubt && filled[l]) verdict[l] = PATCH_DOUBT;
   for (let l = 1; l < count; l += 1) if (verdict[l] === PATCH_SMALL_GAP && pale[l]! >= beside[l]! * PALE_FLECK_BESIDE) flecks += size[l]!;
   if (flecks > productArea * PALE_FLECK_MAX_SHARE) for (let l = 1; l < count; l += 1) if (verdict[l] === PATCH_SMALL_GAP) verdict[l] = PATCH_PRODUCT;
-  leaveStitches(verdict, size, PATCH_SMALL_GAP, PATCH_PRODUCT);
   return verdict;
 }
 
@@ -1811,6 +1812,8 @@ function searchEnclosedBackdrop(input: {
   readonly subjectAlpha: Uint8Array; readonly sweep: StudioSweepField; readonly reach: number;
   /** A box holding every pixel with `subjectAlpha > 0` (found here when absent). */
   readonly subjectBox?: CoverageBox;
+  /** The backdrop would show on the new background: a grey knit's stitches are then no gaps (`leaveStitches`). */
+  readonly shows?: boolean;
 }): Uint8Array | null {
   const { width, height, rgba, subjectAlpha, sweep, reach } = input;
   // Fast path: a patch is seeded only where the matte is at least 200, so only the subject's box is measured and seeded.
@@ -1906,6 +1909,7 @@ function searchEnclosedBackdrop(input: {
     if (i + ww < wn && dist[i + ww] === 255) { dist[i + ww] = next; label[i + ww] = l; queue[tail++] = i + ww; }
   }
   const verdict = judgeBackdropPatches({ w: ww, h: wn / ww, threshold, productArea, reach, diff, label, dist, queue, tail, seeds, ring, open, product, size });
+  if (input.shows) leaveStitches(verdict, size, PATCH_SMALL_GAP, PATCH_PRODUCT);
   let enclosed = null as Uint8Array | null;
   for (let i = 0; i < wn; i += 1) {
     const l = label[i]!;
