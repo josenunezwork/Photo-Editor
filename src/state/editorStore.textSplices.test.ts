@@ -616,6 +616,28 @@ describe('editorStore.textLifecycle.behavior', () => {
       expect(after.text!.y).toBeLessThan(after.sourceSize.h);
     });
 
+    it('gives wrapped words a layer as large as their box, which grows when the box is pulled wider', () => {
+      stubCanvas2D();
+      const { bridge } = makeResourceBridge();
+      const bg = createRasterLayer({ id: 'bg', name: 'Background', width: 800, height: 600 });
+      bridge.createLayer(bg);
+      useEditorStore.getState().setDocument(createDocument({ name: 'Wrapped', width: 800, height: 600, layers: [bg], activeLayerId: bg.id }));
+      useEditorStore.getState().setResourceBridge(bridge);
+      useEditorStore.getState().addTextLayer({ content: 'Hi there', fontSize: 24, boxWidth: 300, position: { x: 40, y: 50 } });
+      const text = () => useEditorStore.getState().document!.layers.find((entry) => entry.text)!;
+      const made = text();
+      expect(made.offset.x + made.text!.x).toBe(40);
+      expect(made.sourceSize.w).toBeGreaterThanOrEqual(300);
+      expect(made.sourceSize.w).toBeLessThan(310);
+      expect(made.sourceSize.h).toBeLessThan(200);
+
+      useEditorStore.getState().setTextContent(made.id, { boxWidth: 700 });
+      expect(text().text!.boxWidth).toBe(700);
+      expect(text().sourceSize.w).toBeGreaterThanOrEqual(700);
+      useEditorStore.getState().undo();
+      expect(text().sourceSize).toEqual(made.sourceSize);
+    });
+
     // Defect: src/state/editorStore.ts:6619-6647 (fitTextLayerToWidth fallback path)
     // On a moved text layer with a box (or style), fitTextLayerToWidth ignores layer.offset when
     // computing the horizontal center, placing the visible text off-center by layer.offset.x.

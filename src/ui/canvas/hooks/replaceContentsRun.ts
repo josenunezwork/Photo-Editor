@@ -7,16 +7,17 @@ import { estimateDocumentRetainedBytes, documentTabsMemoryBytes } from '@/lib/do
 import { applyHomography, homographyFromRect, isRenderableQuad } from '@/lib/homography';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { coveringPlacement, photoFrameBox, photoFrameHolding } from '@/lib/layer/photoFrame';
-import { type ShowNotification } from '@/lib/platform/notifications';
+import { operationNotificationPolicy, undoableNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import { type Document as EditorDocument } from '@/model/Document';
 import type { Size } from '@/model/types';
 import { type Layer, findLayerById, type layerSourceSize } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import { commandPublishedForWitness, useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import { HistoryStepOverLimitError } from '@/state/memoryLimitNotice';
-import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import { showDocumentEditSuccess, undoNotificationAction } from '@/ui/canvas/documentEditNotifications';
 import { FileOpenRefusal, MemoryLimitRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { REPLACE_CONTENTS_COPY } from '@/ui/canvas/hooks/replaceContentsCopy';
+import { findOldCutOut, rememberSwapCutsOut, stageCutOut, swapCutsOut, type NewCutOut } from '@/ui/canvas/hooks/replaceContentsCutOut';
 import { replacementMemoryReservation } from '@/ui/canvas/hooks/replaceContentsMemory';
 import { stageReplaceContents } from '@/ui/canvas/hooks/replaceContentsStage';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
@@ -35,6 +36,8 @@ export interface ReplaceContentsRun {
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly methods: { readonly compare: Compositor['layerResourceSnapshotMatchesChecked'] };
   readonly showToast: ShowNotification;
+  /** Replaces the layer with the same file once more, after this step was undone. */
+  readonly again: () => void;
 }
 
 /** Where the new picture sits, and which part of the old mask (in the old picture's pixels) now lies over it. */
@@ -73,24 +76,27 @@ function replacedPicturePlace(target: Layer, before: Size, next: Size, canvas: E
 
 /** Replaces the layer once its new source has been measured; every step re-asserts the caller's owner check. */
 export async function executeReplaceContents({
-  file, openImageFile, assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast,
+  file, openImageFile, assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast, again,
 }: ReplaceContentsRun): Promise<void> {
   const provenance = await createRasterSourceProvenance(file, 'place');
   assertOwner();
-  const { maskRect, ...place } = replacedPicturePlace(target, originalSize, { w: nextSource.width, h: nextSource.height }, currentDocument) ?? {};
-  const afterLayer: Layer = {
+  const old = findOldCutOut(compositor, target, currentDocument);
+  const { maskRect, ...place } = old ? {} : replacedPicturePlace(target, originalSize, { w: nextSource.width, h: nextSource.height }, currentDocument) ?? {};
+  let afterLayer: Layer = {
     ...target,
     sourceProvenance: provenance,
     sourceSize: { w: nextSource.width, h: nextSource.height },
     ...place,
+    ...(old ? { hasMask: true } : {}),
   };
-  const after: EditorDocument = {
+  const documentWith = (replaced: Layer): EditorDocument => ({
     ...currentDocument,
-    layers: currentDocument.layers.map((layer) => layer === target ? afterLayer : layer),
-  };
+    layers: currentDocument.layers.map((layer) => layer === target ? replaced : layer),
+  });
+  let after = documentWith(afterLayer);
   const oldArea = originalSize.w * originalSize.h;
   const newArea = nextSource.width * nextSource.height;
-  const optimized = !target.hasMask && originalSize.w === nextSource.width && originalSize.h === nextSource.height
+  const optimized = !old && !target.hasMask && originalSize.w === nextSource.width && originalSize.h === nextSource.height
     && nextSource.source?.width === nextSource.width && nextSource.source?.height === nextSource.height;
   const reservation = replacementMemoryReservation(originalSize.w, originalSize.h, nextSource.width, nextSource.height, optimized, file.size);
   const retainedBytes = reservation.retained;
@@ -107,7 +113,7 @@ export async function executeReplaceContents({
   if (![originalSize.w, originalSize.h, nextSource.width, nextSource.height].every(value => Number.isSafeInteger(value) && value > 0)
     || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes) || !Number.isSafeInteger(reservation.replay)
     || oldArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES
-    || newArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
+    || newArea * (afterLayer.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
     throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.tooLarge);
   }
   const opened = await openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
@@ -121,7 +127,18 @@ export async function executeReplaceContents({
       throw new Error(REPLACE_CONTENTS_COPY.sourceNotRetained);
     }
     assertOwner();
-    afterSnapshot = stageReplaceContents(compositor, target, beforeSnapshot, opened, nextSource.width, nextSource.height, assertOwner, maskRect);
+    let outcome: NewCutOut | null = null;
+    if (old) {
+      const cutOut = swapCutsOut();
+      if (cutOut) showToast(REPLACE_CONTENTS_COPY.cuttingOut, 'info', undefined, undefined, { ...operationNotificationPolicy(currentDocument.id, 'info'), replaceKey: 'document-edit-undo' });
+      const staged = await stageCutOut({ target, old, cutOut, compositor, opened, afterLayer: { ...afterLayer, hasMask: target.hasMask }, assertOwner });
+      afterSnapshot = staged.snapshot;
+      afterLayer = staged.layer;
+      after = documentWith(afterLayer);
+      outcome = staged.outcome;
+    } else {
+      afterSnapshot = stageReplaceContents(compositor, target, beforeSnapshot, opened, nextSource.width, nextSource.height, assertOwner, maskRect);
+    }
     assertOwner();
     const captureReplayOwner = () => {
       const runtime = compositorRef.current;
@@ -238,6 +255,22 @@ export async function executeReplaceContents({
         if (ownerIsCurrent) compositor.restoreLayerResourceSnapshotChecked(beforeSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
       }
       throw error;
+    }
+    const command = outcome && commandPublishedForWitness(witness), shown = useEditorStore.getState();
+    if (outcome && command && shown.document) {
+      const undo = undoNotificationAction(shown.document, shown.documentReplacementEpoch, command);
+      const cutNext = outcome === 'whole';
+      showToast(REPLACE_CONTENTS_COPY.cutOut[outcome](target.name), 'success', outcome === 'not-found' ? undo : { ...undo, second: {
+        label: cutNext ? REPLACE_CONTENTS_COPY.cutOutToo : REPLACE_CONTENTS_COPY.showWhole,
+        run: () => {
+          undo.run();
+          // An Undo that was refused, or came too late, leaves the picture as it is.
+          if (useEditorStore.getState().history.undoStack.at(-1) === command) return;
+          rememberSwapCutsOut(cutNext);
+          again();
+        },
+      } }, undefined, undoableNotificationPolicy(currentDocument.id, command));
+      return;
     }
     showDocumentEditSuccess(showToast, target.smartObject?.originalSourceId ? smartObjectPreviewCopy.replacedOriginal : REPLACE_CONTENTS_COPY.success(target.name), witness);
   } finally {
