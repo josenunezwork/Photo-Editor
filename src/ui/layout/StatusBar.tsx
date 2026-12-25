@@ -43,6 +43,7 @@ import { PROJECT_SAVE_DETAILS_COPY as SAVE_COPY } from '@/ui/dialogs/projectSave
 import { rememberDialogOpener, useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { retryableSurface } from './LazySurfaceBoundary';
+import { PhotoOnItsWay } from './PhotoOnItsWay';
 import { leadingGesture, type ToolGestureContext } from './toolGestures';
 import { useAskAreaHint } from './askAreaHint';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
@@ -385,10 +386,11 @@ export function StatusBar() {
     <>
       <footer
         aria-label="Editor status"
-        className={BAR_CLASS + ' grid grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] gap-3'}
+        className={BAR_CLASS + ' relative grid grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] gap-3'}
         data-document-state="ready"
         data-experience-mode={pro ? 'pro' : 'essentials'}
       >
+        <PhotoOnItsWay place="status" />
         <div className="flex min-w-0 items-center gap-1.5">
           <SaveDetailsEntry meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} />
           <AutosaveProtectionIndicator />
