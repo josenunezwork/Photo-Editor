@@ -455,12 +455,11 @@ this metadata, so project migration, reorder, reparent, ungroup, and delete oper
 dangling clip. Adjustment scope is canonical with that structure: `clipping-base` implies membership in a
 valid run, `group` requires a real parent group, and every other adjustment defaults to `backdrop`.
 
-`src/lib/layer/layerUngroup.ts` supplies the identical structural projection for native Ungroup and
-its human impact review. An eager request seam captures weak exact Document/History/context before
-the lazy dialog opens. Confirmation consumes the owner before native dispatch and compares native
-publication, command, selection and expected metadata before reporting success. Scalar review facts
-include lost group treatment and repaired clipping/scope. This adds no mask-resource lifecycle or
-accounting; that native limitation remains separate from the review's metadata proof.
+`src/lib/layer/layerUngroup.ts` supplies the structural projection for native Ungroup, and
+`src/lib/layer/layerUngroupLoss.ts` says from it what would look different or be lost: the group's own
+treatment, layers a hidden group was hiding, and repaired clipping or scope. With nothing to say,
+Ungroup runs at once and Undo is the way back. Otherwise `src/ui/dialogs/layerUngroupQuestion.ts` asks
+once in those words, read again from the live document, so the question never outlives its group.
 
 Blend-mode exploration is deliberately outside that mutation path. `src/lib/layer/layerBlendPreview.ts` validates a
 document/layer/mode candidate and derives a shallow render-only `Document`; `CanvasView` keeps that metadata in a ref

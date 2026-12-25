@@ -1,18 +1,14 @@
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_MASK_REVIEW_COPY = {
-  applyTitle: 'Apply Layer Mask', deleteTitle: 'Delete Layer Mask',
-  apply: 'Apply Mask', delete: 'Delete Mask', cancel: 'Cancel', close: 'Close',
+  applyTitle: 'Apply Layer Mask',
+  apply: 'Apply Mask', cancel: 'Cancel', close: 'Close',
   applied: 'Mask applied', deleted: 'Mask deleted', undoAction: 'Undo',
   inspect: 'Inspect Layer', reviewCurrent: 'Review Current Mask',
   consequences: 'What else may change',
   applyConfirmation: (name: string) => `The areas hidden in “${name}” become transparent and the mask is removed. You can undo this.`,
-  deleteConfirmation: (name: string, enabled: boolean) =>
-    `The mask on “${name}” is deleted${enabled ? ' and the areas it hides show again' : ''}. The layer is kept. You can undo this.`,
   disabledApply: 'This mask is off. Applying still makes its hidden areas transparent.',
-  disabledDelete: 'This mask is off, so it is not hiding anything now.',
   effectsApply: 'Effects stay editable, but may look different on the new transparent areas.',
-  effectsDelete: 'Effects stay editable, but may look different on the areas that show again.',
   group: 'The mask covers every layer in this group.',
   passThrough: 'The group may blend differently with the layers below it.',
   retired: 'The document changed while this was open. Review the mask again before confirming.',

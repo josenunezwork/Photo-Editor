@@ -11,21 +11,6 @@ export interface LayerStackSummaryPayload {
   text: string;
 }
 
-export type LayerStackStatusChipId = 'visible' | 'hidden' | 'groups' | 'text';
-
-export interface LayerStackStatusChip {
-  id: LayerStackStatusChipId;
-  label: string;
-  tooltip: string;
-  value: string;
-}
-
-export interface LayerStackStatusMeta {
-  ariaLabel: string;
-  chips: readonly LayerStackStatusChip[];
-  tooltip: string;
-}
-
 export interface LayerStackSummaryScope {
   label: string;
   layers: readonly Layer[];

@@ -10,6 +10,6 @@ export const LAYER_STYLE_SELECTION_WORKFLOW_COPY = {
   refused: 'No style was added. Close this and check Layers before trying again.',
   uncertain: 'Could not confirm the style change. Check Layers and History before trying again.',
   noChange: 'This preset contains no styles. Nothing changed and no Undo step was added.',
-  applied: (count: number) => `Styled ${countNoun(count, 'layer')} in one Undo step.`,
+  applied: (count: number) => `Styled ${countNoun(count, 'layer')}.`,
   close: 'Close',
 } as const;

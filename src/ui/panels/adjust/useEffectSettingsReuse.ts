@@ -78,8 +78,10 @@ function observeEffectSettingsReuseVisit(visit: Visit, closeLoadingRef: RefObjec
     if (drawerDeparted(drawer?.deref() ?? null, records, review) || previewDeparted(records) || presentationDeparted(visit.panel.deref(), review, records)) retire();
     else validate();
   });
-  const leave = () => retire();
-  const visibility = () => { if (globalThis.document.visibilityState !== 'visible') retire(); };
+  // Once shown, another window leaves the review as it is; the store and layout watch still end it when the photo moves on.
+  const leave = () => { if (!visit.presented) retire(); };
+  const gone = () => retire();
+  const visibility = () => { if (!visit.presented && globalThis.document.visibilityState !== 'visible') retire(); };
   const focus = (event: FocusEvent) => {
     const target = event.target;
     const review = ownReview(visit.owner.token);
@@ -97,7 +99,7 @@ function observeEffectSettingsReuseVisit(visit: Visit, closeLoadingRef: RefObjec
   const stop = () => {
     unsubscribe();
     window.removeEventListener('blur', leave);
-    window.removeEventListener('pagehide', leave);
+    window.removeEventListener('pagehide', gone);
     globalThis.document.removeEventListener('visibilitychange', visibility);
     globalThis.document.removeEventListener('focusin', focus, true);
   };
@@ -108,7 +110,7 @@ function observeEffectSettingsReuseVisit(visit: Visit, closeLoadingRef: RefObjec
     const canvas = globalThis.document.getElementById('canvas-workspace');
     if (canvas) observer.observe(canvas, { attributes: true, attributeFilter: [...PROPERTIES_REVIEW_PREVIEW_ATTRIBUTES], attributeOldValue: true });
     window.addEventListener('blur', leave);
-    window.addEventListener('pagehide', leave);
+    window.addEventListener('pagehide', gone);
     globalThis.document.addEventListener('visibilitychange', visibility);
     globalThis.document.addEventListener('focusin', focus, true);
   } catch (error) {
@@ -258,9 +260,11 @@ export function useEffectSettingsReuse(context: EffectSettingsReuseContext) {
       visit.consumed = true;
       stopObservation();
     }
-    setReview((previous) => previous.visit === visit ? { ...previous, message: COPY[result] } : previous);
+    // The photo shows the change and Undo takes it back, so the box goes with the click.
+    if (result === 'applied') close();
+    else setReview((previous) => previous.visit === visit ? { ...previous, message: COPY[result] } : previous);
     return result;
-  }, [presented, stopObservation]);
+  }, [close, presented, stopObservation]);
 
   return { ...review, open, close, closeLoadingRef, dispatch, present, available: Boolean(review.visit && !review.visit.retired && !review.visit.consumed) };
 }

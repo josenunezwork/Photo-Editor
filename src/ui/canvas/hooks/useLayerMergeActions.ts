@@ -18,7 +18,7 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
-import { layerMergeDownLockReason, mergedNameFor } from '@/lib/layer/layerMerge';
+import { layerMergeDownLockReason, mergedNameFor, mergeDownDone, mergeDownMayLookDifferent } from '@/lib/layer/layerMerge';
 import { layerMergeSetDone, layerMergeSetMeta, layersAfterMergeSet, type LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import { registerCommandBottomEvictionResources, type HistoryState } from '@/state/history';
 
@@ -378,7 +378,8 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           currentDocument.layers.filter((existing) => existing.id !== layer.id).map((existing) => existing.id),
           compositorRef,
         );
-        showDocumentEditSuccess(showToast, 'Image flattened', witness);
+        const hidden = currentDocument.layers.filter((existing) => !existing.visible).length;
+        showDocumentEditSuccess(showToast, 'Image flattened' + (hidden === 0 ? '' : '. ' + countNoun(hidden, 'hidden layer') + (hidden === 1 ? ' was' : ' were') + ' left out.'), witness);
       },
     );
   }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);
@@ -542,6 +543,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
         const afterLayers = currentDocument.layers.filter((_, index) => index !== lowerIndex && index !== activeIndex);
         afterLayers.splice(lowerIndex, 0, mergedLayer);
         const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
+        const looksDifferent = mergeDownMayLookDifferent(currentDocument, active, lower) && compositesDiffer(compositor, currentDocument, after);
         const liveSelected = useEditorStore.getState().selectedLayerIds;
         const selectedLayerIdsAfter = [
           ...liveSelected.filter((layerId) => layerId !== active.id && layerId !== lower.id),
@@ -563,7 +565,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           [lower.id, active.id].filter((id) => id !== mergedLayer.id),
           compositorRef,
         );
-        showDocumentEditSuccess(showToast, 'Merged layer down', witness);
+        showDocumentEditSuccess(showToast, mergeDownDone(active, lower, looksDifferent), witness);
       },
     );
   }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);

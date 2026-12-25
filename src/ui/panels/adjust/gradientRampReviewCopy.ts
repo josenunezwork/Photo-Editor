@@ -5,7 +5,7 @@ export const GRADIENT_RAMP_REVIEW_COPY = {
   loadFailed: 'Could not open. The quick controls still work.',
   unavailable: 'This ramp cannot be edited here. Finish any preview and use an unlocked Gradient Map.',
   retired: 'The effect changed. Reopen to keep editing.',
-  applied: 'Ramp updated. You can undo it from Properties.',
+  applied: 'Ramp updated.',
   unchanged: 'Nothing to change.',
   refused: 'The ramp was not applied. Check the effect, then try again.',
   unconfirmed: 'Could not confirm the change. Check the effect and History before trying again.',

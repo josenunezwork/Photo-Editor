@@ -10,6 +10,6 @@ export const LAYER_ALIGNMENT_WORKFLOW_COPY = {
   refused: 'Nothing was aligned. Close this and check Layers before trying again.',
   uncertain: 'Could not confirm the alignment. Check Layers and History before trying again.',
   noChange: 'The selected layers are already aligned this way. Nothing changed.',
-  applied: (count: number) => `Aligned ${countNoun(count, 'layer')} in one Undo step.`,
+  applied: (count: number) => `Aligned ${countNoun(count, 'layer')}.`,
   close: 'Close',
 } as const;
