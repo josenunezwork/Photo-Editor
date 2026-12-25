@@ -42,6 +42,13 @@ describe('cutoutEdgeTiles', () => {
   it('leaves a thing alone whose own rim is as pale as the wall', () => {
     expect(cutoutEdgeTiles(photo([], 6))).toEqual([]);
   });
+
+  it('keeps a pale stitch inside the thing that the finder was not quite sure of', () => {
+    const from = photo([0.35, 0.8]), stitch = 30 * SIDE + 25, pale = [140, 128, 118, 255];
+    from.rgba.set(pale, stitch * 4);
+    from.kept[stitch] = 200;
+    expect([...cutoutEdgeTiles(from)[0]!.pixels.subarray(stitch * 4, stitch * 4 + 4)]).toEqual(pale);
+  });
 });
 
 it('gives a worker, which gets a copy of the job, the same squares for a selection and for a mask', () => {
