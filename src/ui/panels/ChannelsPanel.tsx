@@ -6,9 +6,13 @@ import { Blend, Brush, Eye, EyeOff } from 'lucide-react';
 import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/channelsMeta';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import type { ScopeSource } from '@/lib/shell/scopes';
-import { altKeyName } from '@/lib/shell/shortcutLabels';
+import { altKeyName, shortcutDisplayLabel, shortcutGestureLabel } from '@/lib/shell/shortcutLabels';
+import type { SelectionCombineMode } from '@/model/Selection';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { ChannelRowId } from '@/state/slices/channelsSlice';
 import { useEditorStore } from '@/state/editorStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { ToSelection } from '@/ui/icons/glyphs/selection';
 import { Tooltip } from '@/ui/primitives';
 
 import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
@@ -16,7 +20,7 @@ import { useCompositeSample } from './compositeSample';
 import { DockPanelEmpty } from './DockPanelEmpty';
 import { useRovingRows, type RovingStopProps } from './useRovingRows';
 
-const CHANNEL_ROW_STOPS = ['eye', 'row'] as const;
+const CHANNEL_ROW_STOPS = ['eye', 'row', 'select'] as const;
 const PICTURE_PX = 28;
 const COLOR_CHANNELS = ['red', 'green', 'blue'] as const;
 
@@ -38,11 +42,19 @@ function ChannelsPanelBody() {
 function PhotoChannels() {
   const channelView = useEditorStore((state) => state.channelView);
   const channelTarget = useEditorStore((state) => state.channelTarget);
+  const actions = useCanvasActions();
   const selectChannelRow = useEditorStore((state) => state.selectChannelRow);
   const sample = useCompositeSample(PICTURE_PX * 4);
   const rows = channelRows(channelView, channelTarget);
   const roving = useRovingRows(rows.map((row) => row.id), CHANNEL_ROW_STOPS, { id: rows.find((row) => row.targeted)?.id, part: 'row' });
   const swipe = useEyeSwipe();
+  const loadSelection = (row: ChannelRow, held: HeldKeys) => {
+    const mode: SelectionCombineMode = held.shiftKey && held.altKey ? 'intersect' : held.altKey ? 'subtract' : held.shiftKey ? 'add' : 'replace';
+    void import('./channelSelection').then(({ selectFromChannel }) => selectFromChannel(row.id, mode), () => 'unavailable' as const).then((result) => {
+      if (result === 'empty') actions?.showToast(`${row.label} is black everywhere, so there is nothing to select.`, 'info');
+      else if (result === 'unavailable') actions?.showToast(pixelFailureReason(`Could not select from ${row.label}.`, 'other'), 'error');
+    });
+  };
   const restricted = !(channelTarget.red && channelTarget.green && channelTarget.blue);
 
   return (
@@ -60,10 +72,16 @@ function PhotoChannels() {
             key={row.id}
             onEyeDown={(event) => swipe.start(row, event)}
             onEyeEnter={() => swipe.enter(row)}
-            onSelect={() => selectChannelRow(row.id)}
+            onLoad={(event) => loadSelection(row, event)}
+            onSelect={(event) => {
+              // As on a layer's picture: Cmd or Ctrl loads it as a selection and leaves the view alone.
+              if (event.metaKey || event.ctrlKey) loadSelection(row, event);
+              else selectChannelRow(row.id);
+            }}
             onToggleVisible={(solo) => { if (!swipe.tookPress()) toggleChannel(row, solo); }}
             restricted={restricted}
             row={row}
+            selectStop={roving.stop(row.id, 'select')}
             rowStop={roving.stop(row.id, 'row')}
             source={sample?.source ?? null}
           />
@@ -141,16 +159,20 @@ function useEyeSwipe() {
   };
 }
 
+type HeldKeys = Pick<ReactPointerEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>;
+
 // The row list only renders with a document open, so no row here is ever disabled.
-function ChannelRowItem({ eyeStop, onEyeDown, onEyeEnter, onSelect, onToggleVisible, restricted, row, rowStop, source }: {
+function ChannelRowItem({ eyeStop, onEyeDown, onEyeEnter, onLoad, onSelect, onToggleVisible, restricted, row, rowStop, selectStop, source }: {
   eyeStop: RovingStopProps;
   onEyeDown: (event: ReactPointerEvent) => void;
   onEyeEnter: () => void;
-  onSelect: () => void;
+  onLoad: (event: HeldKeys) => void;
+  onSelect: (event: HeldKeys) => void;
   onToggleVisible: (solo: boolean) => void;
   restricted: boolean;
   row: ChannelRow;
   rowStop: RovingStopProps;
+  selectStop: RovingStopProps;
   source: ScopeSource | null;
 }) {
   const VisibilityIcon = row.visible ? Eye : EyeOff;
@@ -158,7 +180,7 @@ function ChannelRowItem({ eyeStop, onEyeDown, onEyeEnter, onSelect, onToggleVisi
   return (
     <li
       className={clsx(
-        'mx-2 flex h-8 items-center gap-2 rounded pl-2 pr-1 transition-colors duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:h-11',
+        'group/channel mx-2 flex h-8 items-center gap-2 rounded pl-2 pr-1 transition-colors duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:h-11',
         row.targeted ? 'bg-accent-surface-strong' : 'hover:bg-hover',
       )}
       onPointerEnter={onEyeEnter}
@@ -206,6 +228,23 @@ function ChannelRowItem({ eyeStop, onEyeDown, onEyeEnter, onSelect, onToggleVisi
           </button>
         </Tooltip>
       ) : null}
+      <Tooltip
+        content={row.id === 'composite' ? 'Select by brightness' : row.id === 'alpha' ? 'Select what is not see-through' : `Select where ${row.label} is light`}
+        detail={`Or ${shortcutGestureLabel(shortcutDisplayLabel('Cmd+click'))} the row`}
+        more={`Shift adds to the selection, ${altKeyName()} takes away from it`}
+        side="left"
+      >
+        <button
+          aria-label={`Load ${row.label} as a selection`}
+          className="btn btn-ghost focus-ring mo-press grid h-6 w-6 shrink-0 place-items-center rounded text-secondary opacity-0 transition-[opacity,color,background] duration-150 ease-pro hover:bg-button-fill hover:text-primary focus-visible:opacity-100 group-focus-within/channel:opacity-100 group-hover/channel:opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:opacity-100"
+          data-channel-load={row.id}
+          onClick={onLoad}
+          type="button"
+          {...selectStop}
+        >
+          <ToSelection aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
+      </Tooltip>
     </li>
   );
 }
