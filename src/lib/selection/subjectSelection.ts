@@ -69,10 +69,10 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
           unsure = preparation.isSubjectLowConfidence();
           const flip = alpha && target === 'background' ? alpha.map(value => 255 - value) : alpha;
           let subject = flip && ports.fitEdge ? await ports.fitEdge(source, flip) : flip;
-          // Nothing found is looked at again; a photo that could not be read is not, and a person is left to the finder.
-          const looked = !preparation.hasFace() && (subject || preparation.getStatus() === 'no-subject');
+          // Nothing found is looked at again; a photo that could not be read is not, and a person the finder is sure of is left to it.
+          const person = preparation.hasFace(), looked = (!person || (subject && unsure)) && (subject || preparation.getStatus() === 'no-subject');
           if (looked && ports.finish && !abort.signal.aborted) {
-            const finished = await ports.finish(source, subject && { alpha: subject, unsure, byContrast: preparation.peekWorking()?.byContrast === true }, abort.signal);
+            const finished = await ports.finish(source, subject && { alpha: subject, unsure, person, byContrast: preparation.peekWorking()?.byContrast === true }, abort.signal);
             if (finished) { subject = finished.alpha; unsure = finished.unsure; }
           }
           if (subject !== flip) alpha = subject && target === 'background' ? subject.map(value => 255 - value) : subject;

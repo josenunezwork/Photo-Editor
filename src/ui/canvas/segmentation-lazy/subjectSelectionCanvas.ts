@@ -4,21 +4,13 @@ import { createSubjectSelection, type SubjectSelectionPorts } from '@/lib/select
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { useEditorStore } from '@/state/editorStore';
 import type { Document } from '@/model/Document';
+import { photoToRead, placeOnPhoto } from './subjectOneLayer';
 import { startSubjectCutoutIdle } from './subjectCutoutIdle';
 import { combineSelectionsOwned, invertSelection, type Selection, type SelectionCombineMode } from '@/model/Selection';
 import { cutoutDoubt, CutoutMend, doubtNeedsMending, type CutoutDoubt } from '@/tools/paint/cutoutMend';
 import { subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 
 const publicationTokens = new WeakMap<object, object>();
-const neutralDocuments = new WeakMap<Document, Document>();
-function withoutSelection(document: Document): Document {
-  if (document.selection === null) return document;
-  const cached = neutralDocuments.get(document);
-  if (cached) return cached;
-  const neutral = { ...document, selection: null };
-  neutralDocuments.set(document, neutral);
-  return neutral;
-}
 
 /** Takes a found subject somewhere other than the selection. False when it has said why it cannot. */
 export type ReviewedSubjectReceiver = (source: Document, selection: Selection, doubt: CutoutDoubt | null, mend: CutoutMend | null) => boolean;
@@ -80,13 +72,22 @@ let pickSamples = 0;
 export function createCanvasSubjectSelection(readRenderer: () => Compositor | null, editIsActive: () => boolean, notify: (message: string) => void, markDirty: () => void) {
   let warming = false;
   let answersRefusals = false;
+  const withoutSelection = (document: Document): Document => photoToRead(document, readRenderer()).document;
+  /** What was found in the chosen photo alone, where that photo lies. */
+  const placed = (source: SubjectBackgroundSource, found: Selection, inverted = false): Selection => {
+    const document = source.identity as Document, { layer } = photoToRead(document, readRenderer());
+    return layer ? placeOnPhoto(found, layer, document, inverted) : found;
+  };
+  /** The thing lies in the part of the placed photo that hangs over the edge of the picture. */
+  const outOfPicture = (): 'review' => { notify(SUBJECT_SELECTION_COPY.noSubject); return 'review'; };
   const read = (): SubjectBackgroundSource | null => {
     const state = useEditorStore.getState(), renderer = readRenderer(), document = state.document;
     if (!renderer || !document || editIsActive() || state.studioPublicationTransitionQuarantine) return null;
     let publicationToken = publicationTokens.get(state.history);
     if (!publicationToken) { publicationToken = {}; publicationTokens.set(state.history, publicationToken); }
-    return { publicationToken, publicationEpoch: state.documentReplacementEpoch, identity: document, revision: document.revision, width: document.width, height: document.height,
-      sourceTier: 'S0', versionKey: subjectPhotoContentKey(document, renderer), cacheScope: renderer };
+    const photo = photoToRead(document, renderer).document;
+    return { publicationToken, publicationEpoch: state.documentReplacementEpoch, identity: document, revision: document.revision, width: photo.width, height: photo.height,
+      sourceTier: 'S0', versionKey: subjectPhotoContentKey(photo, renderer), cacheScope: renderer };
   };
   const validate = (source: SubjectBackgroundSource) => {
     const live = read();
@@ -178,7 +179,10 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       );
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
-    publish,
+    publish: (source, own, mode, label) => {
+      const found = placed(source, own, label === SUBJECT_SELECTION_COPY.background);
+      return own.bounds && !found.bounds ? outOfPicture() : publish(source, found, mode, label);
+    },
     fitEdge: async (source, subject) => {
       // Loaded on first use; without it the outline is as the finder left it.
       const edge = await import('@/lib/selection/hardCutoutEdge').catch(() => null);
@@ -239,7 +243,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         const picked = await runPointObjectWorker({
           sampleKey, documentId: document.id, docWidth: document.width, docHeight: document.height, docX: x, docY: y, preferWholeSubject: false, excludePeople: false,
         }, () => {
-          const sample = renderer.captureCompositeSample(withoutSelection(document), PICK_EDGE);
+          const sample = renderer.captureCompositeSample(document.selection === null ? document : { ...document, selection: null }, PICK_EDGE);
           markDirty();
           return sample;
         }, signal);
@@ -278,9 +282,11 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         if (opened) onReview?.(opened);
         return opened !== null;
       };
-      const reviewOrPublish: SubjectSelectionPorts['publish'] = (source, found, acceptedMode, label) => {
+      const reviewOrPublish: SubjectSelectionPorts['publish'] = (source, own, acceptedMode, label) => {
         if (!validate(source)) return false;
-        const doubt = cutoutDoubt(found, selection.isUnsure());
+        // Judged in the photo it was found in: a small thing in a large room is not "almost nothing".
+        const doubt = cutoutDoubt(own, selection.isUnsure()), found = placed(source, own);
+        if (own.bounds && !found.bounds) return outOfPicture();
         // A person or a table that runs out of the picture is ordinary for a selection; it is said where a new background is chosen.
         if (onReview && (doubtNeedsMending(doubt) || (!accept && doubt?.kind === 'unsure')) && open(found, doubt)) return 'review';
         const document = useEditorStore.getState().document;
@@ -321,7 +327,7 @@ export function createCanvasSubjectSelectionController(readRenderer: () => Compo
     canRun: () => !selecting && ports().canWarm(),
     version: () => {
       const document = useEditorStore.getState().document, renderer = readRenderer();
-      return document && renderer ? subjectPhotoContentKey(document, renderer) : null;
+      return document && renderer ? subjectPhotoContentKey(photoToRead(document, renderer).document, renderer) : null;
     },
     warmModel: signal => service.warmModel(signal),
     warmPhoto: signal => service.warmPhoto(signal),
