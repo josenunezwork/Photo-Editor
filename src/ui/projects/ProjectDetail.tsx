@@ -3187,6 +3187,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
   const statusCounts = useMemo(() => photoDecidedCounts(project.documents, photoDecisions), [project.documents, photoDecisions]);
   const importSummaryOnPage = Boolean(importNotice && importStatus?.needsLook);
+  const editedCount = overview.ids.edited.size, isAllEdited = editedCount > 0 && editedCount === overview.ids.chosen.size;
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
@@ -3208,6 +3209,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     secondaryWaiting: waiting ? secondaryWaiting : null,
     cullWaiting,
     keptCount: statusCounts.kept,
+    ...(editedCount > 0 ? { edited: { count: editedCount, isAll: isAllEdited } } : {}),
     originals: statusCounts.originals,
     leftOut: statusCounts.leftOut,
     ...bandExport(deliverableExport.documents, photoDecisions, leftAloneIds),
@@ -3231,7 +3233,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     keeping: keepingReady,
     // Asked for, it holds the band from the press: rejects would otherwise take the stage before the suggestion mounts
     // to answer, and the button would do nothing.
-    proposal: lookProposalPutAway ? 'dismissed' : (lookProposalAvailable || lookProposalPending) && !methodsOpen ? 'showing' : null,
+    // With every photo edited by hand no look is pushed; Looks… still offers one.
+    proposal: lookProposalPutAway || isAllEdited ? 'dismissed' : (lookProposalAvailable || lookProposalPending) && !methodsOpen ? 'showing' : null,
   };
   // After a Keep the band and Ask hold its last line until the photo states and the waiting items agree (no flash of a
   // state that was never true); a photo this page's Keep took that still reads ready means they do not yet.

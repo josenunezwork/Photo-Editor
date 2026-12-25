@@ -271,7 +271,7 @@ export function ToolOptionsBar() {
     selectionMode: options.selectionMode,
     healSampled: options.healAutomatic === false,
     retouchSourceSet,
-    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
+    activeLayer: activeLayer ? { locked: activeLayer.locked, transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument,
@@ -1421,11 +1421,11 @@ export function ToolOptionsBar() {
                 onPick={(color) => changeFramedShape(
                   toolOptionsBarCopy.framedShape.steps.strokeColor,
                   (shape) => ({ ...shape, stroke: { ...shape.stroke, color: color.toLowerCase() } }),
-                  () => setBackgroundColor(color, false),
+                  () => (drawsLine ? setForegroundColor : setBackgroundColor)(color, false),
                 )}
                 tooltip={toolOptionsBarCopy.framedShape.strokeColor}
               />
-            ) : <VectorPaintSwatch color={backgroundColor} paint="stroke" />}
+            ) : drawsLine ? <VectorPaintSwatch color={foregroundColor} paint="line" /> : <VectorPaintSwatch color={backgroundColor} paint="stroke" />}
           </div>
           {vectorPaint.stroke ? (
             <SliderField
@@ -2131,7 +2131,7 @@ function textToolControls({
       ) : null}
       <CompactNumber
         {...compactToolNumberMeta('text-font-size')}
-        max={400}
+        max={2000}
         min={6}
         layerScrub={layerId === undefined ? undefined : { end: layerEdit.end, tick: onFontSizeScrub }}
         mixed={mixed.fontSize}
