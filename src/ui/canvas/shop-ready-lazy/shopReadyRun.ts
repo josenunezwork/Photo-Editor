@@ -27,7 +27,8 @@ export interface ShopReadySession {
   readonly shadowFits: boolean;
   readonly found: Selection | null;
   readonly doubt: CutoutDoubt | null;
-  readonly busyGround: boolean;
+  /** What is not sure about a cut-out that was found without a doubt. */
+  readonly concern: 'ground' | 'shade' | null;
   readonly mend: CutoutMend | null;
 }
 
@@ -89,8 +90,12 @@ const limitsOf = (bridge: LayerResourceBridge) => ({
   reach: (effects: Layer['effects'], document: Document) => bridge.effectReach?.(effects, document) ?? 0,
 });
 
-/** Makes the photo from the facts as one step, on the photo as it was. Null when it could not. */
+/** Makes the photo from the facts as one step, on the photo as it was. Null when it could not; the photo is then as it was. */
 function commit(facts: ShopReadyFacts, switches: ShopReadySwitches): { command: Command | null; shadowFits: boolean } | null {
+  try { return commitPlan(facts, switches); } catch { return null; }
+}
+
+function commitPlan(facts: ShopReadyFacts, switches: ShopReadySwitches): { command: Command | null; shadowFits: boolean } | null {
   const { commitCompletedDocumentResourceCommand, document: before, history, resourceBridge: bridge } = useEditorStore.getState();
   if (!before || !bridge) return null;
   const plan = planShopReady(before, facts, switches, limitsOf(bridge));
@@ -123,14 +128,16 @@ function sessionFrom(document: Document, layer: Layer, found: Selection | null, 
   const renderer = port.renderer();
   const measured = renderer && measureShopReady(document, layer, found, renderer);
   if (!measured) return null;
-  const { backdrop, facts } = measured;
+  const { backdrop, hardShade } = measured;
   // On a floor or a table a wrong edge is easily missed, so a person looks at that cut-out first.
-  const busyGround = !own && !doubt && !backdrop?.plain;
-  const sure = facts.cutout !== null && !doubt && !busyGround;
+  const concern = own || doubt ? null : !backdrop?.plain ? 'ground' : hardShade ? 'shade' : null;
+  const sure = measured.facts.cutout !== null && !doubt && !concern;
+  // What lies round a doubtful product may be more of it, so it says nothing about the light.
+  const facts = sure ? measured.facts : { ...measured.facts, light: null };
   const switches = { straighten: facts.turn !== 0, background: sure, shadow: true, light: true, square: sure };
   const under = topStep();
   const made = commit(facts, switches);
-  return made && { documentId: document.id, under, facts, found, doubt, busyGround, mend, ...made, switches };
+  return made && { documentId: document.id, under, facts, found, doubt, concern, mend, ...made, switches };
 }
 
 /** The whole of it for the photo on screen. Null when there was nothing to do or the person stopped it; the reason has been said. */

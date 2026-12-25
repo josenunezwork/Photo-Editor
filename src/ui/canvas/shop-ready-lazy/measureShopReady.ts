@@ -55,6 +55,58 @@ export function lightFrom(backdrop: ShopReadyBackdrop | null): ShopReadyLight | 
   return { gains: [gain(shade[0]), gain(shade[1]), gain(shade[2])], stops: stops < 0.05 ? 0 : Math.round(stops * 20) / 20 };
 }
 
+/** A hard shadow is dark, grey, smooth, and a good part of what was cut out; the rest is not dark, or the product itself is. */
+const SHADE_LEVEL = 120, SHADE_STEP = 10, SHADE_LEAST = 0.04, SHADE_MOST = 0.4, SHADE_CHROMA = 45, SHADE_ELSEWHERE = 0.25;
+
+/**
+ * Whether the cut-out seems to have kept the photo's own hard shadow: one dark, smooth area without which the product
+ * would end sooner both across and down, as a shadow thrown aslant makes it. A black foot or lid ends one way only.
+ */
+export function keepsHardShade({ data, height, width }: ShopReadySample, alpha: Uint8Array): boolean {
+  const dark = new Uint8Array(alpha.length);
+  const rim = Math.max(2, Math.round(Math.max(width, height) * 0.01));
+  let kept = 0, dull = 0;
+  const near = (a: number, b: number) => [0, 1, 2].every((channel) => Math.abs(data[a * 4 + channel]! - data[b * 4 + channel]!) <= SHADE_STEP);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = y * width + x;
+      if (alpha[at]! < 128) continue;
+      kept += 1;
+      const most = Math.max(data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!), least = Math.min(data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!);
+      if (most >= SHADE_LEVEL || most - least >= SHADE_CHROMA) continue;
+      dull += 1;
+      if ((x + 1 === width || near(at, at + 1)) && (y + 1 === height || near(at, at + width))) dark[at] = 1;
+    }
+  }
+  const { components, labels } = labelComponents(dark, width, height, 4);
+  return components.some(({ id, pixels }) => {
+    if (pixels < kept * SHADE_LEAST || pixels > kept * SHADE_MOST || dull - pixels > (kept - pixels) * SHADE_ELSEWHERE) return false;
+    const box = (counts: (at: number) => boolean) => {
+      const across = new Uint32Array(width), down = new Uint32Array(height);
+      for (let at = 0; at < alpha.length; at += 1) if (alpha[at]! >= 128 && counts(at)) { across[at % width]! += 1; down[Math.floor(at / width)]! += 1; }
+      const span = (line: Uint32Array) => {
+        let from = 0, to = line.length - 1;
+        while (from < to && line[from]! <= line.length * 0.02) from += 1;
+        while (to > from && line[to]! <= line.length * 0.02) to -= 1;
+        return to - from;
+      };
+      return { across: span(across), down: span(down) };
+    };
+    // The shadow's own soft rim is not the product either.
+    const shade = new Uint8Array(alpha.length);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (labels[y * width + x] !== id) continue;
+        for (let row = Math.max(0, y - rim); row <= Math.min(height - 1, y + rim); row += rim) {
+          shade.fill(1, row * width + Math.max(0, x - rim), row * width + Math.min(width, x + rim + 1));
+        }
+      }
+    }
+    const whole = box(() => true), rest = box((at) => shade[at] === 0);
+    return whole.across - rest.across > whole.across * 0.03 && whole.down - rest.down > whole.down * 0.03;
+  });
+}
+
 function smallAlpha(coverage: Selection, width: number, height: number): Uint8Array {
   const alpha = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) {
@@ -97,7 +149,7 @@ export function withoutCornerMarks(found: Selection): Selection | null {
   return createSelectionFromNormalizedMask(found.width, found.height, data);
 }
 
-export interface ShopReadyMeasured { readonly facts: ShopReadyFacts; readonly backdrop: ShopReadyBackdrop | null }
+export interface ShopReadyMeasured { readonly facts: ShopReadyFacts; readonly backdrop: ShopReadyBackdrop | null; readonly hardShade: boolean }
 
 /** Reads the photo once. Null when its pixels cannot be read. */
 export function measureShopReady(document: Document, layer: Layer, product: Selection | null, renderer: Compositor): ShopReadyMeasured | null {
@@ -114,6 +166,7 @@ export function measureShopReady(document: Document, layer: Layer, product: Sele
     : proposeStraightenForDocument(document, (bare) => proposeSureStraighten(renderer.captureCompositeSample(bare, SURE_STRAIGHTEN_SAMPLE_EDGE)))?.angle ?? 0;
   return {
     backdrop,
+    hardShade: alpha !== null && keepsHardShade({ width, height, data }, alpha),
     facts: {
       layerId: layer.id,
       turn: Math.abs(turn) < LEAST_TURN ? 0 : turn,

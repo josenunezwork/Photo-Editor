@@ -85,9 +85,9 @@ export function ShopReadyCard() {
     wantExportPreset('shop');
     void personCommands.get().find(({ id }) => id === 'editor.file.export-as')?.run();
   };
-  const doubted = session !== null && !session.switches.background && (session.doubt !== null || session.busyGround);
+  const doubted = session !== null && !session.switches.background && (session.doubt !== null || session.concern !== null);
   const line = !session ? (view.at === 'finding' ? COPY.finding : COPY.making)
-    : !doubted ? null : session.doubt ? cutoutDoubtLine(session.doubt) : COPY.busyGround;
+    : !doubted ? null : session.doubt ? cutoutDoubtLine(session.doubt) : session.concern && COPY.concerns[session.concern];
 
   return createPortal(
     <section

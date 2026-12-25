@@ -10,7 +10,10 @@ export const SHOP_READY_COPY = {
   masked: 'This photo already has a mask. Apply or delete the mask first.',
   busy: 'Finish the edit you are in first.',
   failed: 'The photo could not be made shop-ready. Nothing was changed.',
-  busyGround: 'The product is not on a plain background. Check its cut-out first.',
+  concerns: {
+    ground: 'The product is not on a plain background. Check its cut-out first.',
+    shade: 'The cut-out may still hold the photo’s own shadow. Brush it away first.',
+  },
   shadowUnfit: 'There is no room for a shadow under the product. Turn on Square.',
   mend: 'Mend Cut-Out',
   useCutout: 'Use This Cut-Out',

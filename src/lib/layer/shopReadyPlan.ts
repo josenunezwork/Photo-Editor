@@ -1,14 +1,15 @@
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
-import { rotatePointAround } from '@/lib/layer/layerTransform';
-import { measureContactShadow, type ContactShadow } from '@/lib/layer/contactShadow';
-import { shapePathFromRect, validateVectorContent } from '@/model/VectorContent';
+import { rotatePointAround, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { traceAlphaBaseSupports } from '@/lib/selection/groundedContactShadow';
 import { planNewShapeLayer } from '@/lib/vector/shapeSourcePlan';
+import { convexHull } from '@/lib/vector/vectorPaintHull';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
+import { validateVectorContent, type VectorPath } from '@/model/VectorContent';
 import type { PointShape as Point, RectShape, Selection } from '@/model/Selection';
-import { constrainRotatedCrop } from '@/tools/cropOutput';
+import { cropOutputRect } from '@/tools/cropOutput';
 
 export type ShopReadyStep = 'straighten' | 'background' | 'shadow' | 'light' | 'square';
 export type ShopReadySwitches = Readonly<Record<ShopReadyStep, boolean>>;
@@ -47,7 +48,7 @@ export interface ShopReadyPlan {
 
 /** The product's larger side in the square, as the shops that say so ask for it. */
 const FILL = 0.875;
-const SHADOW_OPACITY = 0.4;
+const SHADOW_OPACITY = 0.5;
 
 export function shopReadyOutline({ bounds, data, height, width }: Selection): Point[] {
   const outline: Point[] = [];
@@ -84,7 +85,7 @@ function frameFor(document: Document, facts: ShopReadyFacts, switches: ShopReady
   const cut = switches.background && product !== null;
   if (!switches.square) {
     const whole = { x: 0, y: 0, w: size.width, h: size.height };
-    return cut ? whole : constrainRotatedCrop(whole, size, angle);
+    return cut ? whole : cropOutputRect(whole, size, angle);
   }
   const middle = product ? { x: product.x + product.w / 2, y: product.y + product.h / 2 } : center;
   if (cut) {
@@ -93,7 +94,10 @@ function frameFor(document: Document, facts: ShopReadyFacts, switches: ShopReady
   }
   const side = Math.min(size.width, size.height);
   const x = Math.min(size.width - side, Math.max(0, middle.x - side / 2)), y = Math.min(size.height - side, Math.max(0, middle.y - side / 2));
-  return constrainRotatedCrop({ x, y, w: side, h: side }, size, angle);
+  const frame = cropOutputRect({ x, y, w: side, h: side }, size, angle);
+  // Whole pixels can leave one side a pixel longer.
+  const whole = Math.min(frame.w, frame.h);
+  return { ...frame, w: whole, h: whole };
 }
 
 function lightNodes(light: ShopReadyLight | null, document: Document): AdjustmentNode[] {
@@ -116,15 +120,64 @@ function lightNodes(light: ShopReadyLight | null, document: Document): Adjustmen
   return nodes;
 }
 
-function shadowLayer(document: Document, photo: Layer, name: string, { rect, blur }: ContactShadow, maxTextureSize: number,
+interface GroundShadow { readonly pools: readonly { readonly path: VectorPath; readonly alpha: number }[]; readonly blur: number }
+
+/** Points along each foot of the product, enough for a soft edge. */
+const FOOT_POINTS = 32;
+
+/** The shadow under the product: one soft pool along each part of it that stands on the ground, following a slanted base. */
+function groundShadow(layer: Layer, { data, height, width }: ShopReadySample, canvas: { width: number; height: number }): GroundShadow | null {
+  const alpha = new Float32Array(width * height);
+  for (let at = 0; at < alpha.length; at += 1) alpha[at] = data[at * 4 + 3]! / 255;
+  const { byComponentId, components, maxPixels } = traceAlphaBaseSupports(alpha, width, height);
+  const product = components.find(({ pixels }) => pixels === maxPixels);
+  const base = product && byComponentId.get(product.id);
+  if (!product || !base?.segments.length) return null;
+  const narrowest = Math.min(...base.segments.map(({ end, start }) => end - start));
+  // Between legs, a wide part that ends higher up is the underside, not a foot.
+  const feet = base.segments.filter(({ bottom, end, start }) => !base.multiSupport
+    || end - start <= narrowest * 2.5 || base.deepest - bottom <= base.scale * 0.02);
+  const scale = layer.size.w / width;
+  const tall = product.box.height * scale;
+  const pools: { path: VectorPath; alpha: number }[] = [];
+  const ground: Point[] = [];
+  let deepest = 0;
+  for (const { columns, end, start } of feet) {
+    const wide = (end - start) * scale;
+    const drop = Math.max(2, base.multiSupport ? tall * 0.014 : 0, Math.min(wide * 0.2, tall * 0.055));
+    const spread = Math.max(wide * 0.08, drop * 0.5);
+    const count = Math.min(FOOT_POINTS, columns.length);
+    const top: Point[] = [], bottom: Point[] = [];
+    for (let step = 0; step < count; step += 1) {
+      const along = count === 1 ? 0.5 : step / (count - 1);
+      const column = Math.round(along * (columns.length - 1));
+      const point = trySourceToDocumentPoint(layer, {
+        x: (start + column + 0.5) * layer.sourceSize.w / width, y: (columns[column]! + 1) * layer.sourceSize.h / height,
+      });
+      if (!point) return null;
+      const x = point.x + (along - 0.5) * spread;
+      if (point.y + drop > canvas.height - 2) return null;
+      top.push({ x, y: point.y - drop * 0.35 });
+      bottom.push({ x, y: point.y - drop * 0.35 + drop * Math.sqrt(Math.max(0, 1 - (2 * along - 1) ** 2)) });
+    }
+    pools.push({ path: { subpaths: [{ closed: true, anchors: [...top, ...bottom.reverse()] }] }, alpha: 1 });
+    ground.push(...top);
+    deepest = Math.max(deepest, drop);
+  }
+  // A thing on legs also shades the ground they stand on.
+  if (base.multiSupport && ground.length > 2) pools.push({ path: { subpaths: [{ closed: true, anchors: convexHull(ground) }] }, alpha: 0.35 });
+  return { pools, blur: Math.min(300, Math.max(0.7, deepest * 0.45)) };
+}
+
+function shadowLayer(document: Document, photo: Layer, name: string, { pools, blur }: GroundShadow, maxTextureSize: number,
   reach: (effects: Layer['effects']) => number): Layer | null {
   const content = validateVectorContent({
-    shapes: [{
+    shapes: pools.map(({ alpha, path }) => ({
       id: createId('shape'),
-      path: shapePathFromRect('ellipse', rect),
-      fill: { color: '#000000', alpha: 1, enabled: true },
+      path,
+      fill: { color: '#000000', alpha, enabled: true },
       stroke: { color: '#000000', alpha: 1, enabled: false, width: 0 },
-    }],
+    })),
   });
   if (!content) return null;
   const soft = createNewAdjustmentNode('gaussian-blur');
@@ -154,7 +207,7 @@ export function planShopReady(before: Document, facts: ShopReadyFacts, switches:
   if (angle !== 0 || switches.square) {
     const frame = frameFor(before, facts, switches, angle, Math.min(16384, limits.maxTextureSize));
     const plan = planDocumentGeometry(after, { kind: 'crop', x: frame.x, y: frame.y, width: frame.w, height: frame.h, angle, pastEdges: true });
-    if (plan.kind === 'refused') return null;
+    if (plan.kind === 'refused') throw new Error(`The frame was refused: ${plan.reason}.`);
     if (plan.kind === 'planned') after = plan.after;
   }
   const at = after.layers.findIndex((layer) => layer.id === facts.layerId);
@@ -167,7 +220,7 @@ export function planShopReady(before: Document, facts: ShopReadyFacts, switches:
   };
   const backdrop = cutout
     ? createRasterLayer({ name: freeName(after, 'White Background'), width: after.width, height: after.height, parentId: photo.parentId }) : null;
-  const contact = cutout && switches.shadow ? measureContactShadow(placed, cutout.sample, null, after) : null;
+  const contact = cutout && switches.shadow ? groundShadow(placed, cutout.sample, after) : null;
   const shadow = contact
     ? shadowLayer(after, photo, freeName(after, 'Shadow'), contact, limits.maxTextureSize, (effects) => limits.reach(effects, after)) : null;
   const layers = [...after.layers];
