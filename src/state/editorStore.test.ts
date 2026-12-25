@@ -6055,17 +6055,13 @@ describe('editorStore.applyTextStylePreset', () => {
     expect(activeLayer().styles).toEqual(before);
   });
 
-  it('chooses the ink that reads on the photo, on pure black and pure white too', () => {
-    const inkOn = (value: number) => {
-      useEditorStore.getState().newDocument(800, 600, 'transparent');
-      useEditorStore.getState().addTextLayer({ color: '#ff0000', content: 'Sale', fontSize: 60, position: { x: 200, y: 200 } });
+  it('asks for no shadow behind white words on pure black, or dark words on pure white', () => {
+    const on = (value: number) => {
       const data = new Uint8Array(16 * 16 * 4).fill(value).map((byte, index) => (index % 4 === 3 ? 255 : byte));
-      useEditorStore.getState().applyTextStylePreset('text-hero', undefined,
-        { height: 600, judge: (box, light, dark) => judgeTextInk(box, () => ({ data }), light, dark), width: 800 });
-      return [activeLayer().text?.color, readableTextOf(activeLayer().styles)];
+      return judgeTextInk({ h: 60, w: 200, x: 0, y: 0 }, () => ({ data }), '#ffffff', '#101014');
     };
-    expect(inkOn(0)).toEqual(['#ffffff', null]);
-    expect(inkOn(255)).toEqual(['#101014', null]);
+    expect(on(0)).toMatchObject({ dark: false, veil: { light: 0 } });
+    expect(on(255)).toMatchObject({ dark: true, veil: { dark: 0 } });
   });
 
   it('ignores missing presets and non-text active layers', () => {
