@@ -1,10 +1,10 @@
 /**
- * One-press align and distribute for the layers a person has selected. Each
- * selected layer or group moves as one piece, judged by what is visible of it.
+ * One-press align, distribute and one size for the layers a person has selected.
+ * Each selected layer or group goes as one piece, judged by what is visible of it.
  */
 import { layerContentBounds, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { layerMovedToOffset } from '@/lib/layer/layerQuad';
-import { layerWithMappedAreas, translationMap } from '@/lib/layer/layerSetTransform';
+import { layerWithMappedAreas, translationMap, type LayerSetMap, type LayerSetTarget } from '@/lib/layer/layerSetTransform';
 import { layerHasVisibleAncestry, layerMoveCarriesLock } from '@/lib/layer/layerTransform';
 import type { LayerAlignKind } from '@/lib/layer/layerAlign';
 import { adjustmentAreaCenter } from '@/model/AdjustmentArea';
@@ -85,17 +85,23 @@ function unitShift(unit: ArrangeUnit, axis: 'x' | 'y', shift: number): number {
 }
 
 /**
- * How far the picture under one area moves. An adjustment layer selected beside its pictures has no place of its own, so
+ * The picture one area goes along with. An adjustment layer selected beside its pictures has no place of its own, so
  * each of its areas follows the selected picture it lies on, the uppermost one below the layer. An area on none of them
  * follows the uppermost picture below.
  */
-function shiftUnderArea(document: Document, layer: Layer, node: Layer['effects'][number], units: readonly ArrangeUnit[], moves: ReadonlyMap<string, number>): number {
+function unitUnderArea(document: Document, layer: Layer, node: Layer['effects'][number], units: readonly ArrangeUnit[]): ArrangeUnit | undefined {
   const top = (unit: ArrangeUnit) => document.layers.indexOf(unit.layers.at(-1)!);
   const place = document.layers.indexOf(layer);
   const below = units.filter((unit) => top(unit) < place).sort((a, b) => top(b) - top(a));
   const center = adjustmentAreaCenter(document, layer, node);
-  const under = center && below.find(({ box }) => center.x >= box.x && center.x <= box.x + box.w && center.y >= box.y && center.y <= box.y + box.h);
-  return moves.get((under ?? below[0])?.id ?? '') ?? 0;
+  return (center && below.find(({ box }) => center.x >= box.x && center.x <= box.x + box.w && center.y >= box.y && center.y <= box.y + box.h)) || below[0];
+}
+
+/** Adjustment layers selected beside the pictures, whose areas go along. */
+function adjustmentsBeside(document: Document, selectedIds: readonly string[], units: readonly ArrangeUnit[]): Layer[] {
+  const inUnit = new Set(units.flatMap(({ layers }) => layers.map(({ id }) => id)));
+  return document.layers.filter((layer) => layer.type === 'adjustment' && selectedIds.includes(layer.id) && !inUnit.has(layer.id)
+    && layer.effects.some((node) => node.area));
 }
 
 /** The document with the selected layers arranged, or the same document when refused or already in place. */
@@ -138,14 +144,12 @@ function movedUnits(document: Document, selectedIds: readonly string[], units: r
     }
   }
   if (unitMoves.size === 0) return document;
-  const inUnit = new Set(units.flatMap(({ layers }) => layers.map(({ id }) => id)));
-  const beside = document.layers.filter((layer) => layer.type === 'adjustment' && selectedIds.includes(layer.id) && !inUnit.has(layer.id)
-    && layer.effects.some((node) => node.area)).map(({ id }) => id);
+  const beside = adjustmentsBeside(document, selectedIds, units).map(({ id }) => id);
   return updateLayerSet(document, [...carried.keys(), ...beside], (source) => {
     const shift = carried.get(source.id);
     if (shift === undefined) {
       return { ...source, effects: source.effects.map((node) => node.area
-        ? along({ ...source, effects: [node] }, shiftUnderArea(document, source, node, units, unitMoves)).effects[0]! : node) };
+        ? along({ ...source, effects: [node] }, unitMoves.get(unitUnderArea(document, source, node, units)?.id ?? '') ?? 0).effects[0]! : node) };
     }
     const layer = along(source, shift);
     return moves.has(layer.id) ? layerMovedToOffset(layer, { ...layer.offset, [axis]: layer.offset[axis] + shift }) : layer;
@@ -154,4 +158,43 @@ function movedUnits(document: Document, selectedIds: readonly string[], units: r
 
 export function arrangeHistoryLabel(kind: LayerArrangeKind, count: number): string {
   return (isDistributeKind(kind) ? 'Distribute' : 'Align') + (count === 1 ? ' layer' : ' layers');
+}
+
+export type ArrangeSide = 'w' | 'h';
+
+/** The width or height every one of them has, or null when they differ. Set text lands on whole pixels, so there one pixel is no difference. */
+export function sharedSide(units: readonly ArrangeUnit[], side: ArrangeSide): number | null {
+  const sizes = units.map(({ box }) => box[side]).sort((a, b) => a - b);
+  const slack = units.some(({ layers }) => layers.some((layer) => layer.text)) ? 1 : 0.05;
+  return sizes.length > 0 && sizes.at(-1)! - sizes[0]! <= slack ? sizes[sizes.length >> 1]! : null;
+}
+
+/**
+ * One width or height for each selected layer and group. Every one keeps its own shape and its top left corner, so three
+ * logos of one row stay a row. Gives the layers to change and the map of each; null when refused, below one pixel or already that size.
+ */
+export function eachSized(document: Document, selectedIds: readonly string[], side: ArrangeSide, value: number): {
+  readonly target: LayerSetTarget; readonly mapOf: (layer: Layer, node?: Layer['effects'][number]) => LayerSetMap | null;
+} | null {
+  const units = arrangeUnits(document, selectedIds);
+  if (!Number.isFinite(value) || value < 1 || arrangeRefusal(document, selectedIds, units, 'left', 'canvas')) return null;
+  const maps = new Map<string, LayerSetMap>();
+  const unitOf = new Map<string, ArrangeUnit>();
+  for (const unit of units) {
+    const { x, y } = unit.box, scale = value / unit.box[side];
+    for (const { id } of unit.layers) unitOf.set(id, unit);
+    if (Number.isFinite(scale) && Math.abs(scale - 1) > 1e-9) maps.set(unit.id, { a: scale, b: 0, c: 0, d: scale, e: x - scale * x, f: y - scale * y });
+  }
+  if (maps.size === 0) return null;
+  const inside = units.flatMap(({ layers }) => layers);
+  const around = inside.filter((layer) => layer.type !== 'raster');
+  return {
+    target: {
+      group: false, locked: 0, hidden: 0, canvas: document,
+      members: inside.filter((layer) => layer.type === 'raster'),
+      masks: around.filter((layer) => layer.hasMask && layer.maskLinked !== false),
+      areas: [...around.filter((layer) => layer.effects.some((node) => node.area)), ...adjustmentsBeside(document, selectedIds, units)],
+    },
+    mapOf: (layer, node) => maps.get((unitOf.get(layer.id) ?? (node && unitUnderArea(document, layer, node, units)))?.id ?? '') ?? null,
+  };
 }

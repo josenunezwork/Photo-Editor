@@ -677,7 +677,6 @@ const REVIEWED_WORKFLOW_FAMILIES = [
   ['effect-settings-reuse', chunkPolicy.EFFECT_SETTINGS_REUSE_ON_DEMAND_CHUNK_NAMES, chunkPolicy.effectSettingsReuseOnDemandChunkRoot],
   ['export-delivery-review', chunkPolicy.EXPORT_DELIVERY_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.exportDeliveryReviewOnDemandChunkRoot],
   ['history-return', chunkPolicy.HISTORY_RETURN_ON_DEMAND_CHUNK_NAMES, chunkPolicy.historyReturnOnDemandChunkRoot],
-  ['layer-alignment', chunkPolicy.LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.layerAlignmentOnDemandChunkRoot],
   ['channel-mixer-review', chunkPolicy.CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.channelMixerReviewOnDemandChunkRoot],
   ['library-version-review', chunkPolicy.LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.libraryVersionReviewOnDemandChunkRoot],
   ['saved-selection-management', chunkPolicy.SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.savedSelectionManagementOnDemandChunkRoot],

@@ -6,7 +6,9 @@ import { MoreHorizontal, type LucideIcon } from 'lucide-react';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { toggleTransparencyLock, transparencyLockRefusal } from '@/state/transparencyLock';
-import { TransparencyLocked } from '@/ui/icons/glyphs/layer';
+import { AlignLayers, TransparencyLocked } from '@/ui/icons/glyphs/layer';
+import { AlignPopover, useAlignReference } from '@/ui/layout/MoveArrangeControls';
+import { moveArrangeCopy } from '@/ui/layout/moveArrangeCopy';
 import { IconButton, Tooltip } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { MenuReasonTip } from '@/ui/primitives/menuParts';
@@ -60,6 +62,20 @@ export function TransparencyLockButton() {
   return (
     <LayerToolButton active={on} detail={refusal ?? 'Paint changes color and leaves clear areas clear'} disabled={refusal !== undefined}
       icon={TransparencyLocked} name={on ? 'Unlock transparent pixels' : 'Lock transparent pixels'} onPress={toggleTransparencyLock} shortcut="/" />
+  );
+}
+
+/** Align, space and size the chosen layers: the Move tool's own controls, here with any tool. */
+export function AlignLayersButton() {
+  const [reference, onReferenceChange] = useAlignReference();
+  const refusal = useEditorStore((state) => (state.selectedLayerIds.length === 0 ? moveArrangeCopy.refusals['no-layer'] : undefined));
+  return (
+    <AlignPopover onReferenceChange={onReferenceChange} reference={reference} refusal={refusal}
+      button={() => (
+        <IconButton aria-disabled={refusal ? true : undefined} className={LAYER_TOOL_REFUSABLE_CLASS} label={moveArrangeCopy.menuLabel} size="sm">
+          <AlignLayers aria-hidden="true" className="h-4 w-4" />
+        </IconButton>
+      )} />
   );
 }
 
