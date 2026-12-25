@@ -14,7 +14,7 @@ export const MATCH_COLOR_COPY = {
   occupied: 'Turn off Before/After compare to preview and keep Match Color.',
   turnOffCompare: 'Turn Off Compare',
   changed: 'The photo or reference changed. Open Match Color again.',
-  needsReference: 'Open another photo or add a reference layer',
+  needsReference: 'Open another photo or add a photo layer',
   keepNeedsReference: 'Choose a reference to preview.',
   keepZeroStrength: 'Strength is 0%, so there is nothing to keep.',
   keep: 'Keep',
