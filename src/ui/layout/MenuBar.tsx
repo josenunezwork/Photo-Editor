@@ -1746,7 +1746,7 @@ export function MenuBar() {
       fillKeepingTransparency: (color: 'background' | 'foreground') => { void fillKeepingTransparency(color, actions?.showToast); },
       openMergeDown: mergeDownOrSelection,
       openFill: () => openFillDialog(actions?.showToast),
-      cutToNewLayer: () => cutSelectionToLayer(actions?.showToast),
+      cutToNewLayer: () => { void cutSelectionToLayer(actions?.showToast); },
       openUngroupLayer: () => {
         const layer = activeLayerOf(useEditorStore.getState().document);
         if (layer?.type === 'group') ungroupOrAsk(layer.id);
@@ -2248,7 +2248,7 @@ export function MenuBar() {
             children: [
               // Cmd/Ctrl+J: the selected pixels on a new layer, or the whole layer when nothing is selected.
               { label: 'Layer via Copy', commandId: 'editor.layer.layer-via-copy', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openLayerViaCopy },
-              { label: 'Layer via Cut', commandId: 'editor.layer.layer-via-cut', shortcut: SHORTCUTS.layerViaCut, disabled: !canCutPixels || !hasSelection, disabledReason: canCutPixels ? MASK_COMMAND_COPY.noSelection : 'Select an unlocked pixel layer first', onSelect: () => cutSelectionToLayer(actions?.showToast) },
+              { label: 'Layer via Cut', commandId: 'editor.layer.layer-via-cut', shortcut: SHORTCUTS.layerViaCut, disabled: !canCutPixels || !hasSelection, disabledReason: canCutPixels ? MASK_COMMAND_COPY.noSelection : 'Select an unlocked pixel layer first', onSelect: () => { void cutSelectionToLayer(actions?.showToast); } },
               { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
               { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
             ],

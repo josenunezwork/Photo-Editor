@@ -70,6 +70,13 @@ export function useBackgroundReplacement({
     if (backdropReview && (document !== backdropReview.source || useEditorStore.getState().resourceBridge !== backdropReview.bridge)) closeBackdropReview();
   }, [backdropReview, canvasGeneration, closeBackdropReview, document]);
 
+  // Worked out while the colors are being looked at, once the panel stands still, so that Keep does not wait for it.
+  const edges = backdropReview?.target.edges;
+  useEffect(() => {
+    const later = edges && setTimeout(edges, 400);
+    return () => clearTimeout(later);
+  }, [edges]);
+
   const show = useCallback((review: BackdropReview, color: string | null) => {
     const { selection, source, target } = review;
     backdropPreviewRef.current = { source, spec: { layerId: target.layer.id, target, subjectSelection: selection, color } };
@@ -104,13 +111,13 @@ export function useBackgroundReplacement({
     const pending = fullResolutionBlockReason(source.id);
     if (pending) { showToast(pending, 'info'); return; }
     try {
-      const { findCutOutPhoto, groundColorUnder } = await import('../photoMask');
+      const { findCutOutPhoto, groundUnder } = await import('../photoMask');
       const accept = await receive(WHITE);
       if (useEditorStore.getState().document !== source || editIsActive()) return;
-      const cutOut = findCutOutPhoto(source, showToast);
+      const cutOut = findCutOutPhoto(source, compositorRef.current, showToast);
       if (cutOut) {
-        const ground = groundColorUnder(source, cutOut.layer, compositorRef.current);
-        reviewBackdrop(source, cutOut, null, { color: ground ?? WHITE, ground });
+        const ground = groundUnder(source, cutOut.layer, compositorRef.current);
+        reviewBackdrop(source, ground && !ground.layer.locked ? { ...cutOut, ground: ground.layer } : cutOut, null, { color: ground?.color ?? WHITE, ground: ground?.color ?? null });
       }
       if (cutOut !== undefined) return;
       if (source.selection?.bounds) accept(source, source.selection, null, null);
