@@ -17,7 +17,7 @@ import * as nodeFs from 'node:fs/promises';
 import * as nodePath from 'node:path';
 
 import { DESKTOP_APP_ORIGIN } from '../../src/lib/platform/host/desktopBridgeContract';
-import { APP_SHORT_NAME } from '../../src/lib/brand';
+import { APP_SHORT_NAME } from './brand';
 
 export const APP_SCHEME = 'gimpshop';
 export const APP_HOST = 'app';

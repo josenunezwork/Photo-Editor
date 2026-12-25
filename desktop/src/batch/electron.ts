@@ -7,7 +7,7 @@ import { BrowserWindow, MessageChannelMain, session, utilityProcess } from 'elec
 
 import type { BatchHostDeps, BatchPage, BatchProcess } from './host';
 import type { BatchPort } from './protocol';
-import { APP_SHORT_NAME } from '../../../src/lib/brand';
+import { APP_SHORT_NAME } from '../brand';
 
 let pages = 0;
 const FRAME_GONE = /^Render frame was disposed|^Object has been destroyed/u;

@@ -1,4 +1,4 @@
-import { APP_SHORT_NAME } from '../../src/lib/brand';
+import { APP_SHORT_NAME } from './brand';
 import {
   chmodSync,
   existsSync,

@@ -1,4 +1,4 @@
-import { APP_NAME } from '../../src/lib/brand';
+import { APP_NAME } from './brand';
 
 // The app's own top row as the Mac title bar: the traffic lights sit in it and its empty parts drag the window.
 // The page is unchanged; the style below is added by the shell, so a browser never sees it.

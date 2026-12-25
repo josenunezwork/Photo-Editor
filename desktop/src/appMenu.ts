@@ -14,7 +14,7 @@ import type { Menu, MenuItemConstructorOptions } from 'electron';
 import {
   DESKTOP_MAX_MENU_ROWS_TOGETHER, DESKTOP_MENUS, type DesktopEditCommand, type DesktopEditing, type DesktopMenu, type DesktopMenuCommand, type DesktopMenuRequest,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { APP_SHORT_NAME } from '../../src/lib/brand';
+import { APP_SHORT_NAME } from './brand';
 
 /** The name in the macOS app menu. Not `app.name`: main.ts holds that still, because the keychain item of the saved keys is named after it. */
 export const APP_MENU_NAME = APP_SHORT_NAME;

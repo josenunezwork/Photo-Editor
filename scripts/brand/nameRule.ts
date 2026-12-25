@@ -4,7 +4,7 @@ const APP_NAME_PATTERN = new RegExp(String.raw`GIMPshop|\b(?:${[APP_NAME, APP_SH
 
 /** Words for a model or an agent, and the engine's own errors: exchanged, pinned, and not what a person reads. */
 const NAME_KEPT_DIRECTORIES: readonly string[] = [
-  'src/lib/brand.ts', 'src/engine/', 'src/driver/',
+  'src/lib/brand.ts', 'desktop/src/brand.ts', 'src/engine/', 'src/driver/',
   'src/lib/automation/agent/', 'src/lib/automation/provider/', 'src/lib/automation/recipe/',
   'src/lib/automation/project/projectIntentDisclosure.ts', 'src/lib/automation/project/projectIntentPlanningContract.ts',
   'src/lib/automation/project/projectVisualAnalysisPlanning.ts', 'src/lib/automation/studio/prepareCandidate.ts',

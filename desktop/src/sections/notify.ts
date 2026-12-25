@@ -14,7 +14,7 @@ import { app, Menu, Notification, Tray, nativeImage } from 'electron';
 
 import type { DesktopProgress } from '../../../src/lib/platform/host/desktopBridgeContract';
 import type { AppWindowLike, DesktopSection, SectionContext } from '../ipcRouter';
-import { APP_SHORT_NAME } from '../../../src/lib/brand';
+import { APP_SHORT_NAME } from '../brand';
 
 /** Notices kept so a click can be answered and a same-tag notice can replace its predecessor. */
 export const MAX_LIVE_NOTICES = 32;

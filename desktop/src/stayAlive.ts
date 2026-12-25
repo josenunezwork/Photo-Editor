@@ -6,7 +6,7 @@
 // person shows the window or quits; a quit is never turned into a hide.
 
 import type { DesktopSection } from './ipcRouter';
-import { APP_SHORT_NAME } from '../../src/lib/brand';
+import { APP_SHORT_NAME } from './brand';
 
 export type AliveReason = 'work' | 'watch';
 

@@ -16,6 +16,8 @@ export const BRAND_PLACES: readonly Place[] = [
   place('public/og-image.svg', /(?<=^<svg[^>]*aria-label=")([^"]*)(?= social preview")/u, APP_NAME),
   // The name is the first and largest line of the picture.
   place('public/og-image.svg', /(?<=<text [^>]*font-size="70"[^>]*>)([^<]*)(?=<\/text>)/u, APP_NAME),
+  place('desktop/src/brand.ts', /(?<=APP_NAME = ')([^']*)(?=')/u, APP_NAME),
+  place('desktop/src/brand.ts', /(?<=APP_SHORT_NAME = ')([^']*)(?=')/u, APP_SHORT_NAME),
   place('desktop/package.json', /(?<="productName": ")([^"]*)(?=")/u, APP_SHORT_NAME),
   place('desktop/package.json', /(?<="description": "Desktop shell for the )([^"]*)(?= editor\.")/u, APP_SHORT_NAME),
   place('desktop/electron-builder.yml', /(?<=^productName: )(.*)$/mu, APP_SHORT_NAME),

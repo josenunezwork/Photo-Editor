@@ -27,7 +27,7 @@ import * as nodePath from 'node:path';
 
 import { DESKTOP_APP_ORIGIN, type DesktopEngineState } from '../../src/lib/platform/host/desktopBridgeContract';
 import type { EngineChannel } from './enginePictures';
-import { APP_SHORT_NAME } from '../../src/lib/brand';
+import { APP_SHORT_NAME } from './brand';
 
 export const ENGINE_HOST = '127.0.0.1';
 export const ENGINE_PORT = 48732;

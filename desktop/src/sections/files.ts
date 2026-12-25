@@ -39,7 +39,7 @@ import {
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import { hasOpenableExtension } from '../openableFiles';
 import { createOpenedPaths } from '../openedPaths';
-import { APP_SHORT_NAME } from '../../../src/lib/brand';
+import { APP_SHORT_NAME } from '../brand';
 
 /** The `app` event main emits with an array of absolute paths (kept equal to main.ts's constant by a test). */
 export const OPEN_PATHS_EVENT = 'gimpshop-open-paths';

@@ -29,7 +29,7 @@ import {
   type LoadedSections,
   type SectionContext,
 } from './ipcRouter';
-import { APP_NAME } from '../../src/lib/brand';
+import { APP_NAME } from './brand';
 import { createSection as createAccountsSection } from './sections/accounts';
 import { windowTitleParts } from './windowChrome';
 import {

@@ -11,6 +11,7 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const FEATURE_ANNOTATE_EXTRA_SOURCES = [
   'scripts/studioProof/contract.ts',
   'scripts/studioProof/io.ts',
+  'src/lib/brand.ts',
   'src/lib/export/pngWriter.ts',
   'node_modules/typescript/package.json',
 ] as const;
