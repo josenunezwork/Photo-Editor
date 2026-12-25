@@ -61,8 +61,8 @@ function classifyFragmentShader(src: string): string {
   if (src.includes('uBackdrop') && src.includes('uStyled')) return 'style-fade';
   if (src.includes('uOffset') && src.includes('uSize') && src.includes('uTexel')) return 'style-inner-shadow';
   if (src.includes('uSize') && src.includes('uTexel') && src.includes('mn = min')) return 'style-inner-glow';
-  if (src.includes('uOffset') && src.includes('texture(uSource, uv).a')) return 'style-alpha';
-  if (src.includes('texture(uSource, vUv).a') && !src.includes('uOffset') && !src.includes('uTexel') && !src.includes('uBase')) {
+  if (src.includes('uOffset') && src.includes('sampleAt(uSource, uv).a')) return 'style-alpha';
+  if (src.includes('texelFetch(uSource, ivec2(gl_FragCoord.xy), 0).a') && !src.includes('uOffset') && !src.includes('uTexel') && !src.includes('uBase')) {
     return 'style-overlay-alpha';
   }
   if (src.includes('uFIndex') && src.includes('uLayerIsDocument')) return 'composite';
@@ -680,8 +680,9 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; rgba8Only?: 
     },
     drawArrays: () => {
       counters.draws += 1;
-      const pw = scissorEnabled ? scissorRect[2] : viewportRect[2];
-      const ph = scissorEnabled ? scissorRect[3] : viewportRect[3];
+      // A viewport may be larger than its target, which cuts it off.
+      const pw = Math.min(scissorEnabled ? scissorRect[2] : viewportRect[2], boundFbo?.colorTex?.width ?? Infinity);
+      const ph = Math.min(scissorEnabled ? scissorRect[3] : viewportRect[3], boundFbo?.colorTex?.height ?? Infinity);
       counters.shadedPixels += Math.max(0, pw) * Math.max(0, ph);
       const kind = currentProgram?.kind ?? 'other';
       counters.drawsByProgram.set(kind, (counters.drawsByProgram.get(kind) ?? 0) + 1);
@@ -737,7 +738,7 @@ function makeThreeLayerStyledDoc(width: number, height: number, bgOpacity = 1, m
 }
 
 describe('LayerStyleRenderer cache & direct-to-target rendering', () => {
-  it('cuts 6000x4000 styled-layer recomposite on BG edit from 13 to 5 draws (258 to 120 MP), 0 FBOs, 0 getParameter', () => {
+  it('draws and keeps the styles of a smaller layer on the part of a 24 MP photo they reach, and redraws none of them on a BG edit', () => {
     const mock = createCountingMockWebGL2();
     const compositor = new Compositor(mock.canvas);
     try {
@@ -751,11 +752,15 @@ describe('LayerStyleRenderer cache & direct-to-target rendering', () => {
       // Cold frame warms the style cache for MID (Drop Shadow size 24 + Stroke width 4)
       compositor.composite(doc1);
 
-      // Verify R8 storage format and VRAM accounting (2 x 24 MP x 1 B/px = 48,000,000 bytes)
-      const statsAfterCold = compositor.creativeNativeAllocationStats();
-      expect(statsAfterCold.styleCacheBytes).toBe(2 * W * H);
-      const r8Textures = mock.createdTextures.filter((t) => t.internalFormat === mock.gl.R8 && t.width === W && t.height === H);
+      // One R8 picture a style, as large as MID and the reach of its styles.
+      const r8Textures = mock.createdTextures.filter((t) => t.internalFormat === mock.gl.R8);
       expect(r8Textures.length).toBe(2);
+      const part = r8Textures[0]!.width * r8Textures[0]!.height;
+      expect(part).toBeGreaterThan(2000 * 1500);
+      expect(part).toBeLessThan(1.2 * 2000 * 1500);
+      expect(compositor.creativeNativeAllocationStats().styleCacheBytes).toBe(2 * part);
+      // Photo-sized: the two accumulators, BG and TOP. No style pass adds one.
+      expect(mock.createdTextures.filter((t) => t.width === W && t.height === H).length).toBe(4);
 
       // Warm frame: edit BG opacity; MID is completely unchanged
       mock.resetCounters();
@@ -763,8 +768,9 @@ describe('LayerStyleRenderer cache & direct-to-target rendering', () => {
       doc2.revision = doc1.revision + 1;
       compositor.composite(doc2);
 
-      expect(mock.counters.draws).toBe(5);
-      expect(mock.counters.shadedPixels).toBe(5 * W * H);
+      // On the whole photo BG, TOP and MID put back; on the part the backdrop cut out, shadow, layer and stroke.
+      expect(mock.counters.draws).toBe(7);
+      expect(mock.counters.shadedPixels).toBe(3 * W * H + 4 * part);
       expect(mock.counters.createFramebuffer).toBe(0);
       expect(mock.counters.checkFramebufferStatus).toBe(0);
       expect(mock.counters.getParameter).toBe(0);
@@ -784,14 +790,14 @@ describe('LayerStyleRenderer cache & direct-to-target rendering', () => {
       doc3b.revision = doc3.revision + 1;
       compositor.composite(doc3b);
 
-      expect(mock.counters.draws).toBe(5); // shadowOver + layer + strokeOver + fade + TOP (BG skipped via prefixComposite)
+      expect(mock.counters.draws).toBe(6); // cut out + shadowOver + layer + strokeOver + fade back + TOP (BG skipped via prefixComposite)
       expect(mock.counters.createFramebuffer).toBe(0);
       expect(mock.counters.checkFramebufferStatus).toBe(0);
       expect(mock.counters.getParameter).toBe(0);
       expect(mock.counters.drawsByProgram.get('style-alpha') ?? 0).toBe(0);
       expect(mock.counters.drawsByProgram.get('gaussian-blur') ?? 0).toBe(0);
       expect(mock.counters.drawsByProgram.get('style-stroke') ?? 0).toBe(0);
-      expect(mock.counters.drawsByProgram.get('style-fade')).toBe(1);
+      expect(mock.counters.drawsByProgram.get('style-fade')).toBe(2);
 
       // Editing Drop Shadow color/opacity STILL hits the cache
       mock.resetCounters();
@@ -980,7 +986,7 @@ describe('LayerStyleRenderer cache & direct-to-target rendering', () => {
       isExactSpatialOps: () => false,
     };
     let shouldThrowOnDraw = false;
-    const drawTextureLayer = vi.fn((_base: Framebuffer, _target: Framebuffer) => {
+    const drawTextureLayer = vi.fn((_base: Framebuffer, _target: Pick<Framebuffer, 'bind'>) => {
       if (shouldThrowOnDraw) throw new Error('draw failure');
       return true;
     });

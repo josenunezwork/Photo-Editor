@@ -7620,8 +7620,8 @@ export class Compositor {
     const room = variant === 'full' ? shapeEffectRoom(layer, { w: layerTexture.width, h: layerTexture.height },
       { w: fullWidth, h: fullHeight }, document, this.caps.maxTextureSize) : null;
     if (!room) return this.drawLayerFrom(base, target, layer, layerTexture, revision, document, variant, clipBase);
-    const { rect } = room;
-    const placedRevision = `${revision}@${rect.x},${rect.y}`;
+    const { rect, partOf } = room;
+    const placedRevision = `${revision}@${rect.x},${rect.y}${partOf ? `/${partOf.width}x${partOf.height}` : ''}`;
     let pixels = null as Framebuffer | null;
     let mask = null as Framebuffer | null;
     try {
@@ -7637,7 +7637,7 @@ export class Compositor {
         if (own) mask = maskInRoom(this.gl, this.pool, own, room);
       });
       this.roomMask = mask;
-      return this.drawLayerFrom(base, target, room.layer, source!, placedRevision, document, variant, clipBase);
+      return this.ops.withBlursPlannedFor(partOf, () => this.drawLayerFrom(base, target, room.layer, source!, placedRevision, document, variant, clipBase));
     } finally {
       this.roomMask = null;
       for (const used of [pixels, mask]) if (used) this.pool.release(used);
@@ -7721,7 +7721,7 @@ export class Compositor {
 
   private drawTextureLayer(
     base: Framebuffer,
-    target: Framebuffer,
+    target: Pick<Framebuffer, 'bind'>,
     layerTexture: Texture,
     layer: Layer,
     document: Document,
@@ -7745,7 +7745,7 @@ export class Compositor {
 
   private drawLayerPixels(
     base: Framebuffer,
-    target: Framebuffer,
+    target: Pick<Framebuffer, 'bind'>,
     layerTexture: Texture,
     mask: Texture | null,
     layer: Layer,

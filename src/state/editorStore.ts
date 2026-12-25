@@ -4173,8 +4173,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       whole.effects = placement.effects;
     }
     const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, whole.parentId);
-    // A layer as large as its shape; a shadow lives on its blur, so it has the photo's area.
-    const layer = placement ? { ...whole, vector: content } : planNewShapeLayer(whole, content, get().resourceBridge?.maxTextureSize ?? Infinity);
+    const layer = planNewShapeLayer(whole, content, get().resourceBridge?.maxTextureSize ?? Infinity);
     if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
 
     runDocumentCommand(

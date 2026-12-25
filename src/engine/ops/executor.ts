@@ -199,6 +199,11 @@ function effectNodeHash(effect: AdjustmentNode): string {
 
 // ── 2. Execution Result Contracts ───────────────────────────────────────────────
 
+interface PictureSize {
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface EffectResult {
   texture: Texture;
   framebuffer: Framebuffer | null;
@@ -256,6 +261,7 @@ export class OpExecutor {
   private readonly homographyScratch = new Float32Array(9);
   /** Forces full-resolution direct separable FIR kernels for export readbacks. */
   private exactSpatialOps = false;
+  private blurPlanSize: PictureSize | null = null;
 
   constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats, pool: FboPool, quad: FullscreenQuad) {
     this.gl = gl;
@@ -1352,8 +1358,20 @@ export class OpExecutor {
     });
   }
 
-  blurTexture(source: Texture, width: number, height: number, sigma: number): Framebuffer {
-    return this.applyGaussianBlur(source, width, height, sigma, sigma);
+  /** `within` is the picture that `source` is a part of; the export picks its blur by the size of that one. */
+  blurTexture(source: Texture, width: number, height: number, sigma: number, within?: PictureSize): Framebuffer {
+    return this.withBlursPlannedFor(within ?? null, () => this.applyGaussianBlur(source, width, height, sigma, sigma));
+  }
+
+  /** While `run` draws a part of a larger picture, the export picks each blur as it does for all of `picture`. */
+  withBlursPlannedFor<T>(picture: PictureSize | null, run: () => T): T {
+    const before = this.blurPlanSize;
+    this.blurPlanSize = picture;
+    try {
+      return run();
+    } finally {
+      this.blurPlanSize = before;
+    }
   }
 
   private applyMaskedGaussianBlur(source: Texture, mask: Texture, width: number, height: number, sigmaX: number, sigmaY: number): Framebuffer {
@@ -1404,7 +1422,8 @@ export class OpExecutor {
       return this.copyToTemp(source, width, height);
     }
 
-    if (this.exactSpatialOps && exactGaussianDirectFits(width, height, gaussianHalfUnbounded(xSigma), gaussianHalfUnbounded(ySigma))) {
+    const planned = this.blurPlanSize ?? { width, height };
+    if (this.exactSpatialOps && exactGaussianDirectFits(planned.width, planned.height, gaussianHalfUnbounded(xSigma), gaussianHalfUnbounded(ySigma))) {
       return this.applyGaussianBlurDirect(source, width, height, xSigma, ySigma, true, true, true);
     }
 

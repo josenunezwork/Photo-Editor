@@ -179,7 +179,8 @@ vec2 rotatePoint(vec2 p, float angle) {
 }
 
 void main() {
-  vec4 base = texture(uBase, vUv);
+  // By pixel, not by vUv: the backdrop is as large as the target, which may be a part of the photo vUv counts over.
+  vec4 base = texelFetch(uBase, ivec2(gl_FragCoord.xy), 0);
   vec2 docPx = vec2(vUv.x * uDocumentSize.x, (1.0 - vUv.y) * uDocumentSize.y);
   vec2 layerUv;
 

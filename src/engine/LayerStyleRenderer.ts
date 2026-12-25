@@ -6,8 +6,22 @@ import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { Texture } from './gl/texture';
+import { styleBlurSigma, styledPhotoPart } from './layerPhotoPart';
 import { OpExecutor } from './ops/executor';
 import { fullscreenVertexShader } from './shaders/common';
+
+// The pictures of a style hold only the part of the photo it can change, from `uPartOrigin` on, while `vUv` and every
+// offset go on counting over the whole photo: so each number below is, bit for bit, what it is on a photo-sized picture.
+// `sampleAt` rounds as the graphics card's NEAREST does, also for a sample exactly between two pixels, which
+// coordinates counted within the part would round otherwise.
+const stylePartGLSL = `
+uniform vec2 uPhotoSize;
+uniform vec2 uPartOrigin;
+vec4 sampleAt(sampler2D part, vec2 uv) {
+  ivec2 texel = ivec2(floor(uv * uPhotoSize)) - ivec2(uPartOrigin);
+  return texelFetch(part, clamp(texel, ivec2(0), textureSize(part, 0) - 1), 0);
+}
+`;
 
 const styleAlphaFragmentShader = `#version 300 es
 precision highp float;
@@ -16,9 +30,10 @@ in vec2 vUv;
 uniform sampler2D uSource;
 uniform vec2 uOffset;
 out vec4 outColor;
+${stylePartGLSL}
 void main() {
   vec2 uv = vUv - uOffset;
-  float a = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : texture(uSource, uv).a;
+  float a = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : sampleAt(uSource, uv).a;
   outColor = vec4(0.0, 0.0, 0.0, a);
 }
 `;
@@ -37,9 +52,9 @@ uniform int uHasClipBase;
 uniform int uStyleRedChannel;
 out vec4 outColor;
 void main() {
-  vec4 base = texture(uBase, vUv);
+  vec4 base = texelFetch(uBase, ivec2(gl_FragCoord.xy), 0);
   float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
-  vec4 styleSample = texture(uStyle, vUv);
+  vec4 styleSample = texelFetch(uStyle, ivec2(gl_FragCoord.xy), 0);
   float styleCov = (uStyleRedChannel == 1) ? styleSample.r : styleSample.a;
   float a = clamp(styleCov * uOpacity * clipBase, 0.0, 1.0);
   float outA = a + base.a * (1.0 - a);
@@ -59,6 +74,7 @@ uniform sampler2D uSource;
 uniform vec2 uTexel;
 uniform int uRadius;
 out vec4 outColor;
+${stylePartGLSL}
 void main() {
   float nearIn = 255.0;
   float nearOut = 255.0;
@@ -67,8 +83,8 @@ void main() {
     float fk = float(k);
     vec2 upUv = vUv + vec2(0.0, fk * uTexel.y);
     vec2 downUv = vUv - vec2(0.0, fk * uTexel.y);
-    float aUp = upUv.y < 1.0 ? texture(uSource, upUv).a : -1.0;
-    float aDown = downUv.y > 0.0 ? texture(uSource, downUv).a : -1.0;
+    float aUp = upUv.y < 1.0 ? sampleAt(uSource, upUv).a : -1.0;
+    float aDown = downUv.y > 0.0 ? sampleAt(uSource, downUv).a : -1.0;
     if (nearIn == 255.0 && (aUp >= 0.5 || aDown >= 0.5)) nearIn = fk;
     if (nearOut == 255.0 && ((aUp >= 0.0 && aUp < 0.5) || (aDown >= 0.0 && aDown < 0.5))) nearOut = fk;
   }
@@ -90,8 +106,9 @@ uniform float uWidth;
 uniform int uPlacement;
 uniform int uRadius;
 out vec4 outColor;
+${stylePartGLSL}
 void main() {
-  float here = texture(uSource, vUv).a;
+  float here = sampleAt(uSource, vUv).a;
   float bestIn = 1e9;
   float bestOut = 1e9;
   for (int k = -250; k <= 250; k++) {
@@ -100,7 +117,7 @@ void main() {
     float fk = float(k);
     vec2 sampleUv = vUv + vec2(fk * uTexel.x, 0.0);
     if (sampleUv.x < 0.0 || sampleUv.x > 1.0) continue;
-    vec2 column = floor(texture(uColumns, sampleUv).rg * 255.0 + 0.5);
+    vec2 column = floor(sampleAt(uColumns, sampleUv).rg * 255.0 + 0.5);
     if (column.r < 255.0) bestIn = min(bestIn, fk * fk + column.r * column.r);
     if (column.g < 255.0) bestOut = min(bestOut, fk * fk + column.g * column.g);
   }
@@ -124,7 +141,7 @@ in vec2 vUv;
 uniform sampler2D uSource;
 out vec4 outColor;
 void main() {
-  float a = texture(uSource, vUv).a;
+  float a = texelFetch(uSource, ivec2(gl_FragCoord.xy), 0).a;
   outColor = vec4(a, 0.0, 0.0, a);
 }
 `;
@@ -140,13 +157,14 @@ uniform vec2 uTexel;
 uniform vec2 uOffset;
 uniform float uSize;
 out vec4 outColor;
+${stylePartGLSL}
 void main() {
-  float a = texture(uSource, vUv).a;
+  float a = sampleAt(uSource, vUv).a;
   float s = 0.0;
   for (int i = 0; i < 8; i++) {
     float ang = float(i) / 8.0 * TAU;
     vec2 d = uOffset + vec2(cos(ang), sin(ang)) * uTexel * uSize;
-    s += texture(uSource, vUv + d).a;
+    s += sampleAt(uSource, vUv + d).a;
   }
   s /= 8.0;
   float c = clamp(a - s, 0.0, 1.0);
@@ -164,12 +182,13 @@ uniform sampler2D uSource;
 uniform vec2 uTexel;
 uniform float uSize;
 out vec4 outColor;
+${stylePartGLSL}
 void main() {
-  float a = texture(uSource, vUv).a;
+  float a = sampleAt(uSource, vUv).a;
   float mn = 1.0;
   for (int i = 0; i < 12; i++) {
     float ang = float(i) / 12.0 * TAU;
-    mn = min(mn, texture(uSource, vUv + vec2(cos(ang), sin(ang)) * uTexel * uSize).a);
+    mn = min(mn, sampleAt(uSource, vUv + vec2(cos(ang), sin(ang)) * uTexel * uSize).a);
   }
   float c = clamp(a * (1.0 - mn), 0.0, 1.0);
   outColor = vec4(c, 0.0, 0.0, c);
@@ -189,11 +208,12 @@ uniform float uSize;
 uniform float uDepth;
 uniform vec2 uLight;
 out vec4 outColor;
+${stylePartGLSL}
 float alphaAt(vec2 o) {
-  return texture(uSource, vUv + o).a;
+  return sampleAt(uSource, vUv + o).a;
 }
 void main() {
-  float a = texture(uSource, vUv).a;
+  float a = sampleAt(uSource, vUv).a;
   vec2 s = uTexel * max(0.5, uSize);
   float aL = alphaAt(vec2(-s.x, 0.0));
   float aR = alphaAt(vec2(s.x, 0.0));
@@ -229,8 +249,8 @@ uniform float uOpacity;
 uniform int uHasClipBase;
 out vec4 outColor;
 void main() {
-  vec4 base = texture(uBase, vUv);
-  vec4 bev = texture(uBevel, vUv);
+  vec4 base = texelFetch(uBase, ivec2(gl_FragCoord.xy), 0);
+  vec4 bev = texelFetch(uBevel, ivec2(gl_FragCoord.xy), 0);
   float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
   float op = clamp(uOpacity * clipBase, 0.0, 1.0);
   float hi = clamp(bev.r, 0.0, 1.0) * op;
@@ -263,12 +283,13 @@ uniform int uStyleRedChannel;
 uniform vec4 uBoundsUv;
 uniform highp usampler2D uVisibleBounds;
 uniform int uHasVisibleBounds;
-uniform vec2 uDocumentSize;
+uniform vec2 uPhotoSize;
+uniform vec2 uPartOrigin;
 out vec4 outColor;
 void main() {
-  vec4 base = texture(uBase, vUv);
+  vec4 base = texelFetch(uBase, ivec2(gl_FragCoord.xy), 0);
   float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
-  vec4 styleSample = texture(uStyle, vUv);
+  vec4 styleSample = texelFetch(uStyle, ivec2(gl_FragCoord.xy), 0);
   float styleCov = (uStyleRedChannel == 1) ? styleSample.r : styleSample.a;
   float a = clamp(styleCov * uOpacity * clipBase, 0.0, 1.0);
   float rad = radians(uAngle);
@@ -277,7 +298,7 @@ void main() {
   if (uHasVisibleBounds == 1) {
     uvec4 box = texelFetch(uVisibleBounds, ivec2(0), 0);
     if (box.z > box.x && box.w > box.y) {
-      boundsUv = vec4(vec2(box.xy) / uDocumentSize, vec2(box.zw - box.xy) / uDocumentSize);
+      boundsUv = vec4((uPartOrigin + vec2(box.xy)) / uPhotoSize, vec2(box.zw - box.xy) / uPhotoSize);
     }
   }
   vec2 localUv = (vUv - boundsUv.xy) / boundsUv.zw;
@@ -351,26 +372,42 @@ void main() {
 }
 `;
 
-const styledLayerFadeFragmentShader = `#version 300 es
+// Cuts the backdrop's part out for the style passes (`uTakeOut`), and at the end puts the styled part back: outside it
+// the backdrop goes on as those passes would have left it there. A style laid over the backdrop clears the colour of a
+// clear pixel, so `uClearsHidden` does too. The layer's own opacity fades the finished stack once.
+const stylePartOnPhotoFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
-in vec2 vUv;
 uniform sampler2D uBackdrop;
 uniform sampler2D uStyled;
+uniform vec2 uPartOrigin;
 uniform float uOpacity;
+uniform int uTakeOut;
+uniform int uClearsHidden;
 out vec4 outColor;
 void main() {
-  vec4 backdrop = texture(uBackdrop, vUv);
-  vec4 styled = texture(uStyled, vUv);
-  if (all(equal(backdrop, styled))) {
-    outColor = backdrop;
+  ivec2 here = ivec2(gl_FragCoord.xy);
+  ivec2 origin = ivec2(uPartOrigin);
+  if (uTakeOut == 1) {
+    outColor = texelFetch(uBackdrop, here + origin, 0);
+    return;
+  }
+  vec4 backdrop = texelFetch(uBackdrop, here, 0);
+  ivec2 inPart = here - origin;
+  vec4 styled = backdrop;
+  if (all(greaterThanEqual(inPart, ivec2(0))) && all(lessThan(inPart, textureSize(uStyled, 0)))) {
+    styled = texelFetch(uStyled, inPart, 0);
+  } else if (uClearsHidden == 1 && !(backdrop.a > 1e-6)) {
+    styled.rgb = vec3(0.0);
+  }
+  if (uOpacity >= 1.0 || all(equal(backdrop, styled))) {
+    outColor = styled;
     return;
   }
   vec4 faded = mix(vec4(backdrop.rgb * backdrop.a, backdrop.a), vec4(styled.rgb * styled.a, styled.a), uOpacity);
   outColor = faded.a > 0.0 ? vec4(faded.rgb / faded.a, faded.a) : vec4(0.0);
 }
 `;
-
 
 /** Default VRAM cap for cached layer-style coverage textures (128 MiB). */
 export const DEFAULT_MAX_STYLE_CACHE_BYTES = 128 * 1024 * 1024;
@@ -409,6 +446,21 @@ interface CachedGradientBounds {
   readonly box: Framebuffer;
 }
 
+/** The size and place of every picture the styles of one layer are made in; `x` and `y` count from the bottom left. */
+interface StylePart {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly photo: { readonly width: number; readonly height: number };
+}
+
+function wholePhoto({ width, height }: StylePart['photo']): StylePart {
+  return { x: 0, y: 0, width, height, photo: { width, height } };
+}
+
+type DrawTarget = Pick<Framebuffer, 'bind'>;
+
 interface ResolvedStyleCoverage {
   readonly texture: Texture;
   readonly pooled: Framebuffer | null;
@@ -427,7 +479,7 @@ export class LayerStyleRenderer {
   private readonly styleInnerGlowProgram: Program;
   private readonly styleBevelProgram: Program;
   private readonly styleBevelOverProgram: Program;
-  private readonly styledLayerFadeProgram: Program;
+  private readonly stylePartOnPhotoProgram: Program;
   private readonly boundsBlockProgram: Program;
   private readonly boundsFoldProgram: Program;
   /** Shared RGBA16UI fold targets for the current document size (every level but the last 1 x 1). */
@@ -450,7 +502,7 @@ export class LayerStyleRenderer {
     private readonly ops: OpExecutor,
     private readonly drawTextureLayer: (
       base: Framebuffer,
-      target: Framebuffer,
+      target: DrawTarget,
       layerTexture: Texture,
       layer: Layer,
       document: Document,
@@ -471,7 +523,7 @@ export class LayerStyleRenderer {
     this.styleInnerGlowProgram = new Program(gl, fullscreenVertexShader, styleInnerGlowFragmentShader);
     this.styleBevelProgram = new Program(gl, fullscreenVertexShader, styleBevelFragmentShader);
     this.styleBevelOverProgram = new Program(gl, fullscreenVertexShader, styleBevelOverFragmentShader);
-    this.styledLayerFadeProgram = new Program(gl, fullscreenVertexShader, styledLayerFadeFragmentShader);
+    this.stylePartOnPhotoProgram = new Program(gl, fullscreenVertexShader, stylePartOnPhotoFragmentShader);
     this.boundsBlockProgram = new Program(gl, fullscreenVertexShader, styleBoundsBlockFragmentShader);
     this.boundsFoldProgram = new Program(gl, fullscreenVertexShader, styleBoundsFoldFragmentShader);
   }
@@ -537,7 +589,7 @@ export class LayerStyleRenderer {
     this.styleInnerGlowProgram.destroy();
     this.styleBevelProgram.destroy();
     this.styleBevelOverProgram.destroy();
-    this.styledLayerFadeProgram.destroy();
+    this.stylePartOnPhotoProgram.destroy();
     this.boundsBlockProgram.destroy();
     this.boundsFoldProgram.destroy();
   }
@@ -552,21 +604,38 @@ export class LayerStyleRenderer {
     return [toLinear((value >> 16) & 255), toLinear((value >> 8) & 255), toLinear(value & 255)];
   }
 
-  private buildShadowOrGlow(effected: Texture, width: number, height: number, style: Layer['styles'][number]): Framebuffer {
+  /** `target` for passes whose `vUv` counts over the whole photo, while it keeps only its part of it. */
+  private onPart(target: Framebuffer, { x, y, width, height, photo }: StylePart): DrawTarget {
+    if (width === photo.width && height === photo.height) return target;
+    return {
+      bind: () => {
+        target.bind();
+        this.gl.viewport(-x, -y, photo.width, photo.height);
+      },
+    };
+  }
+
+  private usePartProgram(program: Program, { x, y, photo }: StylePart): void {
+    program.use();
+    program.setUniform('uPhotoSize', [photo.width, photo.height]);
+    program.setUniform('uPartOrigin', [x, y]);
+  }
+
+  private buildShadowOrGlow(effected: Texture, part: StylePart, style: Layer['styles'][number]): Framebuffer {
+    const { width, height, photo } = part;
     const isShadow = style.type === 'drop-shadow';
     const distance = isShadow ? Number(style.params.distance ?? 8) : 0;
     const rad = (Number(style.params.angle ?? 135) * Math.PI) / 180;
-    const size = Number(style.params.size ?? (isShadow ? 8 : 14));
     const offsetAlpha = this.pool.acquire(width, height);
 
     try {
-      offsetAlpha.bind();
-      this.styleAlphaProgram.use();
+      this.onPart(offsetAlpha, part).bind();
+      this.usePartProgram(this.styleAlphaProgram, part);
       effected.bind(0);
       this.styleAlphaProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-      this.styleAlphaProgram.setUniform('uOffset', [(Math.cos(rad) * distance) / width, (-Math.sin(rad) * distance) / height]);
+      this.styleAlphaProgram.setUniform('uOffset', [(Math.cos(rad) * distance) / photo.width, (-Math.sin(rad) * distance) / photo.height]);
       this.quad.drawFullscreen(this.styleAlphaProgram);
-      return this.ops.blurTexture(offsetAlpha.texture, width, height, Math.max(0.01, size * 0.5));
+      return this.ops.blurTexture(offsetAlpha.texture, width, height, styleBlurSigma(style), photo);
     } finally {
       this.pool.release(offsetAlpha);
     }
@@ -575,33 +644,34 @@ export class LayerStyleRenderer {
   private renderStrokeOrOverlayInto(
     target: Framebuffer,
     effected: Texture,
-    width: number,
-    height: number,
+    part: StylePart,
     style: Layer['styles'][number],
   ): void {
-    target.bind();
+    const texel: [number, number] = [1 / part.photo.width, 1 / part.photo.height];
+    const onPart = this.onPart(target, part);
+    onPart.bind();
 
     if (style.type === 'stroke') {
       const placement = String(style.params.placement ?? 'outside');
       const strokeWidth = Math.max(1, Number(style.params.width ?? 3));
       // Search reach in whole pixels; 250 keeps every distance storable as n / 255 in 8-bit targets.
       const radius = Math.min(250, Math.ceil(placement === 'center' ? strokeWidth / 2 : strokeWidth));
-      const columns = this.pool.acquire(width, height);
+      const columns = this.pool.acquire(part.width, part.height);
       try {
-        columns.bind();
-        this.styleStrokeColumnProgram.use();
+        this.onPart(columns, part).bind();
+        this.usePartProgram(this.styleStrokeColumnProgram, part);
         effected.bind(0);
         this.styleStrokeColumnProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-        this.styleStrokeColumnProgram.setUniform('uTexel', [1 / width, 1 / height]);
+        this.styleStrokeColumnProgram.setUniform('uTexel', texel);
         this.styleStrokeColumnProgram.setUniform('uRadius', { kind: 'int', value: radius });
         this.quad.drawFullscreen(this.styleStrokeColumnProgram);
-        target.bind();
-        this.styleStrokeProgram.use();
+        onPart.bind();
+        this.usePartProgram(this.styleStrokeProgram, part);
         effected.bind(0);
         columns.texture.bind(1);
         this.styleStrokeProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
         this.styleStrokeProgram.setUniform('uColumns', { kind: 'sampler2D', value: 1 });
-        this.styleStrokeProgram.setUniform('uTexel', [1 / width, 1 / height]);
+        this.styleStrokeProgram.setUniform('uTexel', texel);
         this.styleStrokeProgram.setUniform('uWidth', strokeWidth);
         this.styleStrokeProgram.setUniform('uPlacement', { kind: 'int', value: placement === 'inside' ? 0 : placement === 'center' ? 2 : 1 });
         this.styleStrokeProgram.setUniform('uRadius', { kind: 'int', value: radius });
@@ -612,26 +682,26 @@ export class LayerStyleRenderer {
     } else if (style.type === 'inner-shadow') {
       const rad = (Number(style.params.angle ?? 135) * Math.PI) / 180;
       const distance = Number(style.params.distance ?? 8);
-      this.styleInnerShadowProgram.use();
+      this.usePartProgram(this.styleInnerShadowProgram, part);
       effected.bind(0);
       this.styleInnerShadowProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-      this.styleInnerShadowProgram.setUniform('uTexel', [1 / width, 1 / height]);
-      this.styleInnerShadowProgram.setUniform('uOffset', [(Math.cos(rad) * distance) / width, (-Math.sin(rad) * distance) / height]);
+      this.styleInnerShadowProgram.setUniform('uTexel', texel);
+      this.styleInnerShadowProgram.setUniform('uOffset', [Math.cos(rad) * distance / part.photo.width, -Math.sin(rad) * distance / part.photo.height]);
       this.styleInnerShadowProgram.setUniform('uSize', Math.max(0.5, Number(style.params.size ?? 6)));
       this.quad.drawFullscreen(this.styleInnerShadowProgram);
     } else if (style.type === 'inner-glow') {
-      this.styleInnerGlowProgram.use();
+      this.usePartProgram(this.styleInnerGlowProgram, part);
       effected.bind(0);
       this.styleInnerGlowProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-      this.styleInnerGlowProgram.setUniform('uTexel', [1 / width, 1 / height]);
+      this.styleInnerGlowProgram.setUniform('uTexel', texel);
       this.styleInnerGlowProgram.setUniform('uSize', Math.max(0.5, Number(style.params.size ?? 14)));
       this.quad.drawFullscreen(this.styleInnerGlowProgram);
     } else if (style.type === 'bevel-emboss') {
       const rad = (Number(style.params.angle ?? 135) * Math.PI) / 180;
-      this.styleBevelProgram.use();
+      this.usePartProgram(this.styleBevelProgram, part);
       effected.bind(0);
       this.styleBevelProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-      this.styleBevelProgram.setUniform('uTexel', [1 / width, 1 / height]);
+      this.styleBevelProgram.setUniform('uTexel', texel);
       this.styleBevelProgram.setUniform('uSize', Math.max(0.5, Number(style.params.size ?? 8)));
       this.styleBevelProgram.setUniform('uDepth', Math.max(0, Number(style.params.depth ?? 1)));
       this.styleBevelProgram.setUniform('uLight', [Math.cos(rad), -Math.sin(rad)]);
@@ -644,10 +714,10 @@ export class LayerStyleRenderer {
     }
   }
 
-  private buildStrokeOrOverlay(effected: Texture, width: number, height: number, style: Layer['styles'][number]): Framebuffer {
-    const target = this.pool.acquire(width, height);
+  private buildStrokeOrOverlay(effected: Texture, part: StylePart, style: Layer['styles'][number]): Framebuffer {
+    const target = this.pool.acquire(part.width, part.height);
     try {
-      this.renderStrokeOrOverlayInto(target, effected, width, height, style);
+      this.renderStrokeOrOverlayInto(target, effected, part, style);
       return target;
     } catch (error) {
       this.pool.release(target);
@@ -665,7 +735,7 @@ export class LayerStyleRenderer {
 
   private compositeGradientOver(
     base: Framebuffer,
-    target: Framebuffer,
+    target: DrawTarget,
     styleAlpha: Texture,
     color1: [number, number, number],
     color2: [number, number, number],
@@ -675,6 +745,7 @@ export class LayerStyleRenderer {
     useRedChannel = false,
     boundsUv: [number, number, number, number] = [0, 0, 1, 1],
     visibleBounds: Texture | null = null,
+    part = wholePhoto(styleAlpha),
   ): void {
     const gl = this.gl;
     const boundsTexture = visibleBounds ?? this.emptyVisibleBounds().texture;
@@ -682,7 +753,7 @@ export class LayerStyleRenderer {
     const previousUnit3 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
     try {
       target.bind();
-      this.styleGradientOverProgram.use();
+      this.usePartProgram(this.styleGradientOverProgram, part);
       base.texture.bind(0);
       styleAlpha.bind(1);
       this.styleGradientOverProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
@@ -696,7 +767,6 @@ export class LayerStyleRenderer {
       boundsTexture.bind(3);
       this.styleGradientOverProgram.setUniform('uVisibleBounds', { kind: 'sampler2D', value: 3 });
       this.styleGradientOverProgram.setUniform('uHasVisibleBounds', { kind: 'int', value: visibleBounds ? 1 : 0 });
-      this.styleGradientOverProgram.setUniform('uDocumentSize', [styleAlpha.width, styleAlpha.height]);
 
       if (clipBase) {
         clipBase.bind(2);
@@ -827,7 +897,7 @@ export class LayerStyleRenderer {
 
   private compositeBevelOver(
     base: Framebuffer,
-    target: Framebuffer,
+    target: DrawTarget,
     bevel: Texture,
     highlight: [number, number, number],
     shadow: [number, number, number],
@@ -858,7 +928,7 @@ export class LayerStyleRenderer {
 
   private compositeStyleOver(
     base: Framebuffer,
-    target: Framebuffer,
+    target: DrawTarget,
     styleAlpha: Texture,
     color: [number, number, number],
     opacity: number,
@@ -887,12 +957,12 @@ export class LayerStyleRenderer {
     this.quad.drawFullscreen(this.styleOverProgram);
   }
 
-  private buildDocumentAlignedStyleSource(effected: Texture, layer: Layer, document: Document): Framebuffer {
+  private buildDocumentAlignedStyleSource(effected: Texture, layer: Layer, document: Document, part = wholePhoto(document)): Framebuffer {
     let transparent: Framebuffer | null = null;
     let aligned: Framebuffer | null = null;
     try {
-      transparent = this.pool.acquire(document.width, document.height);
-      aligned = this.pool.acquire(document.width, document.height);
+      transparent = this.pool.acquire(part.width, part.height);
+      aligned = this.pool.acquire(part.width, part.height);
       transparent.bind();
       this.gl.clearColor(0, 0, 0, 0);
       this.gl.clear(this.gl.COLOR_BUFFER_BIT);
@@ -909,7 +979,7 @@ export class LayerStyleRenderer {
         opacity: 1,
         styles: [],
       };
-      this.drawTextureLayer(transparent, aligned, effected, sourceLayer, document, false, null);
+      this.drawTextureLayer(transparent, this.onPart(aligned, part), effected, sourceLayer, document, false, null);
       // Transfer the aligned lease to render(); its finally owns the returned
       // source, while this finally continues to own only transparent.
       const result = aligned;
@@ -950,6 +1020,7 @@ export class LayerStyleRenderer {
     effected: Texture,
     document: Document,
     context: LayerStyleRenderContext | undefined,
+    part: StylePart,
   ): string {
     const sourceRevision = context?.sourceRevision ?? 0;
     const effectsKey = context?.effectsKey !== undefined
@@ -968,7 +1039,7 @@ export class LayerStyleRenderer {
     }
     return [
       layer.id,
-      `${document.width}x${document.height}`,
+      `${document.width}x${document.height}:${part.x},${part.y},${part.width}x${part.height}`,
       `${this.textureHandleId(effected)}:${effected.width}x${effected.height}:${effected.storageMutationGeneration}:${sourceRevision}`,
       effectsKey,
       `${layer.offset.x},${layer.offset.y},${layer.size.w},${layer.size.h},${layer.rotation},${quadKey}`,
@@ -1085,12 +1156,12 @@ export class LayerStyleRenderer {
     fullKey: string,
     style: Layer['styles'][number],
     isBelow: boolean,
-    width: number,
-    height: number,
+    part: StylePart,
     exactSpatialOps: boolean,
     protectedSlotKeys: ReadonlySet<string>,
     getStyleSource: () => Framebuffer,
   ): ResolvedStyleCoverage {
+    const { width, height } = part;
     const spec = this.styleCacheFormat(style.type);
     const incomingBytes = width * height * spec.bytesPerPixel;
     const canCache = !exactSpatialOps && this.maxCacheBytes > 0 && incomingBytes <= this.maxCacheBytes;
@@ -1145,14 +1216,14 @@ export class LayerStyleRenderer {
       if (targetFb) {
         try {
           if (isBelow) {
-            const blurred = this.buildShadowOrGlow(styleSource.texture, width, height, style);
+            const blurred = this.buildShadowOrGlow(styleSource.texture, part, style);
             try {
               this.packAlphaToTarget(blurred.texture, targetFb);
             } finally {
               this.pool.release(blurred);
             }
           } else {
-            this.renderStrokeOrOverlayInto(targetFb, styleSource.texture, width, height, style);
+            this.renderStrokeOrOverlayInto(targetFb, styleSource.texture, part, style);
           }
         } catch (error) {
           if (reuseExisting) {
@@ -1196,9 +1267,25 @@ export class LayerStyleRenderer {
     // Uncached fallback (exactSpatialOps, single entry larger than cap, or same-render overflow).
     const styleSource = getStyleSource();
     const pooled = isBelow
-      ? this.buildShadowOrGlow(styleSource.texture, width, height, style)
-      : this.buildStrokeOrOverlay(styleSource.texture, width, height, style);
+      ? this.buildShadowOrGlow(styleSource.texture, part, style)
+      : this.buildStrokeOrOverlay(styleSource.texture, part, style);
     return { texture: pooled.texture, pooled, useRedChannel: false };
+  }
+
+  /** Without `styled` it cuts the part out of the photo; with it, it draws the photo with the styled part in place. */
+  private drawPartOnPhoto(target: Framebuffer, photo: Framebuffer, styled: Texture | null, part: StylePart, opacity: number, clearsHidden: boolean): void {
+    const program = this.stylePartOnPhotoProgram;
+    target.bind();
+    program.use();
+    photo.texture.bind(0);
+    styled?.bind(1);
+    program.setUniform('uBackdrop', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uStyled', { kind: 'sampler2D', value: styled ? 1 : 0 });
+    program.setUniform('uPartOrigin', [part.x, part.y]);
+    program.setUniform('uOpacity', opacity);
+    program.setUniform('uTakeOut', { kind: 'int', value: styled ? 0 : 1 });
+    program.setUniform('uClearsHidden', { kind: 'int', value: clearsHidden ? 1 : 0 });
+    this.quad.drawFullscreen(program);
   }
 
   render(
@@ -1210,8 +1297,6 @@ export class LayerStyleRenderer {
     clipBase: Texture | null,
     context?: LayerStyleRenderContext,
   ): boolean {
-    const width = document.width;
-    const height = document.height;
     const styles = layer.styles.filter((style) => style.enabled);
     const seenIds = new Map<string, number>();
     const keyedStyles = styles.map((style) => {
@@ -1235,13 +1320,17 @@ export class LayerStyleRenderer {
         style.type === 'gradient-overlay',
     );
     const exactSpatialOps = context?.exactSpatialOps ?? (this.ops.isExactSpatialOps?.() ?? false);
-    const baseKey = this.buildLayerBaseKey(layer, effected, document, context);
-    const directToTarget = layer.opacity >= 1;
+    const small = styledPhotoPart(layer, styles, document);
+    const part: StylePart = { ...wholePhoto(document), ...small };
+    const { width, height } = part;
+    const baseKey = this.buildLayerBaseKey(layer, effected, document, context, part);
+    // The last pass writes the target itself, unless the result still has to be put back into the photo or faded.
+    const directToTarget = !small && layer.opacity >= 1;
 
     let styleSource = null as Framebuffer | null;
     const getStyleSource = (): Framebuffer => {
       if (!styleSource) {
-        styleSource = this.buildDocumentAlignedStyleSource(effected, layer, document);
+        styleSource = this.buildDocumentAlignedStyleSource(effected, layer, document, part);
       }
       return styleSource;
     };
@@ -1255,6 +1344,12 @@ export class LayerStyleRenderer {
     };
 
     try {
+      if (small) {
+        const backdrop = this.pool.acquire(width, height);
+        advance(backdrop);
+        this.drawPartOnPhoto(backdrop, base, null, part, 1, false);
+      }
+
       for (const { style, slotKey } of below) {
         const fullKey = `${baseKey}\0${this.buildStylePassKey(style)}`;
         const coverage = this.resolveStyleCoverage(
@@ -1263,8 +1358,7 @@ export class LayerStyleRenderer {
           fullKey,
           style,
           true,
-          width,
-          height,
+          part,
           exactSpatialOps,
           activeSlotKeys,
           getStyleSource,
@@ -1274,7 +1368,7 @@ export class LayerStyleRenderer {
           next = this.pool.acquire(width, height);
           this.compositeStyleOver(
             acc,
-            next,
+            this.onPart(next, part),
             coverage.texture,
             this.styleColorLinear(String(style.params.color ?? '#000000')),
             Number(style.params.opacity ?? 0.55),
@@ -1294,7 +1388,7 @@ export class LayerStyleRenderer {
       const layerResult = drawLayerIntoTarget ? target : this.pool.acquire(width, height);
       try {
         const fullOpacityLayer = layer.opacity < 1 ? { ...layer, opacity: 1 } : layer;
-        this.drawTextureLayer(acc, layerResult, effected, fullOpacityLayer, document, false, clipBase);
+        this.drawTextureLayer(acc, this.onPart(layerResult, part), effected, fullOpacityLayer, document, false, clipBase);
       } catch (error) {
         if (!drawLayerIntoTarget) {
           this.pool.release(layerResult);
@@ -1313,8 +1407,7 @@ export class LayerStyleRenderer {
           fullKey,
           style,
           false,
-          width,
-          height,
+          part,
           exactSpatialOps,
           activeSlotKeys,
           getStyleSource,
@@ -1326,7 +1419,7 @@ export class LayerStyleRenderer {
           if (style.type === 'gradient-overlay') {
             this.compositeGradientOver(
               acc,
-              next,
+              this.onPart(next, part),
               coverage.texture,
               this.styleColorLinear(String(style.params.color1 ?? '#ff5e7a')),
               this.styleColorLinear(String(style.params.color2 ?? '#5b8cff')),
@@ -1336,11 +1429,12 @@ export class LayerStyleRenderer {
               coverage.useRedChannel,
               [0, 0, 1, 1],
               this.visibleBoundsTexture(layer.id, slotKey, fullKey, coverage, width, height, exactSpatialOps),
+              part,
             );
           } else if (style.type === 'bevel-emboss') {
             this.compositeBevelOver(
               acc,
-              next,
+              this.onPart(next, part),
               coverage.texture,
               this.styleColorLinear(String(style.params.highlightColor ?? '#ffffff')),
               this.styleColorLinear(String(style.params.shadowColor ?? '#000000')),
@@ -1350,7 +1444,7 @@ export class LayerStyleRenderer {
           } else {
             this.compositeStyleOver(
               acc,
-              next,
+              this.onPart(next, part),
               coverage.texture,
               this.styleColorLinear(String(style.params.color ?? '#ffffff')),
               Number(style.params.opacity ?? 1),
@@ -1370,14 +1464,7 @@ export class LayerStyleRenderer {
       if (!directToTarget) {
         // Keep the real backdrop in the style and layer passes so blend modes and Blend If see it.
         // Mixing the completed composite once prevents overlapping styles from stacking opacity.
-        target.bind();
-        this.styledLayerFadeProgram.use();
-        base.texture.bind(0);
-        acc.texture.bind(1);
-        this.styledLayerFadeProgram.setUniform('uBackdrop', { kind: 'sampler2D', value: 0 });
-        this.styledLayerFadeProgram.setUniform('uStyled', { kind: 'sampler2D', value: 1 });
-        this.styledLayerFadeProgram.setUniform('uOpacity', layer.opacity);
-        this.quad.drawFullscreen(this.styledLayerFadeProgram);
+        this.drawPartOnPhoto(target, base, acc.texture, part, layer.opacity, styles.some((style) => style.type !== 'bevel-emboss'));
       }
       return true;
     } finally {
