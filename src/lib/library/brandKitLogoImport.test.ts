@@ -2,8 +2,15 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { createSvgExport } from '@/lib/project/svgExport';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
-import { BRAND_LOGO_FILE_LIMITS, importBrandLogoFile, sizedSvgText } from './brandKitLogoImport';
+import { sizedSvgText } from '@/lib/image/svgPicture';
+import { placedSvgShapes, readSvgDrawing } from '@/lib/vector/svgShapes';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import type { VectorContent } from '@/model/VectorContent';
+
+import { BRAND_LOGO_FILE_LIMITS, importBrandLogoFile } from './brandKitLogoImport';
 import { BRAND_KIT_LIMITS } from './brandKitStore';
 
 vi.mock('@/lib/export/resize', async original => ({
@@ -45,6 +52,32 @@ describe('importBrandLogoFile', () => {
     const heavy = file(image(4, 4));
     Object.defineProperty(heavy, 'size', { value: BRAND_LOGO_FILE_LIMITS.maxBytes + 1 });
     expect(await importBrandLogoFile(heavy)).toEqual({ ok: false, error: 'too-large' });
+  });
+});
+
+describe('readSvgDrawing', () => {
+  const drawing = (inside: string) => readSvgDrawing(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20">${inside}</svg>`);
+
+  it('refuses scripts and outside files, however they are written', () => {
+    const box = '<path d="M0 0h9v9z"/>';
+    for (const inside of ['<script>1</script>', '<g onload="x()"/>', '<foreignObject/>', '<a href="javascript:x()"/>']) {
+      expect(drawing(inside + box), inside).toMatchObject({ kind: 'refused', reason: 'script' });
+    }
+    for (const inside of ['<image href="https://a.test/a.png"/>', '<use href="b.svg#a"/>', '<style>@import "https://a.test/a.css";</style>', '<path d="M0 0h9v9z" fill="url(https://a.test/p.svg#a)"/>', '<path style="fill:u\\72l(//a.test/p#a)" d="M0 0h9v9z"/>']) {
+      expect(drawing(inside + box), inside).toMatchObject({ kind: 'refused', reason: 'outside-file' });
+    }
+  });
+
+  it('comes back from an export as the shape that went in', async () => {
+    const read = drawing('<path fill="#e4572e" stroke="#17324d" stroke-width="2" d="M5 5h20v10H5z"/>');
+    if (read.kind !== 'shapes') throw new Error(read.kind);
+    const layer = { ...createRasterLayer({ name: 'Logo', width: 80, height: 40 }), vector: placedSvgShapes(read, { x: 0, y: 0 }, 80) };
+    const { blob, warnings } = await createSvgExport({ document: { ...createDocument({ name: 'Logo', width: 80, height: 40 }), layers: [layer] } });
+    expect(warnings).toEqual([]);
+    const again = readSvgDrawing(await new Promise<string>((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.readAsText(blob); }));
+    if (again.kind !== 'shapes') throw new Error(again.kind);
+    const drawn = ({ shapes }: VectorContent) => shapes.map(({ fill, stroke, path }) => ({ fill, stroke, path }));
+    expect(drawn(placedSvgShapes(again, { x: 0, y: 0 }, 80))).toEqual(drawn(layer.vector));
   });
 });
 

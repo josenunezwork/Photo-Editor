@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef } from 'react';
 
+import { svgFileFromText } from '@/lib/image/imageFileSupport';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
@@ -42,7 +43,7 @@ export interface CanvasKeyboardInteractionPorts {
 }
 
 /** Lossless first: when the clipboard offers several image types, PNG wins. */
-const CLIPBOARD_IMAGE_TYPE_PREFERENCE = ['image/png', 'image/webp', 'image/jpeg', 'image/gif'];
+const CLIPBOARD_IMAGE_TYPE_PREFERENCE = ['image/svg+xml', 'image/png', 'image/webp', 'image/jpeg', 'image/gif'];
 
 /** The clipboard image type to read: the most preferred one offered, else the first `image/*`. */
 export function preferredClipboardImageType(types: readonly string[]): string | undefined {
@@ -234,7 +235,8 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       const itemType = preferredClipboardImageType(items.map((item) => item.type));
       const file = files.find((candidate) => fileType !== undefined && candidate.type === fileType)
         ?? (itemType === undefined ? undefined : items.find((item) => item.type === itemType)?.getAsFile() ?? undefined);
-      const pastedFile = file && new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'), { type: file.type, lastModified: file.lastModified });
+      const pastedFile = file ? new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'), { type: file.type, lastModified: file.lastModified })
+        : svgFileFromText(clipboard.getData('text/plain'), PASTED_IMAGE_NAME);
       const view = ports.getViewState();
       const intent = imageImportIntent(view);
       const copying = imageCopyInProgress();

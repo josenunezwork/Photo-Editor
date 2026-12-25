@@ -2,6 +2,7 @@ import { DialogWait } from '@/ui/primitives/Waiting';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { openFindSpecks } from '@/ui/canvas/findSpecksState';
 import { closeMaskCommand, useMaskCommandStore } from '@/ui/dialogs/maskCommandStore';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { getHubFileMenuCommands, subscribeHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
@@ -2328,6 +2329,7 @@ export function MenuBar() {
           },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
+          { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : undefined, onSelect: openFindSpecks },
           ...menuFamily('Fill & Retouch', [
             { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
             { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
@@ -3339,7 +3341,7 @@ export function MenuBar() {
           : target.scale === 1 ? undefined : Math.max(target.width, target.height);
         saveLastExportPreset({ id: 'last-used', name: 'Last used', format: target.format,
           quality: target.quality ?? submission.quality, background: target.background, metadataPolicy: target.metadataPolicy ?? 'strip-location',
-          fileName: target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
+          fileName: target.askedFileName ?? target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
           scope, bitDepth: target.bitDepth,
           ...(scope !== 'document' ? { scopedScale: target.scale } : {}),
           size: quickExportSizeForTarget({ ...target, repeatLongEdge }) },

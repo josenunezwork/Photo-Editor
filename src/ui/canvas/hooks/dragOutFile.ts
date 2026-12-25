@@ -5,6 +5,7 @@ import type { CanvasActions, InteractiveExportRequest } from '@/ui/canvas/Canvas
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 
 import { beginFileDragOut, DOWNLOAD_URL_TYPE } from '@/lib/export/dragOut';
+import { exportedNames, freeExportName } from '@/lib/export/exportedNames';
 import { offeredExportFormat } from '@/lib/export/exportFormats';
 import { loadLastExportMetadata, loadLastExportPreset, quickExportScale } from '@/lib/export/quickPresets';
 
@@ -25,6 +26,9 @@ export type DragOutState =
   | { readonly kind: 'none' | 'making' }
   | { readonly kind: 'ready'; readonly file: DragOutPicture }
   | { readonly kind: 'refused'; readonly reason: string };
+
+/** Named as the drag starts, not when the file is made: an export in between may have taken the name. */
+const nameToDrag = ({ fileName, height, width }: DragOutPicture): string => freeExportName(fileName, (name) => [{ fileName: name, height, width }], exportedNames());
 
 /** What the file shows. Choosing a layer or an area replaces the document but changes none of this. */
 interface DragOutSource extends Pick<Document, 'id' | 'height' | 'layers' | 'lutAssets' | 'name' | 'revision' | 'width'> {
@@ -109,7 +113,7 @@ export class DragOutFile {
   attach(transfer: DataTransfer, file: DragOutPicture): void {
     this.url ??= URL.createObjectURL(file.blob);
     this.dragged = true;
-    transfer.setData(DOWNLOAD_URL_TYPE, [file.blob.type || 'application/octet-stream', file.fileName, this.url].join(':'));
+    transfer.setData(DOWNLOAD_URL_TYPE, [file.blob.type || 'application/octet-stream', nameToDrag(file), this.url].join(':'));
     beginFileDragOut();
   }
 
@@ -156,6 +160,7 @@ export class DragOutFile {
 export function startNativeFileDrag(file: DragOutPicture): boolean {
   if (getPlatformHost().files === null) return false;
   beginFileDragOut();
-  void import('@/lib/platform/desktopDragOut').then(({ dragResultOut }) => dragResultOut(file.blob, file.fileName));
+  const fileName = nameToDrag(file);
+  void import('@/lib/platform/desktopDragOut').then(({ dragResultOut }) => dragResultOut(file.blob, fileName));
   return true;
 }

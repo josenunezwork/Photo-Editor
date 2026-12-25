@@ -3,7 +3,7 @@ import { hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
-import { coveringPlacement, emptyPhotoFrames, photoFrameBox, photoInFrame } from '@/lib/layer/photoFrame';
+import { emptyPhotoFrames } from '@/lib/layer/photoFrame';
 import { withoutRepeatedDepthNote } from '@/lib/image/depthNoteOnce';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
@@ -16,7 +16,7 @@ import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
-import { cellPlacement, centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
+import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal } from './fileOpenRefusal';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
@@ -24,7 +24,7 @@ import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { createSmartObjectContents, writeSmartObjectContents } from './smartObjectContents';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
-import { beginPlacedSet, frameForPlacedImage, placedSetStep, settlePlacedSet } from './placedSet';
+import { beginPlacedSet, frameForPlacedImage, notePlaced, placedSetStep, placementInSet, settlePlacedSet } from './placedSet';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
@@ -62,10 +62,9 @@ import {
   supportsFileSystemAccess,
   supportsSaveFilePicker,
   writeFileHandle,
-  type UnreadableDirectoryFile,
 } from '@/lib/platform/fsAccess';
 import type { decodeToDocument } from '@/lib/image/open';
-import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { isSupportedImageFile, isSvgFile } from '@/lib/image/imageFileSupport';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 import {
   clearHubOpenTransitionFrame,
@@ -111,6 +110,8 @@ import {
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
+import { LayeredExportPreflightRefusal } from './layeredExportRefusal';
+import { readDroppedFiles } from './readDroppedFiles';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
 export { OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT } from './openImportCopy';
@@ -158,6 +159,8 @@ import {
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextReopenSources';
+import type { Size } from '@/model/types';
+import type { SvgForEditor } from './openSvg';
 import { recordSavedRevertFile } from './savedRevertSource';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
@@ -194,12 +197,6 @@ import type {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. IO and Lifecycle Contracts ─────────────────────────────────────────────
-
-class LayeredExportPreflightRefusal extends Error {
-  constructor(message: string, readonly notificationTone: 'refused' | 'error' | null = 'refused') {
-    super(message);
-  }
-}
 
 function deferOpenPublication(options: LifecycleOpenOptions | OpenProjectRuntimeOptions, effect: OpenPublicationEffect): void {
   (options.deferPublication ?? ((immediate) => immediate()))(effect);
@@ -560,7 +557,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (!compositor || isPhotoshopFileCandidate(file)) {
         return;
       }
-      if (!isSupportedImageFile(file)) throw new FileOpenRefusal(unsupportedOpenFileMessage(file), 'unsupported');
+      const photo = mode === 'place' ? useEditorStore.getState().document : null;
+      let svg: SvgForEditor | null = null;
+      if (isSvgFile(file)) {
+        svg = await (await import('./openSvg')).readSvgForEditor(file, photo && { w: photo.width, h: photo.height }, compositor.caps.maxTextureSize);
+        if (svg.kind === 'picture') file = svg.file;
+      }
+      if (!svg && !isSupportedImageFile(file)) throw new FileOpenRefusal(unsupportedOpenFileMessage(file), 'unsupported');
       await refuseCameraRaw(file);
 
       if (mode === 'open') {
@@ -580,7 +583,24 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           warmEditorEntry();
         }
 
-        const openedNotes = readOpenedImageNotes(file);
+        if (svg?.kind === 'shapes') {
+          if (!tabTransitionRef.current) compositor.resources.disposeAll();
+          const drawn = (await import('./openSvg')).createSvgDocument(svg, file.name.replace(/\.[^.]+$/, '') || 'Drawing', compositor);
+          try {
+            setLoadedDocument(drawn, { dirty: options.pasted === true, savedProjectName: null, transitionToken, reopenSource: { kind: 'drawing', document: drawn } });
+          } catch (error) {
+            for (const layer of drawn.layers) compositor.disposeLayerResource(layer.id);
+            throw error;
+          }
+          deferOpenPublication(options, () => {
+            if (options.recordRecent === false) return;
+            rememberRecentFile(file.name, 'image');
+            captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
+          });
+          return;
+        }
+
+        const openedNotes = svg ? Promise.resolve([svg.note]) : readOpenedImageNotes(file);
         const decoded: Awaited<ReturnType<typeof decodeToDocument>> = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).decodeToDocument(
           file,
           compositor.resources,
@@ -701,6 +721,25 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         revision: currentDocument.revision,
       };
 
+      const { viewport, canvasSize } = useEditorStore.getState();
+      const placed = (image: Size) => options.pasted
+        ? pastePlacement({ document: currentDocument, image, viewport, canvasSize, copied: svg ? null : lastCopiedRegion() })
+        : placementInSet(options.placedSet, image) ?? centredPlacement(currentDocument, image, undefined, options.placeWithin);
+      if (svg?.kind === 'shapes') {
+        const { placeSvgLayer } = await import('./openSvg');
+        if (useEditorStore.getState().document !== currentDocument) throw new FileOpenRefusal('The document changed while the image was being placed. Try again.');
+        const title = file.name.replace(/\.[^.]+$/, '');
+        placeSvgLayer(svg, placed(svg.size), {
+          compositor, document: currentDocument, pasted: options.pasted === true, placedSet: options.placedSet,
+          name: title === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : title,
+        });
+        if (options.recordRecent !== false) {
+          rememberRecentFile(file.name, 'image');
+          captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
+        }
+        return;
+      }
+
       // Byte admission before decode/upload: probe the fitted source size the
       // placed layer would retain and refuse before any texture exists. The
       // refusal throws like the neighbouring place guards, and every caller
@@ -724,7 +763,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw new FileOpenRefusal(placeAdmission.refusal.message);
       }
 
-      const openedNotes = readOpenedImageNotes(file);
+      const openedNotes = svg ? Promise.resolve([svg.note]) : readOpenedImageNotes(file);
       const { layer, warning } = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).decodeToLayer(
         file,
         compositor.resources,
@@ -759,21 +798,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // Like Photoshop's Place, an image larger than the canvas is scaled to fit
       // inside it. Only the display size changes: the source pixels stay at full
       // resolution, so scaling the layer back up loses nothing.
-      const { viewport, canvasSize } = useEditorStore.getState();
-      const frame = frameForPlacedImage(currentDocument, options);
-      const replaced = frame && options.intoFrame === frame.id ? photoInFrame(currentDocument.layers, frame) : null;
-      const cell = options.placedSet?.cells[options.placedSet.looseIds.length];
-      const placement = frame ? { ...coveringPlacement(layer.size, photoFrameBox(frame)), scale: 1 } : options.pasted
-        ? pastePlacement({ document: currentDocument, image: layer.size, viewport, canvasSize, copied: lastCopiedRegion() })
-        : cell ? cellPlacement(layer.size, cell)
-          : centredPlacement(currentDocument, layer.size, undefined, options.placeWithin);
+      const { frame, replaced, ...covering } = frameForPlacedImage(currentDocument, layer.size, options) ?? {};
+      const placement = 'size' in covering ? covering : placed(svg?.size ?? layer.size);
       const placedLayer: Layer = {
         ...layer,
         ...(frame ? { clipToBelow: true } : {}),
         parentId: frame ? frame.parentId : parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
         sourceSize: layerSourceSize(layer),
-        size: placement.size,
+        size: { w: Math.max(1, Math.round(placement.size.w)), h: Math.max(1, Math.round(placement.size.h)) },
         offset: placement.offset,
       };
       layers.splice(frame ? layers.indexOf(frame) + 1 : insertIndex, 0, placedLayer);
@@ -793,8 +826,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try {
         if (replaced) {
           useEditorStore.getState().replaceFramedPhoto(replaced.id, placedLayer, 'Replace photo');
-          flushOpenPublicationEffects(deferredPublication);
-          return;
+          return flushOpenPublicationEffects(deferredPublication);
         }
         commitWitness = commitDocumentChange(
           options.pasted ? 'Paste image' : step.label,
@@ -802,8 +834,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           replaceLayers(currentDocument, layers, layer.id),
           { consumesFreshCanvas: true, ...step.history },
         );
-        options.placedSet?.layerIds.push(layer.id);
-        if (!frame) options.placedSet?.looseIds.push(layer.id);
+        notePlaced(options.placedSet, layer.id, frame);
       } catch (error) {
         compositor.disposeLayerResource(layer.id);
         throw error;
@@ -3772,7 +3803,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
   // This scope ends before review waits, releasing source and readback references.
   const prepareLayeredExport = useCallback(async (mode: LayeredExportMode, requestedFileName: string | undefined,
-    reviewed: boolean, signal?: AbortSignal): Promise<Readonly<{ blob: Blob; details: LayeredExportDetails; warningSummary: string | null }>> => {
+    reviewed: boolean, signal?: AbortSignal, selectedLayersOnly = false): Promise<Readonly<{ blob: Blob; details: LayeredExportDetails; warningSummary: string | null }>> => {
     // Layered files read every layer back from the GPU: wait out a progressive
     // open so its 2048 px preview is never written as the full-size layer.
     const upgrading = useEditorStore.getState().document;
@@ -3847,7 +3878,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         assertSource();
         return pixels;
       };
-      let encoded: { data: Uint8Array; fileName: string; mimeType: string; fidelity: 'full' | 'lossy'; warnings: readonly LayeredExportWarning[]; warningSummary: string | null };
+      let encoded: { data: Uint8Array | Blob; page?: { width: number; height: number }; fileName: string; mimeType: string; fidelity: 'full' | 'lossy'; warnings: readonly LayeredExportWarning[]; warningSummary: string | null };
       if (mode === 'photoshop') {
         const photoshop = await loadPhotoshop();
         assertSource();
@@ -3861,6 +3892,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const requestedBaseName = requestedFileName?.trim().replace(/(?:\.psd)+$/i, '');
         encoded = { data: result.data, fileName: photoshop.photoshopDownloadName({ name: requestedBaseName || sourceDocument.name }),
           mimeType: photoshop.PHOTOSHOP_MIME_TYPE, fidelity: result.fidelity, warnings: result.warnings, warningSummary: photoshop.photoshopWarningSummary(result.warnings) };
+      } else if (mode === 'svg') {
+        const { svgLayeredFile } = await import('./svgLayeredFile');
+        encoded = await svgLayeredFile(sourceDocument, selectedLayersOnly ? new Set(initial.selectedLayerIds) : undefined, requestedFileName, { assertSource, compositor });
       } else {
         const openRaster = await import('@/lib/project/openRaster');
         assertSource();
@@ -3874,11 +3908,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         encoded = { data: result.archive, fileName, mimeType: OPEN_RASTER_MIME_TYPE, fidelity: result.fidelity, warnings: result.warnings, warningSummary: openRaster.openRasterWarningSummary(result.warnings) };
       }
       assertSource();
-      if (reviewed && encoded.data.byteLength > MAX_REVIEWED_LAYERED_EXPORT_BYTES) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.tooLarge, 'error');
-      const blob = new Blob([uint8ArrayToArrayBuffer(encoded.data)], { type: encoded.mimeType });
+      if (reviewed && (encoded.data instanceof Blob ? encoded.data.size : encoded.data.byteLength) > MAX_REVIEWED_LAYERED_EXPORT_BYTES) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.tooLarge, 'error');
+      const blob = encoded.data instanceof Blob ? encoded.data : new Blob([uint8ArrayToArrayBuffer(encoded.data)], { type: encoded.mimeType });
       const details: LayeredExportDetails = Object.freeze({
         documentId: sourceDocument.id, documentName: sourceDocument.name, documentRevision: sourceDocument.revision,
-        mode, fileName: encoded.fileName, width: sourceDocument.width, height: sourceDocument.height, bytes: blob.size,
+        mode, fileName: encoded.fileName, width: encoded.page?.width ?? sourceDocument.width, height: encoded.page?.height ?? sourceDocument.height, bytes: blob.size,
         fidelity: encoded.fidelity, warnings: Object.freeze(namedLayeredExportWarnings(sourceDocument, encoded.warnings)),
       });
       prepared = Object.freeze({ blob, details, warningSummary: encoded.warningSummary });
@@ -3904,13 +3938,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const exportLayered = useCallback(async (mode: LayeredExportMode, requestedFileName?: string,
     options: LayeredExportOptions = {}): Promise<LayeredExportResult> => {
     if (layeredExportAttemptRef.current) return { status: 'not-requested', reason: LAYERED_EXPORT_COPY.busy };
-    const { reviewPrepared, signal } = options;
+    const { reviewPrepared, signal, selectedLayersOnly } = options;
     const attempt = {};
     layeredExportAttemptRef.current = attempt;
     try {
       let prepared: Awaited<ReturnType<typeof prepareLayeredExport>>;
       try {
-        prepared = await prepareLayeredExport(mode, requestedFileName, !!reviewPrepared, signal);
+        prepared = await prepareLayeredExport(mode, requestedFileName, !!reviewPrepared, signal, selectedLayersOnly);
       } catch (error) {
         if (signal?.aborted) return { status: 'discarded' };
         const reason = error instanceof LayeredExportPreflightRefusal ? error.message
@@ -3958,6 +3992,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     exportLayered('flattened-openraster', fileName, options), [exportLayered]);
   const exportPhotoshop = useCallback((fileName?: string, options?: LayeredExportOptions) =>
     exportLayered('photoshop', fileName, options), [exportLayered]);
+  const exportSvg = useCallback((fileName?: string, options?: LayeredExportOptions) =>
+    exportLayered('svg', fileName, options), [exportLayered]);
 
   return {
     prepareAskSetPaging,
@@ -3972,6 +4008,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     exportFlattenedOpenRaster,
     exportOpenRaster,
     exportPhotoshop,
+    exportSvg,
     openImage,
     openImageInDocumentTab,
     openOpenRaster,
@@ -4149,7 +4186,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           return createOpenFileResult(opened === true);
         }
 
-        if (isSupportedImageFile(file)) {
+        if (isSupportedImageFile(file) || isSvgFile(file)) {
           // A TIFF with Photoshop layers opens as those layers, as project ingest stores it. Every doubt the
           // reader has (and a document above this GPU's texture limit, which the flat path can resize)
           // opens the flat first image exactly as before. Placing always takes the flat image.
@@ -4475,88 +4512,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const scanOptions = dropFolderScanOptions(hubOpenAtDrop);
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
     const hasDirectory = dropHandles.some((handle) => handle?.kind === 'directory');
-    const openable: Array<{ file: File; handle: FileSystemFileHandle | null }> = [];
-    const unsupported: OpenBatchFailure[] = [];
-    const unreadableFiles: UnreadableDirectoryFile[] = [];
-    const skippedFolderImages: Array<{ readonly name: string; readonly reason: string }> = [];
-    let folderCount = 0;
-    let unreadableFolders = 0;
-    let looseCount = 0;
-    let scanTruncated = false;
-    let skippedDirectoriesAtMaxDepth = 0;
-    let unreadableDirectories = 0;
-    let skippedFolderImageReason: ((name: string) => string | null) | null = null;
-    if (hubOpenAtDrop && hasDirectory) {
-      ({ skippedFolderImageReason } = await import('@/lib/library/bulkIngestSummary'));
-    }
-
-    const appendDroppedFolder = async (handle: FileSystemDirectoryHandle) => {
-      folderCount += 1;
-      const accept = skippedFolderImageReason
-        ? (name: string): boolean => {
-          if (isOpenableFileName(name)) return true;
-          const reason = skippedFolderImageReason(name);
-          if (reason) skippedFolderImages.push({ name, reason });
-          return false;
-        }
-        : isOpenableFileName;
-      const scan = await scanOpenableFilesInDirectory(handle, accept, scanOptions).catch(() => null);
-      if (scan === null) {
-        unreadableFolders += 1;
-        return;
-      }
-      const { entries } = scan;
-      if (folderScanWasTruncated(entries.length, scanOptions.maxFiles)) scanTruncated = true;
-      skippedDirectoriesAtMaxDepth += scan.skippedDirectoriesAtMaxDepth;
-      unreadableDirectories += scan.unreadableDirectories;
-      unreadableFiles.push(...scan.unreadableFiles);
-      for (const entry of entries) openable.push({ file: entry.file, handle: entry.handle });
-    };
-
-    if (!hasDirectory) {
-      looseCount = files.length;
-      for (let index = 0; index < files.length; index += 1) {
-        const file = files[index]!;
-        const handle = dropHandles[index];
-        const fileHandle = handle?.kind === 'file' ? handle : null;
-        if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-        else unsupported.push({ name: file.name, reason: 'unsupported' });
-      }
-    } else if (dropHandles.length === files.length) {
-      for (let index = 0; index < files.length; index += 1) {
-        const handle = dropHandles[index] ?? null;
-        if (handle?.kind === 'directory') {
-          await appendDroppedFolder(handle);
-        } else {
-          looseCount += 1;
-          const file = files[index]!;
-          const fileHandle = handle?.kind === 'file' ? handle : null;
-          if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-          else unsupported.push({ name: file.name, reason: 'unsupported' });
-        }
-      }
-    } else {
-      let fileIndex = 0;
-      for (const handle of dropHandles) {
-        if (handle?.kind === 'directory') {
-          await appendDroppedFolder(handle);
-        } else {
-          looseCount += 1;
-          const file = files[fileIndex] ?? (handle?.kind === 'file' ? await handle.getFile().catch(() => undefined) : undefined);
-          if (files[fileIndex]) fileIndex += 1;
-          if (!file) continue;
-          const fileHandle = handle?.kind === 'file' ? handle : null;
-          if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-          else unsupported.push({ name: file.name, reason: 'unsupported' });
-        }
-      }
-      for (; fileIndex < files.length; fileIndex += 1) {
-        looseCount += 1;
-        const file = files[fileIndex]!;
-        if (isOpenableFile(file)) openable.push({ file, handle: null });
-        else unsupported.push({ name: file.name, reason: 'unsupported' });
-      }
-    }
+    const {
+      openable, unsupported, unreadableFiles, skippedFolderImages, folderCount, unreadableFolders, looseCount,
+      scanTruncated, skippedDirectoriesAtMaxDepth, unreadableDirectories,
+    } = await readDroppedFiles(files, dropHandles, hubOpenAtDrop, { isOpenableFile, isOpenableFileName, scanOptions, scanWasTruncated: folderScanWasTruncated });
 
     const routesToProject = hubDropRoutesToProject(hubOpenAtDrop, openable.map((entry) => entry.file.name));
     if (scanTruncated) {

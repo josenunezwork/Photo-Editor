@@ -44,6 +44,8 @@ export function useExportLiveSize({ enabled, quality, group, read, isCurrent }: 
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a moved Quality starts a measure; everything else it reads is this render's.
   }, [quality]);
+  // A size from an earlier visit to these settings may be another quality's.
+  useEffect(() => () => setLive(null), [group]);
   return live?.group === group ? live.size : null;
 }
 

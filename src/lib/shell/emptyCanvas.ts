@@ -149,6 +149,8 @@ export const FILE_DROP_OVERLAY_LABELS = {
 
 const DROP_OPENS_TAB = 'Drop to open in a tab';
 
+const dropOpens = (type: string) => isSupportedImageType(type) || type === 'image/svg+xml';
+
 /** Layered files open on their own, never as one layer, though the browser calls them images too. */
 const LAYERED_IMAGE_TYPE = /photoshop|openraster|psd/u;
 
@@ -169,14 +171,14 @@ export function emptyCanvasDropOverlayMeta(
     const label = `Drop to open ${countNoun(drag.count, 'file')} in tabs`;
     return { ariaLabel: label, label };
   }
-  if (hasDocument && drag && isSupportedImageType(drag.type)) {
+  if (hasDocument && drag && dropOpens(drag.type)) {
     if (drag.altKey) return { ariaLabel: DROP_OPENS_TAB, label: DROP_OPENS_TAB };
     const label = 'Drop to place as a layer';
     const hint = `Hold ${altKeyLabel()} to open in a tab`;
     return { ariaLabel: `${label}. ${hint}`, label, hint };
   }
   // With a photo open, a layered file still opens on its own; with none, any supported picture simply opens.
-  if (drag && (LAYERED_IMAGE_TYPE.test(drag.type) || (!hasDocument && isSupportedImageType(drag.type)))) {
+  if (drag && (LAYERED_IMAGE_TYPE.test(drag.type) || (!hasDocument && dropOpens(drag.type)))) {
     const label = hasDocument ? DROP_OPENS_TAB : 'Drop to open';
     return { ariaLabel: label, label };
   }

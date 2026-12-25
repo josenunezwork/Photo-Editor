@@ -47,6 +47,7 @@ import { leadingGesture, type ToolGestureContext } from './toolGestures';
 import { useAskAreaHint } from './askAreaHint';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
+import { useFindSpecksOpen } from '@/ui/canvas/findSpecksState';
 import type { ToolId } from '@/model/EditorValueTypes';
 
 const loadPopovers = () => import('./StatusPopovers');
@@ -342,6 +343,7 @@ export function StatusBar() {
     transformsSet: layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null,
     transformRotating,
     transformingSelection: useTransformSelectionOpen(),
+    findingSpecks: useFindSpecksOpen(),
     lassoMode: toolOptions.lassoMode,
     marqueeStyle: toolOptions.marqueeStyle,
     selectionMode: toolOptions.selectionMode,

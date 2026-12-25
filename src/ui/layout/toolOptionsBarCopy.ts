@@ -250,6 +250,8 @@ export const toolOptionsBarCopy = {
 
   healModeLabel: 'Healing mode',
   healEdge: { label: 'Always firm', tooltip: 'Spot Healing keeps a firm edge; switch to Sampled to set Hardness' },
+  findSpecksLabel: 'Find Specks',
+  findSpecksTooltip: 'Rings the dust, lint and small scratches on the photo, to clean in one go',
   healAutomaticLabel: 'Spot Healing',
   healAutomaticTooltip: 'Finds matching texture around the spot by itself',
   healSampledLabel: 'Sampled',
@@ -271,6 +273,7 @@ export const toolOptionsBarCopy = {
   shapeCornerRadiusTooltip: 'Corner radius in pixels, up to half the shape’s shorter side',
   vectorStrokeWidthTooltip: 'Stroke width in pixels, centered on the path',
   brushTipsHeading: 'Brush tips',
+  brushTipSize: (pixels: number) => `${pixels.toString()} px, as on the photo`,
   noDocumentRegion: 'Tool options unavailable without a document',
   ready: 'Ready',
   /** Caption before the bare width × height figure Move and Free Transform show after their position fields. */

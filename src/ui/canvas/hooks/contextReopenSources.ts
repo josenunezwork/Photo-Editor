@@ -26,6 +26,8 @@ export type ContextReopenSource =
   | { readonly kind: 'image'; readonly file: File; readonly allowTextureLimitResize?: boolean }
   | { readonly kind: 'sample' }
   | { readonly kind: 'blank'; readonly width: number; readonly height: number; readonly fill: readonly [number, number, number, number] }
+  /** A drawing opened as shapes: its document says how to draw it again. */
+  | { readonly kind: 'drawing'; readonly document: EditorDocument }
   | { readonly kind: 'project'; readonly file: File }
   | { readonly kind: 'openraster'; readonly file: File }
   | { readonly kind: 'photoshop'; readonly file: File; readonly layeredTiff: boolean };
