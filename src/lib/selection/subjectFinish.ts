@@ -1,5 +1,3 @@
-import { convexHull } from '@/lib/vector/vectorPaintHull';
-
 import { findSubjectAcrossSurfaces } from './subjectAcrossSurfaces';
 import { findSubjectByOutline, joinOutlined } from './subjectByOutline';
 import { completePerson } from './subjectPerson';
@@ -53,26 +51,21 @@ function holdsTableLine(mask: Uint8Array, width: number, height: number): boolea
   return true;
 }
 
-/** The share of the product in `seed` that lies within the convex hull of what `old` has of it. */
+/** The share of the product in `seed` that `old` holds or has on three or four of its sides: left, right, above, below. */
 function spanned(old: Uint8Array, seed: Uint8Array, w: number, h: number): number {
-  const ends: { x: number; y: number }[] = [];
-  for (let y = 0; y < h; y += 1) {
-    let first = -1, last = -1;
-    for (let x = 0; x < w; x += 1) if (old[y * w + x] && seed[y * w + x]) { if (first < 0) first = x; last = x; }
-    if (first >= 0) ends.push({ x: first, y }, { x: last + 1, y }, { x: first, y: y + 1 }, { x: last + 1, y: y + 1 });
+  const left = new Int32Array(h).fill(w), right = new Int32Array(h).fill(-1), top = new Int32Array(w).fill(h), foot = new Int32Array(w).fill(-1);
+  for (let i = 0; i < w * h; i += 1) if (old[i] && seed[i]) {
+    const x = i % w, y = (i - x) / w;
+    left[y] = Math.min(left[y]!, x);
+    right[y] = Math.max(right[y]!, x);
+    top[x] = Math.min(top[x]!, y);
+    foot[x] = Math.max(foot[x]!, y);
   }
-  const hull = convexHull(ends);
   let area = 0, within = 0;
-  for (let y = 0; y < h; y += 1) {
-    let from = Infinity, to = -Infinity;
-    hull.forEach((a, k) => {
-      const b = hull[(k + 1) % hull.length]!, at = y + 0.5;
-      if ((a.y <= at) === (b.y <= at)) return;
-      const x = a.x + (b.x - a.x) * (at - a.y) / (b.y - a.y);
-      from = Math.min(from, x);
-      to = Math.max(to, x);
-    });
-    for (let x = 0; x < w; x += 1) if (seed[y * w + x]) { area += 1; if (x + 0.5 >= from && x + 0.5 <= to) within += 1; }
+  for (let i = 0; i < w * h; i += 1) if (seed[i]) {
+    const x = i % w, y = (i - x) / w;
+    area += 1;
+    if (old[i] || Number(left[y]! < x) + Number(right[y]! > x) + Number(top[x]! < y) + Number(foot[x]! > y) >= 3) within += 1;
   }
   return within / Math.max(1, area);
 }
