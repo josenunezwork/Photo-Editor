@@ -39,11 +39,12 @@ import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHi
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
 import { edgeSafeDetailFragmentShader } from '@/engine/shaders/ops/edgeSafeDetail';
 import { clarityGuideSigma } from './edgeSafeDetail';
-import { CLARITY_GUIDE, guidedCoefficients, type PassTools, smoothSkinCoefficients, smoothSkinPass } from './guidedPasses';
+import { CLARITY_GUIDE, guidedCoefficients, type PassArea, type PassTools, smoothSkinCoefficients, smoothSkinPass } from './guidedPasses';
 import { smoothSkinAmount, smoothSkinSpotSigma } from './smoothSkin';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesSmoothBlurTaps, usesSmoothRgbShift } from './registry';
+import { comicSpacing } from './opSpatialClass';
+import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, OIL_PAINT_MAX_RADIUS, stableParamHash, usesBrightnessSteps, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesMirroredFrame, usesSmoothBlurTaps, usesSmoothRgbShift } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -849,7 +850,7 @@ export class OpExecutor {
           ? this.applyMaskedGaussianBlur(current, samplingMask, width, height, numberParam(effect, 'stdDevX', 1.5), numberParam(effect, 'stdDevY', 1.5))
           : samplingMask && effect.type === 'color-fill' && effect.params.subjectSafeMask === true
             ? this.applyMaskedColorFill(effect, current, samplingMask, width, height)
-            : this.applyNode(effect, current, width, height);
+            : this.applyNode(effect, current, width, height, area);
 
         if (opacity < 1) {
           const faded = this.mixTextures(current, pending.texture, width, height, opacity);
@@ -1056,7 +1057,7 @@ export class OpExecutor {
     this.programCache.clear();
   }
 
-  private applyNode(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+  private applyNode(node: AdjustmentNode, source: Texture, width: number, height: number, area: PassArea | null): Framebuffer {
     switch (node.type) {
       case 'brightness-contrast':
         return this.applyPoint(node, source, width, height, 0);
@@ -1161,7 +1162,7 @@ export class OpExecutor {
         }
         return this.applyClarity(node, source, width, height);
       case 'smooth-skin':
-        return this.applySmoothSkin(node, source, width, height);
+        return this.applySmoothSkin(node, source, width, height, area);
       case 'split-toning':
         return this.applySplitToning(node, source, width, height);
       case 'chromatic-aberration':
@@ -1701,11 +1702,11 @@ export class OpExecutor {
     );
   }
 
-  private applySmoothSkin(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+  private applySmoothSkin(node: AdjustmentNode, source: Texture, width: number, height: number, area: PassArea | null): Framebuffer {
     if (smoothSkinAmount(node) <= 0) return this.copyToTemp(source, width, height);
     const tools = this.passTools(width, height);
-    return this.withIntermediateBlur(`skin:${String(smoothSkinSpotSigma(node))}`, width, height,
-      () => smoothSkinCoefficients(tools, source, node), (coefficients) => smoothSkinPass(tools, source, coefficients, node));
+    return this.withIntermediateBlur(`skin:${String(smoothSkinSpotSigma(node))}:${adjustmentAreaKey(node.area)}`, width, height,
+      () => smoothSkinCoefficients(tools, source, node, area), (coefficients) => smoothSkinPass(tools, source, coefficients, node, area !== null));
   }
 
   /** What passes in files of their own need, for one size of picture. */
@@ -2253,6 +2254,7 @@ export class OpExecutor {
       program.setUniform('uWavelength', Math.max(1, numberParam(node, 'wavelength', 40)));
       program.setUniform('uOrient', { kind: 'int', value: orientationCode(stringParam(node, 'orientation', 'horizontal')) });
       program.setUniform('uPhase', numberParam(node, 'phase', 0));
+      program.setUniform('uMirror', { kind: 'int', value: usesMirroredFrame(node.type, node.params) ? 1 : 0 });
       if (node.type === 'waves') {
         program.setUniform('uCenter', this.centerInPassUv(node, width, height));
       }
@@ -2541,7 +2543,9 @@ export class OpExecutor {
   }
 
   private applyOilPaint(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const radius = Math.max(1, Math.min(6, Math.round(numberParam(node, 'radius', 4))));
+    const radius = Math.max(1, Math.min(OIL_PAINT_MAX_RADIUS, Math.round(numberParam(node, 'radius', 4))));
+    const skip = { kind: 'int', value: radius > 8 ? 1 : 0 } as const;
+    const origin = [this.docCoordFrame?.glOriginX ?? 0, this.docCoordFrame?.glOriginY ?? 0] as const;
     let horiz: Framebuffer | null = null;
     let quadStats: Framebuffer | null = null;
     let target: Framebuffer | null = null;
@@ -2555,6 +2559,8 @@ export class OpExecutor {
       horizProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       horizProgram.setUniform('uTexel', [1 / width, 1 / height]);
       horizProgram.setUniform('uRadius', { kind: 'int', value: radius });
+      horizProgram.setUniform('uSkip', skip);
+      horizProgram.setUniform('uOrigin', origin);
       this.quad.drawFullscreen(horizProgram);
 
       quadStats = this.pool.acquire(width, height);
@@ -2565,6 +2571,8 @@ export class OpExecutor {
       vertProgram.setUniform('uHoriz', { kind: 'sampler2D', value: 0 });
       vertProgram.setUniform('uTexel', [1 / width, 1 / height]);
       vertProgram.setUniform('uRadius', { kind: 'int', value: radius });
+      vertProgram.setUniform('uSkip', skip);
+      vertProgram.setUniform('uOrigin', origin);
       this.quad.drawFullscreen(vertProgram);
       this.pool.release(horiz);
       horiz = null;
@@ -2579,6 +2587,8 @@ export class OpExecutor {
       resolveProgram.setUniform('uQuadStats', { kind: 'sampler2D', value: 1 });
       resolveProgram.setUniform('uTexel', [1 / width, 1 / height]);
       resolveProgram.setUniform('uRadius', { kind: 'int', value: radius });
+      resolveProgram.setUniform('uSkip', skip);
+      resolveProgram.setUniform('uOrigin', origin);
       this.quad.drawFullscreen(resolveProgram);
       result = target;
       return result;
@@ -2663,6 +2673,7 @@ export class OpExecutor {
   }
 
   private applyComic(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const { fullHeight, fullWidth } = this.docCoordFrame ?? { fullHeight: height, fullWidth: width };
     return leasePass(this.pool, width, height, (target) => {
       const program = this.program('comic', comicFragmentShader);
       target.bind();
@@ -2672,6 +2683,7 @@ export class OpExecutor {
       program.setUniform('uTexel', [1 / width, 1 / height]);
       program.setUniform('uLevels', Math.max(2, numberParam(node, 'levels', 4)));
       program.setUniform('uEdge', Math.max(0, numberParam(node, 'edge', 2)));
+      program.setUniform('uSpacing', usesBrightnessSteps(node.params) ? comicSpacing(fullWidth, fullHeight) : 0);
       this.quad.drawFullscreen(program);
     });
   }

@@ -256,7 +256,7 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
   };
   const click = (at: LocalPoint, screen: LocalPoint) => {
     picking.current?.abort();
-    if (mend.click(at.x, at.y)) { setLooking(null); changed(); return; }
+    if (mend.clickAgain(at.x, at.y)) { setLooking(null); changed(); return; }
     const search = new AbortController();
     picking.current = search;
     setNotice(null);
@@ -397,7 +397,8 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
 
   // Two of the doubts ask for a click, which is no help to somebody who has taken a brush.
   const doubted = doubt && !looked && (way === 'click' || (doubt.kind !== 'parts' && doubt.kind !== 'several')) ? doubt : null;
-  const line = notice ?? (doubted ? cutoutDoubtLine(doubted) : !keepsSomething ? COPY.nothingKept : WHAT_TO_DO[way]);
+  const again = way === 'click' ? mend.nextClick : null;
+  const line = notice ?? (doubted ? cutoutDoubtLine(doubted) : !keepsSomething ? COPY.nothingKept : again === 'more' ? COPY.clickMore : again === 'drop' ? COPY.clickDrop : WHAT_TO_DO[way]);
   const { action } = review;
 
   return (

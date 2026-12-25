@@ -652,7 +652,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     isEditableTarget,
     isCanvasPointerTarget: (target: EventTarget | null) => {
       const container = containerRef.current;
-      return container !== null && isCanvasToolTarget({ target, currentTarget: container });
+      // The Before and After divider steps aside while Space is held.
+      return container !== null && (isCanvasToolTarget({ target, currentTarget: container })
+        || (target instanceof Element && target.hasAttribute('data-effect-comparison-divider')));
     },
     getViewState: useEditorStore.getState,
     spacePressedRef,

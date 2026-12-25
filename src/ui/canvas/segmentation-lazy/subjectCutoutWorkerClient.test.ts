@@ -179,6 +179,27 @@ it('stops a people check mid-photo on Cancel: rejects as cancelled and terminate
   expect(worker.terminate).toHaveBeenCalledOnce();
 });
 
+it('answers what the last look asks on the way, and ends with what it found', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runSubjectFinishWorker } = await import('./subjectCutoutWorkerClient');
+  const photo = (side: number) => ({ width: side, height: side, data: new Uint8Array(side * side * 4) }), fitted = new Uint8Array([9]);
+  const ports = { preview: async () => photo(1), full: async () => photo(2), refine: async () => fitted };
+  const alpha = new Uint8Array(4), looked = runSubjectFinishWorker({ alpha, unsure: true }, 2, 2, ports, new AbortController().signal);
+  await vi.waitFor(() => expect(FakeWorker.instances[0]?.postMessage).toHaveBeenCalledTimes(1));
+  const worker = FakeWorker.instances[0]!, { id } = worker.postMessage.mock.calls[0]![0];
+  const says = (data: object) => worker.onmessage!({ data: { id, ok: true, ...data } } as MessageEvent);
+  says({ kind: 'finish-ask', ask: 1, seed: null, width: 0, height: 0 });
+  says({ kind: 'finish-ask', ask: 2, seed: new Uint8Array(1), width: 1, height: 1 });
+  await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledTimes(3));
+  expect(worker.postMessage.mock.calls.slice(1).map(([answer]) => answer)).toEqual(expect.arrayContaining([
+    { kind: 'finish-answer', ask: 1, photo: photo(2), alpha: null }, { kind: 'finish-answer', ask: 2, photo: null, alpha: fitted },
+  ]));
+  const found = { alpha: new Uint8Array([0, 255, 255, 0]), unsure: false };
+  says({ kind: 'finish', found });
+  await expect(looked).resolves.toEqual(found);
+  // The page keeps its own copy, for the case that the worker fails.
+  expect(alpha).toHaveLength(4);
+});
 it('retires idle cutout and point lanes after 120 s and transparently restarts on the next call', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('Worker', FakeWorker);

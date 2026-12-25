@@ -949,7 +949,7 @@ existing photographic code; if it cannot load, nothing changes.
 - **Lock Transparent Pixels** (`/`, the button beside the padlock, or **Layer ▸ Visibility, Lock & Label**) lets you
   recolor what is on a pixel layer without painting past its edge. Brush, Pencil, Clone and the fills change color
   and leave clear areas clear; the Eraser paints the background color instead. Gradient, Healing Brush, Blur / Sharpen,
-  Smudge and Liquify refuse such a layer and offer **Unlock**. `/` again, or a click on the row's checkered padlock, unlocks it. Text, shapes and Smart Objects have no such lock.
+  Smudge and Liquify refuse such a layer and offer **Unlock**; **Crop Layer** is dimmed. `/` again, or a click on the row's checkered padlock, unlocks it. Text, shapes and Smart Objects have no such lock.
 - Both visibility and lock are set-aware: with several rows selected the row controls are named
   *Hide 3 selected layers* / *Lock 3 selected layers*, the context menu reads **Hide 3 Selected
   Layers** / **Lock 3 Selected Layers**. Locking the set is one history step.
