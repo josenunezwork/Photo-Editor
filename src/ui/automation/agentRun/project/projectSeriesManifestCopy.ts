@@ -27,7 +27,7 @@ export const PROJECT_SERIES_MANIFEST_COPY = Object.freeze({
   accept: (count: number) => `Accept These ${count} Photo ${count === 1 ? 'Plan' : 'Plans'}`,
   count: (selected: number, proposed: number, total: number) => `${selected} selected of ${proposed} proposed changes; ${countNoun(total, 'photo')} shown, including the kept example.`,
   exposure: (milliEv: number) => `Exposure: ${(milliEv / 1000).toFixed(2)} EV; black level: 0`,
-  temperature: (permille: number) => `Color Temperature offset: ${(permille / 1000).toFixed(2)}; tint: 0`,
+  temperature: (permille: number) => `White Balance offset: ${(permille / 1000).toFixed(2)}; tint: 0`,
   sourceDetails: (source: string, revision: number, group: string, anchor: string) => `Saved source: ${source}; revision: ${revision}; lighting group: ${group}; anchor: ${anchor}`,
   intent: (intent: string, revision: number) => `Series intent: ${intent}; revision: ${revision}`,
 });
