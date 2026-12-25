@@ -26,25 +26,28 @@ const SAME_HUE = 1.2;
 const LEAST_EDGED = 0.7, LEAST_THIN = 0.2;
 /** Thinness of what surrounds it and roundness together: a strip on a door has neither, a glint on a ring only the first. */
 const THIN_AND_ROUND = 1;
-/** Least roundness of any opening; a small one is this round, or has a thin rim nearly all the way, as the hole of a letter. */
-const LEAST_ROUND = 0.35, SMALL_SHARE = 3e-4, SMALL_ROUND = 0.8, SMALL_THIN = 0.84;
+/**
+ * Least roundness of any opening. A small one is round, or has a thin rim nearly all the way, as the hole of a letter;
+ * the long white glint on a steel ring has that rim too, but is never as round.
+ */
+const LEAST_ROUND = 0.35, SMALL_SHARE = 3e-4, SMALL_ROUND = 0.8, SMALL_THIN = 0.84, SMALL_LEAST = 0.55;
 /** A hole through a solid part is small beside the product; a white sticker is not. */
 const SOLID_THIN = 0.45, MOST_OF_PRODUCT = 0.05;
-/** A four-sided patch is a label or a window unless nearly all of its rim is thin, as in a ladder. */
-const FOUR_SIDED = 0.86, UPRIGHT = 0.88, LADDER_THIN = 0.8;
+/** A four-sided patch is a label or a window unless nearly all of its rim is thin, as in a ladder; a small one is a glint. */
+const FOUR_SIDED = 0.86, SMALL_FOUR_SIDED = 0.92, UPRIGHT = 0.88, LADDER_THIN = 0.8;
 /** Colour distance to the backdrop across the thin part. */
-const ACROSS = 14, ACROSS_SHADED = 20;
+const ACROSS = 9, ACROSS_SHADED = 20;
 /** A hole in the product's own shade: as round as a drilled one, and lit up to its rim on one side. A bead is dark all round. */
 const SHADED_ROUND = 0.9, SHADED_LEVEL = 0.86, SHADED_EXACT = 0.15, LIT_RIM = 0.2;
-/** A loop of cord or a handle, its ground evenly shaded: thin nearly all round. */
-const LOOP_THIN = 0.6, LOOP_ROUND = 0.5, LOOP_SPREAD = 9, LOOP_ACROSS = 40;
+/** A loop of cord or a handle, its ground clearly and evenly shaded: thin nearly all round, and of one plain shape. */
+const LOOP_THIN = 0.6, LOOP_ROUND = 0.5, LOOP_LEVEL = 0.97, LOOP_ACROSS = 40, PLAIN_SHAPE = 1.15;
 
 export interface SubjectOpening {
   /** Its pixels, as indices into the photo it was found on. */
   readonly cells: readonly number[];
   readonly box: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
-  /** The ground is partly in shade, so it could be a pale round part of the product. */
-  readonly shaded: boolean;
+  /** It could be a pale part of the product: its ground is in shade, or it is four-sided, as a blank panel in a frame is. */
+  readonly doubtful: boolean;
 }
 
 /** The share of `cells` that a four-sided shape through their outermost points fills; 0 when a side of it is missing. */
@@ -125,9 +128,13 @@ export function findSubjectOpenings(mask: Uint8Array, { width: w, height: h, dat
     if (!near) continue;
     const size = cells.length, mean = light / size, grey = Math.max(1, (near[0] + near[1] + near[2]) / 3), level = mean / grey;
     const spread = Math.sqrt(Math.max(0, square / size - mean * mean));
-    const flat = exact >= size * MOST_EXACT && Math.abs(level - 1) <= LEVEL_OFF && spread <= Math.max(SPREAD, near[3] * 1.3);
+    const even = spread <= Math.max(SPREAD, near[3] * 1.3), flat = even && exact >= size * MOST_EXACT && Math.abs(level - 1) <= LEVEL_OFF;
     if (!flat && (level < SHADED_LEVEL || level > 1 + LEVEL_OFF)) continue;
     if (mean3.some((v, c) => Math.abs(v / size - near[c]! * level) > SAME_HUE)) continue;
+    // Grain leaves pinholes in the ground; their rims are not the opening's.
+    for (let k = 0; k < cells.length; k += 1) for (const j of [cells[k]! - 1, cells[k]! + 1, cells[k]! - w, cells[k]! + w]) {
+      if (label[j] !== id && Number(label[j - 1] === id) + Number(label[j + 1] === id) + Number(label[j - w] === id) + Number(label[j + w] === id) >= 3) { label[j] = id; cells.push(j); }
+    }
     let rim = 0, edged = 0, thin = 0, deepest = 0, lit = 0;
     const apart: number[] = [];
     for (const i of cells) {
@@ -156,15 +163,17 @@ export function findSubjectOpenings(mask: Uint8Array, { width: w, height: h, dat
     }
     const thinness = thin / rim, round = deepest / Math.sqrt(size / Math.PI);
     if (edged < rim * LEAST_EDGED || thinness < LEAST_THIN || round < LEAST_ROUND || thinness + round < THIN_AND_ROUND) continue;
-    if ((size < n * SMALL_SHARE && round < SMALL_ROUND && thinness < SMALL_THIN) || (thinness < SOLID_THIN && size > product * MOST_OF_PRODUCT)) continue;
+    if ((size < n * SMALL_SHARE && round < SMALL_ROUND && (thinness < SMALL_THIN || round < SMALL_LEAST)) || (thinness < SOLID_THIN && size > product * MOST_OF_PRODUCT)) continue;
     apart.sort((a, b) => a - b);
     const across = apart[apart.length >> 1]!;
-    const loop = size >= n * SMALL_SHARE && thinness >= LOOP_THIN && round >= LOOP_ROUND && spread <= Math.max(LOOP_SPREAD, near[3] * 1.3) && across <= LOOP_ACROSS;
+    const four = fourSided(cells, w), box = { x0, y0, x1, y1 };
+    const loop = even && level <= LOOP_LEVEL && size >= n * SMALL_SHARE && thinness >= LOOP_THIN && round >= LOOP_ROUND && four < PLAIN_SHAPE && across <= LOOP_ACROSS;
     const hole = round >= SHADED_ROUND && exact >= size * SHADED_EXACT && lit >= rim * LIT_RIM && across <= ACROSS_SHADED;
     if (flat ? across > ACROSS : !loop && !hole) continue;
-    const four = fourSided(cells, w), box = { x0, y0, x1, y1 };
-    if (((four >= FOUR_SIDED && four < 1.15) || size > (x1 - x0 + 1) * (y1 - y0 + 1) * UPRIGHT && size >= n * SMALL_SHARE) && thinness < LADDER_THIN) continue;
-    found.push({ cells, box, shaded: !flat && !loop });
+    const panel = (four >= FOUR_SIDED && four < PLAIN_SHAPE) || (size > (x1 - x0 + 1) * (y1 - y0 + 1) * UPRIGHT && size >= n * SMALL_SHARE);
+    if (panel && thinness < LADDER_THIN) continue;
+    if (size < n * SMALL_SHARE && four >= SMALL_FOUR_SIDED && four < PLAIN_SHAPE) continue;
+    found.push({ cells, box, doubtful: !flat || panel });
   }
   return found;
 }

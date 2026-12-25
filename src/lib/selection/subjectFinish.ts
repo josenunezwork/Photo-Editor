@@ -1,5 +1,6 @@
 import { findSubjectAcrossSurfaces } from './subjectAcrossSurfaces';
 import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
+import { fitSubjectOutline } from './subjectOutline';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
@@ -16,7 +17,7 @@ export interface SubjectFinishPorts {
   /** The photo as shown, no longer than about 1500 pixels, and at its own size. */
   preview(): Promise<Photo | null>;
   full(): Promise<Photo | null>;
-  /** Fits a coarse answer to the photo at its own size. */
+  /** Fits an answer at the preview's size to the photo at its own size. */
   refine(seed: Uint8Array, grid: { readonly width: number; readonly height: number }): Promise<Uint8Array | null>;
 }
 
@@ -39,7 +40,8 @@ export async function finishFoundSubject(
   if (!found || found.byContrast) {
     const whole = findSubjectAcrossSurfaces(small);
     if (whole && (!found || whole.completes(found.alpha, width, height))) {
-      const alpha = await refine(whole.seed, { width: whole.width, height: whole.height });
+      const outlined = fitSubjectOutline(whole.seed, whole.width, whole.height, small);
+      const alpha = small.width === width && small.height === height ? outlined : await refine(outlined, { width: small.width, height: small.height });
       if (alpha?.length === width * height) result = { alpha, unsure: whole.notched || whole.explained < SURE_EXPLAINED || whole.onEdge < SURE_ON_EDGE };
     }
   }
@@ -54,5 +56,5 @@ export async function finishFoundSubject(
   if (!openings.length) return result;
   const photo = w === width && h === height ? small : await full();
   if (photo?.width !== width || photo.height !== height) return result;
-  return { alpha: clearSubjectOpenings(result.alpha, photo, openings, w, h), unsure: result.unsure || openings.some(opening => opening.shaded) };
+  return { alpha: clearSubjectOpenings(result.alpha, photo, openings, w, h), unsure: result.unsure || openings.some(opening => opening.doubtful) };
 }

@@ -3,6 +3,7 @@ import { createSubjectBackgroundPreparation, type SubjectBackgroundSource } from
 import type { Selection } from '@/model/Selection';
 import { createSubjectSelection, subjectAlphaSelection } from './subjectSelection';
 import { SUBJECT_SELECTION_COPY } from './subjectSelectionCopy';
+import { finishFoundSubject } from './subjectFinish';
 import { modelStartError } from '@/lib/segmentation/modelStart';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
@@ -155,4 +156,36 @@ it('cancels an unfinished click immediately and never publishes its eventual inf
   expect(f.publish).not.toHaveBeenCalled();
   await expect(service.select('subject', 'replace')).resolves.toEqual({ status: 'applied' });
   expect(f.cutout).toHaveBeenCalledTimes(2); service.dispose();
+});
+
+describe('the last look at a found subject', () => {
+  const scene = (width: number, height: number, colour: (x: number, y: number) => readonly number[]) => {
+    const data = new Uint8Array(width * height * 4).fill(255);
+    for (let i = 0; i < width * height; i += 1) data.set(colour(i % width, Math.floor(i / width)), i * 4);
+    return { width, height, data };
+  };
+  const plane = (width: number, height: number, inside: (x: number, y: number) => boolean) => Uint8Array.from({ length: width * height }, (_, i) => inside(i % width, Math.floor(i / width)) ? 255 : 0);
+  const ports = (photo: ReturnType<typeof scene>) => ({
+    preview: async () => photo, full: async () => photo,
+    refine: async (seed: Uint8Array, grid: { width: number; height: number }) => plane(photo.width, photo.height, (x, y) => seed[Math.floor((y + 0.5) * grid.height / photo.height) * grid.width + Math.floor((x + 0.5) * grid.width / photo.width)]! > 127),
+  });
+
+  it('keeps a two-toned vase whole in front of a wall and a table, and leaves its shade behind', async () => {
+    const w = 288, h = 216, vase = (x: number, y: number) => y >= 50 && y < 180 && Math.abs(x - 144) < 40, shade = (x: number, y: number) => y >= 170 && y < 180 && x >= 184 && x < 220;
+    const photo = scene(w, h, (x, y) => vase(x, y) ? (y < 110 ? [20, 80, 95] : [165, 145, 118]) : (y < 130 ? [214, 210, 202] : [150, 112, 76]).map(v => shade(x, y) ? v * 0.6 : v));
+    const half = plane(w, h, (x, y) => (vase(x, y) && y < 110) || shade(x, y));
+    const { alpha } = (await finishFoundSubject({ alpha: half, unsure: true, byContrast: true }, w, h, ports(photo)))!;
+    const wrong = alpha.reduce((sum, v, i) => sum + Number(v > 127 !== vase(i % w, Math.floor(i / w))), 0);
+    expect(wrong).toBeLessThan(80 * 130 * 0.03);
+  });
+
+  it('clears the triangle under a bracket and keeps a white label on its plate', async () => {
+    const w = 300, h = 300, bracket = (x: number, y: number) => x >= 60 && y >= 60 && x + y <= 330, opening = (x: number, y: number) => x >= 80 && y >= 80 && x + y <= 240, label = (x: number, y: number) => x >= 215 && x < 255 && y >= 235 && y < 265;
+    const plate = (x: number, y: number) => x >= 180 && x < 290 && y >= 210 && y < 290;
+    const photo = scene(w, h, (x, y) => (bracket(x, y) && !opening(x, y)) || (plate(x, y) && !label(x, y)) ? [70, 74, 80] : [250, 250, 250]);
+    const { alpha } = (await finishFoundSubject({ alpha: plane(w, h, (x, y) => bracket(x, y) || plate(x, y)), unsure: false }, w, h, ports(photo)))!;
+    expect(alpha[100 * w + 100]).toBe(0);
+    expect(alpha[250 * w + 235]).toBe(255);
+    expect(alpha[70 * w + 100]).toBe(255);
+  });
 });

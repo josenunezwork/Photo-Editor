@@ -11,6 +11,13 @@ const END = 0.035;
 const TILT = 0.06;
 /** Darkest shade a surface takes, and brightest light, as a factor on its colour. */
 const DARKEST = 0.42, BRIGHTEST = 1.18;
+/**
+ * On a coloured surface (its channels this far apart, as a share of their mean) a darker place of the very same hue is
+ * its shade, however dark: between these levels, and this near in hue. On a grey one the same hue says nothing.
+ */
+const COLOURED = 0.35, SHADE_FROM = 0.12, SHADE_TO = 0.7, SHADE_HUE = 0.06;
+/** A tongue sticking out of the product is thrown shade when nearly all of it is such: half its greatest thickness in cells, its least share of the photo. */
+const TONGUE = 7, LEAST_TONGUE = 0.0015, TONGUE_SHADE = 0.8;
 /** Colour distance, in levels, at which a place is as likely product as backdrop, and the noise that raises it. */
 const LEAST_APART = 9, APART_OVER_NOISE = 2.2;
 /** Colour distance up to which a place is plainly backdrop, at the least. */
@@ -38,8 +45,8 @@ const LEAST_AREA = 0.015, MOST_AREA = 0.6;
 /** A second piece larger than this share of the first makes it a photo of several things. */
 const SECOND_PIECE = 0.08;
 
-/** Share of the product an earlier answer must lack to be replaced, and how much of what only it holds must be backdrop. */
-const MISSING_PIECE = 0.06, EXTRA_BACKDROP = 0.7;
+/** Share of the product an earlier answer must lack, or carry along as shade, to be replaced, and how much of what only it holds must be backdrop. */
+const MISSING_PIECE = 0.06, EXTRA_SHADE = 0.05, EXTRA_BACKDROP = 0.7;
 
 export interface SubjectAcrossSurfaces {
   readonly width: number;
@@ -49,9 +56,9 @@ export interface SubjectAcrossSurfaces {
   /** Share of the surroundings that read as backdrop, and of the outline on an edge of the photo. */
   readonly explained: number;
   readonly onEdge: number;
-  /** Narrow notches run into the outline: part of the product may have the backdrop's very colour. */
+  /** Narrow notches run into the outline, or thrown shade was cut from it: part of the product may have the backdrop's very colour. */
   readonly notched: boolean;
-  /** Whether this is the better answer: `mask` (at any size, 0 to 255) lacks a real piece of it, and what only `mask` holds is backdrop. */
+  /** Whether this is the better answer: `mask` (at any size, 0 to 255) lacks a real piece of it or carries its shade along, and what only `mask` holds is backdrop. */
   completes(mask: Uint8Array, width: number, height: number): boolean;
 }
 
@@ -84,11 +91,11 @@ function rowEnds(rgb: Float32Array, w: number, h: number, from: number, to: numb
   return out;
 }
 
-/** How unlike the surfaces at both ends of its row each cell is, shade and light on them left out. */
-function unlikeBackdrop(rgb: Float32Array, w: number, h: number): Float32Array {
+/** How unlike the surfaces at both ends of its row each cell is, shade and light on them left out, and where it is plainly their shade. */
+function unlikeBackdrop(rgb: Float32Array, w: number, h: number): { unlike: Float32Array; shade: Uint8Array } {
   const end = Math.max(2, Math.round(w * END)), tilt = Math.max(1, Math.round(h * TILT));
   const left = rowEnds(rgb, w, h, 1, 1 + end), right = rowEnds(rgb, w, h, w - 1 - end, w - 1);
-  const out = new Float32Array(w * h);
+  const out = new Float32Array(w * h), shade = new Uint8Array(w * h);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const i = (y * w + x) * 3, r = rgb[i]!, g = rgb[i + 1]!, b = rgb[i + 2]!, t = x / (w - 1);
     let least = Infinity;
@@ -96,7 +103,9 @@ function unlikeBackdrop(rgb: Float32Array, w: number, h: number): Float32Array {
       // One line through the photo: as far up at one end as down at the other, seen from this place.
       const l = Math.max(0, Math.min(h - 1, Math.round(y - step * t * 2))) * 3, k = Math.max(0, Math.min(h - 1, Math.round(y + step * (1 - t) * 2))) * 3;
       const br = left[l]! * (1 - t) + right[k]! * t, bg = left[l + 1]! * (1 - t) + right[k + 1]! * t, bb = left[l + 2]! * (1 - t) + right[k + 2]! * t;
-      const level = Math.max(DARKEST, Math.min(BRIGHTEST, (r * br + g * bg + b * bb) / Math.max(1, br * br + bg * bg + bb * bb)));
+      const own = (r * br + g * bg + b * bb) / Math.max(1, br * br + bg * bg + bb * bb), level = Math.max(DARKEST, Math.min(BRIGHTEST, own));
+      if (own >= SHADE_FROM && own <= SHADE_TO && Math.max(br, bg, bb) - Math.min(br, bg, bb) >= (br + bg + bb) / 3 * COLOURED
+        && Math.hypot(r - br * own, g - bg * own, b - bb * own) <= Math.hypot(br, bg, bb) * own * SHADE_HUE) shade[y * w + x] = 1;
       // Hue is read at the backdrop's own brightness, so a dark product and a dark shade are told apart as well as pale ones.
       const lift = 1 / Math.max(0.6, level);
       const apart = Math.hypot(r - br * level, g - bg * level, b - bb * level) * lift + Math.max(0, 1 - level) * 6;
@@ -104,7 +113,7 @@ function unlikeBackdrop(rgb: Float32Array, w: number, h: number): Float32Array {
     }
     out[y * w + x] = least;
   }
-  return out;
+  return { unlike: out, shade };
 }
 
 /** Middle value of `values` at `share`. */
@@ -231,7 +240,7 @@ export function findSubjectAcrossSurfaces(photo: Photo): SubjectAcrossSurfaces |
   if (photo.width < 64 || photo.height < 64 || photo.data.length !== photo.width * photo.height * 4) return null;
   const { w, h, rgb } = toGrid(photo), n = w * h;
   if (w < 48 || h < 48) return null;
-  const unlike = unlikeBackdrop(rgb, w, h), rim: number[] = [];
+  const { unlike, shade } = unlikeBackdrop(rgb, w, h), rim: number[] = [];
   const end = Math.max(2, Math.round(w * END)), top = Math.max(2, Math.round(h * END));
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (x < end * 2 || x >= w - end * 2 || y < top) rim.push(unlike[y * w + x]!);
   const even = Math.max(LEAST_APART, quantile(rim, 0.8) * APART_OVER_NOISE), alike = Math.min(even * 0.8, Math.max(LEAST_ALIKE, quantile(rim, 0.95) * 1.2));
@@ -256,6 +265,12 @@ export function findSubjectAcrossSurfaces(photo: Photo): SubjectAcrossSurfaces |
   // What is left once every part thinner than a spur is gone, and what lies right beside it.
   const seed = squareMost(squareMost(whole, w, h, SPUR, 0), w, h, SPUR + 1, 1);
   for (let i = 0; i < n; i += 1) seed[i] = seed[i]! & whole[i]! ? 255 : 0;
+  const body = squareMost(squareMost(seed.map(v => v ? 1 : 0), w, h, TONGUE, 0), w, h, TONGUE + 1, 1), tongue = seed.map((v, i) => v && !body[i] ? 1 : 0);
+  let cut = false;
+  for (const cells of pieces(tongue, w, h)) {
+    if (cells.length < n * LEAST_TONGUE) break;
+    if (cells.reduce((sum, i) => sum + shade[i]!, 0) >= cells.length * TONGUE_SHADE) { cut = true; for (const i of cells) seed[i] = 0; }
+  }
   // Enclosed ground is product, unless it is seen through a handle.
   const outside = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) outside[i] = seed[i] ? 0 : 1;
@@ -268,21 +283,21 @@ export function findSubjectAcrossSurfaces(photo: Photo): SubjectAcrossSurfaces |
   let backdrop = 0, read = 0, outline = 0, held = 0;
   for (let y = 2; y < h - 2; y += 1) for (let x = 2; x < w - 2; x += 1) {
     const i = y * w + x;
-    if (!seed[i]) { backdrop += 1; if (unlike[i]! < even) read += 1; continue; }
+    if (!seed[i]) { backdrop += 1; if (unlike[i]! < even || shade[i]) read += 1; continue; }
     if (seed[i - 1] && seed[i + 1] && seed[i - w] && seed[i + w]) continue;
     outline += 1;
     if (Math.max(change(i - 2, i + 2), change(i - w * 2, i + w * 2)) > even * 1.6) held += 1;
   }
   const explained = read / Math.max(1, backdrop), onEdge = held / Math.max(1, outline);
   return explained < LEAST_EXPLAINED || onEdge < LEAST_ON_EDGE ? null : {
-    width: w, height: h, seed, explained, onEdge, notched: notched > area * MOST_NOTCHED,
+    width: w, height: h, seed, explained, onEdge, notched: cut || notched > area * MOST_NOTCHED,
     completes(mask, width, height) {
-      let area = 0, missing = 0, extra = 0, extraBackdrop = 0;
+      let area = 0, missing = 0, extra = 0, extraBackdrop = 0, extraShade = 0;
       for (let i = 0; i < n; i += 1) {
         const x = i % w, on = mask[Math.floor(((i - x) / w + 0.5) * height / h) * width + Math.floor((x + 0.5) * width / w)]! >= 128;
-        if (seed[i]) { area += 1; if (!on) missing += 1; } else if (on) { extra += 1; if (unlike[i]! < even) extraBackdrop += 1; }
+        if (seed[i]) { area += 1; if (!on) missing += 1; } else if (on) { extra += 1; extraShade += shade[i]!; if (unlike[i]! < even || shade[i]) extraBackdrop += 1; }
       }
-      return missing >= area * MISSING_PIECE && extraBackdrop >= extra * EXTRA_BACKDROP;
+      return (missing >= area * MISSING_PIECE || extraShade >= area * EXTRA_SHADE) && extraBackdrop >= extra * EXTRA_BACKDROP;
     },
   };
 }
