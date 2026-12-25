@@ -7,10 +7,11 @@ import { loadProjectDocumentComposite, loadProjectDocumentSnapshot, saveProjectD
 import { createDocument, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { proposeSureStraighten, straightenTenths } from '@/tools/sureStraighten';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 import { askSetFrame, cutAskSetFrame } from './askSetFrame';
 import { applyAskSetFullSizeToActiveDocument, renderAskSetInspectionPair } from './askSetFullSizeKeep';
-import { renderSetTilePreviewInWorker } from './askSetWorkerOps';
+import { analyzeSetTileInWorker, renderSetTilePreviewInWorker } from './askSetWorkerOps';
 
 const crop = (leftPixels: number, topPixels: number, rightPixels: number, bottomPixels: number, aspectWidth = 1, aspectHeight = 1): Operation =>
   ({ kind: 'crop', leftPixels, topPixels, rightPixels, bottomPixels, aspectWidth, aspectHeight, outputSquarePixels: 0 } as Operation);
@@ -111,6 +112,20 @@ describe('a set draft’s crop, from the tile to the stored photo', () => {
     expect([loaded.document.width, loaded.document.height]).toEqual([80, 80]);
     expect(Buffer.from([...loaded.layerPixels.values()][0]!.data).equals(Buffer.from(source))).toBe(true);
     expect(document.width).toBe(120);
+  });
+
+  it('measures the lean of each photo as Crop\'s Auto does, and none where a pen lies askew', async () => {
+    const drawn = (dark: (dx: number, dy: number) => boolean) => {
+      const data = new Uint8Array(240 * 160 * 4).fill(255);
+      for (let i = 0; i < 240 * 160; i += 1) data.fill(dark(i % 240 - 120, Math.floor(i / 240) - 80) ? 60 : 240, i * 4, i * 4 + 3);
+      return data;
+    };
+    const leanOf = async (rgba: Uint8Array) => (await analyzeSetTileInWorker({ tileId: 'tile', width: 240, height: 160, rgba, measureGeometry: true })).geometry!.straighten;
+    const horizon = drawn((dx, dy) => dy > dx * Math.tan(2.6 * Math.PI / 180));
+    expect(await leanOf(horizon)).toEqual({ confident: true,
+      angleMillidegrees: straightenTenths(proposeSureStraighten({ width: 240, height: 160, data: horizon })!.angle) * 100 });
+    const cos = Math.cos(8 * Math.PI / 180), sin = Math.sin(8 * Math.PI / 180);
+    expect(await leanOf(drawn((dx, dy) => Math.abs(dx * cos + dy * sin) < 70 && Math.abs(dy * cos - dx * sin) < 6))).toEqual({ confident: false });
   });
 
   it('turns and trims a photo as one step, with the draft and the kept frame in the same place', async () => {

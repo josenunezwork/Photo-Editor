@@ -626,6 +626,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/subjectBackgroundFill.ts' },
   // Import-free. Ask, the image engine and the project screens read it, all on demand, and all load this chunk already.
   { chunk: 'set-photo-math', match: 'exact', path: 'src/tools/autoStraighten.ts' },
+  // Import-free. Crop's Auto and Ask share it, so neither may carry it: Auto would load all of Ask.
+  { chunk: 'menu-rare-sure-straighten', match: 'exact', path: 'src/tools/sureStraighten.ts' },
   // Module workers share pure leaves; no worker may import a DOM-owning editor or Ask barrel.
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/Layer.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/EmbeddedSource.ts' },
@@ -1861,6 +1863,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Keep must work once Ask is open, offline or after a deploy has replaced the files, so its code loads with Ask.
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeepCommits.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeepRedo.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts' },
   // The project Context body (lazy in CreativePartnerWorkspaceHost) and the modules only it reaches. Exact, not a

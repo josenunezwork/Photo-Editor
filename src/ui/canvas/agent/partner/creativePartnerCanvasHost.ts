@@ -68,7 +68,7 @@ import {
   type SquareCropChoiceV1,
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
-import { proposeStraighten } from '@/tools/autoStraighten';
+import { proposeSureStraighten, straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE } from '@/tools/sureStraighten';
 import { proposeStraightenForDocument } from '@/tools/cropGeometry';
 import { cropOutputRect } from '@/tools/cropGeometry';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
@@ -1635,12 +1635,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             try {
               const proposal = proposeStraightenForDocument(creativePartnerDocumentWithoutSelectionV1(live.document), shown => {
                 live.renderer.invalidate();
-                const tiltSample = live.renderer.captureCompositeSample(shown, 384);
+                const tiltSample = live.renderer.captureCompositeSample(shown, SURE_STRAIGHTEN_SAMPLE_EDGE);
                 ports.markDirty();
-                return proposeStraighten(tiltSample);
+                return proposeSureStraighten(tiltSample);
               });
               straightenProposal = proposal
-                ? { confident: true, angleMillidegrees: Math.round(((proposal.angle * 180_000) / Math.PI) / 250) * 250 }
+                ? { confident: true, angleMillidegrees: straightenTenths(proposal.angle) * 100 }
                 : { confident: false };
             } catch {
               straightenProposal = { confident: false };

@@ -272,17 +272,17 @@ function priorRemainderStacksOnGuided(prior: Uint8Array, guided: Uint8Array, wid
  * a plain backdrop, and the lean by the one-photo reading. A busy scene has no certain product, so its crop is centered.
  */
 async function measureTileGeometry(rgba: Uint8Array, width: number, height: number): Promise<NonNullable<AskSetTileAnalyzeOutput['geometry']>> {
-  const [{ plainBackgroundCutout }, { proposeStraighten }] = await Promise.all([
+  const [{ plainBackgroundCutout }, { proposeSureStraighten, straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE }] = await Promise.all([
     import('@/lib/marketplace/plainBackgroundCutout'),
-    import('@/tools/autoStraighten'),
+    import('@/tools/sureStraighten'),
   ]);
   const sample = { width, height, data: rgba };
   const bounds = subjectBoundsFromRgbaAlphaV1(sample, sample)
     ?? subjectBoundsFromAlphaMaskV1(plainBackgroundCutout(sample), width, height, width, height);
-  const line = proposeStraighten(downsampleRgbaBox(rgba, width, height, 384));
+  const line = proposeSureStraighten(downsampleRgbaBox(rgba, width, height, SURE_STRAIGHTEN_SAMPLE_EDGE));
   return {
     subject: bounds && { x: bounds.x / width, y: bounds.y / height, width: bounds.width / width, height: bounds.height / height },
-    straighten: line ? { confident: true, angleMillidegrees: Math.round(((line.angle * 180_000) / Math.PI) / 250) * 250 } : { confident: false },
+    straighten: line ? { confident: true, angleMillidegrees: straightenTenths(line.angle) * 100 } : { confident: false },
   };
 }
 

@@ -4,8 +4,14 @@ import type { StraightenSample } from './autoStraighten';
  * Crop's Auto: the turn that levels a photo, or null when its lines do not settle it. A wrong turn costs more than
  * none, so one long line is not enough: the sides of a vase, a pen lying askew and the slopes of a box seen from a
  * corner are all long and straight. `proposeStraighten` (autoStraighten.ts) takes
- * the strongest line whatever it is, and still serves Ask and the engine.
+ * the strongest line whatever it is, and still serves the engine.
  */
+
+/** The longer side of the sample Crop's Auto and Ask both read, so that both find one angle. */
+export const SURE_STRAIGHTEN_SAMPLE_EDGE = 512;
+
+/** Radians as whole tenths of a degree, so that the figure shown is the angle kept. */
+export const straightenTenths = (angle: number): number => Math.round(angle * 1800 / Math.PI) || 0;
 
 /** A straight line in the photo. Lengths and places are shares of the photo's shorter side. */
 interface PhotoLine {
