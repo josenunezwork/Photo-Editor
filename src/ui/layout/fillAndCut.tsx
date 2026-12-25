@@ -29,7 +29,9 @@ export function pixelRefusal(activeEditTarget: ActiveEditTarget | null): string 
 }
 
 /** Layer via Cut: the selected pixels leave the layer for a new one above it, in one Undo step, without the old background's color in their edge. */
-export async function cutSelectionToLayer(notify: ShowNotification | undefined): Promise<void> {
+export function cutSelectionToLayer(notify: ShowNotification | undefined): void { void cutToLayer(notify); }
+
+async function cutToLayer(notify: ShowNotification | undefined): Promise<void> {
   let before = useEditorStore.getState();
   if (!before.document) return;
   const refusal = !before.document.selection?.bounds ? COPY.noSelection
