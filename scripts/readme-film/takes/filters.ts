@@ -82,14 +82,15 @@ const PANEL = { x: 280, y: 150, width: 1000 };
 // Views change with a gap of more than 0.05 s in the take: a smaller one makes the camera glide, which cost 900 kB here.
 export const clips: Record<string, Clip> = {
   filters: {
-    file: 'clip-filters.webp', width: 1280, fps: 12, quality: 56, segments: [
+    file: 'clip-filters.webp', width: 1280, fps: 12, quality: 54, segments: [
       { take: 'filters', from: 'start', to: 'opening' },
       // A whole wall of small pictures on the move is heavy, so it rolls down quickly and its way back up is left out.
       { take: 'filters', from: 'wall', to: 'scroll' },
       { take: 'filters', from: 'scroll', to: 'scroll+0.75', seconds: 0.5 },
       { take: 'filters', from: 'scroll+0.75', to: 'strong' },
       { take: 'filters', from: 'pick-1.5', to: 'pick', view: WALL },
-      { take: 'filters', from: 'glow+0.35', to: 'end', view: PANEL },
+      { take: 'filters', from: 'glow+0.35', to: 'eye', seconds: 1.3, view: PANEL },
+      { take: 'filters', from: 'eye', to: 'end', view: PANEL },
     ],
   },
 };

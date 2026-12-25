@@ -222,7 +222,7 @@ export const stills: Record<string, Still> = {
 };
 
 export const clips: Record<string, Clip> = {
-  looks: { file: 'clip-looks.webp', width: 1280, fps: 12, quality: 60, segments: [
+  looks: { file: 'clip-looks.webp', width: 1280, fps: 12, quality: 57, segments: [
     // Hard cuts between views: a gliding camera costs a .webp more than everything else in it.
     { take: 'looks', from: 'start+0.2', to: 'chosen' },
     { take: 'looks', from: 'chosen', to: 'balance', seconds: 1.2 },
