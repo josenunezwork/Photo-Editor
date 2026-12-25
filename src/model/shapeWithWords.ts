@@ -11,3 +11,10 @@ export function shapeWithWords(document: Pick<Document, 'layers'>, layer: Pick<L
   const group = document.layers.find(({ id }) => id === layer.parentId);
   return inside.length === 2 && shape && text && group ? { group, shape, text } : null;
 }
+
+/** The group of the shape with words that `layer` is, or is one half of. */
+export function wholeShapeWithWords(document: Pick<Document, 'layers'>, layer: Layer): Layer | null {
+  if (layer.type !== 'group') return shapeWithWords(document, layer)?.group ?? null;
+  const half = document.layers.find(({ parentId, vector }) => vector && parentId === layer.id);
+  return half && shapeWithWords(document, half) ? layer : null;
+}
