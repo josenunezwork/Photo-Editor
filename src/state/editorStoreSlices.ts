@@ -3,6 +3,7 @@
 // passed makes the compiler check the whole store: an action declared but implemented nowhere, implemented but not
 // declared, or a slice left out of the merge is a type error that names the key. This replaces a pinned key list.
 import type { EditorState } from './editorStore';
+import type { createParkedTabCommands } from './parkedTabCommands';
 import type { createAnnotationSlice } from './slices/annotationSlice';
 import type { createBrushTipLibrarySlice } from './slices/brushTipSlice';
 import type { createChannelsSlice } from './slices/channelsSlice';
@@ -36,7 +37,7 @@ type EditorStoreSliceKeys = keyof (
   & ReturnType<typeof createTextStylePresetSlice> & ReturnType<typeof createQuickMaskSlice>
   & ReturnType<typeof createPhotoFrameSlice>
   & ReturnType<typeof createRecentFilesSlice> & ReturnType<typeof createSavedSelectionSlice>
-  & ReturnType<typeof createViewportSlice> & ReturnType<typeof createWorkspaceSlice>
+  & ReturnType<typeof createViewportSlice> & ReturnType<typeof createWorkspaceSlice> & ReturnType<typeof createParkedTabCommands>
 );
 
 /** What the store's own literal must hold: all of EditorState that no slice supplies, and nothing else. */

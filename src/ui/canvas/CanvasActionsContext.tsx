@@ -39,6 +39,7 @@ import type { DocumentTabTransitionObserver } from '@/lib/document/documentTabTr
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import type { LayerPhotographicMergeActions } from '@/lib/layer/layerPhotographicMergeContract';
+import type { ReadbackPixels } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 import type { MaskFill, NewDocumentFill } from '@/model/EditorValueTypes';
 import type { PhotoLayoutRequest } from '@/state/slices/photoFrameSlice';
@@ -291,6 +292,10 @@ export interface CanvasActions extends AutomationCanvasActions {
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
   /** Human-only local previews; absent from the closed automation command surface. */
   prepareAskSetPaging?: () => Promise<void>;
+  /** Small pictures of one open photo, in any tab, as each of `versions` would look. */
+  drawPhotoVersions?: (versions: readonly Document[], longEdge: number) => Promise<readonly ReadbackPixels[] | null>;
+  /** Draws the tab pictures again of photos that changed without being on screen. */
+  refreshTabPictures?: (tabIds: readonly string[]) => Promise<void>;
   previewAskSetLook?: (document: Document, look: KeptAskLook, mode: AskSetMode) => Promise<AskSetPreview>;
   captureAskSetReference?: (document: Document) => Promise<AskSetReferenceStatistics>;
   sampleAskSetDocument?: (document: Document, maxEdge?: number) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array }>;

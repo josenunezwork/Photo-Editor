@@ -2,7 +2,7 @@
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { OPEN_DOCUMENTS_COPY } from '@/ui/layout/openDocumentsCopy';
-import { DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
+import { DIALOG_WIDTH_LG, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 
 export const MaskCommandDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/MaskCommandDialog')).MaskCommandDialog }), 'Mask Properties', 'dialog', { rows: 2, title: null });
 export const ClearHistoryDialog = retryableLazy(async () => ({
@@ -71,5 +71,6 @@ export const DocumentInfoDialog = retryableSurface(async () => ({ default: (awai
 export const PhotoLayoutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoLayoutDialog')).PhotoLayoutDialog }), 'Photo Layout', 'dialog', { widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 8, title: null });
 export const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });
 export const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup', 'dialog', { title: null });
+export const PasteAdjustmentsDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PasteAdjustmentsDialog')).PasteAdjustmentsDialog }), 'Paste Adjustments', 'dialog', { widthClass: DIALOG_WIDTH_LG, rows: 8 });
 // First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.
 export const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 2, title: null });
