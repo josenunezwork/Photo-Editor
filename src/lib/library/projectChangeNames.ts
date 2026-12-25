@@ -12,6 +12,7 @@ export function projectChangeName({ field, changes, kept }: ProjectChange): stri
     case 'productFamily': return changes.every(({ before, after }) => familyId(before) !== null && familyId(before) === familyId(after))
       ? 'Rename Product' : 'Product Grouping';
     case 'products': return 'Product Details';
+    case 'edit': return 'Give Edit';
     case 'name': return 'Rename Project';
     case 'delivery': return changes[0]?.after === 'original' ? 'Use the Original' : 'Leave Out';
   }

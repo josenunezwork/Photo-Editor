@@ -296,6 +296,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   groupingNothingToUndo: 'Nothing to undo: these photos were grouped again since.',
   projectNameUndone: 'Earlier project name restored.',
   projectNameNothingToUndo: 'Nothing to undo: this project was renamed again since.',
+  editUndone: 'Edit taken back. The photos are as they were.',
+  editNothingToUndo: 'Nothing to undo: these photos changed since.',
   deliveryUndone: 'Choice taken back.',
   deliveryNothingToUndo: 'Nothing to undo: these photos were settled again since.',
   redone: (action: string) => `${action} done again.`,

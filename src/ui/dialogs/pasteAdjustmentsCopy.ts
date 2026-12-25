@@ -56,6 +56,7 @@ export const pasteActionLabel = (photos: number, onlyThis: boolean): string =>
 export const copiedText = (count: number): string => `Copied ${countNoun(count, 'adjustment')}`;
 export const copiedOpenNextText = (count: number): string => `${copiedText(count)}. Open the photos that should get ${count === 1 ? 'it' : 'them'}, then paste`;
 export const offerOthersLabel = (others: number): string => `Paste to ${countNoun(others, 'Other Photo')}…`;
+export const giveToProjectLabel = (photos: number): string => `Give to ${countNoun(photos, 'Project Photo')}…`;
 export const pastedText = (adjustments: number, photos: number, onlyThis: boolean): string => (onlyThis
   ? `Pasted ${countNoun(adjustments, 'adjustment')}` : `Pasted ${countNoun(adjustments, 'adjustment')} to ${countNoun(photos, 'photo')}`);
 export const takenBackText = (undone: number, kept: number): string => {
