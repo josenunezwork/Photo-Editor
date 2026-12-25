@@ -4250,7 +4250,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const startPickerDrag = (event: PointerEvent<HTMLElement>, point: LocalPoint, docPoint: LocalPoint, background: boolean) => {
     const swatches = useEditorStore.getState();
     const setColor = background ? setBackgroundColor : setForegroundColor;
-    // On a mask the swatch shows black or white, not the plain colour, so
+    // On a mask the swatch shows the mask's own grey, not the plain colour, so
     // a cancel puts back the one shown.
     const original = background ? paintBackgroundColor(swatches) : paintForegroundColor(swatches);
     const color = samplePickerColor(docPoint, showToast);

@@ -453,11 +453,11 @@ export function ToolOptionsBar() {
       {quickMaskReroutesTool || quickMaskPausesTool ? (
         <>
           <QuickMaskStatePill paused={quickMaskPausesTool} />
-          {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle black={foregroundColor === '#000000'} /> : null}
+          {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle color={foregroundColor} /> : null}
         </>
       ) : null}
       {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
-        <MaskPaintToggle black={foregroundColor === '#000000'} />
+        <MaskPaintToggle color={foregroundColor} />
       ) : null}
     </>
   );
@@ -2743,7 +2743,7 @@ const maskPaintSwatch = (isBlack: boolean) => (
 );
 
 /** White paints the selection in and black paints it out, whatever the painting colors are. */
-function QuickMaskPaintToggle({ black }: { black: boolean }) {
+function QuickMaskPaintToggle({ color }: { color: string }) {
   return (
     <div className="shrink-0">
       <ToggleGroup
@@ -2752,15 +2752,15 @@ function QuickMaskPaintToggle({ black }: { black: boolean }) {
           { icon: maskPaintSwatch(true), label: toolOptionsBarCopy.quickMaskRemove, tooltip: toolOptionsBarCopy.quickMaskPaintTooltip('Remove', true), value: 'remove' },
         ]}
         label={toolOptionsBarCopy.quickMaskPaint}
-        onValueChange={() => useEditorStore.getState().swapColors()}
-        value={black ? 'remove' : 'select'}
+        onValueChange={(value) => useEditorStore.getState().setForegroundColor(value === 'remove' ? '#000000' : '#ffffff', false)}
+        value={color === '#000000' ? 'remove' : color === '#ffffff' ? 'select' : ''}
       />
     </div>
   );
 }
 
-/** Black hides and white reveals, inverted mask or not. */
-function MaskPaintToggle({ black }: { black: boolean }) {
+/** Black hides and white reveals, inverted mask or not; with a grey picked, neither is on. */
+function MaskPaintToggle({ color }: { color: string }) {
   const swatch = maskPaintSwatch;
   return (
     <div className="shrink-0">
@@ -2770,8 +2770,8 @@ function MaskPaintToggle({ black }: { black: boolean }) {
           { icon: swatch(false), label: toolOptionsBarCopy.maskReveal, tooltip: toolOptionsBarCopy.maskPaintTooltip('Reveal', false), value: 'reveal' },
         ]}
         label={toolOptionsBarCopy.maskPaint}
-        onValueChange={() => useEditorStore.getState().swapColors()}
-        value={black ? 'hide' : 'reveal'}
+        onValueChange={(value) => useEditorStore.getState().setForegroundColor(value === 'hide' ? '#000000' : '#ffffff', false)}
+        value={color === '#000000' ? 'hide' : color === '#ffffff' ? 'reveal' : ''}
       />
     </div>
   );
