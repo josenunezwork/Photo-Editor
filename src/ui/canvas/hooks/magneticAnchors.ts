@@ -41,3 +41,12 @@ export function dropMagneticAnchors(draft: MagneticLassoInteraction, zoom: numbe
     livePath: path.slice(from),
   };
 }
+
+/** The draft with the edge still live under the pointer fixed too, so closing it selects the whole line on screen. A straight fallback line follows no edge and stays out. */
+export function withMagneticEdgeShown(draft: MagneticLassoInteraction): MagneticLassoInteraction {
+  const { anchors, livePath, livePathFallback, segments } = draft;
+  const last = anchors.at(-1), start = livePath[0], end = livePath.at(-1);
+  // A path solved from an anchor since taken back starts somewhere else.
+  if (livePathFallback || livePath.length < 2 || !last || Math.hypot(start!.x - last.x, start!.y - last.y) > 1.5) return draft;
+  return { ...draft, anchors: [...anchors, end!], segments: [...segments, livePath], livePath: [] };
+}

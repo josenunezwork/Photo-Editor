@@ -236,7 +236,7 @@ import {
   updateMovedLayerOffsets,
 } from './gestureGeometry';
 import { carryMoveToOtherPhoto } from './moveToOtherPhoto';
-import { dropMagneticAnchors, magneticResumeDistance } from './magneticAnchors';
+import { dropMagneticAnchors, magneticResumeDistance, withMagneticEdgeShown } from './magneticAnchors';
 import { placementSnapLines, snapPlacementPoint } from './placementSnap';
 import { panWithinReach, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
@@ -3818,7 +3818,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const closeOpenLassoTrace = () => {
     const live = interactionRef.current;
     if (live?.type === 'lasso' && live.mode === 'polygon') commitPolygonLasso(live.points);
-    else if (live?.type === 'magneticLasso') commitMagneticLasso(live);
+    else if (live?.type === 'magneticLasso') commitMagneticLasso(withMagneticEdgeShown(live));
   };
 
   const onCanvasClick = (event: ReactMouseEvent<HTMLElement>) => {
