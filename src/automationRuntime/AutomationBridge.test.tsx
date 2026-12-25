@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
 import { cleanup, render } from '@testing-library/react';
 import { StrictMode, useLayoutEffect } from 'react';
@@ -204,7 +205,7 @@ describe('AutomationBridge installation', () => {
       state: 'detached',
       surfaceScope: null,
     });
-    expect(() => api.getStatus()).toThrow('The GIMPshop automation bridge is not installed.');
+    expect(() => api.getStatus()).toThrow(`The ${APP_SHORT_NAME} automation bridge is not installed.`);
   });
 });
 

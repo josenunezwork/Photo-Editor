@@ -6,6 +6,7 @@ import { AGY_PLAN_USE } from '@/lib/shell/agyPlan';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { durationText, runningClockText } from '@/lib/shell/timeFormat';
 import type { GeneralImageAttempt, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import type { GeneralImageLiveStage } from './generalImageStageTiming';
 
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
@@ -18,7 +19,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   whatIsShared: 'What leaves this device',
   engineNotRunning: 'The engine is not running.',
   engineNotRunningDesktop: 'The image engine isn’t running.',
-  engineStartDesktop: 'Restart GIMPshop to start it.',
+  engineStartDesktop: `Restart ${APP_SHORT_NAME} to start it.`,
   engineConnecting: 'Connecting to the engine…',
   engineReconnecting: 'Reconnecting to the engine…',
   engineDisconnected: 'The engine connection was lost.',

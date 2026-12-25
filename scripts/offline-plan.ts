@@ -185,6 +185,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'manifest.webmanifest': unused('nothing: the browser’s own install prompt'),
   'icon.svg': unused('nothing: the browser’s own install prompt'),
   'icon-192.png': unused('nothing: the browser’s own install prompt'),
+  'apple-touch-icon.png': unused('nothing: a phone’s own home-screen prompt'),
   'icon-512.png': unused('nothing: the browser’s own install prompt'),
   'icon-maskable-512.png': unused('nothing: the browser’s own install prompt'),
   'og-image.jpg': unused('nothing: link previews on other sites'),

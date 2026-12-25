@@ -73,6 +73,7 @@
     "edges:check": "node scripts/gate/edges/edges.mjs",
     "lint:imports": "vite-node scripts/codemod-parent-imports.ts --check",
     "design:eval": "vite-node scripts/design-eval.ts",
+    "brand": "vite-node scripts/brand/cli.ts",
     "docs:og-image": "vite-node scripts/render-og-image.ts",
     "hosted:check": "vite-node scripts/check-hosted-readiness.ts",
     "hosted:check:deploy": "vite-node scripts/check-hosted-readiness.ts --deploy",

@@ -56,7 +56,7 @@ describe('FilterDialog', () => {
   });
 
   it('disables Reset at defaults and enables it once a value moves', () => {
-    renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+    renderDialog('surfaceBlur', { radius: 6, rangeSigma: 45 });
     expect(screen.getByRole('button', { name: 'Reset' }).getAttribute('aria-disabled')).toBe('true');
     cleanup();
 
@@ -64,7 +64,7 @@ describe('FilterDialog', () => {
     const reset = screen.getByRole('button', { name: 'Reset' });
     expect(reset.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(reset);
-    expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
+    expect(onValuesChange).toHaveBeenCalledWith({ radius: 6, rangeSigma: 45 });
   });
 
   it('stores a typed percent as the fraction the filter reads', () => {
@@ -148,18 +148,18 @@ describe('FilterDialog', () => {
   });
 
   it('resets a slider parameter to its default on thumb double-click', () => {
-    const onValuesChange = renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
+    const onValuesChange = renderDialog('surfaceBlur', { radius: 2, rangeSigma: 30 });
     const radius = screen.getByRole('slider', { name: 'Radius' });
     for (let press = 0; press < 2; press += 1) { fireEvent.pointerDown(radius, { button: 0 }); fireEvent.pointerUp(radius); }
     fireEvent.doubleClick(radius);
-    expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
+    expect(onValuesChange).toHaveBeenCalledWith({ radius: 6, rangeSigma: 30 });
   });
 
   it('resets a number row from its name, as the radius row does, and still opens on the first control', () => {
-    const onValuesChange = renderDialog('cannyEdges', { sigma: 3, highPercentile: 0.9, lowRatio: 0.4 });
+    const onValuesChange = renderDialog('cannyEdges', { sigma: 3, highPercentile: 0.7, lowRatio: 0.4 });
     expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Edge threshold' }));
     fireEvent.doubleClick(screen.getByRole('button', { name: 'Reset Edge threshold' }));
-    expect(onValuesChange).toHaveBeenLastCalledWith({ sigma: 3, highPercentile: 0.7, lowRatio: 0.4 });
+    expect(onValuesChange).toHaveBeenLastCalledWith({ sigma: 3, highPercentile: 0.9, lowRatio: 0.4 });
     cleanup();
     renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
     expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Horizontal' }));
@@ -300,7 +300,7 @@ describe('FilterDialog', () => {
     const onValuesChange = renderDialog('stippleImage', { density: 0.1, iterations: 3, dotRadius: 2, seed: 42 });
     fireEvent.click(screen.getByRole('button', { name: 'Lock seed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(onValuesChange).toHaveBeenLastCalledWith({ density: 0.05, iterations: 6, dotRadius: 1.4, seed: 42 });
+    expect(onValuesChange).toHaveBeenLastCalledWith({ density: 0.2, iterations: 5, dotRadius: 3, seed: 42 });
   });
 
   it('disables Apply Filter with an inline notice when selection misses a clippable filter layer, while keeping unclipped filters enabled', () => {
@@ -420,7 +420,7 @@ describe('FilterDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open filter' }));
     expect(field().value).toBe('55');
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(field().value).toBe('30');
+    expect(field().value).toBe('45');
     expect(screen.getByRole('button', { name: 'Reset' }).getAttribute('aria-disabled')).toBe('true');
   });
 });

@@ -1,5 +1,6 @@
-import { cloneParamValue, createNewAdjustmentNode, defaultCurveMap, defaultLevelsMap, OP_DEFINITIONS, opDisplayLabel } from '@/engine/ops/registry';
+import { cloneParamValue, defaultCurveMap, defaultLevelsMap, OP_DEFINITIONS, opDisplayLabel } from '@/engine/ops/registry';
 import type { OpPreset } from '@/engine/ops/presets';
+import { newNodeForPhoto, PLAIN_EDGE } from '@/lib/effect/patternSize';
 import type { SmallPhotoVariant } from '@/lib/shell/smallPhotoPictures';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { adjustmentExampleLabel } from './addPickerCopy';
@@ -19,7 +20,6 @@ const NEUTRAL_START_EXAMPLES: Partial<Record<AdjustmentOpType, Params>> = {
   vibrance: { vibrance: 0.6, saturation: 0.05 },
   'color-temperature': { temperature: 0.4 },
   'channel-mixer': { gg: 0.65, gb: 0.35, bg: 0.35, bb: 0.65 },
-  'lens-distortion': { main: 0.35 },
   'lens-correction': { main: -35 },
 };
 
@@ -58,8 +58,12 @@ function pictureParams(type: AdjustmentOpType, span: number): Params | undefined
   }
 }
 
-function newUseParams(type: AdjustmentOpType, changed: Params | undefined): Params {
-  const { params } = createNewAdjustmentNode(type);
+/** They read the step between two pixels, so they are drawn on a copy about this long and start as they would on it. */
+const READS_PIXEL_STEPS = new Set<AdjustmentOpType>(['comic', 'edge-detect', 'sketch']);
+
+function newUseParams(type: AdjustmentOpType, changed: Params | undefined, span = PLAIN_EDGE): Params {
+  const edge = READS_PIXEL_STEPS.has(type) ? PLAIN_EDGE : span;
+  const { params } = newNodeForPhoto(type, { height: edge, width: edge });
   // One seed for every picture, or each opening would draw them all again.
   if ('seed' in params) params.seed = 421;
   for (const [name, value] of Object.entries(changed ?? {})) params[name] = cloneParamValue(value);
@@ -70,7 +74,7 @@ function newUseParams(type: AdjustmentOpType, changed: Params | undefined): Para
 export function adjustmentPictureVariants(span: number): SmallPhotoVariant[] {
   return OP_DEFINITIONS.filter(({ type }) => type !== '3d-lut').map(({ type }) => ({
     key: type, kind: 'adjustment', type,
-    params: newUseParams(type, NEUTRAL_START_EXAMPLES[type] ?? pictureParams(type, span)),
+    params: newUseParams(type, NEUTRAL_START_EXAMPLES[type] ?? pictureParams(type, span), span),
   }));
 }
 

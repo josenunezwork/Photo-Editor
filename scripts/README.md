@@ -87,6 +87,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `test-heavy.mjs` | `test:heavy` | Runs the heavy tier, the `*.heavy.test.*` files the default Vitest configuration leaves out (`-- --changed [base]` runs only those that changed, or that name a changed file or a file importing one; `-- --list` prints them). Nightly and `gate:full` run all of them. |
 | `sw-build.ts` | *(imported by `vite.config.ts`)* | Service-worker build helpers. |
 | `offline-plan.ts` | *(imported by `sw-build.ts` and `check-bundle-budget.ts`)* | Decides, file by file, whether each worker, WASM file and lazy part installs with the app, is stored in the background, needs a connection once, or is unused; the bundle check fails on a file with no decision. Method: [draft ADR](../docs/adr/0287-what-works-offline-the-first-time-decided-file-by-file.md). |
+| `brand/cli.ts` | `brand` | Carries the name (`src/lib/brand.ts`) and the logo (`src/lib/brandDrawing.ts`) into the page head, manifest, desktop package, link picture and icons; `-- --check` reports a stale copy, `-- --docs "Old Name" "Old" [--write]` renames the README and help pages. |
 | `render-og-image.ts` | `docs:og-image` | Renders the social card. |
 | `offline-dead-code.ts` | *(imported by `check-bundle-budget.ts`)* | Finds code that every install stores but only on-demand chunks can run. |
 | `source-map-segments.ts` | *(imported by `check-bundle-budget.ts` and `offline-dead-code.ts`)* | Decodes source-map segments. |
