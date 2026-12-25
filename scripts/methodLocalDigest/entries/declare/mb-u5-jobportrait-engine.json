@@ -1,0 +1,9 @@
+{
+  "lane": "mb-u5-jobportrait-engine",
+  "files": [
+    "src/engine/ops/registry.ts",
+    "src/lib/automation/generalImage/cpuAdjustmentOps.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only adds a new filter, smooth-skin: one registry entry, and one 'false' row in cpuAdjustmentOps because it has no CPU path. No existing entry, default, version or row changed, and no saved Look can hold a filter that did not exist, so every saved Look runs the same code as before."
+}

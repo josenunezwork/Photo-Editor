@@ -5,7 +5,6 @@
  * hairline stays where it is. The GLSL is in `@/engine/shaders/ops/smoothSkin`.
  */
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { numberParam } from './curveMath';
 
 export const SMOOTH_SKIN_DEFAULTS = { amount: 0.5, spotSize: 40 } as const;
 
@@ -16,10 +15,16 @@ export const SMOOTH_SKIN_DARK_LIMIT = 0.07;
 /** Shine is lighter than its surroundings by more than a blotch is, so it may move further. */
 export const SMOOTH_SKIN_LIGHT_LIMIT = 0.16;
 
-const spotSize = (node: AdjustmentNode): number => Math.max(1, numberParam(node, 'spotSize', SMOOTH_SKIN_DEFAULTS.spotSize));
+/** Read here and not through `curveMath`, which loads later than the registry does. */
+function numberParam(node: AdjustmentNode, name: keyof typeof SMOOTH_SKIN_DEFAULTS): number {
+  const value = node.params[name];
+  return typeof value === 'number' && Number.isFinite(value) ? value : SMOOTH_SKIN_DEFAULTS[name];
+}
+
+const spotSize = (node: AdjustmentNode): number => Math.max(1, numberParam(node, 'spotSize'));
 
 /** Sigma of the guided filter, in the source's pixels. */
 export const smoothSkinSpotSigma = (node: AdjustmentNode): number => spotSize(node) / 2;
 /** Detail finer than this sigma is never touched. */
 export const smoothSkinFineSigma = (node: AdjustmentNode): number => Math.max(0.5, spotSize(node) / 16);
-export const smoothSkinAmount = (node: AdjustmentNode): number => Math.min(1, Math.max(0, numberParam(node, 'amount', SMOOTH_SKIN_DEFAULTS.amount)));
+export const smoothSkinAmount = (node: AdjustmentNode): number => Math.min(1, Math.max(0, numberParam(node, 'amount')));
