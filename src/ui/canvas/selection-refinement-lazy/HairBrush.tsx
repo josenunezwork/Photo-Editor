@@ -15,10 +15,10 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Slider } from '@/ui/primitives/Slider';
 import type { SelectionRefinementPanelProps } from './SelectionRefinementPanel';
 
-/** The first brush is about this wide on the screen, at any zoom. */
-const FIRST_BRUSH_PX = 64;
+/** The first brush as a share of the photo's longer side, about a lock of hair in a portrait, and the least and most of it on the screen. */
+const FIRST_BRUSH = 0.06, LEAST_SEEN_PX = 24, MOST_SEEN_PX = 160;
 const UNDO_OWNER = 'hair-brush';
-/** The last brush, for the next visit to the same photo at the same zoom or closer. */
+/** The last brush, for the next visit to a photo of about the same size at about the same zoom. */
 let lastSize = 0;
 
 /** Refine Edge's hair brush: strands come out where it paints, and the rest of the edge stays. */
@@ -29,7 +29,8 @@ export function HairBrush({ onSubmit, strokes, view, workflow }: SelectionRefine
   const host = globalThis.document.getElementById('canvas-workspace');
   const viewport = useEditorStore((state) => state.viewport);
   const [size, setSize] = useState(() => {
-    const seen = FIRST_BRUSH_PX / Math.max(0.001, viewport.zoom);
+    const { document } = useEditorStore.getState(), zoom = Math.max(0.001, viewport.zoom);
+    const seen = Math.max(LEAST_SEEN_PX / zoom, Math.min(MOST_SEEN_PX / zoom, Math.max(document?.width ?? 0, document?.height ?? 0) * FIRST_BRUSH));
     return Math.round(Math.max(BRUSH_SIZE_MIN, Math.min(BRUSH_SIZE_MAX, lastSize > seen / 4 && lastSize < seen * 4 ? lastSize : seen)));
   });
   const [altHeld, setAltHeld] = useState(false);
