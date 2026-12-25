@@ -20,6 +20,8 @@ import { parseRecordedSteerV1, splitRecordedSteerPhrasesV1 } from '@/lib/automat
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const RECORDED_SHEET_COPY = Object.freeze({
+  /** Followed by the step in the way and why. */
+  cannotRunOnProject: 'Can’t run on a project: ',
   title: 'Automation',
   description: 'These steps will be repeated on other photos. Check where each one goes.',
   deleteStep: 'Delete step',
@@ -96,7 +98,7 @@ const HELD_WHY_COPY: Readonly<Record<string, string>> = Object.freeze({
   'protect-box': 'the area it protects is measured on the photo before it is framed, straightened or resized',
   'too-many': 'there are too many steps of this kind to repeat',
   'second-reframe': 'only one framing step can repeat',
-  'editor-only': 'this effect works only in the editor, not on a set of photos',
+  'editor-only': 'this effect can repeat only on the whole photo, not on a part of it',
   invalid: 'the steps together can’t be repeated',
   marked: 'it was recorded in a way that can’t repeat',
 });
@@ -292,11 +294,15 @@ export function placeChoiceLabelV1(binding: RecordedBindingV1): string {
   return binding.kind === 'relative-box' && binding.of === 'canvas' ? RECORDED_SHEET_COPY.sameSpot : describeRecordedBindingV1(binding);
 }
 
+const WHOLE_PHOTO_STEPS: ReadonlySet<string> = new Set(['apply-look-preset', 'minted-effect-add', 'minted-adjustment-add']);
+
 /**
  * The place menu's own words, shortened: the step title already says what the step does, so the menu says only
  * where ("On every photo: the product" reads "Every photo · product"). Anything it does not recognise stays whole.
  */
-export function placeChoiceShortV1(binding: RecordedBindingV1): string {
+export function placeChoiceShortV1(binding: RecordedBindingV1, step?: RecordedStepV1): string {
+  // A Look or a filter has no place of its own: it covers each photo.
+  if (binding.kind === 'literal' && step?.kind === 'document' && WHOLE_PHOTO_STEPS.has(step.literal.type)) return 'Every photo · whole photo';
   const full = placeChoiceLabelV1(binding);
   const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   const bare = (text: string) => text.replace(/^the /u, '');

@@ -19,7 +19,7 @@
 .tone-point[data-leaving]{opacity:.45}
 .tone-point[data-leaving] .tone-body{transform:scale(.72)}
 .tone-point[data-leaving] .tone-ring{opacity:0}
-[data-curve-point-id]:focus-visible+.tone-point .tone-ring,[data-mo-keys] [data-curve-point-id]:focus+.tone-point .tone-ring{opacity:1;transform:none;stroke:var(--accent-hover)}
+html:not([data-mo-quiet]) [data-curve-point-id]:focus-visible+.tone-point .tone-ring,[data-mo-keys]:not([data-mo-quiet]) [data-curve-point-id]:focus+.tone-point .tone-ring{opacity:1;transform:none;stroke:var(--accent-hover)}
 .tone-pop{animation:tone-pop var(--mo-swap) var(--ease-out)}
 @keyframes tone-pop{from{opacity:0;transform:scale(.3)}}
 
@@ -49,7 +49,7 @@
 .tone-handle[data-held] svg{transform:scale(.86,1.1)}
 .tone-handle-edge{fill:none;stroke:var(--text-secondary);transition:stroke var(--mo-hover)}
 .tone-handle:is(:hover,[data-held]) .tone-handle-edge{stroke:var(--text-primary)}
-.tone-handle:focus-visible .tone-handle-edge,[data-mo-keys] .tone-handle:focus .tone-handle-edge{stroke:var(--accent-hover);stroke-width:2.5}
+html:not([data-mo-quiet]) .tone-handle:focus-visible .tone-handle-edge,[data-mo-keys]:not([data-mo-quiet]) .tone-handle:focus .tone-handle-edge{stroke:var(--accent-hover);stroke-width:2.5}
 
 /* A dot under a channel that has been changed. */
 .tone-channel-mark{transform-box:fill-box;transform-origin:center;opacity:0;transform:scale(0);transition:opacity var(--mo-hover),transform var(--mo-move) var(--ease-out)}

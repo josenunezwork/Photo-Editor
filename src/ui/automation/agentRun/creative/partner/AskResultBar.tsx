@@ -160,6 +160,10 @@ export interface AskResultBarProps {
   readonly keep: AskResultBarKeep;
   /** Stacked over the bar, furthest from it: the versions strip, the refine row. */
   readonly above?: ReactNode;
+  /** The versions strip: stacked furthest from the bar, or beside it (`sideRoom`). */
+  readonly versions?: ReactNode;
+  /** Pixels free on each side of the bar. Given, the strip stands right of the bar and `above` left of it, off the photo. */
+  readonly sideRoom?: number | null;
   /** At most one line next to the bar: what to check, with spend and "0 pixels changed outside" at its end. */
   readonly checkLine?: Readonly<{ text: string; end?: ReactNode }> | null;
   /** Several unkept changes. With one or none the bar shows `name`. */
@@ -189,7 +193,7 @@ function assignRef(ref: Ref<HTMLElement> | undefined, node: HTMLElement | null):
  * It measures its own width to drop words and stack, and never changes height for its status or its stack, which
  * floats beside it, so the photo's fit does not move while a result is judged.
  */
-export function AskResultBar({ label, name, status = null, amount = null, amountOf = null, before, discard, keep, above = null, checkLine = null, parts,
+export function AskResultBar({ label, name, status = null, amount = null, amountOf = null, before, discard, keep, above = null, versions = null, sideRoom = null, checkLine = null, parts,
   enterKeeps = false, settled = null, stackSide = 'above', className = 'relative', style, rootProps, rootRef }: AskResultBarProps) {
   const [section, setSection] = useState<HTMLElement | null>(null);
   const rootRefLatest = useRef(rootRef);
@@ -354,7 +358,9 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
   const keepOff = !keep.canKeep || before.showing;
   const removeDisabled = keep.pending === true || discard.disabled === true;
   const hasCheck = checkLine !== null && (checkLine.text.length > 0 || checkLine.end !== undefined && checkLine.end !== null && checkLine.end !== false);
-  const hasAbove = above !== null && above !== undefined && above !== false;
+  const hasVersions = versions !== null && versions !== undefined && versions !== false;
+  const beside = sideRoom !== null;
+  const hasAbove = !beside && (hasVersions || above !== null && above !== undefined && above !== false);
   const renderPartChip = (part: AskResultBarPart, isNewest: boolean) => <span key={part.key} data-ask-result-draft-part={part.key}
     data-ask-result-part-newest={isNewest ? 'true' : undefined}
     className="inline-flex min-w-0 items-center gap-0.5">
@@ -474,11 +480,13 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
         <span>{ASK_COPY.keep}</span>
       </button></AskTip>
     </div>
+    {beside && above ? <div data-ask-result-beside="refine" data-general-image-pill-avoid="true" className={`pointer-events-auto absolute right-full mr-1.5 flex justify-end [&>*]:w-auto ${stackSide === 'below' ? 'top-0' : 'bottom-0'}`} style={{ width: sideRoom }}>{above}</div> : null}
+    {beside && hasVersions ? <div data-ask-result-beside="versions" data-general-image-pill-avoid="true" className={`pointer-events-auto absolute left-full ml-1.5 flex min-w-0 ${stackSide === 'below' ? 'top-0' : 'bottom-0'}`} style={{ width: sideRoom }}>{versions}</div> : null}
     {/* Beside the bar, never inside it: the bar keeps its height, and so the photo keeps its fit. */}
     {hasAbove || hasCheck ? <div data-ask-result-stack={stackSide}
       className={`pointer-events-none absolute inset-x-0 z-[10] flex gap-1.5 ${stackSide === 'below' ? 'top-full mt-1.5 flex-col-reverse' : 'bottom-full mb-1.5 flex-col'}`}>
-      {hasAbove ? <div data-ask-result-above="true" className="pointer-events-auto flex min-w-0 flex-col items-center gap-1.5">{above}</div> : null}
-      {hasCheck && checkLine ? <div data-ask-result-check="true"
+      {hasAbove ? <div data-ask-result-above="true" data-general-image-pill-avoid="true" className={`pointer-events-auto flex min-w-0 items-center justify-center gap-1.5 ${stackSide === 'below' ? 'flex-wrap [&>*]:w-auto' : 'flex-col'}`}>{versions}{above}</div> : null}
+      {hasCheck && checkLine ? <div data-ask-result-check="true" data-general-image-pill-avoid="true"
         className={`pointer-events-auto flex min-w-0 items-start gap-2 rounded-floating border border-border floating-material px-3 py-1 text-[11px] leading-4 text-primary shadow-md shadow-black/30 ${checkLine.text ? '' : 'ml-auto w-max max-w-full'}`}>
         {checkLine.text ? <p data-ask-result-check-text="true" className="min-w-0 flex-1">{checkLine.text}</p> : null}
         {checkLine.end !== undefined && checkLine.end !== null && checkLine.end !== false

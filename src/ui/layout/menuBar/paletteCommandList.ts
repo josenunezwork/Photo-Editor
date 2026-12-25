@@ -6,6 +6,7 @@ import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { canDragFileOut, pointAtDragOut } from '@/lib/export/dragOut';
 import { APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
 import { lookStepWitness } from '@/lib/automation/recipe/lookStep';
+import { APP_NAME } from '@/lib/brand';
 import { putLookOn } from '@/lib/effect/putLookOn';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { TOOL_LABELS, TOOL_SHORTCUTS } from '@/lib/shell/keymap';
@@ -25,7 +26,7 @@ import type { DropdownItem } from '@/ui/primitives/Dropdown';
 export type CommandAliasLookup = (title: string) => string | undefined;
 
 const visibleDialogCommandTitles = new Set([
-  'About GIMPshop Web',
+  `About ${APP_NAME}`,
   'Apply Layer Mask',
   'Clear History',
   'Crop to Selection',

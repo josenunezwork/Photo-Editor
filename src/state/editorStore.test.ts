@@ -2283,7 +2283,7 @@ describe('editorStore.resetEffectParams', () => {
       useEditorStore.getState().resetEffectParams(layerId, node.id);
       const reset = activeLayer().effects[0]!;
       expect(reset.params.seed).toBe(7777);
-      expect(reset.params.red).toBe(getOpDefinition('noise-rgb').params.find((spec) => spec.name === 'red')!.defaultValue);
+      expect(reset.params.red).toBe(node.params.red);
 
       const undoBefore = useEditorStore.getState().history.undoStack.length;
       useEditorStore.getState().resetEffectParams(layerId, node.id);

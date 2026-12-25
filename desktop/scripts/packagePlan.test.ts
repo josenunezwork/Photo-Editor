@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
 import { describe, expect, it, afterEach, beforeEach } from 'vitest';
 
-import { EXPECTED_FUSES, VITE_CLI, asarPaths, failedChecks, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
+import { EXPECTED_FUSES, PRODUCT_NAME, VITE_CLI, asarPaths, failedChecks, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 import {
   ENGINE_BANNER,
   engineBuildOptions,
@@ -96,7 +96,7 @@ describe('desktop package plan', () => {
       expect(missingChecks({ ok: true, checks: { ...passing, [name]: false } }, smoke?.requireChecks)).toEqual([name]);
     }
     expect(missingChecks({ ok: true, checks: {} }, smoke?.requireChecks)).toEqual(required);
-    expect(steps.find(step => step.id === 'report')?.engine).toMatch(/GIMPshop\.app\/Contents\/Resources\/engine$/);
+    expect(steps.find(step => step.id === 'report')?.engine).toMatch(new RegExp(`/${PRODUCT_NAME}[.]app/Contents/Resources/engine$`));
   });
 
   it('names the smoke checks that failed', () => {

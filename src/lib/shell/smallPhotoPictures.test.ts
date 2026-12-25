@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -36,7 +36,7 @@ function setup() {
     source, document, layerId: layer.id, variants, longEdge: 64, signal,
     onPicture: (key, picture) => { shown.push(`${key}:${picture?.data[0]}`); },
   });
-  return { photo, request, shown };
+  return { document, photo, request, shown, source };
 }
 
 it('reuses a picture only while the photo pixels are the ones it was drawn from', async () => {
@@ -63,4 +63,12 @@ it('publishes nothing once it is cancelled, and lets the next request draw', asy
   expect(photo.open).toBe(0);
   expect(await request()).toBe('done');
   expect(shown).toEqual(['dark:1', 'light:1']);
+});
+
+it('draws the filter that finds its own area, though a Look leaves it out', async () => {
+  const { document, source } = setup();
+  const onPicture = vi.fn();
+  const skin: SmallPhotoVariant = { key: 'skin', kind: 'adjustment', type: 'smooth-skin' };
+  await requestSmallPhotoPictures({ document, layerId: 'photo', longEdge: 1, onPicture, signal: new AbortController().signal, source, variants: [skin] });
+  expect(onPicture).toHaveBeenCalledWith('skin', expect.objectContaining({ width: 1 }));
 });

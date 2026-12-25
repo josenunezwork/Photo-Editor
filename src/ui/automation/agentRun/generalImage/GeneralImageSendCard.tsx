@@ -543,7 +543,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
           {references.map(ref => (
             <div key={ref.id} data-general-image-send-reference-item={ref.id} className="grid min-w-0 grid-cols-1 gap-1">
               <div className="flex min-w-0 items-center gap-2">
-                <div className="h-9 w-12 shrink-0 overflow-hidden rounded-[6px] bg-panel">
+                <div className="h-9 w-12 shrink-0 overflow-hidden rounded-[6px] bg-[var(--reference-ground)]">
                   {ref.thumbnailUrl
                     ? <img data-general-image-send-reference-thumb={ref.id} src={ref.thumbnailUrl} alt={ref.name} className="h-full w-full object-contain" />
                     : ref.asset
@@ -621,7 +621,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
             : <div aria-hidden="true" className="h-full w-full bg-panel" />}
           {areaOverlayUrl ? <img data-general-image-send-photo-overlay="true" src={areaOverlayUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" /> : null}
         </div>
-        {headerReferences.map(ref => <div key={ref.id} data-general-image-send-header-reference={ref.id} aria-hidden="true" className="h-12 w-12 shrink-0 overflow-hidden rounded bg-panel">
+        {headerReferences.map(ref => <div key={ref.id} data-general-image-send-header-reference={ref.id} aria-hidden="true" className="h-12 w-12 shrink-0 overflow-hidden rounded bg-[var(--reference-ground)]">
           {ref.thumbnailUrl
             ? <img src={ref.thumbnailUrl} alt="" className="h-full w-full object-contain" />
             : ref.asset

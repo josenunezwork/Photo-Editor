@@ -23,6 +23,7 @@ import { scheduleOfflineWarm } from './lib/platform/offlineWarm';
 import { installMotionInput } from './ui/primitives/motionInput';
 import { AppErrorBoundary } from './ui/AppErrorBoundary';
 import './index.css';
+import { APP_NAME } from '@/lib/brand';
 
 // ADR 0097: an image-worker link's one-run token leaves the address bar before anything else reads the location.
 consumeEngineOfferFromLocation();
@@ -45,7 +46,7 @@ announceOpenWindow();
 // Routing it through the error log instead would hide it from the very console
 // screenshot it exists to appear in.
 // eslint-disable-next-line no-console -- deliberate: the one intended console line in the bundle.
-console.info('GIMPshop Web', __APP_VERSION__, __BUILD_SHA__);
+console.info(APP_NAME, __APP_VERSION__, __BUILD_SHA__);
 
 // Apply the persisted theme/accent before the first paint so there is no flash
 // of the default dark palette when the user has chosen light or a custom accent.

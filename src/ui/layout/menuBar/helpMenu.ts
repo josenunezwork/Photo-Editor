@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 
 import { WHATS_NEW_COPY } from './whatsNewCopy';
@@ -13,7 +14,7 @@ export function helpMenu({ setAboutDialogOpen, setShortcutsDialogOpen }: {
     items: [
       { label: WHATS_NEW_COPY.title, commandId: 'editor.help.whats-new', humanOnly: true, sideEffect: 'view', opensDialog: true, onSelect: () => useWhatsNewStore.getState().setOpen(true) },
       { label: 'Keyboard Shortcuts', opensDialog: true, shortcut: SHORTCUTS.keyboardShortcuts, onSelect: () => setShortcutsDialogOpen(true) },
-      { label: 'About GIMPshop Web', opensDialog: true, onSelect: () => setAboutDialogOpen(true) },
+      { label: `About ${APP_NAME}`, commandId: 'editor.help.about-gimpshop-web', opensDialog: true, onSelect: () => setAboutDialogOpen(true) },
     ],
   };
 }

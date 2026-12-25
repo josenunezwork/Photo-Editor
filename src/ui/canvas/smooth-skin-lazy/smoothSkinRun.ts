@@ -1,6 +1,7 @@
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { documentSelectionToSource } from '@/lib/layer/layerTransform';
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { asLoadFailure, needsConnection } from '@/lib/segmentation/modelStart';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { SmoothSkinSettings } from '@/lib/shell/smoothSkinRequest';
@@ -19,6 +20,8 @@ import { SMOOTH_SKIN_COPY as COPY } from './smoothSkinCopy';
 
 /** The size the skin is looked for at, and the most its area is kept at; both along the photo's long side. */
 const LOOK_EDGE = 1600, AREA_EDGE = 4096;
+/** The notice that it looks goes after this at the latest, should the look never end. */
+const LONGEST_LOOK_MS = 60_000;
 /** A blotch is about this share of a face's width. */
 const SPOT_SHARE = 1 / 25;
 
@@ -54,10 +57,13 @@ export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void
   const chosen = activeLayerOf(opened);
   if (!port || !opened || looking) return;
   const policy = { subject: { kind: 'document', documentId: opened.id }, ending: { kind: 'timed', delayMs: 5200 }, replaceKey: 'smooth-skin' } as const;
+  // Up while it looks, however long: the step it adds ends it, or the notice that says why there is none takes its place.
+  const looksPolicy = { ...policy, ending: { kind: 'timed', delayMs: LONGEST_LOOK_MS }, untilNextEdit: true } as const;
   const say = (message: string, tone: 'info' | 'refused' | 'error') => {
     // A notice about this photo is not shown over another one.
     const isHere = useEditorStore.getState().document?.id === opened.id;
-    port.notify(message, tone, undefined, undefined, tone === 'error' || !isHere ? undefined : policy);
+    port.notify(message, tone, undefined, undefined, !isHere ? undefined : message === COPY.finding ? looksPolicy
+      : tone === 'error' ? { ...operationNotificationPolicy(opened.id, tone), replaceKey: policy.replaceKey } : policy);
   };
   const isBusy = () => {
     const { automationDocumentIsolationActive, automationIsolationQuarantine } = useEditorStore.getState();
@@ -106,7 +112,7 @@ export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void
     const edited = updateLayer(document, layer.id, (current) => ({ ...current, effects: [...current.effects, placed] }));
     openNewAdjustmentLayer(() => {
       const { commitDocumentChange, selectEffect } = useEditorStore.getState();
-      if (!commitDocumentChange(COPY.history, document, edited)) return;
+      if (!commitDocumentChange(COPY.history, document, edited)) { say(COPY.moved, 'refused'); return; }
       port.markDirty();
       if (document.activeLayerId === layer.id) selectEffect(node.id);
     });
