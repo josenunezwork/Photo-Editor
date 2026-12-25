@@ -51,5 +51,5 @@ export function filterDialogPresetValues(method: string, preset: FilterDialogPre
 
 /** Filters whose result depends on the whole photo, so a preset's picture shows all of it, not a detail. */
 export const WHOLE_PICTURE_PRESETS: ReadonlySet<string> = new Set([
-  'adaptiveEqualize', 'dehazeImage', 'pixelArtImage', 'pixelSortImage', 'quantizeColors', 'retinexImage', 'stippleImage',
+  'adaptiveEqualize', 'dehazeImage', 'pixelArtImage', 'pixelSortImage', 'quantizeColors', 'retinexImage',
 ]);
