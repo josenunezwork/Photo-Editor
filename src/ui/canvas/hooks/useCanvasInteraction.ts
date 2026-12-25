@@ -241,7 +241,7 @@ import {
 } from './gestureGeometry';
 import { carryMoveToOtherPhoto } from './moveToOtherPhoto';
 import { dropMagneticAnchors, magneticResumeDistance, withMagneticEdgeShown } from './magneticAnchors';
-import { placementSnapLines, snapPlacementPoint } from './placementSnap';
+import { placementSnapLines, reachesPhoto, snapPlacementPoint } from './placementSnap';
 import { panWithinReach, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
@@ -3932,6 +3932,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (!shapeDragHasExtent(toolOptions.shapeKind, rect)) {
       return;
     }
+    // Nor is one dragged wholly beside the photo, where nobody would see it.
+    const photo = useEditorStore.getState().document;
+    if (photo && !reachesPhoto(rect, photo)) return;
 
     // A line is exempt: it has no Fill or Stroke switch and always gets its stroke below.
     if (toolOptions.shapeKind !== 'line' && !style.fill.enabled && !style.stroke.enabled) {
