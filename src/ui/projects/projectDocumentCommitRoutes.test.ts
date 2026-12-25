@@ -74,6 +74,8 @@ it('classifies each direct project head writer reachable from the editor', () =>
     // there is no receipt to publish: an open tab keeps its own, and says that the photo changed.
     'ui/projects/photosBackToOriginal.ts',
     'ui/projects/saveProjectEdit.ts',
+    // Saves documents made off screen and refuses a photo open in any tab, so no editor document has a receipt to publish.
+    'ui/projects/shop-ready-lazy/projectShopReadyRun.ts',
     'ui/projects/useProjectVersionSaveWorkflow.ts',
   ]);
 });

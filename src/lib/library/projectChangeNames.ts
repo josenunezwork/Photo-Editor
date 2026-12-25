@@ -13,6 +13,7 @@ export function projectChangeName({ field, changes, kept }: ProjectChange): stri
       ? 'Rename Product' : 'Product Grouping';
     case 'products': return 'Product Details';
     case 'picture': return 'Back to Original';
+    case 'photos': return 'Photo Edits';
     case 'name': return 'Rename Project';
     case 'delivery': return changes[0]?.after === 'original' ? 'Use the Original' : 'Leave Out';
   }

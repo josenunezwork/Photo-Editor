@@ -17,6 +17,7 @@ import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { photosBackToOriginal } from './photosBackToOriginal';
 import { projectUndoMessage, redoProjectGridChange, undoProjectGridChange } from './projectGridUndo';
 import { flagProjectTriage } from './projectTriageActions';
+import { photoPutBack } from './shop-ready-lazy/projectShopReadyRun';
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
 afterEach(() => { useProjectTriageStore.setState({ view: null }); vi.unstubAllGlobals(); });
@@ -140,4 +141,14 @@ it('Back to Original keeps every edit as a version, and Undo and Redo move the s
   expect(await state()).toEqual(before);
   await redoProjectGridChange(change);
   expect(await state()).toEqual(after);
+});
+
+it('puts a photo back as it was before Make Shop-Ready, keeping what was marked since, and never one saved again', () => {
+  const before = { ...photo('a'), sourceByteHash: 'first', thumbnail: 'old' };
+  const made: LibraryDocumentRef = { ...photo('a'), width: 9, height: 9, layerCount: 3, thumbnail: 'new', rating: 4, source: { kind: 'snapshot', tileDocumentId: 'made' },
+    versions: [{ id: 'v', tileDocumentId: 'tile-a', savedAt: 2, estimatedBytes: 1, revisionAtSave: 1 }] };
+  const kept = { before, tileDocumentId: 'made' };
+  expect(photoPutBack(made, kept)).toEqual({ ...before, rating: 4 });
+  expect(photoPutBack({ ...made, source: { kind: 'snapshot', tileDocumentId: 'later' } }, kept)).toBeNull();
+  expect(photoPutBack({ ...made, versions: [] }, kept)).toBeNull();
 });

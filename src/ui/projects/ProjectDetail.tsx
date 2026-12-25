@@ -381,6 +381,7 @@ const ProjectContextReturnMount = retryableSurface(async () => (await import('@/
 
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates, 'dialog', { widthClass: 'w-[min(440px,calc(100vw-2rem))]', rows: 4 });
 
+const ProjectShopReadyDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/shop-ready-lazy/ProjectShopReadyDialog')).ProjectShopReadyDialog }), PROJECT_DETAIL_COPY.shopReady, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-2rem))]', rows: 6 });
 const ConsistencyDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/consistency/ConsistencyDialog')).ConsistencyDialog }), PROJECT_DETAIL_COPY.checkConsistencyShort, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-2rem))]', rows: 6 });
 
 const UnreadablePhotosNotice = retryableSurface(async () => ({ default: (await import('@/ui/projects/unreadable-photos/UnreadablePhotosNotice')).UnreadablePhotosNotice }), UNREADABLE_PHOTOS_COPY.tiles, 'inline');
@@ -869,6 +870,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const duplicatesOpen = duplicateReview?.id === project.id;
   const [consistencyCheck, setConsistencyCheck] = useState<{ projectId: string; selectedIds: readonly string[] } | null>(null);
   const consistencyOpen = consistencyCheck?.projectId === project.id;
+  const [shopReady, setShopReady] = useState<{ projectId: string; refIds: readonly string[] } | null>(null);
   const [contextOpenFor, setContextOpenFor] = useState<string | null>(null);
   const [savedContextFor, setSavedContextFor] = useState<string | null>(null);
   const contextOpen = contextOpenFor === project.id;
@@ -3467,6 +3469,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDuplicateReview(project); },
     },
     {
+      key: 'shop-ready', label: PROJECT_DETAIL_COPY.shopReady, dataAttribute: 'data-project-shop-ready-open',
+      detail: working || ingestBusy ? PROJECT_BUSY_REFUSAL : hasPhotos ? PROJECT_DETAIL_COPY.shopReadyDetail : PROJECT_DETAIL_COPY.shopReadyNeedsPhotos,
+      refused: working || ingestBusy || !hasPhotos,
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setShopReady({ projectId: project.id, refIds: [] }); },
+    },
+    {
       key: 'check-consistency', label: PROJECT_DETAIL_COPY.checkConsistency, dataAttribute: 'data-project-check-consistency',
       detail: duplicatesRefusal ?? undefined, refused: duplicatesRefusal !== null,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setConsistencyCheck({ projectId: project.id, selectedIds: [...selection.ids] }); },
@@ -4089,6 +4097,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {duplicatesOpen && duplicateReview ? <Suspense fallback={null}>
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
+      </Suspense> : null}
+      {shopReady?.projectId === project.id ? <Suspense fallback={null}>
+        <ProjectShopReadyDialog project={project} refIds={shopReady.refIds} notify={actions?.showToast} onClose={() => setShopReady(null)} />
       </Suspense> : null}
       {consistencyOpen && consistencyCheck ? <Suspense fallback={null}>
         <ConsistencyDialog project={project} selectedIds={consistencyCheck.selectedIds} askAvailable={__AGENT_RUNS__}
@@ -4860,6 +4871,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
         onClearProductDetails={() => selection.run({ kind: 'clear-product' }, captureSelectedDocuments())}
         onMakeConsistent={openMethods}
+        onShopReady={() => {
+          rememberDialogOpener(selectionTriggerRef.current);
+          setShopReady({ projectId: project.id, refIds: captureSelectedDocuments().map(ref => ref.id) });
+        }}
         onCheckConsistency={() => {
           rememberDialogOpener(selectionTriggerRef.current);
           setConsistencyCheck({ projectId: project.id, selectedIds: captureSelectedDocuments().map(ref => ref.id) });
