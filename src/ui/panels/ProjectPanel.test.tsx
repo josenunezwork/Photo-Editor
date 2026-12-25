@@ -149,7 +149,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectPanel } from './ProjectPanel';
 import { APPLY_PROJECT_LOOK_LABEL, APPLY_PROJECT_LOOK_UNSAVED, takeProjectMethodsRequest } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
-import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_RENAME_COPY } from '@/ui/projects/projectRenameCopy';
 import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 

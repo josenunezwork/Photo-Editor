@@ -1,6 +1,5 @@
 import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
 import { hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
-import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { withoutRepeatedDepthNote } from '@/lib/image/depthNoteOnce';
@@ -23,7 +22,7 @@ import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
-import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
@@ -46,11 +45,9 @@ import { beginOpening, OpeningCancelled, type OpeningWait } from '@/lib/platform
 import { announceReplacedFile, onFileReplacedElsewhere } from '@/lib/platform/replacedFiles';
 import { operationNotificationPolicy, quietNotificationPolicy, snapshotNotificationDetails, type NotificationTone, type ShowNotification } from '@/lib/platform/notifications';
 import {
-  ensureReadPermission,
   ensureReadWritePermission,
   DIRECTORY_SCAN_MAX_DEPTH,
   FileHandleWriteError,
-  isFsAccessAbort,
   isFsAccessGestureRefusal,
   pickSaveFile,
   scanOpenableFilesInDirectory,
@@ -4274,7 +4271,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
       }
   },
-    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, compositorRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf, rememberReopenedFile, showToast, switchDocumentTab, tabShowingFile],
+    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, compositorRef, documentTabsRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf, rememberReopenedFile, showToast, switchDocumentTab, tabShowingFile],
   );
 
   // Open a batch of picked/imported files, each into its own document tab. Stops
