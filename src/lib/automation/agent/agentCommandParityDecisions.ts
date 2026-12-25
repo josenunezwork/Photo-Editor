@@ -378,6 +378,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.edit.copy-composite-at-25-percent': { tier: 'manual-only', rationale: 'Clipboard export of rendered pixels; human gesture required.' },
   'editor.edit.copy-composite-at-50-percent': { tier: 'manual-only', rationale: 'Clipboard export of rendered pixels; human gesture required.' },
   'editor.edit.copy-composite-at-75-percent': { tier: 'manual-only', rationale: 'Clipboard export of rendered pixels; human gesture required.' },
+  'editor.edit.copy-merged': { tier: 'manual-only', rationale: 'Clipboard export of rendered pixels; human gesture required.' },
   'editor.edit.copy-contrast-summary': { tier: 'manual-only', rationale: 'Clipboard export; human gesture required.' },
   'editor.edit.copy-document-status': { tier: 'manual-only', rationale: 'Clipboard export; human gesture required.' },
   'editor.edit.copy-editor-handoff-pack': { tier: 'manual-only', rationale: 'Clipboard export; human gesture required.' },

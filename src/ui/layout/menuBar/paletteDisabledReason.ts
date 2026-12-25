@@ -91,7 +91,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     return 'Select an unlocked pixel layer first';
   }
 
-  if (title === 'Copy Composite' || /^Copy Composite at \d+%$/.test(title)) {
+  if (title === 'Copy' || /^Copy Merged(?: at \d+%)?$/.test(title)) {
     return documentReason;
   }
 
