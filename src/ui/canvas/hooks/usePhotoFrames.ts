@@ -8,6 +8,7 @@ import type { Point } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import type { NewPhotoLayoutRequest, PhotoLayoutActions } from '@/ui/canvas/CanvasActionsContext';
 import { pointAtPhotoFrame } from '@/ui/canvas/photoFrameTarget';
+import type { OtherPhotoPorts } from '@/ui/canvas/photoVersionPictures';
 
 import type { DocumentIOActions } from './documentIoContracts';
 import { layersAtDocumentPoint } from './gestureGeometry';
@@ -18,6 +19,7 @@ interface PhotoFramePorts extends Pick<DocumentIOActions, 'handleCanvasDrop' | '
   readonly compositorRef: RefObject<Compositor | null>;
   readonly containerRef: RefObject<HTMLElement | null>;
   readonly createNewDocument: (request: { width: number; height: number; dpi: number; fill: 'transparent' }) => Promise<void>;
+  readonly otherPhotoPorts: OtherPhotoPorts;
   readonly placeFilePicker: () => void;
 }
 
@@ -77,7 +79,7 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
   }, [documentPoint]);
 
   const photoLayouts = useMemo<PhotoLayoutActions>(() => ({
-    create: async ({ files, height, layout, width }: NewPhotoLayoutRequest) => {
+    create: async ({ height, layout, photos, width }: NewPhotoLayoutRequest) => {
       const before = useEditorStore.getState().document?.id;
       await portsRef.current.createNewDocument({ width, height, dpi: 72, fill: 'transparent' });
       const { document, applyPhotoLayout, setActiveTool } = useEditorStore.getState();
@@ -85,8 +87,9 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
       if (!document || document.id === before || document.layers.length !== 1) return;
       if (!applyPhotoLayout(layout, document.layers[0]!.id)) return;
       setActiveTool('move');
-      if (files.length > 0) await portsRef.current.placeFiles(files, []);
+      if (photos.files.length + photos.missed.length > 0) await portsRef.current.placeFiles(photos.files, [...photos.missed]);
     },
+    readPhotos: async (photos) => (await import('@/ui/canvas/photoVersionPictures')).photosAsFiles(portsRef.current.otherPhotoPorts, photos),
     readPicture: async (layer, edge) => {
       const { w, h } = layerSourceSize(layer);
       const scale = Math.min(1, edge / Math.max(w, h));

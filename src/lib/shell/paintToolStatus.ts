@@ -35,7 +35,7 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
   ];
 
   switch (activeTool) {
-    case 'brush': case 'pencil': case 'eraser':
+    case 'brush': case 'pencil': case 'eraser': case 'historyBrush':
       break;
     case 'dodgeBurn':
       parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exposure ' + roundedPercent(options.dodgeBurnExposure ?? 50));

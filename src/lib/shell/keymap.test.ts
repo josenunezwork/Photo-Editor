@@ -575,7 +575,7 @@ describe('shortcut search helpers', () => {
   it('counts visible shortcut rows', () => {
     const tools = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Tools');
 
-    expect(countShortcutRows(tools)).toBe(27);
+    expect(countShortcutRows(tools)).toBe(TOOL_IDS.length);
     expect(countShortcutRows([])).toBe(0);
   });
 

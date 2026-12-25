@@ -111,6 +111,7 @@ import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { useHistoryBrushRefusal } from '@/state/historyBrushStore';
 import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, PickerSampleSize, PickerTarget, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS, type VectorShape } from '@/model/VectorContent';
 import { MAX_ROW_STROKE_WIDTH, isLineShape, nextShapeColors } from '@/lib/vector/nextShapePaint';
@@ -239,7 +240,7 @@ export function ToolOptionsBar() {
   // A lock stops edits, not reading: the pick works on a locked layer.
   const pickerLayerSampleAvailability = activeLayer?.type === 'raster' ? 'available' : 'missing';
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand' || activeTool === 'quickSelect';
-  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
+  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'historyBrush' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const isSizedTool = isPaintTool || activeTool === 'quickSelect' || activeTool === 'liquify';
   const quickMaskReroutesTool = quickMaskActive && toolHasFamily(activeTool, 'basic-paint');
   const quickMaskPausesTool = quickMaskActive && QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool);
@@ -282,7 +283,9 @@ export function ToolOptionsBar() {
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
-    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(options.cloneSourceArmed), selectedLayerIds }),
+    pressRefusal: toolPressRefusal({
+      document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(options.cloneSourceArmed), selectedLayerIds, historyRefusal: useHistoryBrushRefusal(),
+    }),
   });
 
   // A tool switch starts its row at the left edge: a person's own scroll (touch

@@ -1,6 +1,7 @@
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import type { LayerCommandBlock } from '@/lib/layer/layerAlign';
 import type { LayerClipboardFormat } from '@/lib/layer/layerCss';
+import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import type { LayerMergeDownActionMeta } from '@/lib/layer/layerMerge';
 import type { LayerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
@@ -76,7 +77,7 @@ const layerColorOptions: Array<{ value: LayerColorLabel; label: string }> = [
 
 export interface LayerMenuContext extends Pick<EditorState,
   'addAdjustmentLayer' | 'alignLayer' | 'centerLayer' | 'centerTextLayer' | 'convertToSmartObject'
-  | 'cropLayerToBounds' | 'duplicateActiveLayer' | 'fillLayerToBounds' | 'fitLayerToBounds' | 'fitTextLayerToBounds'
+  | 'cropLayerToBounds' | 'fillLayerToBounds' | 'fitLayerToBounds' | 'fitTextLayerToBounds'
   | 'fitTextLayerToWidth' | 'groupActiveLayer' | 'isolateLayerVisibility' | 'layerBoundsToSelection' | 'maskClipboard'
   | 'moveActiveLayer' | 'moveActiveLayerToBoundary' | 'rasterizeSmartObject' | 'rasterizeTextLayer'
   | 'rasterizeVectorLayer' | 'resetLayerTransform' | 'selectedLayerIds' | 'selectFromActiveLayerMask'
@@ -164,7 +165,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     canMergeDown, canRasterizeText, canRasterizeVector, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
     canTextToSelection, canVectorPathToSelection, centerLayer, centerTextLayer, collapseAllGroupsMeta,
     convertToSmartObject, copyActiveLayerHandoff, copyActiveTextLayer, copyLayerStackSummary, cropLayerToBounds,
-    deleteLayer, deleteSelectedLayers, document, duplicateActiveLayer, editingSmartObjectContents,
+    deleteLayer, deleteSelectedLayers, document, editingSmartObjectContents,
     expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds, fitTextLayerToBounds,
     fitTextLayerToWidth, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasPhotoLayout, hasSelection,
     isolateLayerVisibility, layerBlocks, layerBoundsToSelection, maskClipboard, mergeDownMeta, mergeDownOrSelection,
@@ -548,7 +549,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
             label: 'Duplicate Selected Layers',
             disabled: selectedLayerIds.length <= 1,
             disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
-            onSelect: () => duplicateActiveLayer(),
+            onSelect: () => requestLayerDuplicate(true, true),
           },
           {
             commandId: 'editor.layer.delete-selected-layers',

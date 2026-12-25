@@ -55,6 +55,13 @@ export const Bandage = createIcon('bandage', [
   ['path', { d: 'M8.3 4L4 8.3M12 7.7L7.7 12' }],
   ['circle', { cx: 8, cy: 8, r: 0.9, ...SOLID }],
 ]);
+/** The brush under the turning-back arrow that stands for History. */
+export const HistoryBrush = createIcon('history-brush', [
+  ['path', { d: 'M13.75 4.25L9.25 8.75' }],
+  ['path', { d: 'M7.1 8.4c-1.7 0-2.65 1.15-2.65 2.6 0 1.02-.42 1.7-1.2 2.3 2.9 1.15 6.4.3 6.4-2.4a2.55 2.55 0 0 0-2.55-2.5Z', ...SOLID }],
+  ['path', { d: 'M1.75 5.75L3.2 4.3A4.9 4.9 0 0 1 9.25 3.6' }],
+  ['path', { d: 'M1.75 2.5V5.75H5' }],
+]);
 export const DodgeBurn = createIcon('dodge-burn', [
   ['circle', { cx: 8, cy: 8, r: 2.75 }],
   ['path', { d: 'M8 5.25a2.75 2.75 0 0 1 0 5.5Z', ...SOLID }],

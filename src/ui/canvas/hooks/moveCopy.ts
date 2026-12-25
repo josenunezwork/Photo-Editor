@@ -2,6 +2,7 @@ import type { MutableRefObject } from 'react';
 
 import { withPhotoFrames } from '@/lib/layer/photoFrame';
 import { replaceLayers, type Document as PhotoDocument } from '@/model/Document';
+import { anyBadge, badgeCopies, loadBadgeCopies } from '@/state/copiedBadges';
 import { useEditorStore } from '@/state/editorStore';
 import { graphicsMemoryNotice } from '@/state/graphicsMemoryNotice';
 import { cloneLayerForest, insertClonesAfterSourceAnchors, normalizeLayerOperationIds, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
@@ -34,6 +35,7 @@ function placed(move: MoveSession, withCopies: PhotoDocument, copyIds: ReadonlyM
 export function showMoveCopy(move: MoveSession, moveRef: MutableRefObject<MoveSession | null>): boolean {
   const bridge = useEditorStore.getState().resourceBridge;
   const rootIds = copiedLayerIds(move);
+  if (anyBadge(move.before, rootIds)) void loadBadgeCopies();
   const { clones, idMap, resourcePairs } = cloneLayerForest(move.before, rootIds);
   const dispose = () => { for (const { target } of resourcePairs) bridge?.disposeLayer(target.id); };
   try {
@@ -64,7 +66,14 @@ export function shownMoveCopy(move: MoveSession, copy: MoveCopy, delta: LocalPoi
 export function keepMoveCopy(move: MoveSession): void {
   const delta = move.marks?.delta;
   if (!delta || (delta.x === 0 && delta.y === 0)) return;
-  useEditorStore.getState().duplicateActiveLayer({
-    moved: { layerIds: copiedLayerIds(move), place: (withCopies, copyIds) => placed(move, withCopies, copyIds, delta) },
-  });
+  const layerIds = copiedLayerIds(move);
+  const keep = () => {
+    const { document, duplicateActiveLayer } = useEditorStore.getState();
+    if (document?.id !== move.before.id) return;
+    duplicateActiveLayer({ moved: { layerIds, place: (withCopies, copyIds) => {
+      const there = placed(move, withCopies, copyIds, delta);
+      return badgeCopies()?.withNextNumbers(there, copyIds) ?? there;
+    } } });
+  };
+  if (anyBadge(move.before, layerIds) && !badgeCopies()) void loadBadgeCopies().then(keep); else keep();
 }

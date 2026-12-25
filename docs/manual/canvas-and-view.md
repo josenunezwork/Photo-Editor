@@ -56,8 +56,9 @@ Guides are thin lines that help to line things up. They are saved in the project
 | Hide them | ⌘; |
 | Get columns with margins, as on a printed page | **Digital layout** near the end of the **Adjust** panel: press **+**, then set columns, gutter and margin |
 
-A layer you move snaps to guides, to the photo's edges and middle, and to other layers. Hold ⌘ while dragging to stop
-that for a moment, or turn off **View ▸ Guides ▸ Snap to Guides** (⇧⌘;).
+A layer you move or size snaps to guides, to the photo's edges and middle, and to other layers; words do it by their
+letters, not by the frame around them. Hold ⌘ while dragging to stop that for a moment, or turn off
+**View ▸ Guides ▸ Snap to Guides** (⇧⌘;).
 
 **View ▸ Pixel Grid** draws a line around every pixel once you are at 800% or closer.
 

@@ -1,4 +1,5 @@
 import type { DrawableKind } from '@/engine/Compositor';
+import { noteEmptyLayer } from '@/lib/document/layerPixelRecord';
 import { documentSelectionToSource } from '@/lib/layer/layerTransform';
 import { replaceLayers, updateLayer, type Document } from '@/model/Document';
 import type { DuplicateLayerOptions, LayerDropPosition, NewGroupOptions, NewLayerOptions } from '@/model/EditorValueTypes';
@@ -106,10 +107,11 @@ export interface LayerStackSlicePorts<State extends LayerStackSliceState> {
   changeLayerVisibility: (buildNext: (document: Document) => Document) => void;
   /** Refuses, with the store's one-shot warning, a change that would exceed the document byte budget. */
   admitDocumentGrowthOrWarn: (before: Document, after: Document) => boolean;
+  renderTextLayerPixels: (layer: Layer) => void;
 }
 
 export function createLayerStackSlice<State extends LayerStackSliceState>(ports: LayerStackSlicePorts<State>): LayerStackSlice {
-  const { get, settlePendingStroke, runDocumentCommand, setGroupsCollapsed, changeLayerVisibility, admitDocumentGrowthOrWarn } = ports;
+  const { get, settlePendingStroke, runDocumentCommand, setGroupsCollapsed, changeLayerVisibility, admitDocumentGrowthOrWarn, renderTextLayerPixels } = ports;
   // The visibility every layer had before the last solo, kept in memory only. It is reused only
   // while the stack still shows exactly what that solo produced; otherwise solo-off shows all.
   let soloRestore = null as {
@@ -285,6 +287,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) {
         return;
       }
+      if (fill === 'transparent') noteEmptyLayer(before.id, layer.id);
 
       runDocumentCommand(
         'Add layer',
@@ -391,7 +394,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
           const withCopies = replaceLayers(document, layersWithClones, activeCloneId ?? document.activeLayerId);
           return options.moved ? options.moved.place(withCopies, idMap) : withCopies;
         },
-        () => {
+        (_before, after) => {
           const bridge = get().resourceBridge;
           const allocatedIds: string[] = [];
 
@@ -400,7 +403,12 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
               // Track before the call: a WebGL upload can throw after the
               // destination texture has already been inserted into the map.
               allocatedIds.push(pair.target.id);
-              bridge?.duplicateLayer(pair.sourceId, pair.target);
+              const copy = findLayerById(after.layers, pair.target.id) ?? pair.target;
+              const from = layerSourceSize(pair.target), to = layerSourceSize(copy);
+              // Other words can need more room than the layer they were copied with.
+              if (from.w === to.w && from.h === to.h) bridge?.duplicateLayer(pair.sourceId, pair.target);
+              else bridge?.createLayer(copy);
+              if (copy.text !== pair.target.text) renderTextLayerPixels(copy);
             }
           } catch (error) {
             for (const id of allocatedIds) {

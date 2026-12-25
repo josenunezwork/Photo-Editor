@@ -273,7 +273,8 @@ import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
-import { holdKeyForNextPhoto, isPasteChord, notePhotoLeaving, PRESS_REFUSED_POLICY, pressKeyHeldForNextPhoto, pressRefusedNotice } from '@/ui/canvas/keyHeldForNextPhoto';
+import { EDIT_AFTER_LOST_CLICK_NOTICE, holdKeyForNextPhoto, isEditAfterLostClick, isPasteChord, notePhotoLeaving, PRESS_REFUSED_POLICY, pressKeyHeldForNextPhoto, pressRefusedNotice } from '@/ui/canvas/keyHeldForNextPhoto';
+import { graphicsCaughtUp } from '@/ui/canvas/hooks/graphicsCaughtUp';
 import { useWindowTitle } from '@/ui/canvas/hooks/useWindowTitle';
 import { closePressedMeanwhile, photoPressedMeanwhile } from '@/ui/canvas/photoPressedMeanwhile';
 import { closePhotoWhenFree, goToPhoto } from '@/ui/layout/stepPhoto';
@@ -1374,18 +1375,32 @@ export function CanvasView() {
     publishDocumentTabsBusyToAppFrame(documentTabsBusy);
     if (!documentTabsBusy && dirtyRef.current) scheduleRenderRef.current();
     if (documentTabsBusy) return undefined;
-    const timer = window.setTimeout(() => { if (!tabOperationBusyRef.current) pressKeyHeldForNextPhoto(contextRestoreNoticeRef.current); }, 0);
-    return () => window.clearTimeout(timer);
+    const nextChange = new AbortController();
+    const timer = window.setTimeout(() => {
+      // A click asks the graphics card for a pixel, and would hold the window until the card has the whole photo.
+      void graphicsCaughtUp(compositorRef.current && canvasRef.current, nextChange.signal).then(() => {
+        if (!nextChange.signal.aborted && !tabOperationBusyRef.current) pressKeyHeldForNextPhoto(contextRestoreNoticeRef.current);
+      });
+    }, 0);
+    return () => { window.clearTimeout(timer); nextChange.abort(); };
   }, [documentTabsBusy, tabOperationBusyRef]);
 
   const photoOpenerRef = useRef<{ closeDocumentTab: (tabId: string) => Promise<void>; switchDocumentTab: (tabId: string) => Promise<void> } | null>(null);
   useEffect(() => {
     const blockUserInputDuringTabTransition = (event: Event) => {
+      if (!tabOperationBusyRef.current) {
+        // What still waits was pressed before this, so it goes first.
+        pressKeyHeldForNextPhoto(contextRestoreNoticeRef.current);
+        if (!isEditAfterLostClick(event)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        contextRestoreNoticeRef.current?.(EDIT_AFTER_LOST_CLICK_NOTICE, PRESS_REFUSED_POLICY);
+        return;
+      }
       // A paste is aimed at the text nearest the last click, not at the keyboard (`useCanvasKeyboardInteraction`).
       const target = event.type === 'paste' ? globalThis.document.activeElement : event.target;
       if (
-        !tabOperationBusyRef.current
-        || isAutomationWorkspaceTarget(target)
+        isAutomationWorkspaceTarget(target)
         // R116: a modal confirmation opened by automation portals to document.body, a
         // sibling of the automation boundary. Its keys and clicks cannot reach the
         // isolated document (the dialog is modal and the editor keymap already yields
@@ -3339,6 +3354,7 @@ export function CanvasView() {
                 || tool === 'smudge'
                 || tool === 'blurSharpen'
                 || tool === 'heal'
+                || tool === 'historyBrush'
               )
             ) {
               const targetKind = liveState.activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
@@ -4160,7 +4176,7 @@ export function CanvasView() {
       // which sources actually moved; anything it cannot prove is re-read.
       const maskKey = (layer: Layer) => JSON.stringify(layer.hasMask ? [layer.maskProperties,
         layer.type !== 'raster' || layer.maskProperties?.offset ? [layer.offset, layer.size, layer.rotation, layer.quad] : null] : null);
-      void import('@/engine/layerThumbnailRetention').then(({ layerThumbnailSize, retainLayerThumbnailsAsync }) => (
+      void graphicsCaughtUp(canvasRef.current, controller.signal).then(() => import('@/engine/layerThumbnailRetention')).then(({ layerThumbnailSize, retainLayerThumbnailsAsync }) => (
         controller.signal.aborted || useEditorStore.getState().document !== current || compositorRef.current !== compositor ? null : retainLayerThumbnailsAsync<ThumbnailWitness>(
         current.layers.map((layer) => layer.id),
         retention.entries,
@@ -7443,8 +7459,9 @@ export function CanvasView() {
         editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast })));
     } catch { showToast(REVERT_COPY.failed, 'error'); }
   }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
+  const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   const { fileDrag, frameDropEvents, framesUnderDrag, openFrameAt, photoLayouts } = usePhotoFrames({
-    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, handleCanvasDrop, placeFilePicker, placeFiles,
+    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, handleCanvasDrop, otherPhotoPorts, placeFilePicker, placeFiles,
   });
   useLaunchedFiles(openFileByMode, openFileList, showToast);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
@@ -7588,7 +7605,6 @@ export function CanvasView() {
 
   useLayerCarryActions({ switchDocumentTab, copyLayersToPhoto });
 
-  const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   useAgentCanvasGateway({
     activeDocumentTabId,
     documentTabs,
@@ -7614,6 +7630,7 @@ export function CanvasView() {
       copyShownPhoto: () => (compositorRef.current?.isContextLost() === false ? copyShownPhoto(canvasRef, dirtyRef, renderNowRef.current) : null),
       drawPhotoPart: async (document, asked, scale, isWanted) => (await import('./photoVersionPictures')).drawPhotoPart(otherPhotoPorts, document, asked, scale, () => isWanted() && !sourceDocumentEditIsActive()),
       drawPhotoVersions: async (versions, longEdge) => (await import('./photoVersionPictures')).drawPhotoVersions(otherPhotoPorts, versions, longEdge),
+      measurePhoto: async (photo, work) => (await import('./photoVersionPictures')).measurePhoto(otherPhotoPorts, photo, work),
       refreshTabPictures: async (tabIds) => (await import('./photoVersionPictures')).refreshTabPictures(otherPhotoPorts, tabIds),
       previewAskSetLook: async (document, look, mode) => {
         const renderer = compositorRef.current;

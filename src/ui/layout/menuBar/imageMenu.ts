@@ -1,5 +1,5 @@
 import type { OpCategory } from '@/engine/ops/registry';
-import { openAnotherSize } from '@/lib/shell/anotherSizeState';
+import { openAnotherSize, updateSizes } from '@/lib/shell/anotherSizeState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -56,6 +56,7 @@ export interface ImageMenuContext extends Pick<EditorState,
   hasMatchColorReference: boolean;
   hasRasterBelow: boolean;
   hasSelection: boolean;
+  hasSizeNews: boolean;
   menuEffectPreview: ReturnType<typeof useMenuEffectPreviewBindings>;
   opItemsForCategories: (categories: OpCategory[]) => DropdownItem[];
   cropToSelection: () => void;
@@ -77,7 +78,7 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     bakedFilterAvailability, bakedFilterRefusal, canAddEffect, canCutPixels, flipDocument, hasDocument,
-    hasMatchColorReference, hasRasterBelow, hasSelection, menuEffectPreview, cropToSelection, openFilterDialog,
+    hasMatchColorReference, hasRasterBelow, hasSelection, hasSizeNews, menuEffectPreview, cropToSelection, openFilterDialog,
     flattenImage, opItemsForCategories, paletteDisabledReason, rotateDocument, setCanvasDialogOpen,
     setCasDialogOpen, setRotateDialogOpen, setScaleDialogOpen, setTrimDialogOpen,
   } = context;
@@ -144,6 +145,8 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
       { label: 'Image Size…', opensDialog: true, shortcut: SHORTCUTS.imageSize, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
       { label: 'Canvas Size…', opensDialog: true, shortcut: SHORTCUTS.canvasSize, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
       { label: 'Same in Another Size…', commandId: 'editor.image.same-in-another-size', humanOnly: true, opensDialog: true, sideEffect: 'external', disabled: !hasDocument, onSelect: openAnotherSize },
+      { label: 'Update Sizes', commandId: 'editor.image.update-sizes', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasSizeNews,
+        disabledReason: 'Every size is up to date', onSelect: updateSizes },
       { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
       {
         label: 'Rotate & Flip',

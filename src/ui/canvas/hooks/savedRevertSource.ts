@@ -6,6 +6,7 @@
  * from, or last saved to. Only a `File` reference is kept, in memory, never pixels. This is not the reopen source in
  * `contextReopenSources.ts`: that one leaves as soon as a GPU checkpoint covers the document, and never follows a save.
  */
+import { prunePixelRecords } from '@/lib/document/layerPixelRecord';
 import { chosenBefore } from '@/lib/effect/chosenBefore';
 import { pruneOpenedPhotos } from '@/lib/effect/openedPhoto';
 import type { LibraryProject } from '@/lib/library/types';
@@ -17,6 +18,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { documentShowsUnsaved, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentsAtOpen, useProjectDocumentLinkStore, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import type { ContextReopenSource } from './contextReopenSources';
+import { pruneOpenedLayers } from './openedLayers';
 
 export type SavedRevertFile = Extract<ContextReopenSource, { readonly file: File }>;
 
@@ -57,6 +59,8 @@ export function savedRevertFileFor(documentId: string): SavedRevertFile | null {
 export function pruneSavedRevertFiles(liveDocumentIds: ReadonlySet<string>): void {
   for (const id of [...savedFiles.keys()]) if (!liveDocumentIds.has(id)) savedFiles.delete(id);
   pruneOpenedPhotos(liveDocumentIds);
+  pruneOpenedLayers(liveDocumentIds);
+  prunePixelRecords(liveDocumentIds);
   const chosen = chosenBefore.getState().chosen;
   if (chosen && !liveDocumentIds.has(chosen.documentId)) chosenBefore.setState({ chosen: null });
 }

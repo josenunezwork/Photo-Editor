@@ -85,6 +85,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'make marketplace-ready images': 'marketplace amazon etsy ebay walmart shopify product listing catalog packshot white background batch',
   'canvas size': 'resize extend border dimensions padding',
   'same in another size': 'banner story square portrait post other sizes resize for social instagram adapt layout magic',
+  'update sizes': 'sync linked sizes bring change to all square story banner everywhere same change propagate',
   'flip horizontal': 'mirror reflect',
   'flip vertical': 'mirror reflect',
   'rotate 90° cw': 'turn orientation clockwise right cw',
@@ -369,6 +370,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   gradient: 'blend ramp fade gradient',
   clone: 'stamp heal retouch duplicate clone',
   'healing brush': 'heal spot repair blemish fix retouch seamless poisson healing brush',
+  'history brush': 'bring back restore undo here revert recover put back original as opened before this place part',
   // Both labels are spoken with "and" and written with a slash, so the spelled-out
   // phrase leads the value: it is the only route from what a user types to the tool.
   'dodge / burn': 'dodge and burn lighten darken exposure range highlights midtones shadows',

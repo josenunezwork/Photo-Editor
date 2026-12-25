@@ -147,6 +147,8 @@ import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { useCanvasDragUndo } from './useCanvasDragUndo';
 import { useHealWasmPreload } from './useHealWasmPreload';
+import { useHistoryBrushPixels } from './useHistoryBrushPixels';
+import { useHistoryBrushRefusal } from '@/state/historyBrushStore';
 import { createSmoother, flushSmoother, smoothPath } from '@/tools/paint/strokeSmoothing';
 import {
   type SmudgeOptions,
@@ -286,6 +288,7 @@ import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
   CanvasInteraction,
   GuideDragSession,
+  CloneSession,
   LiquifySession,
   MagneticLassoInteraction,
   PanState,
@@ -1772,6 +1775,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const healEdgeReadoutRef = useRef<HTMLDivElement | null>(null);
   const healHoverPointRef = useRef<LocalPoint | null>(null);
   useHealWasmPreload(activeTool);
+  useHistoryBrushPixels(activeTool, compositorRef);
   const healPausedForQuickMask = useEditorStore((state) => activeTool === 'heal' && state.quickMaskActive);
   const queueHealRefusal = useCallback((message: string, action?: ToastAction, offLayer = false) => {
     const session = healStrokeRef.current;
@@ -1851,11 +1855,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const cloneSourceSet = useEditorStore((state) => readsSource && cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   const moveAutoSelect = toolOptions.moveAutoSelect;
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
+  const historyRefusal = useHistoryBrushRefusal();
   const pressBlock = useMemo(() => toolPressBlock({
     activeTool, document, activeEditTarget, quickMaskActive, settingSource, altKey: modifierKeys.altKey,
     pickerSampleMerged: toolOptions.pickerSampleMerged, spotPointArmed,
-    moveAutoSelect, guidesShown: showGuides, cloneSourceSet: readsSource ? cloneSourceSet : undefined, healSampled, selectedLayerIds,
-  }), [activeEditTarget, activeTool, cloneSourceSet, document, healSampled, modifierKeys.altKey, moveAutoSelect, readsSource, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
+    moveAutoSelect, guidesShown: showGuides, cloneSourceSet: readsSource ? cloneSourceSet : undefined, healSampled, selectedLayerIds, historyRefusal,
+  }), [activeEditTarget, activeTool, cloneSourceSet, document, healSampled, historyRefusal, modifierKeys.altKey, moveAutoSelect, readsSource, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   // A resize drag shows its ring even where a press would be refused: it changes the brush, not the photo.
@@ -2169,7 +2174,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [commitCompletedResourceCommand, commitRegionTileCommand, getDrawableTarget, straightPaintGesture]);
 
   const beginClone = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, mode: 'clone' | 'heal' = 'clone') => {
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, mode: CloneSession['mode'] = 'clone') => {
       if (mode === 'heal') {
         void preloadHealWasm(); // idempotent: covers a stroke that starts before the tool-activation load finished
         const current = useEditorStore.getState();
@@ -4465,11 +4470,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     else bridge?.restoreLayer(stroke.backupId, stroke.layerId);
     bridge?.disposeBackup(stroke.backupId);
     strokeRef.current = null;
+    letGoStrokeSettings();
     dirtyRef.current = true;
     const container = containerRef.current;
     if (container?.hasPointerCapture(stroke.pointerId)) container.releasePointerCapture(stroke.pointerId);
     return true;
-  }, [containerRef, dirtyRef, retireGradientGesture, straightPaintGesture, strokeRef]);
+  }, [containerRef, dirtyRef, letGoStrokeSettings, retireGradientGesture, straightPaintGesture, strokeRef]);
 
   // A stroke whose pointer is still down. A released heal still waiting on its
   // dabs already owns its History entry, so it is not live.
@@ -5200,15 +5206,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (activeTool === 'blurSharpen' || activeTool === 'smudge') {
+    if (activeTool === 'blurSharpen' || activeTool === 'smudge' || activeTool === 'historyBrush') {
       const participates = event.button === 0 && (event.pointerType === 'mouse' || event.pointerType === 'pen');
       const segmentStart = participates ? straightPaintGesture?.prepare(event, docPoint) ?? null : null;
       const start = segmentStart ?? docPoint;
-      if (activeTool === 'blurSharpen' ? beginConvolve(event, start) : beginSmudge(event, start)) {
-        const session = convolveRef.current ?? smudgeRef.current;
+      if (activeTool === 'blurSharpen' ? beginConvolve(event, start) : activeTool === 'smudge' ? beginSmudge(event, start) : beginClone(event, start, 'history')) {
+        const session = convolveRef.current ?? smudgeRef.current ?? cloneRef.current;
         if (segmentStart && session) {
           session.straightSegment = true;
-          if (!continueConvolve(event, docPoint)) continueSmudge(event, docPoint);
+          if (!continueConvolve(event, docPoint) && !continueClone(event, docPoint)) continueSmudge(event, docPoint);
         }
         event.currentTarget.setPointerCapture(event.pointerId);
         event.preventDefault();

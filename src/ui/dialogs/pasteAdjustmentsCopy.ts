@@ -10,6 +10,8 @@ export const PASTE_ADJUSTMENTS_COPY = {
   after: 'After',
   openNow: 'On screen',
   noPicture: 'No preview',
+  measuredHere: 'Measured again on this photo',
+  measuredOnEach: 'Measured again on each photo',
   staysBehind: 'Crop, painting and masks stay with each photo.',
   selectAll: 'Select all',
   selectNone: 'Select none',
@@ -38,7 +40,7 @@ export function boundReasonText(reason: PhotoBoundReason, photoName: string): st
   return `Changed only part of ${photo}; here it covers the whole photo`;
 }
 
-export type PasteRefusal = Extract<AdjustmentsPasted, { ok: false }>['reason'] | 'unfinished' | 'opening' | 'memory' | 'changed';
+export type PasteRefusal = Extract<AdjustmentsPasted, { ok: false }>['reason'] | 'unfinished' | 'opening' | 'memory' | 'changed' | 'no-need' | 'unread';
 
 export const PASTE_REFUSAL_TEXT: Record<PasteRefusal, string> = {
   'no-picture': 'Has no picture layer to adjust',
@@ -49,10 +51,13 @@ export const PASTE_REFUSAL_TEXT: Record<PasteRefusal, string> = {
   opening: 'Is still opening at full size',
   memory: 'Needs more memory than this photo may use',
   changed: 'Changed while pasting',
+  'no-need': 'Needs no correction',
+  unread: 'Could not be measured. Try again, or untick what is measured',
 };
 
 export const pasteActionLabel = (photos: number, onlyThis: boolean): string =>
   (onlyThis ? 'Paste' : `Paste to ${countNoun(photos, 'Photo')}`);
+export const PASTING_LABEL = 'Pasting…';
 
 export const copiedText = (count: number): string => `Copied ${countNoun(count, 'adjustment')}`;
 export const copiedOpenNextText = (count: number): string => `${copiedText(count)}. Open the photos that should get ${count === 1 ? 'it' : 'them'}, then paste`;

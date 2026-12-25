@@ -23,6 +23,7 @@ keys, `data-` attributes and chunk names keep their older words, because changin
 | Crop frame | The box the Crop tool draws, with shade, grid and grips (`cropFramePainters.ts`) | `src/ui/canvas/overlay/` | geometry frame |
 | Brush ring | The circle at the pointer that shows size and softness. `brushCursorRing.ts` measures it, `brushRingPainter.ts` draws it | `src/lib/shell/`, `src/ui/canvas/overlay/` | brush HUD, brush ring metrics |
 | Photo frame | A shape a photo is seen through; several in a pattern are a photo layout | `src/lib/layer/`, `src/state/slices/photoFrameSlice.ts` | layout frame (that is guide data), collage |
+| Sizes of a picture | The picture and what **Same in Another Size** made from it. They share a size link (`src/model/SizeLink.ts`); the size that has a change is the giver, one that lacks it is behind | `src/ui/canvas/another-size-lazy/`, `src/lib/document/` | variants, linked copies |
 | Badge | A price or a few words on a drawn shape: a group with one live shape and one live text | `src/ui/badges/`, `src/lib/badge/`, `src/model/shapeWithWords.ts` | a count or mark on a control |
 | Adjust panel | The panel with the selected layer's settings and its adjustments (`AdjustPanel.tsx`) | `src/ui/panels/`, `src/ui/panels/adjust/` | Properties panel, inspector |
 | Adjustments list | The adjustments on the selected layer, applied from top to bottom | `src/ui/panels/adjust/` | effect workspace |
@@ -32,6 +33,7 @@ keys, `data-` attributes and chunk names keep their older words, because changin
 | Filter dialog | The window a filter opens from the Filter menu, with its preview and loupe | `src/ui/dialogs/` | photo action |
 | History | The steps of one document that Undo, Redo and the History panel walk through | `src/state/`, `src/ui/panels/` | |
 | Bookmark (History) | A name a person gives to one step. It lasts for the session and holds no picture | `src/lib/history/`, `src/ui/panels/` | snapshot: that is a captured copy |
+| History Brush | Paints a place of the chosen layer back as it was when the photo was opened. `historyBrushPixels.ts` keeps those pixels, `layerPixelRecord.ts` knows how they were laid out anew since | `src/ui/canvas/hooks/`, `src/lib/document/` | |
 | Save These Steps | The dialog that turns steps of the History into an automation (`SaveStepsDialog.tsx`) | `src/ui/panels/` | history recipe recorder |
 | Open Documents | The list of all open documents (`OpenDocumentsDialog`) | `src/ui/layout/` | document navigator: the Navigator is the map of the photo |
 | Recent files | The names of files opened before; no pictures (`recentFiles.ts`) | `src/lib/recent/` | a bare "recent" |
