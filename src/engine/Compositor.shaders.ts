@@ -353,29 +353,36 @@ vec4 documentColor(vec2 uv) {
   return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a / total) : vec4(0.0);
 }
 
-// Where a point of the photo lies in the inspected mask, in mask pixels from its top left.
+// Where a point of the photo lies in the inspected mask, in mask pixels from its top left. Quick Mask shows the selection,
+// which lies on the photo pixel by pixel.
 vec2 maskPoint(vec2 at) {
+  if (uMaskView == 3) return at;
   vec3 mapped = uDocumentToMask * vec3(at, 1.0);
   return mapped.z > 0.0 ? mapped.xy / mapped.z : vec2(-1.0);
 }
 
 // How much the inspected mask lets through under one screen pixel. Zoomed out that is the average of all that lies there,
 // as it is for the photo (documentColor); a single read drew every edge in steps. Outside its own rectangle a mask hides.
+// A mask's rows run from the bottom, a selection's from the top. quickMaskOverlay.ts takes the same sum during a stroke.
 float inspectedCoverage(vec2 at) {
+  bool selection = uMaskView == 3;
+  if (selection && uMaskSize.x < 1.0) return 0.0;
   float side = 0.5 / (uZoom * uDevicePixelRatio);
-  vec2 low = max(at - side, vec2(0.0)), high = min(at + side, uDocumentSize), middle = 0.5 * (low + high);
+  // Cut off at the photo's border, but never to less than one of its pixels.
+  vec2 low = clamp(at - side, vec2(0.0), uDocumentSize - 1.0), high = clamp(at + side, vec2(1.0), uDocumentSize), middle = 0.5 * (low + high);
   vec2 across = maskPoint(vec2(high.x, middle.y)) - maskPoint(vec2(low.x, middle.y));
   vec2 down = maskPoint(vec2(middle.x, high.y)) - maskPoint(vec2(middle.x, low.y));
   vec2 span = vec2(length(vec2(across.x, down.x)), length(vec2(across.y, down.y)));
   if (max(span.x, span.y) < 1.01) {
     vec2 px = maskPoint(at);
-    bool inside = all(greaterThanEqual(px, vec2(0.0))) && all(lessThan(px, uMaskSize));
-    return inside ? texture(uInspectMask, vec2(px.x / uMaskSize.x, 1.0 - px.y / uMaskSize.y)).r : 0.0;
+    if (any(lessThan(px, vec2(0.0))) || any(greaterThanEqual(px, uMaskSize))) return 0.0;
+    if (selection) return clamp(texelFetch(uInspectMask, ivec2(px), 0).r, 0.0, 1.0);
+    return texture(uInspectMask, vec2(px.x / uMaskSize.x, 1.0 - px.y / uMaskSize.y)).r;
   }
   ivec2 size = textureSize(uInspectMask, 0);
   vec2 texels = vec2(size) / uMaskSize, centre = maskPoint(middle) * texels, reach = 0.5 * max(span * texels, vec2(1.0));
   ivec2 from = ivec2(floor(centre - reach)), to = ivec2(ceil(centre + reach)) - 1;
-  int stride = max(1, int(ceil(max(reach.x, reach.y) / 4.0)));
+  int stride = max(1, int(ceil(max(reach.x, reach.y) / (selection ? 2.5 : 4.0) - 0.01)));
   float sum = 0.0;
   float total = 0.0;
   for (int y = from.y; y <= to.y; y += stride) {
@@ -383,7 +390,8 @@ float inspectedCoverage(vec2 at) {
     for (int x = from.x; x <= to.x; x += stride) {
       float weight = rows * (min(centre.x + reach.x, float(x + 1)) - max(centre.x - reach.x, float(x)));
       total += weight;
-      if (x >= 0 && y >= 0 && x < size.x && y < size.y) sum += texelFetch(uInspectMask, ivec2(x, size.y - 1 - y), 0).r * weight;
+      if (x < 0 || y < 0 || x >= size.x || y >= size.y) continue;
+      sum += clamp(texelFetch(uInspectMask, ivec2(x, selection ? y : size.y - 1 - y), 0).r, 0.0, 1.0) * weight;
     }
   }
   return sum / total;
@@ -437,13 +445,8 @@ void main() {
   }
 
   if (uMaskView == 3) {
-    // Quick Mask: the tint at (1 - coverage) * 0.5 over the display colour, as uMaskView == 2
-    // does for a layer mask. Selection rows live in top-down document order (y = 0 is the top row),
-    // and floor(imagePx) matches quickMaskOverlay.ts pixel alignment.
-    ivec2 docPx = ivec2(floor(imagePx));
-    ivec2 selSize = ivec2(uMaskSize);
-    bool insideSel = docPx.x >= 0 && docPx.y >= 0 && docPx.x < selSize.x && docPx.y < selSize.y;
-    float coverage = insideSel ? clamp(texelFetch(uInspectMask, docPx, 0).r, 0.0, 1.0) : 0.0;
+    // Quick Mask: the tint at (1 - coverage) * 0.5 over the display colour, as uMaskView == 2 does for a layer mask.
+    float coverage = inspectedCoverage(imagePx);
     outColor = vec4(mix(display, uMaskTint, (1.0 - coverage) * 0.5), 1.0);
     return;
   }
