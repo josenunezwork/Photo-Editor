@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, type Document } from '@/model/Document';
 import { createRasterLayer, createTextContent } from '@/model/Layer';
 
 import { documentInAnotherSize, planAnotherSize, type GroundFit } from './sameInAnotherSize';
+import { isSameIn, linkHavingGiven, linkToGive, linkWithNews, newsFor, type SizeInHand } from './sizeNews';
 
 const part = (name: string, x: number, y: number, width: number, height: number) => createRasterLayer({ id: name, name, width, height, offset: { x, y } });
 
@@ -96,5 +97,46 @@ describe('the same picture in another size', () => {
     const whole = inSize(1080, 1080, 'whole', photo);
     expect([whole.box.photo, whole.plan.needsFill]).toEqual([{ x: 0, y: 180, w: 1080, h: 720 }, true]);
     expect(inSize(1080, 1080, 'cover', photo).plan.needsFill).toBe(false);
+  });
+});
+
+describe('two sizes of one picture', () => {
+  const pixels = () => ({ picture: '', mask: '' });
+  const inHand = (document: Document): SizeInHand => ({ document, link: document.sizeLink!, pixels });
+  const say = (document: Document, content: string): Document => ({ ...document, layers: document.layers.map((layer) => ({ ...layer, text: { ...layer.text!, content } })) });
+  const heard = (a: Document, b: Document) => [newsFor(inHand(a), inHand(b)), newsFor(inHand(b), inHand(a))].map((news) => news.map(({ kind }) => kind));
+
+  it('hears of each change once, of a date that comes back too, and never takes one side where both were changed', () => {
+    const words = { ...part('date', 0, 0, 400, 80), text: { ...createTextContent(400, 80), content: '21 June' } };
+    let poster: Document = { ...createBlankDocument(800, 1200, 'Poster'), layers: [words] };
+    poster = { ...poster, sizeLink: linkToGive(poster, pixels, { family: 'family', size: 'poster' }) };
+    let square: Document = { ...poster, id: 'square', height: 800, sizeLink: { ...poster.sizeLink!, size: 'square' } };
+    expect(heard(poster, square)).toEqual([[], []]);
+    for (const date of ['28 June', '21 June', '28 June']) {
+      poster = say(poster, date);
+      expect(heard(poster, square)).toEqual([['part'], []]);
+      const after = say(square, date), giver = inHand(poster), before = inHand(square);
+      square = { ...after, sizeLink: linkWithNews(giver, before, inHand(after), newsFor(giver, before)) };
+      poster = { ...poster, sizeLink: linkHavingGiven(giver) };
+      expect(heard(poster, square)).toEqual([[], []]);
+    }
+    square = say(square, '5 July');
+    expect(heard(poster, square)).toEqual([[], ['part']]);
+    poster = say(poster, '12 July');
+    expect(heard(poster, square)).toEqual([['both'], ['both']]);
+    // Asked about and left as each has it: both are quiet until the poster changes again.
+    const giver = inHand(poster), mine = inHand(square);
+    square = { ...square, sizeLink: linkWithNews(giver, mine, mine, [], newsFor(giver, mine)) };
+    poster = { ...poster, sizeLink: linkHavingGiven(giver) };
+    expect(heard(poster, square)).toEqual([[], []]);
+    expect(heard(say(poster, '19 July'), square)).toEqual([['both'], []]);
+    // A line taken out of the poster is not taken from the square, where a person had written another date.
+    expect(newsFor(inHand({ ...poster, layers: [] }), inHand(square))).toMatchObject([{ kind: 'gone', changedHere: true }]);
+    // The date the square had kept to itself, and now chosen for all, is no longer its own only.
+    expect(isSameIn(inHand(poster), inHand(square), 'date', null)).toBe(false);
+    const given = { ...square, sizeLink: linkHavingGiven(inHand(square), () => true) };
+    expect(heard(given, poster)).toEqual([['part'], []]);
+    // It stays a person's own also once it was given: the others may have been undone since.
+    expect(newsFor(inHand({ ...poster, layers: [] }), inHand(given))).toMatchObject([{ kind: 'gone', changedHere: true }]);
   });
 });

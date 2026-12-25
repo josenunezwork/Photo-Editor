@@ -195,6 +195,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Save', shortcut: SHORTCUTS.save },
       { action: 'Save Project As', shortcut: SAVE_AS_SHORTCUT },
       { action: EXPORT_IMAGE_COPY.title, shortcut: SHORTCUTS.export },
+      { action: 'Export alternate', shortcut: commandKeyLabel('editor.file.export-as')! },
       { action: 'Quick Export', shortcut: SHORTCUTS.quickExport },
     ],
   },
@@ -234,6 +235,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Auto Contrast', shortcut: commandKeyLabel('editor.image.auto-contrast')! },
       { action: 'Auto Color', shortcut: commandKeyLabel('editor.image.auto-color')! },
       { action: 'Content-Aware Scale', shortcut: commandKeyLabel('editor.image.content-aware-scale')! },
+      { action: 'Lens Correction', shortcut: commandKeyLabel('editor.filter.lens-correction')! },
       { action: 'Repeat last filter with the same settings', shortcut: SHORTCUTS.repeatLastFilter },
     ],
   },
@@ -389,6 +391,7 @@ const EDITOR_SECTION_ORDER: readonly string[] = [
 const SECOND_KEY_ROWS: Readonly<Record<string, string>> = {
   'Keyboard shortcuts (alternate)': 'Keyboard shortcuts',
   'Redo alternate': 'Redo',
+  'Export alternate': EXPORT_IMAGE_COPY.title,
 };
 
 function joinSecondKeys(section: ShortcutHelpSection): ShortcutHelpSection {

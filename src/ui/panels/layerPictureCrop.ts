@@ -40,13 +40,12 @@ async function readCrop(url: string): Promise<LayerPictureCrop | null> {
   const image = new Image();
   image.src = url;
   await image.decode();
-  const canvas = document.createElement('canvas');
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const { naturalHeight: height, naturalWidth: width } = image;
+  // Not a <canvas>: on a Mac the first one made for reading can hold the whole window still for seconds.
+  const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
   if (!context) return null;
   context.drawImage(image, 0, 0);
-  const { data, height, width } = context.getImageData(0, 0, canvas.width, canvas.height);
+  const { data } = context.getImageData(0, 0, width, height);
   return layerPictureCropOf((x, y) => data[(y * width + x) * 4 + 3]!, width, height);
 }
 

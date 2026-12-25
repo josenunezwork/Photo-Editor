@@ -1,4 +1,4 @@
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText, shortenName } from '@/lib/shell/copyFormat';
 
 export const ANOTHER_SIZE_COPY = {
   title: 'Same in Another Size',
@@ -17,4 +17,27 @@ export const ANOTHER_SIZE_COPY = {
   failed: (name: string) => `${name} could not be made. The photo is unchanged; try again.`,
   noRoom: (left: number) => (left > 0 ? `There is room for ${countNoun(left, 'more tab')}. Close some, or choose fewer sizes.` : 'All tabs are in use. Close one first.'),
   card: (name: string, width: number, height: number) => `${name}, ${dimensionText(width, height)}`,
+} as const;
+
+/** Two names in full, more of them as a number. */
+const named = (titles: readonly string[]): string => (titles.length > 2 ? countNoun(titles.length, 'size') : titles.map((title) => shortenName(title, 28)).join(' and '));
+
+export const SIZE_NEWS_COPY = {
+  step: (from: string) => `Update from ${shortenName(from, 28)}`,
+  title: 'Update Sizes',
+  hint: 'Changed in more than one size. Choose the one that all of them get.',
+  each: 'Leave each as it is',
+  takenOut: 'Taken out',
+  sizes: (titles: readonly string[]) => titles.map((title) => shortenName(title, 28)).join(', ').replace(/, (?!.*, )/u, ' and '),
+  updated: (titles: readonly string[]) => `${named(titles)} updated`,
+  takenBack: (titles: readonly string[], kept: number) => (titles.length === 0 ? (kept > 0 ? 'Changed since. Use Undo in each size.' : 'Already undone')
+    : `${named(titles)} as before` + (kept > 0 ? `. ${countNoun(kept, 'size')} changed since; use Undo there.` : '')),
+  undo: 'Undo',
+  undoAll: 'Undo All',
+  nothing: 'Every open size is up to date',
+  busy: 'Finish the edit in progress first.',
+  wait: 'Wait until the photo has opened, then try again',
+  closed: 'Closed meanwhile',
+  changed: 'Changed meanwhile. Update it again.',
+  failed: 'Could not be updated. Nothing was changed there; try again.',
 } as const;

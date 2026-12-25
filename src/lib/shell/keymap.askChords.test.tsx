@@ -72,3 +72,25 @@ it('saves, exports and searches while the cursor is in a text field, and leaves 
   expect([save, openExport, toggleCommandPalette].map(call => call.mock.calls.length)).toEqual([2, 2, 2]);
   expect(documentUndo).not.toHaveBeenCalled();
 });
+
+it('keeps Photoshop’s key for Export As from the browser, which would close all its windows, also where it does nothing', () => {
+  const runCommand = vi.fn();
+  function Host({ dialog = false }: { dialog?: boolean }) {
+    useGlobalKeymap(null, {
+      runCommand, toggleCommandPalette: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), openExport: vi.fn(), openMergeDown: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    const button = <button type="button">Here</button>;
+    return dialog ? <div role="dialog">{button}</div> : button;
+  }
+  const isTaken = () => !fireEvent.keyDown(screen.getByRole('button', { name: 'Here' }), { key: 'W', code: 'KeyW', altKey: true, ctrlKey: true, shiftKey: true });
+  useEditorStore.setState({ hubOpen: false });
+  const { rerender } = render(<Host dialog />);
+  expect(isTaken()).toBe(true);
+  rerender(<Host />);
+  useEditorStore.setState({ hubOpen: true });
+  expect(isTaken()).toBe(true);
+  expect(runCommand).not.toHaveBeenCalled();
+  useEditorStore.setState({ hubOpen: false });
+  expect(isTaken()).toBe(true);
+  expect(runCommand.mock.calls).toEqual([['editor.file.export-as']]);
+});

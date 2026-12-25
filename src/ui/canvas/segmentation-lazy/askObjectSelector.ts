@@ -78,8 +78,6 @@ async function select(options: AskObjectSelectionOptions, local: AbortController
   const { docWidth, docHeight } = options;
   const signal = local.signal;
   const cancel = () => { declined = true; local.abort(); };
-  const feather = options.feather ?? ((mask, width, height, featherRadiusPx) => ensureFeatheredAreaMask(mask, width, height, { featherRadiusPx }));
-  const featherRadiusPx = options.featherRadiusPx ?? defaultFeatherRadius(docWidth, docHeight);
   if (!(docWidth >= 1 && docHeight >= 1) || options.points.length === 0) return { ok: false, reason: 'failed' };
   const work = askObjectSelectorWorkSize(docWidth, docHeight);
   const sx = work.width / docWidth, sy = work.height / docHeight;
@@ -115,12 +113,24 @@ async function select(options: AskObjectSelectionOptions, local: AbortController
   if (signal.aborted) return { ok: false, reason: 'cancelled' };
   const { alpha, width, height } = result.value;
   if (width !== work.width || height !== work.height || alpha.length !== width * height) return { ok: false, reason: 'invalid-output' };
-  const binary = Float32Array.from(alpha, value => (value >= 128 ? 1 : 0));
+  const mask = await markFromOutline(options, result.value, signal);
+  return signal.aborted ? { ok: false, reason: 'cancelled' } : { ok: true, mask };
+}
+
+/** A hard outline of the finder's (0 or 255 per pixel) as the document-sized mark: soft at the edge, fitted to the full-size photo. */
+export async function markFromOutline(
+  options: Pick<AskObjectSelectionOptions, 'docWidth' | 'docHeight' | 'read' | 'readAt' | 'feather' | 'featherRadiusPx'>,
+  outline: { readonly alpha: Uint8Array; readonly width: number; readonly height: number },
+  signal: AbortSignal,
+): Promise<Float32Array> {
+  const { docWidth, docHeight } = options, { width, height } = outline;
+  const feather = options.feather ?? ((mask, w, h, featherRadiusPx) => ensureFeatheredAreaMask(mask, w, h, { featherRadiusPx }));
+  const featherRadiusPx = options.featherRadiusPx ?? defaultFeatherRadius(docWidth, docHeight);
+  const binary = Float32Array.from(outline.alpha, value => (value >= 128 ? 1 : 0));
   const mask = docWidth * docHeight > DIRECT_FEATHER_MAX_PIXELS
     ? enlargeMask(feather(binary, width, height, Math.max(2, Math.round((featherRadiusPx * width) / docWidth))), width, height, docWidth, docHeight)
     : feather(enlargeMask(binary, width, height, docWidth, docHeight), docWidth, docHeight, featherRadiusPx);
-  const fitted = await fitToPhoto(options, mask, featherRadiusPx, signal);
-  return signal.aborted ? { ok: false, reason: 'cancelled' } : { ok: true, mask: fitted };
+  return fitToPhoto(options, mask, featherRadiusPx, signal);
 }
 
 /**
@@ -128,7 +138,7 @@ async function select(options: AskObjectSelectionOptions, local: AbortController
  * half in the old colour and stain the backdrop beside it. The feather band is fitted to the full-size photo
  * (objectEdgeFit.ts); without readable pixels the feathered outline is kept as it is.
  */
-async function fitToPhoto(options: AskObjectSelectionOptions, mask: Float32Array, featherRadiusPx: number, signal: AbortSignal): Promise<Float32Array> {
+async function fitToPhoto(options: Pick<AskObjectSelectionOptions, 'docWidth' | 'docHeight' | 'read' | 'readAt'>, mask: Float32Array, featherRadiusPx: number, signal: AbortSignal): Promise<Float32Array> {
   const { docWidth, docHeight } = options;
   if (!mask.some(value => value > 0 && value < 1)) return mask;
   try {

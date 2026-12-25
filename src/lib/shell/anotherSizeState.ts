@@ -13,3 +13,39 @@ export const useAnotherSizeDialog = create<AnotherSizeDialogState>(() => ({ aske
 export const openAnotherSize = (): void => { useAnotherSizeDialog.setState({ asked: true, open: true, fitInto: null }); };
 export const fitPhotoInto = (fitInto: { readonly width: number; readonly height: number }): void => { useAnotherSizeDialog.setState({ asked: true, open: true, fitInto }); };
 export const closeAnotherSize = (): void => { useAnotherSizeDialog.setState({ open: false }); };
+
+interface SizeNewsState {
+  /** The tabs of the sizes a change has not reached, with their names. */
+  readonly behind: ReadonlyMap<string, string>;
+  /** The size that has the change: null while there is nothing to bring. */
+  readonly from: { readonly tabId: string; readonly title: string } | null;
+  readonly updating: boolean;
+}
+
+/** What the open sizes of one picture have for each other. What finds it out loads once such a picture is open. */
+export const useSizeNews = create<SizeNewsState>(() => ({ behind: new Map(), from: null, updating: false }));
+
+/** One thing that was changed in more than one size. */
+export interface SizeQuestion {
+  readonly key: string;
+  readonly name: string;
+  /** What it is now, with the sizes that have it so and one of their tabs. No words and no picture: it was taken out there. */
+  readonly versions: readonly { readonly tabId: string; readonly sizes: readonly string[]; readonly words: string | null; readonly picture: string | null }[];
+}
+/** For each question the tab whose version every size gets, or null where each keeps its own. */
+export type SizeAnswers = ReadonlyMap<string, string | null>;
+
+interface SizeQuestionsState { readonly asked: readonly SizeQuestion[]; readonly answer: ((answers: SizeAnswers | null) => void) | null }
+export const useSizeQuestions = create<SizeQuestionsState>(() => ({ asked: [], answer: null }));
+/** Null when the person changed their mind. */
+export const askWhichSize = (asked: readonly SizeQuestion[]): Promise<SizeAnswers | null> => new Promise((resolve) => {
+  useSizeQuestions.setState({ asked, answer: (answers) => { useSizeQuestions.setState({ answer: null }); resolve(answers); } });
+});
+
+let update: (() => void) | null = null;
+export function registerSizeUpdate(run: () => void): () => void {
+  update = run;
+  return () => { if (update === run) update = null; };
+}
+/** Brings the change to every other open size, in one press. */
+export const updateSizes = (): void => { update?.(); };
