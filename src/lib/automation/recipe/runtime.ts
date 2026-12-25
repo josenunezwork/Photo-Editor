@@ -45,7 +45,8 @@ export interface AutomationEditorAdapter {
   applyLookPreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
   /** Applies an immutable job snapshot without resolving a mutable preset ID. */
   applyCapturedLookPreset?: (preset: OpPreset, authority?: AutomationDocumentMutationAuthority) => void;
-  applyTextStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void | Promise<void>;
+  /** Awaited: the editor's own loads the code that reads the photo first. */
+  applyTextStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => unknown;
   getDocumentName: () => string | null;
   /** Canvas pixels, for sizing a built-in recipe's text to the photo. */
   getDocumentSize?: () => { width: number; height: number } | null;
