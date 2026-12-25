@@ -807,7 +807,9 @@ Taking one of those two back also takes it out of the choices the page offers to
   as it is and the page says so. Redo works on every photo of the step or on none.
 - The steps last until you leave the project. Opening one of its photos in the editor keeps them.
 - Keep, saved versions, notes, the project color, archive and delete have their own way back and are not
-  part of this. Removed photos and exports cannot be undone.
+  part of this. Exports cannot be undone.
+- Removing photos cannot be undone either. The first Undo after it says so and changes nothing; the next one
+  takes back the step before.
 - In a text field, a dialog, Ask, or the editor, the same keys belong to that place.
 
 ## Find saved sources

@@ -275,22 +275,27 @@ describe('one undo order in the project grid', () => {
     expect(await name()).toBe('Locks');
   });
 
-  it('puts no archive, delete, restore, notes, color or removed photo in the order, and never brings the photo back', async () => {
+  it('puts no archive, notes or color in the order, and says a removed photo stays removed before it goes on to the step before', async () => {
     const id = await open();
+    await press('b', '2');
+    await reaches(id, [[null, null], [2, null]]);
     await press('a', '3');
-    await reaches(id, [[3, null], [null, null]]);
+    await reaches(id, [[3, null], [2, null]]);
     const library = useLibraryStore.getState();
     const createdAt = (await loadProjectStrict(id))!.createdAt;
     const rated = newestProjectChange(id, createdAt);
     await act(async () => {
       await library.setProjectNotes(id, 'Notes');
       await library.setProjectColor(id, 'blue');
-      await library.removeDocumentFromProject(id, 'a');
     });
     expect(newestProjectChange(id, createdAt)).toBe(rated);
+    await act(async () => { await library.removeDocumentFromProject(id, 'a'); });
     await undoKey();
-    expect(await screen.findByText(SELECTION.undoPhotosGone)).toBeTruthy();
-    expect((await loadProjectStrict(id))!.documents.map(doc => doc.id)).toEqual(['b']);
+    expect(await screen.findByText(SELECTION.removalNotUndoneThen('Rating'))).toBeTruthy();
+    expect((await loadProjectStrict(id))!.documents.map(doc => [doc.id, doc.rating])).toEqual([['b', 2]]);
+    // The rating of the removed photo is no step any more: the one before it is next.
+    await undoKey();
+    await reaches(id, [[null, null]]);
     await act(async () => {
       await library.archiveProject(id, true);
       await library.archiveProject(id, false);
@@ -660,7 +665,9 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await press('b', '3');
     await reaches(id, [[null, 'reject'], [3, null]]);
     await idle();
-    await act(async () => { await useLibraryStore.getState().removeDocumentFromProject(id, 'b'); });
+    await act(async () => {
+      await mutateProject(id, current => ({ ...current, updatedAt: current.updatedAt + 1, documents: current.documents.filter(doc => doc.id !== 'b') }), undefined, false);
+    });
     await undoKey();
     expect(await screen.findByText('Nothing to undo: these photos are no longer in this project.')).toBeTruthy();
   });
