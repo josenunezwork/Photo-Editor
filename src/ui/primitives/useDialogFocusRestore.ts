@@ -236,6 +236,32 @@ export function useDialogFocusRestore(
     [restoreFocus, waitForExit],
   );
 
+  /*
+   * A field that commits on leaving it can take a line of the dialog away while the focus is on its way to the next
+   * field. Radix answers each such removal by focusing the dialog's frame, and the press was lost: a size typed, the
+   * file limit pressed, and its number typed into nothing. The field that was pressed or tabbed to gets the focus after all.
+   */
+  useEffect(() => {
+    if (!open) return undefined;
+    const isFrame = (element: Element) => element.matches('[role="dialog"], [role="alertdialog"]');
+    let next: HTMLElement | null = null;
+    const leave = ({ relatedTarget }: FocusEvent) => {
+      if (!(relatedTarget instanceof HTMLElement) || isFrame(relatedTarget)) return;
+      next = relatedTarget;
+      // Radix does it before this task ends; whoever focuses the frame later means it.
+      setTimeout(() => { if (next === relatedTarget) next = null; });
+    };
+    const arrive = ({ target }: FocusEvent) => {
+      if (next && target instanceof Element && isFrame(target) && target.contains(next)) next.focus();
+    };
+    globalThis.document.addEventListener('focusout', leave, true);
+    globalThis.document.addEventListener('focusin', arrive, true);
+    return () => {
+      globalThis.document.removeEventListener('focusout', leave, true);
+      globalThis.document.removeEventListener('focusin', arrive, true);
+    };
+  }, [open]);
+
   return useCallback(() => {
     if (!targetRef.current) return;
     const target = restoreRef.current;
