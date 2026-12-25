@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
 import { createHistoryState } from '@/state/history';
 import { historyCopiesNotice } from './documentHistoryCopies';
+import { copyLayersIntoOpenPhoto } from './copyLayersBetweenPhotos';
 import { captureDocumentTabPreview, acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes } from './documentTabPaging';
 
 function renderer() {
@@ -62,6 +63,28 @@ describe('shared full-size photo visits', () => {
     }));
     expect(fake.cold.size).toBe(12);
     expect(fake.resident.has(visible.layers[0]!.id)).toBe(true);
+  });
+
+  it('copies a stored photo\'s layer into the open one as one step, and stores the photo again untouched', async () => {
+    const fake = renderer();
+    const duplicateLayerTexture = vi.fn();
+    Object.assign(fake.renderer, { duplicateLayerTexture });
+    const logo = createRasterLayer({ name: 'Logo', width: 100, height: 50 });
+    const source = { ...createBlankDocument(1000, 800), layers: [logo], activeLayerId: logo.id };
+    const target = createBlankDocument(400, 300);
+    useEditorStore.getState().setDocument(target);
+    await pageInactiveDocument(fake.renderer, source);
+
+    const refusal = await copyLayersIntoOpenPhoto({ renderer: fake.renderer, source, rootIds: [logo.id], targetId: target.id, shift: { x: 30, y: 20 }, mayCopy: () => true });
+
+    const copy = useEditorStore.getState().document!.layers.at(-1)!;
+    expect(refusal).toBeNull();
+    expect(copy).toMatchObject({ name: 'Logo', offset: { x: 30, y: 20 } });
+    expect(copy.id).not.toBe(logo.id);
+    expect(duplicateLayerTexture).toHaveBeenCalledExactlyOnceWith(logo.id, copy);
+    expect(fake.cold.has(logo.id)).toBe(true);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers).toEqual(target.layers);
   });
 
   it('keeps the visible source and existing History memory charged; cold sources release only their actual charge', async () => {

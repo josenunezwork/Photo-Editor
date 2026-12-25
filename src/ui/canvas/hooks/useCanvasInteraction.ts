@@ -268,6 +268,7 @@ import {
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
 } from './gestureGeometry';
+import { carryMoveToOtherPhoto } from './moveToOtherPhoto';
 import { placementSnapLines, snapPlacementPoint } from './placementSnap';
 import { panWithinReach, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
@@ -325,6 +326,7 @@ import type {
   MagneticPathRequest,
   MagneticPathResult,
   BrushFlushState,
+  MoveSession,
 } from './interactionTypes';
 import { createLiveGeometryFields, keepDraggedSetFrame, type DragPreview } from './liveGeometryFields';
 import { flickVelocity, startPanCoast, trackPan } from './panCoast';
@@ -4406,6 +4408,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     return true;
   }, [cancelPreviewFrame, dirtyRef, dragPreviewDocumentRef, liveFields, previewDocument]);
 
+  const carryMoveOut = (move: MoveSession, event: { readonly clientX: number; readonly clientY: number }, docPoint: LocalPoint): boolean => carryMoveToOtherPhoto(move, event, docPoint, () => {
+    guideSnapMarksRef.current = null;
+    schedulePreviewDocument(move.before, move.before);
+  }, () => {
+    if (moveRef.current !== move) return;
+    moveRef.current = null;
+    restoreDragStartDocument(move.before);
+  });
+
   const commitQuadTransform = useCallback(
     (draft: TransformInteraction) => {
       const label = draft.mode === 'corner' && draft.distort ? 'Perspective transform' : 'Free transform';
@@ -4676,6 +4687,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (move) {
+      move.carry?.end();
       restoreDragStartDocument(move.before);
       moveRef.current = null;
     }
@@ -6128,6 +6140,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
+      if (carryMoveOut(move, event, docPoint)) {
+        event.preventDefault();
+        return;
+      }
       let dx = docPoint.x - move.start.x;
       let dy = docPoint.y - move.start.y;
       let lockHorizontalPosition = false;
@@ -6782,8 +6798,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const after = useEditorStore.getState().document;
       moveRef.current = null;
 
-      if (cancelled) {
+      if (cancelled || move.carry) {
         restoreDragStartDocument(move.before);
+        if (cancelled) move.carry?.end();
+        else move.carry?.drop(event.clientX, event.clientY);
       } else if (after && after !== move.before) {
         const ownedAfter = claimDragPreviewForCommit(move.before);
         if (ownedAfter) {
@@ -7304,6 +7322,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const liveMove = moveRef.current;
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && liveMove) {
         moveRef.current = null;
+        liveMove.carry?.end();
         restoreDragStartDocument(liveMove.before);
         const moveContainer = containerRef.current;
         if (moveContainer?.hasPointerCapture(liveMove.pointerId)) moveContainer.releasePointerCapture(liveMove.pointerId);

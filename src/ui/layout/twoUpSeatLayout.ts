@@ -3,8 +3,8 @@ import type { CSSProperties } from 'react';
 import { TWO_UP_LEFT_WIDTH_VARIABLE, TWO_UP_WIDTH_VARIABLE } from '@/state/twoUpStore';
 
 /** Room for the canvas's own bottom row, the Jobs capsule beside its zoom bar: it may stand in either half. */
-const HALF_MIN = 'min(384px, 40%)';
-export const TWO_UP_HALF_MIN_PX = 384;
+const HALF_MIN = 'min(416px, 45%)';
+export const TWO_UP_HALF_MIN_PX = 416;
 export const TWO_UP_SPLITTER_PX = 4;
 export const TWO_UP_HEADER_PX = 36;
 

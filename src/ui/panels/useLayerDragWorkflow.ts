@@ -5,6 +5,7 @@ import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
+import { carryLayers } from '@/ui/canvas/layerCarry';
 import { LAYER_DRAG_COPY, layerDragActionText, layerDragDestinationText } from './layerDragCopy';
 import { setLayerDragGhost } from './layerDragGhost';
 import type { SpringOpenGroups } from './useSpringOpenGroups';
@@ -322,6 +323,10 @@ export function useLayerDragWorkflow(
     publishNotice(null);
     setLayerDragGhost(event, document?.layers.find((layer) => layer.id === layerId)?.name ?? '', owner.selectedLayerIds.length);
     setPresentation({ ...EMPTY_PRESENTATION, ids: owner.selectedLayerIds });
+    if (document) carryLayers({
+      by: 'panel', photo: document, held: null, release: () => retire(null),
+      rootIds: operationLayerIdsForRequestedLayer(document, owner.selectedLayerIds, layerId, 'structural'),
+    });
   };
 
   const hoverDestination = (event: DragEvent<HTMLElement>, owner: LayerDragOwner, layer: Layer, position: LayerDropPosition) => {

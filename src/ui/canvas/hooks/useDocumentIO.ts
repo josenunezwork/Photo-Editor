@@ -168,6 +168,7 @@ import {
   recoveryCleanupRetryLabel,
 } from '@/ui/canvas/recoverySessionCopy';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
+import type { LayerCopyRequest } from '../layerCarry';
 import type { CanvasInteraction, CloneSession, InlineTextEditState, LiquifySession, MoveSession, StrokeSession } from './interactionTypes';
 import type { BatchOpenFileOptions, DocumentIOActions, DocumentIOPorts, DocumentTabFailureFeedback, FilePickerMode, LifecycleOpenOptions, LoadedProjectLayer, OpenProjectRuntimeOptions, OpenPublicationEffect, RepairOpenOptions } from './documentIoContracts';
 import { LayeredPlaceRefusal, UnsupportedOpenFile, decodeOrExplain, explainedFailure, fileOpenFailure, joinNotes, openFailureReason, placeBatchStoppedMessage, readOpenedImageNotes, refuseCameraRaw, sizeRefusal } from './documentOpenFailure';
@@ -2464,6 +2465,24 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
   }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
+  // The other photo comes to the front first, as with any drop into another window; its History gets the one step.
+  const copyLayersToPhoto = useCallback(async ({ sourceTabId, targetTabId, rootIds, shift }: LayerCopyRequest): Promise<void> => {
+    const isOpen = () => activeDocumentTabIdRef.current === targetTabId;
+    if (!isOpen()) await switchDocumentTab(targetTabId);
+    const renderer = compositorRef.current;
+    const source = documentTabsRef.current.find((tab) => tab.id === sourceTabId)?.session?.document;
+    const target = useEditorStore.getState().document;
+    // A refused switch has already said why.
+    if (!isOpen() || !renderer || !source || !target) return;
+    let refusal: string | null;
+    try {
+      await awaitPendingFullResolutionUpgrade(target.id);
+      refusal = await (await import('./copyLayersBetweenPhotos')).copyLayersIntoOpenPhoto({ renderer, source, rootIds, targetId: target.id, shift,
+        mayCopy: () => isOpen() && !tabTransitionRef.current && !sourceDocumentEditIsActive() && deferHeavyWorkRef.current.size === 0 });
+    } catch { refusal = (await import('../layerCarryCopy')).LAYER_CARRY_COPY.failed; }
+    if (refusal) showToast(refusal, 'error');
+  }, [activeDocumentTabIdRef, compositorRef, deferHeavyWorkRef, documentTabsRef, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabTransitionRef]);
+
   // The copy travels the project format, so it holds what a saved file would: layers, masks and saved selections, with
   // its own History and no project or file link. It opens unsaved, so closing it asks first.
   const duplicateDocumentTab = useCallback(async (tabId: string): Promise<void> => {
@@ -4003,6 +4022,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   return {
     prepareAskSetPaging,
     loadDocumentTabAhead,
+    copyLayersToPhoto,
     refreshPagedTabBytes,
     captureLiveDocumentTab,
     closeDocumentTab,

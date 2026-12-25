@@ -7,6 +7,8 @@ import { readPointedLayerRow } from '@/lib/layer/pointedLayerRow';
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { copyShownPhoto } from './copyShownPhoto';
+import { layerCarryTakes, provideLayerCarryActions } from './layerCarry';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
@@ -1371,6 +1373,7 @@ export function CanvasView() {
         || isLocalBlobDownloadActivation(event)
         // Ask is keeping photos behind the project page, where Stop, scrolling and looking around stay in use.
         || hubKeepLetsThrough(event)
+        || layerCarryTakes(event)
       ) {
         return;
       }
@@ -4803,6 +4806,7 @@ export function CanvasView() {
     switchDocumentTab,
     prepareAskSetPaging,
     loadDocumentTabAhead,
+    copyLayersToPhoto,
     refreshPagedTabBytes,
     syncLiveDocumentTab,
     withRevertedDocumentState,
@@ -7821,6 +7825,10 @@ export function CanvasView() {
     showToast,
   });
 
+  const layerCarryActionsRef = useRef({ switchDocumentTab, copyLayersToPhoto });
+  layerCarryActionsRef.current = { switchDocumentTab, copyLayersToPhoto };
+  useEffect(() => provideLayerCarryActions(() => layerCarryActionsRef.current), []);
+
   useAgentCanvasGateway({
     activeDocumentTabId,
     documentTabs,
@@ -7843,19 +7851,7 @@ export function CanvasView() {
       prepareAskSetPaging,
       loadDocumentTabAhead,
       applyOpenText: () => { if (inlineTextEditRef.current) commitInlineTextEdit(); },
-      copyShownPhoto: () => {
-        const canvas = canvasRef.current;
-        if (!canvas || !compositorRef.current || compositorRef.current.isContextLost() || !renderNowRef.current) return null;
-        // The drawing buffer is empty once a frame has been shown, so draw and copy in one turn.
-        dirtyRef.current = true;
-        renderNowRef.current(performance.now());
-        if (dirtyRef.current) return null;
-        const copy = window.document.createElement('canvas');
-        copy.width = canvas.width;
-        copy.height = canvas.height;
-        copy.getContext('2d')?.drawImage(canvas, 0, 0);
-        return copy;
-      },
+      copyShownPhoto: () => (compositorRef.current?.isContextLost() === false ? copyShownPhoto(canvasRef, dirtyRef, renderNowRef.current) : null),
       previewAskSetLook: async (document, look, mode) => {
         const renderer = compositorRef.current;
         if (!renderer) throw new Error('Renderer unavailable');

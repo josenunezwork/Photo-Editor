@@ -1,3 +1,4 @@
+import type { LayerCarry } from '../layerCarry';
 import type { LayerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { Compositor } from '@/engine/Compositor';
 import type { Command } from '@/state/history';
@@ -291,6 +292,8 @@ export interface MoveSession {
   marks?: MoveMarks;
   /** Whether the selection's outline goes along, read once at the first move. */
   carriesSelection?: boolean;
+  /** Set while the pointer is over another photo, which would then get a copy. */
+  carry?: LayerCarry;
 }
 
 /** What the overlay draws for a Move drag in flight. */

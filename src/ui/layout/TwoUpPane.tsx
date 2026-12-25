@@ -422,7 +422,7 @@ function TwoUpSplitter() {
   const resize = (width: number) => {
     const stage = stageWidth();
     if (stage <= 0) return;
-    const least = Math.min(TWO_UP_HALF_MIN_PX, stage * 0.4);
+    const least = Math.min(TWO_UP_HALF_MIN_PX, stage * 0.45);
     useTwoUpStore.getState().setShare((Math.max(least, Math.min(stage - least - TWO_UP_SPLITTER_PX, width)) + TWO_UP_SPLITTER_PX / 2) / stage);
   };
   const end = (event: PointerEvent<HTMLDivElement>) => {
