@@ -17,7 +17,6 @@ import { EXPORT_DELIVERY_COPY, exportDeliveryReason } from '@/lib/export/exportD
 import { exportPresetDelivery, parseExportDeliveryPreset, sameExportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 import { decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type EncodeOptions, type ExportFormat } from '@/lib/export/exportFormats';
 import {
-  EXPORT_METADATA_CHARACTER_LIMITS,
   exportMetadataHasValues,
   formatCarriesExportMetadata,
   type ExportMetadata,
@@ -43,6 +42,8 @@ import {
 } from '@/ui/dialogs/exportDeepColorCopy';
 import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, EXPORT_PREVIEW_FILE_SIZE_LABEL, EXPORT_PREVIEW_LOADING_LABEL, EXPORT_PREVIEW_ENCODED_LABEL, exportPreviewAssetLabel } from './exportPreviewCopy';
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
+import { availableExportScope } from './exportScopeFallback';
+import { ExportMetadataSection } from './ExportMetadataSection';
 import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
 import { heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
@@ -110,10 +111,10 @@ import {
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
-import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. Scope and Preset Helpers             — Scope admission and local preset hydration keep persisted export choices valid.
+//   1. Scope and Preset Helpers             — Scope admission (exportScopeFallback.ts) and local preset hydration keep persisted export choices valid.
 //   2. Dialog Contracts and Defaults         — Props, preview and batch records, and immutable defaults define the dialog boundary.
 //   3. Dialog State and Derived Export Model — One component closure derives targets, metadata, presets, and footer eligibility together.
 //   4. Preview Lifecycle                     — Snapshot capture, encoded measurement, object URLs, and fallback provenance stay in one cancellation path.
@@ -134,28 +135,6 @@ const EXPORT_OTHER_FORMAT_PROMPT = 'choose';
 /** dialog-language.md: filled fields, no border, 13 px text. */
 const EXPORT_FIELD_CLASS =
   TEXT_FIELD_CLASS.dialog;
-
-function availableExportScope(
-  requested: ExportScope,
-  hasSelection: boolean,
-  activeLayerExportable: boolean,
-): { notice: string | null; scope: ExportScope } {
-  if (requested === 'selection' && !hasSelection) {
-    return {
-      notice: 'Selection export was remembered, but this document has no active selection. Using the whole image instead.',
-      scope: 'document',
-    };
-  }
-
-  if (requested === 'active-layer' && !activeLayerExportable) {
-    return {
-      notice: 'Layer export was remembered, but no exportable layer is selected. Using the whole image instead.',
-      scope: 'document',
-    };
-  }
-
-  return { notice: null, scope: requested };
-}
 
 // ── 2. Dialog Contracts and Defaults ────────────────────────────────────────
 
@@ -2257,110 +2236,17 @@ export function ExportDialog({
                   {hiddenSettings ? <span className="min-w-0 text-[11px] leading-4 text-muted" id="export-hidden-settings">{hiddenSettings}</span> : null}
                 </div>
                 {!moreOptions ? null : <>
-                {/* One Metadata section: what is kept, the privacy line, then (full form) the authorship fields. */}
-                <section
-                  className="space-y-2 text-[11px] leading-4 text-muted"
-                  data-export-metadata="true"
-                  data-export-metadata-supported={deliveryMetadataSupported ? 'true' : 'false'}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_FLOW_COPY.metadata}</span>
-                    <Select
-                      label={EXPORT_FLOW_COPY.metadata}
-                      onChange={(value) => setMetadataPolicy(value as ExportMetadataPolicy)}
-                      options={[
-                        // Keep and Strip location write the same fields; Keep shows only for a saved setting that chose it.
-                        ...(metadataPolicy === 'keep' ? [{ value: 'keep', label: EXPORT_FLOW_COPY.keep }] : []),
-                        { value: 'strip-location', label: EXPORT_FLOW_COPY.stripLocation },
-                        { value: 'strip-all', label: EXPORT_FLOW_COPY.stripAll },
-                      ]}
-                      value={metadataPolicy}
-                    />
-                  </div>
-                  <p>{EXPORT_FLOW_COPY.privacy}</p>
-                  <div className="overflow-hidden rounded-floating bg-control-fill">
-                  <button
-                    aria-controls="export-metadata-fields"
-                    aria-expanded={metadataOpen}
-                    className="focus-ring flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
-                    onClick={() => setMetadataOpen((current) => !current)}
-                    type="button"
-                  >
-                    <span className="min-w-0">
-                      <span className="block text-[12px] font-medium text-primary">{EXPORT_FLOW_COPY.authorship}</span>
-                      <span
-                        aria-live="polite"
-                        className={clsx('mt-0.5 block text-[11px]', deliveryMetadataSupported ? 'text-secondary' : 'text-muted')}
-                        id="export-metadata-support"
-                      >
-                        {metadataSupportSummary}
-                      </span>
-                    </span>
-                    <ChevronDown
-                      aria-hidden="true"
-                      className={clsx('h-4 w-4 shrink-0 text-muted transition-transform duration-150 ease-pro', metadataOpen && 'rotate-180')}
-                    />
-                  </button>
-                  <div
-                    className="space-y-2 border-t border-hairline px-3 py-3"
-                    hidden={!metadataOpen}
-                    id="export-metadata-fields"
-                  >
-                      <div className="flex items-start justify-between gap-3">
-                        <p className="text-[11px] leading-4 text-muted">
-                          PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not.
-                        </p>
-                        <span className="sr-only" id="export-metadata-privacy">Empty fields add nothing. No location, camera details, or timestamps are added.</span>
-                        <button
-                          aria-description={hasMetadata ? undefined : 'No metadata to clear'}
-                          aria-disabled={!hasMetadata}
-                          className="btn btn-ghost focus-ring mo-press min-h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
-                          onClick={clearExportMetadata}
-                          type="button"
-                        >
-                          Clear Fields
-                        </button>
-                      </div>
-                      <span aria-live="polite" className="sr-only">{metadataStatusMessage}</span>
-                      <fieldset className="space-y-2" disabled={!sourceCurrent || !deliveryMetadataSupported}>
-                        <legend className="sr-only">Copyright and authorship metadata</legend>
-                        <label className="block">
-                          <span className="mb-1 block text-[12px] font-medium text-secondary">Author</span>
-                          <input
-                            aria-describedby="export-metadata-support export-metadata-privacy"
-                            className={TEXT_FIELD_CLASS.dialog}
-                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.author}
-                            onChange={(event) => updateExportMetadata('author', event.currentTarget.value)}
-                            placeholder="Photographer or creator name"
-                            value={exportMetadata.author ?? ''}
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="mb-1 block text-[12px] font-medium text-secondary">Copyright</span>
-                          <input
-                            aria-describedby="export-metadata-support export-metadata-privacy"
-                            className={TEXT_FIELD_CLASS.dialog}
-                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.copyright}
-                            onChange={(event) => updateExportMetadata('copyright', event.currentTarget.value)}
-                            placeholder="© 2026 Jane Smith"
-                            value={exportMetadata.copyright ?? ''}
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="mb-1 block text-[12px] font-medium text-secondary">Description</span>
-                          <textarea
-                            aria-describedby="export-metadata-support export-metadata-privacy"
-                            className={TEXT_AREA_CLASS.dialog + ' min-h-20 resize-y'}
-                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.description}
-                            onChange={(event) => updateExportMetadata('description', event.currentTarget.value)}
-                            placeholder="Describe the exported image"
-                            value={exportMetadata.description ?? ''}
-                          />
-                        </label>
-                      </fieldset>
-                  </div>
-                  </div>
-                </section>
+                <ExportMetadataSection
+                  exportMetadata={exportMetadata} hasMetadata={hasMetadata}
+                  clearExportMetadata={clearExportMetadata}
+                  deliveryMetadataSupported={deliveryMetadataSupported}
+                  metadataStatusMessage={metadataStatusMessage}
+                  metadataSupportSummary={metadataSupportSummary}
+                  sourceCurrent={sourceCurrent}
+                  updateExportMetadata={updateExportMetadata}
+                  metadataOpen={metadataOpen} setMetadataOpen={setMetadataOpen}
+                  metadataPolicy={metadataPolicy} setMetadataPolicy={setMetadataPolicy}
+                />
                 <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.sourceOptions}>
                   <section className="space-y-2">
                   <div className={DIALOG_SECTION_LABEL_CLASS}>What to export</div>
