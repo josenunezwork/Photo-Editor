@@ -1,3 +1,5 @@
+import { useEffect, useRef, type PointerEvent } from 'react';
+
 import { layerStylePresetButtonMeta, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { layerStyleSampleCss } from './layerStyleSample';
 import { STYLE_PRESET_GRID_CLASS, StylePresetTile } from './StylePresetTile';
@@ -15,6 +17,24 @@ export function LayerStylePresetTiles({ builtIn, custom, onApply, onDelete }: {
   onDelete: (id: string) => void;
 }) {
   const preview = useStylePresetPreview(layerStylePresetPreviewFrame);
+  // Where the pointer last moved to: a tile the panel scrolls under it is not one the person points at.
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const move = (event: globalThis.PointerEvent) => { pointer.current = { x: event.clientX, y: event.clientY }; };
+    window.addEventListener('pointermove', move, true);
+    return () => window.removeEventListener('pointermove', move, true);
+  }, []);
+  const previewProps = (preset: LayerStylePreset) => {
+    const props = preview.tileProps(preset);
+    return {
+      ...props,
+      onPointerEnter: (event: PointerEvent<HTMLElement>) => {
+        const last = pointer.current;
+        if (last?.x === event.clientX && last.y === event.clientY) return;
+        props.onPointerEnter(event);
+      },
+    };
+  };
   const tile = (preset: LayerStylePreset, saved: boolean) => (
     <div className="group/preset relative min-w-0" data-fx-preset-id={saved ? preset.id : undefined} key={preset.id}>
       <StylePresetTile
@@ -22,7 +42,7 @@ export function LayerStylePresetTiles({ builtIn, custom, onApply, onDelete }: {
         label={preset.label}
         onApply={() => { preview.stop(); onApply(preset.id); }}
         onDelete={saved ? () => { preview.stop(); onDelete(preset.id); } : undefined}
-        previewProps={preview.tileProps(preset)}
+        previewProps={previewProps(preset)}
         sample={layerStyleSampleCss(preset.styles)}
         sampleClassName="font-bold"
         wellClassName={WELL}

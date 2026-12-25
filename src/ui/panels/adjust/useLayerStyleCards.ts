@@ -3,6 +3,9 @@ import { useLayoutEffect, useState, type RefObject } from 'react';
 import { isReadableTextStyle } from '@/lib/text/readableText';
 import type { LayerStyle } from '@/model/Layer';
 
+/** Longer than the list takes to close. */
+const FOCUS_RETURN_MS = 600;
+
 interface CardState {
   owner: string;
   ids: readonly string[];
@@ -38,9 +41,25 @@ export function useLayerStyleCards(owner: string, styles: readonly LayerStyle[],
   const { reveal } = cards;
   useLayoutEffect(() => {
     if (reveal === null) return;
-    const card = [...(sectionRef.current?.querySelectorAll<HTMLElement>('[data-layer-style-card]') ?? [])]
-      .find((entry) => entry.dataset.layerStyleCard === reveal);
-    card?.scrollIntoView?.({ block: 'nearest' });
+    const section = sectionRef.current;
+    const show = () => {
+      [...(section?.querySelectorAll<HTMLElement>('[data-layer-style-card]') ?? [])]
+        .find((entry) => entry.dataset.layerStyleCard === reveal)?.scrollIntoView?.({ block: 'nearest' });
+    };
+    show();
+    // A style from the list: the closing list hands focus back to its button, and the browser scrolls up to that.
+    const refocused = () => { show(); stop(); };
+    const stop = () => {
+      window.clearTimeout(timer);
+      section?.removeEventListener('focusin', refocused);
+      window.removeEventListener('pointerdown', stop, true);
+      window.removeEventListener('keydown', stop, true);
+    };
+    const timer = window.setTimeout(stop, FOCUS_RETURN_MS);
+    section?.addEventListener('focusin', refocused);
+    window.addEventListener('pointerdown', stop, true);
+    window.addEventListener('keydown', stop, true);
+    return stop;
   }, [reveal, sectionRef]);
 
   return {
