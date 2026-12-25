@@ -24,7 +24,12 @@ beforeEach(() => { for (const key of Object.keys(process.env)) if (GATE_CONTROL.
 afterAll(() => { Object.assign(process.env, inheritedControl); });
 const unitIds = TEST_GROUPS.map(group => group.id);
 const temporary: string[] = [];
-afterEach(() => { for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true }); });
+afterEach(async () => {
+  for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true });
+  // Most cases block while their child process runs. Without a pause in between, Vitest hears nothing for over a minute
+  // on a busy Mac and ends the run with an error, though every case passed.
+  await new Promise((resume) => { setTimeout(resume, 20); });
+});
 function temporaryRoot() {
   const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'gate-test-')));
   temporary.push(root);
