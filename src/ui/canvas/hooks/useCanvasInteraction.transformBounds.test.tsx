@@ -408,9 +408,9 @@ describe('Free Transform pointer admission around the document edge', () => {
     });
 
     it('stretches the drawn words when uniform scaling exceeds MAX_TEXT_FONT_SIZE', () => {
-      const { canvas, before, layer } = openTextCanvas(200);
+      const { canvas, before, layer } = openTextCanvas(1000);
       const bottomRight = transformCorners(layer)[2]!;
-      // 3x scale would require 600px (> 400px cap), so the drawn words are stretched instead.
+      // 3x scale would require 3000px (> 2000px cap), so the drawn words are stretched instead.
       const end = { x: bottomRight.x + 120, y: bottomRight.y + 40 };
 
       pointer(canvas, 'pointerdown', bottomRight);
@@ -420,7 +420,7 @@ describe('Free Transform pointer admission around the document edge', () => {
       const after = activeLayerOf(useEditorStore.getState().document)!;
       expect(after.quad).toBeUndefined();
       expect(after.size.w).toBeGreaterThan(layer.size.w);
-      expect(after.text?.fontSize).toBe(200);
+      expect(after.text?.fontSize).toBe(1000);
       expectOneCommandAndUndo(before);
     });
   });
