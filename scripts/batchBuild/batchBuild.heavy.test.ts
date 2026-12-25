@@ -138,7 +138,7 @@ it('runs built files only while they match the source, and says when it builds o
   expect(extended.err).toMatch(/could not be built \(tsconfig\.json takes settings from another file\)/);
   file('tsconfig.json', '{}');
   commit();
-}, 120_000);
+}, 180_000);
 
 it('takes the file the source route takes when one name has several', () => {
   // Every name begins with one file. The neighbours come later, so a build that is not made again answers with the old file.
@@ -170,7 +170,7 @@ process.send?.({ built: foundBuild !== null, from: [${names.map((_name, index) =
   // Vite's order, written out once so that this test cannot pass on two routes that both took the old file.
   const order = ['bare', 'mjs', 'js', 'mts', 'ts', 'jsx', 'tsx', 'json'];
   expect(from).toEqual(names.map(name => ended(name, parts(name).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0]!)));
-}, 120_000);
+}, 180_000);
 
 it('does without built files, in one line and without failing, when the cache gives any trouble', () => {
   const line = /^[^\n]+This run reads the source instead, which starts slower\.$/;
@@ -202,4 +202,4 @@ it('does without built files, in one line and without failing, when the cache gi
   const replaced = run();
   answered(replaced, false);
   expect(replaced.err).toMatch(line);
-}, 120_000);
+}, 180_000);

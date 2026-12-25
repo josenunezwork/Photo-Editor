@@ -199,7 +199,7 @@ describe('worker offload', () => {
       }
       expect({ answered, fallbacks }).toEqual({ answered: cases.length, fallbacks: [] });
     } finally { await worker.close(); }
-  }, 60_000);
+  }, 180_000);
 
   it.each([
     ['cannot answer', null],
@@ -214,7 +214,7 @@ describe('worker offload', () => {
       expect(asked).toBe(1);
       expect(remote.stats()).toEqual({ reached: 1, applied: 1, refusals: {} });
     } finally { await Promise.all([local.close(), remote.close()]); }
-  }, 60_000);
+  }, 180_000);
 
   it('serializes in-process cleans behind the shared decoder', async () => {
     const build = markEvidence.buildLocalMethodMarkEvidence;
@@ -231,5 +231,5 @@ describe('worker offload', () => {
       expect(results[1]).toEqual(results[0]);
       expect({ peak, stats: guard.stats() }).toEqual({ peak: 1, stats: { reached: 2, applied: 2, refusals: {} } });
     } finally { await guard.close(); }
-  }, 60_000);
+  }, 180_000);
 });

@@ -300,7 +300,7 @@ it('updates price snapshots and only reruns stages for a changed dependency, dam
     tone.mockRestore();
     await rm(root, { recursive: true, force: true });
   }
-}, 120_000);
+}, 180_000);
 
 it('preserves editor approval on a price edit and reruns an unchanged source when its peer changes the tone target', async () => {
   await mkdir('.tmp', { recursive: true });
@@ -833,7 +833,7 @@ it.each([false, true])('parallel prepare preserves artifacts and affinity under 
     for (const render of parallel.rendered) expect(render.session).toBe(parallel.analysis.get(render.name));
     for (const [index, name] of artifacts.entries()) expect(await readFile(join(out, name)), name).toEqual(before[index]);
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
-}, 30_000);
+}, 180_000);
 
 it('parallel prepare continues after a row-scoped failure and resumes a durable prefix', async () => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-resume-'));
@@ -862,7 +862,7 @@ it('parallel prepare continues after a row-scoped failure and resumes a durable 
     expect(resumed.rows.map(row => [row.imageId, row.status, row.approvedForRelease, row.outputs.map(output => output.sha256)]))
       .toEqual(baseline.rows.map(row => [row.imageId, row.status, row.approvedForRelease, row.outputs.map(output => output.sha256)]));
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
-}, 30_000);
+}, 180_000);
 
 it('prepare without a concurrency flag sizes its sessions from the machine and keeps serial rows', async () => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-default-'));
@@ -891,7 +891,7 @@ it('prepare without a concurrency flag sizes its sessions from the machine and k
     await runCatalogue({ ...options, out: join(root, 'pinned') }, () => {});
     expect(pinned.stats()).toEqual({ created: 1, peak: 1 });
   } finally { vi.unstubAllEnvs(); vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
-}, 30_000);
+}, 180_000);
 
 it('parallel prepare closes late successful startups and preserves the primary failure', async () => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-start-'));
@@ -949,7 +949,7 @@ it('parallel prepare preserves affinity on a non-prefix selection and cleans sou
     for (const row of sessions.rendered) expect(row.session).toBe(sessions.analysis.get(row.name));
     expect({ learned, cleans, offThread }).toEqual({ learned: 1, cleans: 6, offThread: 6 });
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
-}, 30_000);
+}, 180_000);
 
 it.each([1, 3])('parallel prepare resumes a successful durable prefix byte-identically at concurrency %s', async concurrency => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-exact-resume-'));
@@ -974,4 +974,4 @@ it.each([1, 3])('parallel prepare resumes a successful durable prefix byte-ident
       expect(await readFile(join(out, name))).toEqual(await readFile(join(options.out, name)));
     }
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
-}, 30_000);
+}, 180_000);

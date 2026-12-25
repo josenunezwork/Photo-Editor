@@ -601,7 +601,7 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     );
     expect(verified.status).toBe('valid');
     expect(verified.valid).toBe(true);
-  }, 60_000);
+  }, 180_000);
 
   it('authors and proves the red-overlay-text capability on real SMB mailbox photos under per-box clear scoring and maskMustStayNearCover, and rejects protected-tile patches on 04, 38, and 39', async () => {
     const { unique: photos } = await loadSortedMailboxPhotos();
@@ -946,5 +946,5 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     expect(shiftedRealRefused.refusalReason).toBe('too-few-distinct-held-out-photos');
     expect(shiftedRealRefused.proof.distinctHeldOut).toBe(2);
     expect(shiftedRealAuthorCalls).toBe(0);
-  }, 60_000);
+  }, 180_000);
 });

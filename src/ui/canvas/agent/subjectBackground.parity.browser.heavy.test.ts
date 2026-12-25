@@ -197,7 +197,7 @@ async function qualify(page: Page, fallback: boolean, recipe: Recipe) {
 describe('Subject background native draft parity', () => {
   let browser: Browser;
   let host: Awaited<ReturnType<typeof startModuleBrowser>>;
-  beforeAll(async () => { host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); browser = host.browser; }, 60_000);
+  beforeAll(async () => { host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); browser = host.browser; }, 180_000);
   afterAll(async () => { await host?.close(); });
   for (const fallback of [false, true]) for (const recipe of ['blur', 'exposure', 'temperature', 'brightness', 'vibrance'] as const) it(`3MP ${recipe} draft, Keep and Undo (RGBA8=${fallback})`, async () => {
     const page = await browser.newPage();

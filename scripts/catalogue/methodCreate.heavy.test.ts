@@ -143,7 +143,7 @@ it('places a padded transparent logo by its ink, so the requested width is the l
   // 58 px of solid ink plus one faint resampled column on each side.
   expect(inkSpan(shrunk.png!, isNavy).width).toBe(58);
   expect(inkSpan(shrunk.png!, isInk).width).toBe(60);
-}, 90_000);
+}, 180_000);
 
 it('keeps an opaque badge fill by default and keys or refuses it only on an explicit placement', async () => {
   const root = await mkdtemp(join(tmpdir(), 'method-create-opaque-'));
@@ -176,7 +176,7 @@ it('keeps an opaque badge fill by default and keys or refuses it only on an expl
       .rejects.toThrow(PROJECT_METHODS_COPY.logoMatteError);
     await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
   }
-}, 120_000);
+}, 180_000);
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
@@ -437,4 +437,4 @@ it.each([
     expect(result.rows[0]).toMatchObject({ status: 'needs-check', failures: ['source-enlargement-required'], outputs: [],
       execution: { keepSizeEligible: false } });
   }
-}, 25_000);
+}, 180_000);

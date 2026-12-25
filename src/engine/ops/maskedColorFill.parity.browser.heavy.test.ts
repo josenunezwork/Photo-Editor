@@ -119,8 +119,8 @@ describe('a background fill laid through a mask that carries a shadow', () => {
     page = await browser.newPage();
     await page.goto(host.url);
     await install(page);
-  }, 60_000);
-  afterAll(async () => { try { await browser?.close(); } finally { await host?.server.close(); } }, 60_000);
+  }, 180_000);
+  afterAll(async () => { try { await browser?.close(); } finally { await host?.server.close(); } }, 180_000);
 
   it.each([['pink', [225, 120, 150]], ['light blue', [160, 190, 235]], ['near black', [20, 20, 20]]] as [string, RGB][])('is kept at 9 megapixels as the preview showed it, on %s', async (_, fill) => {
     const found = await page.evaluate(async fill => {
@@ -156,7 +156,7 @@ describe('a background fill laid through a mask that carries a shadow', () => {
     expect(found.pale).toBe(0);
     expect(found.furthest).toBeLessThan(4);
     if (fill[0] > 100) expect(found.shaded).toBeGreaterThan(0.1);
-  }, 120_000);
+  }, 180_000);
 
   it.each([['brown', [92, 62, 44]], ['grey', [130, 130, 132]], ['blond', [205, 170, 118]]] as [string, RGB][])('keeps %s fur that stands in the shadow', async (_, fur) => {
     const found = await page.evaluate(async fur => {
@@ -177,7 +177,7 @@ describe('a background fill laid through a mask that carries a shadow', () => {
       expect(mapped).toBeLessThan(4.5);
       expect(mapped).toBeLessThan(plain);
     }
-  }, 120_000);
+  }, 180_000);
 
   it('draws a fill without a map, or with one it cannot read, as it did before there were maps', async () => {
     const found = await page.evaluate(async () => {

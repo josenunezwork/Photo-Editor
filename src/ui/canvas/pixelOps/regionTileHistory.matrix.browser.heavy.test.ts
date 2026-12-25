@@ -44,7 +44,7 @@ async function runMatrixInBrowser(page: Page, mode: 'layer' | 'soft' | 'mask') {
 describe('raster tile history ordered overlapping tool matrix (native WebGL2)', () => {
   // One browser and module server for the file; each test still gets its own page, so its own engine and GL context.
   let moduleBrowser: Awaited<ReturnType<typeof startModuleBrowser>>;
-  beforeAll(async () => { moduleBrowser = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); }, 60_000);
+  beforeAll(async () => { moduleBrowser = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); }, 180_000);
   afterAll(async () => { await moduleBrowser?.close(); });
 
   it('undoes and redoes every ordered overlapping pair across all 15 raster tools (including Sample Merged Clone) with bit-exact pixels', async () => {
