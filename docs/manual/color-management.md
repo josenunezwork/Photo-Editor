@@ -56,7 +56,7 @@ A graph shows what tired eyes and a bright room hide. **Scopes** is a panel in P
 **Shadows lost** and **Highlights lost** say how much of the photo is pure black or pure white. Press one to see where. A
 little is normal; a lot in the part that matters means it is worth bringing back with [Levels](adjustments.md#levels).
 
-In Essentials, the **Adjust** panel has a **Histogram** for the layer you are on.
+The **Adjust** panel has a **Histogram** of its own, for the layer you are on, in Essentials too.
 
 ## Single color channels
 
