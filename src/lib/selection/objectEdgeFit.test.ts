@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fitHardCutoutEdge } from './hardCutoutEdge';
 import { fitObjectEdgeToPhoto } from './objectEdgeFit';
 
 const SIZE = 200, CENTRE = 100, RADIUS = 60, FEATHER = 10;
@@ -164,4 +165,26 @@ describe('fitting a coarse object outline to the photo', () => {
     expect(fitObjectEdgeToPhoto(mask, { width: SIZE, height: SIZE, data: new Uint8Array(8) }, FEATHER)).toBe(mask);
     expect(fitObjectEdgeToPhoto(mask, photo(WHITE_ON_BEIGE), 0)).toBe(mask);
   });
+});
+
+it('takes the pale rim and the noise beside a black product out of an all-or-nothing cut-out, and closes a glint', () => {
+  // A disc whose rim pixels are half white, as every photographed edge is, with compression noise just off it.
+  const cover = (x: number, y: number) => Math.max(0, Math.min(1, RADIUS + 1 - Math.hypot(x + 0.5 - CENTRE, y + 0.5 - CENTRE)));
+  const noisy = (x: number, y: number) => x % 7 < 2 && y === 36;
+  const picture = photo((x, y) => { const v = Math.round(255 - 230 * cover(x, y) - (noisy(x, y) ? 14 : 0)); return [v, v, v]; });
+  const glint = CENTRE * SIZE + CENTRE;
+  picture.data.fill(255, glint * 4, glint * 4 + 4);
+  const hard = new Uint8Array(SIZE * SIZE);
+  for (let i = 0; i < hard.length; i++) hard[i] = picture.data[i * 4]! < 249 ? 255 : 0;
+  const fitted = fitHardCutoutEdge(hard, picture);
+  let pale = 0, solid = 255, outside = 0;
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const i = y * SIZE + x, share = cover(x, y);
+    if (share > 0 && share < 0.3) pale = Math.max(pale, fitted[i]!);
+    else if (Math.hypot(x + 0.5 - CENTRE, y + 0.5 - CENTRE) < RADIUS - 3) solid = Math.min(solid, fitted[i]!);
+    if (noisy(x, y) && share === 0) outside = Math.max(outside, fitted[i]!);
+  }
+  expect(pale).toBeLessThan(150);
+  expect(solid).toBe(255);
+  expect(outside).toBeLessThan(100);
 });
