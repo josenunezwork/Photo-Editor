@@ -81,4 +81,34 @@ describe('resizing on the GPU and on the CPU', () => {
       await page.close();
     }
   });
+
+  it('draws the same after many sizes, when the table it needs is the oldest one kept', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async () => {
+        const [{ createGL }, { Texture }, { FullscreenQuad }, { SeparableResampler }, raw] = await Promise.all([
+          (0, eval)('import("/src/engine/gl/context.ts")'), (0, eval)('import("/src/engine/gl/texture.ts")'), (0, eval)('import("/src/engine/gl/quad.ts")'),
+          (0, eval)('import("/src/engine/gl/separableResample.ts")'), (0, eval)('import("/src/engine/gl/rawTextureSnapshot.ts")'),
+        ]) as [typeof import('./context'), typeof import('./texture'), typeof import('./quad'), typeof import('./separableResample'), typeof import('./rawTextureSnapshot')];
+        const { gl } = createGL(document.createElement('canvas'));
+        const texture = (width: number, height: number) => new Texture(gl, { width, height, internalFormat: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE });
+        const source = texture(64, 64), quad = new FullscreenQuad(gl);
+        source.uploadPixels(Float32Array.from({ length: 64 * 64 * 4 }, (_, i) => (i % 4 === 3 ? 1 : (i % 97) / 97)), gl.RGBA, gl.FLOAT);
+        const drawn = (resampler: InstanceType<typeof SeparableResampler>, width: number, height: number) => {
+          const target = texture(width, height);
+          resampler.draw({ source, target, coverage: true, window: { x: 0, y: 0, width: 64, height: 64 } });
+          return raw.captureRawTextureSnapshot(gl, target, 'resource-color').data;
+        };
+        const used = new SeparableResampler(gl, quad, true);
+        // Eight tables, the one for 10 the oldest; then 10 again, with one more that is new.
+        for (const size of [10, 12, 14, 16, 18, 20, 22, 24]) drawn(used, size, size);
+        const after = drawn(used, 30, 10), fresh = drawn(new SeparableResampler(gl, quad, true), 30, 10);
+        return { same: after.every((value, i) => value === fresh[i]), seen: fresh.some((value, i) => i % 4 === 0 && value > 0), error: gl.getError() };
+      });
+      expect(result).toEqual({ same: true, seen: true, error: 0 });
+    } finally {
+      await page.close();
+    }
+  });
 });
