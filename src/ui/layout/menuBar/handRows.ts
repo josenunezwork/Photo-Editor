@@ -1,5 +1,7 @@
 import type { LayerMergeSetMeta } from '@/lib/layer/layerMergeSet';
+import type { Layer } from '@/model/Layer';
 import { transformAgain, transformAgainOnCopy, transformAgainRefusal } from '@/state/transformAgain';
+import { toggleTransparencyLock, transparencyLockRefusal } from '@/state/transparencyLock';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
@@ -31,5 +33,13 @@ export function stampSelectedRow(actions: Actions, meta: LayerMergeSetMeta): Dro
   return {
     commandId: 'editor.layer.stamp-selected', label: 'Stamp Selected Layers', sideEffect: 'reversible-edit', disabled: !meta.plan,
     disabledReason: meta.disabledReason, onSelect: () => actions?.mergeLayers('selected', true),
+  };
+}
+
+export function transparencyLockRow(layer: Layer | null | undefined): DropdownItem {
+  const disabledReason = transparencyLockRefusal(layer);
+  return {
+    commandId: 'editor.layer.toggle-transparency-lock', label: layer?.transparencyLocked ? 'Unlock Transparent Pixels' : 'Lock Transparent Pixels',
+    sideEffect: 'reversible-edit', shortcut: '/', disabled: disabledReason !== undefined, disabledReason, onSelect: toggleTransparencyLock,
   };
 }

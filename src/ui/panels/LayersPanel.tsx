@@ -116,7 +116,7 @@ import { LayerRowActions, LayerRowMask, ROW_ACTION_PX, ROW_TILE_CLASS, ROW_TILE_
 import { LayerContextMenuLabel, layerMenuGlyphsFor, loadLayerMenuGlyphs, type LayerMenuGlyph } from './LayerContextMenuLabel';
 import { LayerInfoMark } from './LayerInfoMark';
 import { LayerReviewFallback, LayerWorkflowFallback, PanelButton } from './LayerPanelParts';
-import { LAYER_TOOL_REFUSABLE_CLASS, LayerToolButton, LayerToolDivider, LayerToolsMenu } from './LayerToolButtons';
+import { LAYER_TOOL_REFUSABLE_CLASS, LayerToolButton, LayerToolDivider, LayerToolsMenu, TransparencyLockButton } from './LayerToolButtons';
 import { layerFindHiddenHeight, layerToolsHeight } from './layerPanelHeights';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
@@ -2981,7 +2981,7 @@ export function LayersPanel() {
           <div className="flex flex-wrap items-center" data-selected-layer-controls="true">
             <LayerToolButton active={activeLayer?.locked ?? false} disabled={!activeLayer} icon={activeLayer?.locked ? Locked : Unlocked}
               label={lockControlLabel} name={lockControlTooltip} onPress={() => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked)}
-              pressed={selectedLockMixed ? 'mixed' : undefined} />
+              pressed={selectedLockMixed ? 'mixed' : undefined} /><TransparencyLockButton />
             <LayerToolButton active={activeLayer?.clipToBelow ?? false} detail={clippingControlDetail} disabled={!clipOffered} icon={ClipToBelow}
               label={clipOffered ? clippingControlName : clippingControlDetail} name={clippingControlName}
               onPress={() => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow)}

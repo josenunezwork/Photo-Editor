@@ -681,6 +681,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.layer.text-to-selection': { tier: 'agent-run', rationale: 'manage_selection derives the observed active text outline with replace.' },
   'editor.layer.toggle-all-layers': { tier: 'reviewed-local', rationale: 'Bulk visibility across the stack; the typed tool sets one observed layer per call.' },
   'editor.layer.toggle-layer': { tier: 'agent-run', rationale: 'set_layer_properties visible on one observed layer.' },
+  'editor.layer.toggle-transparency-lock': { tier: 'reviewed-local', rationale: 'Guards the person\'s own painting; no agent tool paints by hand.' },
   'editor.layer.toggle-layer-lock': { tier: 'agent-run', rationale: 'manage_layer_stack set-lock on one observed layer.' },
   'editor.layer.toggle-layer-mask': { tier: 'agent-run', rationale: 'manage_layer_stack set-mask-enabled on one observed layer.' },
   'editor.layer.toggle-mask-link': { tier: 'reviewed-local', rationale: 'Undoable mask property with no typed verb; manage_layer_mask has no link operation.' },

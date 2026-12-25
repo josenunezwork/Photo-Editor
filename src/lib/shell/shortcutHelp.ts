@@ -274,6 +274,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select layer above', shortcut: SHORTCUTS.selectLayerAbove },
       { action: 'Add the layer below or above to the selected ones', shortcut: 'Alt+Shift+[ / Alt+Shift+]' },
       { action: 'Select the bottom or top layer', shortcut: 'Alt+, / Alt+.' },
+      { action: 'Lock or unlock the transparent pixels', shortcut: '/' },
       { action: 'Stamp the visible layers into a new one', shortcut: commandKeyLabel('editor.layer.stamp-visible')! },
       { action: 'Stamp the selected layers into a new one', shortcut: commandKeyLabel('editor.layer.stamp-selected')! },
       { action: 'Repeat the last Free Transform', shortcut: commandKeyLabel('editor.edit.transform-again')! },

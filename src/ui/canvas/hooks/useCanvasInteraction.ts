@@ -277,7 +277,7 @@ import { keepMoveCopy, showMoveCopy, shownMoveCopy } from './moveCopy';
 import { layerCarriedTo, transformSnapScene, transformStep, type TransformSnapScene } from './transformDrag';
 import { paintPickerLoupe, patchCovers, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
-import { moveRefusedByLock, toolPressBlock } from './toolPressBlock';
+import { moveRefusedByLock, toolPressBlock, transparencyLockRefuses } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
   CanvasInteraction,
@@ -5145,6 +5145,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (protectedTarget.layer.text || protectedTarget.layer.vector) {
           refuseLiveContentGesture(document, protectedTarget.layer, activeTool);
+          event.preventDefault();
+          return;
+        }
+
+        if (!settingSource && !(activeTool === 'heal' && ports.askSpotPointActive?.() === true) && transparencyLockRefuses(activeTool, protectedTarget.layer)) {
+          straightPaintGesture?.retire();
+          showToast(toolPressBlockCopy['transparency-locked'], 'info');
           event.preventDefault();
           return;
         }

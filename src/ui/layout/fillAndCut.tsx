@@ -5,6 +5,7 @@ import { toggleSelectionEdges } from '@/lib/shell/selectionEdges';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+import { activeLayerOf } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
@@ -18,6 +19,7 @@ const COPY = {
   misses: 'The selection does not overlap the active layer.',
   noSelection: 'Make a selection first',
   oneLayer: 'Select one layer to cut from',
+  transparencyLocked: 'Unlock the layer’s transparent pixels first',
 } as const;
 
 /** Why the active layer's pixels cannot be changed now, in the words the Fill tool uses on the photo. */
@@ -32,7 +34,8 @@ export function cutSelectionToLayer(notify: ShowNotification | undefined): void 
   const before = useEditorStore.getState();
   if (!before.document) return;
   const refusal = !before.document.selection?.bounds ? COPY.noSelection
-    : before.selectedLayerIds.length > 1 ? COPY.oneLayer : pixelRefusal(null);
+    : before.selectedLayerIds.length > 1 ? COPY.oneLayer
+      : pixelRefusal(null) ?? (activeLayerOf(before.document)?.transparencyLocked ? COPY.transparencyLocked : null);
   if (refusal) { notify?.(refusal, 'info'); return; }
   const warning = before.documentByteAdmissionWarning?.id ?? 0;
   before.duplicateActiveLayer({ cut: true, fromSelection: true }, false);

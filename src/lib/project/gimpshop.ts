@@ -978,6 +978,8 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     type,
     visible: booleanValue(record.visible, true),
     locked: booleanValue(record.locked, false),
+    // Additive with no version bump: an older reader drops the lock and shows the same picture.
+    ...(type === 'raster' && record.transparencyLocked === true ? { transparencyLocked: true } : {}),
     opacity: Math.min(1, Math.max(0, numberValue(record.opacity, 1))),
     blendMode: parseProjectBlendMode(type, record.blendMode),
     offset: parsePoint(record.offset),

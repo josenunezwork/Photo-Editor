@@ -199,7 +199,7 @@ import { selectMenu } from './menuBar/selectMenu';
 import { viewMenu } from './menuBar/viewMenu';
 import { cutSelectionToLayer, FillDialogMount, openFillDialog, withSelectionEdges } from './fillAndCut';
 import { fillKeepingTransparency } from './fillKeepingTransparency';
-import { pasteIntoRow, stampSelectedRow, transformAgainRows } from './menuBar/handRows';
+import { pasteIntoRow, stampSelectedRow, transformAgainRows, transparencyLockRow } from './menuBar/handRows';
 import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { windowMenu } from './menuBar/windowMenu';
@@ -2526,7 +2526,7 @@ export function MenuBar() {
                 label: activeLayer?.locked ? 'Unlock Layer' : 'Lock Layer',
                 disabled: !hasActiveLayer,
                 onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked, false),
-              },
+              }, transparencyLockRow(activeLayer),
               { label: '-', groupLabel: 'Label' },
               ...layerColorOptions.map((option) => layerColorItem(option.value, option.label)),
             ],
