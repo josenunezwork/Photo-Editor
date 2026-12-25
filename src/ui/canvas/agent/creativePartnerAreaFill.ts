@@ -8,7 +8,8 @@ import { runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorker
 
 /**
  * The marked area filled the way Content-Aware Fill fills a selection, as a removal's patch: for a thing that cannot be
- * told from its ground. Only the area is written. Null when there is nothing around it to fill from.
+ * told from its ground. Only the area is written. Null when there is nothing around it to fill from, or when part of the
+ * area is see-through: a patch lying over that would make it more solid.
  */
 export async function fillMarkedAreaV1(
   photo: ReadbackPixels, area: Uint8Array, signal: AbortSignal, createWorker: () => Worker = createSelectionFillWorker,
@@ -24,8 +25,9 @@ export async function fillMarkedAreaV1(
   const { output: rgba, rect } = applySelectionFill(prepared, outcome.pixels);
   const core = new Uint8Array(rect.w * rect.h);
   for (let i = 0; i < core.length; i += 1) {
-    if (prepared.coverage[i]! > 0) core[i] = 1;
-    else rgba[i * 4 + 3] = 0;
+    if (prepared.coverage[i] === 0) rgba[i * 4 + 3] = 0;
+    else if (rgba[i * 4 + 3] === 255) core[i] = 1;
+    else return null;
   }
   return { x: rect.x, y: rect.y, width: rect.w, height: rect.h, rgba, core };
 }
