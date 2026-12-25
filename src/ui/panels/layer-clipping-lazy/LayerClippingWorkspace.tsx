@@ -6,7 +6,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
-import type { ClippingPhase } from '@/ui/panels/useLayerClippingWorkflow';
+import type { LayerReviewPhase } from '@/ui/panels/useLayerReview';
 import { LAYER_CLIPPING_REVIEW_COPY as COPY } from './layerClippingReviewCopy';
 import { relationshipsEqual, type ClippingChoice, type ClippingRelationship, type ClippingReview, type ClippingRow } from './layerClippingReviewModel';
 
@@ -16,7 +16,7 @@ export interface LayerClippingWorkspaceProps {
   readonly review: ClippingReview;
   readonly documentName: string;
   readonly documentNameShortened: boolean;
-  readonly phase: ClippingPhase;
+  readonly phase: LayerReviewPhase;
   readonly message: string;
   readonly bindContent: (node: HTMLElement | null) => void;
   readonly onPresent: () => boolean;

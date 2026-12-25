@@ -5,7 +5,7 @@ import { Pencil } from '@/ui/icons/toolIcons';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
-import type { LayerNamingPhase } from '@/ui/panels/useLayerNamingWorkflow';
+import type { LayerReviewPhase } from '@/ui/panels/useLayerReview';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import type { LayerNamingReview } from './layerNamingModel';
 import { LAYER_NAMING_COPY as COPY } from './layerNamingCopy';
@@ -15,7 +15,7 @@ export { buildLayerNamingReview, layerNamingMembers, layerNamingSuccessorMatches
 export interface LayerNamingWorkspaceProps {
   readonly review: LayerNamingReview;
   readonly documentName: string;
-  readonly phase: LayerNamingPhase;
+  readonly phase: LayerReviewPhase;
   readonly message: string;
   readonly bindContent: (node: HTMLElement | null) => void;
   readonly onPresent: () => boolean;
