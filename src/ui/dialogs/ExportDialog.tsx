@@ -357,6 +357,9 @@ export function ExportDialog({
   }, [actualPixelsBlob]);
   const displayedRegionEstimate = sourceCurrent ? regionEstimate : null;
   const sourceReason = sourceCurrent ? null : review ? EXPORT_SOURCE_REVIEW_COPY.changed : EXPORT_SOURCE_REVIEW_COPY.unavailable;
+  // Closing ends the visit, and with it the source, while the dialog still shows: that is no news about the photo.
+  const isClosing = !open || !visit.active;
+  const sourceNotice = isClosing ? null : sourceReason;
   const deepColorAvailable = actions?.deepColorExportAvailable() ?? false;
   // 16-bit is TIFF-only (ADR 0017); on other formats the stored choice is inert.
   const deepColor = exportFormat === 'tiff' && bitDepth === 16;
@@ -820,7 +823,7 @@ export function ExportDialog({
   useEffect(() => {
     if (splitting && displayedPreview.status === 'ready') prepareOriginal();
   });
-  const previewStatusText = sourceReason ?? (avifSupportPending
+  const previewStatusText = isClosing ? '' : sourceReason ?? (avifSupportPending
     ? EXPORT_AVIF_PENDING_COPY.previewLabel
     : displayedPreview.status === 'loading'
       ? 'Updating live export preview and encoded size.'
@@ -1989,9 +1992,9 @@ export function ExportDialog({
               void submit(partialBatch ? remainingRevision ? 'revised' : 'remaining' : 'fresh');
             }}
           >
-            {successfulCompletion || !sourceReason ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 pb-1 pt-0">
+            {successfulCompletion || !sourceNotice ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 pb-1 pt-0">
               <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 text-[12px] leading-4">
-                <p className="text-secondary" role="status">{sourceReason}</p>
+                <p className="text-secondary" role="status">{sourceNotice}</p>
               </div>
               {sourceCurrent ? null : <button
                 aria-disabled={exporting}
@@ -2144,7 +2147,7 @@ export function ExportDialog({
                           min={1}
                           onChange={(value) => onQualityChange(value / 100)}
                           value={Math.round(exportQuality * 100)}
-                          valueText={losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : undefined}
+                          valueText={losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : `${Math.round(exportQuality * 100).toString()}%`}
                         />
                       </div>
                     ) : exportFormat === 'tiff' && !simple ? (

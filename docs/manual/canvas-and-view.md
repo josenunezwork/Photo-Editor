@@ -64,6 +64,7 @@ or history thumbnail.
 | Zoom tool (**Z**), click | One zoom-in step around the click point |
 | Zoom tool (**Z**), Alt-click | One zoom-out step around the click point |
 | Zoom tool (**Z**), **Alt**-drag sideways | Zooms smoothly around the point you pressed |
+| **Space** with **Cmd/Ctrl**-click, or with **Alt**-click | One step in or out around the click point, with any tool |
 | Zoom tool (**Z**), drag | Frames the drawn area where it intersects the document, leaving the selection intact |
 | Navigator zoom slider (Pro) | Log-scaled slider across the whole zoom range, keeping the canvas center in place |
 | Navigator **–** / **+** / **100%** buttons (Pro) | Step out, step in, and jump to actual size |
@@ -348,7 +349,7 @@ available if the optional guide workspace cannot load.
 - A snap shows itself: the guide thickens, and the stretch beside the layer lights up and fades. With reduced
   motion the mark holds still while the snap lasts, without fading.
 - A snapped layer stays on whole pixels, so an odd-sized layer's center can sit half a pixel from the guide.
-- Hold **Alt** during the drag to turn off snapping.
+- Hold **Cmd/Ctrl** during the drag to turn off snapping. For a guide, hold **Alt**.
 - Snapping requires guides to be visible: hiding guides also disables their pull.
 - **Shift** during a move locks the drag to the dominant axis; the locked axis is not snapped.
 

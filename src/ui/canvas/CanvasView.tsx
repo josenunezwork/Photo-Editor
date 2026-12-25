@@ -12,7 +12,7 @@ import { copyShownPhoto } from './copyShownPhoto';
 import { layerCarryTakes, useLayerCarryActions } from './layerCarry';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitPlacedWords, edgesWithShape, selectShapeWithWords, undoPlacedWords, useWordsInShape } from './hooks/useWordsInShape';
-import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
+import { commitInlineTextPlacement, draftCommitRequest, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { ArrivingPhoto } from './overlay/ArrivingPhoto';
 import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
@@ -92,11 +92,14 @@ import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/clon
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import {
-  drawLassoDragOverlay,
-  drawMagneticLassoDragOverlay,
-  drawMarqueeDragOverlay,
-  drawSelectionCarryReadout,
-} from './overlay/selectionDragOverlay';
+  applySelectionEdit, BoundedRegionPixelOpIntegrityError, clearPendingStrokeBounds,
+  commitBoundedRegionPixelOpTransaction, contextReopenAvailable, createCompatibleRegionTileDiffCommandParts,
+  drawLassoDragOverlay, drawMagneticLassoDragOverlay, drawMarqueeDragOverlay, drawSelectionCarryReadout,
+  fullLayerHistoryBytes, healReadableLayer, loadCanvasEditing, planRegionTileHistory, rasterizeQuickMaskTint,
+  refreshQuickMaskTintRegion, regionTileRects, reopenContextFromSources, restoreContextFromCheckpoint,
+  strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect,
+} from '@/ui/canvas/lazyCanvasEditing';
+import { brushStampOptions } from './pixelOps/brushStampOptions';
 import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
 import { rendererFirstUse } from '@/engine/rendererFirstUse';
 import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
@@ -110,6 +113,7 @@ import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, setTextDraftSelection, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
+import { readableTextOf } from '@/lib/text/readableText';
 import { draftTextShown, inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
 import { lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textStyleRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel } from './busyOverlayCopy';
@@ -133,7 +137,7 @@ import {
   engineInitFailureState,
   type EngineErrorState,
 } from './engineErrorCopy';
-import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
+import type { ContextReopenOutcome, ContextReopenRequest } from './contextRestoreApply';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
 import type { PreparedContextReopen } from './hooks/contextRestoreSource';
@@ -277,8 +281,7 @@ import {
 } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushRingMetrics, brushInHand, brushRingMark } from '@/lib/shell/brushCursorRing';
-import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
-import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
+import type { QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, numberText } from '@/lib/shell/copyFormat';
 import { prepareRemoveBackgroundReview } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
@@ -448,11 +451,7 @@ import {
   type TransformCorners,
 } from './geometry/rectTransform';
 import { eraseCoverageForTarget } from './pixelOps/coverage';
-import { healReadableLayer } from './pixelOps/healTurnedLayer';
-import { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, planRegionTileHistory, regionTileRects, type PixelRegionRect, type RegionTileDiff, type RegionTileHistoryPlan } from './pixelOps/regionTileHistory';
-import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
-import { applySelectionEdit } from './pixelOps/selectionEdit';
-import { brushStampOptions } from './pixelOps/strokeSamples';
+import type { PixelRegionRect, RegionTileDiff, RegionTileHistoryPlan } from './pixelOps/regionTileHistory';
 import { createTransientGpuTrimController, type TransientGpuTrimController } from './transientGpuTrim';
 import { copyLayerPixelsForCut } from './snapshot/cutClipboard';
 import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
@@ -860,7 +859,7 @@ export function CanvasView() {
   const initializeRendererRef = useRef<((module: typeof import('@/engine/Compositor')) => void) | null>(null);
   const rendererFirstUseRef = useRef<ReturnType<typeof rendererFirstUse<typeof import('@/engine/Compositor')>> | null>(null);
   rendererFirstUseRef.current ??= rendererFirstUse(
-    () => import('@/engine/Compositor'),
+    async () => (await Promise.all([import('@/engine/Compositor'), loadCanvasEditing()]))[0],
     module => {
       initializeRendererRef.current?.(module);
       if (!compositorRef.current || !useEditorStore.getState().resourceBridge || renderHaltedRef.current) throw new Error(rendererFirstUseFailure);
@@ -4512,6 +4511,7 @@ export function CanvasView() {
     if (!editDocument || !editLayer?.text || layerHasLockedAncestry(editDocument, editLayer)) return false;
     setLayerPicker(null);
     borrowTextTool();
+    const readable = readableTextOf(editLayer.styles);
     inlineTextVisibilityTargetRef.current = {
       documentId: editDocument.id,
       layerId: editLayer.id,
@@ -4526,6 +4526,7 @@ export function CanvasView() {
       baseRevision: editDocument.revision,
       baseText: editLayer.text,
       currentText: editLayer.text,
+      readable,
       documentId: editDocument.id,
       expectedDocument: editDocument,
       draft: editLayer.text.content,
@@ -4539,7 +4540,7 @@ export function CanvasView() {
       direction: 'forward',
       end: editLayer.text.content.length,
       start: 0,
-    });
+    }, readable);
     openWordsInShape(editDocument, editLayer);
     return true;
   }, [borrowTextTool, openWordsInShape, setInlineTextEdit, setLayerPicker]);
@@ -4607,17 +4608,9 @@ export function CanvasView() {
       return { kind: 'retained', status: 'target-unavailable' };
     }
 
-    const draftText = inlineTextDraftSessionRef.current?.current.currentText ?? edit.currentText;
-    const status = commitPlacedWords(edit, draftText) ? 'committed' : beforeEdit.commitTextSplices(edit.layerId, {
-      baseContent: edit.baseContent,
-      baseRevision: edit.baseRevision,
-      documentId: edit.documentId,
-      expectedDocument: edit.expectedDocument,
-      layout: draftText,
-      ...(draftText.runs === layer.text.runs ? {} : { runs: draftText.runs ?? null }),
-      finalContent: inlineTextDraftSessionRef.current?.current.currentText.content ?? edit.draft,
-      splices: (inlineTextDraftSessionRef.current?.splices ?? edit.splices).slice(0, inlineTextDraftSessionRef.current?.current.spliceCount ?? edit.splices.length),
-    });
+    const session = inlineTextDraftSessionRef.current;
+    const status = commitPlacedWords(edit, session?.current.currentText ?? edit.currentText) ? 'committed'
+      : beforeEdit.commitTextSplices(edit.layerId, draftCommitRequest(edit, layer, session));
     if (status !== 'committed' && status !== 'unchanged') {
       showInlineTextToast(textCommitRefusalMessage(status), 'error');
       return { kind: 'retained', status };
@@ -4644,7 +4637,7 @@ export function CanvasView() {
     if (!current || !session) {
       return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: '' };
     }
-    const applied = applyTextDraftMutation(session, mutation);
+    const applied = applyTextDraftMutation(session, mutation, (current.newLayer ?? findLayerById(current.expectedDocument.layers, current.layerId))?.sourceSize.h);
     if (!applied.ok) {
       return { ok: false as const, reason: 'unrepresentable-input' as const, restoreSelection: session.current.selection, restoreValue: session.current.currentText.content };
     }
@@ -4684,7 +4677,7 @@ export function CanvasView() {
   }, [commitInlineTextEdit, setInlineTextEdit, settleInlineTextOnDocument, showInlineTextToast]);
 
   useInlineTextHistoryPublication({ edit: inlineTextEdit, sessionRef: inlineTextDraftSessionRef, showToast, stepHistory: inlineTextBox.stepHistory });
-  const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onHistoryIntent: inlineTextBox.stepHistory });
+  const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onEscape: commitInlineTextEdit, onHistoryIntent: inlineTextBox.stepHistory });
 
   const rejectInlineTextInput = useCallback((rejection: TextInputRejected) => {
     showToast(textInputRefusalMessage(rejection.reason), 'error');
@@ -7711,7 +7704,7 @@ export function CanvasView() {
           invalidate: () => renderer.invalidate(),
           uploadMaskDataTopDown: (id, width, height, data) => renderer.uploadMaskDataTopDown(id, width, height, data),
           readCompositePixelsSrgb: document => renderer.readCompositePixelsSrgb(document),
-          readEarlierCompositePixelsSrgb: document => renderer.readEarlierCompositePixelsSrgb(document),
+          readEarlierCompositePixelsSrgb: (...args) => renderer.readEarlierCompositePixelsSrgb(...args),
           maxTextureSize: renderer.caps.maxTextureSize,
         } : null;
       },
@@ -7741,7 +7734,8 @@ export function CanvasView() {
       startCropPreview: cropPreviewEntry.start,
       editActiveTextOnCanvas,
       hasInlineTextDraft,
-      updateInlineTextStyle: inlineTextBox.changeLayout,
+      ...inlineTextBox.actions,
+      finishInlineText: () => commitInlineTextEdit().kind === 'settled',
       focusInlineText,
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,

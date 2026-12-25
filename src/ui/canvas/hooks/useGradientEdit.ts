@@ -9,7 +9,7 @@ import type { GradientStop } from '@/model/ToolValueTypes';
 import { documentToSourcePoint } from '@/lib/layer/layerTransform';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
-import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
+import { fullLayerHistoryBytes } from '@/ui/canvas/lazyCanvasEditing';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 
 import { copyForRedo, redoWithoutCopy } from './useDrawableTarget';

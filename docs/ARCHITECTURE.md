@@ -1120,6 +1120,7 @@ in **Automation Architecture** because they are separately lazy review surfaces.
 - `src/ui/panels/`: layers, properties, history, color, scopes, and navigator panels.
 - `src/ui/badges/`: the Badges sheet and the group with a shape and a text it makes; `src/lib/badge/` holds the drawn designs, their words by region, colors and the calmest corner.
 - `src/ui/primitives/`: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
+- `src/ui/whatsNew/`: the What's New page, loaded when it is opened. `whatsNewTable.tsx` is its one table: a new feature adds one row there. The dot at Help and what start-up knows of it are in `src/ui/layout/menuBar/whatsNewStore.ts`.
 - `src/ui/icons/`: the hand-drawn icons that replace a library drawing, one module per loading tier (`startupIcons.ts` is the only one start-up may import).
 
 Appearance has three persisted preferences: Dark, Light, and System. `watchSystemAppearance` re-applies semantic

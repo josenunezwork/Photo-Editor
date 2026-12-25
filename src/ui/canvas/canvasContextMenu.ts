@@ -21,7 +21,7 @@ export const CANVAS_ASK_COMMAND_ID = 'editor.window.agent-run';
 export type CanvasContextIcon =
   | 'actual' | 'arrange' | 'ask' | 'canvas' | 'center' | 'copy' | 'crop' | 'delete' | 'deselect' | 'duplicate' | 'fill' | 'fit' | 'group'
   | 'hide' | 'invert' | 'layers' | 'lock' | 'mask' | 'modify' | 'new' | 'outline' | 'paste' | 'position' | 'refine' | 'replace'
-  | 'reselect' | 'rulers' | 'select-all' | 'snap' | 'subject' | 'text' | 'transform';
+  | 'flip-h' | 'flip-v' | 'reselect' | 'rotate-left' | 'rotate-right' | 'rulers' | 'select-all' | 'snap' | 'subject' | 'text' | 'transform';
 
 type RowCondition = 'usable' | 'selected' | 'unselected';
 /** A registered command. With no label the row prints the command's own title, which turns with its state (Hide, Show). */
@@ -52,6 +52,13 @@ const COPY: Row = { id: 'editor.edit.copy-composite', icon: 'copy', label: 'Copy
 const PASTE: Row = { id: 'editor.edit.paste-place-image', icon: 'paste', label: 'Paste' };
 const ASK: Row = { id: CANVAS_ASK_COMMAND_ID, icon: 'ask', label: 'Ask About This Area…' };
 const PICK: Row = { action: 'pick-layer', icon: 'layers', label: 'Select Layer' };
+/** With the Free Transform frame up, a right-click is about the frame: these come first, and Free Transform itself is left out. */
+const IN_FRAME: readonly Row[] = [
+  { id: 'editor.layer.rotate-layer-90-cw', icon: 'rotate-right', label: 'Rotate 90° Clockwise', when: 'usable' },
+  { id: 'editor.layer.rotate-layer-90-ccw', icon: 'rotate-left', label: 'Rotate 90° Counterclockwise', when: 'usable' },
+  { id: 'editor.layer.flip-layer-horizontal', icon: 'flip-h', label: 'Flip Horizontal', when: 'usable' },
+  { id: 'editor.layer.flip-layer-vertical', icon: 'flip-v', label: 'Flip Vertical', when: 'usable' }, null,
+];
 const LAYER_END: readonly Row[] = [null, ASK, PICK, null, DELETE];
 
 /** Families of rows by what was under the pointer. `null` is a rule. Six to ten show at a time. */
@@ -146,7 +153,7 @@ function ruled<Source, Out>(rows: readonly (Source | null)[], read: (row: Source
 
 /** The rows for one thing whose command is registered now, in ruled groups. A build without Ask has no Ask row. */
 export function canvasContextGroups(
-  commands: readonly EditorCommandSource[], thing: CanvasThing, facts: Readonly<{ hasSelection: boolean; inside: boolean; locked: boolean }>,
+  commands: readonly EditorCommandSource[], thing: CanvasThing, facts: Readonly<{ hasSelection: boolean; inFrame: boolean; inside: boolean; locked: boolean }>,
 ): CanvasContextRow[][] {
   const byId = new Map(commands.map((command) => [command.id, command]));
   const command = (row: CommandRow): CanvasContextCommand | null => {
@@ -155,7 +162,8 @@ export function canvasContextGroups(
       || (row.when === 'unselected' && facts.hasSelection) || (row.id === CANVAS_ASK_COMMAND_ID && !facts.inside)) return null;
     return { kind: 'command', command: found, label: row.label ?? found.title, icon: row.icon, danger: row.danger };
   };
-  const rows = CANVAS_CONTEXT_ROWS[thing.kind];
+  const inFrame = facts.inFrame && 'layerId' in thing;
+  const rows = inFrame ? [...IN_FRAME, ...CANVAS_CONTEXT_ROWS[thing.kind].filter((row) => row !== TRANSFORM)] : CANVAS_CONTEXT_ROWS[thing.kind];
   // The lock is why most of the other rows are refused, so the way out of it comes first.
   const unlock: readonly Row[] = facts.locked ? [{ id: 'editor.layer.toggle-layer-lock', icon: 'lock' }, null] : [];
   return ruled<Exclude<Row, null>, CanvasContextRow>([...unlock, ...rows], (row) => {

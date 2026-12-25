@@ -46,7 +46,7 @@ import {
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
-import { canvasDraftRedoLabel, canvasDraftUndoLabel, canvasPathIsOpen, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { uniquePaletteActions, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
   nextStepsStripVisibilityMeta,
@@ -154,6 +154,7 @@ import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/di
 import { closeLayerUngroupQuestion, ungroupOrAsk, useLayerUngroupQuestion } from '@/ui/dialogs/layerUngroupQuestion';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
+import { usePaletteFocusReturn } from './menuBar/usePaletteFocusReturn';
 import { usePaletteHeadStart } from './menuBar/usePaletteHeadStart';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
@@ -199,6 +200,7 @@ import { windowMenu } from './menuBar/windowMenu';
 import { filterMenu } from './menuBar/filterMenu';
 import { imageMenu } from './menuBar/imageMenu';
 import { fileMenu } from './menuBar/fileMenu';
+import { helpMenu } from '@/ui/layout/menuBar/helpMenu';
 import { usePhotoLayoutDialog } from '@/ui/layout/menuBar/usePhotoLayoutDialog';
 import { photoFrameRows } from '@/ui/layout/menuBar/photoFrameRows';
 import { personCommands } from './menuBar/personCommands';
@@ -223,7 +225,7 @@ const AskTopBarButton = __AGENT_RUNS__
   ? retryableSurface(async () => ({ default: (await import('@/ui/layout/AskTopBarButton')).AskTopBarButton }), 'Ask', 'inline')
   : null;
 
-const PhotoDragOut = retryableSurface(async () => ({ default: (await import('@/ui/layout/PhotoDragOut')).PhotoDragOut }), 'Drag Your Photo Out', 'seat-below');
+const PhotoDragOut = retryableSurface(async () => ({ default: (await import('@/ui/layout/PhotoDragOut')).PhotoDragOut }), 'Drag Your Photo Out', 'seat-below', false, { quietOffline: true });
 
 // The curated synonym table is ~24 kB of pure search data that only ranks
 // command palette matches — nothing renders it and nothing outside search reads
@@ -325,16 +327,6 @@ function projectFileNameDraft(documentName: string): string {
 }
 
 // ── 3. Command and rendering closure ─────────────────────────────────────────
-
-/**
- * Hands focus back to the Search Commands launcher after the palette closes. The focus is for the
- * keyboard, not a request to explain the button: its tooltip stays shut until the person moves the
- * pointer onto it or focus leaves it, so it is not left hanging over the bar after a command runs.
- */
-export function focusPaletteLauncherQuietly(launcher: HTMLElement): void {
-  launcher.dataset.tooltipQuiet = 'true';
-  launcher.focus();
-}
 
 const NO_DOCUMENT_TABS: readonly DocumentTabSummary[] = [];
 
@@ -763,29 +755,7 @@ export function MenuBar() {
     };
   }, []);
 
-  const focusCommandPaletteLauncher = useCallback(() => {
-    const launcher = commandPaletteLauncherRef.current;
-    const canvasWorkspace = globalThis.document.getElementById('canvas-workspace');
-    // Under the Project Hub the canvas is inert: focus sent there would be lost.
-    const canvasTakesKeys = canvasWorkspace !== null && !canvasWorkspace.inert;
-    // Transform Selection's box works from the keyboard, and the next arrow key must reach it.
-    const selectionBox = canvasTakesKeys && canvasWorkspace.querySelector<HTMLElement>('[data-transform-selection="box"]');
-
-    if (selectionBox) {
-      selectionBox.focus({ preventScroll: true });
-      return;
-    }
-    // An open path is finished with Enter, which the launcher would take for itself.
-    if (canvasTakesKeys && canvasPathIsOpen()) {
-      canvasWorkspace.focus({ preventScroll: true });
-      return;
-    }
-    if (launcher && launcher.getClientRects().length > 0) {
-      focusPaletteLauncherQuietly(launcher);
-      return;
-    }
-    (canvasWorkspace ?? launcher)?.focus();
-  }, []);
+  const returnPaletteFocus = usePaletteFocusReturn(commandPaletteOpen, commandPaletteLauncherRef);
 
   const hasDocument = document !== null;
   // The `…Meta` values below are memoized because the menu memo depends on
@@ -1760,6 +1730,7 @@ export function MenuBar() {
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
+      openSaveAs: openSaveAsDialog,
       quickExport: () => { void quickExportLast(); },
       openMergeDown: mergeDownOrSelection,
       openUngroupLayer: () => {
@@ -1775,7 +1746,7 @@ export function MenuBar() {
         else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
       },
     }),
-    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, quickExportLast, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, openSaveAsDialog, quickExportLast, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -2748,13 +2719,7 @@ export function MenuBar() {
         openAutomationPanel, openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels,
         windowMenuTriggerRef,
       }),
-      {
-        label: 'Help',
-        items: [
-          { label: 'Keyboard Shortcuts', opensDialog: true, shortcut: SHORTCUTS.keyboardShortcuts, onSelect: () => setShortcutsDialogOpen(true) },
-          { label: 'About GIMPshop Web', opensDialog: true, onSelect: () => setAboutDialogOpen(true) },
-        ],
-      },
+      helpMenu({ setAboutDialogOpen, setShortcutsDialogOpen }),
     ];
 
     const withMenuMetadata = (menuLabel: string, items: DropdownItem[]): DropdownItem[] => mapDropdownItems(items, (row) => {
@@ -3198,7 +3163,7 @@ export function MenuBar() {
               hasDocument={hasDocument}
               isFreshBlankCanvas={documentStartContext === 'blank-canvas'}
               onOpenChange={setCommandPaletteOpen}
-              onReturnFocus={focusCommandPaletteLauncher}
+              onReturnFocus={returnPaletteFocus}
               previousSearch={commandPaletteSearchRef.current}
               typedAhead={paletteTypedAhead}
               onSearchSnapshotChange={rememberCommandPaletteSearch}

@@ -15,19 +15,14 @@ import { activeLayerOf, findLayerById, layerSourceSize, type Layer } from '@/mod
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import {
-  largestFittingHealDiameter,
-  SPOT_HEAL_AUTOMATIC_MAX_RADIUS,
-  spotHealAutomaticSearchPlan,
-  spotHealDabRect,
-  spotHealEdgeDabRect,
-  spotHealSearchHasRoom,
-  spotHealSearchRect,
-} from '@/tools/paint/spotHeal';
+  healLayerIsPlain, largestFittingHealDiameter, partFitsWhenMoved, rectOnImage, SPOT_HEAL_AUTOMATIC_MAX_RADIUS,
+  spotHealAutomaticSearchPlan, spotHealDabRect, spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect,
+  turnedHealDabGeometry,
+} from '@/ui/canvas/lazyCanvasEditing';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
-import { partFitsWhenMoved, rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
-import { healLayerIsPlain, turnedHealDabGeometry, type HealSourcePlace } from '@/ui/canvas/pixelOps/healTurnedLayer';
+import type { HealSourcePlace } from '@/ui/canvas/pixelOps/healTurnedLayer';
 import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import { cropFrameAtRest } from './useCropPreviewEntry';

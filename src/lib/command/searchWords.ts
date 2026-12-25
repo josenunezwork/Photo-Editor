@@ -171,6 +171,7 @@ export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly stri
   'zoom to fit': 'View > Fit on Screen',
   ai: 'Window > Ask',
   chat: 'Window > Ask',
+  ...Object.fromEntries(["what's new", 'whats new', 'what is new', 'new features', 'new feature', 'tour', 'updates', 'changes', 'release notes', 'changelog'].map((phrase) => [phrase, 'Help > What’s New'])),
   inverse: 'Select > Invert',
   'select inverse': 'Select > Invert',
   'inverse selection': 'Select > Invert',

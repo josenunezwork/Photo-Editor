@@ -72,7 +72,7 @@ layered over the hub consumes Esc first and closes itself.
 **The menu bar while the hub is open.** **File**, **Edit** (`Preferences…`), **View**
 (`Appearance`), and **Help** are shown. File starts with the hub's own **New Project…** and
 **Import Folder…** (the same actions as Start's buttons; Import Folder is left out where Start hides
-it), a rule, then its library-relevant items — **New…**, **Open…**, **Open Recent…**, **Review
+it), a rule, then its library-relevant items — **New…**, **New from Photos…**, **Open…**, **Open Recent…**, **Review
 Recovery Copies…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make
 Marketplace-Ready Images…**. Every other command stays registered, so
 `Cmd/Ctrl+K` still finds them, but document/editor shortcuts are suspended while the hub is open so

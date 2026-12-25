@@ -5,7 +5,7 @@ import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { AutomationTransientDocumentLease, CanvasActionOutcome } from '@/ui/canvas/CanvasActionsContext';
 import { canvasActionAppliedAtRevision, canvasActionNoOp } from '@/ui/canvas/canvasActionOutcomes';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
-import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
+import { fullLayerHistoryBytes } from '@/ui/canvas/lazyCanvasEditing';
 import { spatialContentAwareFillMutationIsAllowed, selectionFromSpatialContentAwareFillMask, snapshotSpatialContentAwareFillRequest, type SpatialContentAwareFillRequest } from '@/ui/canvas/pixelOps/spatialContentAwareFill';
 import type { SpatialOpaqueCoverRequest } from '@/ui/canvas/pixelOps/spatialOpaqueCover';
 import type { SpatialRegionalGaussianBlurRequest } from '@/ui/canvas/pixelOps/spatialRegionalGaussianBlur';

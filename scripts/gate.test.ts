@@ -95,7 +95,13 @@ describe('gate scope', () => {
     expect(selected([path])).toEqual(['editor-unit']);
   });
   it('classifies every transitive import of src/test/setup.ts as infrastructure so global setup changes never skip tests', () => {
-    const setupClosure = [...importedFiles(['src/test/setup.ts'])].filter(file => existsSync(file)).sort();
+    const setup = readFileSync('src/test/setup.ts', 'utf8');
+    // A module the setup only stands in for loads with the tests that import it, and their own imports already lead there.
+    const standIns = new Set([...setup.matchAll(/vi\.mock\(\s*'([^']+)'/g)].map(match => match[1]));
+    const imports = [...setup.matchAll(/['"]((?:@\/|\.{1,2}\/)[^'"\s]+)['"]/g)].map(match => match[1]!).filter(path => !standIns.has(path));
+    const seeds = imports.map(path => path.startsWith('@/') ? `src/${path.slice(2)}.ts` : `src/test/${path.slice(2)}.ts`);
+    expect(seeds.filter(file => !existsSync(file))).toEqual([]);
+    const setupClosure = ['src/test/setup.ts', ...importedFiles(seeds)].filter(file => existsSync(file)).sort();
     expect(setupClosure.length).toBeGreaterThanOrEqual(2);
     for (const file of setupClosure) {
       expect(isInfrastructure(file), file).toBe(true);

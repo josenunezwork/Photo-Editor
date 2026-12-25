@@ -113,7 +113,12 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
 
 - **Shift+drag** constrains the move to the dominant axis (whichever of the horizontal or vertical
   travel is larger at that moment).
-- **Alt** during the drag bypasses all snapping.
+- **Alt/Option+drag** leaves the layer where it is and moves a copy: one Undo step, and **Esc** during the drag leaves
+  no copy. A selection copies its pixels instead.
+- **Cmd/Ctrl** during the drag bypasses all snapping. **Cmd/Ctrl+click** picks the layer under the pointer when
+  **Auto-select** is off.
+- **Cmd/Ctrl+drag** with a paint, fill or selection tool in hand moves the layer, and the tool comes back when you let go.
+  On a Mac, add **Option** to move a copy.
 - **Arrow keys** nudge by 1 px; **Shift+Arrow** nudges by 10 px. These are committed as
   **Nudge layer** / **Nudge group**. Arrow-key nudge works with Move and Free Transform, and it
   refuses on a locked layer or an adjustment layer.
@@ -121,7 +126,8 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
   selection, a guide — and lists the commands that fit it, such as Free Transform, Duplicate, Select
   Subject, Copy, Paste and Ask About This Area…. When two or more visible raster layers are under the cursor, they follow under
   **Select Layer**, topmost first, so you can pick one directly. While Ask is open, a right-click
-  marks the area for Ask instead.
+  marks the area for Ask instead. With a brush in hand the menu begins with its **Size** and **Hardness**; in Free
+  Transform it begins with the quarter turns and flips.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
 
 **Lining up.** While you drag, the layer's edges and center snap to the edges and center of the canvas
@@ -135,7 +141,7 @@ that one is from the next. Matching bars mark the spaces that are equal.
 **Guide snapping.** When **View ▸ Guides ▸ Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Guides ▸ Snap to
 Guides** is on, a raster layer's displayed edges and center snap to guides within 6 screen pixels.
 Snapping honors the
-rotated shape of a rotated layer. Hold **Alt** to bypass it for one drag. If Shift has locked an
+rotated shape of a rotated layer. Hold **Cmd/Ctrl** to bypass it for one drag. If Shift has locked an
 axis, the locked axis is never snapped.
 
 **A layer with a perspective quad still moves.** Translating a warped layer translates all four

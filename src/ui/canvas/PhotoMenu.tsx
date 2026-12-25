@@ -3,7 +3,7 @@ import { Fragment, memo, useId, useRef, useState, useSyncExternalStore, type Com
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   BoxSelect, BringToFront, ChevronRight, ClipboardPaste, Copy, CopyPlus, Crop, Eye, EyeOff, Feather, Folder, Group, ImagePlus, Layers, LocateFixed, Lock,
-  Maximize, PersonStanding, Plus, Proportions, RotateCcw, Ruler, Scaling, SeparatorHorizontal, SeparatorVertical, Spline, Type, X, type LucideProps,
+  FlipHorizontal, FlipVertical, Maximize, PersonStanding, Plus, Proportions, RotateCcw, RotateCw, Ruler, Scaling, SeparatorHorizontal, SeparatorVertical, Spline, Type, X, type LucideProps,
 } from 'lucide-react';
 
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
@@ -26,6 +26,7 @@ import { useCanvasActions } from './CanvasActionsContext';
 import { CANVAS_CONTEXT_COPY as COPY, canvasContextGroups, type CanvasContextIcon, type CanvasContextRow, type CanvasThing } from './canvasContextMenu';
 import type { LayerPickerState } from './hooks/interactionTypes';
 import { requestGuideEdit } from './overlay/guideEditRequest';
+import { menuHasBrush, PhotoMenuBrush } from './PhotoMenuBrush';
 
 const ActualSize = createIcon('actual-size', [['path', { d: 'M2.75 5.25L4.75 4V12M11 5.25L13 4V12M8 6.25H8.01M8 9.75H8.01' }]]);
 const LayerMask = createIcon('layer-mask', [['rect', { x: 1.75, y: 3, width: 12.5, height: 10, rx: 1.5 }], ['circle', { cx: 8, cy: 8, r: 2.75, ...SOLID }]]);
@@ -33,6 +34,7 @@ const LayerMask = createIcon('layer-mask', [['rect', { x: 1.75, y: 3, width: 12.
 const ICONS: Record<CanvasContextIcon, ComponentType<LucideProps>> = {
   actual: ActualSize, arrange: BringToFront, ask: Sparkles, canvas: Proportions, center: LocateFixed, copy: Copy, crop: Crop, delete: Trash2, deselect: X,
   duplicate: CopyPlus, fill: Bandage, fit: Maximize, group: Group, hide: EyeOff, invert: Contrast, layers: Layers, lock: Lock, mask: LayerMask,
+  'flip-h': FlipHorizontal, 'flip-v': FlipVertical, 'rotate-left': RotateCcw, 'rotate-right': RotateCw,
   modify: SlidersHorizontal, new: Plus, outline: Spline, paste: ClipboardPaste, position: Scaling, refine: Feather, replace: ImagePlus, reselect: RotateCcw,
   rulers: Ruler, 'select-all': BoxSelect, snap: Magnet, subject: PersonStanding, text: Type, transform: TransformBox,
 };
@@ -93,12 +95,14 @@ function useMenuView({ getCommands, picker, subscribeCommands, thing }: Pick<Bod
   const commands = useSyncExternalStore(subscribeCommands, getCommands);
   const document = useEditorStore((state) => state.document);
   const selectedCount = useEditorStore((state) => state.selectedLayerIds.length);
+  const inFrame = useEditorStore((state) => state.activeTool === 'transform');
   if (!document) return null;
   const { point } = picker;
   const layer = 'layerId' in thing ? findLayerById(document.layers, thing.layerId) : null;
   const guide = thing.kind === 'guide' ? document.guides.find((candidate) => candidate.id === thing.guideId) ?? null : null;
   const facts = {
     hasSelection: document.selection !== null,
+    inFrame,
     inside: point !== undefined && point.x >= 0 && point.y >= 0 && point.x < document.width && point.y < document.height,
     locked: layer?.locked === true,
   };
@@ -116,6 +120,7 @@ function useMenuView({ getCommands, picker, subscribeCommands, thing }: Pick<Bod
 
 function PhotoMenuBody({ afterClose, getCommands, labelId, layers, live, onRunCommand, onSelectLayer, openerRef, picker, subscribeCommands, thing }: BodyProps & { thing: CanvasThing }) {
   const actions = useCanvasActions();
+  const tool = useEditorStore((state) => state.activeTool);
   const current = useMenuView({ getCommands, picker, subscribeCommands, thing });
   // The command a row ran changes the rows; a menu on its way out keeps the ones that were read.
   const lastRef = useRef(current);
@@ -172,6 +177,7 @@ function PhotoMenuBody({ afterClose, getCommands, labelId, layers, live, onRunCo
 
   return (
     <>
+      {menuHasBrush(tool) ? <><PhotoMenuBrush tool={tool} /><DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} /></> : null}
       <ThingLine {...view.heading} id={labelId} />
       {view.groups.map((group) => {
         const rows = group.map((entry) => row(entry)).filter(Boolean);

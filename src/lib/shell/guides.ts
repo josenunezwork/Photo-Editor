@@ -43,14 +43,14 @@ export const DEFAULT_GUIDE_SNAP_THRESHOLD_PX = 6;
 
 /**
  * What a screen reader is told about the canvas workspace. It describes ruler
- * dragging, Move-tool guide dragging, arrow-key nudging and Alt-to-bypass-snap:
+ * dragging, Move-tool guide dragging, arrow-key nudging and the keys that let go of a snap:
  * four sentences that are only true while a document is on the canvas. The
  * Project Hub renders inside the same described section, so the canvas owns the
  * decision of when this sentence applies — see `guideAccessibleLabel`, its
  * per-guide sibling, in `overlay/overlayPainters.tsx`.
  */
 export const CANVAS_GUIDE_INSTRUCTIONS =
-  'When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide, or double-click it to type a position. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer or a guide to turn off snapping.';
+  'When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide, or double-click it to type a position. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Cmd or Ctrl while dragging a layer, or Alt while dragging a guide, to turn off snapping.';
 
 const GUIDE_EPSILON = 1e-6;
 

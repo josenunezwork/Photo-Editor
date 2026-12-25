@@ -53,6 +53,7 @@ import { provideRecentWorkHubParts } from '@/ui/dialogs/recent/recentWorkHubPart
 import { recentWorkFace } from '@/ui/dialogs/recent/recentWorkFace';
 import { RecentsSection, START_CARD_GRID, StartRecentRow, type RecentsSectionProps } from './RecentsSection';
 import { onEditedPhotosFound } from '@/lib/library/editedPhotosFound';
+import { deviceNeverHadLibrary } from '@/lib/library/firstRunDevice';
 import { HubSearchRow } from './HubSearchRow';
 import { SAMPLE_PHOTO } from './samplePhoto';
 import { useOpenRecentWork } from '@/ui/dialogs/recent/useOpenRecentWork';
@@ -61,7 +62,7 @@ import { HubDropOverlay } from './HubDropOverlay';
 import { useOpeningWait } from '@/ui/primitives/useOpeningWait';
 import { HubOpeningPhoto } from './HubOpeningPhoto';
 import { useHubOpeningPhoto } from './hubOpeningPhotoStore';
-import { deviceNeverHadLibrary, noteLibraryHydrated } from './hubFirstRun';
+import { noteLibraryHydrated } from './hubFirstRun';
 import { HubProjectsCountContext } from './hubProjectsCountContext';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';

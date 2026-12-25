@@ -4,11 +4,11 @@ import {
   RECOVERY_RESOURCE_IDLE_MS,
   decodeRecoveryPixelResourceAsync,
   encodeRecoveryPixelResourceAsync,
-  getRecoveryResourcePoolSize,
   resetRecoveryResourceWorkerClient,
   setRecoveryResourceWorkerFactoryForTests,
   type RecoveryResourceWorkerLike,
 } from './recoveryResourceClient';
+import { getRecoveryResourcePoolSize } from './recoveryResourcePoolSize';
 import {
   decodeRecoveryPixelResource,
   encodeRecoveryPixelResource,

@@ -1,6 +1,8 @@
 import { memo, useCallback, useMemo, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useMenuIcons } from '@/ui/layout/menuBar/useMenuIcons';
 import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
+import { WhatsNewDot } from '@/ui/layout/menuBar/WhatsNewDot';
+import { useHasUnseenNews } from '@/ui/layout/menuBar/whatsNewStore';
 
 /**
  * One menu of the bar. The trigger keeps its identity across renders, so the
@@ -44,9 +46,10 @@ export const MenuBarMenu = memo(function MenuBarMenu({
     onHorizontalExit(index, direction);
   }, [index, onHorizontalExit]);
   const { items: rows, prepare: prepareIcons } = useMenuIcons(label, items, isOpen);
+  const hasNews = useHasUnseenNews() && label === 'Help';
   const trigger = useMemo(() => (
     <button
-      className="btn btn-ghost focus-ring mo-press h-7 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
+      className="btn btn-ghost focus-ring mo-press relative h-7 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
       onFocus={() => onTriggerFocus(index)}
       onKeyDown={(event) => onTriggerKeyDown(index, event)}
       onPointerEnter={(event) => { prepareIcons(); if (event.pointerType !== 'touch') onTriggerPointerEnter(label, index); }}
@@ -55,9 +58,9 @@ export const MenuBarMenu = memo(function MenuBarMenu({
       tabIndex={isActive ? 0 : -1}
       type="button"
     >
-      {label}
+      {hasNews ? <>{label}<WhatsNewDot /></> : label}
     </button>
-  ), [index, isActive, label, prepareIcons, onTriggerFocus, onTriggerKeyDown, onTriggerPointerEnter, triggerRef]);
+  ), [hasNews, index, isActive, label, prepareIcons, onTriggerFocus, onTriggerKeyDown, onTriggerPointerEnter, triggerRef]);
   const beforeSelect = useCallback((item: DropdownItem) => admit(label, item), [admit, label]);
   return (
     <Dropdown

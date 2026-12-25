@@ -112,6 +112,28 @@ describe('Move tool with several layers selected', () => {
     expect(useEditorStore.getState().document?.layers.map((layer) => layer.offset)).toEqual(before.layers.map((layer) => layer.offset));
   });
 
+  it('leaves the layers and moves copies when Option is held: one Undo step, and none after Escape', () => {
+    const { canvas, before } = open([raster('a', 10, 10), raster('b', 100, 100), raster('c', 200, 200)], ['a', 'b'], 'a');
+    const places = () => useEditorStore.getState().document?.layers.map(({ offset }) => offset);
+
+    pointer(canvas, 'pointerdown', { x: 110, y: 110 }, { altKey: true });
+    pointer(canvas, 'pointermove', { x: 130, y: 115 }, { altKey: true });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    pointer(canvas, 'pointerup', { x: 130, y: 115 }, { altKey: true });
+    expect(places()).toEqual(before.layers.map(({ offset }) => offset));
+    expect(undoLabels()).toEqual([]);
+
+    drag(canvas, { x: 110, y: 110 }, { x: 130, y: 115 }, { altKey: true });
+    expect(offsetOf('a')).toEqual({ x: 10, y: 10 });
+    expect(offsetOf('b')).toEqual({ x: 100, y: 100 });
+    expect(places()).toHaveLength(5);
+    expect(places()).toEqual(expect.arrayContaining([{ x: 30, y: 15 }, { x: 120, y: 105 }]));
+    expect(undoLabels()).toHaveLength(1);
+
+    useEditorStore.getState().undo();
+    expect(places()).toEqual(before.layers.map(({ offset }) => offset));
+  });
+
   it('nudges every selected layer with the Arrow keys as one History run', () => {
     open([raster('a', 10, 10), raster('b', 100, 100), raster('c', 200, 200)], ['a', 'b'], 'a');
 
