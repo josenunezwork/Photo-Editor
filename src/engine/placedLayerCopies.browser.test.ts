@@ -134,6 +134,35 @@ describe('layers drawn smaller than their pixels', () => {
     expect(result.error).toBe(0);
   }, 60_000);
 
+  it('smooths the rim of a turned layer, and neither the photo it fills nor the join of two layers turned together', async () => {
+    const result = await run<{ steps: number[]; inside: number; filled: number; join: number; kept: number; overlay: boolean; earlier: number[] }>(`
+      const W = 160, H = 140, angle = 0.3, cos = Math.cos(angle), sin = Math.sin(angle);
+      const solid = (id, w, h, rgb) => renderer.uploadPixelsToLayer(id, w, h, Uint8Array.from({ length: w * h * 4 }, (_, i) => i % 4 === 3 ? 255 : rgb[i % 4]));
+      const raster = (id, w, h, part) => ({ ...layers.createRasterLayer({ id, name: id, width: w, height: h }), ...part });
+      // Part of a picture 100 x 80, turned about its middle at (80, 70).
+      const turned = (x, w) => { const dx = x + w / 2 - 50; return { rotation: angle, offset: { x: 80 + cos * dx - w / 2, y: 70 + sin * dx - 40 } }; };
+      solid('dark', W, H, [0, 0, 0]); solid('white', 100, 80, [255, 255, 255]); solid('left', 43, 80, [255, 255, 255]); solid('right', 57, 80, [255, 255, 255]); solid('big', 400, 400, [200, 200, 200]);
+      let revision = 0;
+      const model = (...stack) => ({ ...docs.createDocument({ id: 'd', name: 'D', width: W, height: H, layers: stack }), revision: revision += 1 });
+      const whole = model(raster('dark', W, H), raster('white', 100, 80, turned(0, 100)));
+      const drawn = read(whole), levels = pixels => [...new Set(pixels.filter((_, i) => i % 4 === 0))];
+      const steps = levels(drawn).length > 40 ? [] : levels(drawn);
+      const filled = Math.min(...read(model(raster('big', 400, 400, { rotation: angle, offset: { x: -120, y: -130 } }))).filter((_, i) => i % 4 === 3));
+      const pair = (right) => model(raster('dark', W, H), raster('left', 43, 80, turned(0, 43)), raster('right', 57, 80, right));
+      const join = worst(read(pair(turned(43, 57))), drawn);
+      // The left layer's rim depends on its neighbour, so nothing kept from the pair may serve once that has moved away.
+      const away = { ...turned(43, 57), offset: { x: 200, y: 200 } }, moved = read(pair(away));
+      const fresh = new Compositor(document.createElement('canvas'));
+      for (const id of ['dark', 'left', 'right']) { const { width, height } = renderer.resources.getTexture(id); fresh.uploadPixelsToLayer(id, width, height, renderer.readLayerPixelsSrgb(raster(id, width, height)).data); }
+      const kept = worst(moved, fresh.readCompositePixelsSrgb(pair(away)).data);
+      fresh.dispose();
+      const red = { ...layers.createLayerStyle('color-overlay'), params: { color: '#ff0000', opacity: 1 } };
+      // White under a red overlay must not show at the rim.
+      const overlay = Math.max(...read(model(raster('dark', W, H), raster('white', 100, 80, { ...turned(0, 100), styles: [red] }))).filter((_, i) => i % 4 === 1)) <= 2;
+      return { steps, inside: drawn[(70 * W + 80) * 4], filled, join, kept, overlay, earlier: levels(Array.from(renderer.readEarlierCompositePixelsSrgb(whole).data)).sort() };`);
+    expect(result).toEqual({ steps: [], inside: 255, filled: 255, join: 0, kept: 0, overlay: true, earlier: [0, 255] });
+  }, 60_000);
+
   it('stays inside its memory limit with many large placed layers, at no cost to the picture', async () => {
     const result = await run<{ bytes: number[]; off: number; all: number }>(`
       // A machine with a quarter of a gigabyte, where the limit is 32 MB however large the photos are: a software

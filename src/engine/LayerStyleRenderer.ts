@@ -6,7 +6,9 @@ import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { Texture } from './gl/texture';
+import { sharedRimKey } from './layerRim';
 import { OpExecutor } from './ops/executor';
+import { isStyleBelowLayer, isStyleBeyondRim, styleRimGLSL, type RimPainter } from './rimPainter';
 import { fullscreenVertexShader } from './shaders/common';
 
 const styleAlphaFragmentShader = `#version 300 es
@@ -36,11 +38,12 @@ uniform float uOpacity;
 uniform int uHasClipBase;
 uniform int uStyleRedChannel;
 out vec4 outColor;
+${styleRimGLSL}
 void main() {
   vec4 base = texture(uBase, vUv);
   float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
   vec4 styleSample = texture(uStyle, vUv);
-  float styleCov = (uStyleRedChannel == 1) ? styleSample.r : styleSample.a;
+  float styleCov = style_at_rim((uStyleRedChannel == 1) ? styleSample.r : styleSample.a, vUv);
   float a = clamp(styleCov * uOpacity * clipBase, 0.0, 1.0);
   float outA = a + base.a * (1.0 - a);
   vec3 outRgb = (outA > 1e-6) ? (uColor * a + base.rgb * base.a * (1.0 - a)) / outA : vec3(0.0);
@@ -228,13 +231,14 @@ uniform vec3 uSh;
 uniform float uOpacity;
 uniform int uHasClipBase;
 out vec4 outColor;
+${styleRimGLSL}
 void main() {
   vec4 base = texture(uBase, vUv);
   vec4 bev = texture(uBevel, vUv);
   float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
   float op = clamp(uOpacity * clipBase, 0.0, 1.0);
-  float hi = clamp(bev.r, 0.0, 1.0) * op;
-  float sh = clamp(bev.g, 0.0, 1.0) * op;
+  float hi = clamp(style_at_rim(bev.r, vUv), 0.0, 1.0) * op;
+  float sh = clamp(style_at_rim(bev.g, vUv), 0.0, 1.0) * op;
   vec3 c = base.rgb;
   vec3 screened = 1.0 - (1.0 - c) * (1.0 - uHi);
   c = mix(c, screened, hi);
@@ -265,11 +269,12 @@ uniform highp usampler2D uVisibleBounds;
 uniform int uHasVisibleBounds;
 uniform vec2 uDocumentSize;
 out vec4 outColor;
+${styleRimGLSL}
 void main() {
   vec4 base = texture(uBase, vUv);
   float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
   vec4 styleSample = texture(uStyle, vUv);
-  float styleCov = (uStyleRedChannel == 1) ? styleSample.r : styleSample.a;
+  float styleCov = style_at_rim((uStyleRedChannel == 1) ? styleSample.r : styleSample.a, vUv);
   float a = clamp(styleCov * uOpacity * clipBase, 0.0, 1.0);
   float rad = radians(uAngle);
   vec2 dir = vec2(cos(rad), sin(rad));
@@ -380,7 +385,11 @@ export interface LayerStyleRenderContext {
   readonly maskTexture?: Texture | null;
   readonly effectsKey?: string;
   readonly exactSpatialOps?: boolean;
+  readonly rims?: RimPainter;
 }
+
+type SetStyleRim = (program: Program) => void;
+const noStyleRim: SetStyleRim = (program) => program.setUniform('uRimSide', { kind: 'int', value: 0 });
 
 interface StyleCacheFormatSpec {
   readonly internalFormat: number;
@@ -675,6 +684,7 @@ export class LayerStyleRenderer {
     useRedChannel = false,
     boundsUv: [number, number, number, number] = [0, 0, 1, 1],
     visibleBounds: Texture | null = null,
+    setRim: SetStyleRim = noStyleRim,
   ): void {
     const gl = this.gl;
     const boundsTexture = visibleBounds ?? this.emptyVisibleBounds().texture;
@@ -707,6 +717,7 @@ export class LayerStyleRenderer {
         this.styleGradientOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
       }
 
+      setRim(this.styleGradientOverProgram);
       this.quad.drawFullscreen(this.styleGradientOverProgram);
     } finally {
       // The RGBA16UI box would fail any float sampler later pointed at unit 3 without rebinding it, even after a throw.
@@ -833,6 +844,7 @@ export class LayerStyleRenderer {
     shadow: [number, number, number],
     opacity: number,
     clipBase: Texture | null,
+    setRim: SetStyleRim = noStyleRim,
   ): void {
     target.bind();
     this.styleBevelOverProgram.use();
@@ -853,6 +865,7 @@ export class LayerStyleRenderer {
       this.styleBevelOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
     }
 
+    setRim(this.styleBevelOverProgram);
     this.quad.drawFullscreen(this.styleBevelOverProgram);
   }
 
@@ -864,6 +877,7 @@ export class LayerStyleRenderer {
     opacity: number,
     clipBase: Texture | null,
     useRedChannel = false,
+    setRim: SetStyleRim = noStyleRim,
   ): void {
     target.bind();
     this.styleOverProgram.use();
@@ -884,6 +898,7 @@ export class LayerStyleRenderer {
       this.styleOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
     }
 
+    setRim(this.styleOverProgram);
     this.quad.drawFullscreen(this.styleOverProgram);
   }
 
@@ -972,6 +987,7 @@ export class LayerStyleRenderer {
       `${this.textureHandleId(effected)}:${effected.width}x${effected.height}:${effected.storageMutationGeneration}:${sourceRevision}`,
       effectsKey,
       `${layer.offset.x},${layer.offset.y},${layer.size.w},${layer.size.h},${layer.rotation},${quadKey}`,
+      sharedRimKey(layer, document),
       maskKey,
     ].join('|');
   }
@@ -1224,8 +1240,13 @@ export class LayerStyleRenderer {
     const activeSlotKeys = new Set(keyedStyles.map((item) => item.slotKey));
     this.pruneRemovedLayerSlots(layer.id, activeSlotKeys);
 
-    const below = keyedStyles.filter(({ style }) => style.type === 'drop-shadow' || style.type === 'outer-glow');
-    const above = keyedStyles.filter(
+    // The picture outside the rim has no layer to lie under or over.
+    const withoutLayer = context?.rims?.sideOf(layer.id) === 'outside';
+    const below = withoutLayer ? [] : keyedStyles.filter(({ style }) => isStyleBelowLayer(style));
+    const above = withoutLayer ? [
+      ...keyedStyles.filter(({ style }) => isStyleBelowLayer(style)),
+      ...keyedStyles.filter(({ style }) => isStyleBeyondRim(style) && !isStyleBelowLayer(style)),
+    ] : keyedStyles.filter(
       ({ style }) =>
         style.type === 'inner-shadow' ||
         style.type === 'inner-glow' ||
@@ -1241,7 +1262,8 @@ export class LayerStyleRenderer {
     let styleSource = null as Framebuffer | null;
     const getStyleSource = (): Framebuffer => {
       if (!styleSource) {
-        styleSource = this.buildDocumentAlignedStyleSource(effected, layer, document);
+        const build = () => this.buildDocumentAlignedStyleSource(effected, layer, document);
+        styleSource = context?.rims ? context.rims.fading(build) : build();
       }
       return styleSource;
     };
@@ -1290,21 +1312,25 @@ export class LayerStyleRenderer {
         advance(next);
       }
 
-      const drawLayerIntoTarget = directToTarget && above.length === 0;
-      const layerResult = drawLayerIntoTarget ? target : this.pool.acquire(width, height);
-      try {
-        const fullOpacityLayer = layer.opacity < 1 ? { ...layer, opacity: 1 } : layer;
-        this.drawTextureLayer(acc, layerResult, effected, fullOpacityLayer, document, false, clipBase);
-      } catch (error) {
-        if (!drawLayerIntoTarget) {
-          this.pool.release(layerResult);
+      if (!withoutLayer) {
+        const drawLayerIntoTarget = directToTarget && above.length === 0;
+        const layerResult = drawLayerIntoTarget ? target : this.pool.acquire(width, height);
+        try {
+          const fullOpacityLayer = layer.opacity < 1 ? { ...layer, opacity: 1 } : layer;
+          this.drawTextureLayer(acc, layerResult, effected, fullOpacityLayer, document, false, clipBase);
+        } catch (error) {
+          if (!drawLayerIntoTarget) {
+            this.pool.release(layerResult);
+          }
+          throw error;
         }
-        throw error;
+        advance(layerResult);
       }
-      advance(layerResult);
 
       for (let index = 0; index < above.length; index += 1) {
         const { style, slotKey } = above[index]!;
+        const under = isStyleBelowLayer(style);
+        const setRim: SetStyleRim = context?.rims ? (program) => context.rims!.setStyle(program, layer, document, style) : noStyleRim;
         const writeIntoTarget = directToTarget && index === above.length - 1;
         const fullKey = `${baseKey}\0${this.buildStylePassKey(style)}`;
         const coverage = this.resolveStyleCoverage(
@@ -1312,7 +1338,7 @@ export class LayerStyleRenderer {
           slotKey,
           fullKey,
           style,
-          false,
+          under,
           width,
           height,
           exactSpatialOps,
@@ -1336,6 +1362,7 @@ export class LayerStyleRenderer {
               coverage.useRedChannel,
               [0, 0, 1, 1],
               this.visibleBoundsTexture(layer.id, slotKey, fullKey, coverage, width, height, exactSpatialOps),
+              setRim,
             );
           } else if (style.type === 'bevel-emboss') {
             this.compositeBevelOver(
@@ -1346,16 +1373,18 @@ export class LayerStyleRenderer {
               this.styleColorLinear(String(style.params.shadowColor ?? '#000000')),
               Number(style.params.opacity ?? 0.75),
               clipBase,
+              setRim,
             );
           } else {
             this.compositeStyleOver(
               acc,
               next,
               coverage.texture,
-              this.styleColorLinear(String(style.params.color ?? '#ffffff')),
-              Number(style.params.opacity ?? 1),
+              this.styleColorLinear(String(style.params.color ?? (under ? '#000000' : '#ffffff'))),
+              Number(style.params.opacity ?? (under ? 0.55 : 1)),
               clipBase,
               coverage.useRedChannel,
+              setRim,
             );
           }
         } catch (error) {
