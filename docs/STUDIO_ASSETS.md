@@ -4,8 +4,7 @@ Produce exact transparent trim/padding or apply a supplied transparent PNG logo
 to an approved flat photograph folder. Everything runs locally, with no server,
 provider calls, spending or new dependencies. Originals are read only. For client
 proof preparation, returned decisions and collecting approved originals, see
-[Studio Proof](CLIENT_SELECTS.md). The implementation scope is recorded in
-[Local Studio Bulk Jobs](../.codex/studio-bulk.md).
+[Studio Proof](CLIENT_SELECTS.md).
 
 ## Commands
 

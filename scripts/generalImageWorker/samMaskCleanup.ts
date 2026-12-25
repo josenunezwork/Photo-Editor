@@ -1,6 +1,6 @@
 /**
  * Removes SAM 3.1's isolated specks and pinholes from a mask before the worker hands it on, so the editor's selection
- * route and task regions both receive the same cleaned mask (ADR 0098, `.codex/gia-rough-edges.md` item 4).
+ * route and task regions both receive the same cleaned mask (ADR 0098).
  *
  * Foreground is alpha >= 128. Foreground parts are 8-connected and background holes 4-connected, so a hole and the part
  * around it never share a diagonal. A part or an enclosed hole smaller than `max(24, ceil(0.002 x largest part))` flips;

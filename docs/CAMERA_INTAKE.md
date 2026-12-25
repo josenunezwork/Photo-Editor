@@ -138,10 +138,6 @@ npm run studio:assets -- mark --input /new/normalized/deliverables --logo /appro
 npm run studio:assets -- verify --out /new/marked
 ```
 
-No native app bundle, pinned producer, or existing test is changed. See
-[the implementation record](../.codex/camera-intake.md) for qualification and
-the integration owner's remaining publication work.
-
 ## Frozen corpus qualification
 
 The external 2026-11-06 fixture contains 26 licensed real files and 20 synthetic

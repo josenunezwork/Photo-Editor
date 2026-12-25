@@ -18,7 +18,7 @@
  * Every digest is `labDigestV1(label)` and every reference raster is a
  * closed-form function of its coordinates: no `Math.random`, no clock, no
  * network, no filesystem. A corpus that stops being a value makes the gate's
- * verdict unreproducible. See `.codex/dt8-quality-lab.md`.
+ * verdict unreproducible.
  *
  * Pure: no capability, no I/O, no clock.
  */

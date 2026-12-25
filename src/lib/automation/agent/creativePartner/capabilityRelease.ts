@@ -8,9 +8,8 @@ import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1
 export type CreativeAssignmentReleaseProfileIdV1 = 'w1-local-v1' | 'whole-photo-seven-v1' | 'masked-pointwise-v1';
 
 /**
- * The model-origin release envelope retains `.codex/cp2-runtime-and-capabilities.md` § 10's S1 row: "No 24 MP support
- * claim without maximum dimension,
- * current session/history, op family and backend." A source tier listed here is admitted above
+ * The model-origin release envelope keeps one rule: no 24 MP support claim without maximum dimension,
+ * current session/history, op family and backend. A source tier listed here is admitted above
  * `resourceQualifiedPixels`, and ONLY for the dimensions, operations and backends named here — the
  * streamed whole-photo proof is what makes it affordable, and it is the only path whose retention does
  * not scale with the source. Spatial operations are deliberately absent: they are qualified at 3 MP

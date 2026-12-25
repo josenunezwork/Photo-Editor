@@ -149,8 +149,7 @@ close the dialog, save any open work, and use **Reload App** before trying again
 
 ## Qualification boundary
 
-The implementation and amendments are recorded in
-[ISP1](../.codex/isp1-browser-image-size-pack.md). The final combined source
+The final combined source
 `31228344f085541867d3b98a49b4905bb4e3e969` passed independent production-worker,
 ordinary browser and editable-project qualification on the pinned local Node
 24.20.0 environment. All three ordinary builds passed. Standalone and hosted

@@ -218,5 +218,4 @@ real Chromium-backed strict audit, complete and partial runs, duplicate SKUs,
 mutation/refusal/restoration, identical-byte file/directory replacement, staged
 and delivered card substitution during real publication, collision preservation,
 exact pixels, bounds and downstream handoff. It
-never reads or changes independent qualification fixtures. See the
-[implementation record](../.codex/catalog-product-cards.md) for actual results.
+never reads or changes independent qualification fixtures.

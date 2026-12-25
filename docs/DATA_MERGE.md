@@ -256,11 +256,7 @@ node --test --test-concurrency=1 scripts/dataMerge/production.checks.mjs scripts
 The production checks launch one Chromium at a time. They exercise real font
 loading, clipped/unsupported holds, frozen input and receipt tampering, decoded
 outputs, repeated byte identity, cancellation, failed publication, exclusive
-naming and preservation of source inputs. See the
-[design and qualification record](../.codex/bulk-data-merge.md) for the retained
-original and repair 100-row runs, mutation evidence, timing and limitations.
-The original isolated-character qualification is superseded by the repair evidence. This slice does not claim
-a new editor UI, broad app gate, print/CMYK certification or paid-service proof.
+naming and preservation of source inputs. They do not cover print or CMYK output.
 
 For the optional 100-row independent qualification, use the same two environment
 variables with `node scripts/dataMerge/qualify.mjs`. It additionally requires an

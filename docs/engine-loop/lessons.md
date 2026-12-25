@@ -1,6 +1,6 @@
 # Engine loop: why attempts were rejected, and what to watch for
 
-Read this before starting an engine lane. Each entry says what was tried, what happened, the most likely reasons, and the warning signs to check for next time. The numbers come from the lane reports and the ledger (`ledger.md`); round 18b, the two main runs (A and B) and the noise table are the reference points.
+Read this before starting an engine lane. Each entry says what was tried, what happened, the most likely reasons, and the warning signs to check for next time. The numbers come from the lane reports and the scoring record of November 2026 (`git show b97b12a577:docs/engine-loop/ledger.md`); round 18b, the two main runs (A and B) and the noise table are the reference points.
 
 ## 1. Engine lanes tuned to single bench photos (rounds 12–18)
 

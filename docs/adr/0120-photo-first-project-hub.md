@@ -11,7 +11,7 @@ samples open through the ordinary file-import path after a person chooses one. T
 are bundled assets; opening the hub does not create a document or start an assistant request.
 
 This supersedes the exact drop-box and three-button-row layout in
-[the Start-screen specification](../../.codex/ux11-20261113-say-it-once.md). The layered sample remains
+the Start-screen specification (`.codex/ux11-20261113-say-it-once.md`). The layered sample remains
 one click away, and specialist starting tools retain their remembered disclosure. Returning people
 still land on Projects, with the same photo entry above their saved work. Cards use even thumbnail
 gutters, name and edit time, and Open plus the existing actions menu on hover or keyboard focus.

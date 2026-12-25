@@ -1,6 +1,5 @@
 /**
- * CR4 Half A (`.codex/cr4-undo-is-the-consent.md` § 3.1–§ 3.2) — the Instant
- * posture's pure authority model. Every bare § below is a section of that spec.
+ * The Instant posture's pure authority model.
  *
  * ADR 0070 (keyless Instant sessions with restore-backed review windows).
  *
@@ -105,7 +104,8 @@ export interface AgentInstantDocumentFenceV1 {
  * The coordinator's evidence, assembled BEFORE this predicate is called.
  *
  * The parameter name below is `input`, and two exact spellings inside
- * `admitsAgentInstantWindowV1` are load-bearing for § 11's mutation script:
+ * `admitsAgentInstantWindowV1` are load-bearing for the mutation script that
+ * proves these guards (it left the repo; docs/README.md says how to read it):
  * the locked-source comparison against the local planner, and the restore
  * proof's status comparison against a minted point. The script greps both
  * literals under `set -eu` and aborts if either is absent — so neither may be
@@ -143,7 +143,7 @@ export interface AgentInstantAdmissionInputV1 {
  *
  * It is NOT an `AgentOperationAllowlistStateV1`: that record has a 30-minute
  * expiry, explicit toggles, and a revoke surface of its own, and Instant must
- * not mutate or repurpose it (§ 1.5). This one has no timer at all — it dies
+ * not mutate or repurpose it. This one has no timer at all — it dies
  * with its window.
  */
 export interface AgentInstantSessionGrantV1 {
@@ -228,8 +228,7 @@ export function admitsAgentInstantWindowV1(
   if (input.version !== AGENT_INSTANT_SESSION_VERSION) return refuse('source-not-local');
 
   // 1. Exact keyless source. Keyed on the LOCKED run source, never on a build
-  //    default: companion builds default to Gemini
-  //    (`.codex/north-star-canvas-reply.md` § 1).
+  //    default: companion builds default to Gemini.
   if (!(input.runSource === 'local-planner')) return refuse('source-not-local');
 
   // 2. …and the absence of every provider transport, stated separately so a
@@ -241,8 +240,7 @@ export function admitsAgentInstantWindowV1(
   const policyRefusal = refusePersistedPolicy(input.policyRead);
   if (policyRefusal) return refuse(policyRefusal);
 
-  // 4. The durable recovery precondition (`.codex/north-star-canvas-reply.md`
-  //    § 4 row 4). A refused mint
+  // 4. The durable recovery precondition. A refused mint
   //    carries its own coded reason straight through to the operator.
   if (!(input.restoreProof.status === 'minted')) {
     return refuse(input.restoreProof.reason);
@@ -329,8 +327,8 @@ export function agentInstantGrantAdmitsMutationV1(
 }
 
 /**
- * Whether a closed inspect READ may auto-approve under the accepted plan
- * (§ 3.4). Deliberately narrower than the mutation arm: the read must be
+ * Whether a closed inspect READ may auto-approve under the accepted plan.
+ * Deliberately narrower than the mutation arm: the read must be
  * listed by the plan the operator accepted, and it must create no file,
  * network, UI or spatial authority — a read outside that plan still pauses.
  */
@@ -361,8 +359,7 @@ export function agentInstantGrantAdmitsReadV1(
 }
 
 /**
- * The generation fence, re-armed at the mark
- * (`.codex/north-star-canvas-reply.md` § 11.23).
+ * The generation fence, re-armed at the mark.
  *
  * `agentInstantGrantAdmitsMutationV1` fences on the exact document generation
  * the window was admitted over, and every applied edit publishes a NEW
@@ -399,11 +396,10 @@ export function advanceAgentInstantGrantGenerationV1(
 }
 
 /**
- * The plan fence, taken once, at the operator's approval
- * (`.codex/north-star-canvas-reply.md` § 11.23).
+ * The plan fence, taken once, at the operator's approval.
  *
- * A window is admitted BEFORE any ADR 0013 plan can exist (§ 3.3 awaits the
- * durable restore first, and the plan is offered on the child run's first
+ * A window is admitted BEFORE any ADR 0013 plan can exist (the durable
+ * restore is awaited first, and the plan is offered on the child run's first
  * turn), so its fence is minted over the goal the operator locked. When they
  * then approve a multi-step plan, every later proposal is fenced to that plan
  * instead — and without this transition the window refuses its own first step,
@@ -452,7 +448,7 @@ export function spendAgentInstantWindowSlotV1(
   });
 }
 
-/** True once the fifth proposal must wait for a fresh child window (§ 3.5). */
+/** True once the fifth proposal must wait for a fresh child window. */
 export function agentInstantWindowExhaustedV1(
   grant: AgentInstantSessionGrantV1 | null,
 ): boolean {

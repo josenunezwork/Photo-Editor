@@ -32,7 +32,6 @@ const hash = (value: unknown): value is string => typeof value === 'string' && /
  * is consumed before asynchronous verification, including a refused attempt.
  * Only this instance's original receipt can read inputs; serialized receipts
  * remain inert. The broker owns admission, cancellation and child dispatch.
- * See `.codex/gia-collection-shared-reference.md`.
  */
 export class CollectionReferenceRegistry {
   readonly #parent: GeneralImageCollectionParentRequest;

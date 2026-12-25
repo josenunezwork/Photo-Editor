@@ -3,7 +3,7 @@
  * decoding and accepts only pngWriter's byte representation, preserving RGB
  * beneath low or zero alpha. Original-file verification belongs to the intake
  * registry; these proofs bind its frozen descriptor to local canonical pixels.
- * See ADR 0094 and `.codex/gia-collections.md`.
+ * See ADR 0094.
  */
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
