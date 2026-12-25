@@ -1,5 +1,5 @@
 // `npm run readme:film`: records the README's takes from the real app and cuts its clips and showcase video.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,7 @@ import { renderOverlays, windowBox } from './overlays';
 import { Stage } from './stage';
 import { CLIPS, STILLS, TAKES } from './takes';
 import type { Clip, Still, Take } from './takes/types';
+import { writeWebp } from './webp';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PAGE = { width: 1280, height: 800 };
@@ -50,6 +51,15 @@ async function recordTake(name: string, take: Take, url: string, out: string, re
 function ffmpeg(args: readonly string[]): void {
   const run = spawnSync(process.env.FFMPEG ?? 'ffmpeg', ['-v', 'error', '-y', ...args], { stdio: 'inherit' });
   if (run.status !== 0) throw new Error(`ffmpeg failed (${String(run.error ?? run.status)}). FFMPEG names the program to use.`);
+}
+
+/** Sends the clip's pictures to `writeWebp` as they are made. */
+async function ffmpegWebp(args: readonly string[], target: string, clip: Parameters<typeof writeWebp>[2]): Promise<void> {
+  const run = spawn(process.env.FFMPEG ?? 'ffmpeg', ['-v', 'error', '-y', ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const ended = new Promise<number | null>((done, fail) => { run.on('error', fail); run.on('close', done); });
+  await writeWebp(run.stdout, target, clip);
+  const code = await ended;
+  if (code !== 0) throw new Error(`ffmpeg failed (${String(code)}). FFMPEG names the program to use.`);
 }
 
 async function takeStill(name: string, still: Still, url: string, out: string, media: string): Promise<boolean> {
@@ -137,7 +147,7 @@ async function cutClip(name: string, clip: Clip, out: string, media: string): Pr
   if (clip.file.endsWith('.gif')) {
     encode(['[clip]split[a][b]', '[a]palettegen=stats_mode=full[colors]', '[b][colors]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle[done]'], []);
   } else if (clip.file.endsWith('.webp')) {
-    encode(['[clip]format=yuva420p[done]'], ['-c:v', 'libwebp_anim', '-q:v', (clip.quality ?? 72).toString(), '-compression_level', '5', '-loop', '0']);
+    await ffmpegWebp([...inputs, '-filter_complex', [...links, '[clip]format=rgba[done]'].join(';'), '-map', '[done]', '-f', 'rawvideo', '-', ...sheet], target, { ...size, fps: clip.fps, quality: clip.quality ?? 72 });
   } else {
     encode(['[clip]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[done]'], ['-an', '-c:v', 'libx264', '-preset', 'slow', '-crf', '21', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart']);
   }
