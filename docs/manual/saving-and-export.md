@@ -104,7 +104,7 @@ A list of what will change appears before the file is made.
   [The same picture in other sizes](transform-and-crop.md#the-same-picture-in-other-sizes).
 - **Many photo files in exact sizes:** **File ▸ Prepare Image Sizes…** takes JPEG and PNG files and puts white around them where
   the shape differs, without cutting anything off. It makes copies.
-- **All photos of a project:** **Export Photos…** in the project, see [The Project Hub](project-hub.md).
+- **All photos of a project:** **Export Photos…** in the project, see [Projects](project-hub.md#export).
 - **Thousands of files, or files from a price list:** [Batch tools](../BATCH_TOOLS.md).
 
 ## If something does not work

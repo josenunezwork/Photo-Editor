@@ -1,4 +1,4 @@
-# Overview
+# First steps
 
 GIMPshop Web is a photo editor that runs in your browser. It has layers, masks, selections, text and adjustments you
 can change later, and **Ask**, which makes an edit you describe in words. There is nothing to install and no account to
@@ -95,6 +95,6 @@ Save Project File** saves the photo with all its layers as a file of your own.
 ## Where to go next
 
 - [Layers](layers.md) and [selections](selections.md) are the two ideas everything else builds on.
-- [Common workflows](common-workflows.md) has short routes through everyday jobs.
+- [Everyday jobs](common-workflows.md) has short routes: remove something, cut something out, get a photo ready for a shop.
 - [Ask](ask.md) is for saying what you want instead of finding it.
 - [Projects](project-hub.md) is for more than a handful of photos.

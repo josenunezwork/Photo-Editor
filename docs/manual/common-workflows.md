@@ -1,6 +1,6 @@
-# Recipes
+# Everyday jobs
 
-The jobs people do most, in a few steps each. Every recipe links to the page that explains more. ⌘Z takes any step back.
+The jobs people do most, in a few steps each. Each one links to the page that explains more. ⌘Z takes any step back.
 
 ## Make a photo look better in a minute
 
