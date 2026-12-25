@@ -25,6 +25,7 @@ import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { showDocumentEditSuccess } from './documentEditNotifications';
+import { measuredArea } from './measuredArea';
 import { showMemoryLimit } from './memoryLimitToast';
 import { canvasFillCompanion, type GeometryCompanion } from './geometryCompanion';
 import { TRIM_COPY } from './trimCopy';
@@ -2726,7 +2727,7 @@ export function CanvasView() {
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
         invalidateEffectCaches: (nodeIds) => compositor.invalidateEffectCaches(nodeIds),
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
-        captureSelectionHistogram: (layer) => compositor.captureLayerHistogram(layer, 256, 192, useEditorStore.getState().document?.selection ?? null),
+        captureSelectionHistogram: (layer) => compositor.captureLayerHistogram(layer, 256, 192, measuredArea(useEditorStore.getState().document)),
         captureCurveInput: (layerId, nodeId) => {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument ? compositor.captureCurveInput(currentDocument, layerId, nodeId) : null;
@@ -2744,7 +2745,7 @@ export function CanvasView() {
           while (!signal?.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
             await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
           }
-          return signal?.aborted ? null : compositor.captureLayerHistogramAsync(layer, 256, 192, signal, useEditorStore.getState().document?.selection ?? null);
+          return signal?.aborted ? null : compositor.captureLayerHistogramAsync(layer, 256, 192, signal, measuredArea(useEditorStore.getState().document));
         },
         captureCompositeSample: (maxEdge) => {
           const currentDocument = useEditorStore.getState().document;
