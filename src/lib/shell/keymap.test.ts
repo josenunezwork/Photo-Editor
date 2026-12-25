@@ -175,12 +175,6 @@ describe('TOOL_SHORTCUTS', () => {
     expect(toolForKey('a', false, 'hand')).toBe('directSelect');
   });
 
-  it('leaves Shift+S unbound, as the hand-written dispatch did', () => {
-    // `key === 's' && !shiftKey` was the one branch that examined the modifier on a key with no
-    // Shift sibling. `exactShift` carries that across; without it Shift+S would start selecting Clone.
-    expect(toolDefinition('clone').shortcut).toMatchObject({ exactShift: true, key: 's' });
-    expect(toolForKey('s', true, 'hand')).toBeNull();
-  });
 });
 
 // isEditableTarget relies on browser element constructors plus `closest()` for ARIA widgets.

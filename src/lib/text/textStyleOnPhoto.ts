@@ -109,7 +109,7 @@ const LARGE_LETTERS = 0.03;
 /** What an ink may miss on a word and still do without a shadow. */
 const NEARLY_READS = 5;
 
-interface JudgedWord extends TextInkVerdict { readonly start: number; readonly end: number; readonly line: number; readonly w: number }
+interface JudgedWord extends TextInkVerdict { readonly start: number; readonly end: number; readonly line: number; /** What the word covers: a headline counts for more than the small line under it. */ readonly area: number }
 
 /** Each word on the ground under its own letters: the room above and below a line is not what they are read on. */
 function judgeWords(text: TextContent, photo: PhotoForTextStyle, place: (rect: TextInkRect) => TextInkRect, light: string, dark: string): JudgedWord[] {
@@ -129,7 +129,7 @@ function judgeWords(text: TextContent, photo: PhotoForTextStyle, place: (rect: T
         const left = Math.min(...stops);
         const w = Math.max(1, Math.max(...stops) - left);
         const verdict = photo.judge!(place({ x: line.left + left, y: text.y + line.baseline - letters * 0.6, w, h: Math.max(1, letters * 0.62) }), light, dark, gap);
-        if (verdict) words.push({ ...verdict, end, line: index, start, w });
+        if (verdict) words.push({ ...verdict, area: w * letters, end, line: index, start });
       }
     });
   } catch { return []; }
@@ -138,8 +138,8 @@ function judgeWords(text: TextContent, photo: PhotoForTextStyle, place: (rect: T
 
 /** The words together: what each ink misses over all of them, and the veil the hardest word needs. */
 function allWords(words: readonly JudgedWord[]): Omit<TextInkVerdict, 'dark'> {
-  const whole = words.reduce((sum, { w }) => sum + w, 0);
-  const missing = (ink: 'dark' | 'light') => words.reduce((sum, word) => sum + word.missing[ink] * word.w, 0) / whole;
+  const whole = words.reduce((sum, { area }) => sum + area, 0);
+  const missing = (ink: 'dark' | 'light') => words.reduce((sum, word) => sum + word.missing[ink] * word.area, 0) / whole;
   const veil = (ink: 'dark' | 'light') => Math.max(...words.map((word) => word.veil[ink]));
   return { missing: { dark: missing('dark'), light: missing('light') }, veil: { dark: veil('dark'), light: veil('light') } };
 }
@@ -205,6 +205,9 @@ export function textInStyle(before: TextContent, preset: TextStylePreset, photo:
   const words = origin ? judgeWords(text, photo, (rect) => ({ ...rect, x: rect.x + origin.x, y: rect.y + origin.y }), patch.color, ready.darkColor) : [];
   const verdict = words.length > 0 ? allWords(words) : null;
   const isDark = verdict !== null && isDarkInkBetter(verdict.missing, words.filter(({ dark }) => dark).length * 2 > words.length);
+  const split = verdict && verdict.missing[isDark ? 'dark' : 'light'] > NEARLY_READS
+    ? wordsInOwnInk(text, words, { dark: ready.darkColor, light: patch.color }, isDark) : null;
+  if (split) return { readable: null, text: split };
   if (isDark) text = { ...text, color: ready.darkColor };
   const strength = verdict ? readableStrengthFor(isDark ? verdict.veil.dark : verdict.veil.light) : 0;
   return { readable: strength > 0 ? { strength } : null, text };

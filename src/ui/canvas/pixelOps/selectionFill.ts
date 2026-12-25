@@ -31,7 +31,12 @@ export interface PreparedSelectionFill {
   readonly coverage: Float32Array;
   /** Layer pixels the fill may write. */
   readonly changed: RectShape;
+  /** The picture under and on this layer over `region`, when the fill was made from it because the layer is clear here. */
+  readonly seen?: ReadbackPixels;
 }
+
+/** Reads the picture as it shows up to the layer, in document pixels. */
+export type SeenPixels = (rect: RectShape) => ReadbackPixels | null;
 
 /** How much surround a fill of this size may look at: enough to find texture, never the whole of a large photo. */
 export function selectionFillMargin(kind: SelectionFillKind, width: number, height: number): number {
@@ -57,13 +62,60 @@ function regionPixels(source: SelectionFillSource, region: RectShape, width: num
   return { data, width: region.w, height: region.h };
 }
 
+/** Share of the pixels just outside the selection that are clear on the layer (or solid in the picture) before the picture is used. */
+const MOSTLY = 0.75;
+const RIM = 2;
+
+/** How much of the rim just outside the selection is solid, 0 to 1; null when the selection has no outside. */
+function solidRim(data: Uint8Array | Uint8ClampedArray, region: RectShape, changed: RectShape, coverage: Float32Array): number | null {
+  const selected = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < changed.w && y < changed.h && coverage[y * changed.w + x]! > 0;
+  let rim = 0, solid = 0;
+  for (let y = -RIM; y < changed.h + RIM; y += 1) for (let x = -RIM; x < changed.w + RIM; x += 1) {
+    const u = changed.x - region.x + x, v = changed.y - region.y + y;
+    if (u < 0 || v < 0 || u >= region.w || v >= region.h || selected(x, y)) continue;
+    if (!selected(x - RIM, y) && !selected(x + RIM, y) && !selected(x, y - RIM) && !selected(x, y + RIM)) continue;
+    rim += 1;
+    if (data[(v * region.w + u) * 4 + 3]! >= SOLID_ALPHA) solid += 1;
+  }
+  return rim === 0 ? null : solid / rim;
+}
+
+/** The picture on the layer's own grid over `region`; clear where the layer reaches past the photo. */
+function seenOnLayer(layer: Layer, region: RectShape, seen: SeenPixels): ReadbackPixels | null {
+  const mapPoint = prepareSourceToDocumentPoint(layer);
+  const point = { x: 0, y: 0 };
+  const places = new Int32Array(region.w * region.h * 2);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let y = 0, p = 0; y < region.h; y += 1) for (let x = 0; x < region.w; x += 1, p += 2) {
+    const mapped = mapPoint(region.x + x + 0.5, region.y + y + 0.5, point);
+    const u = mapped ? Math.floor(point.x) : -1, v = mapped ? Math.floor(point.y) : -1;
+    places[p] = u; places[p + 1] = v;
+    if (u < 0 || v < 0) continue;
+    x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v);
+  }
+  if (x1 < x0) return null;
+  const read = seen({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+  if (!read) return null;
+  const data = new Uint8Array(region.w * region.h * 4);
+  for (let p = 0; p < places.length; p += 2) {
+    const u = places[p]! - x0, v = places[p + 1]! - y0;
+    if (u < 0 || v < 0 || u >= read.width || v >= read.height) continue;
+    const from = (v * read.width + u) * 4;
+    data.set(read.data.subarray(from, from + 4), p * 2);
+  }
+  return { data, width: region.w, height: region.h };
+}
+
 /**
  * Reads only the selection plus its surround from the layer and marks what each pixel is to the fill. Every pixel the
  * selection touches at all is filled, so nothing the person is removing is ever copied from; a feathered edge then
  * blends by its own strength in `applySelectionFill`.
+ *
+ * A layer that is clear in and around the selection has nothing to fill from: work above the photo starts on such a
+ * layer. The fill is then made from the picture that shows there and laid on this layer, and the photo stays untouched.
  */
 export function prepareSelectionFill(
-  layer: Layer, source: SelectionFillSource, selection: Selection, kind: SelectionFillKind,
+  layer: Layer, source: SelectionFillSource, selection: Selection, kind: SelectionFillKind, seenPixels?: SeenPixels,
 ): PreparedSelectionFill | SelectionFillSkip {
   const skip = (message: string): SelectionFillSkip => ({ skip: { message, tone: 'info' } });
   if (!selection.bounds) return skip('Make a selection first.');
@@ -96,15 +148,20 @@ export function prepareSelectionFill(
     if (strength[(changed.y - scan.y + y) * scan.w + changed.x - scan.x + x]! > 0
       && original.data[((changed.y - ry + y) * region.w + changed.x - rx + x) * 4 + 3]! > 0) opaque += 1;
   }
-  if (opaque === 0) return skip('The selected area is transparent, so there is nothing to fill.');
   if (region.w < 3 || region.h < 3) return skip('Selection is too small for this fill.');
-
-  const pixels = new Uint8ClampedArray(original.data);
   const coverage = new Float32Array(changed.w * changed.h);
   for (let y = 0; y < changed.h; y += 1) {
     const from = (changed.y - scan.y + y) * scan.w + changed.x - scan.x;
     coverage.set(strength.subarray(from, from + changed.w), y * changed.w);
   }
+  let seen: ReadbackPixels | undefined;
+  if (seenPixels && (opaque === 0 || (solidRim(original.data, region, changed, coverage) ?? 1) <= 1 - MOSTLY)) {
+    const picture = seenOnLayer(layer, region, seenPixels);
+    if (picture && (solidRim(picture.data, region, changed, coverage) ?? 0) >= MOSTLY) seen = picture;
+  }
+  if (opaque === 0 && !seen) return skip('The selected area is transparent, so there is nothing to fill.');
+
+  const pixels = new Uint8ClampedArray((seen ?? original).data);
   const state = new Uint8Array(region.w * region.h);
   const mark = (least: number): number => {
     let known = 0;
@@ -121,17 +178,17 @@ export function prepareSelectionFill(
     return known;
   };
   if (mark(SOLID_ALPHA) === 0 && mark(1) === 0) return skip('This fill needs surrounding pixels to sample from.');
-  return { kind, region, original, pixels, state, coverage, changed };
+  return { kind, region, original, pixels, state, coverage, changed, ...(seen ? { seen } : {}) };
 }
 
 /**
- * The pixels of `changed` with the fill laid in by selection strength, packed row by row. Alpha, and every pixel
- * outside the selection, is unchanged.
+ * The pixels of `changed` with the fill laid in by selection strength, packed row by row. Every pixel outside the
+ * selection is unchanged, and so is alpha, unless the fill was made from the picture: then it is laid over the layer.
  */
 export function applySelectionFill(
-  prepared: Pick<PreparedSelectionFill, 'region' | 'original' | 'coverage' | 'changed'>, filled: Uint8ClampedArray,
+  prepared: Pick<PreparedSelectionFill, 'region' | 'original' | 'coverage' | 'changed' | 'seen'>, filled: Uint8ClampedArray,
 ): { output: Uint8Array; rect: RectShape } {
-  const { region, original, coverage, changed } = prepared;
+  const { region, original, coverage, changed, seen } = prepared;
   const output = new Uint8Array(changed.w * changed.h * 4);
   for (let y = 0; y < changed.h; y += 1) {
     const from = ((changed.y - region.y + y) * region.w + changed.x - region.x) * 4;
@@ -142,6 +199,14 @@ export function applySelectionFill(
     if (amount === 0) continue;
     const to = (y * changed.w + x) * 4;
     const from = ((changed.y - region.y + y) * region.w + changed.x - region.x + x) * 4;
+    if (seen) {
+      const over = amount * seen.data[from + 3]! / 255;
+      const under = output[to + 3]! / 255 * (1 - over);
+      if (over === 0) continue;
+      for (let c = 0; c < 3; c += 1) output[to + c] = Math.round((filled[from + c]! * over + output[to + c]! * under) / (over + under));
+      output[to + 3] = Math.round((over + under) * 255);
+      continue;
+    }
     for (let c = 0; c < 3; c += 1) output[to + c] = Math.round(output[to + c]! * (1 - amount) + filled[from + c]! * amount);
   }
   return { output, rect: changed };

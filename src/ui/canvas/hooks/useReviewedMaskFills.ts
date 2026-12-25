@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { createId } from '@/model/Layer';
 import { useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken } from '@/state/editorStore';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
@@ -6,6 +6,7 @@ import type { AutomationTransientDocumentLease, CanvasActionOutcome } from '@/ui
 import { canvasActionAppliedAtRevision, canvasActionNoOp } from '@/ui/canvas/canvasActionOutcomes';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import { fullLayerHistoryBytes } from '@/ui/canvas/lazyCanvasEditing';
+import { lendSeenPixels } from '@/ui/canvas/pixelOps/seenPixels';
 import { spatialContentAwareFillMutationIsAllowed, selectionFromSpatialContentAwareFillMask, snapshotSpatialContentAwareFillRequest, type SpatialContentAwareFillRequest } from '@/ui/canvas/pixelOps/spatialContentAwareFill';
 import type { SpatialOpaqueCoverRequest } from '@/ui/canvas/pixelOps/spatialOpaqueCover';
 import type { SpatialRegionalGaussianBlurRequest } from '@/ui/canvas/pixelOps/spatialRegionalGaussianBlur';
@@ -27,6 +28,8 @@ export function useReviewedMaskFills({
   commitCompletedResourceCommand, compositorRef, deferHeavyWork, dirtyRef,
 }: ReviewedMaskFillsPorts) {
   const { cloneRef, healStrokeRef, liquifyRef, strokeRef } = canvasInteractionState;
+  // Lent from here because the canvas already hands this hook its renderer; Content-Aware Fill reads it on a clear layer.
+  useEffect(() => lendSeenPixels((document, rect) => compositorRef.current?.readCompositeRegionPixelsSrgb(document, rect) ?? null), [compositorRef]);
 
   const contentAwareFillReviewedMask = useCallback(async (
     request: SpatialContentAwareFillRequest,
