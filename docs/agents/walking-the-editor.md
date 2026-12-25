@@ -37,7 +37,7 @@ own, answers no file dialog, and keeps its data in a temporary profile that is d
 | every 60 steps | save, reload and open again do not give the same layers and the same picture |
 
 Undo and saved pictures are the drawn document at 512 pixels, never the window. Undo stops going back after 20 seconds and compares what it
-reached. A project keeps 8 bits a channel, so the saved picture may differ in a few pixels.
+reached. A colour counts as far as it shows: see-through pixels keep one that a save drops. A project keeps 8 bits a channel, so the saved picture may differ in a few pixels.
 
 ## What it leaves
 
@@ -47,6 +47,8 @@ written after every walk, so a run that is stopped keeps its findings, and the s
 
 The night run always ends: a walk that hangs is ended ten minutes after its time, and what a walk that died left running
 (its server and browser, named in the file `running`) is ended before the next one starts.
+
+A night needs no build: port 7758, about 1 GB of free disk, and a checkout that nobody edits or merges into meanwhile.
 
 A new fault is tried again and shortened for at most five minutes. Faults with the same message at the same place count as
 one. “Did not come back” means timing: replay it a few times, on a quiet Mac and on a busy one.

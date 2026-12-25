@@ -20,6 +20,8 @@ export interface FaultRecord {
   steps: readonly WalkStep[];
   /** What was tried: whether it came back, and how often the shortest list broke when played again at the end. */
   repeats: boolean;
+  /** False until it has been tried again: a run that is stopped meanwhile must not say it did not come back. */
+  tried?: boolean;
   broke: number;
   playedAgain: number;
   /** Settings of the walks it was met in, such as "1280x720 dark". */
@@ -78,7 +80,7 @@ export function reportText(state: WalkState, dir: string): string {
     lines.push(`Met ${fault.times.toString()} time(s), first after ${fault.firstMinute.toFixed(1)} minutes of walking, seed ${fault.seed.toString()}, step ${fault.walked.toString()} (${fault.seenIn.join('; ')}).`);
     lines.push(fault.repeats
       ? `It repeats: the steps below broke ${fault.broke.toString()} of ${fault.playedAgain.toString()} times when played again.`
-      : 'It did not come back when the same steps were tried again, so it depends on timing or on something before the walk. The steps below are the last ones before it.');
+      : fault.tried !== true ? 'It has not been tried again yet. The steps below are the last ones before it.' : 'It did not come back when the same steps were tried again, so it depends on timing or on something before the walk. The steps below are the last ones before it.');
     const shown = fault.repeats ? fault.steps : fault.steps.slice(-12);
     lines.push('', 'A project of three photos is open in three tabs, the first one in front. Then:', '', ...shown.map((step, index) => `${(index + 1).toString()}. ${sayStep(step)}`), '',
       '```', `npm run app:walk -- --replay "${dir}/faults/${fault.number.toString()}/steps.json"`, '```', '');

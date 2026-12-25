@@ -191,6 +191,7 @@ class WalkRun {
       });
     };
     const short = await shortenSteps(met.walked, likelyStarts(met.walked), breaks, () => Date.now() < until - 5000);
+    record.tried = true;
     record.repeats = short.repeats;
     if (short.repeats) {
       record.steps = short.steps;

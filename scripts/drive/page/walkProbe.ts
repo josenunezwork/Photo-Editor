@@ -50,7 +50,7 @@ export interface WalkPicture {
 export interface WalkDifference {
   readonly pixels: number;
   readonly share: number;
-  /** The largest difference in one colour channel, 0 to 255. */
+  /** The largest difference in one channel, 0 to 255, colour weighed by how far it shows. */
   readonly largest: number;
 }
 
@@ -255,7 +255,10 @@ const walk = {
     let largest = 0;
     for (let index = 0; index < one.data.length; index += 4) {
       let most = 0;
-      for (let channel = 0; channel < 4; channel += 1) most = Math.max(most, Math.abs(one.data[index + channel]! - two.data[index + channel]!));
+      // A see-through pixel keeps a colour nobody sees, which a save drops: colour counts as far as it shows.
+      const [shownOne, shownTwo] = [one.data[index + 3]!, two.data[index + 3]!];
+      most = Math.abs(shownOne - shownTwo);
+      for (let channel = 0; channel < 3; channel += 1) most = Math.max(most, Math.round(Math.abs(one.data[index + channel]! * shownOne - two.data[index + channel]! * shownTwo) / 255));
       if (most > tolerance) pixels += 1;
       largest = Math.max(largest, most);
     }
