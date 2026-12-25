@@ -14,7 +14,7 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconT
 import { DialogChoiceCards, DialogPreviewStrip, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import type { LayerAlignmentPhase } from '@/ui/panels/useLayerAlignmentWorkflow';
+import type { LayerReviewPhase } from '@/ui/panels/useLayerReview';
 import { layerAlignmentReviewProposal, type LayerAlignmentReview } from './layerAlignmentReviewModel';
 import { LAYER_ALIGNMENT_REVIEW_COPY as COPY } from './layerAlignmentReviewCopy';
 
@@ -24,7 +24,7 @@ export { LAYER_ALIGNMENT_COMMAND_LABEL, layerAlignmentSuccessorMatches } from '@
 export interface LayerAlignmentWorkspaceProps {
   readonly review: LayerAlignmentReview;
   readonly documentName: string;
-  readonly phase: LayerAlignmentPhase;
+  readonly phase: LayerReviewPhase;
   readonly message: string;
   readonly bindContent: (node: HTMLElement | null) => void;
   readonly onPresent: () => boolean;

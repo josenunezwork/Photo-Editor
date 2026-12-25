@@ -15,10 +15,11 @@ import { activeLayerOf, findLayerById, layerSourceSize, type Layer } from '@/mod
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import {
-  healLayerIsPlain, largestFittingHealDiameter, partFitsWhenMoved, rectOnImage, SPOT_HEAL_AUTOMATIC_MAX_RADIUS,
+  healLayerIsPlain, largestFittingHealDiameter, partFitsWhenMoved, rectOnImage, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_REDUCTION,
   spotHealAutomaticSearchPlan, spotHealDabRect, spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect,
   turnedHealDabGeometry,
 } from '@/ui/canvas/lazyCanvasEditing';
+import type { SpotHealSource } from '@/tools/paint/spotHeal';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
@@ -121,6 +122,15 @@ export function sampleAllLayersAction(document: EditorDocument): ToastAction | u
   };
 }
 
+/**
+ * From this radius on, a source this unlike the spot's surroundings is refused: over print, a face or a product's
+ * edge it would smear. Smaller dabs keep whatever they find, as they always did.
+ */
+const LARGE_HEAL_RADIUS = 40;
+const LARGE_HEAL_WORST_SCORE = 10_000;
+/** The widest dabs look less far, or reading their surroundings alone would take longer than a click may. */
+const WIDEST_HEAL_REACH = 3.2;
+
 export function healDabGeometry(
   target: DrawableTarget,
   document: EditorDocument,
@@ -143,9 +153,9 @@ export function healDabGeometry(
     const sourceRect = spotHealDabRect({ center, width, height }, diameter) ?? spotHealEdgeDabRect({ center, width, height }, diameter);
     return sourceRect && partFitsWhenMoved(onLayer, targetRect, sourceRect, { width, height }) ? { targetCenter, targetRect, brushRadius: diameter / 2, kind: 'sampled' as const, sourceRect, documentShift: undefined } : null;
   }
-  // The brush itself never needs a reduced search; a dab enlarged to hold the spot under a large one can.
+  // Above the scored radius the source is chosen on a reduced copy; a dab enlarged to hold a spot may need one step more.
   const reduction = Math.max(1, Math.ceil(Math.round(diameter / 2) / SPOT_HEAL_AUTOMATIC_MAX_RADIUS));
-  const plan = reduction <= 2 ? spotHealAutomaticSearchPlan(diameter / 2 / reduction) : null;
+  const plan = reduction <= SPOT_HEAL_MAX_REDUCTION + 1 ? spotHealAutomaticSearchPlan(diameter / 2 / reduction, reduction > 2 ? WIDEST_HEAL_REACH : undefined) : null;
   const scored = plan && spotHealSearchRect({
     center: { x: center.x / reduction, y: center.y / reduction },
     width: Math.floor(width / reduction),
@@ -161,7 +171,8 @@ export function healDabGeometry(
     plan,
     searchTarget,
     reduction,
-    sourceFrom: (found: LocalPoint): HealSourcePlace | null => {
+    sourceFrom: (found: SpotHealSource): HealSourcePlace | null => {
+      if (diameter / 2 >= LARGE_HEAL_RADIUS && found.score > LARGE_HEAL_WORST_SCORE) return null;
       const at = reduction === 1 ? { x: scored.x + found.x, y: scored.y + found.y }
         : { x: center.x + (found.x - Math.round(searchTarget.x)) * reduction, y: center.y + (found.y - Math.round(searchTarget.y)) * reduction };
       const rect = spotHealDabRect({ center: at, width, height }, diameter);

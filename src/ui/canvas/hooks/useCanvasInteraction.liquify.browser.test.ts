@@ -19,6 +19,7 @@ async function runLiquifyInBrowser(page: Page) {
     const compositor = new Compositor(canvas);
     const backend = harness.createCompositorMatrixBackend(compositor, width, height);
     try {
+      await harness.prepareRasterMatrix();
       const outcome = harness.runLiquifyStrokeSequence(backend);
       return { ...outcome, glError: canvas.getContext('webgl2')?.getError() ?? -1 };
     } finally {

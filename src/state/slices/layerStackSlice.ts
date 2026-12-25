@@ -187,6 +187,75 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
     );
   };
 
+  /**
+   * Layer via Cut: the selected pixels leave `source` for a copy of it, in one step. The copy keeps the mask, adjustments,
+   * styles and placement, so the photo looks the same until one of the two is moved.
+   */
+  const cutSelectionToNewLayer = (before: Document, source: Layer, name: string | undefined) => {
+    const { bounds, data, width } = documentSelectionToSource(before.selection!, source);
+    if (!bounds) return;
+
+    const { w, h } = layerSourceSize(source);
+    const rect = { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h };
+    const taken = new Uint8Array(rect.w * rect.h);
+    for (let y = 0; y < rect.h; y += 1) {
+      const row = (rect.y + y) * width + rect.x;
+      for (let x = 0; x < rect.w; x += 1) taken[y * rect.w + x] = Math.round(Math.min(1, Math.max(0, data[row + x] ?? 0)) * 255);
+    }
+    if (!taken.some((value) => value > 0)) return;
+    const left = taken.map((value) => 255 - value);
+    /** What the copy loses whole: the bands above, below, left and right of `rect`. */
+    const outside = [
+      { x: 0, y: 0, w, h: rect.y },
+      { x: 0, y: rect.y + rect.h, w, h: h - rect.y - rect.h },
+      { x: 0, y: rect.y, w: rect.x, h: rect.h },
+      { x: rect.x + rect.w, y: rect.y, w: w - rect.x - rect.w, h: rect.h },
+    ].filter((band) => band.w > 0 && band.h > 0);
+
+    const { clones, idMap } = cloneLayerForest(before, [source.id], source.id, name?.trim() || layerName(before, 'Layer'));
+    const layer = clones[0];
+    const layers = insertClonesAfterSourceAnchors(before, [source.id], clones, idMap);
+    if (!layer || !admitDocumentGrowthOrWarn(before, replaceLayers(before, layers, layer.id))) return;
+
+    const backup = createId('cut-to-layer-before');
+    let kept = false;
+    runDocumentCommand(
+      'Layer via cut',
+      (document) => replaceLayers(document, layers, layer.id),
+      () => {
+        const bridge = get().resourceBridge;
+        if (!bridge) return;
+        const erase = (id: string, from: string, area: typeof rect, coverage: Uint8Array | null) => {
+          if (!bridge.applySelectionCoverage?.(id, 'layer', from, w, h, area, coverage, [0, 0, 0, 0], true)) {
+            throw new Error('The selected pixels could not be cut to a new layer.');
+          }
+        };
+        try {
+          if (!kept) bridge.copyLayer(source.id, backup);
+          kept = true;
+          bridge.duplicateLayer(source.id, layer);
+          for (const band of outside) erase(layer.id, backup, band, null);
+          erase(layer.id, backup, rect, left);
+          erase(source.id, backup, rect, taken);
+        } catch (error) {
+          bridge.disposeLayer(layer.id);
+          if (kept) bridge.restoreLayer(backup, source.id);
+          throw error;
+        }
+      },
+      () => {
+        get().resourceBridge?.disposeLayer(layer.id);
+        get().resourceBridge?.restoreLayer(backup, source.id);
+      },
+      [backup],
+      w * h * 8,
+      undefined,
+      () => [layer.id],
+      false,
+      { kind: 'layer', layerId: layer.id },
+    );
+  };
+
   return {
     addLayer: (options = {}) => {
       const before = get().document;
@@ -263,7 +332,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       }
 
       if (options.fromSelection && before.selection?.bounds && active.type === 'raster' && beforeState.selectedLayerIds.length <= 1) {
-        copySelectionToNewLayer(before, active, options.name);
+        (options.cut ? cutSelectionToNewLayer : copySelectionToNewLayer)(before, active, options.name);
         return;
       }
 

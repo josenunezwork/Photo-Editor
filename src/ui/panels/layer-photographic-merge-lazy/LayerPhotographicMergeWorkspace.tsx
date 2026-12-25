@@ -6,7 +6,7 @@ import { Aperture } from '@/ui/icons/moreIcons';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
-import type { LayerPhotographicMergePhase } from '@/ui/panels/useLayerPhotographicMergeWorkflow';
+import type { LayerReviewPhase } from '@/ui/panels/useLayerReview';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as WORKFLOW } from '@/ui/panels/layerPhotographicMergeWorkflowCopy';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
@@ -24,7 +24,7 @@ export { buildLayerPhotographicMergeReview } from './layerPhotographicMergeRevie
 export interface LayerPhotographicMergeWorkspaceProps {
   readonly review: LayerPhotographicMergeReview;
   readonly documentName: string;
-  readonly phase: LayerPhotographicMergePhase;
+  readonly phase: LayerReviewPhase;
   readonly message: string;
   readonly bindContent: (node: HTMLElement | null) => void;
   readonly onPresent: () => boolean;
@@ -46,7 +46,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   const fieldId = useId();
   const thumbnails = useEditorStore((state) => state.layerThumbnails);
   const enabled = phase === 'ready';
-  const settled = phase === 'refused' || phase === 'retired' || phase === 'unconfirmed';
+  const settled = phase === 'refused' || phase === 'retired' || phase === 'uncertain';
   const proposal = review.proposals[kind];
   const start = page * PAGE_SIZE, end = Math.min(review.members.length, start + PAGE_SIZE);
   const refreshable = phase === 'refused' || phase === 'retired';
@@ -129,7 +129,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
           {/* Mounted while empty: a live region that arrives with its words is not read out. */}
           <div className={status ? 'flex items-start gap-2 rounded-floating px-3 py-2 ' + statusTone : 'sr-only'}>
             {phase === 'running' ? <span className="flex h-5 shrink-0 items-center"><BusyMark size={14} /></span> : null}
-            <p aria-atomic="true" className="min-w-0 flex-1 break-words text-[12px] leading-5 text-primary" data-merge-status={phase} id={statusId} role="status">
+            <p aria-atomic="true" className="min-w-0 flex-1 break-words text-[12px] leading-5 text-primary" data-merge-status={phase === 'uncertain' ? 'unconfirmed' : phase} id={statusId} role="status">
               {status}
             </p>
           </div>

@@ -1,0 +1,35 @@
+import type { ReadbackPixels } from '@/engine/Compositor';
+import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
+import type { Document } from '@/model/Document';
+import type { RectShape } from '@/model/Selection';
+
+type SeenPixelsReader = (document: Document, rect: RectShape) => ReadbackPixels | null;
+
+let reader: SeenPixelsReader | null = null;
+
+/** The canvas lends its reader while it is mounted. The returned call takes it back, unless a newer canvas has lent its own. */
+export function lendSeenPixels(next: SeenPixelsReader): () => void {
+  reader = next;
+  return () => { if (reader === next) reader = null; };
+}
+
+/**
+ * The picture as it is up to and including one layer. What lies above is left out: an adjustment up there is applied to
+ * whatever is put on this layer, so reading through it would apply it twice.
+ */
+export function readSeenUpTo(document: Document, layerId: string, rect: RectShape): ReadbackPixels | null {
+  const above = new Set<string>();
+  const visited = new Set<string>();
+  for (let id: string | null = layerId; id !== null && !visited.has(id);) {
+    visited.add(id);
+    const at = document.layers.findIndex((layer) => layer.id === id);
+    const own = document.layers[at];
+    if (!own) return null;
+    for (const layer of document.layers.slice(at + 1)) if (layer.parentId === own.parentId) above.add(layer.id);
+    id = own.parentId;
+  }
+  const layers = document.layers.map((layer) => (above.has(layer.id) ? { ...layer, visible: false } : layer));
+  try {
+    return reader?.(above.size === 0 ? document : { ...document, layers, revision: nextTransientRenderRevision(0) }, rect) ?? null;
+  } catch { return null; } // An adjustment the graphics card has no room for: read as nothing, like any other failed read.
+}

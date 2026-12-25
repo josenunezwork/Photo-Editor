@@ -16,6 +16,7 @@ import { removeRedEyeRegion } from '@/tools/paint/redEye';
 import { selectByColor } from '@/tools/select/fuzzy';
 import { loadWandSelectionMath } from '@/tools/select/wandSelectionMathLoader';
 import { useCanvasInteraction, useCanvasInteractionState } from '@/ui/canvas/hooks/useCanvasInteraction';
+import { loadCanvasEditing } from '@/ui/canvas/lazyCanvasEditing';
 import { commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 import { coverageFromSelection, selectionValue } from '@/ui/canvas/pixelOps/coverage';
 import { fillSelectionRegion } from '@/ui/canvas/pixelOps/selectionRegionFill';
@@ -692,12 +693,12 @@ export function runLiquifyStrokeSequence(backend: MatrixBackend) {
 }
 
 /**
- * Bucket Fill takes its selection maths from a lazily loaded module and defers the
- * click until it arrives; the matrix drives every gesture synchronously, so the module
- * has to be resident before the first pair runs.
+ * The tools' code arrives with the renderer, and Bucket Fill defers its click until its
+ * selection maths has loaded; the matrix drives every gesture synchronously, so both
+ * have to be resident before the first pair runs.
  */
 export async function prepareRasterMatrix(): Promise<void> {
-  await loadWandSelectionMath();
+  await Promise.all([loadCanvasEditing(), loadWandSelectionMath()]);
 }
 
 export function executeOrderedToolPairMatrix(

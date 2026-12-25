@@ -24,7 +24,7 @@ export const paintStrokeCopy = {
   cloneSourceRefusal: `Set the clone source first — ${CLONE_SOURCE_ROUTES}.`,
   /** Above the automatic diameter, healing needs a source the user checked. */
   healCheckedSourceRefusal: `Healing brushes above ${HEAL_AUTOMATIC_MAX_DIAMETER} px need a checked source — ${CLONE_SOURCE_ROUTES}.`,
-  healBoundedSourceRefusal: `Spot Healing couldn’t find a source here. Try a smaller brush, or ${CLONE_SOURCE_ROUTES}.`,
+  healBoundedSourceRefusal: 'Nothing nearby fits here. Try Clone or Content-Aware Fill.',
   healNoSourceRoom: `There’s no room for an automatic source here. Try another spot, or ${CLONE_SOURCE_ROUTES}.`,
   healOpaqueSourceRefusal: 'Choose a source with solid pixels around the brush.',
   healEdgeCapacity: (diameter: number) => `Up to ${diameter} px here`,

@@ -1,14 +1,18 @@
 {
-  "base": "70c6a558b537d4ce0fa4e592c55411eff901c8aa7cbb5b204c7456867ffe5080",
-  "result": "c0c26b0f07286066604dc2a5a6c22a040b533f80360a4bb25ee7fdf37630cb38",
+  "base": "c0c26b0f07286066604dc2a5a6c22a040b533f80360a4bb25ee7fdf37630cb38",
+  "result": "55ca2a35e1bd41d7c3d654f866de4e49c89cfbec2fd9c9856ecdfa45fb5ae305",
   "declarations": [
     {
-      "lane": "mb-u5-sharpcards",
+      "lane": "mb-u5-edges",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "src/lib/marketplace/outlineFromPhoto.ts",
+        "src/lib/selection/backdropPatchShapes.ts",
+        "src/lib/selection/keptShadowTears.ts",
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Only the card's small picture changed (512 px averaged in place of 192 px sampled). The full composite and the editable snapshot are read before it, from the same calls as before, and the small picture feeds neither them nor any hold."
+      "kind": "identity-change",
+      "reason": "An outline that took in old backdrop or left product out is now mended from the photo before framing, and held (background-residual, edge-disagreement) when it stays wrong; six or more stitch-sized gaps in a product on a backdrop that would show are no longer opened. A saved Look can so give other pixels or a new hold on such photos. The torn-shadow reading is unchanged for Looks: its new branch runs for Prepare only."
     }
   ]
 }

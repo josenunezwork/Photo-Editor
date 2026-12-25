@@ -1,4 +1,5 @@
 import { isRecord } from '@/lib/guards';
+import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { guideAxisLength } from '@/lib/shell/guides';
 import type { Document } from '@/model/Document';
 import type { Guide, GuideOrientation } from '@/model/Guide';
@@ -84,9 +85,9 @@ export function parseGuideCoordinate(text: string, selection: GuideRow, bounds: 
     const value = (percent / 100) * max;
     return Number.isFinite(value) ? (Object.is(value, -0) ? 0 : value) : null;
   }
-  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return null;
-  const value = Number(trimmed);
-  return Number.isFinite(value) && value >= 0 && value <= max
+  // "+10" and "*2" start from where the guide stands, as in every other number field.
+  const value = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed) ? Number(trimmed) : evaluateNumberExpression(trimmed, selection.position);
+  return value !== null && Number.isFinite(value) && value >= 0 && value <= max
     ? (Object.is(value, -0) ? 0 : value) : null;
 }
 
