@@ -192,10 +192,10 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
     renderQuickVersion={handoff ? undefined : renderQuickVersion}
     // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
     previewPhoto={() => createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actions?.sampleMergedPixels, 240), 240)}
-    captureCurrentPhoto={async (selection, signal, localUpscale, allowImageServices = false) => {
+    captureCurrentPhoto={async (selection, signal, localUpscale, allowImageServices = false, attachedPixels = 0) => {
       if (!keeping) return null;
       const workerStatus = lastWorkerStatus.current ?? generalImageConnection.get().worker;
-      const providerTarget = askCaptureProviderTarget(workerStatus ?? null, allowImageServices);
+      const providerTarget = askCaptureProviderTarget(workerStatus ?? null, allowImageServices, attachedPixels);
       const activeArea = selection !== 'ignore' ? resolveActiveAskArea(useEditorStore.getState().document) : null;
       const effectiveSelection = activeArea?.ignoredDocumentSelection ? 'ignore' : selection;
       return keeping.canvas.capture(signal, {
