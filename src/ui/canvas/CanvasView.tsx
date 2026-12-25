@@ -200,6 +200,10 @@ import { paintDraftShape } from './overlay/draftShapePainter';
 import { heldPlacementLines } from './hooks/placementSnap';
 import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
 import { useLaunchedFiles } from './hooks/useLaunchedFiles';
+import { emptyPhotoFrames } from '@/lib/layer/photoFrame';
+import { photoFrameTarget } from './photoFrameTarget';
+import { drawPhotoFrames } from './overlay/photoFramePainter';
+import { usePhotoFrames } from './hooks/usePhotoFrames';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import {
@@ -3669,6 +3673,7 @@ export function CanvasView() {
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
         motionStep: overlayMotionStep(),
         moveMarks: moveRef.current?.marks ?? null,
+        frameTarget: photoFrameTarget(),
         moveHover: readPointedLayerRow() ?? (activeTool === 'move' ? moveHoverRef.current : null),
         moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
@@ -3723,6 +3728,7 @@ export function CanvasView() {
       context.setTransform(canvasSize.dpr, 0, 0, canvasSize.dpr, 0, 0);
       context.clearRect(0, 0, canvasSize.width, canvasSize.height);
 
+      if (framed) drawPhotoFrames(context, toScreen, framed, liveSignature.frameTarget, canvasInk);
       drawPixelGrid();
       drawGuides(paintFrame);
       if (snapMarks && document) drawGuideSnapMarks(context, viewport, document, snapMarks, { now: frameNow, reducedMotion: liveSignature.reducedMotion }, canvasInk);
@@ -7532,6 +7538,7 @@ export function CanvasView() {
     openLibrarySnapshotInTab,
     openPickedFiles,
     openRecentEntry,
+    placeFiles,
     // CR9 § 3A — one additive action: the exact-editable transient lease.
     withTransientLibrarySnapshotDocument,
   } = useDocumentIO({
@@ -7585,13 +7592,16 @@ export function CanvasView() {
         editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast });
     } catch { showToast(REVERT_COPY.failed, 'error'); }
   }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
+  const { dropFiles, leaveFrames, openFrameAt, overFrame, photoLayouts, trackFileOverFrame } = usePhotoFrames({
+    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, handleCanvasDrop, placeFilePicker, placeFiles,
+  });
   const handleWindowDrop = useCallback((event: DragEvent) => {
     const files = Array.from(event.dataTransfer?.files ?? []);
     const handles = Array.from(event.dataTransfer?.items ?? [])
       .filter(item => item.kind === 'file')
       .map(item => getHandleFromDataTransferItem(item));
-    void handleCanvasDrop(files, handles, event.altKey);
-  }, [handleCanvasDrop]);
+    dropFiles(files, handles, event);
+  }, [dropFiles]);
   const fileDrag = useWindowFileDrop(handleWindowDrop);
   useLaunchedFiles(openFileByMode, openFileList, showToast);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
@@ -7839,6 +7849,7 @@ export function CanvasView() {
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
       openNewDocumentSetup,
+      photoLayouts,
       placeFilePicker,
       replaceContentsFilePicker,
       editSmartObjectContents: () => void editSmartObjectContents(),
@@ -8193,7 +8204,8 @@ export function CanvasView() {
   const emptyPasteMeta = emptyCanvasActionMeta('paste');
   const emptySampleMeta = emptyCanvasActionMeta('sample');
   const sampleTourItems = emptyCanvasSampleTourItems();
-  const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen, fileDrag);
+  const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen, fileDrag, fileDrag
+    ? { over: overFrame, empty: emptyPhotoFrames(document).length } : undefined);
   const inlineTextLayer = inlineTextEdit
     ? inlineTextEdit.newLayer ?? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
     : null;
@@ -8446,7 +8458,13 @@ export function CanvasView() {
       tabIndex={-1}
       onClick={(event) => { if (isCanvasToolTarget(event)) onCanvasClick(event); }}
       onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
-      onDoubleClick={(event) => { if (isCanvasToolTarget(event)) onCanvasDoubleClick(event); }}
+      onDoubleClick={(event) => {
+        if (!isCanvasToolTarget(event)) return;
+        onCanvasDoubleClick(event);
+        if (!event.defaultPrevented && openFrameAt(event)) event.preventDefault();
+      }}
+      onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) leaveFrames(); }}
+      onDragOver={(event) => trackFileOverFrame(event.nativeEvent)}
       onDrop={(event) => {
         event.preventDefault();
         handleWindowDrop(event.nativeEvent);

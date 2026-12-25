@@ -7,6 +7,7 @@ import type { DocumentTabTransitionOwner } from '@/lib/document/documentTabTrans
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
+import type { OpenBatchFailure } from './openImportCopy';
 import type { PlacedSet } from './placedSet';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import type { RecentFileEntry } from '@/lib/recent/recentFiles';
@@ -168,8 +169,12 @@ export interface DocumentIOActions {
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
     openInTab?: boolean,
+    /** The id of the empty frame under the pointer. */
+    intoFrame?: string,
   ) => Promise<void>;
   readonly openPickedFiles: (files: File[], mode: FilePickerMode) => Promise<void>;
+  /** Several images into the open photo in one History step. `failures` starts with the files already refused. */
+  readonly placeFiles: (openable: readonly File[], failures: OpenBatchFailure[]) => Promise<void>;
   /** Swap the active raster layer's pixels, keeping its transform, mask, styles, and stacking. */
   readonly replaceLayerContents: (file: File) => Promise<void>;
   readonly captureLibrarySnapshot: (

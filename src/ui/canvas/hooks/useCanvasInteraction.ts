@@ -185,6 +185,10 @@ import {
 } from '@/lib/layer/layerSetTransform';
 import { commitLayerSetMap } from '@/state/layerSetTransform';
 import { redrawScaledShape } from '@/state/sharpLayerScale';
+import { isPlainPhotoFrame } from '@/state/slices/photoFrameSlice';
+import { photoFrameBox } from '@/lib/layer/photoFrame';
+import { pointAtPhotoFrame } from '@/ui/canvas/photoFrameTarget';
+import { photoFramesSwappedBy, SWAP_PHOTOS_LABEL, trackPhotoFrameSwap } from './photoFrameSwap';
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
@@ -4354,7 +4358,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const uniformTextScale = draft.mode === 'corner' && !draft.distort && beforeLayer && afterLayer
           ? detectUniformTextCornerScale(beforeLayer, transformCorners(beforeLayer), transformCorners(afterLayer))
           : null;
-        const redrawn = (uniformTextScale && useEditorStore.getState().scaleTextLayerUniformly(
+        const reframed = draft.mode !== 'rotate' && !draft.distort && isPlainPhotoFrame(beforeLayer) && isPlainPhotoFrame(afterLayer)
+          && useEditorStore.getState().resizePhotoFrame(draft.layerId, photoFrameBox(afterLayer), label);
+        const redrawn = reframed || (uniformTextScale && useEditorStore.getState().scaleTextLayerUniformly(
           draft.layerId,
           uniformTextScale.scale,
           uniformTextScale.nextOffset,
@@ -4605,6 +4611,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (move) {
       restoreDragStartDocument(move.before);
       moveRef.current = null;
+      pointAtPhotoFrame(null);
     }
 
     if (interaction?.type === 'transform') {
@@ -6148,6 +6155,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           useEditorStore.getState().activeEditTarget?.kind === 'mask' ? move.layerId : undefined,
         ),
       );
+      trackPhotoFrameSwap(move, docPoint);
       event.preventDefault();
       return;
     }
@@ -6714,6 +6722,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (move && move.pointerId === event.pointerId) {
       const after = useEditorStore.getState().document;
       moveRef.current = null;
+      pointAtPhotoFrame(null);
 
       if (cancelled) {
         restoreDragStartDocument(move.before);
@@ -6725,7 +6734,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // while rebasing the drag-start predecessor for the commit.
           const movedLayer = findLayerById(move.before.layers, move.layerId);
           const editTarget = useEditorStore.getState().activeEditTarget;
-          commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move', editTarget?.kind === 'mask' ? editTarget.layerId : undefined), move.before,
+          const swapped = photoFramesSwappedBy(move);
+          if (swapped) commitDocumentChange(SWAP_PHOTOS_LABEL, move.before, swapped);
+          else commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move', editTarget?.kind === 'mask' ? editTarget.layerId : undefined), move.before,
             withCarriedSelection(move.before, ownedAfter, move.offsets, move.marks?.delta ?? { x: 0, y: 0 }));
         }
       }

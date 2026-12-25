@@ -41,7 +41,8 @@ import type { LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import type { LayerPhotographicMergeActions } from '@/lib/layer/layerPhotographicMergeContract';
 import type { Document } from '@/model/Document';
 import type { MaskFill, NewDocumentFill } from '@/model/EditorValueTypes';
-import type { TextContent } from '@/model/Layer';
+import type { PhotoLayoutRequest } from '@/state/slices/photoFrameSlice';
+import type { Layer, TextContent } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
@@ -120,6 +121,20 @@ export interface NewDocumentRequest {
   height: number;
   dpi: number;
   fill: NewDocumentFill;
+}
+
+/** File ▸ New from Photos: a new canvas with a frame for each photo, and the photos in them. */
+export interface NewPhotoLayoutRequest {
+  readonly width: number;
+  readonly height: number;
+  readonly layout: PhotoLayoutRequest;
+  readonly files: readonly File[];
+}
+
+export interface PhotoLayoutActions {
+  readonly create: (request: NewPhotoLayoutRequest) => Promise<void>;
+  /** A small copy of one layer's own picture, `edge` pixels on its longer side, as a data URL. */
+  readonly readPicture: (layer: Layer, edge: number) => Promise<string | null>;
 }
 
 /** Human-authored export content; intentionally absent from AutomationCanvasActions. */
@@ -204,6 +219,8 @@ export interface OpenImageFileOptions {
   pasted?: boolean;
   /** Place only: the share of the photo's width and height the layer may fill. All of it when left out. */
   placeWithin?: number;
+  /** Place only, and only for a person's own pick, drop or paste: the id of the frame to fill, or `next` for the next empty one. */
+  intoFrame?: string;
   /** @internal The caller already owns automationExecutionGate. */
   executionGateAlreadyOwned?: boolean;
   /** @internal Opaque, one-use local Recents association for this exact open. */
@@ -303,6 +320,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Opens the existing human document setup dialog; creates nothing by itself. */
   openNewDocumentSetup?: () => void;
   placeFilePicker: () => void;
+  /** Human-only, absent from AutomationCanvasActions. */
+  photoLayouts?: PhotoLayoutActions;
   /** Swap the active raster layer's pixels while keeping its transform, mask, styles, and stacking. */
   replaceContentsFilePicker: () => void;
   /** Open a Smart Object's pixels as their own document tab. */

@@ -3,6 +3,7 @@ import { hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { coveringPlacement, emptyPhotoFrames, photoFrameBox, photoInFrame } from '@/lib/layer/photoFrame';
 import { withoutRepeatedDepthNote } from '@/lib/image/depthNoteOnce';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
@@ -23,7 +24,7 @@ import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { createSmartObjectContents, writeSmartObjectContents } from './smartObjectContents';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
-import { beginPlacedSet, placedSetStep, settlePlacedSet } from './placedSet';
+import { beginPlacedSet, frameForPlacedImage, placedSetStep, settlePlacedSet } from './placedSet';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
@@ -759,18 +760,23 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // inside it. Only the display size changes: the source pixels stay at full
       // resolution, so scaling the layer back up loses nothing.
       const { viewport, canvasSize } = useEditorStore.getState();
-      const placement = options.pasted
+      const frame = frameForPlacedImage(currentDocument, options);
+      const replaced = frame && options.intoFrame === frame.id ? photoInFrame(currentDocument.layers, frame) : null;
+      const cell = options.placedSet?.cells[options.placedSet.looseIds.length];
+      const placement = frame ? { ...coveringPlacement(layer.size, photoFrameBox(frame)), scale: 1 } : options.pasted
         ? pastePlacement({ document: currentDocument, image: layer.size, viewport, canvasSize, copied: lastCopiedRegion() })
-        : options.placedSet ? cellPlacement(layer.size, options.placedSet.cells[options.placedSet.index]!)
+        : cell ? cellPlacement(layer.size, cell)
           : centredPlacement(currentDocument, layer.size, undefined, options.placeWithin);
-      layers.splice(insertIndex, 0, {
+      const placedLayer: Layer = {
         ...layer,
-        parentId,
+        ...(frame ? { clipToBelow: true } : {}),
+        parentId: frame ? frame.parentId : parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
         sourceSize: layerSourceSize(layer),
         size: placement.size,
         offset: placement.offset,
-      });
+      };
+      layers.splice(frame ? layers.indexOf(frame) + 1 : insertIndex, 0, placedLayer);
       const deferredPublication: OpenPublicationEffect[] = [];
       if (options.recordRecent !== false) {
         deferredPublication.push(() => { rememberRecentFile(file.name, 'image'); });
@@ -785,6 +791,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       let commitWitness: ReturnType<typeof commitDocumentChange>;
       const step = placedSetStep(options.placedSet);
       try {
+        if (replaced) {
+          useEditorStore.getState().replaceFramedPhoto(replaced.id, placedLayer, 'Replace photo');
+          flushOpenPublicationEffects(deferredPublication);
+          return;
+        }
         commitWitness = commitDocumentChange(
           options.pasted ? 'Paste image' : step.label,
           currentDocument,
@@ -792,6 +803,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           { consumesFreshCanvas: true, ...step.history },
         );
         options.placedSet?.layerIds.push(layer.id);
+        if (!frame) options.placedSet?.looseIds.push(layer.id);
       } catch (error) {
         compositor.disposeLayerResource(layer.id);
         throw error;
@@ -4411,6 +4423,38 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
   }, [openFilePicker, openFileByMode, showToast]);
 
+  const placeFiles = useCallback(async (openable: readonly File[], failures: OpenBatchFailure[]): Promise<void> => {
+    // Place as Layer with several files places each into the document that
+    // was active when they were picked, side by side in one History step, and
+    // never opens a tab. Refused and failed files share one notice at the end.
+    const start = useEditorStore.getState().document!;
+    const targetId = start.id;
+    // A photo still loading its full pixels refuses edits: say so once, not per file.
+    const blocked = fullResolutionBlockReason(targetId);
+    if (blocked) {
+      showToast(blocked, 'info');
+      return;
+    }
+    const placedSet = openable.length > 1 ? beginPlacedSet(start, openable.length) : undefined;
+    let index = 0;
+    for (; index < openable.length; index += 1) {
+      if (useEditorStore.getState().document?.id !== targetId) break;
+      const file = openable[index]!;
+      await openFileByMode(file, 'place', {
+        placedSet,
+        intoFrame: 'next',
+        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
+      });
+    }
+    if (placedSet) settlePlacedSet(placedSet);
+    const unplaced = openable.slice(index).map((file) => file.name);
+    const notice = [
+      ...(failures.length > 0 ? [openBatchFailureMessage(failures)] : []),
+      ...(unplaced.length > 0 ? [placeBatchStoppedMessage(unplaced)] : []),
+    ].join(' ');
+    if (notice) showToast(notice, 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+  }, [openFileByMode, showToast]);
+
   // Handle a canvas drop. `handlePromises` are started synchronously in the drop
   // event (DataTransferItems are neutered once it returns) and carried through
   // opaque per-open tokens for lossless reopen. A single dropped file preserves the
@@ -4421,11 +4465,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
     openInTab = false,
+    intoFrame?: string,
   ): Promise<void> => {
     const intent = openInTab ? 'open' : imageImportIntent(useEditorStore.getState());
     // Read with the intent, before any await: the route belongs to where the
     // person dropped, not to where the hub is once the handles resolve.
     const hubOpenAtDrop = useEditorStore.getState().hubOpen;
+    const fillsFrames = intent === 'place' && emptyPhotoFrames(useEditorStore.getState().document).length > 0;
     const scanOptions = dropFolderScanOptions(hubOpenAtDrop);
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
     const hasDirectory = dropHandles.some((handle) => handle?.kind === 'directory');
@@ -4561,9 +4607,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           && !isPhotoshopFileCandidate(file)
           ? 'place'
           : 'open',
-        { goToOpenTab: true },
+        { goToOpenTab: true, intoFrame: intoFrame ?? 'next' },
         handle ?? undefined,
       );
+      return;
+    }
+
+    // An open layout is waiting for them.
+    if (fillsFrames && !hasDirectory && openable.every(({ file }) => isSupportedImageFile(file) && !isPhotoshopFileCandidate(file))) {
+      await placeFiles(openable.map(({ file }) => file), unsupported);
       return;
     }
 
@@ -4615,7 +4667,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return;
     }
     await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle), tabFailures);
-  }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
+  }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, placeFiles, showToast]);
 
   // The photo goes up before the handles resolve: that await is the first delay a drop has.
   // `openInTab` is the drop's modifier: one photo dropped on an open photo opens in its own tab instead of as a layer.
@@ -4623,10 +4675,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
     openInTab = false,
+    intoFrame?: string,
   ): Promise<void> => {
     const openingPhoto = beginHubPhotoOpen(files);
     try {
-      await routeCanvasDrop(files, handlePromises, openInTab);
+      await routeCanvasDrop(files, handlePromises, openInTab, intoFrame);
     } finally {
       settleHubPhotoOpen(openingPhoto);
     }
@@ -4913,7 +4966,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (files.length === 1) {
       const openingPhoto = mode === 'open' ? beginHubPhotoOpen(files) : null;
       try {
-        await openFileByMode(first, mode);
+        await openFileByMode(first, mode, { intoFrame: 'next' });
       } finally {
         settleHubPhotoOpen(openingPhoto);
       }
@@ -4921,42 +4974,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
     // With no document to place into, several files open as tabs, as File > Open would.
     if (mode === 'place' && useEditorStore.getState().document) {
-      // Place as Layer with several files places each into the document that
-      // was active when they were picked, side by side in one History step, and
-      // never opens a tab. Refused and failed files share one notice at the end.
-      const start = useEditorStore.getState().document!;
-      const targetId = start.id;
-      // A photo still loading its full pixels refuses edits: say so once, not per file.
-      const blocked = fullResolutionBlockReason(targetId);
-      if (blocked) {
-        showToast(blocked, 'info');
-        return;
-      }
-      const failures = refused;
-      const placedSet = openable.length > 1 ? beginPlacedSet(start, openable.length) : undefined;
-      let index = 0;
-      for (; index < openable.length; index += 1) {
-        if (useEditorStore.getState().document?.id !== targetId) break;
-        const file = openable[index]!;
-        if (placedSet) placedSet.index = index;
-        await openFileByMode(file, 'place', {
-          placedSet,
-          onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
-        });
-      }
-      if (placedSet) settlePlacedSet(placedSet);
-      const unplaced = openable.slice(index).map((file) => file.name);
-      const notice = [
-        ...(failures.length > 0 ? [openBatchFailureMessage(failures)] : []),
-        ...(unplaced.length > 0 ? [placeBatchStoppedMessage(unplaced)] : []),
-      ].join(' ');
-      if (notice) showToast(notice, 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+      await placeFiles(openable, refused);
       return;
     }
     // A multi-file pick reports every refused or failed file in one notice
     // after the last tab opens.
     await openFileList(openable, {}, [], refused);
-  }, [isOpenableFile, openFileByMode, openFileList, replaceLayerContents, showToast]);
+  }, [isOpenableFile, openFileByMode, openFileList, placeFiles, replaceLayerContents, showToast]);
 
   return {
     captureLibrarySnapshot,
@@ -4968,6 +4992,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     openFolderPicker,
     openLibrarySnapshotInTab,
     openPickedFiles,
+    placeFiles,
     openRecentEntry,
     replaceLayerContents,
     withTransientLibrarySnapshotDocument,

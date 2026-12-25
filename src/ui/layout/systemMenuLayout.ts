@@ -8,7 +8,7 @@ import type { DesktopMenu } from '@/lib/platform/host/desktopBridgeContract';
 export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly string[])[]>> = {
   File: [
     ['new-project', 'import-folder'],
-    ['new', 'open', 'open-recent', 'open-folder', 'Samples'],
+    ['new', 'new-from-photos', 'open', 'open-recent', 'open-folder', 'Samples'],
     ['place-as-layer', 'replace-contents'],
     ['save-project', 'save-project-file', 'save-project-as', 'revert-to-saved'],
     ['export-as', 'quick-export', 'quick-export-png', 'Export Layered File'],
@@ -30,7 +30,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['flatten-image'],
   ],
   Layer: [
-    ['new-layer', 'New Adjustment Layer', 'add-text-layer'],
+    ['new-layer', 'New Adjustment Layer', 'add-text-layer', 'New Frame', 'change-photo-layout'],
     ['rename-layer', 'Duplicate', 'delete-layer'],
     ['Masks', 'create-clipping-mask', 'add-contact-shadow'],
     ['Transform', 'Align & Snap', 'Arrange'],
@@ -69,5 +69,5 @@ export const SYSTEM_MENU_OMITS: ReadonlySet<string> = new Set(['editor.edit.pref
 /** Commands only a person has carry no word of whether they ask something first; these do, so their row ends in "…". */
 export const SYSTEM_MENU_ASKS: ReadonlySet<string> = new Set([
   'editor.person.file.new-project', 'editor.person.file.import-folder', 'editor.file.brand-kits', 'editor.file.document-info',
-  'editor.file.review-recovery-checkpoints', 'editor.image.rotate-by-angle',
+  'editor.file.new-from-photos', 'editor.layer.change-photo-layout', 'editor.file.review-recovery-checkpoints', 'editor.image.rotate-by-angle',
 ]);

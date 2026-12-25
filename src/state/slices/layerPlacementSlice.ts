@@ -1,5 +1,6 @@
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFittedTo, layerContentMovedTo, layerContentRotatedTo, layerContentSize, layerContentSizedTo, layerWithContentCorners } from '@/lib/layer/layerContentGeometry';
+import { photoFrameHolding, withFrameContentsAlong } from '@/lib/layer/photoFrame';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import {
   alignedLayerOffset,
@@ -65,7 +66,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
     if (!document || !layer || layer.type !== 'raster' || layerHasLockedAncestry(document, layer)) return;
     const next = transform(layer);
     if (next === layer) return;
-    commitDocumentChange(label, (current) => current === document ? updateLayer(current, layerId, () => next) : current);
+    commitDocumentChange(label, (current) => current === document ? withFrameContentsAlong(current, updateLayer(current, layerId, () => next), layerId) : current);
   };
 
   // Align, anchor and center differ only in the offset they compute; the target is read inside the
@@ -74,7 +75,9 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
     offsetFor: (layer: Layer, bounds: LayerAlignBounds) => Point) => {
     commitDocumentChange(label, (document) => {
       const targetId = layerId ?? document.activeLayerId ?? undefined;
-      const layer = findLayerById(document.layers, targetId) ?? null;
+      const named = findLayerById(document.layers, targetId) ?? null;
+      // A photo is placed by the frame it is seen through.
+      const layer = photoFrameHolding(document.layers, named) ?? named;
       const bounds = layerAlignTargetBounds(document, target);
 
       if (!layer || layer.type !== 'raster' || layerHasLockedAncestry(document, layer) || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
@@ -86,7 +89,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
         return document;
       }
 
-      return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
+      return withFrameContentsAlong(document, updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset)), layer.id);
     });
   };
 

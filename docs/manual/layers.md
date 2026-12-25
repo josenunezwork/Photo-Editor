@@ -401,6 +401,22 @@ Rules worth knowing:
 - If other layers are clipped to the layer you are deleting, the confirmation says so before you
   commit: the lowest one is released onto the backdrop and the rest re-anchor to it.
 
+### Photo frames and layouts
+
+A photo frame is a shape layer with a photo clipped to it, so a project with frames opens like any other.
+
+- **File ▸ New from Photos…** makes a new image from a layout: two, three or four photos, one large with
+  three small, before / after with a dividing line, or a row. **Gap** (or **Line**), **Margin** and
+  **Corners** act on the preview while you drag; the background is a color or none.
+- **Layer ▸ New Frame** adds one rectangle, rounded or circle frame, in the selection's box if there is one.
+- Drop or paste a photo and it fills the frame. Several photos fill the empty frames in order. A photo
+  dropped on a full frame replaces the one in it, as one Undo step.
+- With the **Move** tool, drag one frame's photo onto another frame to swap them. Double-click a frame to
+  move and scale the photo inside it, or, when it is empty, to choose a photo.
+- **Layer ▸ Change Photo Layout…** rearranges the frames that are there. The photos keep their order.
+
+"Drop a photo" is a hint over the canvas. An empty frame is exported in its own color, white at first.
+
 ### Reviewing a clipping relationship change
 
 Choose **Review Clipping…** to see which layers clip to which before changing one. The

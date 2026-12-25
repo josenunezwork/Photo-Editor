@@ -182,7 +182,7 @@ import {
   AboutDialog, BrandKitsDialog, CanvasSizeDialog, ClearHistoryDialog, ColorRangeDialog, CommandPalette, DocumentInfoDialog,
   DocumentSizeDialog, DuplicateLayerDialog, EditorHandoffFallbackDialog, ExportDialog, FilterDialog, FilterPreviewHost,
   LayerMaskReviewDialogHost, LayerUngroupDialogHost, LayeredExportDialog, MarketplaceBatchDialog, MaskCommandDialog,
-  NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PreferencesDialog, RecentFilesDialog,
+  NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PhotoLayoutDialog, PreferencesDialog, RecentFilesDialog,
   RenameLayerDialog, RotateImageDialog, SaveProjectAsDialog, SavedSelectionDialog, ShortcutsDialog, SizeOnlyDialog,
   TextLayerDialog, TrimDialog, prefetchMenuBarDialogs,
 } from './menuBar/lazyMenuBarDialogs';
@@ -194,6 +194,8 @@ import { windowMenu } from './menuBar/windowMenu';
 import { filterMenu } from './menuBar/filterMenu';
 import { imageMenu } from './menuBar/imageMenu';
 import { fileMenu } from './menuBar/fileMenu';
+import { isPhotoFrame } from '@/lib/layer/photoFrame';
+import { photoFrameRows } from '@/ui/layout/menuBar/photoFrameRows';
 import { personCommands } from './menuBar/personCommands';
 import { layerMaskRows } from './menuBar/layerMaskRows';
 import { paletteCommandList, type CommandAliasLookup } from './menuBar/paletteCommandList';
@@ -576,6 +578,10 @@ export function MenuBar() {
   const [newGuidePosition, setNewGuidePosition] = useState(0);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [documentInfoOpen, setDocumentInfoOpen] = useState(false);
+  const [photoLayoutDialog, setPhotoLayoutDialog] = useState({ change: false, mounted: false, open: false });
+  const openNewFromPhotos = useCallback(() => setPhotoLayoutDialog({ change: false, mounted: true, open: true }), []);
+  const openPhotoLayout = useCallback(() => setPhotoLayoutDialog({ change: true, mounted: true, open: true }), []);
+  const hasPhotoLayout = useEditorStore((state) => (state.document?.layers.filter(isPhotoFrame).length ?? 0) > 1);
   const [brandKitsOpen, setBrandKitsOpen] = useState(false);
   const [brandKitsMounted, setBrandKitsMounted] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
@@ -2247,7 +2253,7 @@ export function MenuBar() {
     const menus: WorkspaceMenu[] = [
       fileMenu({
         actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-        openExportDialog, openLayeredExport, openNewDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+        openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
         PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
         setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
         setRecentDialogOpen,
@@ -2470,6 +2476,7 @@ export function MenuBar() {
             ],
           },
           { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
+          ...photoFrameRows({ hasDocument, hasPhotoLayout, noDocumentReason, openPhotoLayout }),
           { label: '-' },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
           {
@@ -3031,7 +3038,7 @@ export function MenuBar() {
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
-    openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openFilterDialog,
+    openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewFromPhotos, openPhotoLayout, hasPhotoLayout, openNewGroupDialog, openFilterDialog,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
     showOpenDocuments,
@@ -3729,6 +3736,11 @@ export function MenuBar() {
           />
           <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
           <DocumentInfoDialog open={documentInfoOpen} onOpenChange={setDocumentInfoOpen} />
+        </SeparateSuspense>
+      ) : null}
+      {photoLayoutDialog.mounted ? (
+        <SeparateSuspense>
+          <PhotoLayoutDialog change={photoLayoutDialog.change} onOpenChange={(open) => setPhotoLayoutDialog((shown) => ({ ...shown, open }))} open={photoLayoutDialog.open} />
         </SeparateSuspense>
       ) : null}
       {brandKitsMounted ? (

@@ -291,6 +291,10 @@ export interface MoveSession {
   marks?: MoveMarks;
   /** Whether the selection's outline goes along, read once at the first move. */
   carriesSelection?: boolean;
+  /** The frame the dragged photo was picked up in; null when none was. Read once at the first move. */
+  frameHeld?: Layer | null;
+  /** Another frame under the pointer: a release there exchanges the two photos. */
+  swapFrameId?: string | null;
 }
 
 /** What the overlay draws for a Move drag in flight. */

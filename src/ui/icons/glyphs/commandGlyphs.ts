@@ -8,6 +8,7 @@ import * as g from './index';
  */
 export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.file.new': g.NewCanvas,
+  'editor.file.new-from-photos': g.NewFromPhotos,
   'editor.file.open': g.OpenPhoto,
   'editor.file.open-folder': g.ImportFolder,
   'editor.file.place-as-layer': g.PlaceImage,
@@ -52,6 +53,10 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
 
   'editor.layer.new-layer': g.NewLayer,
   'editor.layer.new-group': g.NewGroup,
+  'editor.layer.new-rectangle-frame': g.NewFrame,
+  'editor.layer.new-rounded-frame': g.NewFrame,
+  'editor.layer.new-circle-frame': g.NewFrame,
+  'editor.layer.change-photo-layout': g.NewFromPhotos,
   'editor.layer.add-text-layer': g.NewText,
   'editor.layer.duplicate-layer': g.DuplicateLayer,
   'editor.layer.layer-via-copy': g.SelectionToLayer,
