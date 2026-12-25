@@ -30,8 +30,10 @@ const JOIN = 3;
 const LARGER = 1.2, PARTED = 1.5;
 /** Smallest and largest share of the photo a thing fills, and most of the photo's rim it touches. */
 const LEAST_AREA = 0.0008, MOST_AREA = 0.6, MOST_ON_RIM = 0.3;
-/** The step across four cells that is an edge, and a firm one; the least share of a thing's outline on an edge, and how much more of it on firm ones decides between two answers. */
-const EDGE = 0.2, FIRM_EDGE = 0.3, LEAST_ON_EDGE = 0.85, PLAINLY = 0.05;
+/** The step across four cells that is an edge, and the least share of a thing's outline on one. */
+const EDGE = 0.2, LEAST_ON_EDGE = 0.85;
+/** A piece taken for its colour goes where its line to the ground is at most this share of its line to the thing; one taken for the edges comes along where it is this many times that line. */
+const SHADE_LINE = 0.6, INSIDE_LINE = 1.1;
 
 /** A thing and what it stands on, cut out at the photo's size, 0 to 255. */
 export interface ThingCutOut { readonly thing: Uint8Array; readonly larger: Uint8Array | null }
@@ -165,23 +167,41 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
     return whole(on);
   };
   const size = (cells: Uint8Array): number => cells.reduce((sum, v) => sum + Number(v > 0), 0);
-  /** The share of an outline that lies on a step of at least `least` in the photo. */
-  const onEdge = (cells: Uint8Array, least: number): number => {
+  /** Half of a lampshade ends where the light does, not at an edge, and a wall ends at the photo's rim. */
+  const sound = (cells: Uint8Array): boolean => {
     let outline = 0, held = 0;
     for (let i = 0; i < n; i += 1) {
       const gx = i % w, gy = (i - gx) / w;
       if (!cells[i] || gx <= RIM || gy <= RIM || gx >= w - 1 - RIM || gy >= h - 1 - RIM || (cells[i - 1] && cells[i + 1] && cells[i - w] && cells[i + w])) continue;
       outline += 1;
-      held += Number(Math.max(step(i - 2, i + 2), step(i - w * 2, i + w * 2)) >= least);
+      held += Number(Math.max(step(i - 2, i + 2), step(i - w * 2, i + w * 2)) >= EDGE);
     }
-    return outline ? held / outline : 0;
+    return outline > 0 && held >= outline * LEAST_ON_EDGE && rim.reduce((sum, i) => sum + Number(cells[i]! > 0), 0) <= rim.length * MOST_ON_RIM;
   };
-  /** Half of a lampshade ends where the light does, not at an edge, and a wall ends at the photo's rim. */
-  const sound = (cells: Uint8Array): boolean => onEdge(cells, EDGE) >= LEAST_ON_EDGE && rim.reduce((sum, i) => sum + Number(cells[i]! > 0), 0) <= rim.length * MOST_ON_RIM;
+  /**
+   * What the look by colour gives, but for the pieces on which the look by edges differs: such a piece is of the side from
+   * which the weaker edge parts it. So the shade of a mug goes, and its inside comes along.
+   */
+  const agreed = (colours: Uint8Array, edges: Uint8Array): Uint8Array => {
+    const out = colours.map(v => Number(v > 0)), seen = new Uint8Array(n);
+    for (let start = 0; start < n; start += 1) {
+      if (seen[start] || colours[start] === edges[start]) continue;
+      const piece = [start], had = colours[start]!, lines = [[0, 0], [0, 0]];
+      seen[start] = 1;
+      for (let k = 0; k < piece.length; k += 1) for (const by of [1, -1, w, -w]) {
+        const i = piece[k]!, j = i + by, gx = j % w, gy = (j - gx) / w;
+        if (gx < RIM || gy < RIM || gx >= w - RIM || gy >= h - RIM) continue;
+        if (colours[j] !== edges[j]) { if (!seen[j] && colours[j] === had) { seen[j] = 1; piece.push(j); } continue; }
+        const line = lines[colours[j] ? 1 : 0]!;
+        line[0]! += step(i - by, j + by); line[1]! += 1;
+      }
+      const [ground, thing] = lines.map(([sum, count]) => sum! / Math.max(1, count!)) as [number, number];
+      if (had ? ground < thing * SHADE_LINE : ground > thing * INSIDE_LINE && lines[1]![1]! > lines[0]![1]! * 0.1) for (const i of piece) out[i] = Number(!had);
+    }
+    return whole(out);
+  };
   const things: Uint8Array[] = [];
-  // Colours lose the lit side of a mug, edges the thing itself among its like: the second look counts where it lies on edges plainly more.
-  const byColour = settle(true), byEdges = settle(false);
-  let next = onEdge(byEdges, FIRM_EDGE) >= onEdge(byColour, FIRM_EDGE) + PLAINLY ? byEdges : byColour, area = size(next);
+  let next = agreed(settle(true), settle(false)), area = size(next);
   if (area >= n * LEAST_AREA && area <= n * MOST_AREA && sound(next)) things.push(next);
   // What it stands on or lies in: all that is joined to it and parted from the ground, by ever smaller steps.
   for (let least = far[click]!; least > quiet * PARTED && things.length < 2; least *= 0.93) {
