@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { createRasterLayer } from '@/model/Layer';
+
 import { HealStrokePixels } from './healStrokePixels';
 import { imagePixelsRegion, type PixelRegionRect } from './regionTileHistory';
 
@@ -49,6 +52,29 @@ describe('healing stroke pixels', () => {
     expect(pixels.read(wide)!.data).toEqual(fake.direct(wide));
     expect(pixels.read(rect)!.data).toEqual(dab);
     expect(fake.reads.length).toBe(before);
+  });
+
+  it('shows nothing of what a crop cut away, and gives it back unchanged for the upload', () => {
+    const fake = layer(400, 300);
+    const straightened = createRasterLayer({ name: 'Photo', width: 400, height: 300, offset: { x: -60, y: -40 }, rotation: 0.05 });
+    const canvas = { width: 200, height: 180 };
+    const pixels = new HealStrokePixels(400, 300, fake.read, { layer: straightened, canvas });
+    const toDocument = prepareSourceToDocumentPoint(straightened);
+    const rect = { x: 40, y: 20, w: 90, h: 70 };
+    const seen = pixels.read(rect)!.data;
+    const kept = pixels.keepHidden(rect, seen.map((_, i) => (i * 13) & 255));
+    const stored = fake.direct(rect);
+    let hidden = 0;
+    for (let i = 0; i < rect.w * rect.h; i += 1) {
+      const at = { x: 0, y: 0 };
+      toDocument(rect.x + (i % rect.w) + 0.5, rect.y + Math.floor(i / rect.w) + 0.5, at);
+      const shown = at.x >= 0 && at.y >= 0 && at.x < canvas.width && at.y < canvas.height;
+      hidden += shown ? 0 : 1;
+      if (seen[i * 4 + 3] !== (shown ? stored[i * 4 + 3] : 0)) throw new Error(`pixel ${i} is read wrongly`);
+      for (let c = 0; c < 4; c += 1) if (kept[i * 4 + c] !== (shown ? ((i * 4 + c) * 13) & 255 : stored[i * 4 + c])) throw new Error(`pixel ${i} would be written wrongly`);
+    }
+    expect(hidden).toBeGreaterThan(0);
+    expect(hidden).toBeLessThan(rect.w * rect.h);
   });
 
   it('reads a tile it does not hold from the layer, so a write there cannot be lost', () => {

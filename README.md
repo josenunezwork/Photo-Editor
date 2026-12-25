@@ -130,8 +130,8 @@ are, and it says why. It works on
 ## Recorded automations: do it once, repeat it
 
 Press Record, edit one photo, save the steps. Approve three samples, and the app repeats the edit on
-[every photo in the project](./docs/manual/project-hub.md#inside-a-project). It can also run
-[on a folder, from the command line](./docs/manual/automations.md).
+[every photo in the project](./docs/manual/automations.md#repeat-it-on-a-project). It can also run
+[on a folder, from the command line](./docs/manual/automations.md#repeat-it-on-a-folder-from-the-command-line).
 
 <p><img src="./docs/readme/record-automation.webp" alt="A project of eight product photos. One photo, a yellow cushion, is opened and Record is pressed; the edit makes it black and white with more contrast. The edit is named, saved and run on the project: three samples are approved, then all eight photos show before and after, ready to export." width="800" loading="lazy" /></p>
 <br>

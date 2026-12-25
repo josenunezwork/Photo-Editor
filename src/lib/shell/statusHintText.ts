@@ -344,7 +344,7 @@ export const TRANSFORM_ROTATING_HINT = 'Drag around the layer to turn it; Shift 
 
 export function transformStatusHint(mode: 'scale' | 'distort' | undefined, platform = currentPlatformLabel()): string {
   if (mode === 'distort') {
-    return 'Drag a corner to distort; Enter applies, Esc cancels; release applies, Undo reverts.';
+    return 'Drag a corner to distort (Shift+' + altKeyName(platform) + ': both corners of a side, for leaning walls); release applies, Undo reverts.';
   }
   return 'Drag a corner to scale (' + altKeyName(platform) + ': from center), outside it to rotate; release applies, Undo reverts.';
 }
