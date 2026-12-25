@@ -32,9 +32,9 @@ const NO_PIXELS = { ...NO_STROKE, startsOffPhoto: false, altPicksColor: false, c
 export const TOOL_CANVAS: Readonly<Record<ToolId, ToolCanvasFacts>> = {
   move: { ...NO_PIXELS, cursor: 'cursor-move', onlyMovesView: false },
   transform: { ...NO_PIXELS, cursor: 'cursor-move', onlyMovesView: false },
-  marquee: { ...NO_PIXELS, cursor: 'cursor-default', onlyMovesView: false },
-  lasso: { ...NO_PIXELS, cursor: 'cursor-default', onlyMovesView: false },
-  magneticLasso: { ...NO_PIXELS, cursor: 'cursor-default', onlyMovesView: false },
+  marquee: { ...NO_PIXELS, cursor: 'cursor-default', startsOffPhoto: true, onlyMovesView: false },
+  lasso: { ...NO_PIXELS, cursor: 'cursor-default', startsOffPhoto: true, onlyMovesView: false },
+  magneticLasso: { ...NO_PIXELS, cursor: 'cursor-default', startsOffPhoto: false, onlyMovesView: false },
   wand: { ...NO_PIXELS, cursor: 'cursor-default', onlyMovesView: false },
   quickSelect: { ...NO_PIXELS, cursor: 'cursor-crosshair', startsOffPhoto: true, onlyMovesView: false },
   crop: { ...NO_PIXELS, cursor: 'cursor-crosshair', onlyMovesView: false },

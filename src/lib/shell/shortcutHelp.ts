@@ -198,6 +198,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Clear selected pixels', shortcut: SHORTCUTS.clearSelection },
       { action: 'Fill selection or layer with foreground color', shortcut: SHORTCUTS.fillForeground },
       { action: 'Fill selection or layer with background color', shortcut: SHORTCUTS.fillBackground },
+      { action: 'Fill with a color, black, white, gray or what is around', shortcut: SHORTCUTS.fill },
       { action: 'Undo', shortcut: SHORTCUTS.undo },
       { action: 'Redo', shortcut: SHORTCUTS.redo },
       { action: 'Redo alternate', shortcut: SHORTCUTS.redoAlt },
@@ -243,6 +244,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'New layer', shortcut: SHORTCUTS.newLayer },
       { action: 'New layer via copy (duplicates the layer when nothing is selected)', shortcut: SHORTCUTS.duplicateLayer },
+      { action: 'New layer via cut: moves the selected pixels to their own layer', shortcut: SHORTCUTS.layerViaCut },
       { action: 'Group selected layers', shortcut: SHORTCUTS.groupLayer },
       { action: 'Ungroup layer', shortcut: SHORTCUTS.ungroupLayer },
       { action: 'Move layer down', shortcut: SHORTCUTS.moveLayerDown },
@@ -282,6 +284,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Show or hide rulers', shortcut: SHORTCUTS.showRulers },
       { action: 'Show or hide guides', shortcut: SHORTCUTS.showGuides },
       { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
+      { action: 'Show or hide the outline of the selection', shortcut: SHORTCUTS.selectionEdges },
       { action: 'Compare Before and After', shortcut: SHORTCUTS.compareEffects },
       { action: 'Hold to see Before; with a mask targeted, show its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
       { action: 'Hold to see Before for the selected adjustment only', shortcut: SHORTCUTS.peekBeforeSelectedEffect },

@@ -23,6 +23,7 @@ export const FIND_SPECKS_COPY = {
   at: (index: number, count: number, kept: boolean) => `Speck ${index.toString()} of ${count.toString()}, ${kept ? 'will be cleaned' : 'left out'}`,
   done: (count: number) => `Cleaned ${specks(count)}`,
   hidden: 'This layer is hidden. Show it to look for specks.',
+  empty: 'This layer is empty. Select the photo’s layer to look for specks.',
   busy: 'Finish the current edit first, then look for specks.',
   unreadable: 'The photo could not be read. Try again.',
   failed: 'Looking for specks did not finish. Your photo is unchanged. Try again.',

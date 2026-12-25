@@ -6,9 +6,19 @@ import type { SelectionCombineMode } from '@/model/Selection';
  * Pure copy/derivation helpers for Select ▸ Color Range.
  */
 
+/** One more color picked after the first: added to the match, or taken out of it. */
+export interface ColorRangeSample {
+  readonly color: string;
+  readonly take: boolean;
+}
+
+/** Each color is another pass over the whole photo. */
+export const MAX_COLOR_RANGE_SAMPLES = 8;
+
 export interface ColorRangeSettings {
   antialias: boolean;
   color: string;
+  samples?: readonly ColorRangeSample[];
   criterion: SelectCriterion;
   feather: number;
   mode: SelectionCombineMode;
@@ -40,6 +50,10 @@ export function clampColorRangeThreshold(threshold: number): number {
 
 export function clampColorRangeFeather(feather: number): number {
   return Math.min(256, Math.max(0, Math.round(Number.isFinite(feather) ? feather : 0)));
+}
+
+export function colorRangeSampleReferences(samples: readonly ColorRangeSample[] = []) {
+  return samples.map(({ color, take }) => ({ reference: colorRangeReference(color), take }));
 }
 
 /** Parses `#rrggbb` (or `#rgb`) into 8-bit channels; opaque black on garbage. */

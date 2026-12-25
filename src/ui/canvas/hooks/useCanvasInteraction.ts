@@ -236,7 +236,7 @@ import {
   updateMovedLayerOffsets,
 } from './gestureGeometry';
 import { carryMoveToOtherPhoto } from './moveToOtherPhoto';
-import { dropMagneticAnchors, magneticResumeDistance } from './magneticAnchors';
+import { dropMagneticAnchors, magneticResumeDistance, withMagneticEdgeShown } from './magneticAnchors';
 import { placementSnapLines, snapPlacementPoint } from './placementSnap';
 import { panWithinReach, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
@@ -3818,7 +3818,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const closeOpenLassoTrace = () => {
     const live = interactionRef.current;
     if (live?.type === 'lasso' && live.mode === 'polygon') commitPolygonLasso(live.points);
-    else if (live?.type === 'magneticLasso') commitMagneticLasso(live);
+    else if (live?.type === 'magneticLasso') commitMagneticLasso(withMagneticEdgeShown(live));
   };
 
   const onCanvasClick = (event: ReactMouseEvent<HTMLElement>) => {
@@ -5053,7 +5053,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // A Zoom click (Alt-click, tap) works on the workspace around the photo too.
     // Paint and Gradient drags may start there and work from where they enter;
     // an Alt press there has no colour to pick.
+    // A lasso traced by clicks takes no corner there: a stray click must not close it.
     const dragsInFromOutside = TOOL_CANVAS[activeTool].startsOffPhoto
+      && !(activeTool === 'lasso' && toolOptions.lassoMode === 'polygon')
       && !(event.altKey && TOOL_CANVAS[activeTool].altPicksColor && !useEditorStore.getState().quickMaskActive);
     if (outsideDocument && !transformHandle && activeTool !== 'zoom' && !dragsInFromOutside) {
       return;
@@ -7164,7 +7166,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (enterForPath) {
           // One anchor encloses nothing: keep it rather than throw the trace away.
-          if (liveInteraction.anchors.length >= 2) commitMagneticLasso(liveInteraction);
+          if (liveInteraction.anchors.length >= 2) commitMagneticLasso(withMagneticEdgeShown(liveInteraction));
           event.preventDefault();
           return;
         }

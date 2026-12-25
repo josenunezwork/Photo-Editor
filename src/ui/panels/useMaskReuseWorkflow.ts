@@ -333,11 +333,12 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
         const after = next.document;
         if (!after || after.revision !== document.revision + 1 || next.history !== before.history
           || !sameTarget(next.activeEditTarget, before.activeEditTarget)
-          || !sameFields(document, after, kind === 'selection' ? ['selection', 'revision'] : ['layers', 'revision'])) return false;
+          || !sameFields(document, after, kind === 'selection' ? ['selection', 'revision'] : ['layers', 'selection', 'revision'])) return false;
         if (kind === 'selection') {
           if (!after.selection?.bounds || after.selection === document.selection) return false;
         } else {
-          if (after.layers.length !== document.layers.length || !after.layers.every((layer, index) => {
+          // The new mask takes the selection.
+          if (after.selection !== null || after.layers.length !== document.layers.length || !after.layers.every((layer, index) => {
             const prior = document.layers[index];
             return prior.id === before.activeLayerId ? layer !== prior && layer.hasMask && layer.maskEnabled && layer.maskLinked
               && sameFields(prior, layer, ['hasMask', 'maskEnabled', 'maskLinked', 'maskProperties']) : layer === prior;

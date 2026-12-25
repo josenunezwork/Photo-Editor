@@ -850,9 +850,9 @@ describe('editorStore.selectionBehavior', () => {
       expect(activeLayerOf(afterMask.document)?.hasMask).toBe(true);
       expect(afterMask.activeEditTarget).toEqual({ kind: 'mask', layerId: layer.id });
 
-      // Clear selection, then recover it from the mask.
-      afterMask.selectNone();
-      expect(useEditorStore.getState().document!.selection).toBeNull();
+      // The mask took the selection, so painting it is not held to the old outline; Reselect has it.
+      expect(afterMask.document!.selection).toBeNull();
+      expect(afterMask.droppedSelection?.selection.bounds).toEqual({ x: 6, y: 5, w: 8, h: 6 });
 
       const maskToSel = await useEditorStore.getState().selectFromActiveLayerMask();
       expect(maskToSel).toBe('applied');
@@ -861,11 +861,9 @@ describe('editorStore.selectionBehavior', () => {
       // Undo Mask to Selection -> back to null.
       useEditorStore.getState().undo();
       expect(useEditorStore.getState().document!.selection).toBeNull();
-      // Undo Select none -> selection restored.
+      // Undo Add mask from selection -> selection back, mask removed and edit target restored to layer.
       useEditorStore.getState().undo();
       expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 6, y: 5, w: 8, h: 6 });
-      // Undo Add mask from selection -> mask removed and edit target restored to layer.
-      useEditorStore.getState().undo();
       expect(activeLayerOf(useEditorStore.getState().document)?.hasMask).toBe(false);
       expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: layer.id });
 
