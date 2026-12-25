@@ -30,6 +30,7 @@ export function TextStyleMenu({ active, custom, document, layer, onPick, words }
         <button
           aria-label={COPY.name + ': ' + (active?.label ?? 'None')}
           className="btn btn-quiet focus-ring mo-press flex h-7 min-w-0 max-w-[132px] items-center justify-between gap-2 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+          data-options-list="text-styles"
           onPointerEnter={() => { void TextStylePictures.preload(); }}
           type="button"
         >

@@ -27,6 +27,7 @@ import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './Ope
 import { retryableSurface } from './LazySurfaceBoundary';
 import { useOpenDocumentsLauncher } from './useOpenDocumentsLauncher';
 import { DocumentTabRecovery } from './DocumentTabRecovery';
+import { closePhotoWhenFree } from './stepPhoto';
 import { useDocumentTabDrag } from './useDocumentTabDrag';
 import { useDocumentTabRecovery } from './useDocumentTabRecovery';
 
@@ -380,7 +381,9 @@ export function DocumentTabStrip() {
       photoName === withoutExtension(tabTitle) ? undefined : place.photo.title);
   };
   const closeTab = (tabId: string, origin?: HTMLElement | null) => {
-    if (!actions || transitionBusy) return;
+    if (!actions) return;
+    // The last moments of a change of photos, when the canvas no longer stops the press.
+    if (transitionBusy) { void closePhotoWhenFree(tabId, () => latestRef.current.actions); return; }
     void runStripOperation(() => recovery.run('close', tabId, (observer) => actions.closeDocumentTab(tabId, observer)), origin);
   };
   /**
@@ -589,6 +592,7 @@ export function DocumentTabStrip() {
               <button
                 aria-label={`Close ${tab.title}${saveState}`}
                 aria-disabled={transitionBusy || undefined}
+                data-tab-close="true"
                 data-tab-no-drag="true"
                 className={`btn btn-hit btn-ghost focus-ring mo-press relative mr-1.5 grid h-5 w-5 shrink-0 place-items-center rounded-inner transition-colors duration-150 ease-pro ${transitionBusy ? 'cursor-default text-[var(--button-disabled-text)]' : 'group/close text-current hover:bg-button-fill-hover'}`}
                 onClick={(event) => {

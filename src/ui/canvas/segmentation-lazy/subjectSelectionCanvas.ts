@@ -170,6 +170,15 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
     publish,
+    fitEdge: async (source, subject) => {
+      // Loaded on first use; without it the outline is as the finder left it.
+      const edge = await import('@/lib/selection/hardCutoutEdge').catch(() => null);
+      const renderer = readRenderer(), document = useEditorStore.getState().document;
+      if (!edge || !renderer || document !== source.identity || !edge.hasHardOutline(subject, source.width, source.height)) return subject;
+      const sample = renderer.captureCompositeSample(withoutSelection(document), Math.max(source.width, source.height));
+      markDirty();
+      return edge.fitHardCutoutEdge(subject, sample);
+    },
     notify: message => { if (!answersRefusals || !ANSWERED_ON_PHOTO[message]) notify(message); },
   });
   const review = ({ accept, action, back, backdrop = null, doubt, found, history, inverted = false, mend, mode = 'replace' }: SubjectReviewRequest): SubjectReview | null => {

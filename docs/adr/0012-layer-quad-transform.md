@@ -261,7 +261,9 @@ run without styles, and a layer closed by an opaque outside stroke, need no more
 the layer cost one more pass, and a clipping base with a shadow, a glow or a stroke past its rim is drawn twice.
 
 `readEarlierCompositePixelsSrgb` draws the stepped rim again for a document with a turned layer, and the sampling from
-before 2026-12-16 for one without.
+before 2026-12-16 for one without. A photo with a turned layer and a small one saved before 2026-12-16 had both: when
+neither drawing matches, Keep asks for that one too (`beforeAveraging`), only for a result made before that change.
+Every comparison is exact, so a photo that differs in any visible pixel is still refused.
 
 ### The canvas below 100%
 

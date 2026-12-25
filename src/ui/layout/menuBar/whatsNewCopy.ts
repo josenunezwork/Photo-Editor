@@ -11,4 +11,4 @@ export const WHATS_NEW_COPY = {
   adjustFirst: 'Adjust this photo first. Then Edit > Copy Adjustments takes the same edits to your other photos.',
 } as const;
 
-const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen'];
