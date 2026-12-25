@@ -22,6 +22,7 @@ import {
   normalizeSelectedLayerIds,
   normalizeLayerOperationIds,
   operationLayerIdsForRequestedLayer,
+  parentBesideActive,
   parentForNewLayer,
   removeLayerForest,
   reorderLayerSet,
@@ -313,7 +314,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         return;
       }
 
-      const parentId = activeLayerOf(before)?.parentId ?? null;
+      const parentId = parentBesideActive(before);
       const group = createGroupLayer({
         name: options.name?.trim() || layerName(before, 'Group'),
         width: before.width,

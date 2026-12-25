@@ -20,6 +20,7 @@ import {
 } from '@/model/Layer';
 import { clippingBaseForLayer, insertionIndexAboveClippingRun } from '@/model/LayerClipping';
 import type { SelectionCombineMode } from '@/model/Selection';
+import { wholeShapeWithWords } from '@/model/shapeWithWords';
 
 export const LAYER_BOUNDS_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   add: 'Add layer bounds to selection',
@@ -200,18 +201,26 @@ function sameLayerIdsOrNext(current: string[], next: string[]): string[] {
   return current.length === next.length && current.every((id, index) => id === next[index]) ? current : next;
 }
 
+/** A shape with its words, as a badge is, stays one thing: what is made while it is chosen goes above it, not between its halves. */
+function wholeChosen(document: Document): Layer | null {
+  const active = activeLayerOf(document);
+  return active ? wholeShapeWithWords(document, active) : null;
+}
+
+/** The group the active layer lies in, for what goes beside it. */
+export function parentBesideActive(document: Document): string | null {
+  return (wholeChosen(document) ?? activeLayerOf(document))?.parentId ?? null;
+}
+
 export function parentForNewLayer(document: Document): string | null {
   const active = activeLayerOf(document);
-
-  if (!active) {
-    return null;
-  }
-
-  return active.type === 'group' ? active.id : active.parentId;
+  return active?.type === 'group' && !wholeChosen(document) ? active.id : parentBesideActive(document);
 }
 
 export function insertionIndexAboveActive(document: Document, destinationParentId: string | null): number {
-  return insertionIndexAboveClippingRun(document.layers, document.activeLayerId, destinationParentId);
+  const whole = wholeChosen(document);
+  const below = whole && whole.parentId === destinationParentId ? whole.id : document.activeLayerId;
+  return insertionIndexAboveClippingRun(document.layers, below, destinationParentId);
 }
 
 /** Below the current layer, and below the layers clipped with it, so a clipping run is never split. */
