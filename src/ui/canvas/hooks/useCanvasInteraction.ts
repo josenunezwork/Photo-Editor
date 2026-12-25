@@ -1951,6 +1951,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const capacity = healCapacity(diameter, geometryAt);
       // Without a source to place, a dab has no geometry only where the brush lies off the layer altogether.
       const offLayer = !geometry && !healDabGeometry(target, currentDocument, docPoint, null, sampleMerged, Math.min(diameter, HEAL_AUTOMATIC_MAX_DIAMETER));
+      // A stroke over the photo's edge starts or ends beside it, where there is nothing to heal and nothing to say.
+      if (offLayer && (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= currentDocument.width || docPoint.y >= currentDocument.height)) return 'refused';
       if (capacity === 0) {
         queueHealRefusal(geometry ? paintStrokeCopy.healNoSourceRoom
           : sourcePoint && !offLayer ? paintStrokeCopy.healEdgeSampledNoRoom : paintStrokeCopy.healEdgeNoRoom, undefined, offLayer);
@@ -5065,8 +5067,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // Paint and Gradient drags may start there and work from where they enter;
     // an Alt press there has no colour to pick.
     // A lasso traced by clicks takes no corner there: a stray click must not close it.
+    // Nor does the Healing Brush set a source or a spot for Ask there.
     const dragsInFromOutside = TOOL_CANVAS[activeTool].startsOffPhoto
       && !(activeTool === 'lasso' && toolOptions.lassoMode === 'polygon')
+      && !(activeTool === 'heal' && (event.altKey || useEditorStore.getState().toolOptions.cloneSourceArmed || ports.askSpotPointActive?.() === true))
       && !(event.altKey && TOOL_CANVAS[activeTool].altPicksColor && !useEditorStore.getState().quickMaskActive);
     if (outsideDocument && !transformHandle && activeTool !== 'zoom' && !dragsInFromOutside) {
       return;
