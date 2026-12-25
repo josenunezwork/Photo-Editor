@@ -4573,7 +4573,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (
       result.command !== expectedCommand
       || !documentBefore
-      || (publishedCommandsByDocument.get(documentBefore) ?? commandsUnderViewChange.get(documentBefore)) !== expectedCommand
+      // Redo publishes the command's own result, which can be another object than the one first published.
+      || ((publishedCommandsByDocument.get(documentBefore) ?? commandsUnderViewChange.get(documentBefore)) !== expectedCommand
+        && completedDocumentCommandWitnesses.get(expectedCommand)?.after !== documentBefore)
     ) {
       return Object.freeze({ code: 'refused', reason: 'not-top' });
     }
