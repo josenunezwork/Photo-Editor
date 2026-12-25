@@ -193,7 +193,9 @@ export function estimateLayerEffectCacheBytes(document: Document): number {
     }
 
     if (layer.type === 'raster') {
-      const size = layerSourceSize(layer);
+      const own = layerSourceSize(layer);
+      // A shape smaller than the photo has its effects drawn on the photo's area.
+      const size = layer.vector && (own.w < document.width || own.h < document.height) ? { w: document.width, h: document.height } : own;
       bytes += layerEffectCacheEntryBytes(size.w, size.h, true);
     } else if (layer.type === 'group') {
       bytes += layerEffectCacheEntryBytes(document.width, document.height, true);

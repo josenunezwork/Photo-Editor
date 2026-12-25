@@ -433,7 +433,7 @@ import { useMadeFrame } from './useMadeFrame';
 import { hitMadeFrame, madeFrame } from './madeFrame';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
 import { PHOTO_BAR_SURFACE_CLASS, SELECTION_BAR_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
-import { SELECTION_BAR_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
+import { SELECTION_BAR_JOBS_CLEARANCE_CLASS, YIELDS_TO_ASK_TAG_CLASS } from './overlay/canvasCornerSeats';
 import {
   rectHasArea,
   shapeDragHasExtent,
@@ -2694,6 +2694,7 @@ export function CanvasView() {
           compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement, dirty),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
           compositor.resampleDrawableToLayer(layerId, kind, sourceRect, nextWidth, nextHeight),
+        regridLayer: (layer, rect) => compositor.regridLayer(layer, rect),
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
         invalidateEffectCaches: (nodeIds) => compositor.invalidateEffectCaches(nodeIds),
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
@@ -8215,6 +8216,7 @@ export function CanvasView() {
   const selectionIsEmpty = Boolean(document?.selection) && selectionBounds === null;
   // One bar per selection: where the next-steps strip stands it carries these actions, and this bar covers its absences.
   const askHidesStrip = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
+  const askOpen = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && state.open && state.surface === 'ask');
   const stripHoldsSelection = experienceMode === 'essentials' && !zenMode && !askHidesStrip;
   const shownCursorClass = (madeFrameOffered && !interaction ? madeFrameCursor : null) ?? cursorClass;
   const selectionBarClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 p-1 ${PHOTO_BAR_SURFACE_CLASS}
@@ -8979,8 +8981,10 @@ export function CanvasView() {
       {document && transformingSelection ? (
         <Suspense fallback={null}><TransformSelection barClassName={selectionBarClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
       ) : null}
-      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection ? (
-        <SelectionBar className={selectionBarClass} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}
+      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection
+        // Ask puts its menu away during a drag; without this the bar would flash up in its place.
+        && !(askOpen && interaction) ? (
+        <SelectionBar className={selectionBarClass + ' ' + YIELDS_TO_ASK_TAG_CLASS} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}
           onFit={fitSelectionFromHud} onInvert={invertSelection} outlineShown={quickMaskActive || selectionHasOutline(document.selection)} registry={commandRegistry} selection={document.selection!} />
       ) : null}
       {selectionRefinement.view ? <Suspense fallback={null}><SelectionRefinementMount workflow={selectionRefinement} /></Suspense> : null}

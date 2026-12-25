@@ -223,6 +223,8 @@ export interface LayerResourceBridge {
     displacement: Float32Array,
     dirty?: DisplacementWarpDirtyRegion | null,
   ) => void;
+  /** Cuts or widens a layer and its mask to whole pixels of `layer` as it is now; a failure leaves both as they were. */
+  regridLayer?: (layer: Layer, rect: { x: number; y: number; w: number; h: number }) => void;
   resampleDrawable: (
     layerId: string,
     kind: DrawableKind,

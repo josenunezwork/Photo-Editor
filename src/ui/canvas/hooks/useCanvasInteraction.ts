@@ -269,6 +269,7 @@ import {
   updateMovedLayerOffsets,
 } from './gestureGeometry';
 import { carryMoveToOtherPhoto } from './moveToOtherPhoto';
+import { dropMagneticAnchors, magneticResumeDistance } from './magneticAnchors';
 import { placementSnapLines, snapPlacementPoint } from './placementSnap';
 import { panWithinReach, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
@@ -3735,7 +3736,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           if (!currentAnchor || currentAnchor.x !== request.anchor.x || currentAnchor.y !== request.anchor.y) {
             return current;
           }
-          return { ...current, cursor: result.cursor, livePath: result.path, livePathFallback: result.fallback };
+          const next = { ...current, cursor: result.cursor, livePath: result.path, livePathFallback: result.fallback };
+          // A straight fallback line follows no edge, so only a click fixes a point on it.
+          return request.dropsAnchors && !result.fallback ? dropMagneticAnchors(next, useEditorStore.getState().viewport.zoom) : next;
         });
       },
       requestFrame: (callback) => window.requestAnimationFrame(callback),
@@ -3760,9 +3763,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
   }, [activeTool, document?.id, releaseMagneticSession, setInteraction]);
 
-  const requestMagneticPath = useCallback((anchor: LocalPoint, cursor: LocalPoint) => {
+  /** Where the pointer was when a point was taken back: the same anchor must not drop again before it has moved on. */
+  const magneticHoldRef = useRef<LocalPoint | null>(null);
+  const requestMagneticPath = useCallback((anchor: LocalPoint, cursor: LocalPoint, dropsAnchors = false) => {
     magneticSchedulerRef.current?.request({
       anchor,
+      dropsAnchors,
       dedupePoint: cursor,
       key: magneticSourceKey + '@' + anchor.x.toString() + '@' + anchor.y.toString(),
       point: cursor,
@@ -3808,6 +3814,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (priorClick && draft.type !== 'pen') {
       lassoTraceClickRef.current = { ...priorClick, vertices: draft.type === 'lasso' ? draft.points : draft.anchors };
     }
+    if (draft.type === 'magneticLasso') magneticHoldRef.current = draft.cursor;
     if (draft.type === 'magneticLasso' && draft.cursor) requestMagneticPath(draft.anchors[draft.anchors.length - 1]!, draft.cursor);
   }, [interactionRef, polygonCorner, requestMagneticPath, setInteraction]);
 
@@ -3994,6 +4001,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (magneticSessionRef.current) {
       magneticSessionRef.current.solveToken += 1;
     }
+    magneticHoldRef.current = null;
     const anchors = [...(magneticDraft?.anchors ?? []), anchor];
     setInteraction({ type: 'magneticLasso', anchors, cursor: anchor, segments, livePath: [], livePathFallback: false });
     lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: anchors };
@@ -6355,10 +6363,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // Presentation only: the scheduler publishes a new live path on a
         // trailing frame, so no state churns per move and document.selection
         // is untouched until the boundary closes.
-        requestMagneticPath(anchor, {
+        const cursor = {
           x: Math.min(document.width - 1, Math.max(0, docPoint.x)),
           y: Math.min(document.height - 1, Math.max(0, docPoint.y)),
-        });
+        };
+        const held = magneticHoldRef.current;
+        const resume = magneticResumeDistance(viewport.zoom);
+        if (held && Math.hypot(docPoint.x - held.x, docPoint.y - held.y) >= resume) magneticHoldRef.current = null;
+        // Well off the photo the pointer is on its way to a menu or a button, not along an edge.
+        const onPhoto = Math.hypot(docPoint.x - cursor.x, docPoint.y - cursor.y) <= resume;
+        requestMagneticPath(anchor, cursor, onPhoto && magneticHoldRef.current === null);
       }
 
       event.preventDefault();

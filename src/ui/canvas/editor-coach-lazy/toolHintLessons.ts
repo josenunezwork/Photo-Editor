@@ -28,7 +28,7 @@ export function toolLesson(tool: ToolId, options: ToolOptionsState, movesSelecti
     case 'lasso': return options.lassoMode === 'polygon'
       ? { picture: 'points', does: 'Click around what you want', also: ['Enter', 'closes it'], made: 'press' }
       : { picture: 'lasso', does: 'Draw around what you want', also: ['Shift', 'adds more'], made: 'drag' };
-    case 'magneticLasso': return { picture: 'points', does: 'Click along an edge', also: ['Enter', 'closes it'], made: 'press' };
+    case 'magneticLasso': return { picture: 'points', does: 'Click an edge, then follow it', also: ['Enter', 'closes it'], made: 'press' };
     case 'wand': return { picture: 'wand', does: 'Click a color to select it', also: ['Shift', 'adds more'], made: 'press' };
     case 'quickSelect': return { picture: 'quickSelect', does: 'Paint over what you want', also: [alt, 'takes away'], made: 'press' };
     case 'crop': return { picture: 'crop', does: 'Drag a corner', also: ['Enter', 'applies'], made: 'drag' };

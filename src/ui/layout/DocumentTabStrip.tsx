@@ -44,7 +44,8 @@ const NO_TAB_OVERFLOW: TabOverflow = { atEnd: true, atStart: true, present: fals
 /** Tabs run out under the arrows instead of being cut: clear for the arrow's seat, then a short ramp. */
 const edgeFade = (start: boolean, end: boolean) => `linear-gradient(to right, ${start ? 'transparent 24px, #000 56px' : '#000 0'}, ${end ? '#000 calc(100% - 56px), transparent calc(100% - 24px)' : '#000 100%'})`;
 
-const withoutExtension = (name: string) => name.trim().replace(/\.[^.]+$/, '');
+// Known file types only: “Vol. 1” and “Vol. 2” are two names, not one.
+const withoutExtension = (name: string) => name.trim().replace(/\.(?:jpe?g|png|webp|gif|tiff?|bmp|avif|hei[cf]|psd|psb|ora|gimpshop)$/iu, '');
 
 function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -411,12 +412,17 @@ export function DocumentTabStrip() {
     // Only the active tab is in the Tab order; focus on another would strand the arrow keys there.
     if (tab && tabMenu.tabId === activeTabId) tab.focus({ preventScroll: true });
   };
-  const returnText = linkedProject
+  // Saving one photo makes a project of the same name; beside its tab the button would print that name a second time.
+  const activeTitle = tabs.find((tab) => tab.id === activeTabId)?.title;
+  const repeatsTab = !!linkedProject && activeTitle !== undefined
+    && linkedProject.documents.length === 1 && !linkedProject.unreadablePhotos?.length
+    && withoutExtension(linkedProject.name) === withoutExtension(activeTitle);
+  const returnText = linkedProject && !repeatsTab
     ? shortenName(linkedProject.name, 18)
     : DOCUMENT_TAB_STRIP_COPY.projects;
-  const returnLabel = linkedProject
-    ? DOCUMENT_TAB_STRIP_COPY.backToProject(linkedProject.name)
-    : DOCUMENT_TAB_STRIP_COPY.backToProjects;
+  const returnLabel = !linkedProject ? DOCUMENT_TAB_STRIP_COPY.backToProjects
+    : repeatsTab ? DOCUMENT_TAB_STRIP_COPY.backToProjectInProjects(linkedProject.name)
+      : DOCUMENT_TAB_STRIP_COPY.backToProject(linkedProject.name);
   const returnTarget = linkedProject
     ? { section: 'projects' as const, projectId: linkedProject.id }
     : undefined;

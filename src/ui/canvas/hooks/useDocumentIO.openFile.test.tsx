@@ -91,9 +91,9 @@ function editor() {
       runAsNewDocumentTab: lifecycle.runAsNewDocumentTab, switchDocumentTab: lifecycle.switchDocumentTab, setLoadedDocument: vi.fn(),
       snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: lifecycle.withTransientDocumentLease,
     });
-    return { ...io, saveProject: lifecycle.saveProject };
+    return { ...io, closeDocumentTab: lifecycle.closeDocumentTab, saveProject: lifecycle.saveProject, switchDocumentTab: lifecycle.switchDocumentTab };
   });
-  return { compositor, result, showToast, latest: ports.latestRecentCaptureTokensRef.current };
+  return { compositor, result, showToast, askToClose: ports.setCloseDocumentRequest, latest: ports.latestRecentCaptureTokensRef.current };
 }
 
 const tabs = () => useDocumentTabsStore.getState().tabs;
@@ -199,14 +199,14 @@ describe('opening a file that is already open', () => {
   });
 
   async function opened() {
-    const { latest, result, showToast } = editor();
+    const { askToClose, latest, result, showToast } = editor();
     const disk: Disk = { bytes: await archive({ zoom: 1, panX: 0, panY: 0, fit: true }), lastModified: 1 };
     pick.mockResolvedValueOnce([handleOn(disk)]);
     await result.current.openFilePicker();
     const first = useDocumentTabsStore.getState().activeTabId!;
     const document = useEditorStore.getState().document!;
     useEditorStore.getState().commitDocumentChange('Rename', document, { ...document, name: 'Edited' });
-    return { disk, first, latest, result, showToast };
+    return { askToClose, disk, first, latest, result, showToast };
   }
   const other = async (result: ReturnType<typeof editor>['result'], name = 'other.gimpshop') => {
     const disk = { bytes: await archive({ zoom: 1, panX: 0, panY: 0, fit: true }), lastModified: 1 };
@@ -312,6 +312,38 @@ describe('opening a file that is already open', () => {
     await result.current.openFilePicker();
     expect(tabs()).toHaveLength(3);
     expect(tabs().find((tab) => tab.id === first)).toMatchObject({ dirty: true, session: { document: { name: 'Edited' } } });
+  });
+
+  it('keeps the first copy’s unsaved change apart through switch, close and reopen, and asks before closing it', async () => {
+    const { askToClose, disk, first, result } = await opened();
+    const reopen = async () => {
+      disk.lastModified += 1;
+      pick.mockResolvedValueOnce([handleOn(disk)]);
+      await result.current.openFilePicker();
+      const id = useDocumentTabsStore.getState().activeTabId!;
+      expect(id).not.toBe(first);
+      expect(useEditorStore.getState()).toMatchObject({ dirty: false, document: { name: 'Poster' } });
+      return id;
+    };
+    const firstIsKept = () => {
+      expect(useDocumentTabsStore.getState().activeTabId).toBe(first);
+      expect(useEditorStore.getState()).toMatchObject({ dirty: true, document: { name: 'Edited' } });
+    };
+    const second = await reopen();
+    await result.current.switchDocumentTab(first);
+    firstIsKept();
+    await result.current.switchDocumentTab(second);
+    expect(useEditorStore.getState()).toMatchObject({ dirty: false, document: { name: 'Poster' } });
+    await result.current.closeDocumentTab(second);
+    firstIsKept();
+    expect(askToClose).not.toHaveBeenCalled();
+    await reopen();
+    await result.current.switchDocumentTab(first);
+    firstIsKept();
+    void result.current.closeDocumentTab(first);
+    await vi.waitFor(() => expect(askToClose).toHaveBeenCalled());
+    firstIsKept();
+    expect(tabs()).toHaveLength(2);
   });
 
   it('knows an image by the file it was opened from, until the tab is saved to a project file', async () => {
