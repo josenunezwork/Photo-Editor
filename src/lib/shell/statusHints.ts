@@ -1,4 +1,4 @@
-import type { LassoMode, MarqueeStyle, ToolId } from '@/model/EditorValueTypes';
+import type { LassoMode, MarqueeStyle, ToolId, TransformMode } from '@/model/EditorValueTypes';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
@@ -41,7 +41,7 @@ export interface StatusHintContext {
    * view keep their exact hint.
    */
   pressRefusal?: (tool: ToolId) => string | null;
-  transformMode?: 'scale' | 'distort';
+  transformMode?: TransformMode;
   /** Free Transform holds a group or several selected layers; `pressRefusal` answers when none of them can move. */
   transformsSet?: boolean;
   /** Select > Transform Selection has the canvas, whatever the tool. */
@@ -73,7 +73,8 @@ export interface StatusHintContext {
   askAreaToolMode?: AskAreaHintMode;
   /**
    * What Ask's object finder is doing: downloading its model (the first mark
-   * on this device), finding the object a Point click named, or neither.
+   * on this device), starting it, finding the object a Point click named, or
+   * none of these.
    */
   askAreaFinder?: AskAreaFinderState;
   /** An Ask area is already marked on this photo, so a modifier drag in Brush takes away from it. */
@@ -83,8 +84,8 @@ export interface StatusHintContext {
 /** Ask's area marking mode; the same union as the Ask area state's tool mode. */
 export type AskAreaHintMode = 'idle' | 'point' | 'brush';
 
-/** Ask's object finder: only `downloading` may claim it is getting ready. */
-export type AskAreaFinderState = 'ready' | 'finding' | 'downloading';
+/** Ask's object finder: `downloading` only while bytes come over the net, `preparing` while it starts from this device. */
+export type AskAreaFinderState = 'ready' | 'finding' | 'downloading' | 'preparing';
 
 export interface ToolTooltipMeta {
   ariaLabel: string;

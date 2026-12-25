@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
-import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { AdjustPanel } from './AdjustPanel';
@@ -33,4 +34,26 @@ it('flips every selected layer about their shared middle, in one Undo step', () 
   expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   useEditorStore.getState().undo();
   expect(useEditorStore.getState().document).toEqual(before);
+});
+
+it('Merge Group takes the group alone when other layers are selected with it', () => {
+  const merged: (readonly string[])[] = [];
+  function Actions() {
+    const { setActions } = useCanvasActionsRegistry();
+    useLayoutEffect(() => {
+      setActions({ mergeLayers: () => { merged.push(useEditorStore.getState().selectedLayerIds); } } as unknown as CanvasActions);
+    }, [setActions]);
+    return null;
+  }
+  const photo = createRasterLayer({ id: 'photo', name: 'photo', width: 20, height: 20 });
+  useEditorStore.getState().setDocument(createDocument({
+    id: 'd', name: 'd', width: 20, height: 20, activeLayerId: 'group',
+    layers: [photo, { ...photo, id: 'cut-out', parentId: 'group' }, createGroupLayer({ id: 'group', name: 'group', width: 20, height: 20 })],
+  }));
+  useEditorStore.getState().setLayerSelection(['photo', 'group'], 'group');
+  render(<CanvasActionsProvider><Actions /><TooltipProvider><AdjustPanel /></TooltipProvider></CanvasActionsProvider>);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Merge Group' }));
+
+  expect(merged).toEqual([['group']]);
 });

@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, type LucideIcon } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
-import { getOpDefinition, opDisplayLabel } from '@/engine/ops/registry';
+import { effectName } from '@/lib/effect/effectName';
 import { measuredOnPhotoLabel } from '@/lib/effect/measuredOnPhoto';
 import { isSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -97,8 +97,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
     setMenuOpen(false);
   };
 
-  const definition = known && node ? getOpDefinition(node.type) : null;
-  const label = (definition && opDisplayLabel(definition.type)) ?? node?.type ?? '';
+  const label = node ? effectName(node) : '';
   // An undo offer that only repeats the selected adjustment's name says nothing the title does not.
   const spoken = outcome || (undoLabel && !(node && undoLabel === label) ? undoLabel : '');
   const switchedOff = Boolean(node && known && !node.enabled && !node.disabledReason);

@@ -148,7 +148,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 | Script | Alias | Purpose |
 |---|---|---|
-| `marketplace-batch.ts` | `marketplace:batch` | Local marketplace candidates: supplied matte or alpha, full-resolution TypeScript plain-background flood and edge refinement, then explicitly configured qualified SAM 3.1; without a qualified matte/model, retains the whole source as a review exception. Saves source-grid mattes/foregrounds, `preflight.json`, `exceptions.jsonl`, reports and contact sheets. Subject/hole policies and exit conventions are documented in [automation](../docs/AUTOMATION.md#local-product-separation-from-the-shell). The modules live in `marketplaceBatch/`. |
+| `marketplace-batch.ts` | `marketplace:batch` | Main images that follow a shop's rules, made on this computer: your own mask or the picture's transparency first, then the plain-backdrop cutter, then SAM 3.1 if you set it up. What cannot be cut out is held. Saves `report.json`, `report.csv`, masks, `exceptions.jsonl` and contact sheets; `-h` explains every setting. The modules live in `marketplaceBatch/`. |
 | `native/ensureJpegTurbo.mjs` | `native:jpeg-turbo`, `postinstall` | Builds the libjpeg-turbo JPEG decode add-on (`native/jpeg-turbo-node`) for this Node when clang and the static library are present, so the CLI and Method pipelines decode JPEGs natively; otherwise prints one line saying why it skipped. Never downloads or installs anything, and always exits 0. |
 
 ## Automation: local companions (dev servers with extra loopback routes)
@@ -316,7 +316,7 @@ folder of product photos: [Product photos for a shop](../docs/manual/catalogue.m
 
 | Script | Alias | Purpose |
 |---|---|---|
-| `catalogueTone/cli.ts` | `catalogue:tone` | Applies an explicit local tone policy to a folder through headless native WebGL, retaining editable projects, source hashes, per-image reports and a set summary; no provider calls. See [automation tone correction](../docs/AUTOMATION.md#bounded-local-catalogue-tone). |
+| `catalogueTone/cli.ts` | `catalogue:tone` | Applies an explicit local tone policy to a folder through headless native WebGL, retaining editable projects, source hashes, per-image reports and a set summary; no provider calls. See [the rules file](../docs/BATCH_TOOLS.md#light-and-color-rules-for-cataloguetone). |
 | `catalogueTone/browser.ts`, `catalogueTone/renderer.ts`, `catalogueTone/run.ts` | *(imported)* | Shared photo statistics and policy planning, native shader rendering and failure-continuing filesystem orchestration. |
 
 ## Local photograph diagnostics

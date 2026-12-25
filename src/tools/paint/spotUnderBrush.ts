@@ -396,6 +396,8 @@ export function findStandingOut(
     const y = Math.floor(i / side);
     const pad = shape === Shape.Spot ? Math.ceil(margin) : 2;
     for (let oy = -pad; oy <= pad; oy += 1) for (let ox = -pad; ox <= pad; ox += 1) {
+      // What is seen ends here: one column further is the far side of the next row.
+      if (x + ox < 0 || x + ox >= side) continue;
       const n = (y + oy) * side + x + ox;
       if (distance[n] === undefined || distance[n] === Infinity) continue;
       if (shape === Shape.Touched) { touches[n] = 1; continue; }

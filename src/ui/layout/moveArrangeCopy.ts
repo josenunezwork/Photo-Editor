@@ -14,6 +14,11 @@ const REFERENCE_WORDS: Record<LayerArrangeReference, string> = { canvas: 'canvas
 
 export const moveArrangeCopy = {
   caption: 'Align to',
+  each: 'Each',
+  eachSides: {
+    w: { name: 'Width of each layer', tooltip: 'One width for all of them, each in its own shape' },
+    h: { name: 'Height of each layer', tooltip: 'One height for all of them, each in its own shape' },
+  },
   menu: 'Align',
   menuLabel: 'Align and distribute',
   names: NAMES,

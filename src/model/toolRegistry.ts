@@ -280,7 +280,7 @@ export const TOOL_DEFINITIONS = [
   {
     id: 'smudge',
     label: 'Smudge',
-    shortcut: { kind: 'key', key: 'u' },
+    shortcut: { kind: 'key', key: 'r' },
     toolbarGroup: 'more',
     railFamily: 'retouch',
     sharesSlot: true,
@@ -327,7 +327,7 @@ export const TOOL_DEFINITIONS = [
   {
     id: 'shape',
     label: 'Shape',
-    shortcut: { kind: 'key', key: 'p', shift: true },
+    shortcut: { kind: 'key', key: 'u' },
     toolbarGroup: 'more',
     railFamily: 'draw',
     families: [],

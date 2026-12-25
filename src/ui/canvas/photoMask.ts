@@ -1,6 +1,7 @@
 import type { Compositor } from '@/engine/Compositor';
+import type { CutoutMendView } from '@/engine/gl/cutoutMendMask';
 import { byteRgbaToHex } from '@/lib/color/color';
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { layerDocumentBounds, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { layerHasPaint } from '@/lib/layer/layerContentBounds';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
@@ -10,7 +11,7 @@ import { cutOutOn, type CutoutEdge, type PhotoMaskTarget } from '@/lib/selection
 import type { Document } from '@/model/Document';
 import type { MaskFill } from '@/model/EditorValueTypes';
 import { activeLayerOf, findLayerById, type Layer } from '@/model/Layer';
-import type { Selection } from '@/model/Selection';
+import { createSelectionFromNormalizedMask, rasterizePolygon, type Selection, type SelectionBounds } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 
 type Refuse = (message: string, kind: 'refused') => void;
@@ -47,11 +48,24 @@ function isBox({ bounds, data, width }: Selection): boolean {
   return true;
 }
 
+/**
+ * The pictures whose edge changes: all that `subject` will cut, or without it those a mask cuts already. What is locked or
+ * a Smart Object keeps its pixels, and a masked copy inside a group blends into its own photo: their edges stay as they are.
+ */
+function picturesCut(document: Document, cutOut: Layer, subject: Selection | null, renderer: Compositor): Layer[] {
+  if (subject && isBox(subject)) return [];
+  const pictures = cutOut.type === 'group' ? document.layers.filter(({ parentId }) => parentId === cutOut.id) : [cutOut];
+  return pictures.filter((layer, at) => layer.type === 'raster' && layer.visible && !layer.text && !layer.vector && !layer.smartObject
+    && !layerMaskEditLockedReason(document, layer)
+    && (subject || (layer.hasMask && layer.maskEnabled && !pictures.slice(0, at).some((under) => under.visible && showSamePicture(renderer, layer, under)))));
+}
+
+/** A layer to read its mask by, inverted and moved as it is, but sharp: there the photo mixes both colors, however soft the mask was made. */
+const sharplyMasked = (layer: Layer): Layer => ({ ...layer, maskProperties: { ...layer.maskProperties, density: 1, feather: 0 } });
+
 /** The old background's color taken out of the edge of each picture the mask will cut, or already cuts when there is no `subject`. */
-function edgesOf({ layers }: Document, cutOut: Layer, subject: Selection | null, renderer: Compositor | null): Required<Pick<PhotoMaskTarget, 'edges' | 'readyEdges'>> {
+function edgesOf(document: Document, cutOut: Layer, subject: Selection | null, renderer: Compositor | null): Required<Pick<PhotoMaskTarget, 'edges' | 'readyEdges'>> {
   let found: readonly CutoutEdge[] | null = null, making: Promise<void> | null = null;
-  const pictures = () => (subject && isBox(subject) ? [] : cutOut.type === 'group' ? layers.filter(({ parentId }) => parentId === cutOut.id) : [cutOut])
-    .filter(({ hasMask, text, type, vector, visible }) => type === 'raster' && !text && !vector && visible && (subject || hasMask));
   const jobOf = (layer: Layer, photo: Pixels | null, mask: Pixels | null): CutoutEdgeJob | null => {
     const kept = subject ? heldBy(subject, layer) : mask && { mask };
     return photo && kept && { photo, kept };
@@ -63,8 +77,8 @@ function edgesOf({ layers }: Document, cutOut: Layer, subject: Selection | null,
       if (found || !renderer) return found ?? [];
       // Without its pixels a photo keeps its edge; that is no reason to refuse the mask.
       found = [];
-      try { found = pictures().flatMap((layer) => {
-        const job = jobOf(layer, renderer.readLayerPixelsSrgb(layer), subject ? null : renderer.readMaskPixelsSrgb(layer));
+      try { found = picturesCut(document, cutOut, subject, renderer).flatMap((layer) => {
+        const job = jobOf(layer, renderer.readLayerPixelsSrgb(layer), subject ? null : renderer.captureEffectiveMaskSample(sharplyMasked(layer), Infinity));
         return job ? edgeOf(layer, job.photo, cutoutEdge(job)) : [];
       }); } catch { /* The graphics card gave nothing back. */ }
       return found;
@@ -73,8 +87,9 @@ function edgesOf({ layers }: Document, cutOut: Layer, subject: Selection | null,
       if (found || !renderer) return;
       const { runCutoutEdgeWorker } = await import('./segmentation-lazy/subjectCutoutWorkerClient');
       const made: CutoutEdge[] = [];
-      for (const layer of pictures()) {
-        const job = jobOf(layer, ...await Promise.all([renderer.readLayerPixelsSrgbAsync(layer), subject ? null : renderer.readMaskPixelsSrgbAsync(layer)]));
+      for (const layer of picturesCut(document, cutOut, subject, renderer)) {
+        const mask = subject ? null : renderer.readEffectiveMaskPixelsSrgbAsync(sharplyMasked(layer));
+        const job = jobOf(layer, ...await Promise.all([renderer.readLayerPixelsSrgbAsync(layer), mask]));
         // Without pixels here, and without a worker, `edges` does it all itself.
         if (!job) return;
         made.push(...edgeOf(layer, job.photo, await runCutoutEdgeWorker(job)));
@@ -138,6 +153,24 @@ export function groundUnder(document: Document, cutOut: Layer, renderer: Composi
   const photo = photoOnAnother(document, cutOut, [], (under) => under === ground);
   const fills = photo ? frame(ground) === frame(photo) : !ground.rotation && !ground.quad && x <= 0 && y <= 0 && x + w >= width && y + h >= height;
   return { layer: ground, color, fills };
+}
+
+/** Past the photo's frame: more than a kept pixel has, so that no stroke changes it there, and drawn like one that is kept. */
+const BEYOND = 1.001;
+
+/** What shows while a cut-out is mended: on another picture the color stays in the photo's own frame, as it will when it is kept. */
+export function mendInFrame(view: CutoutMendView, document: Document, renderer: Compositor | null): CutoutMendView {
+  const { mask } = view, { data: kept, height, width } = mask, found = createSelectionFromNormalizedMask(width, height, kept), active = activeLayerOf(document);
+  // While nothing is kept, it is the chosen photo in which a person points at something.
+  const frame = found.bounds ? findPhotoMaskTarget(document, found, renderer, () => undefined)?.frame
+    : active?.type === 'raster' ? photoOnAnother(document, active, [], (under) => plainColor(under, renderer) !== null) : null;
+  if (!frame) return view;
+  const { data } = rasterizePolygon(layerDocumentCorners(frame), { height, width });
+  for (let at = 0; at < data.length; at += 1) data[at] = data[at]! < 0.5 ? BEYOND : kept[at]!;
+  const follow = ({ h, w, x, y }: SelectionBounds) => {
+    for (let row = y; row < y + h; row += 1) for (let at = row * width + x; at < row * width + x + w; at += 1) if (data[at]! <= 1) data[at] = kept[at]!;
+  };
+  return { ...view, mask: { width, height, data, takeDirty: () => { const dirty = mask.takeDirty(); if (dirty) follow(dirty); return dirty; } } };
 }
 
 /** Whether other pictures lie under a layer, and none of them is the same one: a masked copy blends into its own photo and keeps its edge. */

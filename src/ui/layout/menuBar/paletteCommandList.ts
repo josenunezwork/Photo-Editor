@@ -18,7 +18,9 @@ import type { ToolId } from '@/model/EditorValueTypes';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
-import { focusCornerRadius } from '@/ui/layout/focusCornerRadius';
+import { CORNER_RADIUS_LABEL, focusToolOption } from '@/ui/layout/focusToolOption';
+import { arrangePaletteCommands } from '@/ui/layout/menuBar/arrangePaletteCommands';
+import { darkenPaletteCommands } from '@/ui/layout/menuBar/darkenPaletteCommands';
 import { menuCommandTitle, menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
 import { plainRowOriginalLabel, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
@@ -207,7 +209,7 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
       setActiveTool('shape');
       // A chosen rectangle shows its own radius whatever this says; otherwise it is the next one drawn that gets it.
       updateToolOptions({ shapeKind: 'rect' });
-      focusCornerRadius();
+      focusToolOption(CORNER_RADIUS_LABEL);
     },
   });
 
@@ -223,6 +225,8 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
       updateToolOptions({ shapeKind: 'line', shapeLineHeads: 'end' });
     },
   });
+
+  paletteCommands.push(...arrangePaletteCommands(actions), ...darkenPaletteCommands(actions));
 
   paletteCommands.push(...cropPresetCommands(actions?.startCropPreview, hasDocument, commandAliasKeywords ?? undefined));
 

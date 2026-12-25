@@ -125,10 +125,10 @@ describe('TOOL_SHORTCUTS', () => {
     expect(TOOL_SHORTCUTS.dodgeBurn).toBe('O');
     expect(TOOL_SHORTCUTS.sponge).toBe('Shift+O');
     expect(TOOL_SHORTCUTS.blurSharpen).toBe('Shift+U');
-    expect(TOOL_SHORTCUTS.smudge).toBe('U');
+    expect(TOOL_SHORTCUTS.smudge).toBe('R');
     expect(TOOL_SHORTCUTS.text).toBe('T');
     expect(TOOL_SHORTCUTS.pen).toBe('P');
-    expect(TOOL_SHORTCUTS.shape).toBe('Shift+P');
+    expect(TOOL_SHORTCUTS.shape).toBe('U');
   });
 
   it('dispatches every non-command tool shortcut through toolForKey', () => {
@@ -137,8 +137,8 @@ describe('TOOL_SHORTCUTS', () => {
       ['w', false, 'wand'], ['w', true, 'magneticLasso'], ['c', false, 'crop'], ['b', false, 'brush'], ['n', false, 'pencil'],
       ['e', false, 'eraser'], ['g', false, 'gradient'], ['g', true, 'bucket'], ['s', false, 'clone'],
       ['j', false, 'heal'], ['j', true, 'heal'], ['o', false, 'dodgeBurn'], ['o', true, 'sponge'], ['u', true, 'blurSharpen'],
-      ['u', false, 'smudge'], ['i', false, 'picker'], ['z', false, 'zoom'], ['h', false, 'hand'],
-      ['t', false, 'text'], ['p', false, 'pen'], ['p', true, 'shape'],
+      ['r', false, 'smudge'], ['i', false, 'picker'], ['z', false, 'zoom'], ['h', false, 'hand'],
+      ['t', false, 'text'], ['p', false, 'pen'], ['u', false, 'shape'],
     ] as const;
     for (const [key, shift, tool] of expected) {
       expect(toolForKey(key, shift, 'move')).toBe(tool);

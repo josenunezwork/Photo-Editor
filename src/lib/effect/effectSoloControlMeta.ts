@@ -1,5 +1,6 @@
 import { adjustmentUnavailable } from '@/model/AdjustmentNode';
-import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
+import { hasOp } from '@/engine/ops/registry';
+import { effectName } from '@/lib/effect/effectName';
 import type { EffectSoloControlMeta } from '@/lib/effect/effectSoloPreview';
 import { EFFECT_SOLO_UNAVAILABLE_AREA_COPY, EFFECT_SOLO_UNAVAILABLE_LUT_COPY } from '@/lib/effect/effectSoloPreviewCopy';
 import type { Layer } from '@/model/Layer';
@@ -35,7 +36,7 @@ export function effectSoloControlMeta(
     };
   }
 
-  const label = opDisplayLabel(node.type);
+  const label = effectName(node);
   const bypassedEnabledCount = layer.effects.filter((effect) => effect.id !== node.id && effect.enabled).length;
 
   if (active) {

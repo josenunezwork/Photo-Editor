@@ -7,6 +7,7 @@ import { layerContentPosition } from '@/lib/layer/layerContentGeometry';
 import { locksOn } from '@/lib/layer/layerLocks';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { groupContentBounds } from '@/lib/layer/groupContentBounds';
+import type { TransformMode } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
 import { NumberInput } from '@/ui/primitives/NumberInput';
 
@@ -96,9 +97,13 @@ function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'mo
       {tool === 'transform' ? (
         <GlyphSegment
           glyphs={TRANSFORM_GLYPHS}
-          items={[{ label: transformGeometryCopy.scale, tooltip: 'Resize from the edges and corners', value: 'scale' }, { label: transformGeometryCopy.distort, tooltip: 'Pull each corner on its own', value: 'distort' }]}
+          items={[
+            { label: transformGeometryCopy.scale, tooltip: transformGeometryCopy.scaleHint, value: 'scale' },
+            { label: transformGeometryCopy.distort, tooltip: transformGeometryCopy.distortHint, value: 'distort' },
+            { label: transformGeometryCopy.perspective, tooltip: transformGeometryCopy.perspectiveHint, value: 'perspective' },
+          ]}
           label={transformGeometryCopy.mode}
-          onValueChange={(value) => updateToolOptions({ transformMode: value === 'distort' ? 'distort' : 'scale' })}
+          onValueChange={(value) => updateToolOptions({ transformMode: value as TransformMode })}
           value={mode}
         />
       ) : null}

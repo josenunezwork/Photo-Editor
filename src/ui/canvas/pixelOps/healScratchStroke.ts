@@ -37,6 +37,8 @@ const AT_ONCE = 4;
 const MOST_KEPT_BYTES = 64 * 1024 * 1024;
 /** Edge of one checked upload, a multiple of the stroke's history tiles. */
 const BLOCK = 256;
+/** A spot with more than this share of it outside the ring's path is one of its own, not a piece of the scratch. */
+const OWN_SPOT = 0.15;
 
 const cut = (data: Uint8Array, from: PixelRegionRect, part: PixelRegionRect): Uint8Array => {
   const out = new Uint8Array(part.w * part.h * 4);
@@ -84,6 +86,8 @@ function boundsOf(pieces: Int16Array, line: PixelRegionRect, piece: number, marg
 export class HealScratchStroke {
   private readonly way: HealPoint[] = [];
   private kept: { readonly rect: PixelRegionRect; readonly data: Uint8Array }[] = [];
+  /** The spot the stroke began on: what its dab put there, and how much of each pixel was the spot. */
+  private start: { readonly rect: PixelRegionRect; readonly data: Uint8Array; readonly shares: Float32Array } | null = null;
   private bytes = 0;
   private worst = 0;
 
@@ -101,11 +105,16 @@ export class HealScratchStroke {
     this.worst = Math.max(this.worst, score ?? 0);
   }
 
-  /** The bytes a dab replaced. */
-  keep(rect: PixelRegionRect, data: Uint8Array): void {
+  /** The bytes a dab replaced; for one that grew to hold a whole spot also those it put there, and the spot. */
+  keep(rect: PixelRegionRect, data: Uint8Array, spot?: { readonly data: Uint8Array; readonly spotAt: (x: number, y: number) => number }): void {
     this.bytes += data.length;
     if (this.bytes <= MOST_KEPT_BYTES) this.kept.push({ rect, data });
     else this.kept = [];
+    // Pressing on a spot asks for it, as a click does. One that a later dab grew for, a dot or a letter, comes back.
+    const [press, ...further] = this.way;
+    if (spot && press && !further.length && spot.spotAt(Math.floor(press.x) - rect.x, Math.floor(press.y) - rect.y) > 0) {
+      this.start = { rect, data: spot.data, shares: Float32Array.from({ length: rect.w * rect.h }, (_, i) => spot.spotAt(i % rect.w, Math.floor(i / rect.w))) };
+    }
   }
 
   /** Whether the dabs may not be left as they are: a stroke may have a line to it, a click may have fitted badly. */
@@ -117,6 +126,25 @@ export class HealScratchStroke {
   /** One click that found a source, but not a good one. A refused click has kept nothing and stays refused. */
   private get clicked(): boolean {
     return this.way.length === 1 && this.radius >= CLICK_RADIUS && this.kept.length === 1 && this.worst > POOR_CLICK_SCORE;
+  }
+
+  /** `healed` is the photo from before the stroke. The spot the stroke began on, wider than its path, stays healed there. */
+  private keepStart(healed: Uint8Array, rect: PixelRegionRect, way: readonly HealPoint[]): void {
+    if (!this.start) return;
+    const { rect: dab, data, shares } = this.start;
+    let [all, outside] = [0, 0];
+    const strengths = shares.map((share, i) => {
+      if (!(share > 0)) return 0;
+      all += share;
+      if (way.some((point) => Math.hypot(dab.x + i % dab.w + 0.5 - point.x, dab.y + Math.floor(i / dab.w) + 0.5 - point.y) < this.radius)) return share;
+      outside += share;
+      // Beyond the ring the dab changed the spot alone, and already by its share.
+      return 1;
+    });
+    if (outside > all * OWN_SPOT) strengths.forEach((strength, i) => {
+      const at = ((dab.y - rect.y + Math.floor(i / dab.w)) * rect.w + dab.x - rect.x + i % dab.w) * 4;
+      if (strength > 0) for (let c = 0; c < 3; c += 1) healed[at + c] = Math.round(healed[at + c]! + (data[i * 4 + c]! - healed[at + c]!) * strength);
+    });
   }
 
   /** Where a click healed: its disc, and what it reached beyond that to hold the whole spot. */
@@ -150,13 +178,16 @@ export class HealScratchStroke {
   }): Promise<{ readonly rect: PixelRegionRect; readonly now: Uint8Array; readonly healed: Uint8Array } | null> | null {
     const clicked = this.clicked && rest.length < 2;
     const way = clicked ? this.way : [...this.way, ...rest];
-    const reach = Math.ceil(this.radius + (clicked ? Math.max(SURROUND, this.radius * 1.75) : SURROUND));
-    const x = Math.floor(Math.min(...way.map((point) => point.x))) - reach;
-    const y = Math.floor(Math.min(...way.map((point) => point.y))) - reach;
+    const margin = Math.ceil(clicked ? Math.max(SURROUND, this.radius * 1.75) : SURROUND);
+    const reach = Math.ceil(this.radius) + margin;
+    // A dab that grew to hold a whole spot reaches further than the ring: all it changed must lie inside.
+    const beside = clicked ? margin : 0;
+    const x = Math.floor(Math.min(...way.map((point) => point.x - reach), ...this.kept.map((dab) => dab.rect.x - beside)));
+    const y = Math.floor(Math.min(...way.map((point) => point.y - reach), ...this.kept.map((dab) => dab.rect.y - beside)));
     const rect = rectOnImage({
       x, y,
-      w: Math.ceil(Math.max(...way.map((point) => point.x))) + reach - x,
-      h: Math.ceil(Math.max(...way.map((point) => point.y))) + reach - y,
+      w: Math.ceil(Math.max(...way.map((point) => point.x + reach), ...this.kept.map((dab) => dab.rect.x + dab.rect.w + beside))) - x,
+      h: Math.ceil(Math.max(...way.map((point) => point.y + reach), ...this.kept.map((dab) => dab.rect.y + dab.rect.h + beside))) - y,
     }, size);
     if (!rect || rect.w * rect.h > (clicked ? LARGEST_FILL : LARGEST_STROKE)) return null;
     const shown = read(rect);
@@ -172,6 +203,7 @@ export class HealScratchStroke {
         healed.set(data.subarray(start, start + part.w * 4), ((part.y + row) * rect.w + part.x) * 4);
       }
     }
+    if (!clicked) this.keepStart(healed, rect, way);
     const scratch = clicked ? this.clickCover(rect, now, healed) : findScratch({ width: rect.w, height: rect.h, data: healed }, way.map((point) => ({ x: point.x - rect.x, y: point.y - rect.y })), this.radius);
     if (!scratch) return null;
     const { rect: line, cover } = scratch;
@@ -230,7 +262,7 @@ export class HealScratchStroke {
       if (!engine || signal.aborted) return null;
       /** Fills one piece from the photo and the pieces already filled; those still to come are left out of it. */
       const fillPiece = async (piece: number, done: (other: number) => boolean): Promise<boolean> => {
-        const { own, state, pixels, put } = pieceAt(piece, reach - Math.floor(this.radius), (other) => !done(other));
+        const { own, state, pixels, put } = pieceAt(piece, margin, (other) => !done(other));
         const result = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind: 'texture', region: own, pixels, state }, { signal });
         if (result.kind !== 'ok' || signal.aborted) return false;
         put(result.pixels);
