@@ -31,7 +31,7 @@ The deterministic local planner has no provider egress, but it currently inherit
 
 ## Decision
 
-> **AMENDED by [ADR 0088](0088-one-agent-surface.md) decision 18 (2026-09-17, milestone M6).** The
+> **AMENDED by ADR 0088 decision 18 (2026-09-17, milestone M6).** The
 > intake asks about tempo once, with a pace of three positions. On the keyless local seat the
 > default position, *Don't stop*, is Instant: Make It saves the restore point first and applies the
 > same bounded work; the explicit gesture is Make It, not a separate *Run Instantly* control, and the

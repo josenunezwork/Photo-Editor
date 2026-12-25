@@ -151,7 +151,7 @@ const AGENT_PROVIDER_SYSTEM_INSTRUCTIONS = [
 ].join('\n');
 
 /**
- * ADR 0087 keeps reviewed-mode bytes exact and selects this fixed policy only
+ * Reviewed mode keeps its exact bytes; this fixed policy is selected only
  * after the strict request parser admits Autopilot. The replacements remove
  * literal-goal restrictions that contradict delegated creative choices while
  * retaining the common closed schema, target-handle, image-isolation, and
@@ -248,7 +248,7 @@ const AGENT_PROVIDER_PLAN_INSTRUCTIONS_V1 = [
 ].join('\n');
 
 /**
- * ADR 0087's fixed Autopilot teaching. This is only model guidance attached
+ * The fixed Autopilot teaching. This is only model guidance attached
  * to an already parsed request; the native grant and every execution fence
  * remain local. Keep it goal-independent so provider behavior cannot be
  * widened by composing instruction text from user input.

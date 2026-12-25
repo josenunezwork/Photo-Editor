@@ -1,3 +1,5 @@
+import { lampCouldGive } from './photoNeutral';
+
 export const WHITE_BALANCE_PICK_COPY = {
   button: 'Pick neutral point on photo',
   buttonUnavailable: 'Works on image and adjustment layers once they have loaded',
@@ -75,12 +77,14 @@ export function solveWhiteBalanceForRgb(r: number, g: number, b: number): WhiteB
   const k = 3 / (1 / sr + 1 / sg + 1 / sb);
   const rawTint = (1 - k / sg) / 0.12;
   const rawTemperature = (k / sr - k / sb) / 0.60;
-  // A strongly coloured spot is not a cast: clamping would apply an extreme correction.
-  if (Math.abs(rawTint) > 1 || Math.abs(rawTemperature) > 1) {
+  const beyond = Math.max(1, Math.abs(rawTint), Math.abs(rawTemperature));
+  // A strongly coloured spot is not a cast: clamping would apply an extreme correction. White paper under a lamp is
+  // one, and gets as much correction as the sliders have.
+  if (beyond > 1 && !lampCouldGive(Math.log(sr / sg), Math.log(sb / sg))) {
     return { ok: false, reason: 'colourful', message: WHITE_BALANCE_PICK_COPY.strongColour };
   }
-  const tint = clamp(rawTint, -1, 1);
-  const temperature = clamp(rawTemperature, -1, 1);
+  const tint = clamp(rawTint / beyond, -1, 1);
+  const temperature = clamp(rawTemperature / beyond, -1, 1);
   return {
     ok: true,
     temperature: Object.is(temperature, -0) ? 0 : temperature,

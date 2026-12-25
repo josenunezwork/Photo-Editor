@@ -37,7 +37,7 @@
  * on the receipt would force a version bump and reintroduce the drift ADR 0026
  * avoids. An Autopilot row's ordinary receipt slot is an exact, journal-free
  * display shell for existing history readers; it cannot hide a provider
- * response, grant, pixels, or other task material (ADR 0087).
+ * response, grant, pixels, or other task material.
  *
  * ## Fail-closed behavior
  * History being unavailable is never a run failure: open/upgrade errors,
@@ -161,7 +161,7 @@ export interface AgentRunHistoryEntryV1 {
    */
   readonly planBoard?: AgentPlanBoardRecordV1;
   /**
-   * Counts-only terminal facts for an Autopilot task (ADR 0087). It is never a
+   * Counts-only terminal facts for an Autopilot task. It is never a
    * grant, continuation seed, recovery record, or provider payload.
    */
   readonly autopilot?: AgentAutopilotSettlementV1;
@@ -564,7 +564,7 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
     const hasPlanBoard = Object.prototype.hasOwnProperty.call(record, 'planBoard');
     const planBoard = hasPlanBoard ? parseAgentPlanBoardRecordV1(record.planBoard) : null;
     if (hasPlanBoard && !planBoard) return null;
-    // ADR 0087: a present-but-invalid Autopilot settlement corrupts the whole
+    // Same rule again: a present-but-invalid Autopilot settlement corrupts the whole
     // row. A valid settlement additionally proves the row stayed prompt-free
     // and did not acquire any ordinary rewind, outcome, restore, or plan
     // artifacts after it was first written.
