@@ -55,6 +55,16 @@ describe('taking a step out of the middle', () => {
     expect(refusalOf(0)).toBe('locked');
     expect(takeOutStep(steps()[0]!)).toBeNull();
   });
+
+  it('refuses a step on a layer in a locked group', () => {
+    store().addEffectToActiveLayer('gaussian-blur');
+    store().groupActiveLayer();
+    const group = store().document!.layers.find((layer) => layer.type === 'group')!;
+    store().setLayerLocked(group.id, true);
+    expect(refusalOf(0)).toBe('group-locked');
+    expect(takeOutStep(steps()[0]!)).toBeNull();
+    expect(effects()).toEqual(['gaussian-blur']);
+  });
 });
 
 describe('a Look among saved steps', () => {
