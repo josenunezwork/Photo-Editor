@@ -85,7 +85,8 @@ export const clips: Record<string, Clip> = {
     file: 'clip-filters.webp', width: 1280, fps: 15, quality: 72, segments: [
       { take: 'filters', from: 'start', to: 'opening' },
       { take: 'filters', from: 'wall', to: 'strong' },
-      { take: 'filters', from: 'strong+0.15', to: 'pick', view: WALL },
+      // The way back up is left out: a whole wall of small pictures on the move costs more than a megabyte.
+      { take: 'filters', from: 'pick-1.5', to: 'pick', view: WALL },
       { take: 'filters', from: 'glow+0.35', to: 'end', view: PANEL },
     ],
   },

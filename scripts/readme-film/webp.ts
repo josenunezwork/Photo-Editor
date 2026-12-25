@@ -139,7 +139,7 @@ export async function writeWebp(raw: Readable, target: string, clip: WebpClip): 
     if (changed.length === 0) { drawn.at(-1)!.frames += 1; return; }
     changed.sort((a, b) => a - b);
     for (const index of changed) rough[index] = moving ? 1 : 0;
-    drawn.push(draw(now, changed, moving ? quality * 0.75 : quality));
+    drawn.push(draw(now, changed, moving ? quality * 0.6 : quality));
     if (running.size >= 8) await Promise.race(running);
   };
 
