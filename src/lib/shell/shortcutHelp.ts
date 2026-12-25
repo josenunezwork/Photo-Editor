@@ -296,7 +296,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     // The one place for a hand that knows Photoshop: keys a browser tab never hands over, and keys that differ here.
     title: 'Coming from Photoshop',
     rows: [
-      { action: `Free Transform when the browser takes ${SHORTCUTS_IN_WORDS.transform}`, shortcut: 'V, then Shift+V' },
+      { action: `Free Transform when the browser takes ${SHORTCUTS_IN_WORDS.transform}`, shortcut: 'V, then Shift with V' },
       { action: `Start a blank photo when the browser takes ${SHORTCUTS.newDocument}`, shortcut: '+ beside the tabs' },
       { action: `Close one photo; ${SHORTCUTS_IN_WORDS.close} closes the browser tab`, shortcut: '× on its tab' },
       { action: 'Hide the panels, as Tab does in Photoshop', shortcut: 'F, Zen mode' },
