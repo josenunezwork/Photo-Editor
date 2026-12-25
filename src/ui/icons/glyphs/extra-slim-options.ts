@@ -20,6 +20,8 @@ export const TwirlPixels = mirrored('twirl-pixels', 'M7 8A1.5 1.5 0 0 1 10 8A3 3
 
 export const ScaleFrame = glyph('scale-frame', FRAME + 'M8 8L11 5M8.25 5H11V7.75', box(4.25, 9, 2.75, 2.75, 0.5));
 export const DistortFrame = glyph('distort-frame', 'M3.25 4.5L12.5 3L11 12.75L4.75 11.25Z', disc(3.25, 4.5, 1.75) + disc(12.5, 3, 1.75) + disc(11, 12.75, 1.75) + disc(4.75, 11.25, 1.75));
+/** The two corners that go together. */
+export const PerspectiveFrame = glyph('perspective-frame', 'M5.25 3.5H10.75L13.5 12.75H2.5Z', disc(5.25, 3.5, 1.75) + disc(10.75, 3.5, 1.75));
 
 /** The two painting colors as the tool rail stacks them; the solid one takes the pick. */
 export const ToForeground = glyph('to-foreground', 'M12 6.25H12.25A1.5 1.5 0 0 1 13.75 7.75V12.25A1.5 1.5 0 0 1 12.25 13.75H7.75A1.5 1.5 0 0 1 6.25 12.25V12', box(1.5, 1.5, 8.5, 8.5, 1.75));

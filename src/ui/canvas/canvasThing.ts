@@ -32,19 +32,21 @@ function layerKind(document: EditorDocument, layer: Layer): Exclude<CanvasThing[
  */
 export function canvasThingAt(request: CanvasThingRequest): { readonly thing: CanvasThing; readonly layerIds: string[]; readonly activate: string | null } {
   const { document, point, selectedLayerIds } = request;
+  const current = activeLayerOf(document);
+  // The Free Transform frame reaches past the photo and lies over a selection: a right-click there is about the framed layer.
+  const framed = request.tool === 'transform' && current !== null;
   const inside = point.x >= 0 && point.y >= 0 && point.x < document.width && point.y < document.height;
-  if (!inside) return { thing: { kind: 'canvas' }, layerIds: [], activate: null };
-  const hits = layersAtDocumentPoint(document, point, request.zoom);
+  if (!inside && !framed) return { thing: { kind: 'canvas' }, layerIds: [], activate: null };
+  const hits = inside ? layersAtDocumentPoint(document, point, request.zoom) : [];
   const found = (thing: CanvasThing, activate: string | null = null) => ({ thing, layerIds: hits.map((layer) => layer.id), activate });
 
   const guide = request.guidesLive ? nearestGuideAtPoint(document.guides, point, request.zoom) : null;
   if (guide) return found({ kind: 'guide', guideId: guide.id });
 
   const { selection } = document;
-  if (selection && (selection.data[Math.floor(point.y) * selection.width + Math.floor(point.x)] ?? 0) >= 0.5) return found({ kind: 'selection' });
-  if (hits.length === 0) return found({ kind: 'canvas' });
+  if (!framed && selection && (selection.data[Math.floor(point.y) * selection.width + Math.floor(point.x)] ?? 0) >= 0.5) return found({ kind: 'selection' });
+  if (!framed && hits.length === 0) return found({ kind: 'canvas' });
 
-  const current = activeLayerOf(document);
   let target = current;
   if (!request.keepLayer && request.tool === 'move' && request.autoSelect !== 'off') {
     // Asked as if no layer were picked: a press may reach a picked layer through a locked one, but a menu names what is seen.

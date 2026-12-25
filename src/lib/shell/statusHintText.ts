@@ -2,6 +2,7 @@ import { type SelectionToolId, isSelectionTool } from '@/lib/selection/selection
 import { shortcutAccessibleLabel } from '@/lib/shell/shortcutAria';
 import { shortcutGlyphLabel, SHORTCUTS, currentPlatformLabel, shortcutPlatform, altKeyName, TOOL_SHORTCUTS } from '@/lib/shell/shortcutLabels';
 import { AskAreaHintMode, AskAreaFinderState, StatusHintContext, QUICK_MASK_REFUSAL_HINT, GRADIENT_TARGET_REQUIRED_HINT, ToolTooltipMeta, StatusHintMeta } from '@/lib/shell/statusHints';
+import type { TransformMode } from '@/model/EditorValueTypes';
 import { type ToolId, type ToolIdInFamily, toolHasFamily, TOOL_LABELS, toolsInFamily } from '@/model/toolRegistry';
 
 
@@ -348,7 +349,8 @@ export function healStatusHint(platform = currentPlatformLabel(), sampled = fals
 export const TRANSFORM_ROTATING_HINT = 'Drag around the layer to turn it; Shift snaps to 15°; release applies, Esc cancels.';
 /** Transform's idle hints. Esc and Enter belong to Distort only. */
 
-export function transformStatusHint(mode: 'scale' | 'distort' | undefined, platform = currentPlatformLabel()): string {
+export function transformStatusHint(mode: TransformMode | undefined, platform = currentPlatformLabel()): string {
+  if (mode === 'perspective') return 'Drag a corner to pull both corners of its side, for leaning walls; release applies, Undo reverts.';
   if (mode === 'distort') {
     return 'Drag a corner to distort (Shift+' + altKeyName(platform) + ': both corners of a side, for leaning walls); release applies, Undo reverts.';
   }

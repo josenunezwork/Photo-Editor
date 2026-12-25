@@ -54,10 +54,5 @@
   ],
   "docs/adr/0174-local-finishing-preserves-photo-details.md": [
     "path scripts/generalImageWorker/pythonToolCatalog.ts"
-  ],
-  "docs/CAPABILITY_MATRIX.md": [
-    "anchor #bounded-local-agent-run",
-    "anchor #how-to-read-agent-run-availability-and-authority",
-    "anchor #reviewed-procedure"
   ]
 }
