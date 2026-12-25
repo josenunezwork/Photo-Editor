@@ -282,7 +282,7 @@ import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { getProjectVersionInspectionRequest, subscribeProjectVersionInspectionRequest, consumeProjectVersionInspectionRequest } from './projectVersionInspectionRequest';
 import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
-import { removeRejectedDocumentsInBatches, type RejectRemovalResult } from './rejectRemovalResultModel';
+import { rejectRemovalSummary, removeRejectedDocumentsInBatches, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { openProjectPhotoTab } from './openProjectPhotoTab';
@@ -2288,7 +2288,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       });
       if (request.current()) {
         setRemoveRejectsOpen(false);
-        setRejectRemovalResult(result);
+        if (result.failed.length > 0 || result.stopped || !actions) setRejectRemovalResult(result);
+        else actions.showToast(rejectRemovalSummary(result), 'success');
+        // With no reject left, their filter would show an empty page in place of the photos that stay.
+        if (result.failed.length === 0 && !result.stopped && photoQuery.query.flag === 'reject') photoQueryChangeRef.current({ flag: 'any' });
       }
     } catch {
       if (request.current()) {
