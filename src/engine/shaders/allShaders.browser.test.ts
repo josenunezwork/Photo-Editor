@@ -12,6 +12,7 @@ import * as blendIfParityHarness from './blendIfParityHarness';
 import * as blendParityHarness from './blendParityHarness';
 import * as common from './common';
 import * as maskProperties from './maskProperties';
+import * as areaLightness from './ops/areaLightness';
 import * as blur from './ops/blur';
 import * as color from './ops/color';
 import * as composite from './ops/composite';
@@ -47,6 +48,7 @@ const MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   'blendParityHarness.ts': blendParityHarness,
   'common.ts': common,
   'maskProperties.ts': maskProperties,
+  'ops/areaLightness.ts': areaLightness,
   'ops/blur.ts': blur,
   'ops/color.ts': color,
   'ops/composite.ts': composite,

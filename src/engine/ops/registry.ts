@@ -116,6 +116,13 @@ export const MIRRORED_FRAME_PARAM = 'mirroredFrame';
  */
 export const BRIGHTNESS_STEPS_PARAM = 'brightnessSteps';
 
+/**
+ * Hidden versioned setting of Shadows-Highlights: `1` judges a pixel by the area on its own side of a strong edge
+ * (`areaLightness.ts`); absent is the older plain blur, which leaves a dark cloud round a bright window, kept so stored
+ * edits do not change.
+ */
+export const STOPS_AT_EDGES_PARAM = 'stopsAtEdges';
+
 /** Above 8, Oil Paint reads every other pixel, so the largest radius costs what 8 does. */
 export const OIL_PAINT_MAX_RADIUS = 16;
 
@@ -271,6 +278,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'highlights', label: 'Highlights', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
       { name: 'radius', label: 'Radius (0 = auto)', kind: 'slider', min: 0, max: 1500, step: 0.1, suffix: ' px', defaultValue: 0 },
     ],
+    versionedParams: { [STOPS_AT_EDGES_PARAM]: 1 },
   },
   'exposure': {
     label: 'Exposure',
@@ -1017,6 +1025,11 @@ export function usesMirroredFrame(type: string, params: Readonly<Record<string, 
 /** True when a Comic node steps the brightness alone (`BRIGHTNESS_STEPS_PARAM`). */
 export function usesBrightnessSteps(params: Readonly<Record<string, unknown>>): boolean {
   return opSelectsVersionedRule('comic', params, BRIGHTNESS_STEPS_PARAM);
+}
+
+/** True when a Shadows-Highlights node's area stops at strong edges (`STOPS_AT_EDGES_PARAM`). */
+export function usesAreaStoppingAtEdges(params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule('shadows-highlights', params, STOPS_AT_EDGES_PARAM);
 }
 
 /** True when a Lens Flare node reads Position Y from the top (`LENS_FLARE_TOP_Y_PARAM`). */

@@ -455,7 +455,9 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/rimPainter.ts',
   'src/engine/shapeEffectRoom.ts',
   'src/engine/stylePartOnPhoto.ts',
+  'src/engine/ops/areaLightnessPasses.ts',
   'src/engine/ops/guidedPasses.ts',
+  'src/engine/shaders/ops/areaLightness.ts',
   'src/engine/shaders/ops/edgeSafeDetail.ts',
   'src/lib/layer/placedCopySize.ts',
 ] as const);
@@ -473,6 +475,7 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/rawTextureTileSnapshot.ts',
   'src/engine/gl/waitGpuFence.ts',
   'src/engine/histogram.ts',
+  'src/engine/ops/areaLightness.ts',
   'src/engine/ops/curveMath.ts',
   'src/engine/ops/gaussianPyramid.ts',
   'src/engine/ops/opSpatialClass.ts',

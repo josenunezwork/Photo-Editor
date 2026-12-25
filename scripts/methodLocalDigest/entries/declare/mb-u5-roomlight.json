@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-roomlight",
+  "files": [
+    "src/engine/ops/registry.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Shadows-Highlights gained the hidden setting `stopsAtEdges`, and a reader for it. A saved Look holds no such setting, `createAdjustmentNode` does not add it, and the processor renderer does not read it, so every saved Look keeps its pixels."
+}

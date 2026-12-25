@@ -5,9 +5,10 @@ import { layerSourceSize } from '@/model/Layer';
 import { remapAdjustmentAreas, unitRectMap } from '@/model/AdjustmentArea';
 import type { Selection } from '@/model/Selection';
 
+import { areaReach } from './ops/areaLightness';
 import { effectStackSpatialPadPx } from './ops/opSpatialClass';
 import { getOpDefinition } from './ops/registry';
-import { shadowsHighlightsRadius } from './ops/shadowsHighlights';
+import { shadowsHighlightsGrid, shadowsHighlightsRadius } from './ops/shadowsHighlights';
 
 const PIXEL_PARAMS: Partial<Record<AdjustmentNode['type'], readonly string[]>> = {
   'gaussian-blur': ['stdDevX', 'stdDevY'],
@@ -191,6 +192,8 @@ function previewEffectPadPx(
       return maxS <= 1e-6 ? 0 : Math.ceil(3.25 * maxS) + 4;
     }
     case 'shadows-highlights': {
+      const grid = shadowsHighlightsGrid(effect, fullSize.w, fullSize.h);
+      if (grid) return areaReach(grid);
       const radius = shadowsHighlightsRadius(effect, fullSize.w, fullSize.h);
       return radius <= 1e-6 ? 0 : Math.ceil(3.25 * radius) + 4;
     }
