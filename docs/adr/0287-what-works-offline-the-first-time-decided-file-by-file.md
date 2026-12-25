@@ -3,7 +3,7 @@
 ## Status
 
 Proposed. Decided by the mb-offline lane under the owner's delegation of product and architecture choices. Amends
-[ADR 0146](0146-offline-save-path-precache.md) (install carries the save path) and the first-use rule in
+ADR 0146 (install carries the save path) and the first-use rule in
 `scripts/sw-build.ts` ("a root dropped from install is runtime-cached on first use"), which it replaces for anything a
 person needs while offline. Keeps the service worker's digest rule from this morning: a stored file is only ever the
 exact bytes the build shipped.

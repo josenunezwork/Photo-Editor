@@ -16,6 +16,11 @@ was made: 0019 was only a placeholder in an IMP21 specification; the IMP61 archi
 AX14 found 0063 unnecessary; and AX10 left 0064 (goal composition) unminted. A gap is an
 intentional historical or scheduling outcome, not a lost file. Do not reuse its number.
 
+Eight records left the repo on 25 December 2026, because a later one replaced them in full: 0087 and
+0088 (now 0101), 0145, 0146, 0149 and 0153 (now 0162), and 0173 and 0176 (now 0179). Older records
+still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files as they were, and
+`git show b97b12a577:<path>` shows one.
+
 ## Records
 
 | # | Decision |
@@ -93,8 +98,6 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0084 | [Detached Series Drafts and Exact Set Keep](0084-creative-partner-draft-series.md) |
 | 0085 | [Explicit Bounded Manual Demonstration](0085-creative-partner-manual-demonstration.md) |
 | 0086 | [Namespaced Process Coordination](0086-namespaced-process-coordination.md) |
-| 0087 | [Autopilot Task Grants and Editable-Copy Output](0087-agent-autopilot-task.md) |
-| 0088 | [One Agent Surface: Consent Rungs Inside a Single Run](0088-one-agent-surface.md) |
 
 | 0090 | [Optional Sandboxed Image Compute](0090-general-image-compute-worker.md) |
 | 0091 | [General Image Assets and Native Candidates](0091-general-image-native-candidates.md) |
@@ -151,15 +154,11 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0142 | [Concurrent Landing Proof with Exact Unit Shards](0142-concurrent-landing-gate.md) |
 | 0143 | [Decisions Taken While Landing the MAGIC9 Lanes](0143-magic9-working-decisions.md) |
 | 0144 | [Layer Mask Gestures Are Commands](0144-mask-commands-and-parameters.md) |
-| 0145 | [Boot and Install Budgets Carry the Fast Stroke Path](0145-stroke-path-boot-budget.md) |
-| 0146 | [Install Precache Carries the Offline Save Path](0146-offline-save-path-precache.md) |
 | 0147 | [Project Automation Keeps Its Results; Budgets for Project Work](0147-project-round-decisions-and-budgets.md) |
 | 0148 | [Optional Review and Export Dialogs Load on First Use](0148-optional-review-surfaces-load-on-first-use.md) |
-| 0149 | [Core Project-Grid Interaction Is Installed](0149-core-grid-interaction-is-installed.md) |
 | 0150 | [Paid Image Requests Reserve the Cap and Record Actual Spend](0150-paid-images-reserve-the-cap.md) |
 | 0151 | [`run-local-method`: A Saved Method Runs Locally from Automation and the Command Line](0151-run-local-method-command.md) |
 | 0152 | [Project Thumbnails Live in Their Own Store; Projects Hold up to 5,000 Photos](0152-project-thumbnails-own-store.md) |
-| 0153 | [Budgets for Project Methods, Library Scale and Ask's On-Device Drafts](0153-budgets-for-methods-and-library-scale.md) |
 | 0154 | [Ask Drafts On-Device Alternatives, Undoes Its Own Keep; Dropping Photos Makes a Project](0154-ask-and-hub-round-decisions.md) |
 | 0155 | [Catalogue Tone Matches Backdrops Across a Set and Products Only Within Their Own Group](0155-catalogue-tone-within-product-groups.md) |
 | 0156 | [Every Provider Role Defaults to Its Newest Model and API Version](0156-every-provider-call-on-the-latest-model.md) |
@@ -168,7 +167,7 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0159 | [The Command Line Can Prepare a Saved Look, Never Keep It](0159-command-line-prepares-a-saved-look.md) |
 | 0160 | [The On-Device Look Knows About Shared Logos, Overlay Text and Modest Enlargement](0160-brand-marks-and-modest-enlargement-in-the-on-device-look.md) |
 | 0161 | [Engine-Written Capabilities Run in a Sandbox, and Are Not Wired In Yet](0161-engine-written-capabilities-run-in-a-sandbox.md) |
-| 0162 | [Bundle Guards Protect Start-Up Time, First-Open Pause and Offline Storage](0162-experience-tied-bundle-guards.md) — supersedes 0153's constant aggregate budget amendments |
+| 0162 | [Bundle Guards Protect Start-Up Time, First-Open Pause and Offline Storage](0162-experience-tied-bundle-guards.md) — supersedes the fixed size budgets of 0145, 0146, 0149 and 0153 |
 | 0163 | [An Image-Model Edit Is Locked to the Area the Person Approved](0163-an-image-model-edit-is-locked-to-the-approved-area.md) |
 | 0164 | [Person-Attached Reference Photos for Engine Edits](0164-person-attached-reference-photos.md) |
 | 0165 | [Ask Uses the Alpha of Cutout Photos](0165-ask-uses-the-alpha-of-cutout-photos.md) |
@@ -179,10 +178,8 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0170 | [Check Photo Structure When Removing Overlay Text](0170-check-photo-structure-when-removing-overlay-text.md) |
 | 0171 | [Ask Sets Follow the Requested Photos and Review](0171-ask-sets-follow-the-requested-photos-and-review.md) |
 | 0172 | [Saved Looks Carry Proven Steps on This Device](0172-saved-looks-carry-proven-steps-on-this-device.md) |
-| 0173 | [Branch Local Plans and Retain the Best Checked Draft](0173-branch-local-plans-and-retain-the-best-checked-draft.md) |
 | 0174 | [Local Finishing Preserves Photo Details](0174-local-finishing-preserves-photo-details.md) |
 | 0175 | [Project Look Choices Carry Through Review and Export](0175-project-look-choices-carry-through-review-and-export.md) |
-| 0176 | [Stop Local Branches When the Result Is Ready](0176-stop-local-branches-when-the-result-is-ready.md) |
 | 0177 | [Image Sets Share One Approved Allowance](0177-image-sets-share-one-approved-allowance.md) |
 | 0178 | [Prepare Project Photos Off-Thread and Publish in Order](0178-prepare-project-photos-off-thread-and-publish-in-order.md) |
 | 0179 | [Engine v3: One Layer Program and Legacy Loop Deletion](0179-engine-v3-unified-layer-program.md) |
