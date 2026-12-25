@@ -1,11 +1,13 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { canvasDraftRect, canvasDraftSeat, canvasFitInsets, CANVAS_SEAT_GAP, photoSeatRect, sameCanvasInsets, seatsTouch, type CanvasDraftSeat, type CanvasFitInsets, type CanvasSeatRect } from '@/lib/shell/canvasFitInsets';
+import { canvasDraftRect, canvasDraftSeat, canvasFitInsets, CANVAS_SEAT_GAP, KEPT_PILL_ROW_WIDTH, photoSeatRect, sameCanvasInsets, seatsTouch, type CanvasDraftSeat, type CanvasFitInsets, type CanvasSeatRect } from '@/lib/shell/canvasFitInsets';
 import { useEditorStore } from '@/state/editorStore';
 import { fitTopForResultBar, fitViewport } from '@/state/slices/viewportSlice';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
-/** The bar, or the Kept pill an engine result leaves with no bar around it: both take the seat, and the view bar yields. */
-const DRAFT_BAR = '[data-ask-draft-bar], [data-general-image-settled] [data-ask-kept-pill]';
+/** The Kept pill an engine result leaves with no bar around it. */
+const RESULT_PILL = '[data-general-image-settled] [data-ask-kept-pill]';
+/** The bar, or that pill: both take the seat, and the view bar yields. */
+const DRAFT_BAR = `[data-ask-draft-bar], ${RESULT_PILL}`;
 /** Ask beside the canvas. While it shows, the draft bar's room stays reserved so the photo holds still between drafts. */
 const ASK_PANEL = '[data-creative-partner-host="true"]';
 /** The one-row draft bar's height, reserved before the first draft has shown its own. */
@@ -14,7 +16,7 @@ const DRAFT_BAR_ROW_HEIGHT = 36;
 const RESULT_BAR = '[data-general-image-canvas-result-bar="true"]';
 const ENGINE_ON_PHOTO = `[data-general-image-canvas-progress], ${RESULT_BAR}`;
 /** That bar's usual size, reserved as the engine starts, so the photo has already made room when the first draft arrives. */
-const RESULT_BAR_SIZE = { width: 336, height: 62 };
+const RESULT_BAR_SIZE = { width: 296, height: 62 };
 const RULER = '[data-canvas-horizontal-ruler]';
 const INSTANT_EFFECT_PILL = '[data-instant-effect-pill]';
 const BOTTOM_SEATS = `[data-contextual-action-seat], [data-canvas-bottom-controls], ${INSTANT_EFFECT_PILL}`;
@@ -31,8 +33,8 @@ const VIEW_BAR_YIELD_MS = MOTION_MS.swap;
  * The draft seat, lifted again while it would cover a row seat above the bottom row. The selection bar floats one
  * row up, exactly where a bar lifted over the view bar lands; `canvasDraftSeat` only weighs the bottom row.
  */
-function clearDraftSeat(canvas: CanvasSeatRect, leftInset: number, height: number, seats: readonly CanvasSeatRect[]): CanvasDraftSeat {
-  const seat = canvasDraftSeat(canvas, leftInset, height, seats);
+function clearDraftSeat(canvas: CanvasSeatRect, leftInset: number, height: number, seats: readonly CanvasSeatRect[], leastRow?: number): CanvasDraftSeat {
+  const seat = canvasDraftSeat(canvas, leftInset, height, seats, leastRow);
   for (let lifts = 0; lifts < seats.length; lifts += 1) {
     const covered = seats.filter(other => seatsTouch(canvasDraftRect(canvas, seat, height), other));
     if (!covered.length) break;
@@ -47,10 +49,10 @@ function clearDraftSeat(canvas: CanvasSeatRect, leftInset: number, height: numbe
  * while a draft shows. The view bar keeps its box (it only fades), so the photo's fit is the same with or without a
  * draft, and the arrival wipe is never cut short by a re-zoom.
  */
-function draftSeatYielding(canvas: CanvasSeatRect, leftInset: number, height: number, seats: readonly CanvasSeatRect[], viewBar: CanvasSeatRect | null): Readonly<{ seat: CanvasDraftSeat; yieldViewBar: boolean }> {
-  const withViewBar = clearDraftSeat(canvas, leftInset, height, seats);
+function draftSeatYielding(canvas: CanvasSeatRect, leftInset: number, height: number, seats: readonly CanvasSeatRect[], viewBar: CanvasSeatRect | null, leastRow?: number): Readonly<{ seat: CanvasDraftSeat; yieldViewBar: boolean }> {
+  const withViewBar = clearDraftSeat(canvas, leftInset, height, seats, leastRow);
   if (!viewBar) return { seat: withViewBar, yieldViewBar: false };
-  const without = clearDraftSeat(canvas, leftInset, height, seats.filter(seat => seat !== viewBar));
+  const without = clearDraftSeat(canvas, leftInset, height, seats.filter(seat => seat !== viewBar), leastRow);
   return without.bottom < withViewBar.bottom ? { seat: without, yieldViewBar: true } : { seat: withViewBar, yieldViewBar: false };
 }
 
@@ -151,9 +153,15 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
       const documentId = state.document?.id ?? null;
       if (!askOpen || documentId !== roomDocument) { roomDocument = askOpen ? documentId : null; roomHeight = 0; resultSize = null; }
       if (engineOnPhoto) {
+        // Its height only: while it says what it does the bar is wider for a moment, and the photo must not move for that.
         const held = resultSize ?? RESULT_BAR_SIZE;
-        resultSize = { width: Math.max(held.width, resultBar?.offsetWidth ?? 0), height: Math.max(held.height, resultBar?.offsetHeight ?? 0) };
+        resultSize = { ...held, height: Math.max(held.height, resultBar?.offsetHeight ?? 0) };
       }
+      // An engine result stands over the photo and leaves only its pill down here, which a short row holds: the bottom keeps
+      // no room for a device draft, and the photo shrinks a little for the drafts over it. Not while a device draft is up too.
+      const onlyPill = draft ? draft.matches(RESULT_PILL) : resultSize !== null;
+      const leastRow = onlyPill ? KEPT_PILL_ROW_WIDTH : undefined;
+      const shrinks = onlyPill || !engineOnPhoto;
       if (askOpen && canvas) {
         // The bar floats in the bottom-centre seat. The photo keeps its fitted box unless the bar would cover it
         // there; then only the bottom inset grows, by exactly the bar.
@@ -165,23 +173,25 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
         const leftInset = ruler ? VERTICAL_RULER_WIDTH_PX : 0;
         if (draft) {
           const height = draft.getBoundingClientRect().height;
-          const { seat, yieldViewBar: yields } = draftSeatYielding(canvas, leftInset, height, rowSeats, viewBar);
+          const { seat, yieldViewBar: yields } = draftSeatYielding(canvas, leftInset, height, rowSeats, viewBar, leastRow);
           css('--canvas-draft-bottom', seat.bottom);
           css('--canvas-draft-x', seat.centerX);
           css('--canvas-draft-width', seat.width);
           roomHeight = Math.max(roomHeight, height);
           if (yields) viewBarYields = rowElements[viewBarIndex] ?? null;
         }
-        const height = roomHeight || DRAFT_BAR_ROW_HEIGHT;
-        const bar = canvasDraftRect(canvas, draftSeatYielding(canvas, leftInset, height, rowSeats, viewBar).seat, height);
+        const height = onlyPill ? DRAFT_BAR_ROW_HEIGHT : roomHeight || DRAFT_BAR_ROW_HEIGHT;
+        const bar = canvasDraftRect(canvas, draftSeatYielding(canvas, leftInset, height, rowSeats, viewBar, leastRow).seat, height);
         const photo = state.document;
         if (photo) {
           const size = { ...state.canvasSize, width: canvas.width, height: canvas.height };
-          const topFor = (bottom: number) => resultSize ? fitTopForResultBar(photo, size, bottom, resultSize) : 0;
+          const topFor = (bottom: number) => resultSize ? fitTopForResultBar(photo, size, bottom, resultSize, shrinks) : 0;
           nextTop = topFor(bottomInset);
           const fitted = fitViewport(photo, { ...size, fitInsets: { top: nextTop, bottom: bottomInset } });
           if (seatsTouch(bar, photoSeatRect(canvas, fitted, photo.width, photo.height))) {
             nextDraftBottom = canvas.bottom - bar.top + CANVAS_SEAT_GAP;
+            // The photo moves for this device draft anyway, so it takes back the room an engine result had at the top.
+            if (draft && !onlyPill && !engineOnPhoto) resultSize = null;
             nextTop = topFor(Math.max(bottomInset, nextDraftBottom));
           }
         }

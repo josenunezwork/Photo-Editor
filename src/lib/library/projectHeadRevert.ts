@@ -185,3 +185,31 @@ export function planProjectHeadRevert(
     },
   };
 }
+
+/**
+ * Redo for a photo `planProjectHeadRevert` pointed back at its file: the version it kept becomes the head again and the
+ * link moves aside, as in the save. Null when the photo is no longer its linked file or the version is gone. Ask
+ * `projectRevertLinkHoldsOriginal` first: the version belongs to the picture the file held then.
+ */
+export function planLinkedHeadAgain(project: LibraryProject, refId: string, versionId: string, thumbnail: string | null, now: number): LibraryProject | null {
+  const target = project.documents.find(item => item.id === refId);
+  const version = target?.versions?.find(item => item.id === versionId);
+  if (!target || !version) return null;
+  const { source, sourceByteHash: _hash, importedSnapshot: _imported, ...rest } = target;
+  const original = source.kind === 'handle' ? { originalHandle: source.handle }
+    : source.kind === 'folder' ? { originalFolder: { grantId: source.grantId, path: source.path } } : null;
+  if (!original) return null;
+  const again: LibraryDocumentRef = {
+    ...rest,
+    ...original,
+    source: { kind: 'snapshot', tileDocumentId: version.tileDocumentId, fidelity: version.fidelity },
+    thumbnail,
+    width: version.width ?? target.width,
+    height: version.height ?? target.height,
+    layerCount: version.layerCount ?? target.layerCount,
+    revisionAtAdd: version.revisionAtSave,
+    storageBytes: version.estimatedBytes,
+    versions: target.versions?.filter(item => item !== version),
+  };
+  return { ...project, updatedAt: Math.max(now, project.updatedAt + 1), documents: project.documents.map(item => (item.id === refId ? again : item)) };
+}

@@ -1,3 +1,4 @@
+import { locksOn } from '@/lib/layer/layerLocks';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { Command, HistoryState } from '@/state/history';
@@ -47,7 +48,7 @@ export function noteStepOrigin(before: HistoryState, after: HistoryState, docume
   if (origin) origins.set(top, origin);
 }
 
-export type TakeOutRefusal = 'other' | 'gone' | 'locked' | 'clipped';
+export type TakeOutRefusal = 'other' | 'gone' | 'locked' | 'group-locked' | 'clipped';
 
 /** Why a step cannot be taken out of the document as it is now; null when it can. */
 export function takeOutRefusal(document: Document, origin: StepOrigin | null): TakeOutRefusal | null {
@@ -55,7 +56,8 @@ export function takeOutRefusal(document: Document, origin: StepOrigin | null): T
   const at = document.layers.findIndex((layer) => layer.id === origin.layerId);
   const layer = document.layers[at];
   if (!layer || (origin.kind === 'effect' && !layer.effects.some((effect) => effect.id === origin.nodeId))) return 'gone';
-  if (layer.locked) return 'locked';
+  const [lock] = locksOn(document, layer);
+  if (lock) return lock === layer ? 'locked' : 'group-locked';
   const above = document.layers.slice(at + 1).find((other) => other.parentId === layer.parentId);
   return origin.kind === 'layer' && !layer.clipToBelow && above?.clipToBelow ? 'clipped' : null;
 }

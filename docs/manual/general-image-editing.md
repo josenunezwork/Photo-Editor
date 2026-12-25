@@ -1,29 +1,35 @@
 # The image engine: bigger changes in Ask
 
-Ask makes most changes by itself, on your computer. Some it cannot: putting a slice of lemon on a saucer, taking a person
-out of a busy scene, printing your logo on a curved bottle. For those there is the **image engine**. It is a helper that
-runs on your computer and plans the change with an online AI service. It is off until you turn it on, and it can cost
-money.
+Ask makes most changes by itself, on your computer. Some it cannot: putting a slice of lemon on a saucer, taking a
+person out of a busy scene, printing your logo on a curved bottle. For those there is the **image engine**. It is a
+helper that runs on your computer and plans the change with an online AI service. It is off until you turn it on, and it
+can cost money.
 
 If Ask can do what you want, you do not need this page. See [Ask](ask.md).
+
+Two things the engine does not do yet:
+
+- **Put a product into a new scene,** such as a mug in a kitchen. It says so at once, before anything is sent or paid.
+- **Draw more picture around the photo.** Ask makes the photo larger by itself and fills the new space with the colors
+  of its edge. See also [More room around the photo](transform-and-crop.md#more-room-around-the-photo).
 
 ## Make a change
 
 1. Say what you want in Ask. If it needs the engine, Ask says so and shows a card. Nothing has left your computer yet.
-2. If you like, mark where the change should go with **Point** or **Brush**, and add pictures under **Reference photos**,
-   such as your logo.
-3. Read who gets what and the most it can cost. Turn off **Let the image service edit this photo** if you want no picture
-   made by a paid service.
+2. If you like, mark where the change should go with **Point** or **Brush**, and add pictures under **Reference
+   photos**, such as your logo.
+3. Read who gets what and the most it can cost. Turn off **Let the image service edit this photo** if you want no
+   picture made by a paid service.
 4. Choose how to send:
    - **Send with photo** sends your words and small pictures of your photo, so the service can see it.
-   - **Send only words to the planner** sends your words and the names, places and colors of the things in the photo, but
-     no picture. An image service that is turned on still gets the photo.
+   - **Send only words to the planner** sends your words and the names, places and colors of the things in the photo,
+     but no picture. An image service that is turned on still gets the photo.
 5. Wait a few minutes. Do not change this photo meanwhile, or the result no longer fits it. **Stop** ends the request.
 6. The result appears over your photo. Hold **Before** to see the original. **Keep** adds the result as a layer that
    **Undo** takes back. **Try Again** asks for another, which can cost again. **Discard** throws it away.
 
-To correct a result, type what is wrong under **Direction for this request** and press **Send**. The engine also checks its
-own results and says so ("Ready to keep"), but it can be wrong: look closely at small print, edges and logos.
+To correct a result, type what is wrong under **Direction for this request** and press **Send**. The engine also checks
+its own results and says so ("Ready to keep"), but it can be wrong: look closely at small print, edges and logos.
 
 **Undo** and **Refine This Result** stand in Ask after you keep a result.
 
@@ -48,10 +54,10 @@ or shaded products. A print that does not match your graphic is thrown away and 
 
 ## The same change on many photos
 
-After you keep a result, **Do the Same to Other Photos** saves the way it was made and tries it on more photos: up to 500
-PNG, JPEG or WebP files, each at most 2 megapixels and 32 MB. You see one trial photo first and press **Continue With This
-Method** only when it is right. The results are new PNG files in a folder you choose; your originals are never changed. One
-spending limit covers the whole set.
+After you keep a result, **Do the Same to Other Photos** saves the way it was made and tries it on more photos: up to
+500 PNG, JPEG or WebP files, each at most 2 megapixels and 32 MB. You see one trial photo first and press **Continue
+With This Method** only when it is right. The results are new PNG files in a folder you choose; your originals are never
+changed. One spending limit covers the whole set.
 
 For the usual background, size and logo of a catalog, a [project](project-hub.md#give-every-photo-the-same-look) or
 [a saved look on a folder](saved-look-cli.md) is faster and costs nothing.
@@ -60,9 +66,9 @@ For the usual background, size and logo of a catalog, a [project](project-hub.md
 
 **In the desktop app for Mac**, open **Ask ▸ More Options ▸ Image Engine…** and press **Turn On Image Engine**.
 
-**In a browser**, the engine works with a copy of the app that you run yourself, built with the model features. The public
-website and the shared [workspace](hosted-access.md) do not have it. You need the project's files with `npm install` done,
-a container program such as Docker, and a key from OpenAI or Google.
+**In a browser**, the engine works with a copy of the app that you run yourself, built with the model features. The
+public website and the shared [workspace](hosted-access.md) do not have it. You need the project's files with
+`npm install` done, a container program such as Docker, and a key from OpenAI or Google.
 
 1. Build the closed box the engine works in. It has no network and cannot see your files:
 
@@ -86,8 +92,8 @@ a container program such as Docker, and a key from OpenAI or Google.
 
 4. Open the link it prints. The page is now connected; connecting sends nothing.
 
-Let your shell or password manager set the key. Never type a key into a command, a project or the page. Without a key you
-can use a program you are signed in to: `codex-cli`, `claude-cli` or `agy-cli` as the planner.
+Let your shell or password manager set the key. Never type a key into a command, a project or the page. Without a key
+you can use a program you are signed in to: `codex-cli`, `claude-cli` or `agy-cli` as the planner.
 
 <details>
 <summary>On a Mac without Docker: Colima</summary>

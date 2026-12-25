@@ -143,7 +143,7 @@ export const editing = {
   },
   'sizes.webp': {
     models: true,
-    view: { x: 160, y: 20, width: 960 },
+    view: { x: 260, y: 26, width: 760 },
     prepare: async (s) => {
       await playTo(s, 'sizes', 'chosen');
       await settle(s);

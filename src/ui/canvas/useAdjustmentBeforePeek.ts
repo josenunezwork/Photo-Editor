@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
-import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
+import { hasOp } from '@/engine/ops/registry';
+import { effectName } from '@/lib/effect/effectName';
 import { INITIAL_TRANSIENT_RENDER_REVISION } from '@/lib/layer/layerBlendPreview';
 import { isLocalShortcutBoundary, shouldIgnoreGlobalEditorKeymapEvent } from '@/lib/shell/keymap';
 import { isStandardEditableTarget } from '@/lib/shell/shortcutBoundaries';
@@ -21,7 +22,7 @@ export function adjustmentBeforePeek(source: Document, nodeId: string): Adjustme
   const node = layer?.effects.find(node => node.id === nodeId && node.enabled);
   if (!layer || !node || !hasOp(node.type)) return null;
   return {
-    source, nodeId, label: opDisplayLabel(node.type),
+    source, nodeId, label: effectName(node),
     before: { ...source, revision: INITIAL_TRANSIENT_RENDER_REVISION,
       layers: source.layers.map(entry => entry === layer
         ? { ...entry, effects: entry.effects.map(effect => effect === node ? { ...effect, enabled: false } : effect) }

@@ -4,7 +4,7 @@ import { maskGeometry } from '@/lib/layer/maskProperties';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, createId, layerSourceSize, type Layer } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore, type LayerResourceBridge as ResourceBridge } from '@/state/editorStore';
-import { paintPastTransparencyLock } from '@/state/transparencyLock';
+import { paintAsOnLayer, paintPastTransparencyLock } from '@/state/transparencyLock';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { copyDrawableTarget, drawablePaintColor, redoFromCopy, restoreDrawableTarget } from '@/ui/canvas/hooks/useDrawableTarget';
 import {
@@ -89,7 +89,7 @@ function paintFillNow(
   const { height, kind, width } = target;
   const { rect } = coverage;
   const color = drawablePaintColor(target, hexToRgba(fill.color));
-  const { paint, trim } = fillStrength(coverage, fill.opacity / 100, kind === 'layer' && fill.preserveTransparency ? alpha : null, width);
+  const { paint, trim } = fillStrength(coverage, fill.opacity / 100, alpha, width);
   if (fill.blend === 'normal') {
     if (!bridge.applySelectionCoverage?.(id, kind, from, width, height, rect, paint, color, false)) return false;
   } else {
@@ -111,8 +111,15 @@ function paintFillNow(
   }
 }
 
-/** A fill that keeps transparency works it out itself, to the last soft edge; any other is held by the layer's lock. */
-const paintFill = (...fill: Parameters<typeof paintFillNow>): boolean => (fill.at(-1) ? paintPastTransparencyLock(() => paintFillNow(...fill)) : paintFillNow(...fill));
+/**
+ * A fill that keeps transparency works it out itself, to the last soft edge; any other is held by the layer's lock. The
+ * dialog may hand over an `alpha` it read before Preserve transparency was switched off again: that one keeps nothing.
+ */
+const paintFill = (...[bridge, id, from, target, coverage, fill, alpha]: Parameters<typeof paintFillNow>): boolean => {
+  const keeps = target.kind === 'layer' && fill.preserveTransparency ? alpha : null;
+  const paint = () => paintFillNow(bridge, id, from, target, coverage, fill, keeps);
+  return keeps ? paintPastTransparencyLock(paint) : paint();
+};
 
 export interface FillPreview {
   /** Shows the fill on the photo; false when the photo cannot show it now. */
@@ -160,7 +167,7 @@ export function openFillPreview(preview: PreviewPort): FillPreview | null {
     show: (fill, alpha) => {
       if (ended || useEditorStore.getState().resourceBridge !== bridge) return false;
       try {
-        if (!paintFill(bridge, standIn.id, maskCopy ?? layer.id, target, coverage, fill, alpha)) return false;
+        if (!paintAsOnLayer(layer, () => paintFill(bridge, standIn.id, maskCopy ?? layer.id, target, coverage, fill, alpha))) return false;
       } catch (error) {
         if (error instanceof TextureRefusedError) return false;
         throw error;
