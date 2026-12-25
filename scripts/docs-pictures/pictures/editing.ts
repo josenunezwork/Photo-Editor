@@ -149,24 +149,6 @@ export const editing = {
       await settle(s);
     },
   },
-  'pixel-provenance.webp': {
-    view: { x: 176, y: 110, width: 928 },
-    prepare: async (s) => {
-      await openWith(s, 'alpine-lake', 'v');
-      await addAdjustment(s, 'Curves');
-      await bendCurve(s, [{ from: [0.75, 0.25], to: [0.75, 0.12] }]);
-      await addAdjustment(s, 'Vibrance');
-      await s.slide(s.role('slider', 'Vibrance'), [0.9], 200, 100);
-      await s.idle();
-      await menu(s, 'View', /^Diagnostics/);
-      await s.click(s.role('menuitem', /^Inspect Pixel Provenance/), 0);
-      await s.click(await s.photo(0.85, 0.2), 0); // the blue of the sky
-      await s.pause(1200);
-      await s.click(s.page.getByRole('dialog').locator('summary').filter({ hasText: /^Curves/ }), 0);
-      await s.pause(400);
-      await settle(s, { x: 20, y: 796 });
-    },
-  },
   'before-and-after.webp': {
     view: { x: 64, y: 157, width: 912 },
     prepare: async (s) => {

@@ -12,8 +12,6 @@ out again, see [Save and export](saving-and-export.md).
 - **File ▸ Open Recent…** lists what you worked on, newest first.
 - **File ▸ Open Folder in Tabs…** opens everything in a folder.
 
-![The start page: a row of open photos under Continue editing, a wide field to drop photos on with the button Choose Photos, and large pictures under Recent](../screenshots/start-page.webp)
-
 Your original file is never changed. You work on a copy in the app until you save or export.
 
 **While a photo is open,** a picture you drop or paste becomes a new layer in it. Hold ⌥ while you drop it, and it opens in

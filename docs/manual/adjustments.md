@@ -19,6 +19,8 @@ switch it off or throw it away. Adjustments live in the **Adjust** panel.
 3. Move the sliders and watch the photo. A small bar on the photo makes the change weaker or stronger with **Less** and
    **More**.
 
+Here **Saturation** goes down until the shoe is gray, then up until its red is stronger than before:
+
 ![The Saturation slider goes down and up, and a red shoe turns gray and then a stronger red with it](../screenshots/adjustments-slider.webp)
 
 | To | Do this |

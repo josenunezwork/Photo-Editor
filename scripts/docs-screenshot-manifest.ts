@@ -26,16 +26,13 @@ export const docsScreenshotManualHomes = [
   { name: 'overview-window.webp', manual: 'docs/manual/overview.md' },
   { name: 'painting-heal.webp', manual: 'docs/manual/painting.md' },
   { name: 'painting-specks.webp', manual: 'docs/manual/painting.md' },
-  { name: 'pixel-provenance.webp', manual: 'docs/manual/provenance-inspector.md' },
   { name: 'project-photos.webp', manual: 'docs/manual/project-hub.md' },
   { name: 'projects.webp', manual: 'docs/manual/project-hub.md' },
-  { name: 'search-commands.webp', manual: 'docs/manual/shortcuts-and-command-palette.md' },
   { name: 'selections-cut-out.webp', manual: 'docs/manual/selections.md', moves: true },
   { name: 'selections-refine-edge.webp', manual: 'docs/manual/selections.md' },
   { name: 'shop-ready-one.webp', manual: 'docs/manual/common-workflows.md' },
   { name: 'shop-ready.webp', manual: 'docs/manual/project-hub.md' },
   { name: 'sizes.webp', manual: 'docs/manual/transform-and-crop.md' },
-  { name: 'start-page.webp', manual: 'docs/manual/documents-and-files.md' },
   { name: 'text-styles.webp', manual: 'docs/manual/text-and-vector.md' },
 ] as const satisfies readonly DocsPicture[];
 

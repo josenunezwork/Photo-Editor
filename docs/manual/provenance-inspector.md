@@ -3,8 +3,6 @@
 Sometimes a color in a photo with many layers is not what you expect. **Inspect Pixel Provenance** answers one question
 about one point: which layer or adjustment made it this color? It only looks. It changes nothing.
 
-![The Pixel provenance window: it says that a curve changed this point most, and shows the point's color after each step](../screenshots/pixel-provenance.webp)
-
 ## Use it
 
 1. Choose **View ▸ Diagnostics ▸ Inspect Pixel Provenance**. In the Essentials workspace, press **Cmd+K** (Windows and

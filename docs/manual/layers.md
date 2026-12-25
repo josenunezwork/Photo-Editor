@@ -82,6 +82,8 @@ the modes without opening the list.
 
 A mask hides part of a layer without deleting it. White shows, black hides, gray is in between.
 
+Here a **Black & White** layer gets a mask, and black paint on the mask brings back the yellow of the cushion:
+
 ![A layer has turned a photo black and white; a brush paints on the layer's mask, and a cushion gets its yellow back](../screenshots/layers-mask.webp)
 
 1. Choose the layer.

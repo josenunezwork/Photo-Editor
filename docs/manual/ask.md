@@ -123,6 +123,8 @@ detail that was clipped out of the source.
 
 ## The loop: request, checked draft, Keep
 
+Here a click picks the shoe, "make it blue" is sent, the draft is compared with the photo, and **Keep** makes it stay:
+
 ![A click marks a red shoe, "make it blue" is typed, the blue draft is compared with the photo by a line drawn across it, and kept](../screenshots/ask-recolor.webp)
 
 1. **Write your request and send it.** Press **Enter** or choose **Send**. Use **Shift+Enter**

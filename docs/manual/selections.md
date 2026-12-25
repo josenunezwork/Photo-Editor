@@ -31,7 +31,9 @@ These run on your computer; nothing is sent anywhere. The first time takes a mom
    whole pieces in or out. Press **Keep Selection** when it is right.
 3. Use the bar on the photo: **Cut Out** hides the rest behind a mask, so nothing is lost.
 
-![Subject finds a shoe by itself, then Cut Out takes the background away](../screenshots/selections-cut-out.webp)
+Here **Subject** finds the shoe, and **Cut Out** in the bar takes the background away:
+
+![The Select menu opens, Subject puts an outline around a red shoe, and after Cut Out the shoe stands alone](../screenshots/selections-cut-out.webp)
 
 **Select ▸ Sky…** is a rough guess along the top of the photo, so look at its edge before you use it. Raise **Strictness**
 there when too much is taken. **Select Object…** marks a thing you click or draw a box around, in a photo of up to 4

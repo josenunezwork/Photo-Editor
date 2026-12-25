@@ -1,22 +1,10 @@
-// Pictures of what stands around the photo: start, color, history, export, search, projects, automations.
+// Pictures of what stands around the photo: color, history, export, projects, automations.
 import type { CanonicalScreenshotName } from '../../docs-screenshot-manifest';
 import { STILLS } from '../../readme-film/takes';
 import { menu } from '../../readme-film/takes/hand';
 import { HUB_ASIDE, openWith, playTo, settle, type Still } from '../picture';
 
 export const around = {
-  'start-page.webp': {
-    view: { x: 0, y: 0, width: 1280 },
-    prepare: async (s) => {
-      for (const photo of ['green-sofa', 'coral-shoe', 'portrait-curls', 'city-rain', 'brunch', 'alpine-lake']) {
-        await s.openPhoto(photo);
-        await s.idle();
-      }
-      await s.goto('hub');
-      await s.pause(1500);
-      await settle(s, HUB_ASIDE);
-    },
-  },
   'color-picker.webp': {
     view: { x: 0, y: 274, width: 800 },
     prepare: async (s) => {
@@ -62,16 +50,6 @@ export const around = {
       await menu(s, 'File', /^Export Image/);
       await s.pause(2500);
       await settle(s);
-    },
-  },
-  'search-commands.webp': {
-    view: { x: 200, y: 60, width: 880 },
-    prepare: async (s) => {
-      await openWith(s, 'alpine-lake', 'v');
-      await s.key('Meta+k');
-      await s.pause(400);
-      await s.type('blur', 10);
-      await s.pause(900);
     },
   },
   'projects.webp': {

@@ -19,7 +19,8 @@ npm run docs:pictures -- --url http://127.0.0.1:5173/ crop looks-grid
   (`GIMPSHOP_FILM_PHOTOS` and `GIMPSHOP_FILM_MODELS` name their folders), and `ffmpeg` for the moving ones (`FFMPEG` names it when
   it is not on the path).
 - **A new picture** needs a line in `scripts/docs-screenshot-manifest.ts`, its steps, a row in the table below and a place in
-  its page. The compiler and `npm run docs:check` name what is missing.
+  its page. The compiler and `npm run docs:check` name what is missing. Above a moving one stands a sentence that says what
+  happens in it.
 - **Come close.** One picture shows one thing, and a moving one only what a still cannot explain. The alternative text says
   what one sees, because some readers hear it instead.
 
@@ -44,14 +45,11 @@ npm run docs:pictures -- --url http://127.0.0.1:5173/ crop looks-grid
 | `overview-window.webp` | The whole window, its parts numbered as in the table of its page |
 | `painting-heal.webp` | The Healing Brush halfway along a scratch |
 | `painting-specks.webp` | Find Specks with a ring around every speck |
-| `pixel-provenance.webp` | How one pixel got its color, step by step |
 | `project-photos.webp` | A project with stars, a pick and a reject |
 | `projects.webp` | The Projects screen with a card for each project |
-| `search-commands.webp` | A word typed into Search Commands and what it finds |
 | `selections-cut-out.webp` | Moving: Subject finds the shoe, Cut Out takes the background away |
 | `selections-refine-edge.webp` | The Hair Brush at work, with the rest of the photo under red |
 | `shop-ready-one.webp` | One product after Make Shop-Ready, with the card that says what was done |
 | `shop-ready.webp` | A whole project made shop-ready |
 | `sizes.webp` | One poster in other sizes |
-| `start-page.webp` | The start page with photos to go on with |
 | `text-styles.webp` | A headline and its ready styles |
