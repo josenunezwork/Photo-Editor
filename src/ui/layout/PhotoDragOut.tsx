@@ -15,6 +15,7 @@ import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { PHOTO_DRAG_OUT_COPY as COPY } from './photoDragOutCopy';
+import { PhotoOnItsWay } from './PhotoOnItsWay';
 
 const TILE = { width: 32, height: 22 } as const;
 /** A pointer on its way to the menus makes no file; one that comes to rest does. */
@@ -99,6 +100,7 @@ export function PhotoDragOut({ onExport }: { onExport: () => void }) {
           <PhotoPicture canvasRef={canvasRef} picture={picture} />
         ) : <span aria-hidden="true" className="h-[22px] w-8 rounded-sm bg-control-fill" />}
         {state.kind === 'making' || picture === undefined ? <SkeletonSheen /> : null}
+        <PhotoOnItsWay place="photo" />
       </button>
     </Tooltip>
   );

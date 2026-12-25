@@ -15,8 +15,9 @@ import { activeLayerOf, findLayerById, layerSourceSize, type Layer } from '@/mod
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import {
-  healLayerIsPlain, largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, spotHealAutomaticSearchPlan,
-  spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, turnedHealDabGeometry,
+  healLayerIsPlain, largestFittingHealDiameter, partFitsWhenMoved, rectOnImage, SPOT_HEAL_AUTOMATIC_MAX_RADIUS,
+  spotHealAutomaticSearchPlan, spotHealDabRect, spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect,
+  turnedHealDabGeometry,
 } from '@/ui/canvas/lazyCanvasEditing';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
@@ -130,15 +131,17 @@ export function healDabGeometry(
 ) {
   if (!healLayerIsPlain(target.layer)) return turnedHealDabGeometry(target, document, docPoint, sourcePoint, sampleMerged, diameter);
   const targetCenter = documentToSourcePoint(target.layer, docPoint);
-  const targetRect = spotHealDabRect({ center: targetCenter, width: target.width, height: target.height }, diameter);
-  if (!targetRect) return null;
+  const targetSpace = { center: targetCenter, width: target.width, height: target.height };
+  const targetRect = spotHealDabRect(targetSpace, diameter) ?? spotHealEdgeDabRect(targetSpace, diameter);
+  const onLayer = targetRect && rectOnImage(targetRect, target);
+  if (!onLayer) return null;
 
   const center = sampleMerged ? sourcePoint ?? docPoint
     : sourcePoint ? documentToSourcePoint(target.layer, sourcePoint) : targetCenter;
   const { width, height } = sampleMerged ? document : target;
   if (sourcePoint) {
-    const sourceRect = spotHealDabRect({ center, width, height }, diameter);
-    return sourceRect ? { targetCenter, targetRect, brushRadius: diameter / 2, kind: 'sampled' as const, sourceRect, documentShift: undefined } : null;
+    const sourceRect = spotHealDabRect({ center, width, height }, diameter) ?? spotHealEdgeDabRect({ center, width, height }, diameter);
+    return sourceRect && partFitsWhenMoved(onLayer, targetRect, sourceRect, { width, height }) ? { targetCenter, targetRect, brushRadius: diameter / 2, kind: 'sampled' as const, sourceRect, documentShift: undefined } : null;
   }
   // The brush itself never needs a reduced search; a dab enlarged to hold the spot under a large one can.
   const reduction = Math.max(1, Math.ceil(Math.round(diameter / 2) / SPOT_HEAL_AUTOMATIC_MAX_RADIUS));
@@ -147,7 +150,7 @@ export function healDabGeometry(
     center: { x: center.x / reduction, y: center.y / reduction },
     width: Math.floor(width / reduction),
     height: Math.floor(height / reduction),
-  }, plan);
+  }, plan, true);
   const searchTarget = scored && { x: center.x / reduction - scored.x, y: center.y / reduction - scored.y };
   return plan && scored && searchTarget ? {
     targetCenter,

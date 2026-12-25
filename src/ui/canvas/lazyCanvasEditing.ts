@@ -38,6 +38,7 @@ export let largestFittingHealDiameter: CanvasEditing['largestFittingHealDiameter
 export let SPOT_HEAL_AUTOMATIC_MAX_RADIUS: CanvasEditing['SPOT_HEAL_AUTOMATIC_MAX_RADIUS'];
 export let spotHealAutomaticSearchPlan: CanvasEditing['spotHealAutomaticSearchPlan'];
 export let spotHealDabRect: CanvasEditing['spotHealDabRect'];
+export let spotHealEdgeDabRect: CanvasEditing['spotHealEdgeDabRect'];
 export let spotHealSearchHasRoom: CanvasEditing['spotHealSearchHasRoom'];
 export let spotHealSearchRect: CanvasEditing['spotHealSearchRect'];
 export let spotHealSourceRegionIsOpaque: CanvasEditing['spotHealSourceRegionIsOpaque'];
@@ -79,6 +80,12 @@ export let bucketFillCoverageToFullBytes: CanvasEditing['bucketFillCoverageToFul
 export let bucketFillCoverageToRectBytes: CanvasEditing['bucketFillCoverageToRectBytes'];
 export let computeBucketFillRegion: CanvasEditing['computeBucketFillRegion'];
 export let aimHealDab: CanvasEditing['aimHealDab'];
+export let clearOutside: CanvasEditing['clearOutside'];
+export let isSolidWithin: CanvasEditing['isSolidWithin'];
+export let isWithin: CanvasEditing['isWithin'];
+export let partFitsWhenMoved: CanvasEditing['partFitsWhenMoved'];
+export let readPastEdge: CanvasEditing['readPastEdge'];
+export let rectOnImage: CanvasEditing['rectOnImage'];
 export let HealStrokeDabs: CanvasEditing['HealStrokeDabs'];
 export let HealStrokeSpacing: CanvasEditing['HealStrokeSpacing'];
 export let HealStrokeTiles: CanvasEditing['HealStrokeTiles'];
@@ -120,7 +127,7 @@ export function loadCanvasEditing(): Promise<void> {
       strokeCoverageStore, strokeDirtyRect, strokeHasCoverage, strokePendingDirtyRect, strokeSelectionClip,
       blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm, applyLiquifyPath, composeQuickMaskSelection,
       largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, spotHealAutomaticSearchPlan, spotHealDabRect,
-      spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque, calmHealRim,
+      spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque, calmHealRim,
       DEFAULT_DECIMATION_TOLERANCE, LivewireWorkerHost, buildCostMap, computeLivewireLinkField, decimatePath,
       livewireRegion, regionContainsPoint, regionExceedsBudget, traceLivewirePath, contextReopenAvailable,
       reopenContextFromSources, restoreContextFromCheckpoint, brushOptionsForRasterEffect, cloneSessionMachine,
@@ -130,7 +137,8 @@ export function loadCanvasEditing(): Promise<void> {
       drawMagneticLassoDragOverlay, drawMarqueeDragOverlay, drawSelectionCarryReadout,
       BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction, applyBucketFillToDrawable,
       bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes, computeBucketFillRegion,
-      aimHealDab, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, healStrokeTileRects, HealStrokePixels,
+      aimHealDab, clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge, rectOnImage,
+      HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, healStrokeTileRects, HealStrokePixels,
       documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset,
       healSourcePoint, turnedHealCoverage, turnedHealDabGeometry, createCompatibleRegionTileDiffCommandParts,
       fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects,

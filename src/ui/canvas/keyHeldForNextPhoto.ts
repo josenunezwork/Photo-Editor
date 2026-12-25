@@ -2,16 +2,18 @@ import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
 import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
 import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 import { toolIdForKey } from '@/model/toolRegistry';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 
 /**
  * Changing to another photo takes a moment, and keys must not reach the photo that is leaving. A quick hand presses the
  * next key in that moment, so the last one waits here and is pressed again once the new photo is in front. Only what is
- * safe to do late: a tool letter, Select All, and a pasted picture, whose files must be read while its event lives.
+ * safe to do late: a tool letter, Select All, and a pasted picture, whose files must be read while its event lives. Undo and
+ * Redo wait too, as often as they were pressed, for the one photo that was in front at the press and for no other.
  */
 const HELD_KEY_MS = 3000;
 
-let held: { readonly at: number; readonly press: () => void } | null = null;
+let held: { readonly at: number; readonly press: () => void; readonly onlyTabId?: string } | null = null;
 let leavingPhotoId: string | null = null;
 
 const keyboardTarget = (): EventTarget => document.activeElement ?? document.body;
@@ -47,13 +49,21 @@ export function holdKeyForNextPhoto(event: Event): void {
   if (['Meta', 'Control', 'Shift', 'Alt'].includes(event.key) || isPasteChord(event)) return;
   const { altKey, code, ctrlKey, key, metaKey, shiftKey } = event;
   const command = metaKey || ctrlKey;
-  const waits = !altKey && (command ? !shiftKey && key.toLowerCase() === 'a' : toolIdForKey(key.toLowerCase(), shiftKey) !== null);
-  if (!waits) { held = null; return; }
-  wait(() => {
+  const pressAgain = () => {
     for (const type of ['keydown', 'keyup']) {
       keyboardTarget().dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, code, ctrlKey, key, metaKey, shiftKey }));
     }
-  });
+  };
+  const { arrivingTabId } = useDocumentTabsStore.getState();
+  if (command && !altKey && key.toLowerCase() === 'z' && arrivingTabId !== null) {
+    const earlier = held?.onlyTabId === arrivingTabId ? held.press : null;
+    wait(() => { earlier?.(); pressAgain(); });
+    held = { ...held!, onlyTabId: arrivingTabId };
+    return;
+  }
+  const waits = !altKey && (command ? !shiftKey && key.toLowerCase() === 'a' : toolIdForKey(key.toLowerCase(), shiftKey) !== null);
+  if (!waits) { held = null; return; }
+  wait(pressAgain);
 }
 
 /** The photo change is over. With the same photo still in front it was refused, and the key was not meant for that one. */
@@ -61,6 +71,8 @@ export function pressKeyHeldForNextPhoto(): void {
   const key = held;
   held = null;
   const { document: photo, hubOpen } = useEditorStore.getState();
-  if (!key || !photo || hubOpen || photo.id === leavingPhotoId || performance.now() - key.at > HELD_KEY_MS || hasOpenModalLayer()) return;
+  if (!key || !photo || hubOpen || hasOpenModalLayer()) return;
+  if (key.onlyTabId !== undefined ? useDocumentTabsStore.getState().activeTabId !== key.onlyTabId
+    : photo.id === leavingPhotoId || performance.now() - key.at > HELD_KEY_MS) return;
   key.press();
 }

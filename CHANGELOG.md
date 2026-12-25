@@ -14,6 +14,128 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### The rest of the same day (2026-12-24)
+
+What landed after the section below.
+
+#### Opening, tabs and finding work
+- **Recents**, **Open Recent** and the search on **Start** open the photo with your last edits, not the untouched file.
+- Unsaved work that can come back always offers **Restore**, and shows its own picture and its project.
+- A slow opening shows a card that says what it waits for, with **Cancel**.
+- A file whose photo is already in the project is recognized, with **Add as a Copy**.
+- **Save** stores the photo as it was when you asked, whatever you do next, and the tab shows that it is saving. Asked for during a stroke, it runs when the stroke ends.
+- Going to another photo works with text, a lasso or a crop still open, and keys pressed while it arrives count.
+- **View > Two Up** shows two open photos side by side, both live. Drag a layer from one to the other, or onto a tab.
+- **Search Commands** understands plain wishes such as "remove the cable" or "bigger canvas", shows each command's picture, and says when the app cannot do something.
+- Closing says **Close Photo** everywhere.
+
+#### Putting photos together
+- **File > New from Photos** has layouts for two, three or four photos, before / after and a row. A photo dropped on a frame fills it.
+- Photos placed together stand side by side, all selected, with one **Undo**.
+- Drag the small picture of the photo in the top bar, or a layer from **Layers**, out of the window to get a file.
+
+#### The photo and the tools
+- **Edit > Find Specks** rings dust, lint and small scratches and cleans them in one step.
+- **Healing Brush**: a ring only as large as the spot cleans it whole, with no gray disc left.
+- **Blur** and **Sharpen** brushes make a clear change at any photo size.
+- Brush tips show a stroke in your color and a dab at its size on the photo.
+- **Shift**-click lines work on large photos, with a preview as wide as the brush.
+- **Liquify**: Twirl, Grow and Shrink go on for as long as you hold the button.
+- **Crop**: **Auto** straightens only when the photo's own lines settle the angle. You can type the angle, or use **Draw Horizon**.
+- **Crop**: **Enter** in a size shows the frame, and **Enter** again crops.
+- After a click in **Layers** or **History**, or a number you typed, the next key acts on the photo.
+- Hold a tool's key while you use it, and letting go brings back the tool you had.
+
+#### Selecting and cut-outs
+- **Magnetic Lasso** follows an edge by itself.
+- **Select > Smooth** rounds corners, and **Grow**, **Shrink** and **Border** no longer make them square.
+- A cut-out from **Replace Background** or **Select Subject** can be mended on the photo before you keep it: click a product to keep or drop it, or brush parts in and out.
+- **Replace Background** keeps the subject of the photo you see, whichever layer is selected.
+- **Load Selection** closes once the selection is loaded, and lists of saved selections keep themselves current.
+
+#### Layers
+- **Move** takes the layer you see under the pointer, not a clear or masked part above it.
+- **Move**'s position and size fields act on several layers or a group as one.
+- **Ungroup**, **Merge Down**, **Flatten Image** and **Delete Mask** work at once, with **Undo**. Ungroup asks only when the photo would change or something would be lost.
+- On a mask, white always reveals and black always hides, on an inverted mask too.
+- **Add Mask** with an empty layer selected masks the photo and says so.
+- Pixels moved out of a masked layer are no longer cut off by its mask.
+- Turned, skewed and warped layers end in a smooth edge, on the photo and in exports.
+- Blend mode pictures show the layer itself.
+
+#### Adjust and Looks
+- **Edit > Copy Adjustments** takes the adjustments of one photo, and **Paste Adjustments** puts them into other open photos, each shown before and after.
+- A run of arrow-key taps on a slider, dial or number is one **Undo**.
+- A double-click puts more sliders back, Export's quality too.
+
+#### Shapes, badges and SVG
+- Draw arrows: a line can have arrowheads at its start, its end or both.
+- **Layer > Add Badge** puts a price, a discount or a New on the photo. Its words shrink to fit the shape.
+- An SVG logo opens, drops and pastes as shapes that stay sharp at every size. A photo or chosen layers can be exported as SVG.
+- Hundreds of small shapes and arrows fit on a large photo, where about ten did.
+- The **Pen** goes on from an open end, and adds or takes away points on a drawn path.
+- **Add Text Layer** starts at a size that fits the photo.
+
+#### Color
+- **Esc** after **Enter** closes the picker and keeps the color you confirmed.
+
+#### Export
+- The first export keeps the photo's size, and a smaller one says so.
+- Choosing a preset no longer moves the other settings, and each choice shows its size in pixels and on disk.
+- A second size of the same photo gets a name of its own.
+- **Compare Formats** shows two formats side by side.
+
+#### Ask
+- Cut-outs leave no pale line of the old backdrop around products, lettering and gaps. On large photos a paid cut-out takes its edge from the original photo.
+- Recoloring a marked object reaches its edge and does not stain the backdrop.
+- A paid picture that came back but was not used is headed **Image edit not used**, not as a declined request.
+- After a contact shadow the product stays the chosen layer.
+
+#### Projects
+- The list of looks and the proof sheet count kept photos as the project page does, and a rejected photo is no longer called kept.
+- The editor's button back reads **Projects** when the project holds only this photo.
+
+#### Panels and notices
+- In Pro, drag a panel's header to move it, or press **Option+Up** and **Option+Down** on it.
+- **Window > Panels** hides a panel and brings it back where it was. Folded panels share one row of pictures at the foot.
+- Each problem shows one card with one reason, and the card leaves once the edit works.
+- Boxes for a palette, a guide or a saved selection close when their work is done, with **Undo** in the notice.
+
+#### When memory runs out
+- An edit the graphics card has no room for is refused whole, never half made, and the photo and **History** stay true.
+- When a photo reaches its limit, the card offers to clear the oldest **Undo** steps and says how many.
+- **Undo** no longer gets stuck after a mask or a layer is deleted.
+- Changing photo no longer stops the whole editor when a photo was put aside to save memory.
+
+#### The Mac app
+- **Command+W** closes the photo, **Shift+Command+W** the window, and **Control+Tab** goes to the next photo.
+- Files opened from Finder get tabs of their own and stay in Recents, in the Dock too.
+- The app can share a photo, and quitting loses no work.
+- **Power** offers your own Antigravity for making pictures. It is off until you choose it, and says first what is sent.
+- **Power** shows what the running engine itself makes pictures with.
+
+#### Speed
+- The editor starts with less to load, and the offline install is about 100 kB smaller. Rarely used dialogs and file readers are stored soon after the first visit, and say so if you need one before that.
+
+#### For an agent working on the code
+- `npm run app:walk` works through the editor at random and writes down the shortest steps to whatever breaks (`docs/agents/walking-the-editor.md`).
+- `npm run app:drive` drags any control, photographs one part, films a movement as a strip and pairs before with after.
+- `docs/agents/lanes-and-landing.md` says on one page how a branch lands and where each check lives.
+- Landings no longer rewrite the long lists of sizes and sources, and a merge finishes by itself when only generated files conflict.
+- The stored copy of the menus is gone. Command ids and danger classes stay pinned.
+- One typed table lists the dock panels and one says how each tool behaves on the canvas.
+- Files and folders carry the names on screen: the Ask panel, Activity, Looks, Destinations, Check Consistency, Apply Recorded Steps, the project status line and the export formats.
+- The canvas, the app shell, the store and the renderer gave more named parts to files of their own.
+
+#### For other parts of the repo
+- `window.gimpshopAutomation` now loads in the background just after the first screen. A script waits until its `readiness.state` is `ready` before the first call.
+- A line's stroke has a new optional field, `heads`, in saved files. An older build shows the arrow, but loses the heads when it edits or saves the shape (ADR 2114).
+- A new shape's layer is as large as the shape, not the photo, so code that keeps a shape's points over several edits must follow its layer (ADR 2116).
+- A photo frame is a shape layer with a photo clipped to it, so saved files have no new kind of layer.
+- Ask and cut-out code keeps the square way of growing and shrinking a selection. Only the **Select** menu changed.
+- An agent adds a badge as a shape and a text with its own tools. **Add Badge** itself stays with the person.
+- The sample checking and photo preparation workers are smaller and give the same answers.
+
 ### One day of changes to the editor (2026-12-24)
 
 #### Opening and tabs

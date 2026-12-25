@@ -41,7 +41,7 @@ export const TOOLTIP_GROUP_WINDOW_MS = 1000;
  */
 export function TooltipProvider(props: ComponentProps<typeof TooltipPrimitive.Provider>) {
   // An Escape belongs to the app it was pressed in, not to the next one mounted.
-  useEffect(() => () => { escapedAt = -Infinity; }, []);
+  useEffect(() => () => { escapedAt = -Infinity; actedAt = Infinity; }, []);
   return <ProviderPresent.Provider value><TooltipPrimitive.Provider skipDelayDuration={TOOLTIP_GROUP_WINDOW_MS} {...props} /></ProviderPresent.Provider>;
 }
 
@@ -55,11 +55,21 @@ function hasExpandedMenu(trigger: HTMLElement | null): boolean {
 const HANDED_BACK_MS = 1000;
 /** When Escape was last pressed on a focused control, on the event clock; any other key or pointer press since clears it. */
 let escapedAt = -Infinity;
+/** The keys that carry the focus along. A modifier held for one of them says nothing yet. */
+const FOCUS_KEYS = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'F6']);
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
+/**
+ * When a key last did something, as Enter on a command does, rather than carry the focus along; Infinity once a key,
+ * a press or such a control has moved the focus since. A control that appeared after it and gets the focus first got it from the panel that key opened
+ * (which may have loaded for seconds): a bubble nobody asked for would cover the controls beside it until the next blur.
+ */
+let actedAt = Infinity;
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', event => {
     escapedAt = event.key === 'Escape' && document.activeElement !== document.body ? event.timeStamp : -Infinity;
+    if (!MODIFIER_KEYS.has(event.key)) actedAt = FOCUS_KEYS.has(event.key) ? Infinity : event.timeStamp;
   }, true);
-  window.addEventListener('pointerdown', () => { escapedAt = -Infinity; }, true);
+  window.addEventListener('pointerdown', () => { escapedAt = -Infinity; actedAt = Infinity; }, true);
 }
 
 /**
@@ -89,6 +99,7 @@ function TooltipRoot({ children, content, detail, letterKeys = false, more, onOp
   const triggerNow = useRef<HTMLElement | null>(null);
   const attachTrigger = useCallback((node: HTMLElement | null) => { triggerNow.current = node; setTrigger(node); }, []);
   const [internalOpen, setInternalOpen] = useState(false);
+  const [appearedAt] = useState(() => performance.now());
   // A press (a scrub, a held brush button, a right-click) leaves Radix's hover delay running, and the bubble would then
   // open under the drag or over the context menu. It stays shut until the pointer leaves.
   const pressed = useRef(false);
@@ -174,7 +185,12 @@ function TooltipRoot({ children, content, detail, letterKeys = false, more, onOp
         // every reason. Preventing Radix's focus handler leaves the hovered row to the ordinary delay.
         // The same for the focus a panel closed with Escape hands back: the browser calls that `:focus-visible` too, and
         // the bubble would cover the controls beside the button.
-        onFocus={(event) => { if (event.timeStamp - escapedAt < HANDED_BACK_MS || (inMenu && event.currentTarget.matches(':hover'))) event.preventDefault(); }}
+        onFocus={(event) => {
+          const setByOpening = appearedAt > actedAt;
+          // Not for an older control: the search a command was chosen in hands the focus back before the panel opens.
+          if (setByOpening) actedAt = Infinity;
+          if (setByOpening || event.timeStamp - escapedAt < HANDED_BACK_MS || (inMenu && event.currentTarget.matches(':hover'))) event.preventDefault();
+        }}
         // Refused here, before Radix counts it as an open: one it thinks it opened makes every other tooltip instant.
         onPointerMove={(event) => { if (silent || pressed.current || hasExpandedMenu(event.currentTarget)) event.preventDefault(); }}
         onPointerDown={() => { pressed.current = true; setYielded(true); }}

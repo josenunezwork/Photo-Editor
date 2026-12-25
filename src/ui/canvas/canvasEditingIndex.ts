@@ -3,7 +3,7 @@ export { allStrokeDabs, beginBrushStroke, clearPendingStrokeBounds, combinedPend
 export { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
 export { applyLiquifyPath } from '@/tools/paint/liquify';
 export { composeQuickMaskSelection } from '@/tools/paint/quickMaskStroke';
-export { largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
+export { largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 export { calmHealRim } from '@/tools/paint/spotUnderBrush';
 export { DEFAULT_DECIMATION_TOLERANCE, LivewireWorkerHost, buildCostMap, computeLivewireLinkField, decimatePath, livewireRegion, regionContainsPoint, regionExceedsBudget, traceLivewirePath } from '@/tools/select/livewire';
 export { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint } from '@/ui/canvas/contextRestoreApply';
@@ -14,6 +14,7 @@ export { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 export { applyBucketFillToDrawable, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
 export { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 export { aimHealDab } from '@/ui/canvas/pixelOps/healDabAim';
+export { clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge, rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
 export { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, healStrokeTileRects } from '@/ui/canvas/pixelOps/healStroke';
 export { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 export { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, turnedHealCoverage, turnedHealDabGeometry } from '@/ui/canvas/pixelOps/healTurnedLayer';
