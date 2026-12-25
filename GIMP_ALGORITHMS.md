@@ -1519,7 +1519,9 @@ construction and is documented as such rather than claimed exact.
 
 - **Contrast** (0–100 UI) scales magnitude normalization before inversion: `magnitude = clamp255(raw * gain)` with
   `gain = 2^((contrast - 50) / 25)`. Higher contrast makes weak edges register as edges; the default 50 is unity gain.
-- Anchors are user clicks. Closing the boundary (double-click, click within 4 px of the first anchor, or Enter)
+- A click sets an anchor. While the pointer follows an edge, anchors also drop by themselves (GIMPshop, not GIMP): one
+  every 48 screen px along the live path, except in the last 24 px under the pointer, where the path still swings. They
+  lie on the path, not on the pointer, so the boundary is the one already shown. Closing the boundary (double-click, click within 4 px of the first anchor, or Enter)
   appends the final anchor→first-anchor livewire segment and rasterizes the accumulated polyline.
 - The committed boundary is **decimated** (Douglas–Peucker, tolerance 0.75 px) before `rasterizePolygon`. A raw
   livewire trace is one vertex per pixel — an ordinary anchor hop produces ~1 000 vertices — and the old per-pixel
