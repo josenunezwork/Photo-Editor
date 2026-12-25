@@ -270,11 +270,12 @@ interface CommandPaletteKeyboardEvent {
 }
 
 export function isCommandPaletteShortcut(event: CommandPaletteKeyboardEvent): boolean {
-  return (!isEditableExceptNonTextInput(event.target) || commandChordSurvivesBoundary(event))
-    && (event.metaKey || event.ctrlKey)
-    && !event.shiftKey
-    && !event.altKey
-    && event.key.toLowerCase() === 'k';
+  return (!isEditableExceptNonTextInput(event.target) || commandChordSurvivesBoundary(event)) && isCommandPaletteChord(event);
+}
+
+/** The chord alone, wherever it is pressed. */
+export function isCommandPaletteChord(event: Omit<CommandPaletteKeyboardEvent, 'target'>): boolean {
+  return (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k';
 }
 
 /**
