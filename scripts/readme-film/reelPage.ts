@@ -282,7 +282,7 @@ export async function drawPictures(score: Score): Promise<void> {
     return Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.x + b.width - a.x - a.width));
   };
 
-  // Captions: a pill with the app's icon. While one follows the other the words change in it, at once where cuts are hard.
+  // Captions: a pill with the app's icon. While one follows the other the words change in it. Where cuts are hard, so are its.
 
   const FONT = `600 ${(26 * k).toString()}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
   const icons = new Map<string, HTMLImageElement>();
@@ -311,10 +311,10 @@ export async function drawPictures(score: Score): Promise<void> {
     const widthOf = (c: Caption): number => 48 * k + (c.icon === null ? 0 : 38 * k) + into.measureText(c.text).width + (c.speed === '' ? 0 : 12 * k + into.measureText(c.speed).width);
     const before = captions[index - 1];
     const next = captions[index + 1];
-    const follows = before !== undefined && caption.from - before.to < 0.05;
-    const turn = follows && travels ? ease((t - caption.from) / 0.34) : 1;
-    const come = follows ? 1 : clamp((t - caption.from) / (travels ? 0.42 : 0.2));
-    const go = next !== undefined && next.from - caption.to < 0.05 ? 1 : clamp((caption.to - t) / 0.18);
+    const follows = travels && before !== undefined && caption.from - before.to < 0.05;
+    const turn = follows ? ease((t - caption.from) / 0.34) : 1;
+    const come = follows || !travels ? 1 : clamp((t - caption.from) / 0.42);
+    const go = !travels || (next !== undefined && next.from - caption.to < 0.05) ? 1 : clamp((caption.to - t) / 0.18);
     const width = follows ? lerp(widthOf(before), widthOf(caption), turn) : widthOf(caption);
     const height = 56 * k;
     const middle = H - 74 * k + (1 - leap(come)) * 30 * k + (1 - go) * 8 * k;

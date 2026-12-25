@@ -40,7 +40,7 @@ function iconMarkup(name: string): string {
 /** An .mp4 every browser plays, out of JPEG pictures. */
 async function writeMp4(pictures: Readable, target: string, fps: number): Promise<void> {
   const run = spawn(process.env.FFMPEG ?? 'ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', fps.toString(), '-i', '-',
-    '-vf', 'scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p', '-an', '-c:v', 'libx264', '-preset', 'slow', '-crf', '26', '-x264-params', 'aq-mode=3:deblock=-1,-1',
+    '-vf', 'scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p', '-an', '-c:v', 'libx264', '-preset', 'slower', '-crf', '31', '-x264-params', 'aq-mode=3:qcomp=0.5',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', target], { stdio: ['pipe', 'inherit', 'inherit'] });
   const ended = new Promise<number | null>((done, fail) => { run.on('error', fail); run.on('close', done); });
   run.stdin.on('error', () => undefined);
@@ -70,6 +70,8 @@ export async function drawReel(reel: Reel): Promise<void> {
   const waiting = new Map<number, { readonly body: Buffer; readonly taken: () => void }>();
   let next = 0;
   const pictures = new Readable({ read: () => { flush(); } });
+  // Whoever broke off says why; without a listener the stream's own error would end the program.
+  pictures.on('error', () => undefined);
   const flush = (): void => {
     for (let own = waiting.get(next); own; own = waiting.get(next)) {
       waiting.delete(next);

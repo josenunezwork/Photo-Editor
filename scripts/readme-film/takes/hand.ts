@@ -4,6 +4,9 @@ import type { Stage } from '../stage';
 /** A project of real-looking products, one photo each. */
 export const PRODUCTS = ['cat-sneaker', 'cat-lamp', 'cat-mug', 'cat-basket', 'cat-candle', 'cat-cushion', 'cat-bowl', 'cat-vase'] as const;
 
+/** On the status bar: here the pointer covers nothing and brings up no tip. */
+export const ASIDE = { x: 300, y: 790 } as const;
+
 export async function menu(s: Stage, name: string, item: RegExp): Promise<void> {
   await s.click(s.role('menuitem', name));
   await s.pause(450);

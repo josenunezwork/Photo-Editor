@@ -1,5 +1,6 @@
 // Looks and live adjustments on the mountain lake, and the README's first picture.
 import type { Stage } from '../stage';
+import { ASIDE } from './hand';
 import type { Clip, Still, Take } from './types';
 
 /** Turns the wheel over the Adjust panel the way a hand does, in small steps. */
@@ -59,6 +60,63 @@ export const takes: Record<string, Take> = {
       await s.pause(1900);
     },
   },
+  /** A headline is typed over the evening lake, goes behind the mountain with one press on it, and rises from there. */
+  peak: {
+    scheme: 'dark',
+    models: true,
+    prepare: async (s) => {
+      await s.openPhoto('alpine-lake');
+      await s.idle();
+      await evening(s);
+      await s.key('t');
+      await s.pause(500);
+      await s.click(s.role('button', 'Hints off'), 0);
+      await setNumber(s, 'Text font size', 340);
+      await s.page.getByText('Hints are off').waitFor({ state: 'hidden' });
+      await s.hover(ASIDE, 0);
+      await s.idle();
+      await s.tidy();
+    },
+    play: async (s) => {
+      await s.pause(400);
+      await s.mark('dusk', await s.photoBox());
+      await s.click(await s.photo(0.056, 0.32), 800);
+      await s.mark('type');
+      await s.type('STILLWATER', 85);
+      await s.mark('typed');
+      await s.pause(350);
+      await s.key('Meta+Enter');
+      await s.pause(500);
+      const letter = await s.photo(0.105, 0.42);
+      await s.hover(letter, 450);
+      await s.page.mouse.click(letter.x, letter.y, { button: 'right' });
+      await s.pause(600);
+      await s.mark('menu');
+      await s.click(s.role('menuitem', /^Put Behind/), 600, { fx: 0.3 });
+      await s.pause(300);
+      await s.mark('press');
+      await s.click(await s.photo(0.62, 0.42), 900);
+      await s.mark('pressed');
+      await s.page.getByText('The layer now stands behind it').first().waitFor({ timeout: 30_000 });
+      await s.mark('behind');
+      await s.pause(700);
+      // It rises from behind the mountain to where it stands in the first picture.
+      await s.key('v');
+      await s.hover(letter, 700);
+      await s.pause(200);
+      await s.mark('raise');
+      await s.drag([letter, { x: letter.x, y: letter.y - 75 }], 1300);
+      await s.mark('raised');
+      await s.pause(400);
+      await s.key('h');
+      await s.hover(ASIDE, 800);
+      await s.mark('done');
+      await s.page.getByText('The layer now stands behind it').first().waitFor({ state: 'hidden', timeout: 30_000 });
+      await s.pause(400);
+      await s.mark('clear');
+      await s.pause(2400);
+    },
+  },
 };
 
 /** Types a value into a labelled field and applies it. */
@@ -67,6 +125,15 @@ async function setField(s: Stage, label: string | RegExp, value: number): Promis
   await s.type(value.toString(), 0);
   await s.key('Enter');
   await s.pause(250);
+}
+
+/** The same in the bar of the tool in hand. */
+async function setNumber(s: Stage, label: string, value: number): Promise<void> {
+  await s.click(s.role('spinbutton', label), 0);
+  await s.key('Meta+a');
+  await s.type(value.toString(), 0);
+  await s.key('Enter');
+  await s.pause(300);
 }
 
 async function addAdjustment(s: Stage, kind: string, name: string): Promise<void> {
@@ -84,6 +151,24 @@ async function rename(s: Stage, layer: string, name: string): Promise<void> {
   await s.key('Enter');
   await s.pause(300);
   await s.tidy();
+}
+
+/** Off camera: the lake graded to dusk with one slider and one curve, and white as the color for words. */
+async function evening(s: Stage): Promise<void> {
+  await s.click(s.role('button', 'Add'), 0);
+  await s.pause(500);
+  await s.type('vibrance', 0);
+  await s.pause(500);
+  await s.key('Enter');
+  await s.slide(s.role('slider', 'Vibrance'), [0.72], 200, 0);
+  await addAdjustment(s, 'Curves', 'Dusk');
+  const curve = await s.box(s.page.getByLabel('Curve editor'));
+  const at = (x: number, y: number) => ({ x: curve.x + curve.width * x, y: curve.y + curve.height * y });
+  await s.drag([at(0.75, 0.25), at(0.75, 0.42)], 300);
+  await s.drag([at(0.25, 0.8), at(0.25, 0.8)], 100);
+  await s.tidy();
+  // White words: the text tool takes the foreground color.
+  await s.click(s.role('button', /^Swap/), 0);
 }
 
 interface Words { readonly text: string; readonly size: number; readonly weight: number; readonly x: number; readonly y: number }
@@ -126,20 +211,7 @@ export const stills: Record<string, Still> = {
     prepare: async (s) => {
       await s.openPhoto('alpine-lake');
       await s.idle();
-      await s.click(s.role('button', 'Add'), 0);
-      await s.pause(500);
-      await s.type('vibrance', 0);
-      await s.pause(500);
-      await s.key('Enter');
-      await s.slide(s.role('slider', 'Vibrance'), [0.72], 200, 0);
-      await addAdjustment(s, 'Curves', 'Dusk');
-      const curve = await s.box(s.page.getByLabel('Curve editor'));
-      const at = (x: number, y: number) => ({ x: curve.x + curve.width * x, y: curve.y + curve.height * y });
-      await s.drag([at(0.75, 0.25), at(0.75, 0.42)], 300);
-      await s.drag([at(0.25, 0.8), at(0.25, 0.8)], 100);
-      await s.tidy();
-      // White words: the text tool takes the foreground color.
-      await s.click(s.role('button', /^Swap/), 0);
+      await evening(s);
       await addWords(s, { text: 'First light on the lake', size: 64, weight: 500, x: 150, y: 205 });
       await addWords(s, { text: 'STILLWATER', size: 340, weight: 800, x: 140, y: 305 });
       await putBehind(s, await s.photo(0.15, 0.26), await s.photo(0.62, 0.42));

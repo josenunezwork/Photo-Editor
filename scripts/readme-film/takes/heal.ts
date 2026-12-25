@@ -1,6 +1,6 @@
 // An old print is healed: scratches, a corner crease and dust, then its colours.
 import type { Stage } from '../stage';
-import { menu } from './hand';
+import { ASIDE, menu } from './hand';
 import type { Clip, Still, Take } from './types';
 
 type Spot = readonly [number, number];
@@ -78,7 +78,8 @@ export const takes: Record<string, Take> = {
       await s.mark('dust');
       await menu(s, 'Image', /^Auto Color/);
       await s.mark('auto');
-      await s.pause(1800);
+      await s.hover(ASIDE, 600);
+      await s.pause(1200);
       await s.mark('restored');
       await s.page.keyboard.down('Backslash');
       await s.pause(1400);

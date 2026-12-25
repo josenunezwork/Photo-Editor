@@ -1,6 +1,6 @@
 // Curly hair on a new background: Select Subject, the Hair Brush, Mend Cut-Out and a backdrop colour picked live.
 import type { Stage } from '../stage';
-import { menu } from './hand';
+import { ASIDE, menu } from './hand';
 import type { Clip, Still, Take } from './types';
 
 type Points = readonly (readonly [number, number])[];
@@ -90,7 +90,7 @@ export const takes: Record<string, Take> = {
       await s.click(s.role('button', 'Keep'), 500);
       await s.role('button', 'Keep').waitFor({ state: 'hidden' });
       await s.key('Meta+d');
-      await s.hover(await s.photo(0.2, 0.75), 600);
+      await s.hover(ASIDE, 600);
       await s.mark('kept');
       await s.pause(4000);
     },
