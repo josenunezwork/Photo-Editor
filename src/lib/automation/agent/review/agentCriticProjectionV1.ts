@@ -11,8 +11,7 @@ import {
 } from './agentCriticCalibrationV1';
 
 /*
- * CR8 (`.codex/cr8-the-critics-speak.md` § 3.1) — the shared critic projection:
- * evidence before personality. Every bare § below is a section of that spec.
+ * The shared critic projection: evidence before personality.
  *
  * Every CR8 surface (the frame voices, the editor Guard line, the Jobs
  * digest) ranks and filters the same eight local findings, and none of them
@@ -78,7 +77,7 @@ export interface AgentCriticProjectionRowV1 {
  * `codeOrder` is the evaluator's declared code order. It is a member rather
  * than something this module reads off `thresholdBpByCode`, because reading
  * order off an object means `Object.keys`, and object enumeration order is
- * exactly the kind of accidental ranking § 3.1 rule 5 forbids.
+ * exactly the kind of accidental ranking this module exists to prevent.
  */
 export interface AgentCriticRuntimeAdapterV1 {
   readonly codeOrder: readonly AgentEditCriticCodeV1[];
@@ -230,8 +229,8 @@ export interface AgentEditCriticModuleShapeV1 {
    * The derived tone-banding trigger: three newly empty interior bins times the
    * 625 bp each bin spans. It is a shipped export rather than a product this
    * module computes, because the bin span is the evaluator's private number and
-   * a copy of either factor here would be the second threshold source § 3.1
-   * exists to prevent.
+   * a copy of either factor here would be a second threshold source, free to
+   * drift from the first.
    */
   readonly TONE_BANDING_TRIGGER_BP: number;
   readonly evaluateAgentEditCriticsV1: (

@@ -49,7 +49,7 @@ _rct_DETAIL_BELOW, _rct_SURFACE_ABOVE, _rct_MIN_SURFACE = 0.2, 0.45, 0.05
 _rct_GROW_SATURATION, _rct_GROW_HUE = 0.6, 0.04
 # Kept-detail edges: how far outside a protect mask's edge pixels are unmixed (8-connected), the radius of the windows that
 # set the local surface and kept colours, and when two colours are too close to unmix or a pixel is not a mix of them.
-# Measured in .codex/gia-rough-edges.md (Lane 3).
+# Measured on product photos.
 _rct_BAND_OUT, _rct_SURFACE_RADIUS, _rct_KEPT_RADIUS = 2, 4, 2
 _rct_HARDWARE_OUT = 3
 _rct_MIN_APART, _rct_MAX_RESIDUAL, _rct_MAX_STRAY, _rct_MIN_COVER, _rct_NOISE = 0.05, 0.35, 0.1, 0.05, 2.0
@@ -58,11 +58,11 @@ _rct_MIN_APART, _rct_MAX_RESIDUAL, _rct_MAX_STRAY, _rct_MIN_COVER, _rct_NOISE = 
 # of adjoining pixels that look like it and unlike the surface; the fit of the two-colour mix is smoothed along a
 # boundary with a Gaussian of _rct_ALONG px; a fleck is more than _rct_FLECK L* beyond both colours either side; a
 # background pixel with less than _rct_FAINT surface share is left exactly as it was.
-# Measured in .codex/gia-rough-edges.md (Lane 4).
+# Measured on product photos.
 _rct_OUTER_IN, _rct_OUTER_OUT, _rct_OUTER_RADIUS, _rct_EXTEND, _rct_ALONG, _rct_FLECK, _rct_FAINT = 2, 3, 5, 3, 1.5, 6.0, 0.05
 # Texture: the lightness above a Gaussian low-pass of _rct_TEXTURE px, its outliers (seams, piping) beyond _rct_KNEE robust
 # standard deviations left to the shading, a pixel never darkened below _rct_FLOOR of its lightness, and the reported ratio
-# read above a low-pass of _rct_GRAIN px. Measured in .codex/gia-rough-edges.md (Lane 5).
+# read above a low-pass of _rct_GRAIN px. Measured on product photos.
 _rct_TEXTURE, _rct_KNEE, _rct_FLOOR, _rct_GRAIN = 5.0, 12.0, 0.5, 2.5
 _rct_WHITE = _rct_np.array([0.95047, 1.0, 1.08883], _rct_np.float64)
 _rct_TO_XYZ = _rct_np.array([[0.4124564, 0.3575761, 0.1804375], [0.2126729, 0.7151522, 0.0721750], [0.0193339, 0.1191920, 0.9503041]], _rct_np.float64)

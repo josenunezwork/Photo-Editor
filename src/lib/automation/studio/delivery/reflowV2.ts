@@ -16,8 +16,7 @@
  * scales by `min(Wt,Ht)/min(Ws,Hs)`. That divergence is reported as
  * `geometryScaleBp` and `typeScaleBp` and checked by the `type-scale-divergence`
  * class; rescaling the type scale to match would hide a design decision inside a
- * resize. See `.codex/dt7-delivery-matrix.md` § "Frames scale by the contain
- * ratio; the type divergence is measured".
+ * resize.
  *
  * Round the EDGES, never the offset and the extent. V2 permille is quantized to
  * 10, so rounding `x` and `width` independently can add 10 permille to

@@ -6,7 +6,7 @@ Superseded 2026-11-13 by [ADR 0101](0101-ask-only-ai-surface.md) for the retired
 
 Accepted for implementation, 2026-09-12, under the owner's explicit request for a
 one-prompt autonomous mode. Symbol AP-A is assigned 0087 by the committed
-[AUTOPILOT1 program schedule](../../.codex/autopilot1-one-prompt-mode.md#architecture-and-adr-schedule).
+AUTOPILOT1 program schedule (`.codex/autopilot1-one-prompt-mode.md` § Architecture and ADR schedule).
 Root reconciled the existing programs and reservations before this assignment;
 siblings may not reuse it. Product runs require their own initial submit.
 
