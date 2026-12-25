@@ -77,7 +77,7 @@ function onOffWords(command: PaletteCommand): string {
 const PAIRED_LABEL = /^(\p{L}+)(?:-| \/ )(\p{L}+)$/u;
 /** Variations on a command, listed after the command itself. */
 const VARIATION_GROUPS = new Set(['Look Presets', 'Layer Effects Presets', 'Type Style Presets', 'Tool Options']);
-/** "Copy History Summary" and "Clear History" act on the thing; "history" alone asks for the thing. */
+/** "Copy History Summary", "Clear History" and "Hide History Panel" act on the thing; "history" alone asks for the thing. */
 const ACTS_ON_THE_THING = new Set(['copy', 'clear', 'delete', 'reset']);
 /** Every tool carries these two keywords; its own other names follow them. */
 const TOOL_KEYWORDS = new Set(['tool', 'select']);
@@ -149,7 +149,7 @@ function indexCommand(command: PaletteCommand, index: number, title: string): In
     chord: command.shortcut ? shortcutChord(command.shortcut, true) : null,
     variation: VARIATION_GROUPS.has(command.group),
     refused: !command.enabled && commandPaletteSharedNeed(command.disabledReason ?? null) === null,
-    actsOnTheThing: ACTS_ON_THE_THING.has(titleWords[0]?.text ?? ''),
+    actsOnTheThing: ACTS_ON_THE_THING.has(titleWords[0]?.text ?? '') || HIDE_PANEL_LABEL.test(command.title),
     shape: titleWords.length === 1 ? 0 : KEYWORD_CONNECTOR_TOKENS.has(titleWords[1]?.text ?? '') ? 1 : 2,
   };
 }

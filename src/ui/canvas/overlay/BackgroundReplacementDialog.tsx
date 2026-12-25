@@ -6,7 +6,7 @@ import { MendAdd } from '@/ui/icons/glyphs/mend';
 
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
 import type { CutoutDoubt } from '@/tools/paint/cutoutMend';
-import { cutoutDoubtLine } from '@/ui/canvas/segmentation-lazy/cutoutMendCopy';
+import { cutoutDoubtLine } from './cutoutDoubtLine';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { ColorSwatch, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';

@@ -1,5 +1,3 @@
-import type { CutoutDoubt } from '@/tools/paint/cutoutMend';
-
 export const CUTOUT_MEND_COPY = {
   title: 'Mend Cut-Out',
   photo: 'Cut-out on the photo. Click a product to keep or drop it, or paint with the brush. Enter keeps it, Escape closes.',
@@ -24,16 +22,3 @@ export const CUTOUT_MEND_COPY = {
   looking: 'Looking for the product there',
   notFound: 'Nothing stands out there. Paint it in with Add.',
 } as const;
-
-/** One line that says what the app doubts, and what to do about it on the photo. */
-export function cutoutDoubtLine(doubt: CutoutDoubt): string {
-  switch (doubt.kind) {
-    case 'parts': return `${doubt.count.toLocaleString()} separate parts were found. Click the product you mean.`;
-    case 'several': return 'More than one product was found. Click the one you mean.';
-    case 'nothing': return 'No product was found. Click it, or paint it in.';
-    case 'all': return 'Almost the whole photo is kept. Brush away the background.';
-    case 'little': return 'Very little is kept. Paint in what is missing.';
-    case 'edge': return 'The cut-out runs off the edge of the photo. Check that side.';
-    case 'unsure': return 'This cut-out may be wrong. Check its edge.';
-  }
-}
