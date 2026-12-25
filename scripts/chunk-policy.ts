@@ -189,6 +189,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/layeredExportReportReference.ts',
     'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
+  // The top bar holds the seat; the picture in it arrives after the photo.
+  'menu-rare-drag-out': [
+    'src/ui/canvas/hooks/dragOutFile.ts',
+    'src/ui/layout/PhotoDragOut.tsx',
+    'src/ui/layout/photoDragOutCopy.ts',
+  ],
   'menu-rare-openraster': ['src/lib/project/openRaster.ts'],
   // Opens what fits of a document that is too large to open whole.
   'menu-rare-oversized-open': [

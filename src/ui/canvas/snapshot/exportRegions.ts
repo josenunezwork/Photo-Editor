@@ -199,27 +199,28 @@ export function clippedIntegerBounds(rect: RectShape, width: number, height: num
 }
 
 export function opaquePixelBounds(pixels: { width: number; height: number; data: Uint8Array | Uint16Array }): RectShape | null {
-  let minX = pixels.width;
-  let minY = pixels.height;
-  let maxX = -1;
-  let maxY = -1;
-
-  for (let y = 0; y < pixels.height; y += 1) {
-    for (let x = 0; x < pixels.width; x += 1) {
-      if ((pixels.data[(y * pixels.width + x) * 4 + 3] ?? 0) === 0) {
-        continue;
-      }
-
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-    }
+  const { data, height, width } = pixels;
+  // Inwards from each edge, so a layer that fills the photo costs one look at its border.
+  const firstInRow = (y: number, end: number): number => {
+    let x = 0;
+    while (x < end && data[(y * width + x) * 4 + 3] === 0) x += 1;
+    return x;
+  };
+  let minY = 0;
+  while (minY < height && firstInRow(minY, width) === width) minY += 1;
+  if (minY === height) return null;
+  let maxY = height - 1;
+  while (firstInRow(maxY, width) === width) maxY -= 1;
+  let minX = width;
+  let maxX = 0;
+  for (let y = minY; y <= maxY; y += 1) {
+    minX = firstInRow(y, minX);
+    let x = width - 1;
+    while (x > maxX && data[(y * width + x) * 4 + 3] === 0) x -= 1;
+    maxX = x > maxX ? x : maxX;
   }
 
-  return maxX >= minX && maxY >= minY
-    ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }
-    : null;
+  return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
 }
 
 export function layerBoundsForExport(document: EditorDocument, includedIds: ReadonlySet<string>): RectShape {
@@ -257,10 +258,15 @@ export function cropReadbackPixels(pixels: ReadbackPixels, rect: RectShape): Rea
 
 const ASYNC_FALLBACK_STRIP_PIXELS = 2_097_152;
 
-/** Reads full-document exports asynchronously through pipelined PBO readback so input stays responsive. */
+/** Reads whole photos and single layers asynchronously through pipelined PBO readback so input stays responsive. */
 export async function scopedExportPixelsAsync(
   compositor: Compositor, document: EditorDocument, scope: ExportScope, isCurrent: () => boolean,
 ): Promise<ReadbackPixels> {
+  if (scope === 'active-layer' && typeof compositor.readCompositePixelsSrgbAsync === 'function') {
+    const { isolated, includedIds } = isolatedActiveLayerDocument(document);
+    const pixels = await scopedExportPixelsAsync(compositor, isolated, 'document', isCurrent);
+    return cropReadbackPixels(pixels, opaquePixelBounds(pixels) ?? layerBoundsForExport(document, includedIds));
+  }
   if (scope !== 'document') {
     return scopedExportPixels(compositor, document, scope);
   }

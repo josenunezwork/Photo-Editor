@@ -133,6 +133,10 @@ export interface InteractiveExportRequest extends ExportRequest {
   maxBytes?: number;
   metadata?: ExportMetadata;
   sourceExpectation?: ExportSourceExpectation;
+  /** Receives the finished file instead of the browser's downloads: no save, no notice, no recent entry. */
+  takeFile?: (file: { readonly blob: Blob; readonly fileName: string; readonly width: number; readonly height: number }) => void;
+  /** With scope `active-layer` and `takeFile`: this layer, shown or hidden, instead of the active one. */
+  layerId?: string;
   /**
    * Output bit depth (ADR 0017). 16 is honored for TIFF at native scale on a
    * float-capable engine only; human-only — the automation `ExportRequest`
