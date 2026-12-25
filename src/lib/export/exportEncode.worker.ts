@@ -3,7 +3,8 @@ import { encodeExportSample } from './previewEstimate';
 import { exportResamplePlan, resampleExportPixels } from './exportResample';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './exportEncoders';
+import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
+import { encodeDeepPixelsToBlob, encodePixelsToBlob, setWebpEncoder } from './exportEncoders';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
 import type { PixelBuffer } from './exportFormats';
 import { isRecord } from '@/lib/guards';
@@ -43,6 +44,12 @@ async function ensureMozjpegRegistered(options: EncoderRequest['options']): Prom
     console.warn('High-compression JPEG could not be loaded; exporting with the standard JPEG encoder.', error);
   }
 }
+
+// Safari's canvas writes no WebP. Its encoder (`export-webp`, 134 kB with its wasm) is fetched here when the first one is wanted there.
+setWebpEncoder(async (...pixels) => {
+  const { encodeWebp } = await import('./webpEncode').catch((cause: unknown) => { throw new Error(EXPORT_DELIVERY_COPY.webpNotLoaded, { cause }); });
+  return encodeWebp(...pixels);
+});
 
 const scope = globalThis as unknown as {
   onmessage: ((event: MessageEvent<EncoderRequest>) => void) | null;

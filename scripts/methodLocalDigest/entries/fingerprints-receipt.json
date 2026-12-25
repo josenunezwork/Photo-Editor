@@ -1,14 +1,14 @@
 {
-  "base": "c4a9799df58b454c60af6c8fbf0ec184c745261baee0aa91a95cce5cdd254c3f",
-  "result": "7ba3d64ed50d146da8aa6ef6ed50fcaf665c8cc458bf06a594275ed121aa7691",
+  "base": "3b27056f3acc00289a35741e33ad7e5ea71732b6f7247ca066c23855705219e1",
+  "result": "1fba2195a9bd2e960153e6c27a1be7e9b409cb593cb057337567cf4de3e7d760",
   "declarations": [
     {
-      "lane": "mb-u5-fixmatch",
+      "lane": "mb-u5-fixproj",
       "files": [
-        "src/lib/pixelOps/filtersWasm.ts"
+        "src/lib/automation/recipe/recipeValidation.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the Match Color wrapper and its export match_color_rgba are gone; no Look calls them. filters.wasm was rebuilt from the same source without that function. Median, retinex, resize, NLM, Kuwahara, TV, anisotropic, XDoG, bilateral, SLIC, CLAHE, Catmull-Rom, detail-transfer composite and harmonic SOR gave the same bytes with the old and the new file on a smooth and a noisy picture, and inpaintSource.wasm.test.ts proves the patch search against JS bit for bit."
+      "reason": "Only the upper limit of a text step's size moved, from 400 to 2000 px, and its refusal sentence now names the two limits from their constants. The check returns no value into a recipe: one that was accepted before is accepted with the same steps, and a text step over 400 px was refused, so no saved Look can hold one. Every saved Look reads and renders the same."
     }
   ]
 }

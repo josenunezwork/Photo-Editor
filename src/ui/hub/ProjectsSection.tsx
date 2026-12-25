@@ -1900,16 +1900,16 @@ export function ProjectsSection() {
                           )}
                         </div>
                         <div className="flex min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-start gap-1.5">
                             {remote.colorTag ? (
                               <span
                                 aria-label={`Color label ${remote.colorTag}`}
-                                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
                                 role="img"
                                 style={{ backgroundColor: PROJECT_COLOR_HEX[remote.colorTag] }}
                               />
                             ) : null}
-                            <span className="min-w-0 truncate text-[13px] font-medium text-primary" title={remote.name}>{remote.name}</span>
+                            <span className="line-clamp-2 min-w-0 break-words text-[13px] font-medium leading-[18px] text-primary" title={remote.name}>{remote.name}</span>
                           </div>
                           <div className="numeric flex items-center justify-between gap-2 text-[11px] text-secondary">
                             <span>{remote.status === 'readable'

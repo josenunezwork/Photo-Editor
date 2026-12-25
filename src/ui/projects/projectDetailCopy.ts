@@ -307,6 +307,9 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   deliveryNothingToUndo: 'Nothing to undo: these photos were settled again since.',
   photosUndone: 'Earlier photos restored.',
   photosNothingToUndo: 'Nothing to undo: these photos were saved again since.',
+  removalNotUndone: 'Removing photos can’t be undone.',
+  /** `step` is the action's name as Edit says it. */
+  removalNotUndoneThen: (step: string) => `Removing photos can’t be undone. The next Undo takes back “${step}”.`,
   redone: (action: string) => `${action} done again.`,
   redoChanged: 'Nothing redone: something in this step changed since.',
   namesUndone: 'Earlier names restored.',

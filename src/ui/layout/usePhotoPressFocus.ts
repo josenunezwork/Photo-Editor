@@ -32,7 +32,8 @@ function onPhotoArrived(framesLeft = 60): void {
     if (busy || useEditorStore.getState().hubOpen || hasOpenModalLayer()) return;
     // The frame opens with the render that follows the change, which on a large photo is not the next one.
     if (workspace.closest('[inert]')) { if (framesLeft > 0) onPhotoArrived(framesLeft - 1); return; }
-    workspace.focus({ preventScroll: true });
+    // Without the ring: a save also ends here, and Cmd+S must not draw a line round the photo.
+    workspace.focus(CANVAS_PRESS_FOCUS);
   });
 }
 

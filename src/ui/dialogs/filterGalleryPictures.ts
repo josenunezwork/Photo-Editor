@@ -15,7 +15,7 @@ import { pictureFrame, type AdjustmentPictureFrame } from '@/ui/panels/adjust/us
 import { SmallPictureShelf, useSmallPhotoPictures, useSmallPicture } from '@/ui/panels/adjust/useSmallPhotoPictures';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
-import { previewWorkerMethod, scaleFilterPreviewParams } from './filterDialogPreviewParams';
+import { scaleFilterPreviewParams } from './filterDialogPreviewParams';
 import { filterStartValues, markGrowth } from './filterPatternSize';
 
 /** A picture's box in CSS pixels; `aspect-[5/3]` on the tile. */
@@ -88,7 +88,7 @@ const PICTURE_PARAMS: Readonly<Record<string, EditorCommandParameters>> = {
   oilPaintImage: { radius: 5, tensorRadius: 2 },
   pixelArtImage: { targetSize: 48 },
   quantizeColors: { colors: 6 },
-  stippleImage: { density: 0.2, dotRadius: 0.9 },
+  stippleImage: { density: 0.01, dotRadius: 0.8 },
   superpixelMosaic: { regionSize: 12 },
   surfaceBlur: { radius: 6, rangeSigma: 60 },
   tvDenoise: { iterations: 40, lambda: 40 },
@@ -156,7 +156,7 @@ export function useFilterGalleryPictures(actions: CanvasActions | null, document
       for (const method of [...waiting]) {
         const params = pictureParams(method, markGrowth(document), Math.max(document.width, document.height), Math.max(width, height));
         const outcome = await host.run({
-          coverage, height, identity: host.nextIdentity('filter-gallery', method, 0), method: previewWorkerMethod(method, params), params,
+          coverage, height, identity: host.nextIdentity('filter-gallery', method, 0), method, params,
           pixels: new Uint8ClampedArray(plain.data), width,
         });
         if (stop.signal.aborted) return;

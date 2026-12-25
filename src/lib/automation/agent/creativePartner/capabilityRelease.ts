@@ -102,10 +102,9 @@ export const CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1: readonly CreativeAssig
     Object.hasOwn(CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1, kind) && !(CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 as readonly string[]).includes(kind)));
 
 /**
- * S1 tier two. Receipts: `experiments/cp10/native-product-report.md` § "S1 tier two — 24 MP" and
- * the checked-in run records under `experiments/cp10/receipts/`, produced by the CP10 product
- * harness running the real adapter, Compositor and History at 4000x3000 and then 6000x4000 on both
- * backends.
+ * S1 tier two. Receipts: `experiments/cp10/native-product-report.md` § "S1 tier two — 24 MP", from
+ * the CP10 product harness running the real adapter, Compositor and History at 4000x3000 and then
+ * 6000x4000 on both backends.
  *
  * `maximumDimension` is 6000 because that is the widest edge measured, not the widest edge the GPU
  * would accept: a 24 MP source shaped 12000x2000 has no receipt and is outside the envelope.

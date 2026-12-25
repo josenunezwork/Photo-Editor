@@ -1306,6 +1306,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const batchExportReview = useProjectBatchExportReview(project.id, project.name);
   const familyUndoPort = useRef<ProductFamilyUndoPort>(null);
   const familyFocusPort = useRef<ProductFamilyFocusPort>(null);
+  const noStatusRow = useRef(false);
   const selection = useProjectDocumentSelection(project.id, project.documents, {
     claim: quick => {
       if (documentWorkRef.current) return false;
@@ -1318,6 +1319,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     families: familyUndoPort,
     // A Keep has its own Undo, never the page's: with nothing else to take back, say where it is.
     undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length) : null,
+    noticeCard: () => noStatusRow.current ? actions?.showToast ?? null : null,
   });
   const archive = useProjectArchiveWorkflow(project.id, project.createdAt, {
     reserveWork: selection.reserveWork,
@@ -3240,6 +3242,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // state that was never true); a photo this page's Keep took that still reads ready means they do not yet.
   const stageInputs = useKeepSettle(liveStageInputs, lastKeep?.ids.some(id => photoResolvedStates.get(id) === 'ready') ?? false);
   const stageModel = catalogueStage(stageInputs);
+  noStatusRow.current = !(askSet && askResults) && !projectStatusBandShown(stageModel);
   const sampleHint = useSampleTourHint(project, stageModel.stage, stageModel.primary?.kind === 'stop');
   // Lines inside the band's panel, under its row, each only when it has something to say (an empty seat keeps today's band).
   const roomShown = room.full || (room.showFits && room.fits !== null);

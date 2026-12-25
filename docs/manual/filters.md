@@ -249,9 +249,9 @@ applied result match exactly.
 | Edge Detect | Find high-contrast contours and turn them into an outline-style layer. | Strength (1.5, 0.1…6) |
 | Glow | Bloom bright areas with soft radius, strength, and threshold controls. | Radius (8), Strength (0.7), Threshold (0.4) |
 | Halftone | Translate tones into angled print-style dots with adjustable dot size. | Dot size (8 px), Angle (45°) |
-| Oil Paint | Smooth pixels into painterly strokes with a controllable sampling radius. | Radius (4, 1…6) |
+| Oil Paint | Smooth pixels into painterly strokes with a controllable sampling radius. | Radius (4, 1…16) |
 | CRT Scanlines *(also found as Scanlines (CRT))* | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0.4), Line size (2 px), RGB shift (1.5 px) |
-| Comic | Flatten color levels and emphasize edges for a comic-book treatment. | Levels (4, 2…8), Edge (2) |
+| Comic | Flatten the brightness into levels, keep each color, and draw dark outlines. | Levels (4, 2…8), Edge (2) |
 | Sketch | Turn luminance detail into a pencil-like drawn line treatment. | Strength (2, 0.2…5) |
 | Dither | Reduce tones into patterned steps for retro ordered-dither output. | Levels (3, 2…8) |
 | Lens Flare | Place a colored flare highlight with position, intensity, and size. | Position X (0.7), Position Y (0.3), Intensity (1), Size (1), Color (#fff0cc) |
@@ -264,8 +264,8 @@ applied result match exactly.
 | Operation | What it does | Parameters |
 | --- | --- | --- |
 | Twirl | Spin pixels around the center with controllable angle and radius. | Angle (180°, −720…720), Radius (0.6) |
-| Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. | Amplitude (10 px), Wavelength (40 px), Orientation (Horizontal / Vertical / Both) |
-| Waves | Ripple pixels outward in concentric rings from a center point. | Amplitude (10 px), Wavelength (40 px), Phase (0), Center X (0.5), Center Y (0.5) |
+| Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. A photo is mirrored at its frame, so no edge stays empty. | Amplitude (10 px), Wavelength (40 px), Orientation (Horizontal / Vertical / Both) |
+| Waves | Ripple pixels outward in concentric rings from a center point. A photo is mirrored at its frame, so no edge stays empty. | Amplitude (10 px), Wavelength (40 px), Phase (0), Center X (0.5), Center Y (0.5) |
 | Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (0.5, −1…1), Radius (0.6) |
 | Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Curvature (0), Edge curvature (0), Zoom (0), each −1…1 |
 | Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Curvature, Edge curvature, Zoom, X shift, Y shift, Brighten (each −100…100), Red fringe, Blue fringe (each −10…10) |
@@ -343,7 +343,7 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | Image ▸ Repair & Detail ▸ Local Contrast… *(also found as Adaptive Equalize (CLAHE))* | Contrast-Limited Adaptive Histogram Equalization (Zuiderveld 1994), applied to luma so hue and saturation do not shift | contrast limit 2.5, 8 × 8 tiles |
 | Image ▸ Repair & Detail ▸ Equalize | Global per-channel histogram equalization via the cumulative histogram; transparent pixels are excluded and left untouched | none |
 | Image ▸ Repair & Detail ▸ Dehaze… | Dark Channel Prior haze removal (He, Sun & Tang 2009) | patch radius 7, haze retention 0.95, smoothing radius 12 |
-| Image ▸ Repair & Detail ▸ Even Out Lighting… *(also found as Retinex (MSRCR))* | Multi-Scale Retinex with Color Restoration (Jobson et al. 1997) plus a simplest-color-balance tail clip; lifts shadow detail and neutralizes casts | scales 15/80/250, alpha 125, beta 46, clip 1 |
+| Image ▸ Repair & Detail ▸ Even Out Lighting… *(also found as Retinex (MSRCR))* | Reads the light on the photo as a smooth surface over its brightness and takes most of it out, so shaded parts and dark corners come up to the lit ones. Colors, white and black stay; a dark thing on a lighter ground stays dark | Strength 46, Color 125 (the photo's own), Contrast 1 |
 | Image ▸ Repair & Detail ▸ Denoise… *(also found as Denoise (Non-Local Means))* | Patch-similarity denoising (Buades et al. 2005) on the full-size pixels. Its strength follows the noise measured in the photo, and color noise is cleaned harder than lightness, so a photo without noise hardly changes | patch radius 2, search radius 5, Strength 32 (as much as was measured) |
 | Image ▸ Repair & Detail ▸ Flatten Noise… *(also found as Total Variation Denoise)* | ROF variational denoising via Chambolle's projection; flattens noise while keeping edges, giving a faintly cartoon finish | strength 14, 40 passes |
 | Image ▸ Repair & Detail ▸ Remove Specks… *(also found as Median Filter)* | Classic order-statistic rank filter; removes salt-and-pepper / impulse noise and dust that averaging denoisers smear | radius 1 (3 × 3 window) |
@@ -357,9 +357,9 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | Image ▸ Artistic ▸ Painterly… *(also found as Painterly (Anisotropic Kuwahara))* | Anisotropic Kuwahara (Kyprianidis et al. 2009): elliptical, structure-tensor-oriented sectors, so brush strokes bend around contours | radius 6, tensor radius 2, anisotropy 2 |
 | Image ▸ Artistic ▸ Ink Sketch… *(also found as Ink Sketch (XDoG))* | eXtended difference-of-Gaussians with a soft `tanh` threshold; hand-drawn ink / charcoal line art | sigma 1.2, k 1.6, sharpen 18, epsilon 0.5, phi 12 |
 | Image ▸ Artistic ▸ Crosshatch Sketch… | Tonal pen-and-ink crosshatching; darkness is built from the density of overlaid hatch sets at engraving angles | spacing 5 px, line width 1.2 px |
-| Image ▸ Artistic ▸ Stipple… *(also found as Stipple (Weighted Voronoi))* | Weighted Voronoi stippling (Secord 2002) with Lloyd relaxation; dots render onto white "paper" | internal working edge 360 px, density 5%, dot size 1.4 px, 6 passes |
+| Image ▸ Artistic ▸ Stipple… *(also found as Stipple (Weighted Voronoi))* | Black dots on white "paper", up to some 200,000 of them, close where the photo is dark. Error diffusion places them, and the passes spread them evenly | density 12%, 3 passes, dot size 1 px for each 1000 px of the photo |
 | Image ▸ Artistic ▸ CMYK Halftone… | Four process-ink dot screens at the classic offset angles (C 15°, M 75°, Y 0°, K 45°), composited subtractively on white. **A look, not a separation** — the result is RGB and the app has no CMYK output. | cell size 6 px |
-| Image ▸ Artistic ▸ Low Poly… | Bowyer–Watson Delaunay triangulation of a jittered grid plus edge points, each triangle flat-filled from its centroid | cell size 40, jitter 0.5, 1 edge point per cell, seed 1 |
+| Image ▸ Artistic ▸ Low Poly… | Bowyer–Watson Delaunay triangulation of points that lie close where there is detail and far apart on plain walls, and that follow outlines; each triangle takes the mean color of its middle | cell size 31 on large photos, jitter 50%, 1 edge point, seed 1 |
 | Image ▸ Artistic ▸ Cell Mosaic… *(also found as Superpixel Mosaic)* | SLIC superpixels (Achanta et al. 2012) recolored by region average — a stained-glass abstraction | cell size 28 px, compactness 12, 10 passes |
 | Image ▸ Artistic ▸ Pixel Sort… | Glitch-art luminance-span sorting; mid-tones melt into streaks while bright/dark structure anchors | horizontal, luma band 60–200, ascending |
 | Image ▸ Artistic ▸ Pixel Art… | Box-downscale to a small grid, median-cut adaptive palette, nearest-neighbor upscale | 128-cell long edge, 24 colors |
@@ -377,7 +377,7 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 
 | Command | What it needs | Algorithm |
 | --- | --- | --- |
-| Edit ▸ Find Specks… (also in the Healing Brush options) | An unlocked raster layer; a selection limits where it looks | Rings each speck, bit of lint, and short thin scratch on a calm surface. The slider goes from few to many, a click leaves one out, and **Clean** fills the rest with Content-Aware Fill as one undoable step. Pixels outside the rings stay as they are. Areas full of marks, such as print or stitching, are left alone. |
+| Edit ▸ Find Specks… (also in the Healing Brush options) | An unlocked raster layer; a selection limits where it looks | Rings each speck, bit of lint, hair, and short thin scratch on a calm surface. In a scan that is dusty all over it also rings larger dust, and dust on grass or gravel where it plainly stands out. The slider goes from few to many, a click leaves one out, and **Clean** fills the rest with Content-Aware Fill as one undoable step. Pixels outside the rings stay as they are. Areas full of marks, such as print or stitching, are left alone, and so are stars, lamps, and freckles. |
 | Edit ▸ Fill… (**Shift+Backspace**) | A layer or its mask; a selection limits it | Fills with the foreground or background color, black, white, 50% gray, a color of your own or what is around the selection, and shows it on the photo first. |
 | Edit ▸ Fill & Retouch ▸ Content-Aware Fill | An unlocked raster layer **and** a selection | On an empty layer above the photo it reads the picture below and leaves the photo as it is. Coarse-to-fine PatchMatch (Barnes et al. 2009): structure is found on a small copy, then real full-size pixels are copied and evened out at the edge. It looks at the selection plus a margin of 0.8 × its longest edge, from 64 to 768 px, seed 1. |
 | Edit ▸ Smooth Fill | An unlocked raster layer **and** a selection | Harmonic / Laplace fill at full size — the smoothest surface matching the surrounding boundary — with the grain of the photo around it. Best for scratches, wires, and small objects on smooth or gradient backgrounds, where a texture-copy fill would look busy. |
@@ -410,8 +410,7 @@ Two things follow from this, and both are deliberate:
   resampled result byte-exactly, so a soft-edged layer keeps its soft edge.
 - **The effect gets coarser on very large layers.** The fixed radii are in *working* pixels, so a
   6 px Kuwahara radius at a 1200 px working edge covers proportionally more of a 6000 px layer than
-  6 px would. Stipple behaves the same way through its own internal 360 px working edge. This is the
-  price of a bounded runtime, not a bug.
+  6 px would. This is the price of a bounded runtime, not a bug.
 
 Every other photo action runs at full resolution.
 
@@ -425,7 +424,8 @@ holds clear pixels. The other photo actions depend on the whole photo, so they h
 
 **Denoise** runs at full resolution too. Fine lightness noise on strong texture, such as leather or
 weave, is kept rather than risk the texture. A saved recipe's Denoise step keeps its earlier result,
-made on a 1024 px copy.
+made on a 1024 px copy. **Even Out Lighting**, **Stipple** and **Low Poly** steps in a recipe, and commands that name
+their settings, keep their earlier results too (Retinex, 6,000 dots at most, one grid over the whole photo).
 
 ## Choosing between similar-sounding entries
 
@@ -433,7 +433,7 @@ Several names appear in both halves of the catalog. They are different implement
 
 | If you want… | Effect node (live, editable) | Photo action (baked, fixed) |
 | --- | --- | --- |
-| A painterly look | **Filter ▸ Stylize ▸ Oil Paint** — axis-aligned Kuwahara, Radius 1–6 | **Image ▸ Artistic ▸ Painterly…** — oriented elliptical sectors that follow contours |
+| A painterly look | **Filter ▸ Stylize ▸ Oil Paint** — axis-aligned Kuwahara, Radius 1–16 | **Image ▸ Artistic ▸ Painterly…** — oriented elliptical sectors that follow contours |
 | Print dots | **Filter ▸ Stylize ▸ Halftone** — single-channel angled dots, dot size and angle | **Image ▸ Artistic ▸ CMYK Halftone…** — four rotated process-ink screens with rosette |
 | Dithering | **Filter ▸ Stylize ▸ Dither** — ordered dither into 2–8 levels | **Dither (Floyd–Steinberg)** (Search Commands) — error diffusion onto a 16-color adaptive palette |
 | Edge outlines | **Filter ▸ Stylize ▸ Edge Detect** — Sobel-magnitude strength knob | **Image ▸ Canny Edges…** — thinned, connected, hysteresis-linked single-pixel contours |
