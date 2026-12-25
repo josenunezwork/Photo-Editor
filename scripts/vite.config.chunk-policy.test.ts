@@ -1618,6 +1618,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/litBackdropCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/maskSanity.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/morphology.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/lib/marketplace/outlineFromPhoto.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/outlineSpecks.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/plainBackgroundCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/pointObjectParts.ts': ['segmentation-worker-math', 'marketplace-batch'],
@@ -2211,6 +2212,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
 const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/cornerGraphic.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFromPhoto.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
@@ -2802,6 +2804,7 @@ const IMAGE_TASK_METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/automation/generalImage/methodUnavailable.ts',
   'src/lib/marketplace/brandMarks.ts',
   'src/lib/marketplace/cornerGraphic.ts',
+  'src/lib/marketplace/outlineFromPhoto.ts',
   'src/lib/marketplace/outlineSpecks.ts',
 ];
 
