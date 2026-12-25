@@ -205,6 +205,11 @@ function DialogSurface({
           onKeyDownCapture={closeTooltip.wake}
           onPointerMove={closeTooltip.wake}
           onInteractOutside={(event) => {
+            // The opening card lies over the dialog that started the opening; focus moving there must not close it.
+            if (event.target instanceof Element && event.target.closest('[data-opening-wait]')) {
+              event.preventDefault();
+              return;
+            }
             preventDialogDismissal(dismissable, event);
             if (!dismissable) {
               onBlockedInteractOutside?.();

@@ -198,6 +198,8 @@ import { shapePathFromRect } from '@/model/VectorContent';
 import { rectCornerGrips, roundedRectOf } from '@/lib/vector/rectCorners';
 import { paintDraftShape } from './overlay/draftShapePainter';
 import { heldPlacementLines } from './hooks/placementSnap';
+import { useOpeningWait } from '@/ui/primitives/useOpeningWait';
+import { OpeningWaitCard, reachesOpeningWaitCard } from './OpeningWaitCard';
 import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
 import { useLaunchedFiles } from './hooks/useLaunchedFiles';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
@@ -1314,7 +1316,8 @@ export function CanvasView() {
   const { outline: { selectionBoundary, drawMarchingAnts, advanceSelectionBoundary }, loading: selectionOutlineLoading, failed: selectionOutlineFailed, retry: retrySelectionOutline } = useSelectionOutline(Boolean(document?.selection?.bounds || wandPreviewSelection?.bounds || displayedOverlayPreview?.bounds));
   const openingLabel = useOpeningDocumentLabel();
   // The Hub shows its own opening photo.
-  const busyLabel = workBusyLabel ?? (hubOpen ? null : openingLabel) ?? (selectionOutlineLoading ? selectionOutlineBusyLabel : null);
+  const openingWaitShown = useOpeningWait() !== null;
+  const busyLabel = workBusyLabel ?? (hubOpen || openingWaitShown ? null : openingLabel) ?? (selectionOutlineLoading ? selectionOutlineBusyLabel : null);
   const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
   const [transientDocumentPreviewState, setTransientDocumentPreviewState] = useState<{
     leaseToken: string;
@@ -1369,6 +1372,8 @@ export function CanvasView() {
         // Cancel Batch while a batch ran.
         || isLocalShortcutBoundary(event.target)
         || isLocalBlobDownloadActivation(event)
+        // A slow opening holds this same fence; its Cancel is the way out of it.
+        || reachesOpeningWaitCard(event)
         // Ask is keeping photos behind the project page, where Stop, scrolling and looking around stay in use.
         || hubKeepLetsThrough(event)
       ) {
@@ -7644,6 +7649,7 @@ export function CanvasView() {
     recentCaptureStatesRef,
     remapImportedProjectIds,
     runAsNewDocumentTab,
+    closeDocumentTab,
     switchDocumentTab,
     withTransientDocumentLease,
     setLoadedDocument,
@@ -9157,6 +9163,7 @@ export function CanvasView() {
         />
       ) : null}
     </section>
+    <OpeningWaitCard />
     {hubOpen ? (
       <LazySurfaceBoundary catches="defects" name="Projects" presentation="page"><ProjectHub
         activeTabId={activeDocumentTabId}

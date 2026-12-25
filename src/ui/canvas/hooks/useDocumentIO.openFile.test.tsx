@@ -11,6 +11,7 @@ import { recentAssetId } from '@/lib/library/libraryDb';
 import { createDocument } from '@/model/Document';
 import type { SavedViewport } from '@/model/EditorValueTypes';
 import { createRasterLayer } from '@/model/Layer';
+import { getOpeningWait, OPENING_SHOWN_AFTER_MS } from '@/lib/platform/openingWait';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
@@ -199,14 +200,14 @@ describe('opening a file that is already open', () => {
   });
 
   async function opened() {
-    const { latest, result, showToast } = editor();
+    const { compositor, latest, result, showToast } = editor();
     const disk: Disk = { bytes: await archive({ zoom: 1, panX: 0, panY: 0, fit: true }), lastModified: 1 };
     pick.mockResolvedValueOnce([handleOn(disk)]);
     await result.current.openFilePicker();
     const first = useDocumentTabsStore.getState().activeTabId!;
     const document = useEditorStore.getState().document!;
     useEditorStore.getState().commitDocumentChange('Rename', document, { ...document, name: 'Edited' });
-    return { disk, first, latest, result, showToast };
+    return { compositor, disk, first, latest, result, showToast };
   }
   const other = async (result: ReturnType<typeof editor>['result'], name = 'other.gimpshop') => {
     const disk = { bytes: await archive({ zoom: 1, panX: 0, panY: 0, fit: true }), lastModified: 1 };
@@ -292,6 +293,34 @@ describe('opening a file that is already open', () => {
     expect(tabs()).toHaveLength(2);
     expect(useDocumentTabsStore.getState().activeTabId).toBe(first);
     expect(useEditorStore.getState()).toMatchObject({ hubOpen: false, dirty: true, document: { name: 'Edited' } });
+  });
+
+  it('keeps the open photo and its pixels when a slow opening is cancelled, also when the file answers later', async () => {
+    const { compositor, disk, first, result, showToast } = await opened();
+    let answer!: () => void;
+    const late = read(disk, 'late.gimpshop');
+    const bytes = await late.arrayBuffer();
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(late, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { answer = () => { resolve(bytes); }; }));
+      const document = useEditorStore.getState().document;
+      const disposeAll = vi.spyOn(compositor.resources, 'disposeAll');
+      showToast.mockClear();
+      const opening = result.current.openFileByMode(late, 'open');
+      await vi.waitFor(() => { expect(answer).toBeTypeOf('function'); });
+      await vi.advanceTimersByTimeAsync(OPENING_SHOWN_AFTER_MS);
+      getOpeningWait()!.answer('cancel');
+      await expect(opening).resolves.toEqual({ opened: false });
+      answer();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(useDocumentTabsStore.getState()).toMatchObject({ activeTabId: first, busy: false });
+      expect(tabs()).toHaveLength(1);
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(disposeAll).not.toHaveBeenCalled();
+      expect(showToast).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stays on the tab in front when that is the file', async () => {

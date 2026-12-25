@@ -65,10 +65,6 @@ export function placeLayeredRefusalMessage(name: string): string {
   return `“${name}” has its own layers, so it can’t be placed as one. Your photo is unchanged.`;
 }
 
-export function recentAccessFallbackMessage(name: string): string {
-  return `Could not reopen “${name}” automatically. Choose the file again.`;
-}
-
 /** A decode failure the decoder explains plainly, where the generic "check it opens elsewhere" advice is wrong. */
 export type OpenDecodeReason = 'tiff-layout' | 'raw' | 'too-large' | 'raw-download' | 'heic-download' | 'tiff-download' | 'ora-download' | 'large-download';
 

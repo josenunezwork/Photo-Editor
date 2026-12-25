@@ -42,6 +42,7 @@ import {
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy, type RecoveryHoldReason } from '@/lib/platform/recoveryHold';
+import { beginOpening, OpeningCancelled, type OpeningWait } from '@/lib/platform/openingWait';
 import { announceReplacedFile, onFileReplacedElsewhere } from '@/lib/platform/replacedFiles';
 import { operationNotificationPolicy, quietNotificationPolicy, snapshotNotificationDetails, type NotificationTone, type ShowNotification } from '@/lib/platform/notifications';
 import {
@@ -105,8 +106,8 @@ import {
   projectDownloadName,
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
-import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
+import { createOpenFileResult, type CanvasActions, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -252,6 +253,26 @@ async function waitForDocumentIdle(tabIsBusy: () => boolean): Promise<boolean> {
     await new Promise<void>((done) => { setTimeout(done, 50); });
   }
   return !busy();
+}
+
+/** `work`, or a rejection as soon as the person cancels; `release` then frees what the late answer brings. */
+function raceReleasing<T>(wait: OpeningWait | undefined, work: Promise<T>, release: (late: T) => void): Promise<T> {
+  if (!wait) return work;
+  return wait.race(work).catch((error: unknown) => {
+    if (wait.signal.aborted) void work.then(release, () => undefined);
+    throw error;
+  });
+}
+
+/** Openings the person cancelled. Their decoders may still answer, after the tab they were for has gone. */
+const cancelledOpenings = new WeakSet<DocumentTransitionToken>();
+
+/**
+ * Call before anything a late answer could reach outside its own new layers: the published document, the selection
+ * texture, and above all `disposeAll`, which would take the pixels of the photo the person went back to.
+ */
+function refuseCancelledOpening(token: DocumentTransitionToken | undefined): void {
+  if (token && cancelledOpenings.has(token)) throw new OpeningCancelled();
 }
 
 export interface DocumentLifecyclePorts {
@@ -528,6 +549,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // image/Library/sample opened into that tab can never overwrite the old
       // `.gimpshop` file on its next Cmd+S. The project opener binds a fresh
       // handle only after this replacement succeeds.
+      refuseCancelledOpening(options?.transitionToken);
       documentFileHandlesRef.current.delete(activeDocumentTabIdRef.current);
       documentFileHandleDocumentsRef.current.delete(activeDocumentTabIdRef.current);
       // Before publication, so the menu's first read of this document already knows its file. A tab that opens
@@ -646,6 +668,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         try {
           await options.beforeRepairPublication?.();
           if (options.repairPublicationStillAllowed && !options.repairPublicationStillAllowed()) throw new Error('The document tab could not be opened.');
+          refuseCancelledOpening(transitionToken);
           flushSync(() => announceAskPhotoOpened(nextDocument.id));
           setLoadedDocument(nextDocument, {
             // A pasted picture is in no file: until it is saved, this tab holds the only copy.
@@ -699,7 +722,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // placed layer would retain and refuse before any texture exists. The
       // refusal throws like the neighbouring place guards, and every caller
       // surfaces the message as an error toast.
-      const placedSourceSize = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize, { keepPixels: true }));
+      const probing = decodeOrExplain(file, async () => (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize, { keepPixels: true }));
+      const placedSourceSize = await raceReleasing(options.placing, probing, (late) => { late.kept?.release(); });
       const placeAdmission = admitDocumentByteGrowth({
         beforeDocument: currentDocument,
         afterDocument: {
@@ -719,7 +743,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       const openedNotes = readOpenedImageNotes(file);
-      const { layer, warning } = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).decodeToLayer(
+      const decoding = decodeOrExplain(file, async () => (await import('@/lib/image/open')).decodeToLayer(
         file,
         compositor.resources,
         (layerId, source) => {
@@ -733,7 +757,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         // back so the decode reuses it instead of doing that work a second time.
         { maxTextureSize: compositor.caps.maxTextureSize, probe: placedSourceSize },
       )).finally(() => placedSourceSize.kept?.release());
+      const { layer, warning } = await raceReleasing(options.placing, decoding, (late) => { compositor.disposeLayerResource(late.layer.id); });
       const extraNotes = await openedNotes;
+      if (options.placing?.signal.aborted) {
+        compositor.disposeLayerResource(layer.id);
+        throw new OpeningCancelled();
+      }
+      options.placing?.keep();
       if (sourceDocumentEditIsActive()) {
         compositor.disposeLayerResource(layer.id);
         throw new FileOpenRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
@@ -912,6 +942,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       let unusableDepthLayers = 0;
 
       try {
+        refuseCancelledOpening(runtimeOptions.transitionToken);
         if (!tabTransitionRef.current) {
           compositor.resources.disposeAll();
         }
@@ -1038,6 +1069,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const createdResourceIds = new Set<string>();
 
       try {
+        refuseCancelledOpening(transitionToken);
         if (!tabTransitionRef.current) {
           compositor.resources.disposeAll();
         }
@@ -1146,6 +1178,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
       }
 
+      refuseCancelledOpening(transitionToken);
       if (!tabTransitionRef.current) {
         compositor.resources.disposeAll();
       }
@@ -1619,7 +1652,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       return false;
     }
 
+    // Work an automation run owns has no person waiting for it here; a restore, a repair and a copy show their own progress.
+    const opening = options.executionGateAlreadyOwned || options.transitionToken || options.retainBusyOnSuccess
+      || options.beforePending || options.onPermanentPublication ? null : beginOpening(suggestedTitle, 'queued');
     const transition = async (): Promise<boolean> => {
+      opening?.step('opening');
       // The Web Lock may have queued behind automation. Re-check the local
       // fences only after it is acquired, before taking a source snapshot.
       if (tabOperationBusyRef.current) {
@@ -1668,7 +1705,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // Acquire inside the unwind boundary: a throwing Zustand subscriber must
       // still release the transition token and every partially projected flag.
       acquireTabBusy();
-      await ensureRendererReady?.();
+      const rendererReady = ensureRendererReady?.();
+      await (rendererReady && opening ? opening.race(Promise.resolve(rendererReady)) : rendererReady);
       if (compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
       if (documentBefore) await hydratePagedDocument(documentBefore);
       const capacityOptions = options.allowSessionByteCeiling
@@ -1694,7 +1732,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         );
       }
 
-      await operation(transitionToken);
+      opening?.signal.throwIfAborted();
+      await (opening ? opening.race(operation(transitionToken)) : operation(transitionToken));
+      opening?.keep();
       const documentAfter = useEditorStore.getState().document;
 
       if (!documentAfter || documentAfter === documentBefore) {
@@ -1716,6 +1756,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       operationSucceeded = true;
       return true;
     } catch (error) {
+      // The decoder may still answer after this rollback; its token no longer opens anything.
+      if (opening?.signal.aborted) cancelledOpenings.add(transitionToken);
       try {
         if (options.preserveFailedPublication?.()) return false;
       } catch {
@@ -1761,7 +1803,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (documentBefore) await hydratePagedDocument(documentBefore);
       if (options.executionGateAlreadyOwned && error instanceof TextureLimitError) throw error;
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
-      if (!storageFailure && options.onFailure) {
+      if (!storageFailure && opening?.signal.aborted) {
+        // The person asked for this ending, so there is nothing to report.
+      } else if (!storageFailure && options.onFailure) {
         options.onFailure(error);
       } else if (!storageFailure && !options.takesFailure?.(error)) {
         const failureAction = options.failureAction?.(error);
@@ -1793,6 +1837,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     };
 
     let opened: boolean;
+    try {
     if (options.executionGateAlreadyOwned) {
       opened = await transition();
     } else {
@@ -1801,15 +1846,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         opened = await transition();
       } else {
         try {
-          opened = await automationExecutionGate.runExclusive(transition);
+          opened = await automationExecutionGate.runExclusive(transition, { signal: opening?.signal });
         } catch {
           // A lock advertised at capability-check time but rejected at acquisition
           // is a fail-closed condition: never retry the transition unlocked.
-          showToast(IO_COPY.openTab, 'error');
+          if (!opening?.signal.aborted) showToast(IO_COPY.openTab, 'error');
           if (options.failureFeedback) options.failureFeedback.reported = true;
           opened = false;
         }
       }
+    }
+    } finally {
+      opening?.end();
     }
     if (opened) {
       try { options.afterPublished?.(); } catch { /* Metadata observers cannot downgrade publication. */ }
@@ -1830,7 +1878,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           throw new Error('Open or create a document before placing an image.');
         }
         const before = useEditorStore.getState().document;
-        await openImage(file, 'place', options);
+        const placing = options.executionGateAlreadyOwned ? undefined : beginOpening(file.name);
+        try {
+          await openImage(file, 'place', { ...options, placing });
+        } catch (error) {
+          if (placing?.signal.aborted) return null;
+          throw error;
+        } finally {
+          placing?.end();
+        }
         const after = useEditorStore.getState().document;
         return Boolean(after && before && after !== before && after.id === before.id && after.revision > before.revision);
       };
@@ -1843,6 +1899,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
         }
         const opened = await placeImage();
+        if (opened === null) return false;
         if (!opened) showToast(PLACE_IMAGE_UNAVAILABLE_MESSAGE, 'error');
         return opened;
       };
@@ -4047,14 +4104,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     setLoadedDocument,
     showToast,
     snapshotRgbaToMask,
+    closeDocumentTab,
     switchDocumentTab,
     withTransientDocumentLease,
   } = ports;
-  const recentAccessNoticeRef = useRef<object | null>(null);
-  useLayoutEffect(() => () => {
-    recentAccessNoticeRef.current = null;
-  }, []);
-
+  /** Read when the notice's button is pressed; the openers are made after the one that shows it. */
+  const projectPhotoOpenersRef = useRef<Pick<CanvasActions, 'closeDocumentTab' | 'openFileByMode' | 'openLibrarySnapshotInTab' | 'showToast' | 'switchDocumentTab'> | null>(null);
   const tabShowingFile = useCallback((file: File, handle: FileSystemFileHandle | null | undefined): Promise<string | null> => (
     handle && switchDocumentTab ? findTabShowingFile(file, handle, documentTabsRef.current, activeDocumentTabIdRef.current, documentFileHandlesRef.current,
       (documentId) => getProjectDocumentLink(documentId) !== undefined || detachedProjectPhotos.has(documentId)) : Promise.resolve(null)
@@ -4123,6 +4178,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
         return createOpenFileResult(false);
       };
+      // Not for a batch, which would say it once per file.
+      const noteIfAlsoInProject = (opened: boolean): void => {
+        if (!opened || !handle || !projectPhotoOpenersRef.current || !options.goToOpenTab || mode !== 'open' || options.onOpenFailure) return;
+        void import('../alsoInProjectNotice').then((notice) => notice.noteAlsoInProject(handle, () => ({
+          ...projectPhotoOpenersRef.current!, canAddDocumentTab: hasDocumentTabCapacity(documentTabsRef.current),
+        }))).catch(() => undefined);
+      };
+      // A project archive shows its own progress.
+      const opening = options.executionGateAlreadyOwned || isProjectArchiveFileCandidate(file) ? null : beginOpening(file.name);
       try {
         if (file.size === 0) throw await explainedFailure(file, new Error('The file is empty.'));
 
@@ -4169,22 +4233,27 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           // A TIFF with Photoshop layers opens as those layers, as project ingest stores it. Every doubt the
           // reader has (and a document above this GPU's texture limit, which the flat path can resize)
           // opens the flat first image exactly as before. Placing always takes the flat image.
-          const layeredTiff = mode === 'open' ? await readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0) : null;
+          const layeredTiff = mode === 'open' ? await (opening ? opening.race(readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0)) : readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0)) : null;
           if (layeredTiff) {
             const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken }, layeredTiff);
+            noteIfAlsoInProject(opened === true);
             return createOpenFileResult(opened === true);
           }
           const opened = await openImageInDocumentTab(file, mode, { ...options, recentCaptureToken });
+          noteIfAlsoInProject(opened === true);
           return createOpenFileResult(opened === true);
         }
         if (options.onOpenFailure) options.onOpenFailure(new UnsupportedOpenFile(file.name));
         else showToast(unsupportedOpenFileMessage(file), 'error');
         return createOpenFileResult(false);
       } catch (error) {
+        if (opening?.signal.aborted) return createOpenFileResult(false);
         if (options.onOpenFailure) options.onOpenFailure(error);
         else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name), file.name), 'error');
         return createOpenFileResult(false);
       } finally {
+        opening?.end();
+        if (opening?.signal.aborted) options.onCancelled?.();
         // The capture callback, not the presence of a File System Access
         // handle, is the only authority allowed to consume an admission. A
         // no-handle open can otherwise strand a token or suppress A's still
@@ -4228,12 +4297,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     let skipped = 0;
     const smallerCopies: string[] = [];
+    let cancelled = false;
 
     for (const { file, handle } of openable) {
+      // One Cancel ends the batch; the tabs already open stay.
+      if (cancelled) break;
       const batchOptions: BatchOpenFileOptions = {
         ...options,
         goToOpenTab: true,
         onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
+        onCancelled: () => { cancelled = true; },
         onOpenedSmallerCopy: (name) => { smallerCopies.push(name); },
       };
       if (isProjectArchiveFileCandidate(file)) {
@@ -4369,73 +4442,24 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // generic picker. Only the latest attempt may explain a remembered-access
   // failure; its notice ownership never revokes an admitted open or picker.
   const openRecentEntry = useCallback(async (entry: RecentFileEntry): Promise<void> => {
-    const name = entry.name;
-    const noticeIdentity = {};
-    recentAccessNoticeRef.current = noticeIdentity;
-
+    const { projects, getRecentAsset } = useLibraryStore.getState();
+    const asset = getRecentAsset(entry.id);
+    const handle = asset?.handle ?? recentLibraryHandle(entry, projects);
+    // A desktop folder photo has no handle: it is read from its folder grant.
+    const source = handle ? { kind: 'handle' as const, handle } : recentLibraryLink(entry, projects);
+    if (!source) return openFilePicker();
     try {
-      const asset = useLibraryStore.getState().getRecentAsset(entry.id);
-      const handle = asset?.handle ?? recentLibraryHandle(entry, useLibraryStore.getState().projects);
-      let readCompleted = false;
-      let rememberedAccessFailed = false;
-
-      if (handle) {
-        try {
-          if (await ensureReadPermission(handle)) {
-            const file = await handle.getFile();
-            readCompleted = true;
-            if (asset?.thumbnail && useEditorStore.getState().hubOpen) {
-              setHubOpenTransitionFrame({ src: asset.thumbnail, width: 0, height: 0 });
-            }
-            const opened = await openFileByMode(file, 'open', { goToOpenTab: true }, handle);
-            if (!opened.opened) {
-              clearHubOpenTransitionFrame();
-            }
-            return;
-          }
-
-          rememberedAccessFailed = true;
-        } catch (error) {
-          rememberedAccessFailed = !readCompleted && !isFsAccessAbort(error);
-        }
-      } else {
-        // A desktop folder photo (live or kept) has no handle: read it from its folder grant,
-        // query-only. Any failed read takes the missing-handle path below (notice, then picker).
-        const link = recentLibraryLink(entry, useLibraryStore.getState().projects);
-        if (link) {
-          try {
-            const read = await readLinkedFile(link, { prompt: false });
-            if (read.ok) {
-              readCompleted = true;
-              if (asset?.thumbnail && useEditorStore.getState().hubOpen) {
-                setHubOpenTransitionFrame({ src: asset.thumbnail, width: 0, height: 0 });
-              }
-              const opened = await openFileByMode(read.file, 'open', {});
-              if (!opened.opened) {
-                clearHubOpenTransitionFrame();
-              }
-              return;
-            }
-            rememberedAccessFailed = true;
-          } catch {
-            rememberedAccessFailed = !readCompleted;
-          }
-        }
+      const { readLinkedFileToOpen } = await import('@/lib/library/linkedFileToOpen');
+      const read = await readLinkedFileToOpen(source, entry.name);
+      if (read.kind !== 'file') return;
+      if (read.isLinkedFile && asset?.thumbnail && useEditorStore.getState().hubOpen) {
+        setHubOpenTransitionFrame({ src: asset.thumbnail, width: 0, height: 0 });
       }
-
-      if (rememberedAccessFailed && recentAccessNoticeRef.current === noticeIdentity) {
-        try {
-          showToast(recentAccessFallbackMessage(name), 'info');
-        } catch {
-          // Notification failure must not block the existing fallback picker.
-        }
-      }
-
-      await openFilePicker();
-    } finally {
-      if (recentAccessNoticeRef.current === noticeIdentity) {
-        recentAccessNoticeRef.current = null;
-      }
+      const opened = await openFileByMode(read.file, 'open', { goToOpenTab: true }, read.handle);
+      if (!opened.opened) clearHubOpenTransitionFrame();
+    } catch {
+      clearHubOpenTransitionFrame();
+      showToast(IO_COPY.openPickedFile, 'error');
     }
   }, [openFilePicker, openFileByMode, showToast]);
 
@@ -4711,11 +4735,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       transitionToken?: DocumentTransitionToken;
     } = {},
   ): Promise<OpenLibrarySnapshotResult> => {
-    let header;
+    let header: Awaited<ReturnType<Awaited<ReturnType<typeof loadProjectDocuments>>['loadProjectDocumentSnapshotHeader']>>;
+    const opening = tabOptions.executionGateAlreadyOwned ? null : beginOpening(title);
+    const cancelled = { opened: false, reason: IO_COPY.openCancelled, failureReported: true } as const;
+    try {
     let projectDocuments: Awaited<ReturnType<typeof loadProjectDocuments>>;
     try {
-      projectDocuments = await loadProjectDocuments();
+      projectDocuments = await (opening ? opening.race(loadProjectDocuments()) : loadProjectDocuments());
     } catch {
+      if (opening?.signal.aborted) return cancelled;
       return { opened: false, reason: IO_COPY.readLibrary };
     }
     const {
@@ -4725,8 +4753,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     try {
       // Header-first means corrupt editable inventory fails before we allocate a
       // single full-size raster buffer. Flattened legacy heads normalize here.
-      header = await loadProjectDocumentSnapshotHeader(tileDocumentId);
+      const loading = loadProjectDocumentSnapshotHeader(tileDocumentId);
+      header = await (opening ? opening.race(loading) : loading);
     } catch {
+      if (opening?.signal.aborted) return cancelled;
       return { opened: false, reason: IO_COPY.openLibrary };
     }
 
@@ -4734,6 +4764,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return { opened: false, reason: 'This photo’s saved copy is not on this device.' };
     }
 
+    const savedHeader = header;
     const runtimeProject = remapImportedProjectIds(header.document);
     const runtimeDocument = {
       ...runtimeProject.document,
@@ -4753,11 +4784,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       const createdResourceIds = new Set<string>();
 
       try {
-        assertDocumentFitsTextureLimit(header.document, compositor.caps.maxTextureSize);
-        await uploadSnapshotLayers(compositor, header, { ...runtimeProject, document: runtimeDocument },
+        assertDocumentFitsTextureLimit(savedHeader.document, compositor.caps.maxTextureSize);
+        await uploadSnapshotLayers(compositor, savedHeader, { ...runtimeProject, document: runtimeDocument },
           (resourceId) => loadProjectDocumentSnapshotResource(tileDocumentId, resourceId),
           { assertSize: assertSnapshotResourcePixels, toMask: snapshotRgbaToMask },
           (layerId) => { createdResourceIds.add(layerId); });
+        refuseCancelledOpening(transitionToken);
 
         if (runtimeDocument.selection) {
           if (
@@ -4790,10 +4822,14 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }, { ...tabOptions, failureFeedback });
 
     if (opened) return { opened: true, fidelity: header.fidelity };
+    if (opening?.signal.aborted) return cancelled;
     const reason = failureReason;
     return failureFeedback.reported === true
       ? { opened: false, reason, failureReported: true }
       : { opened: false, reason };
+    } finally {
+      opening?.end();
+    }
   }, [assertSnapshotResourcePixels, compositorRef, remapImportedProjectIds, runAsNewDocumentTab, setLoadedDocument, showToast, snapshotRgbaToMask]);
 
   const openLibrarySnapshotInTab = useCallback(
@@ -4961,14 +4997,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       }
       const failures = refused;
       let index = 0;
-      for (; index < openable.length; index += 1) {
+      let cancelled = false;
+      for (; index < openable.length && !cancelled; index += 1) {
         if (useEditorStore.getState().document?.id !== targetId) break;
         const file = openable[index]!;
         await openFileByMode(file, 'place', {
+          onCancelled: () => { cancelled = true; },
           onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
         });
       }
-      const unplaced = openable.slice(index).map((file) => file.name);
+      const unplaced = cancelled ? [] : openable.slice(index).map((file) => file.name);
       const notice = [
         ...(failures.length > 0 ? [openBatchFailureMessage(failures)] : []),
         ...(unplaced.length > 0 ? [placeBatchStoppedMessage(unplaced)] : []),
@@ -4980,6 +5018,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     // after the last tab opens.
     await openFileList(openable, {}, [], refused);
   }, [isOpenableFile, openFileByMode, openFileList, replaceLayerContents, showToast]);
+
+  projectPhotoOpenersRef.current = closeDocumentTab && switchDocumentTab ? {
+    closeDocumentTab, openFileByMode, openLibrarySnapshotInTab, showToast, switchDocumentTab,
+  } : null;
 
   return {
     captureLibrarySnapshot,
