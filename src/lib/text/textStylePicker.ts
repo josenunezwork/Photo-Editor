@@ -3,9 +3,11 @@ import {
   resolvedFontWeight,
   TEXT_STYLE_PRESETS,
   textStyleFontLabel,
+  type TextStylePatch,
   type TextStylePreset,
   type TextStylePresetSearchEmptyState,
   textStyleWeightLabel,
+  type TextToolStyleOptions,
 } from '@/lib/text/textStylePresets';
 
 export function filterTextStylePresets<TPreset extends TextStylePreset>(
@@ -34,6 +36,35 @@ export function textStylePresetSearchEmptyState(query: string): TextStylePresetS
     body: 'No Type Styles match “' + trimmed + '”. Clear Search to show every Type Style.',
     title: 'No matching Type Styles',
   };
+}
+
+export function textStylePatchToToolOptions(patch: TextStylePatch): TextToolStyleOptions {
+  return {
+    textAlign: patch.align,
+    textBold: resolvedFontWeight(patch) >= 600,
+    textFontFamily: patch.fontFamily,
+    textFontSize: patch.fontSize,
+    textItalic: patch.italic,
+    textLetterSpacing: patch.letterSpacing,
+    textLineHeight: patch.lineHeight,
+  };
+}
+
+export function textStylePatchMatchesToolOptions(
+  patch: TextStylePatch,
+  options: TextToolStyleOptions,
+  color: string
+): boolean {
+  return (
+    patch.align === options.textAlign &&
+    (resolvedFontWeight(patch) >= 600) === options.textBold &&
+    patch.fontFamily === options.textFontFamily &&
+    patch.fontSize === options.textFontSize &&
+    patch.italic === options.textItalic &&
+    patch.letterSpacing === options.textLetterSpacing &&
+    patch.lineHeight === options.textLineHeight &&
+    patch.color.toLowerCase() === color.toLowerCase()
+  );
 }
 
 export function textStylePresetTerms(preset: TextStylePreset): string[] {

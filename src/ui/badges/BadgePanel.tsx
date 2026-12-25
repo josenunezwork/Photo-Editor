@@ -1,16 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 
 import { chosenBadgeColors, photoBadgeColors, type BadgeColors } from '@/lib/badge/badgeColors';
 import { BADGE_DESIGNS, badgeMeasure, badgePlaces, seatBadge, type BadgeDesign, type BadgePlace } from '@/lib/badge/badgeDesigns';
 import { badgeWords } from '@/lib/badge/badgeWords';
 import { calmestPlace, colorUnder, type SmallPicture } from '@/lib/badge/calmCorner';
-import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { colorName } from '@/lib/shell/colorName';
 import type { Document } from '@/model/Document';
+import type { VectorPath } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
+import { wordsBaseline } from '@/state/textInShape';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { pictureMainColors } from '@/ui/canvas/hooks/documentColors';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
@@ -19,31 +20,59 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
-import { BadgeDrawing } from './BadgeDrawing';
-import { useBadgePanelStore } from './badgePanelStore';
-import { badgeForWords, badgeHolds, layOutBadge, makeBadge, ownBadgeWords, type BadgeRequest, type LaidOutBadge } from './makeBadge';
+import { layOutBadge, makeBadge, type BadgeRequest, type LaidOutBadge } from './makeBadge';
 
-/** Drawn at four times the tile's size: type sizes are whole numbers, and small ones would crowd the badge's ends. */
-const TILE = { w: 416, h: 336 };
+const TILE = { w: 104, h: 84 };
 /** The badge measure on a tile, where a badge is drawn as large as its tile allows. */
-const TILE_MEASURE = 216;
-/** A label's least size on a tile, as a share of the design's usual one: longer words run out at the tile's edge. */
-const LEAST_ON_TILE = 0.75;
-const TILE_EDGE = 24;
+const TILE_MEASURE = 54;
 const PICTURE_EDGE = 256;
-/** Room kept between a label and the photo's edge, as a share of its short side. */
-const EDGE_SHARE = 0.04;
 const CHOSEN = 'chosen';
 
 const COPY = {
   title: 'Badges',
   hint: 'Press one, then type your own words',
-  ownTitle: 'On a label',
-  ownHint: 'Press one to put your words on it',
   colors: 'Badge colors',
   chosen: 'The two current colors',
   fromPhoto: (fill: string, ink: string) => `${fill} and ${ink.toLowerCase()}, from the photo`,
 };
+
+function pathData({ subpaths }: VectorPath): string {
+  const at = (x: number, y: number) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+  return subpaths.map(({ anchors }) => anchors.map((anchor, index) => {
+    const before = anchors[(index + anchors.length - 1) % anchors.length]!;
+    const curve = before.hOut || anchor.hIn;
+    const from = before.hOut ?? before, to = anchor.hIn ?? anchor;
+    return index === 0 ? `M${at(anchor.x, anchor.y)}` : `${curve ? `C${at(from.x, from.y)} ${at(to.x, to.y)} ` : 'L'}${at(anchor.x, anchor.y)}`;
+  }).join('') + (() => {
+    const last = anchors.at(-1)!, first = anchors[0]!;
+    const from = last.hOut ?? last, to = first.hIn ?? first;
+    return last.hOut || first.hIn ? `C${at(from.x, from.y)} ${at(to.x, to.y)} ${at(first.x, first.y)}Z` : 'Z';
+  })()).join('');
+}
+
+/** A laid-out badge in SVG, as the photo will show it. */
+function BadgeDrawing({ badge: { seat, shape, text } }: { badge: LaidOutBadge }) {
+  const clip = useId();
+  const d = pathData(shape.path);
+  return (
+    <>
+      {shape.stroke.enabled ? (
+        // An outline lies inside its shape, which SVG only has as a clipped line of twice the width.
+        <>
+          <clipPath id={clip}><path d={d} /></clipPath>
+          <path clipPath={`url(#${clip})`} d={d} fill="none" stroke={shape.stroke.color} strokeWidth={shape.stroke.width * 2} />
+        </>
+      ) : <path d={d} fill={shape.fill.color} />}
+      <text
+        fill={text.color} fontFamily={text.fontFamily} fontSize={text.fontSize} fontWeight={text.fontWeight} textAnchor="middle"
+        transform={`rotate(${(seat.angle * 180 / Math.PI).toString()} ${seat.center.x.toString()} ${seat.center.y.toString()})`}
+        x={text.x} y={wordsBaseline(text)}
+      >
+        {text.content}
+      </text>
+    </>
+  );
+}
 
 /** The lit edge lies over the drawing, which covers the button's own. */
 const TILE_CLASS = 'focus-ring mo-press relative block overflow-hidden rounded bg-control-fill after:pointer-events-none after:absolute after:inset-0 after:rounded after:shadow-[inset_0_0_0_1px_var(--hairline)] after:transition-shadow after:duration-[var(--mo-hover)] after:ease-pro hover:after:shadow-[inset_0_0_0_2px_var(--accent)]';
@@ -53,13 +82,10 @@ function BadgeTile({ buttonRef, onPlace, onShow, request }: {
   buttonRef?: Ref<HTMLButtonElement>; onPlace: () => void; onShow: (shown: boolean) => void; request: Omit<BadgeRequest, 'frame' | 'measure'>;
 }) {
   const { design } = request;
-  const fitting = ({ w }: BadgeDesign) => Math.min(TILE_MEASURE, TILE.w * 0.88 / w);
-  const usual = BADGE_DESIGNS.find(({ id }) => id === design.id) ?? design;
-  const measure = Math.max(fitting(design), fitting(usual) * LEAST_ON_TILE);
-  const badge = layOutBadge({ ...request, place: { corner: design.seat === 'corner' ? 'top-right' : 'top-left' }, frame: TILE, measure });
+  const badge = layOutBadge({ ...request, place: { corner: design.seat === 'corner' ? 'top-right' : 'top-left' }, frame: TILE, measure: TILE_MEASURE });
   const { h, w, x, y } = badge.seat.box;
   // Free ones stand in the middle of the tile; one that belongs to an edge stands against the tile's.
-  const shift = { x: design.seat === 'inset' || design.seat === 'top' ? Math.max(TILE_EDGE, (TILE.w - w) / 2) - x : 0, y: design.seat === 'inset' || design.seat === 'side' ? (TILE.h - h) / 2 - y : 0 };
+  const shift = { x: design.seat === 'inset' || design.seat === 'top' ? (TILE.w - w) / 2 - x : 0, y: design.seat === 'inset' || design.seat === 'side' ? (TILE.h - h) / 2 - y : 0 };
   return (
     <Tooltip content={design.name} side="bottom">
       <button
@@ -110,11 +136,7 @@ export function BadgePanel({ onOpenChange, open }: { onOpenChange: (open: boolea
   const document = useEditorStore((state) => state.document);
   const foreground = useEditorStore((state) => state.foregroundColor);
   const background = useEditorStore((state) => state.backgroundColor);
-  const toolFont = useEditorStore((state) => state.toolOptions.textFontFamily);
-  const textLayerId = useBadgePanelStore((state) => state.textLayerId);
-  const own = document?.layers.find(({ id }) => id === textLayerId) ?? null;
-  const ownWords = own?.text && ownBadgeWords(own.text);
-  const fontFamily = own?.text?.fontFamily ?? toolFont;
+  const fontFamily = useEditorStore((state) => state.toolOptions.textFontFamily);
   const sheetStyle = usePhotoSheetOverPanels(open);
   const [reading, setReading] = useState<PhotoReading | null>(null);
   const [colorChoice, setColorChoice] = useState<string | null>(null);
@@ -131,60 +153,46 @@ export function BadgePanel({ onOpenChange, open }: { onOpenChange: (open: boolea
     setShown(null);
     let sampled: SmallPicture | undefined;
     // A photo that cannot be read still takes a badge, in the current colors.
-    try { sampled = readSource?.()?.renderer.captureCompositeSample?.(textLayerId
-      ? { ...document, layers: document.layers.filter(({ id }) => id !== textLayerId), revision: nextTransientRenderRevision(0) } : document, PICTURE_EDGE); } catch { sampled = undefined; }
+    try { sampled = readSource?.()?.renderer.captureCompositeSample?.(document, PICTURE_EDGE); } catch { sampled = undefined; }
     if (!sampled) { setReading(null); return undefined; }
     const picture = { width: sampled.width, height: sampled.height, data: Uint8ClampedArray.from(sampled.data) };
     void pictureMainColors(picture).catch(() => []).then((colors) => { if (live) setReading({ document, picture, colors }); });
     return () => { live = false; };
-  }, [document, open, readSource, textLayerId]);
+  }, [document, open, readSource]);
 
   const read = reading?.document === document ? reading : null;
   const places = useMemo(() => {
-    const found = new Map<string, { design?: BadgeDesign; measure?: number; place: BadgePlace; under: string | null }>();
+    const found = new Map<string, { place: BadgePlace; under: string | null }>();
     if (!document) return found;
     const frame = { w: document.width, h: document.height }, measure = badgeMeasure(frame);
-    const taken = document.layers.filter((layer) => layer !== own && (layer.text || layer.vector) && layerHasVisibleAncestry(document, layer)).map(layerContentBounds);
+    const taken = document.layers.filter((layer) => (layer.text || layer.vector) && layerHasVisibleAncestry(document, layer)).map(layerContentBounds);
     for (const design of BADGE_DESIGNS) {
-      const sized = own?.text && badgeForWords(design, own.text, frame);
-      if (own && sized) {
-        // Where the words stand, moved in where the badge would hang over the photo's edge.
-        const words = layerContentBounds(own), { box } = seatBadge(sized.design, frame, { corner: 'top-left' }, sized.measure);
-        const edge = Math.min(frame.w, frame.h) * EDGE_SHARE;
-        const within = (middle: number, size: number, whole: number) => Math.round(Math.max(Math.min(edge, (whole - size) / 2), Math.min(whole - size - edge, middle - size / 2)));
-        const x = within(words.x + words.w / 2, box.w, frame.w), y = within(words.y + words.h / 2, box.h, frame.h);
-        found.set(design.id, { ...sized, place: { corner: 'top-left', slide: { x: x - box.x, y: y - box.y } }, under: read ? colorUnder(read.picture, document.width, { ...box, x, y }) : null });
-        continue;
-      }
       const kinds = badgePlaces(design, frame, measure).map((kind) => kind.map((place) => ({ place, box: seatBadge(design, frame, place, measure).box })));
       if (!read) { found.set(design.id, { place: kinds[0]![0]!.place, under: null }); continue; }
       const { box, place } = calmestPlace(read.picture, frame, kinds, taken, measure * 0.14);
       found.set(design.id, { place, under: colorUnder(read.picture, document.width, box) });
     }
     return found;
-  }, [document, own, read]);
+  }, [document, read]);
 
   const pairs = useMemo(() => photoBadgeColors(read?.colors ?? [], places.get('circle')?.under ?? null), [places, read]);
   const chosen = chosenBadgeColors(foreground, background);
   const choice = colorChoice ?? (pairs.length > 0 ? '0' : CHOSEN);
   const colors = choice === CHOSEN ? chosen : pairs[Number(choice)] ?? pairs[0] ?? chosen;
 
-  // A round badge only holds a few words: one that would make these tiny is not on offer.
-  const designs = useMemo(() => (own?.text && document ? BADGE_DESIGNS.filter((design) => badgeHolds(design, own.text!, { w: document.width, h: document.height })) : BADGE_DESIGNS), [document, own]);
-  const requestFor = (design: BadgeDesign): Omit<BadgeRequest, 'frame'> => ({ design, colors, fontFamily, words: ownWords || words[design.words], place: { corner: 'top-left' }, under: null, ...places.get(design.id) });
+  const requestFor = (design: BadgeDesign): Omit<BadgeRequest, 'frame'> => ({ design, colors, fontFamily, words: words[design.words], place: { corner: 'top-left' }, under: null, ...places.get(design.id) });
   const place = (design: BadgeDesign) => {
     const state = useEditorStore.getState();
     if (!document || state.document !== document) return;
     const made = makeBadge(document, requestFor(design), state.resourceBridge?.maxTextureSize ?? Infinity);
-    const step = made && (own && ownWords
-      ? state.addShapeWithWords(made, 'Put on a label', made.group.id, own.id) : state.addShapeWithWords(made, 'Add badge', made.text.id));
+    const step = made && state.addShapeWithWords(made, 'Add badge', made.text.id);
     // A refusal has said why, and the sheet stays for another try.
     if (!made || !step) return;
     setPlaced(true);
     onOpenChange(false);
     // Once its words are done a badge is a thing to move.
     state.setActiveTool('move');
-    if (!ownWords) actions?.editActiveTextOnCanvas?.(document.id, made.text.id, step);
+    actions?.editActiveTextOnCanvas?.(document.id, made.text.id, step);
   };
 
   const shownDesign = open && document ? BADGE_DESIGNS.find(({ id }) => id === shown) : undefined;
@@ -198,10 +206,10 @@ export function BadgePanel({ onOpenChange, open }: { onOpenChange: (open: boolea
         onOpenChange={onOpenChange}
         open={open}
         overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
-        subtitle={ownWords ? COPY.ownHint : COPY.hint}
+        subtitle={COPY.hint}
         surfaceStyle={sheetStyle}
         surfaceWidthClass="w-[min(380px,calc(100vw-24px))]"
-        title={ownWords ? COPY.ownTitle : COPY.title}
+        title={COPY.title}
         tone="tool"
       >
         <div className="space-y-3">
@@ -214,8 +222,8 @@ export function BadgePanel({ onOpenChange, open }: { onOpenChange: (open: boolea
             onValueChange={setColorChoice}
             value={choice}
           />
-          <div className={designs.length > 6 ? 'grid grid-cols-3 gap-2' : 'grid grid-cols-2 gap-2'}>
-            {designs.map((design, index) => (
+          <div className="grid grid-cols-3 gap-2">
+            {BADGE_DESIGNS.map((design, index) => (
               <BadgeTile
                 buttonRef={index === 0 ? firstTile : undefined}
                 key={design.id}

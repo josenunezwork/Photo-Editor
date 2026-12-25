@@ -2,7 +2,6 @@ import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerSty
 import { OP_PRESETS, getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
 import { getTextStylePreset, loadCustomTextStylePresets, persistCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { captureLayerStylePreset, detachLayerStylePreset } from '@/lib/layer/layerStylePresetCapture';
-import type { PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
 import { captureTextStylePreset, detachTextStylePreset } from '@/lib/text/textStylePresetCapture';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
@@ -41,7 +40,7 @@ export interface TextStylePresetPorts<State extends PresetSliceState> {
   get: () => State;
   createId(prefix: string): string;
   customPresetLabel(requestedLabel: string | undefined, existing: readonly { label: string }[]): string;
-  applyTextStylePreset(preset: TextStylePreset, options?: PresetMutationOptions, photo?: PhotoForTextStyle): void;
+  applyTextStylePreset(preset: TextStylePreset, options?: PresetMutationOptions): void;
 }
 
 export interface OperationPresetSlice {
@@ -78,7 +77,7 @@ export interface LayerStylePresetSlice {
 
 export interface TextStylePresetSlice {
   customTextStylePresets: TextStylePreset[];
-  applyTextStylePreset(presetId: string, options?: PresetMutationOptions, photo?: PhotoForTextStyle): void;
+  applyTextStylePreset(presetId: string, options?: PresetMutationOptions): void;
   saveCurrentTextStyleAsPreset(label?: string): void;
   saveTextStylePreset(candidate: TextStylePreset): TextStylePresetSaveResult;
   deleteCustomTextStylePreset(presetId: string): StylePresetDeleteResult;
@@ -240,9 +239,9 @@ export function createTextStylePresetSlice<State extends PresetSliceState>(ports
   };
   return {
     customTextStylePresets: loadCustomTextStylePresets(),
-    applyTextStylePreset: (presetId, options, photo) => {
+    applyTextStylePreset: (presetId, options) => {
       const preset = getTextStylePreset(presetId) ?? get().customTextStylePresets.find((entry) => entry.id === presetId);
-      if (preset) applyTextStylePreset(preset, options, photo);
+      if (preset) applyTextStylePreset(preset, options);
     },
     saveCurrentTextStyleAsPreset: label => {
       const layer = activeLayerOf(get().document);

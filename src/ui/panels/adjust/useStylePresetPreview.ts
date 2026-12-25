@@ -22,13 +22,10 @@ interface Watch { presetId: string; tile: HTMLElement; point: { x: number; y: nu
  * Shows a style preset on the photo while the pointer rests on its tile or the keyboard is on it, through the canvas's
  * one transient preview. It writes nothing; leaving, Escape, a hidden tile, another window or any edit puts the photo back.
  */
-export function useStylePresetPreview<Preset extends { id: string }>(draw: (preset: Preset) => StylePresetPreviewFrame | null,
-  /** Shows a choice on the text being typed, which has no layer to draw a frame of; null puts the draft back. */
-  onDraft?: (preset: Preset | null) => void) {
+export function useStylePresetPreview<Preset extends { id: string }>(draw: (preset: Preset) => StylePresetPreviewFrame | null) {
   const actions = useOptionalCanvasActions();
-  const latest = useRef({ actions, draw, onDraft });
-  latest.current = { actions, draw, onDraft };
-  const onDraftShown = useRef(false);
+  const latest = useRef({ actions, draw });
+  latest.current = { actions, draw };
   const [ownerToken] = useState(() => createId('style-preset-preview'));
   const [watching, setWatching] = useState(false);
   const shown = useRef<Shown | null>(null);
@@ -42,7 +39,6 @@ export function useStylePresetPreview<Preset extends { id: string }>(draw: (pres
   }, []);
 
   const putBack = useCallback(() => {
-    if (onDraftShown.current) { onDraftShown.current = false; latest.current.onDraft?.(null); }
     const current = shown.current;
     shown.current = null;
     if (!current) return;
@@ -64,11 +60,6 @@ export function useStylePresetPreview<Preset extends { id: string }>(draw: (pres
     if (shown.current?.presetId === preset.id) return;
     const canvas = latest.current.actions;
     const state = useEditorStore.getState();
-    if (state.document && latest.current.onDraft && canvas?.hasInlineTextDraft?.(state.document.id)) {
-      onDraftShown.current = true;
-      latest.current.onDraft(preset);
-      return;
-    }
     // A draft from Ask waits on the photo for its own Keep; a passing pointer must not take its place.
     if (!canvas || !state.document || (!shown.current && canvasDraftPresent()) || state.effectDraft || state.opacityDraft
       || state.automationDocumentIsolationActive || state.automationIsolationQuarantine
@@ -135,9 +126,7 @@ export function useStylePresetPreview<Preset extends { id: string }>(draw: (pres
       if (watch.current?.point) watch.current.point = { x: event.clientX, y: event.clientY };
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || (!shown.current && !onDraftShown.current)) return;
-      // In a popover the same press closes it, which puts the photo back as well.
-      if (watch.current?.tile.closest('[data-gimpshop-focus-layer="true"]')) return;
+      if (event.key !== 'Escape' || !shown.current) return;
       event.preventDefault();
       event.stopPropagation();
       stop();

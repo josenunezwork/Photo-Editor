@@ -1,6 +1,5 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
 
-import { isReadableTextStyle } from '@/lib/text/readableText';
 import type { LayerStyle } from '@/model/Layer';
 
 interface CardState {
@@ -20,14 +19,13 @@ interface CardState {
  */
 export function useLayerStyleCards(owner: string, styles: readonly LayerStyle[], sectionRef: RefObject<HTMLElement | null>) {
   const ids = styles.map((style) => style.id);
-  const newestOf = () => new Set(styles.filter((style) => !isReadableTextStyle(style)).slice(-1).map((style) => style.id));
-  const [stored, setStored] = useState<CardState>(() => ({ owner, ids, open: newestOf(), reveal: null, hold: false }));
+  const newestOf = (owned: readonly string[]) => new Set(owned.slice(-1));
+  const [stored, setStored] = useState<CardState>(() => ({ owner, ids, open: newestOf(ids), reveal: null, hold: false }));
   let cards = stored;
   if (stored.owner !== owner) {
-    cards = { owner, ids, open: newestOf(), reveal: null, hold: false };
+    cards = { owner, ids, open: newestOf(ids), reveal: null, hold: false };
   } else if (ids.length !== stored.ids.length || ids.some((id, index) => id !== stored.ids[index])) {
-    // The Readable switch sits further up, and what it adds is set there.
-    const added = styles.filter((style) => !stored.ids.includes(style.id) && !isReadableTextStyle(style)).at(-1)?.id ?? null;
+    const added = ids.filter((id) => !stored.ids.includes(id)).at(-1) ?? null;
     cards = added === null || stored.hold
       ? { owner, ids, open: stored.open, reveal: null, hold: false }
       : { owner, ids, open: new Set([...stored.open, added]), reveal: added, hold: false };
