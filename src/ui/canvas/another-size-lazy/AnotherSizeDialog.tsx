@@ -75,17 +75,19 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
 }) {
   const actions = useCanvasActions();
   const [source] = useState(() => useEditorStore.getState().document!);
+  const [{ fitInto }] = useState(() => useAnotherSizeDialog.getState());
   const [picture, setPicture] = useState<PictureInHand | null>(null);
-  const [fit, setFit] = useState<GroundFit | null>(null);
-  const [chosen, setChosen] = useState<readonly string[]>([]);
-  const [own, setOwn] = useState<FrameSize>({ width: 1200, height: 628 });
+  const [fit, setFit] = useState<GroundFit | null>(fitInto && 'whole');
+  const [chosen, setChosen] = useState<readonly string[]>(fitInto ? [COPY.own] : []);
+  const [own, setOwn] = useState<FrameSize>(fitInto ?? { width: 1200, height: 628 });
   const [notice, setNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [previews, setPreviews] = useState<ReadonlyMap<string, Preview>>(new Map());
   const sizes: readonly NamedSize[] = [
     ...SIZES.filter(({ height, width }) => width !== source.width || height !== source.height), { name: COPY.own, ...own }];
-  const ground = fit ?? picture?.startFit ?? 'cover';
+  // An even or graded ground is stretched whatever was asked for: there is nothing in it to cut off.
+  const ground = picture && !picture.photoGround ? 'stretch' : fit ?? picture?.startFit ?? 'cover';
   const keyOf = (size: NamedSize) => [size.name, size.width, size.height, ground].join();
   const wanted = sizes.map(keyOf).join('|');
   const left = useRef(false);
@@ -150,7 +152,7 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
         let name = `${title} ${label}`;
         for (let copy = 2; taken.has(name); copy += 1) name = `${title} ${label} ${copy.toString()}`;
         taken.add(name);
-        files.push(await fileInSize(compositor, activeTabId, seen, size, fit ?? seen.startFit, name));
+        files.push(await fileInSize(compositor, activeTabId, seen, size, seen.photoGround ? fit ?? seen.startFit : 'stretch', name));
         if (left.current) return;
       }
     } catch {

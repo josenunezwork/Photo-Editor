@@ -563,6 +563,9 @@ picture and the size, unsaved and with its own History. The picture you started 
 - **Text and shapes** are drawn again at their new size, so they stay sharp and can be edited.
 - Guides, notes and the selection do not come along.
 
+In **Canvas Size**, a size that would cut the photo offers **Fit the Photo In…**, which opens this dialog at that size
+with the whole photo in it.
+
 The rules are simple on purpose: open the new tab and move what you want elsewhere.
 
 ---
