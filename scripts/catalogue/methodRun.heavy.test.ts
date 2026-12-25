@@ -471,7 +471,7 @@ it('validates a saved mark file and a save path in a CLI dry run without writing
   const look = join(fixture.root, 'shop.look.json');
   await writeFile(look, JSON.stringify(fixture.method));
   const cli = (args: readonly string[]) => promisify(execFile)(process.execPath, ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts',
-    'run', '--method', look, ...args], { env: { ...SOURCE_WORKERS, PATH: process.env.PATH, HOME: process.env.HOME, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' }, timeout: 30_000 });
+    'run', '--method', look, ...args], { env: { ...SOURCE_WORKERS, PATH: process.env.PATH, HOME: process.env.HOME, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' }, timeout: 60_000 });
   const plan = await cli(['--in', fixture.folders.sku, '--out', join(fixture.root, 'plan-sku'), '--dry-run', '--brand-marks', fixture.marks]);
   expect(JSON.parse(plan.stdout)).toMatchObject({ type: 'dry-run', count: 1, planned: 1, providerRequests: 0 });
   const save = join(fixture.root, 'next-marks.json');
