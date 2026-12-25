@@ -34,7 +34,7 @@ export interface LayerMaskRowsContext extends Pick<EditorState,
  * Layer > Masks: `maskRows` show in the menu, `hiddenMaskRows` stay registered for the palette and automation.
  * Called inside the menu bar's memo; pass the context as shorthand names only, so lint checks the memo's list.
  */
-export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: DropdownItem[]; hiddenMaskRows: DropdownItem[] } {
+export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: DropdownItem[]; hiddenMaskRows: DropdownItem[]; putBehindItem: DropdownItem } {
   const {
     actions, activeLayer, canApplyMask, document, hasDocument, hasSelection, maskClipboard,
     openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openSelectionAdjustDialog, selectFromActiveLayerMask,
