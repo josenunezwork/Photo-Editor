@@ -18,6 +18,7 @@ export const MenuBarMenu = memo(function MenuBarMenu({
   label,
   onHorizontalExit,
   onOpenChange,
+  onSearchAll,
   onTriggerFocus,
   onTriggerKeyDown,
   onTriggerPointerEnter,
@@ -31,6 +32,7 @@ export const MenuBarMenu = memo(function MenuBarMenu({
   label: string;
   onHorizontalExit: (index: number, direction: -1 | 1) => void;
   onOpenChange: (label: string, index: number, open: boolean) => void;
+  onSearchAll: (words: string) => void;
   onTriggerFocus: (index: number) => void;
   onTriggerKeyDown: (index: number, event: ReactKeyboardEvent<HTMLButtonElement>) => void;
   onTriggerPointerEnter: (label: string, index: number) => void;
@@ -69,6 +71,7 @@ export const MenuBarMenu = memo(function MenuBarMenu({
       modal={false}
       onHorizontalExit={handleHorizontalExit}
       onOpenChange={handleOpenChange}
+      onSearchAll={onSearchAll}
       open={isOpen}
       trigger={trigger}
       triggerRole="menuitem"
