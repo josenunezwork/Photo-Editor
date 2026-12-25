@@ -1327,10 +1327,10 @@ export class Compositor {
         : source ? scaledDraftSourceAxis(source.height, origDisplayH, scale) : Math.max(1, Math.round(mask!.height * scale));
       const maskWidth = layerCropped
         ? window.width
-        : mask ? Math.max(1, Math.round(mask.width * scale)) : 0;
+        : mask ? scaledDraftSourceAxis(mask.width, origDisplayW, scale) : 0;
       const maskHeight = layerCropped
         ? window.height
-        : mask ? Math.max(1, Math.round(mask.height * scale)) : 0;
+        : mask ? scaledDraftSourceAxis(mask.height, origDisplayH, scale) : 0;
       if (width > this.caps.maxTextureSize || height > this.caps.maxTextureSize) {
         throw new Error('This photo is too large for this device to render.');
       }
@@ -1578,10 +1578,10 @@ export class Compositor {
         : source ? scaledDraftSourceAxis(source.height, origDisplayH, scale) : Math.max(1, Math.round(mask!.height * scale));
       const maskWidth = layerCropped
         ? window.width
-        : mask ? Math.max(1, Math.round(mask.width * scale)) : 0;
+        : mask ? scaledDraftSourceAxis(mask.width, origDisplayW, scale) : 0;
       const maskHeight = layerCropped
         ? window.height
-        : mask ? Math.max(1, Math.round(mask.height * scale)) : 0;
+        : mask ? scaledDraftSourceAxis(mask.height, origDisplayH, scale) : 0;
       if (width > this.caps.maxTextureSize || height > this.caps.maxTextureSize) {
         throw new Error('This photo is too large for this device to render.');
       }
