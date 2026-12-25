@@ -169,7 +169,7 @@ import {
   recoveryCleanupRetryLabel,
 } from '@/ui/canvas/recoverySessionCopy';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import type { LayerCopyRequest } from '../layerCarry';
+import type { LayerCopyRequest } from '@/ui/canvas/layerCarry';
 import type { CanvasInteraction, CloneSession, InlineTextEditState, LiquifySession, MoveSession, StrokeSession } from './interactionTypes';
 import type { BatchOpenFileOptions, DocumentIOActions, DocumentIOPorts, DocumentTabFailureFeedback, FilePickerMode, LifecycleOpenOptions, LoadedProjectLayer, OpenProjectRuntimeOptions, OpenPublicationEffect, RepairOpenOptions } from './documentIoContracts';
 import { LayeredPlaceRefusal, UnsupportedOpenFile, decodeOrExplain, explainedFailure, fileOpenFailure, joinNotes, openFailureReason, placeBatchStoppedMessage, readOpenedImageNotes, refuseCameraRaw, sizeRefusal } from './documentOpenFailure';
@@ -2483,7 +2483,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       await awaitPendingFullResolutionUpgrade(target.id);
       refusal = await (await import('./copyLayersBetweenPhotos')).copyLayersIntoOpenPhoto({ renderer, source, rootIds, targetId: target.id, shift,
         mayCopy: () => isOpen() && !tabTransitionRef.current && !sourceDocumentEditIsActive() && deferHeavyWorkRef.current.size === 0 });
-    } catch { refusal = (await import('../layerCarryCopy')).LAYER_CARRY_COPY.failed; }
+    } catch { refusal = (await import('@/ui/canvas/layerCarryCopy')).LAYER_CARRY_COPY.failed; }
     if (refusal) showToast(refusal, 'error');
   }, [activeDocumentTabIdRef, compositorRef, deferHeavyWorkRef, documentTabsRef, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabTransitionRef]);
 

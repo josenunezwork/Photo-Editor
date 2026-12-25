@@ -3,7 +3,7 @@ import type { MutableRefObject } from 'react';
 import type { Document as PhotoDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
-import { carryLayers, pointsAtOtherPhoto } from '../layerCarry';
+import { carryLayers, pointsAtOtherPhoto } from '@/ui/canvas/layerCarry';
 import type { MoveSession } from './interactionTypes';
 
 interface MoveGesture {

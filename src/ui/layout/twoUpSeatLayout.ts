@@ -10,7 +10,7 @@ export const TWO_UP_HEADER_PX = 36;
 
 /** Two halves with the splitter between them, a name over each. `share` is the right half's. */
 export const twoUpGrid = (share: number): CSSProperties => ({
-  gridTemplateColumns: `clamp(${HALF_MIN}, ${((1 - share) * 100).toString()}% - ${(TWO_UP_SPLITTER_PX / 2).toString()}px, 100% - ${TWO_UP_SPLITTER_PX.toString()}px - ${HALF_MIN}) ${TWO_UP_SPLITTER_PX.toString()}px minmax(0, 1fr)`,
+  gridTemplateColumns: `clamp(${HALF_MIN}, 100% * ${(1 - share).toString()} - ${(TWO_UP_SPLITTER_PX / 2).toString()}px, 100% - ${TWO_UP_SPLITTER_PX.toString()}px - ${HALF_MIN}) ${TWO_UP_SPLITTER_PX.toString()}px minmax(0, 1fr)`,
   gridTemplateRows: `${TWO_UP_HEADER_PX.toString()}px minmax(0, 1fr)`,
 });
 

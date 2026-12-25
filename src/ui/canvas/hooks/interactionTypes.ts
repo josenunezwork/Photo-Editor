@@ -1,4 +1,4 @@
-import type { LayerCarry } from '../layerCarry';
+import type { LayerCarry } from '@/ui/canvas/layerCarry';
 import type { LayerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { Compositor } from '@/engine/Compositor';
 import type { Command } from '@/state/history';

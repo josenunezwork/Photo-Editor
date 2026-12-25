@@ -6,7 +6,7 @@ import { createId, type Layer } from '@/model/Layer';
 import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
 import { cloneLayerForest, expandedLayerTreeIds, insertionIndexAboveActive, layerCountHistoryLabel, parentForNewLayer } from '@/state/layerStateHelpers';
-import { LAYER_CARRY_COPY } from '../layerCarryCopy';
+import { LAYER_CARRY_COPY } from '@/ui/canvas/layerCarryCopy';
 import { acquireDocumentResourceVisit, pageInactiveDocument } from './documentTabPaging';
 import { updateMovedLayerOffsets } from './gestureGeometry';
 

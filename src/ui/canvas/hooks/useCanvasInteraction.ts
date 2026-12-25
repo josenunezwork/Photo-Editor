@@ -327,7 +327,6 @@ import type {
   MagneticPathRequest,
   MagneticPathResult,
   BrushFlushState,
-  MoveSession,
 } from './interactionTypes';
 import { createLiveGeometryFields, keepDraggedSetFrame, type DragPreview } from './liveGeometryFields';
 import { flickVelocity, startPanCoast, trackPan } from './panCoast';
