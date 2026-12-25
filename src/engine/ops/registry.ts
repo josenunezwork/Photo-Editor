@@ -105,7 +105,7 @@ export const SMOOTH_RGB_SHIFT_PARAM = 'smoothShift';
 export const EVEN_GRAIN_PARAM = 'evenGrain';
 
 /**
- * Hidden versioned setting of Ripple and Waves: `1` mirrors the picture at its frame; absent is the older rule, which
+ * Hidden versioned setting of Ripple and Waves: `1` mirrors a photo at its frame; absent is the older rule, which
  * leaves the frame's scallops empty, kept so stored edits do not change.
  */
 export const MIRRORED_FRAME_PARAM = 'mirroredFrame';

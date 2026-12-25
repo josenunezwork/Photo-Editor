@@ -28,6 +28,17 @@ void main() {
   outColor = sampleBilinear(uSource, uv, uTexel);
 }`;
 
+// How much is seen of a sample past the frame: nothing, or (uMirror) the picture mirrored there, as far as the frame's
+// own pixel is seen. So a photo stays whole, and text or a cut-out that ends before its frame gets no second copy.
+const frameGLSL = `uniform int uMirror;
+float seenPastFrame(inout vec2 uv) {
+  if (uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0) return 1.0;
+  if (uMirror == 0) return 0.0;
+  float seen = texture(uSource, clamp(uv, 0.5 * uTexel, 1.0 - 0.5 * uTexel)).a;
+  uv = 1.0 - abs(1.0 - abs(uv));
+  return seen;
+}`;
+
 export const rippleFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -39,24 +50,25 @@ uniform vec2 uTexel;
 uniform float uAmplitude;
 uniform float uWavelength;
 uniform int uOrient;
-uniform int uMirror;
 out vec4 outColor;
 ${bilinearGLSL}
+${frameGLSL}
 void main() {
   vec2 px = vUv * uResolution;
   vec2 off = vec2(0.0);
   if (uOrient == 0 || uOrient == 2) off.x = sin(px.y / uWavelength * TAU) * uAmplitude;
   if (uOrient == 1 || uOrient == 2) off.y = sin(px.x / uWavelength * TAU) * uAmplitude;
   vec2 uv = vUv + off / uResolution;
-  if (uMirror == 1) uv = 1.0 - abs(1.0 - abs(uv));
-  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
+  float seen = seenPastFrame(uv);
+  if (seen <= 0.0) { outColor = vec4(0.0); return; }
   outColor = sampleBilinear(uSource, uv, uTexel);
+  outColor.a *= seen;
 }`;
 
 // Waves: concentric rings emanating from a center point (GIMP Distorts > Waves). Distance
 // from the center is measured in pixels, so rings stay circular regardless of aspect. Each
 // pixel is displaced radially (along the center->pixel direction) by a sine of that distance,
-// like ripple; both either mirror the picture at its frame (uMirror) or leave what lies outside it empty.
+// like ripple, and shares its rule for what lies past the frame.
 export const wavesFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -69,9 +81,9 @@ uniform float uAmplitude;
 uniform float uWavelength;
 uniform float uPhase;
 uniform vec2 uCenter;
-uniform int uMirror;
 out vec4 outColor;
 ${bilinearGLSL}
+${frameGLSL}
 void main() {
   vec2 px = vUv * uResolution;
   vec2 centerPx = uCenter * uResolution;
@@ -80,9 +92,10 @@ void main() {
   vec2 dir = dist > 1e-4 ? d / dist : vec2(0.0);
   float disp = sin(dist / uWavelength * TAU + uPhase * TAU) * uAmplitude;
   vec2 uv = vUv + (dir * disp) / uResolution;
-  if (uMirror == 1) uv = 1.0 - abs(1.0 - abs(uv));
-  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
+  float seen = seenPastFrame(uv);
+  if (seen <= 0.0) { outColor = vec4(0.0); return; }
   outColor = sampleBilinear(uSource, uv, uTexel);
+  outColor.a *= seen;
 }`;
 
 export const pinchFragmentShader = `#version 300 es

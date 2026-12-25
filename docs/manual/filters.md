@@ -263,8 +263,8 @@ applied result match exactly.
 | Operation | What it does | Parameters |
 | --- | --- | --- |
 | Twirl | Spin pixels around the center with controllable angle and radius. | Angle (180°, −720…720), Radius (0.6) |
-| Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. The picture is mirrored at its frame, so no edge stays empty. | Amplitude (10 px), Wavelength (40 px), Orientation (Horizontal / Vertical / Both) |
-| Waves | Ripple pixels outward in concentric rings from a center point. The picture is mirrored at its frame, so no edge stays empty. | Amplitude (10 px), Wavelength (40 px), Phase (0), Center X (0.5), Center Y (0.5) |
+| Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. A photo is mirrored at its frame, so no edge stays empty. | Amplitude (10 px), Wavelength (40 px), Orientation (Horizontal / Vertical / Both) |
+| Waves | Ripple pixels outward in concentric rings from a center point. A photo is mirrored at its frame, so no edge stays empty. | Amplitude (10 px), Wavelength (40 px), Phase (0), Center X (0.5), Center Y (0.5) |
 | Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (0.5, −1…1), Radius (0.6) |
 | Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Curvature (0), Edge curvature (0), Zoom (0), each −1…1 |
 | Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Curvature, Edge curvature, Zoom, X shift, Y shift, Brighten (each −100…100), Red fringe, Blue fringe (each −10…10) |

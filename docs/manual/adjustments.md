@@ -471,8 +471,8 @@ trying again.
 | Operation | Description | Parameters |
 | --- | --- | --- |
 | Twirl | Spin pixels around the center with controllable angle and radius. | Angle (−720..720°, default 180); Radius (0.05..1, default 0.6) |
-| Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. The picture is mirrored at its frame, so no edge stays empty. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Orientation (Horizontal / Vertical / Both) |
-| Waves | Ripple pixels outward in concentric rings from a center point. The picture is mirrored at its frame, so no edge stays empty. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Phase (0..1, default 0); Center X, Center Y (0..1, default 0.5) |
+| Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. A photo is mirrored at its frame, so no edge stays empty. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Orientation (Horizontal / Vertical / Both) |
+| Waves | Ripple pixels outward in concentric rings from a center point. A photo is mirrored at its frame, so no edge stays empty. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Phase (0..1, default 0); Center X, Center Y (0..1, default 0.5) |
 | Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (−1..1, default 0.5); Radius (0.05..1, default 0.6) |
 | Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Main, Edge, Zoom (−1..1, default 0) |
 | Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Curvature, Edge curvature, Zoom, X shift, Y shift, Brighten (−100..100, default 0); Red Fringe, Blue Fringe (−10..10, default 0) |

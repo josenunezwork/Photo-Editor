@@ -181,11 +181,13 @@ describe('the newer rules of Comic, Ripple, Waves and Oil Paint on real WebGL2',
     expect(before.some(([r, g]) => Math.abs(r! / g! - 0.8 / 0.55) > 0.2)).toBe(true);
   }, 60_000);
 
-  it.each(['ripple', 'waves'] as const)('%s leaves no pixel at the frame empty', async (type) => {
+  it.each(['ripple', 'waves'] as const)('%s leaves no pixel of a photo empty, and puts no second copy beside a word', async (type) => {
     const params = { amplitude: 6, wavelength: 8 };
     const clear = (pixels: number[][]) => pixels.filter(([, , , a]) => a! < 1).length;
     expect(clear(await render({ type, params }, wall))).toBeGreaterThan(0);
     expect(clear(await render({ type, params: { ...params, mirroredFrame: 1 } }, wall))).toBe(0);
+    const word = wall.map((pixel, i) => (i === 0 || i === wall.length - 1 ? [0, 0, 0, 0] : pixel));
+    expectPixels(await render({ type, params: { ...params, mirroredFrame: 1 } }, word), await render({ type, params }, word), 1e-6);
   }, 60_000);
 
   it('Oil Paint with a wide radius takes no color from under clear pixels', async () => {
