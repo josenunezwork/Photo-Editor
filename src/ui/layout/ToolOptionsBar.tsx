@@ -47,6 +47,7 @@ import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { MaskTintSwatches } from '@/ui/canvas/overlay/MaskTintSwatches';
 import { QUICK_SELECT_SIZE_MAX, QUICK_SELECT_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
 import { toolHasFamily } from '@/model/toolRegistry';
+import { PhotoOnItsWay } from './PhotoOnItsWay';
 import { ShapeSelectionHost } from './ShapeSelectionHost';
 import { SHAPE_SELECTION_COPY } from './shapeSelectionCopy';
 import { DirectSelectOptions } from './DirectSelectOptions';
@@ -1464,11 +1465,12 @@ export function ToolOptionsBar() {
   return (
     <section
       aria-label={toolOptionsBarCopy.controlsLabel(activeToolMeta.label)}
-      className="graphite-top flex h-optionsbar min-w-0 items-center overflow-hidden border-b border-strong bg-panel-raised px-3"
+      className="graphite-top relative flex h-optionsbar min-w-0 items-center overflow-hidden border-b border-strong bg-panel-raised px-3"
       data-document-state="ready"
       data-tool-options-bar="true"
       ref={optionsBarRef}
     >
+      <PhotoOnItsWay place="options" />
       {/* Horizontal scrolling stays as the last resort for a phone-width bar
           whose fixed groups alone do not fit; it has no buttons of its own. */}
       <div

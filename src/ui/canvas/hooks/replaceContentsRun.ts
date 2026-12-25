@@ -4,7 +4,9 @@ import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { graphicsMemoryJustRefused, TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes, documentTabsMemoryBytes } from '@/lib/document/documentTabs';
+import { applyHomography, homographyFromRect, isRenderableQuad } from '@/lib/homography';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
+import { coveringPlacement, photoFrameBox, photoFrameHolding } from '@/lib/layer/photoFrame';
 import { type ShowNotification } from '@/lib/platform/notifications';
 import { type Document as EditorDocument } from '@/model/Document';
 import type { Size } from '@/model/types';
@@ -35,21 +37,38 @@ export interface ReplaceContentsRun {
   readonly showToast: ShowNotification;
 }
 
+/** Where the new picture sits, and which part of the old mask (in the old picture's pixels) now lies over it. */
+type ReplacedPlace = Pick<Layer, 'offset' | 'size'> & Partial<Pick<Layer, 'quad'>> & { readonly maskRect?: { x: number; y: number; w: number; h: number } };
+
 /**
  * Where a picture of another shape sits: in proportion, centered on the old one, filling the photo if the old one did
- * and inside its place if not. A mask, a perspective or a layer the person stretched by hand keeps its exact box.
+ * and inside its place if not. Behind a mask or in perspective it always stays inside, so the outline the person made
+ * still holds and nothing of the new picture is cut off. A layer stretched by hand, or with its mask moved on its own,
+ * keeps its exact box.
  */
-function replacedPictureBox(target: Layer, before: Size, next: Size, canvas: { width: number; height: number }): Pick<Layer, 'offset' | 'size'> | null {
-  const { offset, size } = target;
-  if (target.hasMask || target.quad || !(size.w > 0 && size.h > 0)) return null;
+function replacedPicturePlace(target: Layer, before: Size, next: Size, canvas: EditorDocument): ReplacedPlace | null {
+  const { offset, quad, size } = target;
+  const maskMoved = target.maskProperties?.offset;
+  if ((target.hasMask && (maskMoved?.x || maskMoved?.y)) || !(size.w > 0 && size.h > 0)) return null;
   // A box rounded to whole pixels is off its picture's shape by up to a pixel a side; more than that is a stretch.
   const holds = (picture: Size) => Math.abs(size.w * picture.h - size.h * picture.w) <= picture.w + picture.h;
   if (!holds(before) || holds(next)) return null;
-  const fillsPhoto = target.rotation === 0 && offset.x <= 0 && offset.y <= 0
+  const fillsPhoto = !target.hasMask && !quad && target.rotation === 0 && offset.x <= 0 && offset.y <= 0
     && offset.x + size.w >= canvas.width && offset.y + size.h >= canvas.height;
+  const frame = photoFrameHolding(canvas.layers, target);
+  if (frame && target.rotation === 0 && !target.hasMask && !quad) return coveringPlacement(next, photoFrameBox(frame));
   const scale = (fillsPhoto ? Math.max : Math.min)(size.w / next.w, size.h / next.h);
   const box = { w: Math.max(1, Math.round(next.w * scale)), h: Math.max(1, Math.round(next.h * scale)) };
-  return { size: box, offset: { x: Math.round(offset.x + (size.w - box.w) / 2), y: Math.round(offset.y + (size.h - box.h) / 2) } };
+  const at = { x: Math.round((size.w - box.w) / 2), y: Math.round((size.h - box.h) / 2) };
+  const place = {
+    size: box, offset: { x: Math.round(offset.x + (size.w - box.w) / 2), y: Math.round(offset.y + (size.h - box.h) / 2) },
+    maskRect: { x: at.x / size.w * before.w, y: at.y / size.h * before.h, w: box.w / size.w * before.w, h: box.h / size.h * before.h },
+  };
+  if (!quad) return place;
+  const surface = homographyFromRect(size.w, size.h, quad.corners);
+  const corner = (x: number, y: number) => surface && applyHomography(surface, { x, y });
+  const corners = [corner(at.x, at.y), corner(at.x + box.w, at.y), corner(at.x + box.w, at.y + box.h), corner(at.x, at.y + box.h)];
+  return isRenderableQuad(corners) ? { ...place, quad: { corners } } : null;
 }
 
 /** Replaces the layer once its new source has been measured; every step re-asserts the caller's owner check. */
@@ -58,11 +77,12 @@ export async function executeReplaceContents({
 }: ReplaceContentsRun): Promise<void> {
   const provenance = await createRasterSourceProvenance(file, 'place');
   assertOwner();
+  const { maskRect, ...place } = replacedPicturePlace(target, originalSize, { w: nextSource.width, h: nextSource.height }, currentDocument) ?? {};
   const afterLayer: Layer = {
     ...target,
     sourceProvenance: provenance,
     sourceSize: { w: nextSource.width, h: nextSource.height },
-    ...replacedPictureBox(target, originalSize, { w: nextSource.width, h: nextSource.height }, currentDocument),
+    ...place,
   };
   const after: EditorDocument = {
     ...currentDocument,
@@ -101,7 +121,7 @@ export async function executeReplaceContents({
       throw new Error(REPLACE_CONTENTS_COPY.sourceNotRetained);
     }
     assertOwner();
-    afterSnapshot = stageReplaceContents(compositor, target, beforeSnapshot, opened, nextSource.width, nextSource.height, assertOwner);
+    afterSnapshot = stageReplaceContents(compositor, target, beforeSnapshot, opened, nextSource.width, nextSource.height, assertOwner, maskRect);
     assertOwner();
     const captureReplayOwner = () => {
       const runtime = compositorRef.current;

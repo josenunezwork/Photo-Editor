@@ -621,6 +621,7 @@ describe('useDocumentIO', () => {
       const step = placedSetStep(set);
       useEditorStore.getState().commitDocumentChange(step.label, before, replaceLayers(before, [...before.layers, layer], layer.id), step.history);
       set.layerIds.push(layer.id);
+      set.looseIds.push(layer.id);
     }
     settlePlacedSet(set);
     const count = () => useEditorStore.getState().document!.layers.length - start.layers.length;
@@ -630,6 +631,7 @@ describe('useDocumentIO', () => {
     expect(count()).toBe(0);
     useEditorStore.getState().redo();
     expect(count()).toBe(2);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(set.layerIds);
     useEditorStore.getState().setDocument(null);
   });
 
@@ -1986,6 +1988,37 @@ describe('useDocumentLifecycle close ordering', () => {
     await result.current.switchDocumentTab('target');
     expect(ports.tabTransitionRef.current).toBe(false);
     expect(askedAfterChange).toEqual([true]);
+  });
+
+  // 2026-12-24: presses during a change of photo were lost, and the panels went on telling of (and Undo waited on) the old photo.
+  it.each([
+    { asks: 'third', opens: 'third', seen: ['source', 'third'] },
+    { asks: 'source', opens: 'source', seen: ['source'] },
+  ])('opens only the photo a person asked for last: $asks', async ({ asks, opens, seen }) => {
+    const sessions = ['second', 'third', 'source'].map((name) => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, name), { dirty: false });
+      return sessionTab(name, useEditorStore.getState().captureDocumentSession());
+    });
+    const source = useEditorStore.getState().document!;
+    const tabs = useDocumentTabsStore.getState();
+    tabs.publish(sessions, 'source');
+    const { result } = renderHook(() => useDocumentLifecycle(lifecyclePorts(source)));
+    const shown = ['source'];
+    const stop = useEditorStore.subscribe(({ document }) => { if (document && document.name !== shown.at(-1)) shown.push(document.name); });
+
+    expect(tabs.askForTab('second')).toBe(false);
+    const change = result.current.switchDocumentTab('second');
+    expect(tabs.askForTab(asks)).toBe(true);
+    await change;
+    stop();
+
+    expect(shown).toEqual(seen);
+    expect(useDocumentTabsStore.getState()).toMatchObject({ activeTabId: opens, arrivingTabId: null, askedTabId: null, busy: false });
+    // A change that other work began goes where that work sent it.
+    const other = result.current.switchDocumentTab('second');
+    expect(tabs.askForTab(asks)).toBe(false);
+    await other;
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('second');
   });
 
   // 2026-12-24: a picture pasted with Cmd+V opened as if it were saved, so closing its tab threw the only copy away.

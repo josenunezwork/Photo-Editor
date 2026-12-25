@@ -1,8 +1,5 @@
-import { maskCompositeGeometry } from '@/lib/layer/maskProperties';
 import { persistRecentColors } from '@/lib/recent/recentColors';
-import type { SelectionSourceChannel } from '@/lib/selection/maskSelection';
-import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
-import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
+import { getSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { createGroupFoldHistory } from './groupFoldHistory';
@@ -66,6 +63,7 @@ import {
   type MaskPropertiesDraftToken,
 } from './slices/layerMaskSlice';
 import { createLayerStackSlice, type LayerStackSlice } from './slices/layerStackSlice';
+import { createPhotoFrameSlice, type PhotoFrameSlice } from './slices/photoFrameSlice';
 import type { LayerResourceBridge } from './layerResourceBridge';
 import { layerInTextStyle, layerWithReadableRefit, layerWithReadableText } from './textStyleLayer';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
@@ -175,7 +173,7 @@ import { canReplaceBackground, planNewBackground, type PhotoMaskTarget } from '@
 import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import type { ShapeWithWords } from '@/model/shapeWithWords';
-import { drawnOnPhoto, growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
+import { growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
@@ -249,6 +247,8 @@ import { historyStepTaken, isMemoryRefusal, type HistoryRoom } from './memoryLim
 import { pixelFailureReason } from './graphicsMemoryNotice';
 import { createMemoryRefusalNotices } from './memoryRefusalNotices';
 import { createLayerCropReplay } from './layerCropReplay';
+import { createLayerSelectionCapture } from './layerSelectionCapture';
+import { createSourceLayerPixels } from './sourceLayerPixels';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
 import { decideGestureUndoTarget, gestureUndoDocuments } from './gestureUndoTarget';
@@ -580,6 +580,8 @@ export interface DocumentMutationOptions {
   readonly recipeMintWitness?: HistoryRecipeMintWitnessV1;
   /** Trusted local origin for the one mask this command creates from an area. */
   readonly maskOrigin?: MaskOrigin;
+  /** Exact layer selection published with the completed document and restored by Redo. */
+  readonly selectedLayerIdsAfter?: readonly string[];
 }
 
 /**
@@ -597,8 +599,6 @@ export interface CompletedDocumentResourceCommandOptions extends DocumentMutatio
   readonly disposeRetainedSnapshots?: () => void;
   /** Compatibility alias for a retained-command retirement hook. */
   readonly onRetire?: () => void;
-  /** Exact layer selection published with the completed document and restored by Redo. */
-  readonly selectedLayerIdsAfter?: readonly string[];
   /**
    * Checked restoration for this exact active History command, independently
    * of its initial isolation grant. Compensation restores and verifies the
@@ -816,7 +816,7 @@ const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract alpha from selection',
 };
 
-export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1690,7 +1690,6 @@ interface SavedSelectionMetadataPublication {
 
 export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const savedSelectionHistory = createSavedSelectionHistory();
-  let pendingLayerSelection: AbortController | null = null;
   const cleanHistory = createDocumentCleanHistory();
   const groupFolds = createGroupFoldHistory();
   const layerVisibility = createLayerVisibilityHistory();
@@ -2577,41 +2576,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
     }
   };
-  const renderTextLayerPixels = (layer: Layer): void => {
-    if (!layer.text) {
-      return;
-    }
-
-    const sourceSize = layerSourceSize(layer);
-    const bridge = get().resourceBridge;
-    if (!bridge) return;
-    const pixels = renderTextToPixels(layer.text, sourceSize.w, sourceSize.h);
-    if (bridge.replaceLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
-    if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
-    throw new TextureRefusedError('Text pixels could not be installed atomically.');
-  };
-  // Authored vector sources can predate the current rasterizer/backend. History
-  // retains native sources; only new content is rasterized through this helper.
-  const renderVectorLayerPixels = (layer: Layer): void => {
-    if (!layer.vector) {
-      return;
-    }
-
-    const bridge = get().resourceBridge;
-
-    if (!bridge) {
-      return;
-    }
-
-    const sourceSize = layerSourceSize(layer);
-    const rendered = drawnOnPhoto(renderVectorToPixels, layer)(layer.vector, sourceSize.w, sourceSize.h);
-    const pixels = new Uint8Array(rendered.buffer, rendered.byteOffset, rendered.byteLength);
-    // Vector rasterization supplies straight sRGB bytes. Checked installation
-    // converts them into source storage before replacing the live, masked layer.
-    if (bridge.replaceLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
-    if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
-    throw new TextureRefusedError('Vector pixels could not be installed atomically.');
-  };
+  // Both throw when the graphics card has no room, and the layer keeps the pixels it had.
+  const { renderTextLayerPixels, renderVectorLayerPixels } = createSourceLayerPixels(() => get().resourceBridge);
 
   // Applies decideGestureUndoTarget to a command's options. Call after settling any pending raster
   // commit. Returns `options` itself when nothing changes, so a second resolve is a no-op.
@@ -4649,85 +4615,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return Object.freeze({ code: 'undone', preimage: preimage && (verifiedUndoPublications.get(result.history)?.preimage ?? preimage) });
   };
 
-  const selectFromLayer = async (
-    channel: SelectionSourceChannel,
-    layerId?: string | null,
-    mode?: SelectionCombineMode,
-    callerSignal?: AbortSignal,
-  ): Promise<LayerSelectionResult> => {
-    if (callerSignal?.aborted) return 'superseded';
-    try { flushPendingRasterCommit(); } catch { return 'unavailable'; }
-    const before = get();
-    const { document, history, resourceBridge: bridge } = before;
-
-    if (!document) {
-      return 'no-document';
-    }
-
-    const layer = layerId == null ? activeLayerOf(document) : findLayerById(document.layers, layerId);
-
-    if (!layer || (channel === 'mask' ? !layer.hasMask : layer.type !== 'raster')) {
-      return 'no-layer';
-    }
-
-    if (!bridge || (channel === 'mask'
-      ? !bridge.readEffectiveMaskPixelsAsync && !bridge.readMaskPixels
-      : !bridge.readLayerSelectionPixelsAsync)) {
-      return 'unavailable';
-    }
-    if (bridge.isDocumentEditActive?.()) return 'superseded';
-
-    pendingLayerSelection?.abort();
-    const controller = new AbortController();
-    pendingLayerSelection = controller;
-    const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
-    const isCurrent = (state: EditorState) => state.document === document && state.history === history
-      && state.resourceBridge === bridge && state.documentReplacementEpoch === before.documentReplacementEpoch
-      && state.hubOpen === before.hubOpen && state.quickMaskActive === before.quickMaskActive
-      && state.effectDraft === before.effectDraft && state.opacityDraft === before.opacityDraft
-      && state.automationDocumentIsolationActive === before.automationDocumentIsolationActive;
-    // A round trip through a different document or bridge also invalidates this capture.
-    const unsubscribe = api.subscribe(state => {
-      if (!isCurrent(state)) controller.abort();
-    });
-
-    try {
-      assertDocumentMutationAllowed();
-      const pixels = channel === 'mask'
-        ? (bridge.readEffectiveMaskPixelsAsync
-          ? await bridge.readEffectiveMaskPixelsAsync(layer, signal)
-          : bridge.readMaskPixels?.(layer))
-        : await bridge.readLayerSelectionPixelsAsync?.(layer, channel === 'alpha', signal);
-      if (signal.aborted) return 'superseded';
-      if (!pixels) return 'unavailable';
-
-      const geometry = channel === 'mask' ? maskCompositeGeometry(layer) : layer;
-      const { offset, rotation, size, sourceSize, quad } = geometry;
-      const prepared = await prepareMaskSelection({
-        pixels, channel, geometry: { offset, rotation, size, sourceSize, quad },
-        width: document.width, height: document.height, current: document.selection, mode,
-      }, signal);
-      if (signal.aborted || !isCurrent(get()) || hasPendingRasterCommit() || bridge.isDocumentEditActive?.()) {
-        return 'superseded';
-      }
-      if (!prepared) return 'unavailable';
-      if (prepared === 'empty') return 'empty';
-
-      const { selection, summary } = prepared;
-      if (selection && summary) attachSelectionBlockSummary(selection, summary);
-      unsubscribe();
-      const label = channel === 'mask' ? 'Mask to selection'
-        : channel === 'luminosity' ? 'Select luminosity'
-          : ALPHA_SELECTION_LABELS[mode ?? 'replace'];
-      get().setSelectionDirect(selection, label);
-      return 'applied';
-    } catch {
-      return signal.aborted ? 'superseded' : 'unavailable';
-    } finally {
-      unsubscribe();
-      if (pendingLayerSelection === controller) pendingLayerSelection = null;
-    }
-  };
+  // Reading a layer's pixels takes a moment: any change to the photo meanwhile drops the result, and a second
+  // request replaces the first.
+  const { selectFromLayer, abortPendingLayerSelection } = createLayerSelectionCapture({
+    get,
+    subscribe: api.subscribe,
+    assertDocumentMutationAllowed,
+    flushPendingRasterCommit,
+    hasPendingRasterCommit,
+    alphaSelectionLabels: ALPHA_SELECTION_LABELS,
+  });
 
   /** One live model preview at a time (mask properties, layer styles, Blend If): no History until its commit. */
   const modelDraft = {
@@ -5612,9 +5509,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const undoSelectedLayerIds = undoDocument === before ? beforeSelectedLayerIds : normalizeSelectedLayerIds(undoDocument, beforeSelectedLayerIds);
       const afterSelectedLayerIds = normalizeSelectedLayerIds(
         committedAfter,
-        committedAfter.activeLayerId === before.activeLayerId
-          ? beforeSelectedLayerIds
-          : committedAfter.activeLayerId ? [committedAfter.activeLayerId] : [],
+        options?.selectedLayerIdsAfter
+          ?? (committedAfter.activeLayerId === before.activeLayerId
+            ? beforeSelectedLayerIds
+            : committedAfter.activeLayerId ? [committedAfter.activeLayerId] : []),
       );
       const command: Command = {
         label,
@@ -6146,7 +6044,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get().setSelectionDirect(createFullSelection(document.width, document.height), 'Select all');
     },
     selectNone: () => {
-      pendingLayerSelection?.abort();
+      abortPendingLayerSelection();
       get().setSelectionDirect(null, 'Select none');
     },
     invertSelection: () => {
@@ -8532,6 +8430,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       runDocumentCommand,
       setGroupsCollapsed,
       changeLayerVisibility,
+      admitDocumentGrowthOrWarn,
+    }), createPhotoFrameSlice({
+      get,
+      settlePendingStroke: () => {
+        settleRasterEditsBeforeHistoryMoves();
+        retireActiveMaskPropertiesDraftToBefore();
+      },
+      runDocumentCommand,
+      renderVectorLayerPixels,
       admitDocumentGrowthOrWarn,
     }), createViewportSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createLayerThumbnailSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createSavedSelectionSlice({
       set,

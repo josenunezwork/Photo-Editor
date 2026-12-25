@@ -17,6 +17,7 @@ import type { createLayerStackSlice } from './slices/layerStackSlice';
 import type { createLayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
 import type { createLayerStyleSlice } from './slices/layerStyleSlice';
 import type { createLayerThumbnailSlice } from './slices/layerThumbnailSlice';
+import type { createPhotoFrameSlice } from './slices/photoFrameSlice';
 import type { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice } from './slices/presetSlices';
 import type { createQuickMaskSlice } from './slices/quickMaskSlice';
 import type { createRecentFilesSlice } from './slices/recentFilesSlice';
@@ -34,6 +35,7 @@ type EditorStoreSliceKeys = keyof (
   & ReturnType<typeof createLayerStyleSlice> & ReturnType<typeof createLayerThumbnailSlice>
   & ReturnType<typeof createLayerStylePresetSlice> & ReturnType<typeof createOperationPresetSlice>
   & ReturnType<typeof createTextStylePresetSlice> & ReturnType<typeof createQuickMaskSlice>
+  & ReturnType<typeof createPhotoFrameSlice>
   & ReturnType<typeof createRecentFilesSlice> & ReturnType<typeof createSavedSelectionSlice>
   & ReturnType<typeof createViewportSlice> & ReturnType<typeof createWorkspaceSlice> & ReturnType<typeof createParkedTabCommands>
 );

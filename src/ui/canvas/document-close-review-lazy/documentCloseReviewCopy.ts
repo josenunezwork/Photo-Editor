@@ -44,15 +44,13 @@ export const DOCUMENT_CLOSE_REVIEW_COPY = {
   removeLabel: 'Remove',
   nativeCloseTitle: 'Close Photo',
   dirty: 'Unsaved changes at review',
-  dirtyShort: 'Unsaved',
   saved: 'No unsaved changes at review',
-  savedShort: 'Saved',
   inspected: 'Next to close',
   statClosed: 'Closed',
   statKept: 'Kept open',
   statNeedsCheck: 'Needs check',
   subtitleChoose: (total: number, unsaved: number) =>
-    countNoun(total, 'open tab') + ' · ' + (unsaved > 0 ? unsaved.toString() + ' unsaved' : 'all saved'),
+    countNoun(total, 'open tab') + ' · ' + (unsaved > 0 ? unsaved.toString() + ' unsaved' : 'no unsaved changes'),
   subtitleReview: (remaining: number, total: number) =>
     remaining === total
       ? countNoun(total, 'tab') + ' to review · closes one at a time'

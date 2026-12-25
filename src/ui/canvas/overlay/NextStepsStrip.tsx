@@ -14,6 +14,7 @@ import {
 } from '@/lib/shell/nextStepsStrip';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { SHORTCUTS } from '@/lib/shell/keymap';
+import { PhotoOnItsWay } from '@/ui/layout/PhotoOnItsWay';
 import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
 import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -265,7 +266,7 @@ export function NextStepsStrip({
     <div className={NEXT_STEPS_STRIP_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
       <section
         aria-label="Suggested canvas actions"
-        className={clsx(ARRIVE_CLASS, PHOTO_BAR_SURFACE_CLASS, 'pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 p-1', fit.tight === 4 && 'invisible')}
+        className={clsx(ARRIVE_CLASS, PHOTO_BAR_SURFACE_CLASS, 'pointer-events-auto relative flex min-w-0 max-w-full items-center gap-0.5 p-1', fit.tight === 4 && 'invisible')}
         data-contextual-action-bar="true"
         ref={sectionRef}
       >
@@ -309,6 +310,7 @@ export function NextStepsStrip({
             <X aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         </Tooltip>}
+        <PhotoOnItsWay place="steps" />
       </section>
     </div>
   );
