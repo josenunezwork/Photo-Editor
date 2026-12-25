@@ -1,3 +1,4 @@
+import { openedPhotoOf } from '@/lib/effect/openedPhoto';
 import * as Popover from '@radix-ui/react-popover';
 import { DialogWait } from '@/ui/primitives/Waiting';
 import { Component, Suspense, useId, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
@@ -321,6 +322,7 @@ export function StatusBar() {
     compareEffectsEnabled,
     compareEffectsSplit,
     compareEffectsPeek,
+    document !== null && openedPhotoOf(document.id) !== null,
   );
   const linkedProjectId = useProjectDocumentLinkStore(() => document ? getProjectDocumentLink(document.id)?.projectId ?? null : null);
   const linkedProject = useLibraryStore((state) => linkedProjectId ? state.projects.find((entry) => entry.id === linkedProjectId) ?? null : null);
