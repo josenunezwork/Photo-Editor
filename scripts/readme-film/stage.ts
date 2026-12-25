@@ -52,7 +52,8 @@ export class Stage {
   /** Stops the browser and says what would make this take unusable. */
   async close(): Promise<string[]> {
     const errors = await this.page.evaluate(() => (window.__gimpshopDriver?.errors?.() ?? []).map((entry) => JSON.stringify(entry))).catch(() => []);
-    const problems = [...this.events.pageErrors, ...errors].map((text) => `page error: ${text}`);
+    // The browser's own notice that a layout took two frames; nothing failed.
+    const problems = [...this.events.pageErrors, ...errors].filter((text) => !text.includes('ResizeObserver loop')).map((text) => `page error: ${text}`);
     await this.browser.close();
     return [...problems, ...this.events.egress.blocked().map((address) => `blocked request: ${address}`)];
   }
@@ -91,9 +92,9 @@ export class Stage {
     }, { projects, scene });
   }
 
-  /** A project of demo photos, opened. The photos keep the order given. */
-  async photoProject(project: { readonly name: string; readonly colorLabel?: ColorLabelId; readonly photos: readonly string[] }): Promise<void> {
-    const files = await Promise.all(project.photos.map((photo) => readPhoto(photo)));
+  /** A project of demo photos, opened. The photos keep the order given; `[photo, title]` gives one its own title. */
+  async photoProject(project: { readonly name: string; readonly colorLabel?: ColorLabelId; readonly photos: readonly (string | readonly [photo: string, title: string])[] }): Promise<void> {
+    const files = await Promise.all(project.photos.map((photo) => (typeof photo === 'string' ? readPhoto(photo) : readPhoto(...photo))));
     const { projectId } = await this.page.evaluate((arg) => window.__gimpshopDriver!.seed!.project({ name: arg.name, colorLabel: arg.colorLabel, files: arg.files.map((file) => ({ ...file })) }), { name: project.name, colorLabel: project.colorLabel ?? 'none', files });
     this.projectId = projectId;
     await this.goto('project');
