@@ -1,10 +1,15 @@
 /**
- * Finds dust, lint and short thin scratches: small marks that differ from a smooth neighbourhood.
+ * Finds dust, lint, hairs and short thin scratches: small marks that differ from a smooth neighbourhood.
  *
  * Missing one is cheap, taking a stitch, a letter or a rivet is not. So a mark is kept only when everything around it is
- * calm, nothing like it repeats beside it, and it does not look made. Each find carries a `score`; the slider picks how
- * low a score still counts, so moving it never searches again.
+ * calm, nothing like it repeats beside it, and it does not look made. Bold marks, and marks on busy ground, count only in
+ * a photo that is dusty all over, as a scanned print or slide is. Each find carries a `score`; the slider picks how low a
+ * score still counts, so moving it never searches again.
  */
+import { alike, LEVEL, ramp, type Mark } from './mark';
+import { lookAt } from './markLook';
+import { dustAllOver, isStarry, withoutTwins, type LoneMark } from './scanDust';
+import { liesOnTop, traceHair } from './traceHair';
 
 export interface SpeckImage {
   readonly width: number;
@@ -46,41 +51,12 @@ export const MAX_SPECKS = 400;
 
 /** Searching works on at most about this many pixels: a 24-megapixel photo is halved, which also calms its grain. */
 const WORKING_PIXELS = 12_500_000;
-/** Brightness is held in sixteenths of a level. */
-const LEVEL = 16;
 /** The faintest edge of a mark, in levels, before the grain of the place raises it. */
 const FAINTEST = 3.5;
 const SEED_OVER_GRAIN = 4.5;
 const GROW_OVER_GRAIN = 2.3;
 /** How many marks make a place texture: in a cell this many of the largest mark across, and in a wide one. */
 const PLACES = [{ across: 8, marks: 12, least: 2 }, { across: 24, marks: 45, least: 1 }] as const;
-
-interface Mark {
-  /** Pixel positions in the working image. */
-  readonly pixels: Int32Array;
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-  readonly x: number;
-  readonly y: number;
-  readonly dark: boolean;
-  /** Mean difference from the surround, in levels. */
-  contrast: number;
-  readonly peak: number;
-  readonly angle: number;
-  readonly halfLength: number;
-  readonly halfWidth: number;
-  /** Mean thickness, in working pixels. */
-  readonly thickness: number;
-  readonly long: boolean;
-  /** 1 for a perfect filled ellipse, less for anything ragged. */
-  readonly roundness: number;
-  /** Small enough to be dust. The others only show that a small one has company. */
-  fits: boolean;
-}
-
-const ramp = (value: number, from: number, to: number) => Math.max(0, Math.min(1, (value - from) / (to - from)));
 
 function shrinkFor(width: number, height: number): number {
   return Math.max(1, Math.ceil(Math.sqrt((width * height) / WORKING_PIXELS)));
@@ -201,7 +177,7 @@ function grainOfBlocks(diff: Int16Array, w: number, h: number, block: number, bw
 }
 
 /** Size, turn and strength of a mark. */
-function describeMark(pixels: Int32Array, w: number, diff: Int16Array, seen: Uint8Array, id: number): Mark {
+function describeMark(pixels: Int32Array, w: number, diff: Int16Array, seen: Uint8Array, id: number, floor: number): Mark {
   let sx = 0, sy = 0, x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1, strength = 0, peak = 0, sides = 0;
   for (const p of pixels) {
     const x = p % w, y = (p - x) / w;
@@ -246,7 +222,7 @@ function describeMark(pixels: Int32Array, w: number, diff: Int16Array, seen: Uin
     pixels, x0, y0, x1, y1,
     x: midA * cos - midB * sin, y: midA * sin + midB * cos,
     dark: diff[pixels[0]!]! < 0,
-    contrast: strength / n / LEVEL, peak: peak / LEVEL, angle,
+    contrast: strength / n / LEVEL, peak: peak / LEVEL, floor: floor / LEVEL, angle,
     halfLength, halfWidth,
     thickness: n / length,
     long: slim && length >= 9 && length >= 4 * (n / length),
@@ -255,18 +231,10 @@ function describeMark(pixels: Int32Array, w: number, diff: Int16Array, seen: Uin
   };
 }
 
-/** Whether what lies round a mark is calm, 0 to 1, and how strongly the mark stands out from it. */
-function judgeSurround(mark: Mark, luma: Int16Array, w: number, h: number, grain: number): number {
-  const across = mark.long ? 2 * mark.halfWidth : 2 * mark.halfLength;
-  const gap = 2 + Math.round(Math.min(3, across * 0.12));
-  const reach = gap + Math.max(5, Math.round(Math.min(14, (mark.long ? mark.thickness * 2 : across) * 0.8)));
-  const left = mark.x0 - reach, top = mark.y0 - reach;
-  const ww = mark.x1 - mark.x0 + 1 + 2 * reach, hh = mark.y1 - mark.y0 + 1 + 2 * reach;
-  // A mark at the rim has nothing on one side to compare with or to clean from.
-  if (left < 1 || top < 1 || left + ww >= w || top + hh >= h) return 0;
-  // Distance to the mark, counted in steps to the side and diagonal ones of 1.4.
+/** How far each pixel of a window lies from the nearest of `pixels`, counted in steps to the side and diagonal ones of 1.4. */
+function distances(pixels: Int32Array, w: number, left: number, top: number, ww: number, hh: number): Float32Array {
   const far = new Float32Array(ww * hh).fill(1e6);
-  for (const p of mark.pixels) { const x = p % w; far[((p - x) / w - top) * ww + x - left] = 0; }
+  for (const p of pixels) { const x = p % w; far[((p - x) / w - top) * ww + x - left] = 0; }
   for (let y = 0; y < hh; y += 1) for (let x = 0, k = y * ww; x < ww; x += 1, k += 1) {
     let d = far[k]!;
     if (x > 0) d = Math.min(d, far[k - 1]! + 1);
@@ -287,6 +255,19 @@ function judgeSurround(mark: Mark, luma: Int16Array, w: number, h: number, grain
     }
     far[k] = d;
   }
+  return far;
+}
+
+/** Whether what lies round a mark is calm, 0 to 1, and how strongly the mark stands out from it. */
+function judgeSurround(mark: Mark, luma: Int16Array, w: number, h: number, grain: number): number {
+  const across = mark.long ? 2 * mark.halfWidth : 2 * mark.halfLength;
+  const gap = 2 + Math.round(Math.min(3, across * 0.12));
+  const reach = gap + Math.max(5, Math.round(Math.min(14, (mark.long ? mark.thickness * 2 : across) * 0.8)));
+  const left = mark.x0 - reach, top = mark.y0 - reach;
+  const ww = mark.x1 - mark.x0 + 1 + 2 * reach, hh = mark.y1 - mark.y0 + 1 + 2 * reach;
+  // A mark at the rim has nothing on one side to compare with or to clean from.
+  if (left < 1 || top < 1 || left + ww >= w || top + hh >= h) return 0;
+  const far = distances(mark.pixels, w, left, top, ww, hh);
   // A flat, possibly tilted, surface through the ring of pixels round the mark.
   const ring: number[] = [];
   const mx = ww / 2, my = hh / 2;
@@ -356,8 +337,6 @@ function judgeSurround(mark: Mark, luma: Int16Array, w: number, h: number, grain
   return calm * even * free * Math.min(clear, 0.25 + 0.75 * visible);
 }
 
-const alike = (a: number, b: number, within: number) => a <= b * within && b <= a * within;
-
 /** Four or more alike on one straight line, at any steps: the rivets down a door seam come in uneven pairs. Dust does not line up. */
 function standsInLine(others: readonly { readonly x: number; readonly y: number }[]): boolean {
   return others.some((end) => {
@@ -369,6 +348,42 @@ function standsInLine(others: readonly { readonly x: number; readonly y: number 
     }
     return on >= 3;
   });
+}
+
+/** Whether things of its own size and strength stand within `reach` of a thin line: it is a letter in a word, or a bar among bars. */
+function hasCompany(line: Mark, reach: number, marks: readonly Mark[]): boolean {
+  let company = 0;
+  for (const mark of marks) {
+    if (mark !== line && mark.dark === line.dark && alike(mark.halfLength, line.halfLength, 2) && alike(mark.thickness, line.thickness, 3)
+      && alike(mark.peak, line.peak, 1.6) && Math.hypot(mark.x - line.x, mark.y - line.y) < reach) company += 1;
+  }
+  return company >= 2;
+}
+
+/**
+ * How surely a mark lies on top of a busy place, 0 to 1: gravel, cloth, leaves. It has to be as bold as the dust found
+ * where the photo is calm, and darker, or lighter, than nearly everything near it and also a little further out. An eye's
+ * glint is lighter than the eye, but not than the white beside it. The smaller the mark (`size` 0 to 1), the calmer its
+ * place must be: among pebbles, one more pebble is no dust.
+ */
+function liesOverBusyPlace(mark: Mark, size: number, bold: number, luma: Int16Array, diff: Int16Array, w: number, h: number): number {
+  const core = mark.pixels.filter((p) => Math.abs(diff[p]!) >= (mark.peak * LEVEL) / 2), wide = Math.max(5, Math.sqrt(core.length));
+  const reach = Math.ceil(3 + 2.5 * wide), left = Math.max(0, mark.x0 - reach), top = Math.max(0, mark.y0 - reach);
+  const ww = Math.min(w, mark.x1 + reach + 1) - left, hh = Math.min(h, mark.y1 + reach + 1) - top;
+  const far = distances(core, w, left, top, ww, hh), sign = mark.dark ? 1 : -1;
+  const tone = core.reduce((sum, p) => sum + luma[p]!, 0) / core.length;
+  const near: number[] = [], out: number[] = [];
+  for (let k = 0; k < far.length; k += 1) {
+    if (far[k]! < 3 || far[k]! > reach) continue;
+    const x = k % ww, value = luma[(top + (k - x) / ww) * w + left + x]!;
+    if (value >= 0) (far[k]! < 3 + wide ? near : out).push(((value - tone) * sign) / LEVEL);
+  }
+  if (near.length < 40 || out.length < 60) return 0;
+  near.sort((a, b) => a - b); out.sort((a, b) => a - b);
+  const contrast = near[near.length >> 1]!, closest = near[Math.floor(near.length * 0.04)]!, beyond = out[Math.floor(out.length * 0.04)]!;
+  const shift = Math.abs(out[out.length >> 1]! - contrast);
+  const least = 0.8 - 0.2 * size, strong = 0.7 - 0.2 * size;
+  return Math.min(ramp(contrast / bold, strong, strong + 0.2), ramp(closest / contrast, least, least + 0.15), ramp(beyond / contrast, least - 0.15, least), 1 - ramp(shift / contrast, 0.1, 0.2));
 }
 
 /**
@@ -463,37 +478,53 @@ function belongsToPattern(mark: Mark, marks: readonly Mark[], cells: ReadonlyMap
   return false;
 }
 
-/** 1 for a mark that could be dust, less for one that looks made: a clean disc, a lamp's glint, a ruled line. */
-function looksAccidental(mark: Mark, background: number, shrink: number): number {
+/**
+ * 1 for a mark that could be dust, less for one that looks made: a clean disc, a lamp's glint, a ruled line. `dusty` is how
+ * surely the photo has dust as wide as `widest` all over, and `starry` whether its light marks are stars or far lamps.
+ */
+function looksAccidental({ mark, background, look }: LoneMark, shrink: number, dusty: number, widest: number, starry: boolean): number {
   let chance = 1;
-  const across = 2 * Math.sqrt(mark.pixels.length / Math.PI);
+  const across = 2 * Math.sqrt(mark.pixels.length / Math.PI), dust = look.across <= widest ? dusty : 0;
+  if (look.colored) chance *= 0.2;
+  if (look.freckle) chance *= 0.3;
+  if (!mark.dark && background < 110 && (starry ? look.glow > 0.25 || look.across < 3.5 : look.glow > 0.6 && mark.peak >= 90)) chance *= 0.1;
   if (!mark.long && across >= 6 && mark.roundness > 0.975 && mark.halfWidth > 0.86 * mark.halfLength) {
-    chance *= 1 - 0.85 * ramp(mark.contrast, 26, 46);
+    chance *= 1 - 0.85 * ramp(mark.contrast, 26, 46) * (look.disc ? 1 : 1 - dust);
   }
-  if (!mark.dark && background + mark.peak >= 244 && background < 175) chance *= across * shrink >= 5 ? 0.2 : 0.7;
-  // Strong and full of gaps or arms: a letter or a sign.
-  if (mark.halfLength < 3 * mark.halfWidth && mark.roundness < 0.8) chance *= 1 - 0.8 * ramp(mark.contrast, 35, 65);
-  // Bold and not tiny: a lock, a screw, a switch, a bit of print. Dust is seldom so far from what it lies on.
-  chance *= 1 - 0.75 * ramp(mark.contrast, 60, 88) * ramp(across, 2.5, 4.5);
+  if (!mark.dark && background + mark.peak >= 244 && background < 175 && look.glow > 0.35 * dust) chance *= across * shrink >= 5 ? 0.2 : 0.7;
+  // Strong and full of gaps or arms: a letter or a sign. A flake of dust is only a little ragged.
+  if (mark.halfLength < 3 * mark.halfWidth && mark.roundness < 0.8) {
+    chance *= 1 - 0.8 * ramp(mark.contrast, 35, 65) * (1 - dust * ramp(mark.roundness, 0.68, 0.76));
+  }
   if (mark.long) {
     const straight = mark.halfWidth * 2 <= mark.thickness + 1.2;
     const square = Math.min(Math.abs(Math.sin(mark.angle)), Math.abs(Math.cos(mark.angle))) < 0.03;
     if (straight && square) chance *= 0.3;
   }
-  return chance;
+  // Bold and not tiny: a lock, a screw, a switch, a bit of print. Only a scan has dust so far from what it lies on.
+  return chance * (1 - 0.75 * (1 - dust) * ramp(mark.contrast, 60, 88) * ramp(across, 2.5, 4.5));
 }
 
 /** What to clean and the ring round it, in image pixels. */
 function publishFind(mark: Mark, score: number, shrink: number, w: number, image: SpeckImage): SpeckFind {
-  const grow = shrink * 1.5 + Math.min(6, 2 * mark.halfWidth * shrink * 0.22);
-  const halfLength = mark.halfLength * shrink + grow + 1.5, halfWidth = mark.halfWidth * shrink + grow + 1.5;
+  const cos = Math.cos(mark.angle), sin = Math.sin(mark.angle), curve = Math.min(mark.halfLength, mark.halfWidth);
+  // The ring has round ends, and a hair that curls may end in a corner of its box.
+  let corner = 0;
+  if (mark.long) for (const p of mark.pixels) {
+    const px = p % w, ox = px - mark.x, oy = (p - px) / w - mark.y;
+    const a = Math.max(0, Math.abs(ox * cos + oy * sin) - (mark.halfLength - curve)), b = Math.max(0, Math.abs(oy * cos - ox * sin) - (mark.halfWidth - curve));
+    corner = Math.max(corner, Math.hypot(a, b) - curve);
+  }
+  // Round a thin line, its box says nothing about how far its blur reaches.
+  const grow = shrink * 1.5 + Math.min(6, (mark.long ? mark.thickness : 2 * mark.halfWidth) * shrink * 0.22);
+  const halfLength = (mark.halfLength + corner) * shrink + grow + 1.5, halfWidth = (mark.halfWidth + corner) * shrink + grow + 1.5;
   const x = (mark.x + 0.5) * shrink, y = (mark.y + 0.5) * shrink;
   const pad = Math.ceil(grow);
   const left = Math.max(0, mark.x0 * shrink - pad), top = Math.max(0, mark.y0 * shrink - pad);
   const right = Math.min(image.width, (mark.x1 + 1) * shrink + pad), bottom = Math.min(image.height, (mark.y1 + 1) * shrink + pad);
   const width = right - left, height = bottom - top;
   const mask = new Uint8Array(width * height);
-  const cos = Math.cos(mark.angle), sin = Math.sin(mark.angle), round = Math.min(halfLength, halfWidth);
+  const round = Math.min(halfLength, halfWidth);
   for (const p of mark.pixels) {
     const px = p % w, x0 = px * shrink - left, y0 = ((p - px) / w) * shrink - top;
     for (let v = Math.max(0, y0 - pad); v < Math.min(height, y0 + shrink + pad); v += 1) {
@@ -599,6 +630,9 @@ export function findSpecks(image: SpeckImage): SpeckSearch {
   const stack: number[] = [];
   const found: number[] = [];
   const areaLimit = Math.max(largest * largest, longest * 3);
+  // A hair is longer than any scratch looked for, but thin.
+  const thickest = Math.max(3, largest * 0.22), hairLimit = Math.max(areaLimit, 0.2 * Math.max(w, h) * (thickest + 2));
+  const large: Mark[] = [];
   for (let by = 0; by < bh; by += 1) for (let y = by * block; y < Math.min(h, (by + 1) * block); y += 1) for (let bx = 0; bx < bw; bx += 1) {
     const b = by * bw + bx;
     const seed = Math.max(FAINTEST * LEVEL * 1.3, SEED_OVER_GRAIN * grain[b]!), floor = Math.max(FAINTEST * LEVEL * 0.6, GROW_OVER_GRAIN * grain[b]!);
@@ -624,14 +658,15 @@ export function findSpecks(image: SpeckImage): SpeckSearch {
           if (dark ? e < -floor : e > floor) { seen[r] = 2; stack.push(r); }
         }
       }
-      if (!rim && found.length >= 3 && found.length <= areaLimit) {
-        const mark = describeMark(Int32Array.from(found), w, diff, seen, 2);
+      if (!rim && found.length >= 3 && found.length <= hairLimit) {
+        const mark = describeMark(Int32Array.from(found), w, diff, seen, 2, floor);
         // A line folded into a square is a letter far more often than it is lint.
         mark.fits = mark.long
-          ? 2 * mark.halfLength <= longest && mark.thickness <= Math.max(3, largest * 0.22) && mark.halfLength >= 2 * mark.halfWidth
+          ? 2 * mark.halfLength <= longest && mark.thickness <= thickest && mark.halfLength >= 2 * mark.halfWidth
           : 2 * mark.halfLength <= largest;
         // Clumps of grain are not marks, and must not make a calm wall look crowded.
-        if ((mark.contrast * LEVEL / Math.max(LEVEL, grain[b]!)) * Math.sqrt(found.length) > 11) marks.push(mark);
+        if (found.length > areaLimit) large.push(mark);
+        else if ((mark.contrast * LEVEL / Math.max(LEVEL, grain[b]!)) * Math.sqrt(found.length) > 11) marks.push(mark);
       }
       for (const q of found) seen[q] = 1;
     }
@@ -648,7 +683,9 @@ export function findSpecks(image: SpeckImage): SpeckSearch {
   const places = new BusyPlaces(w, h, largest);
   places.count(marks);
 
-  const judged: { mark: Mark; score: number }[] = [];
+  const backgroundOf = (mark: Mark) => (luma[mark.pixels[0]!]! - diff[mark.pixels[0]!]!) / LEVEL;
+  const repeats = (mark: Mark, index: number) => belongsToPattern(mark, marks, cells, cellSize, cellColumns, index, largest) || standsInColumnOrRow(mark, marks, w, h);
+  const lone: LoneMark[] = [];
   marks.forEach((mark, index) => {
     if (!mark.fits || places.holds(mark)) return;
     const bx = Math.floor(mark.x / block), by = Math.floor(mark.y / block);
@@ -660,15 +697,37 @@ export function findSpecks(image: SpeckImage): SpeckSearch {
     }
     const alone = 1 - ramp((clear - mark.pixels.length) / (blocks * block * block), 0.006, 0.03);
     if (alone <= 0) return;
-    const surround = judgeSurround(mark, luma, w, h, grain[Math.min(bh - 1, by) * bw + Math.min(bw - 1, bx)]!);
-    if (surround <= 0) return;
-    const background = luma[mark.pixels[0]!]! / LEVEL - diff[mark.pixels[0]!]! / LEVEL;
-    const score = surround * alone * looksAccidental(mark, background, shrink);
-    if (score < 0.06 || isHoleInPrint(mark, background, luma, w, h, grain[Math.min(bh - 1, by) * bw + Math.min(bw - 1, bx)]!) || belongsToPattern(mark, marks, cells, cellSize, cellColumns, index, largest) || standsInColumnOrRow(mark, marks, w, h)) return;
-    judged.push({ mark, score });
+    const placeGrain = grain[Math.min(bh - 1, by) * bw + Math.min(bw - 1, bx)]!;
+    const calm = alone * judgeSurround(mark, luma, w, h, placeGrain);
+    if (calm < 0.06) return;
+    const background = backgroundOf(mark);
+    if (isHoleInPrint(mark, background, luma, w, h, placeGrain) || repeats(mark, index)) return;
+    lone.push({ mark, look: lookAt(mark, image, shrink, diff, w, h), background, calm });
   });
+  // Scan dust is smaller than the largest thing a person may want cleaned.
+  const widest = 0.6 * largest;
+  const { sure: dusty, bold } = dustAllOver(lone, marks, { block, across: bw, down: bh, clear: hot, grain }), starry = isStarry(lone);
+  const judged = lone.map((one) => ({ mark: one.mark, score: one.calm * looksAccidental(one, shrink, dusty, widest, starry) }));
+  if (dusty > 0) {
+    const calm = new Set(lone.map(({ mark }) => mark));
+    const others = marks.filter((mark, index) => !calm.has(mark) && mark.peak >= 45 && 2 * mark.halfLength <= 1.5 * largest && !repeats(mark, index))
+      .map((mark) => ({ mark, look: lookAt(mark, image, shrink, diff, w, h) }))
+      .filter(({ mark, look }) => look.across <= widest && (mark.dark || look.glow <= 0.5) && !look.disc && !look.colored && !look.freckle);
+    for (const { mark, look } of withoutTwins(others, marks, 2)) {
+      judged.push({ mark, score: 0.8 * dusty * liesOverBusyPlace(mark, ramp(look.across, 0.16 * largest, 0.32 * largest), bold, luma, diff, w, h) });
+    }
+  }
+  const lines = [...marks, ...large];
+  for (const mark of lines) {
+    const hair = mark.long && mark.thickness <= thickest ? traceHair(mark, w, thickest) : null;
+    if (!hair || hasCompany(mark, 1.5 * hair.length + largest, lines)) continue;
+    const score = liesOnTop(hair, mark.dark, luma, w, h) * (0.3 + 0.7 * dusty);
+    const known = judged.find((one) => one.mark === mark);
+    if (!known) judged.push({ mark, score }); else known.score = Math.max(known.score, score);
+  }
 
   const finds = judged
+    .filter(({ score }) => score >= 0.06)
     .sort((a, b) => b.score - a.score).slice(0, MAX_SPECKS)
     .map(({ mark, score }) => publishFind(mark, score, shrink, w, image));
   return { finds, busyAreas: places.areas(shrink) };
