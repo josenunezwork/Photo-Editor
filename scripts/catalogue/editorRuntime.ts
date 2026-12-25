@@ -53,6 +53,7 @@ import { localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/ge
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { mendOutline } from '@/lib/marketplace/outlineFromPhoto';
 import { solidSourceAlpha } from '@/lib/selection/sourceAlphaCoverage';
 import { cutoutDoubt, flattenStraightAlphaOverColor, isCutoutPhoto, preparePixels, readTransparentBitmap, type PreparePixels } from './sourceAlpha';
 
@@ -66,10 +67,13 @@ export const PREPARE_FRAME_OPTIONS = { glassBodyOnlyWhenRecognised: true } as co
 
 /**
  * A Prepare size's render holds: the outline's, then `product-body-altered` when the render changed the product's body, then
- * `background-residual` when it left old backdrop in openings it could not tell from printed faces.
+ * `background-residual` when it left old backdrop in openings it could not tell from printed faces, and
+ * what `mendOutline` could not mend.
  */
-export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean; readonly backdropInOpenings?: number }): string[] {
-  return [...outlineHolds, ...(evidence.bodyAltered ? ['product-body-altered'] : []), ...(evidence.backdropInOpenings ? ['background-residual'] : [])];
+export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean; readonly backdropInOpenings?: number;
+  readonly outlineHeld?: string | null }): string[] {
+  return [...outlineHolds, ...(evidence.bodyAltered ? ['product-body-altered'] : []), ...(evidence.backdropInOpenings ? ['background-residual'] : []),
+    ...(evidence.outlineHeld ? [evidence.outlineHeld] : [])];
 }
 
 /**
@@ -666,6 +670,10 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       fullRgba = compositor.readCompositePixelsSrgb(loaded.document).data;
     }
     compositor.resources.disposeAll();
+    // An outline that took in old backdrop, or left product out, is redrawn where the photo's own edge runs.
+    const outline = cached.cutoutMethod === 'none' || cached.cutoutMethod === 'alpha-input' ? null
+      : mendOutline({ width, height, rgba: fullRgba }, fullAlpha, backgroundRgb);
+    if (outline) fullAlpha = outline.mask;
     // On the photo as it came, before any tone change. A photo with its own transparency is trimmed to its product on purpose.
     const renderNotes = cached.cutoutMethod === 'none' || cached.cutoutMethod === 'alpha-input' ? []
       : prepareRenderNotes(findProductCuts({ width, height, rgba: fullRgba }, fullAlpha, cached.sweep));
@@ -775,6 +783,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
             targetSize: { width: frame.width, height: frame.height },
             targetFill: 1 - 2 * (frame.margin ?? request.margin),
             ...(transform ? { transform } : {}),
+            leaveOutTornShadow: true,
             ...PREPARE_FRAME_OPTIONS,
           });
           return { raster: { width: evidence.width, height: evidence.height, data: evidence.rgba }, evidence };
@@ -831,7 +840,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
 
       const renderHolds = prepareRenderHolds(outlineRenderHolds({ cutoutMethod: cached.cutoutMethod, framedBySourceBounds: !linked,
         speck: () => (sourceSpeck ??= speckSetsFraming(fullAlpha, { width, height })),
-        output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha }), framed);
+        output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha }), { ...framed, outlineHeld: outline?.held });
       renderedSizes.push({
         name: target.name,
         ...(renderHolds.length ? { renderHolds } : {}),
