@@ -209,6 +209,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/layout/photoDragOutCopy.ts',
   ],
   'menu-rare-openraster': ['src/lib/project/openRaster.ts'],
+  'menu-rare-svg': [
+    'src/lib/image/svgPicture.ts',
+    'src/lib/vector/svgPathData.ts',
+    'src/lib/vector/svgShapes.ts',
+    'src/ui/canvas/hooks/openSvg.ts',
+  ],
+  'menu-rare-svg-export': ['src/lib/project/svgCopy.ts', 'src/lib/project/svgExport.ts', 'src/ui/canvas/hooks/svgLayeredFile.ts'],
   // Opens what fits of a document that is too large to open whole.
   'menu-rare-oversized-open': [
     'src/lib/project/oversizedArchive.ts',

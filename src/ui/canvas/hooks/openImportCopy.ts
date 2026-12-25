@@ -6,7 +6,7 @@ import { FOREIGN_IMAGE_EXTENSIONS, hasRawImageExtension, hasUndecodedRawExtensio
 import { imageSubject } from '@/lib/image/imageSubject';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
-  { description: 'Images', accept: { 'image/*': [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS] as `.${string}`[] } },
+  { description: 'Images', accept: { 'image/*': [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS, '.svg'] as `.${string}`[] } },
   { description: 'GIMPshop documents', accept: { 'application/x-gimpshop': ['.gimpshop'] } },
   { description: 'OpenRaster documents', accept: { 'image/openraster': ['.ora'] } },
   { description: 'Photoshop documents', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'] } },
@@ -18,9 +18,9 @@ export const SAVE_PROJECT_ACCEPT_TYPES: FilePickerAcceptType[] = [
 ];
 
 /** HTML accepts a comma-separated string, unlike File System Access descriptors. */
-export const OPEN_FILE_INPUT_ACCEPT = `.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,${RAW_DECODED_EXTENSIONS.join(',')},image/*`;
+export const OPEN_FILE_INPUT_ACCEPT = `.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.svg,image/svg+xml,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,${RAW_DECODED_EXTENSIONS.join(',')},image/*`;
 
-const OPENABLE_KINDS = 'Open a JPEG, PNG, WebP, HEIC, TIFF or camera RAW (DNG, NEF or ARW) photo, or a GIMPshop, Photoshop or OpenRaster file.';
+const OPENABLE_KINDS = 'Open a JPEG, PNG, WebP, HEIC, TIFF or camera RAW (DNG, NEF or ARW) photo, an SVG drawing, or a GIMPshop, Photoshop or OpenRaster file.';
 
 export const UNSUPPORTED_OPEN_FILE_MESSAGE = `This file type can’t be opened. The file is unchanged. ${OPENABLE_KINDS}`;
 
@@ -38,11 +38,11 @@ export function openTabLimitMessage(skipped: number, limit: number): string {
 }
 
 /** Drawings and layouts, which have no pixels of their own until something exports them. */
-const VECTOR_EXTENSIONS = ['.svg', '.svgz', '.ai', '.eps', '.pdf'] as const;
+const VECTOR_EXTENSIONS = ['.svgz', '.ai', '.eps', '.pdf'] as const;
 
 function isVectorFile(file: Pick<File, 'name' | 'type'>): boolean {
   const lower = file.name.toLowerCase();
-  return file.type === 'image/svg+xml' || VECTOR_EXTENSIONS.some((extension) => lower.endsWith(extension));
+  return VECTOR_EXTENSIONS.some((extension) => lower.endsWith(extension));
 }
 
 function isGimpXcfFile(file: Pick<File, 'name' | 'type'>): boolean {
@@ -113,7 +113,7 @@ export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: st
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'tiff-download' | 'ora-download' | 'large-download' | 'xcf' | 'drawing' | 'layered' | 'oversized';
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'tiff-download' | 'ora-download' | 'large-download' | 'xcf' | 'drawing' | 'layered' | 'oversized' | 'svg';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -136,6 +136,7 @@ const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   'large-download': 'too large to open without an internet connection the first time',
   layered: 'has its own layers: open it in a tab',
   drawing: 'drawing or page: export it as PNG',
+  svg: 'SVG the editor can’t take: open it on its own to see why',
   xcf: 'GIMP file: export it as .ora, .psd or PNG',
 };
 

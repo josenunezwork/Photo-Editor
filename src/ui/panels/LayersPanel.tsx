@@ -30,9 +30,7 @@ import {
   Image as ImageIcon,
   Plus,
   Search,
-  TriangleAlert,
   Type,
-  type LucideIcon,
 } from 'lucide-react';
 import { SlidersHorizontal, Trash2 } from '@/ui/icons/startupIcons';
 import { AlignLayers, ClipToBelow, DuplicateLayer, LayerStyle, Locked, NewLayer, PhotoMerge, RenameLayer, ReorderLayer, Unlocked } from '@/ui/icons/glyphs/layer';
@@ -40,7 +38,7 @@ import { AddMask, CopyMask, HideAllMask, HideSelectionMask, MaskFromSelection, R
 import { Shapes } from '@/ui/icons/toolIcons';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
-import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { isSupportedImageFile, isSvgFile } from '@/lib/image/imageFileSupport';
 import { nothingOpenableMessage } from '@/ui/canvas/hooks/openImportCopy';
 import { isDraggingFileOut } from '@/lib/export/dragOut';
 import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
@@ -102,9 +100,9 @@ import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
-import { MenuCheck, MenuKeys, MenuReason, MENU_REASON_LENGTH, MenuReasonTip } from '@/ui/primitives/menuParts';
+import { MenuKeys, MENU_REASON_LENGTH, MenuReasonTip } from '@/ui/primitives/menuParts';
 import {
-  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS,
+  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS,
   MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
   REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
 } from '@/ui/primitives/menuStyles';
@@ -114,7 +112,9 @@ import { focusFirstLayerRowCell, moveFromLayerRowCell, openRowMenu, type LayerRo
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
 import { FirstLayerInvite, NewAdjustmentLayerButton } from './LayerAdjustmentMenu';
 import { LayerRowActions, LayerRowMask, ROW_ACTION_PX, ROW_TILE_CLASS, ROW_TILE_TARGET_CLASS, type LayerRowHandlers } from './LayerRowParts';
+import { LayerContextMenuLabel, layerMenuGlyphsFor, loadLayerMenuGlyphs, type LayerMenuGlyph } from './LayerContextMenuLabel';
 import { LayerInfoMark } from './LayerInfoMark';
+import { LayerWorkflowFallback, PanelButton } from './LayerPanelParts';
 import { LAYER_TOOL_REFUSABLE_CLASS, LayerToolButton, LayerToolDivider, LayerToolsMenu } from './LayerToolButtons';
 import { layerFindHiddenHeight, layerToolsHeight } from './layerPanelHeights';
 import { LayerOpacityControl } from './LayerOpacityControl';
@@ -165,7 +165,6 @@ import { useLayerPhotographicMergeWorkflow } from './useLayerPhotographicMergeWo
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LayerFindMenu } from './LayerFindMenu';
 import { LAYER_FIND_COPY, LAYER_FIND_SHORTCUT, layerFindShown, loadLayerFindOpen, persistLayerFindOpen } from './layerFindToggle';
-import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { DockPanelEmpty } from './DockPanelEmpty';
 
@@ -175,7 +174,6 @@ import { DockPanelEmpty } from './DockPanelEmpty';
 //   3. Layers Panel Closure              — Selection, clipping, drag/drop, stack controls, and list JSX share store state.
 //   4. Context Menu Surfaces             — Menu rendering consumes the same catalog and selected-layer closure.
 //   5. Layer Row Contracts and Rendering — Tree depth, targeting, labels, transforms, groups, and masks stay row-correlated.
-//   6. Shared Panel Button               — The panel's final compact action primitive keeps its local interaction styling.
 // Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -230,6 +228,7 @@ function openableDroppedFiles(fileList: FileList | File[]): File[] {
     || isOpenRasterFile(file)
     || isPhotoshopDropCandidate(file)
     || isSupportedImageFile(file)
+    || isSvgFile(file)
   ));
 }
 
@@ -787,6 +786,7 @@ function contextMenuItems(
       disabled: !layer.text,
       disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
     },
+    { label: batchSelection ? `Copy ${selectedLayerCountLabel} as SVG` : 'Copy as SVG', action: 'copy-svg' },
     {
       label: 'Copy Text SVG',
       action: 'copy-text-svg',
@@ -946,6 +946,7 @@ function contextMenuItems(
     : [];
   const vectorItems = layer.vector ? take('rasterize-vector') : [];
   const handoff = [
+    ...(layer.vector || (batchSelection && layer.text) ? take('copy-svg') : []),
     ...take('copy-layer-css', 'copy-layer-html', 'copy-layer-html-css'),
     ...(layer.text
       ? take('copy-text-content', 'copy-text-css', 'copy-text-html', 'copy-text-html-css', 'copy-text-svg')
@@ -2305,6 +2306,19 @@ export function LayersPanel() {
       });
   };
 
+  const copyLayersAsSvg = (layer: Layer) => {
+    const state = useEditorStore.getState();
+    if (!state.document) return;
+    const source = state.document;
+    const chosen = state.selectedLayerIds.includes(layer.id) ? state.selectedLayerIds : [layer.id];
+    void import('@/lib/project/svgCopy')
+      .then(({ copyLayersAsSvg: copy }) => copy(source, new Set(chosen)))
+      .then((notice) => actions?.showToast(notice, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy as SVG.'), 'error');
+      });
+  };
+
   const copyLayerHandoff = (layer: Layer, format: LayerClipboardFormat) => {
     const payload = layerClipboardPayload(format, layer);
 
@@ -2438,6 +2452,7 @@ export function LayersPanel() {
     if (action === 'copy-text-html') copyTextLayer(layer, 'html');
     if (action === 'copy-text-html-css') copyTextLayer(layer, 'html-css');
     if (action === 'copy-text-svg') copyTextLayer(layer, 'svg');
+    if (action === 'copy-svg') copyLayersAsSvg(layer);
     const colorLabel = layerColorFromAction(action);
     if (colorLabel) setLayerColorLabel(layer.id, colorLabel);
     if (action === 'mask-white') void addMaskWhereItShows('white', actions);
@@ -3230,46 +3245,6 @@ function LayerContextMenuBody({ layer, maskOnly }: { layer: Layer; maskOnly: boo
   );
 }
 
-type LayerMenuGlyph = typeof import('./layerMenuGlyphs').layerMenuGlyph;
-let layerMenuGlyph: LayerMenuGlyph | null = null;
-/** Called when the panel is first reached, so the marks are there before a menu can be. Without them a menu is words only. */
-function loadLayerMenuGlyphs(): void {
-  if (!layerMenuGlyph) void import('./layerMenuGlyphs').then((module) => { layerMenuGlyph = module.layerMenuGlyph; }, () => undefined);
-}
-
-/** The marks of one menu, or none: a column that most rows leave empty only pushes the words aside. */
-function layerMenuGlyphsFor(items: readonly LayerContextMenuItem[]): LayerMenuGlyph | null {
-  const glyphOf = layerMenuGlyph;
-  if (!glyphOf || items.some((item) => item.checked !== undefined || item.swatch !== undefined)) return null;
-  const rows = items.filter((item) => item.label !== '-');
-  return rows.filter((item) => glyphOf(item)).length * 2 > rows.length ? glyphOf : null;
-}
-
-function LayerContextMenuLabel({ glyphOf, item, reason = null, ticks }: { glyphOf: LayerMenuGlyph | null; item: LayerContextMenuItem; reason?: string | null; ticks: boolean }) {
-  const Glyph = glyphOf?.(item);
-  // Only the lead marks and the label dim, so the reason under them stays readable.
-  return (
-    <span className="flex min-w-0 flex-1 items-center gap-2">
-      {ticks || glyphOf || item.swatch !== undefined ? (
-        <span className={clsx('flex shrink-0 items-center gap-2', MENU_ROW_DIM_CLASS, reason && 'self-start')}>
-          {ticks ? <MenuCheck on={item.checked === true} /> : null}
-          {glyphOf ? <span aria-hidden="true" className="grid h-4 w-4 shrink-0 place-items-center">{Glyph ? <Glyph className="h-4 w-4" /> : null}</span> : null}
-          {item.swatch === undefined ? null : <span
-            aria-hidden="true"
-            className={clsx('h-3 w-3 shrink-0 rounded-sm', item.swatch === null && 'border border-dashed border-muted')}
-            data-layer-label-swatch="true"
-            style={item.swatch === null ? undefined : { backgroundColor: item.swatch }}
-          />}
-        </span>
-      ) : null}
-      <span className="min-w-0 flex-1">
-        <span className={clsx('block truncate', MENU_ROW_DIM_CLASS)}>{item.label}</span>
-        {reason ? <MenuReason>{reason}</MenuReason> : null}
-      </span>
-    </span>
-  );
-}
-
 function LayerContextMenuEntries({
   items,
   layer,
@@ -3838,62 +3813,3 @@ const LayerRow = memo(function LayerRow({
     </ContextMenu.Root>
   );
 });
-
-// ── 6. Shared Panel Button ─────────────────────────────────────────────────────
-
-interface PanelButtonProps {
-  disabled?: boolean;
-  icon: LucideIcon;
-  label: string;
-  onClick: () => void;
-  /** A stable hook for the page driver; an attribute only. */
-  testId?: string;
-  shortcut?: string;
-  tooltip?: string;
-}
-
-function PanelButton({ disabled = false, icon: Icon, label, onClick, shortcut, testId, tooltip }: PanelButtonProps) {
-  return (
-    <TooltipIconButton data-testid={testId} disabled={disabled} label={label} onClick={onClick} shortcut={shortcut} side="bottom" size="sm" tooltip={tooltip ?? label}>
-      <Icon aria-hidden="true" className="h-4 w-4" />
-    </TooltipIconButton>
-  );
-}
-
-interface LayerWorkflowFallbackProps {
-  bindContent?: (node: HTMLElement | null) => void;
-  closeLabel: string;
-  loadFailed: boolean;
-  message: string;
-  onClose: () => void;
-}
-
-function LayerWorkflowFallback({ bindContent, closeLabel, loadFailed, message, onClose }: LayerWorkflowFallbackProps) {
-  return (
-    <div
-      className="flex flex-col items-center gap-2 rounded-floating bg-control-fill px-3 py-3 text-center"
-      data-layer-workflow-fallback={loadFailed ? 'failed' : 'loading'}
-      ref={bindContent}
-    >
-      <span
-        aria-hidden="true"
-        className={clsx(
-          'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-          loadFailed ? 'bg-warn-surface text-warn' : 'bg-accent-surface text-primary',
-        )}
-      >
-        {loadFailed
-          ? <TriangleAlert className="h-4 w-4" strokeWidth={2} />
-          : <span className="inline-flex"><BusyMark size={16} /></span>}
-      </span>
-      <p className="text-[12px] leading-4 text-secondary" role="status">{message}</p>
-      <button
-        className="btn btn-ghost focus-ring mo-press min-h-8 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
-        onClick={onClose}
-        type="button"
-      >
-        {closeLabel}
-      </button>
-    </div>
-  );
-}

@@ -2,6 +2,7 @@ import { WaitLine } from '@/ui/primitives/Waiting';
 import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
+import { svgFileFromText } from '@/lib/image/imageFileSupport';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { readPointedLayerRow } from '@/lib/layer/pointedLayerRow';
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
@@ -695,9 +696,13 @@ async function readImageFileFromClipboard(): Promise<File | null> {
 
     if (type) {
       const blob = await item.getType(type);
-      const extension = type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
+      const extension = type.split('/')[1]?.replace('jpeg', 'jpg').replace('+xml', '') ?? 'png';
       return new File([blob], `${PASTED_IMAGE_NAME}.${extension}`, { type });
     }
+  }
+  for (const item of items) {
+    const drawing = item.types.includes('text/plain') ? svgFileFromText(await (await item.getType('text/plain')).text(), PASTED_IMAGE_NAME) : null;
+    if (drawing) return drawing;
   }
 
   return null;
@@ -4835,6 +4840,7 @@ export function CanvasView() {
     exportFlattenedOpenRaster,
     exportOpenRaster,
     exportPhotoshop,
+    exportSvg,
     openImageInDocumentTab,
     openOpenRasterInDocumentTab,
     openPhotoshopInDocumentTab,
@@ -7878,6 +7884,7 @@ export function CanvasView() {
       exportOpenRaster,
       exportFlattenedOpenRaster,
       exportPhotoshop,
+      exportSvg,
       exportComposite,
       exportCompositeWithMetadata,
       deepColorExportAvailable,

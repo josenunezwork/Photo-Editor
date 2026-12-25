@@ -52,9 +52,12 @@ export const LAYERED_EXPORT_DIALOG_COPY = {
   warnings: (count: number) => countNoun(count, 'format warning'),
   reportWarnings: (reference: boolean, count: number) => `${reference ? 'Reference report' : 'Current prepared file'}: ${countNoun(count, 'format warning')}`,
   capturedRevision: (revision: number) => `Captured revision ${revision.toString()}`,
-  formatName: (mode: LayeredExportMode) => mode === 'photoshop' ? 'Photoshop (.psd)'
+  selectedOnly: (count: number) => count === 1 ? 'Only the selected layer' : `Only the ${countNoun(count, 'selected layer')}`,
+  formatName: (mode: LayeredExportMode) => mode === 'svg' ? 'SVG (.svg)' : mode === 'photoshop' ? 'Photoshop (.psd)'
     : mode === 'flattened-openraster' ? 'OpenRaster — Flattened (.ora)' : 'OpenRaster (.ora)',
-  formatHelp: (mode: LayeredExportMode) => mode === 'photoshop'
+  formatHelp: (mode: LayeredExportMode) => mode === 'svg'
+    ? 'Shapes and text stay sharp at every size. Photos go in as pictures.'
+    : mode === 'photoshop'
     ? 'Exports supported layers and properties for Photoshop interchange. Some editing features may change; review the encoder’s warnings before downloading.'
     : mode === 'flattened-openraster'
       ? 'Preserves the rendered appearance in one raster layer. Source layers and effects cannot be edited separately in this file.'
