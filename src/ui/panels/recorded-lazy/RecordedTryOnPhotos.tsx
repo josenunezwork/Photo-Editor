@@ -88,12 +88,12 @@ function Thumb({ label, pixels }: { label: string; pixels: { width: number; heig
     : <div aria-label={label} className={THUMB_BOX} role="img" title={label} />;
 }
 
-/** Where the after picture would be when it cannot be drawn here: a dashed box, the full sentence as tooltip and for screen readers. */
-function NoAfterThumb() {
+/** Where the after picture would be when there is none: a dashed box, the full sentence as tooltip and for screen readers. */
+function NoAfterThumb({ why }: { why: string }) {
   return (
-    <div className={THUMB_BOX + ' grid place-items-center border-dashed text-muted'} data-no-after="" title={RECORDED_REPLAY_DRAFT_COPY.noAfter}>
+    <div className={THUMB_BOX + ' grid place-items-center border-dashed text-muted'} data-no-after="" title={why}>
       <EyeOff aria-hidden="true" className="h-4 w-4" />
-      <span className="sr-only">{RECORDED_REPLAY_DRAFT_COPY.noAfter}</span>
+      <span className="sr-only">{why}</span>
     </div>
   );
 }
@@ -185,7 +185,8 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
             <li aria-label={photo.name} className="flex items-start gap-2 py-1.5 first:pt-0 last:pb-0" key={photo.photoId}>
               <Thumb label={RECORDED_REPLAY_DRAFT_COPY.before} pixels={photo.before} />
               <ArrowRight aria-hidden="true" className="mt-6 h-3 w-3 shrink-0 text-muted" />
-              {photo.after ? <Thumb label={RECORDED_REPLAY_DRAFT_COPY.after} pixels={photo.after} /> : <NoAfterThumb />}
+              {photo.after ? <Thumb label={RECORDED_REPLAY_DRAFT_COPY.after} pixels={photo.after} />
+                : <NoAfterThumb why={photo.steps.some((step) => !step.ok) ? RECORDED_REPLAY_DRAFT_COPY.held : RECORDED_REPLAY_DRAFT_COPY.noAfter} />}
               <div className="min-w-0 flex-1 space-y-0.5">
                 <p className="truncate text-[11px] text-muted" title={photo.name}>{photo.name}</p>
                 <ol className="space-y-0.5">
