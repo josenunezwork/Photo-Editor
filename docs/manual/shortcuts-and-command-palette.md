@@ -40,7 +40,7 @@ modes.
 
 | Key | Tool | Key | Tool |
 | --- | --- | --- | --- |
-| `V` | Move | `S` | Clone Stamp |
+| `V` | Move | `S`, ⇧S | Clone Stamp, History Brush |
 | ⌘T | Free Transform | `J` | Healing Brush |
 | `C` | Crop | `O` | Dodge / Burn |
 | `M` | Marquee | ⇧O | Sponge |
