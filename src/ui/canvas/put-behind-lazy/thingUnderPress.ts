@@ -65,6 +65,19 @@ function partAt({ data, height, width }: Pick<Selection, 'data' | 'height' | 'wi
   return part;
 }
 
+/** Colours alone mark a shaded wall only in part, and end just short of the photo's edge. */
+function reachesTwoSides(part: Float32Array, width: number, height: number): boolean {
+  const margin = Math.ceil(Math.max(width, height) * 0.02);
+  let top = false, bottom = false, left = false, right = false;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (part[y * width + x]! < 0.5) continue;
+      top ||= y < margin; bottom ||= y >= height - margin; left ||= x < margin; right ||= x >= width - margin;
+    }
+  }
+  return Number(top) + Number(bottom) + Number(left) + Number(right) >= 2;
+}
+
 /**
  * What stands under a press, as large as the photo and 0 to 1, or null when nothing does. It is looked for in the
  * picture without the layer, which may lie over it: first with the object finder where the person has it, then as the
@@ -82,20 +95,14 @@ export async function thingUnderPress(document: Document, layerId: string, point
   };
   const press = { sampleKey: `${document.id}:${String(document.revision)}:without:${layerId}`, docWidth: width, docHeight: height };
 
-  // What runs out of the photo on several sides is the wall or the floor, and nothing stands behind that.
-  const standingAt = async (data: Float32Array, sides?: number) => {
-    const { promptMaskTouchesBackground } = await import('@/lib/segmentation/sam2MaskSelection');
-    const part = partAt({ data, height, width }, point);
-    return part && !promptMaskTouchesBackground(part, width, height, 0.5, sides) ? part : null;
-  };
-
   // The finder's one download is asked for in Ask, where the question has its place, never here.
   if (promptObjectModelAllowed()) {
     const { selectAskObject } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
     const answer = await selectAskObject({ ...press, read: () => read(SAMPLE_EDGE), readAt: read, points: [point], mode: 'click', signal });
     if (signal.aborted) return null;
     if (answer.ok) {
-      const part = await standingAt(answer.mask);
+      const { promptMaskTouchesBackground } = await import('@/lib/segmentation/sam2MaskSelection');
+      const part = promptMaskTouchesBackground(answer.mask, width, height) ? null : partAt({ data: answer.mask, height, width }, point);
       if (part) return part;
     }
   }
@@ -107,6 +114,7 @@ export async function thingUnderPress(document: Document, layerId: string, point
   }
   const { runPointObjectWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
   const quick = await runPointObjectWorker({ ...press, docX: point.x, docY: point.y, documentId: document.id, preferWholeSubject: true, excludePeople: false }, () => read(SAMPLE_EDGE), signal);
-  // A rough spot round the press is no thing. Colours alone also stop halfway up a shaded wall, so two sides are enough here.
-  return quick?.mask && !quick.fellBack ? standingAt(quick.mask, 2) : null;
+  // A rough spot round the press is no thing, and neither is the wall or the floor.
+  const part = quick?.mask && !quick.fellBack ? partAt({ data: quick.mask, height, width }, point) : null;
+  return part && !reachesTwoSides(part, width, height) ? part : null;
 }

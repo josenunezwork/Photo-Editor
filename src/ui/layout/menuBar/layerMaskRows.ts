@@ -172,13 +172,13 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
   const layerHasMask = activeLayer?.hasMask === true;
   const maskRows: DropdownItem[] = layerHasMask
     ? [
-        putBehindItem, rule, ...maskStateRows, rule, ...maskSelectionRows, rule, copyMaskItem, pasteMaskItem, copyMaskToLayerItem, rule,
+        ...maskStateRows, rule, ...maskSelectionRows, rule, copyMaskItem, pasteMaskItem, copyMaskToLayerItem, rule,
         ...maskEdgeRows, featherSelectionItem, ...maskViewRows, rule, ...maskFinishRows,
       ]
-    : [...maskCreateRows, rule, putBehindItem, rule, pasteMaskItem, featherSelectionItem];
+    : [...maskCreateRows, rule, pasteMaskItem, featherSelectionItem];
   const hiddenMaskRows: DropdownItem[] = layerHasMask
     ? maskCreateRows
     : [...maskStateRows, ...maskSelectionRows, copyMaskItem, copyMaskToLayerItem, ...maskEdgeRows, ...maskViewRows, ...maskFinishRows];
 
-  return { maskRows, hiddenMaskRows };
+  return { maskRows, hiddenMaskRows, putBehindItem };
 }
