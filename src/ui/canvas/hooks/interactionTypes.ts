@@ -285,6 +285,12 @@ export interface MoveSession {
   start: LocalPoint;
   offset: LocalPoint;
   offsets: Record<string, LocalPoint>;
+  /** Pressed with Option: the layers stay and copies of them travel. */
+  readonly copies?: boolean;
+  /** Pressed with Command or Control, which then says nothing about snapping. */
+  readonly commandPressed?: boolean;
+  /** The copies on show while the drag lasts; the release makes its own. */
+  copy?: MoveCopy;
   /** What the drag can line up with, read once at its first move. */
   snapLines?: readonly SnapLine[];
   /** The boxes it can be spaced evenly with, read at the same time. */
@@ -301,6 +307,12 @@ export interface MoveSession {
   swapFrameId?: string | null;
   /** Set while the pointer is over another photo, which would then get a copy. */
   carry?: LayerCarry;
+}
+
+/** The photo with copies of the dragged layers in it, still where their layers are. */
+export interface MoveCopy {
+  readonly document: EditorDocument;
+  readonly copyIds: ReadonlyMap<string, string>;
 }
 
 /** What the overlay draws for a Move drag in flight. */

@@ -1,3 +1,4 @@
+import type { Document } from '@/model/Document';
 import type { BlendMode, Point } from '@/model/types';
 import type { TextContent } from '@/model/Layer';
 import type { SelectionCombineMode } from '@/model/Selection';
@@ -84,6 +85,8 @@ export type PaintCoverageEffect =
 export interface NewLayerOptions {
   name?: string;
   fill?: LayerFill;
+  /** Just below the current layer instead of above it. */
+  below?: boolean;
 }
 
 export interface NewGroupOptions {
@@ -120,6 +123,8 @@ export interface DuplicateLayerOptions {
   fromSelection?: boolean;
   /** Put the copies here, as a drop would, instead of above their sources. */
   dropAt?: { readonly targetId: string; readonly position: LayerDropPosition };
+  /** Copy exactly these layers, and let `place` move the copies, in the same History step. `copyIds` leads from a layer to its copy. */
+  moved?: { readonly layerIds: readonly string[]; readonly place: (withCopies: Document, copyIds: ReadonlyMap<string, string>) => Document };
 }
 
 export interface PickedColorReadout {
