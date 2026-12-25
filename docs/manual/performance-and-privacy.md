@@ -302,6 +302,7 @@ Representative small preference and preset values, prefixed `gimpshop:`, `gimpsh
 `gimpshop:customAutomationRecipes`, `gimpshop:export-workspace-presets`,
 `gimpshop:pinnedColorSamplers`, `gimpshop.recentFiles.v1`, `gimpshop.recentCommands.v1`,
 `gimpshop.favoriteCommands.v1`, `gimpshop.historyBookmarks.v1`, `gimpshop.savedColors.v1`,
+`gimpshop.savedColorNames.v1`, `gimpshop.favoriteFonts.v1`, `gimpshop.recentFonts.v1`,
 `gimpshop.recentColors.v1`, `gimpshop.recentCanvasSizes.v1`, `gimpshop.brandKits.v1` (brand kits: names, colors, fonts and looks),
 `gimpshop.brushTips.v1`, `gimpshop.recentBrushTips.v1`, `gimpshop:whatsNewSeen` (the day of the last news you looked at), and (hosted builds only) `gimpshop.hosted.client-instance.v1`.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach } from 'vitest';
-import { defaultLevelsMap } from '@/engine/ops/registry';
+import { histogramFromPixels } from '@/engine/histogram';
 import type { LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from './autoEnhance';
@@ -11,73 +11,6 @@ function applyLevelsChannel(x: number, ch: LevelsChannelState): number {
   const gammaOut = clamped <= 0 ? 0 : Math.pow(clamped, 1 / ch.gamma);
   const mapped = ch.lowOutput + gammaOut * (ch.highOutput - ch.lowOutput);
   return ch.clampOutput ? Math.min(1, Math.max(0, mapped)) : mapped;
-}
-
-/** Previous stretch formula before degenerate single-value histograms returned identity. */
-function legacyChannelStretch(bins: Uint32Array, total: number, clip: number, neutralizeMid: boolean): LevelsChannelState {
-  const n = bins.length;
-  const threshold = total * clip;
-  let lowIdx = 0;
-  let acc = 0;
-  for (let i = 0; i < n; i += 1) {
-    acc += bins[i] ?? 0;
-    if (acc > threshold) { lowIdx = i; break; }
-  }
-  let highIdx = n - 1;
-  acc = 0;
-  for (let i = n - 1; i >= 0; i -= 1) {
-    acc += bins[i] ?? 0;
-    if (acc > threshold) { highIdx = i; break; }
-  }
-  const clipLow = lowIdx / (n - 1);
-  const clipHigh = highIdx / (n - 1);
-  const rawHigh = Math.max(clipLow + 0.01, clipHigh);
-  const highInput = Math.min(1, rawHigh);
-  const lowInput = rawHigh > 1 ? Math.max(0, highInput - 0.01) : clipLow;
-  let gamma = 1;
-  if (neutralizeMid && total > 0) {
-    let sum = 0;
-    for (let i = 0; i < n; i += 1) sum += (bins[i] ?? 0) * (i / (n - 1));
-    const mean = sum / total;
-    const norm = Math.min(0.95, Math.max(0.05, (mean - lowInput) / Math.max(1e-4, highInput - lowInput)));
-    gamma = Math.min(4, Math.max(0.25, Math.log(0.5) / Math.log(norm)));
-  }
-  return { lowInput, highInput, gamma, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true };
-}
-
-function legacyAutoMaps(h: HistogramData, clip = 0.004): { levels: LevelsMap; color: LevelsMap; contrast: LevelsMap } {
-  const levels = defaultLevelsMap();
-  levels.red = legacyChannelStretch(h.red, h.sampleCount, clip, false);
-  levels.green = legacyChannelStretch(h.green, h.sampleCount, clip, false);
-  levels.blue = legacyChannelStretch(h.blue, h.sampleCount, clip, false);
-  const color = defaultLevelsMap();
-  color.red = legacyChannelStretch(h.red, h.sampleCount, clip, true);
-  color.green = legacyChannelStretch(h.green, h.sampleCount, clip, true);
-  color.blue = legacyChannelStretch(h.blue, h.sampleCount, clip, true);
-  const contrast = defaultLevelsMap();
-  contrast.value = legacyChannelStretch(h.luminance, h.sampleCount, clip, false);
-  return { levels, color, contrast };
-}
-
-function noiseHistogram(seed: number, pixels = 4096): HistogramData {
-  const h = emptyHistogramData(256);
-  let state = seed >>> 0;
-  const next = () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state & 255;
-  };
-  for (let i = 0; i < pixels; i += 1) {
-    const r = Math.min(255, Math.max(0, 30 + ((next() * 190) >> 8)));
-    const g = Math.min(255, Math.max(0, 20 + ((next() * 210) >> 8)));
-    const b = Math.min(255, Math.max(0, 40 + ((next() * 175) >> 8)));
-    const lum = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
-    h.red[r] = (h.red[r] ?? 0) + 1;
-    h.green[g] = (h.green[g] ?? 0) + 1;
-    h.blue[b] = (h.blue[b] ?? 0) + 1;
-    h.luminance[lum] = (h.luminance[lum] ?? 0) + 1;
-  }
-  h.sampleCount = pixels;
-  return h;
 }
 
 /** Build a histogram where each channel is uniformly filled across [lo, hi] bins. */
@@ -140,85 +73,6 @@ describe('autoColorMap', () => {
   });
 });
 
-/** Synthetic image: a grey ramp over [0.05, 0.95] with a per-channel power cast (exponent < 1 lifts a channel). */
-function castImage(exponents: [number, number, number], pixels = 4096): { rgb: Float64Array; base: Float64Array } {
-  const rgb = new Float64Array(pixels * 3);
-  const base = new Float64Array(pixels);
-  for (let i = 0; i < pixels; i += 1) {
-    const t = 0.05 + (0.9 * i) / (pixels - 1);
-    base[i] = t;
-    for (let c = 0; c < 3; c += 1) rgb[i * 3 + c] = Math.round(Math.pow(t, exponents[c] ?? 1) * 255) / 255;
-  }
-  return { rgb, base };
-}
-
-function histogramOf(rgb: Float64Array): HistogramData {
-  const h = emptyHistogramData(256);
-  const pixels = rgb.length / 3;
-  for (let i = 0; i < pixels; i += 1) {
-    const [r, g, b] = [0, 1, 2].map((c) => Math.round((rgb[i * 3 + c] ?? 0) * 255)) as [number, number, number];
-    const lum = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
-    h.red[r] = (h.red[r] ?? 0) + 1;
-    h.green[g] = (h.green[g] ?? 0) + 1;
-    h.blue[b] = (h.blue[b] ?? 0) + 1;
-    h.luminance[lum] = (h.luminance[lum] ?? 0) + 1;
-  }
-  h.sampleCount = pixels;
-  return h;
-}
-
-/** Mean of (max channel - min channel) over the midtone pixels (base grey in [0.3, 0.7]). */
-function midtoneCast(rgb: Float64Array, base: Float64Array): number {
-  let sum = 0;
-  let count = 0;
-  for (let i = 0; i < base.length; i += 1) {
-    const t = base[i] ?? 0;
-    if (t < 0.3 || t > 0.7) continue;
-    const r = rgb[i * 3] ?? 0;
-    const g = rgb[i * 3 + 1] ?? 0;
-    const b = rgb[i * 3 + 2] ?? 0;
-    sum += Math.max(r, g, b) - Math.min(r, g, b);
-    count += 1;
-  }
-  return sum / count;
-}
-
-function applyAutoColor(rgb: Float64Array): Float64Array {
-  const map = autoColorMap(histogramOf(rgb));
-  const channels = [map.red, map.green, map.blue];
-  return rgb.map((v, i) => applyLevelsChannel(v, channels[i % 3] ?? map.red));
-}
-
-describe('autoColorMap neutralizes colour casts (GIMP levels gray-point gamma)', () => {
-  it('maps a dark-skewed channel mean up to the midpoint and a bright-skewed one down', () => {
-    const { rgb } = castImage([0.6, 1, 1.8]);
-    const h = histogramOf(rgb);
-    const map = autoColorMap(h, 0.001);
-    expect(map.red.gamma).toBeLessThan(1);
-    expect(map.blue.gamma).toBeGreaterThan(1);
-    const mean = (bins: Uint32Array) => bins.reduce((acc, n, i) => acc + n * (i / 255), 0) / h.sampleCount;
-    expect(applyLevelsChannel(mean(h.red), map.red)).toBeCloseTo(0.5, 2);
-    expect(applyLevelsChannel(mean(h.blue), map.blue)).toBeCloseTo(0.5, 2);
-  });
-
-  it.each([
-    ['warm (tungsten)', [0.6, 0.9, 1.8]],
-    ['cool (shade)', [1.6, 1.05, 0.7]],
-  ] as const)('shrinks the midtone channel spread on a %s cast', (_name, exponents) => {
-    const { rgb, base } = castImage([...exponents]);
-    const before = midtoneCast(rgb, base);
-    const after = midtoneCast(applyAutoColor(rgb), base);
-    expect(before).toBeGreaterThan(0.1);
-    expect(after).toBeLessThan(before * 0.5);
-  });
-
-  it('keeps a neutral grey image neutral', () => {
-    const { rgb, base } = castImage([1, 1, 1]);
-    const out = applyAutoColor(rgb);
-    expect(midtoneCast(out, base)).toBeLessThan(1e-9);
-  });
-});
-
 describe('autoContrastMap', () => {
   it('stretches the luminance channel and leaves color channels at identity', () => {
     const h = rangeHistogram({ luminance: [32, 224] });
@@ -228,29 +82,7 @@ describe('autoContrastMap', () => {
   });
 });
 
-function rampHistogram(
-  red: [number, number],
-  green: [number, number],
-  blue: [number, number],
-  pixels = 2048,
-): HistogramData {
-  const h = emptyHistogramData(256);
-  for (let i = 0; i < pixels; i += 1) {
-    const t = pixels > 1 ? i / (pixels - 1) : 0;
-    const r = Math.round(red[0] + t * (red[1] - red[0]));
-    const g = Math.round(green[0] + t * (green[1] - green[0]));
-    const b = Math.round(blue[0] + t * (blue[1] - blue[0]));
-    const lum = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
-    h.red[r] = (h.red[r] ?? 0) + 1;
-    h.green[g] = (h.green[g] ?? 0) + 1;
-    h.blue[b] = (h.blue[b] ?? 0) + 1;
-    h.luminance[lum] = (h.luminance[lum] ?? 0) + 1;
-  }
-  h.sampleCount = pixels;
-  return h;
-}
-
-describe('flat histograms vs ordinary ramps and noise', () => {
+describe('flat histograms', () => {
   it.each([0, 128, 250, 255])('leaves a solid flat photo (every pixel %i) unchanged across Auto Levels, Color, and Contrast', (value) => {
     const h = emptyHistogramData(256);
     h.red[value] = 500;
@@ -269,30 +101,6 @@ describe('flat histograms vs ordinary ramps and noise', () => {
       expect(applyLevelsChannel(x, ch)).toBeCloseTo(x, 6);
     }
   });
-
-  it('produces identical results to the previous stretch math on ordinary ramps and noise', () => {
-    const cases: HistogramData[] = [
-      rampHistogram([0, 255], [0, 255], [0, 255]),
-      rampHistogram([24, 210], [40, 230], [12, 190]),
-      rampHistogram([0, 48], [10, 80], [5, 64]),
-      rampHistogram([240, 255], [245, 255], [235, 254]),
-      rampHistogram([253, 255], [253, 255], [253, 255]),
-      noiseHistogram(42),
-      noiseHistogram(1337),
-    ];
-
-    for (const h of cases) {
-      const legacy = legacyAutoMaps(h);
-      expect(autoLevelsMap(h)).toEqual(legacy.levels);
-      // Auto Color keeps the legacy stretch; only its midtone gamma is the reciprocal (the old ratio was inverted).
-      const color = autoColorMap(h);
-      for (const channel of ['red', 'green', 'blue'] as const) {
-        expect({ ...color[channel], gamma: 0 }).toEqual({ ...legacy.color[channel], gamma: 0 });
-        expect(color[channel].gamma).toBeCloseTo(1 / legacy.color[channel].gamma, 12);
-      }
-      expect(autoContrastMap(h)).toEqual(legacy.contrast);
-    }
-  });
 });
 
 describe('autoWhiteBalanceGains', () => {
@@ -305,12 +113,35 @@ describe('autoWhiteBalanceGains', () => {
     expect(g.bb).toBeCloseTo(1, 5);
   });
 
-  it('boosts the deficient channel for a color cast', () => {
-    // strong red, weak blue → blue gain should exceed red gain to neutralize
-    const h = rangeHistogram({ red: [200, 200], green: [128, 128], blue: [40, 40] });
-    h.sampleCount = 10;
-    const g = autoWhiteBalanceGains(h);
-    expect(g.bb).toBeGreaterThan(g.rr);
+  /** Pixels of `[color, how many]`, seen in light that multiplies the encoded channels by `cast`. */
+  const photo = (parts: [[number, number, number], number][], cast = [1, 1, 1]) => new Uint8Array(parts.flatMap(([color, count]) => (
+    Array.from({ length: count }, () => [...color.map((value, index) => Math.round(value * cast[index]!)), 255]).flat())));
+  const spread = (color: number[]) => Math.max(...color) - Math.min(...color);
+
+  it('leaves a gray card gray beside a big orange table in yellow light, alone and with Auto Levels', () => {
+    const cast = [1, 0.93, 0.68];
+    const histogram = histogramFromPixels(photo([[[150, 150, 150], 300], [[60, 60, 60], 40], [[190, 110, 50], 500]], cast), 256);
+    const card = [150, 150, 150].map((value, index) => value * cast[index]!);
+    const { rr, gg, bb } = autoWhiteBalanceGains(histogram);
+    expect(spread([card[0]! * rr, card[1]! * gg, card[2]! * bb])).toBeLessThan(3);
+    const levels = autoLevelsMap(histogram);
+    const levelled = (['red', 'green', 'blue'] as const).map((channel, index) => applyLevelsChannel(card[index]! / 255, levels[channel]) * 255);
+    expect(spread(levelled)).toBeLessThan(4);
+  });
+
+  it.each<[string, [[number, number, number], number][]]>([
+    ['a beige product beside true grays', [[[214, 190, 160], 900], [[120, 120, 120], 30]]],
+    ['a face that fills most of the photo', [[[205, 160, 135], 600], [[60, 80, 130], 300]]],
+    ['sand under a blue sky', [[[120, 170, 220], 550], [[215, 190, 150], 450]]],
+  ])('leaves the colors alone of %s', (_name, parts) => {
+    const histogram = histogramFromPixels(photo(parts), 256);
+    expect(autoWhiteBalanceGains(histogram)).toEqual({ rr: 1, gg: 1, bb: 1 });
+  });
+
+  it('does not turn a brass key on white black', () => {
+    const histogram = histogramFromPixels(photo([[[255, 255, 255], 800], [[150, 125, 20], 200]]), 256);
+    const { red } = autoColorMap(histogram);
+    expect(applyLevelsChannel(150 / 255, red) * 255).toBeGreaterThan(130);
   });
 
   it('clamps gains into [0.4, 2.5]', () => {

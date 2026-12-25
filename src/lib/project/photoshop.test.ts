@@ -1565,6 +1565,15 @@ describe('Photoshop export fidelity reporting (round trip)', () => {
     expect(warningCodes(parsed.warnings)).not.toContain('partial-lock-collapsed');
   });
 
+  it('reopens locked transparent pixels as that lock alone', () => {
+    const layer = { ...createRasterLayer({ height: 1, id: 'held', name: 'Held', width: 1 }), transparencyLocked: true };
+    const document = createDocument({ height: 1, layers: [layer], name: 'Held export', width: 1 });
+    const parsed = parsePhotoshopBuffer(createPhotoshopDocument({ document, readLayerPixels: () => pixels(1, 1) }).data);
+
+    expect(parsed.document.layers[0]).toMatchObject({ locked: false, transparencyLocked: true });
+    expect(warningCodes(parsed.warnings)).not.toContain('partial-lock-collapsed');
+  });
+
   it('reports a group mask and enabled group effects as lossy', () => {
     const group = createGroupLayer({ hasMask: true, height: 1, id: 'masked-group', name: 'Masked group', width: 1 });
     group.effects = [createAdjustmentNode('curves')];

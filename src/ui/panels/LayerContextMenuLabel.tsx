@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 import { clsx } from 'clsx';
 
 import { MenuCheck, MenuReason } from '@/ui/primitives/menuParts';
@@ -8,9 +10,15 @@ type MarkedMenuItem = Parameters<LayerMenuGlyph>[0] & { readonly checked?: boole
 
 export type LayerMenuGlyph = typeof import('./layerMenuGlyphs').layerMenuGlyph;
 let layerMenuGlyph: LayerMenuGlyph | null = null;
+const waiting = new Set<() => void>();
 /** Called when the panel is first reached, so the marks are there before a menu can be. Without them a menu is words only. */
 export function loadLayerMenuGlyphs(): void {
-  if (!layerMenuGlyph) void import('./layerMenuGlyphs').then((module) => { layerMenuGlyph = module.layerMenuGlyph; }, () => undefined);
+  if (!layerMenuGlyph) void import('./layerMenuGlyphs').then((module) => { layerMenuGlyph = module.layerMenuGlyph; for (const tell of [...waiting]) tell(); }, () => undefined);
+}
+
+/** Asks for the marks and draws the menu again when they come: a menu opened before that showed none until it was opened a second time. */
+export function useLayerMenuGlyphs(): void {
+  useSyncExternalStore((tell) => { waiting.add(tell); loadLayerMenuGlyphs(); return () => { waiting.delete(tell); }; }, () => layerMenuGlyph);
 }
 
 /** The marks of one menu, or none: a column that most rows leave empty only pushes the words aside. */

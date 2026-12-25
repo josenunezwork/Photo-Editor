@@ -2,6 +2,7 @@ import { layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/l
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import { SHORTCUTS } from '@/lib/shell/keymap';
+import { putBehindRefusal, requestPutBehind } from '@/lib/shell/putBehindRequest';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { Document } from '@/model/Document';
 import type { MaskFill } from '@/model/EditorValueTypes';
@@ -33,7 +34,7 @@ export interface LayerMaskRowsContext extends Pick<EditorState,
  * Layer > Masks: `maskRows` show in the menu, `hiddenMaskRows` stay registered for the palette and automation.
  * Called inside the menu bar's memo; pass the context as shorthand names only, so lint checks the memo's list.
  */
-export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: DropdownItem[]; hiddenMaskRows: DropdownItem[] } {
+export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: DropdownItem[]; hiddenMaskRows: DropdownItem[]; putBehindItem: DropdownItem } {
   const {
     actions, activeLayer, canApplyMask, document, hasDocument, hasSelection, maskClipboard,
     openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openSelectionAdjustDialog, selectFromActiveLayerMask,
@@ -164,6 +165,10 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
       ...(activeLayer?.hasMask && maskLockedReason ? { disabledReason: maskLockedReason } : {}), onSelect: openDeleteLayerMaskDialog },
   ];
   const rule: DropdownItem = { label: '-' };
+  const behindRefusal = putBehindRefusal(document, activeLayer);
+  const putBehindItem: DropdownItem = { commandId: 'editor.layer.put-behind', label: 'Put Behind…', sideEffect: 'reversible-edit', managesFocusOnClose: true,
+    disabled: behindRefusal !== undefined, disabledReason: hasDocument ? behindRefusal : noDocumentReason,
+    onSelect: () => document && activeLayer && requestPutBehind({ documentId: document.id, layerId: activeLayer.id }) };
   const layerHasMask = activeLayer?.hasMask === true;
   const maskRows: DropdownItem[] = layerHasMask
     ? [
@@ -175,5 +180,5 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
     ? maskCreateRows
     : [...maskStateRows, ...maskSelectionRows, copyMaskItem, copyMaskToLayerItem, ...maskEdgeRows, ...maskViewRows, ...maskFinishRows];
 
-  return { maskRows, hiddenMaskRows };
+  return { maskRows, hiddenMaskRows, putBehindItem };
 }

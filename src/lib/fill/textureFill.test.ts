@@ -152,6 +152,23 @@ describe('full-size texture fill', () => {
     expect(low).toBeGreaterThan(205);
   });
 
+  it('carries a faint edge between wall and floor straight through the hole', () => {
+    const random = mulberry32(5);
+    const image = picture(500, 400, (x, y) => {
+      const n = (random() - 0.5) * 8;
+      const [r, g, b] = x >= 190 && x < 310 && y >= 100 && y < 325 ? [170, 40, 50] : y >= 240 ? [196, 190, 180] : [222, 218, 210];
+      return [r! + n, g! + n, b! + n];
+    });
+    const out = fillTexture(image, hole(500, 400, 180, 88, 320, 336))!;
+    const mean = (y0: number, y1: number, c: number) => {
+      let sum = 0;
+      for (let y = y0; y < y1; y += 1) for (let x = 210; x < 290; x += 1) sum += out[(y * 500 + x) * 4 + c]!;
+      return sum / (y1 - y0) / 80;
+    };
+    const off = [Math.abs(mean(195, 230, 0) - 222), Math.abs(mean(250, 285, 0) - 196)];
+    expect(Math.max(...off)).toBeLessThan(2);
+  });
+
   it('Find Specks takes the dust off a grainy wall and leaves the stitches and the print alone', () => {
     const random = mulberry32(11);
     const dust = [[120, 90], [430, 150], [300, 420]] as const;
@@ -203,8 +220,27 @@ describe('a selection on plain ground', () => {
     expect(out[(257 * 400 + 180) * 4]).toBe(40);
   });
 
-  it('is left to the ordinary fill when a line runs on behind it', () => {
-    const line = picture(400, 400, (x, y) => (dark(x, y, 0, 176, 400, 184) ? [40, 60, 50] : [250, 250, 250]));
-    expect(keepToPlainSurround(line, state)).toBeNull();
+  it('is rid of a hair that a narrow selection follows', () => {
+    const hair = picture(400, 400, (x, y) => (dark(x, y, 199, 120, 201, 330) ? [40, 60, 50] : [250, 250, 250]));
+    const narrow = hole(400, 400, 197, 100, 203, 260);
+    const out = fillTexture(hair, keepToPlainSurround(hair, narrow)!)!;
+    let left = 0;
+    for (let p = 0; p < narrow.length; p += 1) if (narrow[p] === FILL_HOLE && out[p * 4]! < 200) left += 1;
+    expect(left).toBe(0);
+  });
+
+  it('is left to the ordinary fill when a line runs on behind it, unless the line itself is what goes', () => {
+    const line = (covered: boolean) => picture(400, 400, (x, y) => (
+      covered && dark(x, y, 120, 120, 240, 240) ? [170, 40, 50] : dark(x, y, 0, 176, 400, 184) ? [40, 60, 50] : [250, 250, 250]));
+    expect(keepToPlainSurround(line(true), state)).toBeNull();
+    expect(keepToPlainSurround(line(false), state)).not.toBeNull();
+  });
+
+  it('keeps a rail when something else in the selection is what goes', () => {
+    const rail = (sign: readonly [number, number, number], y0: number, y1: number) => picture(400, 400, (x, y) => (
+      dark(x, y, 130, y0, 230, y1) ? sign : dark(x, y, 0, 200, 400, 208) ? [70, 66, 62] : [226, 222, 214]));
+    expect(keepToPlainSurround(rail([170, 40, 50], 120, 180), state)).toBeNull();
+    expect(keepToPlainSurround(rail([170, 40, 50], 120, 204), state)).toBeNull();
+    expect(keepToPlainSurround(rail([60, 60, 64], 150, 240), state)).toBeNull();
   });
 });

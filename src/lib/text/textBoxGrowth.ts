@@ -1,4 +1,4 @@
-import type { TextContent } from '@/model/Layer';
+import type { Layer, TextContent } from '@/model/Layer';
 import { measureTextEditingLayout, textFrameBox } from './textFrame';
 
 /** The height a box needs for all of its words at its width, or null when it cannot be measured. */
@@ -24,7 +24,7 @@ export function textBoxGrownToWords(before: TextContent, after: TextContent, roo
 const LEAST_EMS = 8;
 
 /** Where new words may reach on the photo, in the layer's own pixels. */
-export interface TextEdges { readonly left: number; readonly right: number }
+export interface TextEdges { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
 
 /**
  * Words written at a point ran off the photo in one line. As soon as a line would, they become a paragraph that ends at
@@ -46,4 +46,35 @@ export function textWrappedAtEdge(text: TextContent, edges: TextEdges | undefine
     const from = x + frame.x;
     return { ...text, x: Math.round(x + Math.max(edges.left, Math.min(from, edges.right - frame.w)) - from) };
   } catch { return text; }
+}
+
+/** Another line at the foot of the photo moves the words up rather than off it. A box with a height keeps its place. */
+export function textAboveFoot(text: TextContent, edges: TextEdges | undefined): TextContent {
+  if (!edges || text.boxHeight !== undefined || !text.content || !Number.isFinite(edges.bottom)) return text;
+  try {
+    const { h } = textFrameBox(text, measureTextEditingLayout(text));
+    if (text.y + h <= edges.bottom) return text;
+    return { ...text, y: Math.round(Math.max(Math.min(text.y, edges.top), edges.bottom - h)) };
+  } catch { return text; }
+}
+
+/**
+ * The edges for words opened again, in their layer's own pixels: a little inside the photo, the photo's own edge for words
+ * that reach past that, and none on a side where somebody put them over the edge. Null for a turned or bent layer.
+ */
+export function edgesForTextLayer(layer: Layer, photo: Readonly<{ width: number; height: number }>, share: number): TextEdges | null {
+  const { offset, quad, rotation, size, sourceSize, text } = layer;
+  if (!text || quad || rotation !== 0 || !(size.w > 0) || !(size.h > 0)) return null;
+  try {
+    const frame = textFrameBox(text, measureTextEditingLayout(text));
+    const inset = Math.round(Math.min(photo.width, photo.height) * share);
+    const near = (from: number, whole: number, own: number, drawn: number, start: number, length: number) => {
+      const at = (value: number) => (value - from) * own / drawn;
+      const [low, high] = [[inset, 0].map(at).find((edge) => start >= edge) ?? -Infinity, [whole - inset, whole].map(at).find((edge) => start + length <= edge) ?? Infinity];
+      return [low, high] as const;
+    };
+    const [left, right] = near(offset.x, photo.width, sourceSize.w, size.w, text.x + frame.x, frame.w);
+    const [top, bottom] = near(offset.y, photo.height, sourceSize.h, size.h, text.y, frame.h);
+    return { left, top, right, bottom };
+  } catch { return null; }
 }

@@ -24,6 +24,7 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+import '@/test/askLateModules';
 
 const workerStatus: GeneralImageWorkerStatus = {
   version: GENERAL_IMAGE_PROTOCOL,

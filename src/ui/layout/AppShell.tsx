@@ -5,6 +5,7 @@ import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { keepNoticesClearOfBars } from './noticeClearance';
 import { useAfterFirstScreen, warmAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
+import { GiveEditSeat } from '@/ui/projects/GiveEditSeat';
 import { SystemMenuSeat } from './SystemMenuSeat';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useAskStageFit } from './useAskStageFit';
@@ -1305,6 +1306,7 @@ export function AppShell() {
             </Suspense>
           ) : null}
           <ScheduledRunsSeat />
+          <GiveEditSeat />
           {getPlatformHost().window.systemMenu ? <SystemMenuSeat /> : null}
           <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div

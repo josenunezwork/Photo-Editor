@@ -195,5 +195,21 @@ describe('the last look at a found subject', () => {
     const result = (await finishFoundSubject(null, w, h, ports(photo)))!;
     expect(result.unsure).toBe(true);
     expect(result.alpha.reduce((sum, v, i) => sum + Number(v > 127 !== box(i % w, Math.floor(i / w))), 0)).toBeLessThan(100 * 110 * 0.05);
+    // A thing the finder is sure of stays by itself, though the board it stands on has an outline too.
+    const mug = plane(w, h, (x, y) => Math.hypot(x - 180, y - 125) < 26);
+    const table = scene(w, h, (x, y) => mug[y * w + x] ? [30, 60, 120] : box(x, y) ? [190, 150, 110] : [235, 235, 234]);
+    expect(await finishFoundSubject({ alpha: mug, unsure: false }, w, h, ports(table))).toMatchObject({ alpha: mug, unsure: false });
+  });
+
+  it('gives a person the patches of plain shirt the model left out, and takes the plain wall back', async () => {
+    const w = 300, h = 300, shirt = (x: number, y: number) => y >= 160 && x >= 40 && x < 260, head = (x: number, y: number) => Math.hypot(x - 150, y - 100) < 55;
+    const photo = scene(w, h, (x, y) => shirt(x, y) ? [40, 70, 100] : head(x, y) ? [150 + (x * 7 + y * 13) % 60, 120, 100] : [120, 130, 142]);
+    const alpha = Uint8Array.from({ length: w * h }, (_, i) => {
+      const x = i % w, y = Math.floor(i / w), hole = Math.hypot(x - 100, y - 220) < 18 || (x < 90 && y > 260), wall = x > 205 && x < 240 && y > 120 && y < 160;
+      return ((shirt(x, y) || head(x, y)) && !hole) || wall ? 255 : 0;
+    });
+    const result = (await finishFoundSubject({ alpha, unsure: true, person: true }, w, h, ports(photo)))!;
+    expect(result.unsure).toBe(true);
+    expect(result.alpha.reduce((sum, v, i) => sum + Number(v > 127 !== (shirt(i % w, Math.floor(i / w)) || head(i % w, Math.floor(i / w)))), 0)).toBeLessThan(500);
   });
 });

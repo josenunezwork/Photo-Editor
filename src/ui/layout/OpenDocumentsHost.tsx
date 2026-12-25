@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
+import { saveAllOpenPhotos } from '@/lib/shell/saveAllPort';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
@@ -52,6 +53,7 @@ export function OpenDocumentsHost({ visit, onClose }: {
         return true;
       }}
       onReviewRecovery={actions?.reviewRecoveryCheckpoints}
-      onReviewTabsToClose={actions?.reviewOpenDocumentClose} />
+      onReviewTabsToClose={actions?.reviewOpenDocumentClose}
+      onSaveAll={() => { void saveAllOpenPhotos(); }} />
   );
 }

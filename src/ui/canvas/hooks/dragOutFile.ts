@@ -7,7 +7,7 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { beginFileDragOut, DOWNLOAD_URL_TYPE } from '@/lib/export/dragOut';
 import { exportedNames, freeExportName } from '@/lib/export/exportedNames';
 import { offeredExportFormat } from '@/lib/export/exportFormats';
-import { loadLastExportMetadata, loadLastExportPreset, quickExportScale } from '@/lib/export/quickPresets';
+import { loadLastExportMetadata, loadLastExportPreset, quickExportPpi, quickExportScale } from '@/lib/export/quickPresets';
 
 /** A drop outside may still be reading the file after the photo has changed. */
 const DROP_READ_MS = 60_000;
@@ -63,6 +63,7 @@ function photoRequest(document: Document, epoch: number): InteractiveExportReque
     background: preset.background, bitDepth: preset.bitDepth, format: preset.format, maxBytes: preset.maxBytes, quality: preset.quality,
     metadata: loadLastExportMetadata({ documentId: document.id, replacementEpoch: epoch }), metadataPolicy: preset.metadataPolicy,
     scale: quickExportScale(preset, document.width, document.height),
+    ppi: quickExportPpi(preset, document.width, document.height, quickExportScale(preset, document.width, document.height)),
     ...(preset.size.kind === 'square' ? { squareSize: preset.size.pixels } : {}),
     reduceToFit: true,
   };
