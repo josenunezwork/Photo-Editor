@@ -82,9 +82,9 @@ export function catalogueExportSummary(
   presets?: readonly BatchExportPreset[],
 ): string {
   if (presets && isTwoSizes(presets)) {
-    // The two sizes as their folders are named, which is short enough for the band.
+    // The two sizes as their folders are named. The ZIP goes unsaid: the band has room for the sizes only.
     const sizes = presets.map(preset => preset.name.toLowerCase()).join(' and ');
-    return COPY.exportSummary(COPY.exportFormats[settings.format], settings.longEdgePreset === 'square' ? `${sizes} square` : sizes, true);
+    return COPY.exportSummary(COPY.exportFormats[settings.format], settings.longEdgePreset === 'square' ? `${sizes} square` : sizes, false);
   }
   if (presets && presets.length >= MIN_PRESET_BATCH) return COPY.exportPresetsSummary(presets.length);
   const size = settings.longEdgePreset === 'full' ? COPY.exportFullSize
