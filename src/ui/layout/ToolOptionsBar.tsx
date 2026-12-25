@@ -30,6 +30,7 @@ import { activeLayerOf, findLayerById, type TextContent } from '@/model/Layer';
 import { DEFAULT_GRADIENT_STOPS, normalizeGradientStops, sampleGradientStops } from '@/tools/paint/gradient';
 import { GRADIENT_PRESETS, instantiateGradientPreset } from '@/tools/paint/gradientPresets';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
+import { sameRamp } from '@/lib/shell/gradientChoices';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
 import { MAX_CUSTOM_BRUSH_TIPS, type StoredBrushTip } from '@/lib/shell/brushTipLibrary';
 import { decodeBrushTipPngFile, decodeStoredBrushTip } from '@/lib/shell/brushTipImages';
@@ -54,6 +55,7 @@ import { DirectSelectOptions } from './DirectSelectOptions';
 import { ViewOptions } from './ViewOptions';
 import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
 import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
+import { useNextShapeLook } from './useNextShapeLook';
 import { CloneSourceArmToggle, CloneSourceStatus } from './CloneSourceControls';
 import { CropFrameActions, GlyphAction, GlyphSegment, MoveAutoSelectControl, OptionSwitchButton, SubjectSelectActions } from './OptionGlyphControls';
 import {
@@ -111,6 +113,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, PickerSampleSize, PickerTarget, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS, type VectorShape } from '@/model/VectorContent';
+import { MAX_ROW_STROKE_WIDTH, isLineShape, nextShapeColors } from '@/lib/vector/nextShapePaint';
 import { maxCornerRadius, rectPathWithRadius, roundedRectOf } from '@/lib/vector/rectCorners';
 import { framedLayer } from '@/ui/canvas/madeFrame';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
@@ -137,6 +140,7 @@ import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import { Badge } from '@/ui/icons/glyphs/badge';
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
 import { MoveSetSize } from './MoveSetPosition';
+import { GradientStrip, gradientModeStops, gradientPreviewStops } from './GradientStrip';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { EachLayerSize, MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
@@ -253,10 +257,11 @@ export function ToolOptionsBar() {
   const changeFramedShape = (step: string, change: (shape: VectorShape) => VectorShape, keep?: () => void) => {
     if (layerInFrame && !actions?.isCanvasEditActive?.()) layerEdit.shape(layerInFrame.id, step, change, keep);
   };
-  const framedShapeIsLine = framedShape?.path.subpaths.length === 1 && !framedShape.path.subpaths[0]!.closed && framedShape.path.subpaths[0]!.anchors.length === 2;
+  useNextShapeLook(framedShape, activeTool === 'shape' || activeTool === 'pen');
+  const shapeColors = nextShapeColors(options, { backgroundColor, foregroundColor });
   const vectorPaint = framedShape ? { fill: framedShape.fill.enabled, stroke: framedShape.stroke.enabled }
     : newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
-  const drawsLine = framedShape ? framedShapeIsLine && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line';
+  const drawsLine = framedShape ? isLineShape(framedShape) && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line';
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
   const [alignReference, setAlignChoice] = useAlignReference();
@@ -1367,10 +1372,9 @@ export function ToolOptionsBar() {
                 meta={framedShape ? toolOptionsBarCopy.framedShape.fill : vectorFillSwitchMeta()}
                 onToggle={() => {
                   const enabled = !vectorPaint.fill;
-                  const keep = () => updateToolOptions({ vectorFillEnabled: enabled });
-                  if (!framedShape) { keep(); return; }
+                  if (!framedShape) { updateToolOptions({ vectorFillEnabled: enabled }); return; }
                   const { fillOff, fillOn } = toolOptionsBarCopy.framedShape.steps;
-                  changeFramedShape(enabled ? fillOn : fillOff, (shape) => ({ ...shape, fill: { ...shape.fill, enabled } }), keep);
+                  changeFramedShape(enabled ? fillOn : fillOff, (shape) => ({ ...shape, fill: { ...shape.fill, enabled } }));
                   layerEdit.end();
                 }}
                 pressed={vectorPaint.fill}
@@ -1386,10 +1390,10 @@ export function ToolOptionsBar() {
                   onPick={(color) => changeFramedShape(toolOptionsBarCopy.framedShape.steps.fillColor, (shape) => {
                     const { gradient: _replaced, ...fill } = shape.fill;
                     return { ...shape, fill: { ...fill, color: color.toLowerCase() } };
-                  }, () => setForegroundColor(color, false))}
+                  })}
                   tooltip={toolOptionsBarCopy.framedShape.fillColor}
                 />
-              ) : <VectorPaintSwatch color={foregroundColor} paint="fill" />}
+              ) : <VectorPaintSwatch color={shapeColors.fill} paint="fill" />}
             </div>
           )}
           <div className="flex items-center gap-2">
@@ -1401,8 +1405,7 @@ export function ToolOptionsBar() {
                   if (framedShape) {
                     const enabled = !framedShape.stroke.enabled;
                     const { strokeOff, strokeOn } = toolOptionsBarCopy.framedShape.steps;
-                    changeFramedShape(enabled ? strokeOn : strokeOff, (shape) => ({ ...shape, stroke: { ...shape.stroke, enabled } }),
-                      () => updateToolOptions({ vectorStrokeEnabled: enabled }));
+                    changeFramedShape(enabled ? strokeOn : strokeOff, (shape) => ({ ...shape, stroke: { ...shape.stroke, enabled } }));
                     layerEdit.end();
                   } else {
                     updateToolOptions(activeTool === 'pen' && vectorPaint.stroke && !vectorPaint.fill
@@ -1422,11 +1425,10 @@ export function ToolOptionsBar() {
                 onPick={(color) => changeFramedShape(
                   toolOptionsBarCopy.framedShape.steps.strokeColor,
                   (shape) => ({ ...shape, stroke: { ...shape.stroke, color: color.toLowerCase() } }),
-                  () => (drawsLine ? setForegroundColor : setBackgroundColor)(color, false),
                 )}
                 tooltip={toolOptionsBarCopy.framedShape.strokeColor}
               />
-            ) : drawsLine ? <VectorPaintSwatch color={foregroundColor} paint="line" /> : <VectorPaintSwatch color={backgroundColor} paint="stroke" />}
+            ) : <VectorPaintSwatch color={drawsLine ? shapeColors.line : shapeColors.stroke} paint={drawsLine ? 'line' : 'stroke'} />}
           </div>
           {vectorPaint.stroke ? (
             <SliderField
@@ -1435,12 +1437,11 @@ export function ToolOptionsBar() {
               defaultValue={4}
               label="Width"
               // The Adjust panel allows a wider stroke than the slider offers; the slider still has to show it.
-              max={Math.max(128, framedShape?.stroke.width ?? 0)}
+              max={Math.max(MAX_ROW_STROKE_WIDTH, framedShape?.stroke.width ?? 0)}
               min={1}
               onChange={(vectorStrokeWidth) => {
-                const keep = () => updateToolOptions({ vectorStrokeWidth: Math.min(128, vectorStrokeWidth) });
-                if (!framedShape) keep();
-                else changeFramedShape(toolOptionsBarCopy.framedShape.steps.strokeWidth, (shape) => ({ ...shape, stroke: { ...shape.stroke, width: vectorStrokeWidth } }), keep);
+                if (!framedShape) updateToolOptions({ vectorStrokeWidth });
+                else changeFramedShape(toolOptionsBarCopy.framedShape.steps.strokeWidth, (shape) => ({ ...shape, stroke: { ...shape.stroke, width: vectorStrokeWidth } }));
               }}
               onSettle={framedShape ? layerEdit.end : undefined}
               tooltip={framedShape ? toolOptionsBarCopy.framedShape.widthTooltip : toolOptionsBarCopy.vectorStrokeWidthTooltip}
@@ -1714,26 +1715,6 @@ function OptionsOverflowMeter({
 
 // ── 3. Gradient Editor ─────────────────────────────────────────────────────────
 
-/** What a drag would lay down with this choice of colors. */
-function gradientModeStops(mode: GradientColorMode, custom: readonly GradientStop[], foreground: string, background: string): string {
-  return mode === 'custom' ? gradientPreviewStops(custom) : foreground + ', ' + (mode === 'fg-transparent' ? foreground + '00' : background);
-}
-
-function gradientPreviewStops(stops: readonly GradientStop[]): string {
-  return stops
-    .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${stop.offset * 100}%`) // eslint-disable-line display/rounded-percent -- a CSS gradient stop
-    .join(', ');
-}
-
-/** A ramp over the checkerboard, so transparent parts read as transparent. */
-function GradientStrip({ className, reverse = false, stops }: { className: string; reverse?: boolean; stops: string }) {
-  return (
-    <span aria-hidden="true" className={'checkerboard block overflow-hidden border border-border ' + className} data-gradient-strip="">
-      <span className="block h-full w-full" style={{ backgroundImage: `linear-gradient(${reverse ? '270deg' : '90deg'}, ${stops})` }} />
-    </span>
-  );
-}
-
 /**
  * The color a new stop takes: the one the ramp already shows there, so adding a stop never changes the
  * gradient until the person edits it.
@@ -1741,14 +1722,6 @@ function GradientStrip({ className, reverse = false, stops }: { className: strin
 function gradientStopAt(stops: readonly GradientStop[], offset: number, blendSpace: GradientBlendSpace): Pick<GradientStop, 'color' | 'opacity'> {
   const { a, b, g, r } = sampleGradientStops(stops, offset, blendSpace);
   return { color: rgbaToHex({ r: linearToSrgbChannel(r), g: linearToSrgbChannel(g), b: linearToSrgbChannel(b), a: 1 }), opacity: a };
-}
-
-/** Stop ids differ on every apply, so a preset is recognized by what it paints. */
-function sameRamp(a: readonly GradientStop[], b: readonly GradientStop[]): boolean {
-  return a.length === b.length && a.every((stop, index) => {
-    const other = b[index]!;
-    return stop.offset === other.offset && stop.opacity === other.opacity && stop.color.toLowerCase() === other.color.toLowerCase();
-  });
 }
 
 function GradientRampEditor({

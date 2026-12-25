@@ -7,6 +7,7 @@ import { sampleRecordedAutomation, sampleRecordedAutomationJson } from './record
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
 import { parseStoredRecordedAutomationV1 } from './recordedAutomationValidation';
 import { applyConstraintsV1, bindRecordedToPhotoV1, compileRecordedV1, storedCompiledV1 } from './recordedCompile';
+import { estimateTextBoxV1, ruleTextAnchorV1 } from './recordedGeneralize';
 import { buildRecordedStepContextV1, type RecordedContextDocumentV1 } from './recordedStepContext';
 
 type Rect = readonly [number, number, number, number];
@@ -148,6 +149,43 @@ describe('bindRecordedToPhotoV1 preconditions (decision 9)', () => {
     const step: RecordedStepV1 = { id: 'f', say: 'Frame', from: { historyIndex: 0, producer: 'operator-resize-canvas' }, kind: 'reframe', literal: frame, binding: { kind: 'frame', frame: { ...frame, subject: { role: 'subject' } } }, status: 'decided' };
     const plan = compileRecordedV1(automationOf([step]));
     expect(bindRecordedToPhotoV1(plan, photo(128, { subject: [[32, 32, 96, 96]] })).preconditions).toEqual([{ stepId: 'f', ok: false, reason: 'frame-enlarges' }]);
+  });
+
+  describe('text on photos of other shapes', () => {
+    const shaped = (width: number, height: number, product: Rect) => {
+      const atlas = syntheticAtlas(100, { subject: [product] });
+      const layers = syntheticDocument(1).layers.map((layer) => ({ ...layer, size: { width, height } }));
+      return { sourceSha256: SHA, atlas, context: buildRecordedStepContextV1({ width, height, layers }, null, atlas) };
+    };
+    const repeated = (on: ReturnType<typeof shaped>, position: { x: number; y: number }, to: ReturnType<typeof shaped>) => {
+      const text = { content: 'SHOP', fontSize: 70, position };
+      const rule = ruleTextAnchorV1(estimateTextBoxV1(text)!, on.context)!;
+      const step: RecordedStepV1 = {
+        id: 't', say: 'Add text', from: { historyIndex: 0, producer: 'operator-add-text' }, kind: 'document',
+        literal: { type: 'add-text-layer', text }, binding: rule.binding, status: 'decided',
+      };
+      const placed = bindRecordedToPhotoV1(compileRecordedV1(automationOf([step])), to).recipe?.steps[0];
+      return placed?.type === 'add-text-layer' ? placed.text : null;
+    };
+
+    it('stays as far from its corner, however near the product is to it', () => {
+      const on = shaped(1000, 1000, [30, 25, 88, 86]);
+      for (const [width, height] of [[1000, 1000], [1800, 2250], [1500, 1000]] as const) {
+        const text = repeated(on, { x: 780, y: 860 }, shaped(width, height, [10, 5, 95, 95]))!;
+        const short = Math.min(width, height);
+        expect([(width - text.position!.x) / short, (height - text.position!.y) / short, text.fontSize! / short].map((share) => share.toFixed(2))).toEqual(['0.22', '0.14', '0.07']);
+      }
+    });
+
+    it('stays beside the product, on its other side where the frame ends too soon', () => {
+      const on = shaped(1500, 1000, [30, 10, 68, 90]);
+      const position = { x: 1040, y: 480 };
+      expect(repeated(on, position, on)).toMatchObject({ fontSize: 70, position });
+      const other = repeated(on, position, shaped(1000, 1000, [40, 25, 90, 80]))!;
+      expect(other.align).toBe('right');
+      expect(other.position!.x).toBeGreaterThan(350);
+      expect(other.position!.x).toBeLessThan(400);
+    });
   });
 
   it('a step that cannot be repeated is held on every photo', () => {

@@ -25,7 +25,6 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
-import { canDragFileOut } from '@/lib/export/dragOut';
 import { exportFileNameDraft, offeredExportFormat, saveTextFile, type ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
@@ -194,7 +193,7 @@ import { selectMenu } from './menuBar/selectMenu';
 import { viewMenu } from './menuBar/viewMenu';
 import { cutSelectionToLayer, FillDialogMount, openFillDialog, withSelectionEdges } from './fillAndCut';
 import { fillKeepingTransparency } from './fillKeepingTransparency';
-import { pasteIntoRow, transformAgainRows } from './menuBar/handRows';
+import { copyMergedRow, pasteIntoRow, transformAgainRows } from './menuBar/handRows';
 import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { windowMenu } from './menuBar/windowMenu';
@@ -225,7 +224,7 @@ const AskTopBarButton = __AGENT_RUNS__
   ? retryableSurface(async () => ({ default: (await import('@/ui/layout/AskTopBarButton')).AskTopBarButton }), 'Ask', 'inline')
   : null;
 
-const PhotoDragOut = retryableSurface(async () => ({ default: (await import('@/ui/layout/PhotoDragOut')).PhotoDragOut }), 'Drag Your Photo Out', 'seat-below', false, { quietOffline: true });
+const PhotoDragOut = retryableSurface(async () => ({ default: (await import('@/ui/layout/PhotoDragOut')).PhotoDragOut }), 'Export Image', 'seat-below', false, { quietOffline: true });
 
 // The curated synonym table is ~24 kB of pure search data that only ranks
 // command palette matches — nothing renders it and nothing outside search reads
@@ -1667,10 +1666,12 @@ export function MenuBar() {
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
-      openSaveAs: openSaveAsDialog,
       runCommand: (id: string) => {
         const command = commandRegistry.getCommands().find((entry) => entry.id === id);
-        if (command?.enabled) void Promise.resolve(command.run()).catch(() => undefined);
+        const wait = command?.enabled && commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect)
+          ? fullResolutionBlockReason(useEditorStore.getState().document?.id) : null;
+        if (wait) actions?.showToast(wait, 'info');
+        else if (command?.enabled) void Promise.resolve(command.run()).catch(() => undefined);
         else if (command?.disabledReason) actions?.showToast(command.disabledReason, 'info');
       },
       fillKeepingTransparency: (color: 'background' | 'foreground') => { void fillKeepingTransparency(color, actions?.showToast); },
@@ -1690,7 +1691,7 @@ export function MenuBar() {
         else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
       },
     }),
-    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, openSaveAsDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -1832,12 +1833,12 @@ export function MenuBar() {
           },
           {
             commandId: 'editor.edit.copy-composite',
-            label: 'Copy Composite',
+            label: 'Copy',
             sideEffect: 'external',
             shortcut: SHORTCUTS.copy,
             disabled: !hasDocument,
-            onSelect: () => actions?.copyCompositeToClipboard(),
-          },
+            onSelect: () => actions?.copyCompositeToClipboard(undefined, 'layers'),
+          }, copyMergedRow(actions, hasDocument),
           // The one hard-coded Cmd chord left in src/ui and src/lib. On Windows
           // and Linux it named a key the keyboard does not have — in the row,
           // in the palette result, and in the palette option's own aria-label —
@@ -1845,7 +1846,7 @@ export function MenuBar() {
           // No SHORTCUTS entry: keymap.test.ts requires every SHORTCUTS value to
           // appear as a cheat-sheet row, this chord already has one, and paste
           // is the browser's own event with no keymap branch.
-          { commandId: 'editor.edit.paste-place-image', label: 'Paste Photo', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() }, pasteIntoRow(actions, hasDocument, hasSelection),
+          { commandId: 'editor.edit.paste-place-image', commandTitle: 'Paste Photo', label: 'Paste', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() }, pasteIntoRow(actions, hasDocument, hasSelection),
           {
             label: 'Cut Pixels at Scale',
             disabled: !canCutPixels,
@@ -1862,14 +1863,14 @@ export function MenuBar() {
             }),
           },
           {
-            label: 'Copy Composite at Scale',
+            label: 'Copy Merged at Scale',
             disabled: !hasDocument,
             disabledReason: noDocumentReason,
             children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
               const percent = clipboardImageScalePercent(scale);
               return {
                 commandId: 'editor.edit.copy-composite-at-' + percent.toString() + '-percent',
-                label: 'Copy Composite at ' + percent.toString() + '%',
+                label: 'Copy Merged at ' + percent.toString() + '%',
                 sideEffect: 'external' as const,
                 disabled: !hasDocument,
                 onSelect: () => actions?.copyCompositeToClipboard(scale),
@@ -2536,9 +2537,9 @@ export function MenuBar() {
       <TopBar
         accountAndAsk={(
           <>
-            {hasDocument && !hubOpen && canDragFileOut() ? (
-              // It keeps its place while it loads, so nothing beside it moves.
-              <span className="flex min-w-10 shrink-0"><Suspense fallback={null}><PhotoDragOut onExport={openExportDialog} /></Suspense></span>
+            {hasDocument && !hubOpen ? (
+              // It keeps its place while it loads, so nothing beside it moves. On a phone it would push Search off the row.
+              <span className="flex min-w-10 shrink-0 max-[425px]:hidden"><Suspense fallback={null}><PhotoDragOut onExport={openExportDialog} /></Suspense></span>
             ) : null}
             {AskTopBarButton && !hubOpen ? (
               <Suspense fallback={null}>

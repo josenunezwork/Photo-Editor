@@ -112,7 +112,7 @@ It becomes an adjustment like the others.
 2. In another open photo choose **Edit ▸ Paste Adjustments…** (⇧⌘V), or **Paste Adjustments to Other Photos…** for all of
    them. A window shows each photo before and after; untick what you do not want.
 3. If the photo belongs to a project, **Edit ▸ Give This Edit to…** does it for the other photos of the project without
-   opening them. Each keeps its earlier version.
+   opening them. Each keeps its earlier version. A linked file with layers, such as a PSD, has to be open in a tab first.
 
 Crops, paint and masks stay behind. Save a mix you like as a [look](presets-and-looks.md) instead when you will need it again.
 

@@ -1,12 +1,13 @@
 import { layerContentBounds, type layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentPosition, layerContentSizedTo } from '@/lib/layer/layerContentGeometry';
 import { layerDocumentCorners, layerHasLockedAncestry, tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { frameShapesOf, type FrameShape } from '@/lib/vector/rectCorners';
 import { growShapeLayer } from '@/lib/vector/shapeSourcePlan';
-import { vectorPaintHull } from '@/lib/vector/vectorPaintHull';
+import { vectorPaintHull, vectorStrokeReach } from '@/lib/vector/vectorPaintHull';
 import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import type { Point, Size } from '@/model/types';
-import type { VectorContent, VectorPath } from '@/model/VectorContent';
+import type { VectorContent, VectorPath, VectorShape } from '@/model/VectorContent';
 
 import { useEditorStore } from './editorStore';
 import { isPlainPhotoFrame } from './slices/photoFrameSlice';
@@ -19,9 +20,10 @@ const FRAME_SLACK = 0.5;
 
 /**
  * The shape as `after` shows it, written as a larger or smaller path in the layer's frame as it was before. Drawing that
- * path gives clean edges where stretching the drawn pixels would not. Null when an outlined shape is stretched one way
- * (its outline has one width), or when the new shape would not fit the layer it is drawn in. `room` tells what that layer
- * can be widened to for a shape, in its present pixels.
+ * path gives clean edges where stretching the drawn pixels would not. A rectangle or an ellipse fills the new box and
+ * keeps its line and its corners; any other shape takes its outline along. Null when such an outline is stretched one way
+ * (it has one width), or when the new shape would not fit the layer it is drawn in. `room` tells what that layer can be
+ * widened to for a shape, in its present pixels.
  */
 export function shapeAtScale(before: Layer, after: Layer, room?: (content: VectorContent) => RectShape | null): VectorContent | null {
   if (!before.vector || before.quad || after.quad || before.hasMask || before.rotation !== after.rotation) return null;
@@ -29,7 +31,8 @@ export function shapeAtScale(before: Layer, after: Layer, room?: (content: Vecto
   const down = after.size.h / before.size.h;
   if (!Number.isFinite(scale) || !(scale > 0) || !Number.isFinite(down) || !(down > 0) || (scale === 1 && down === 1)) return null;
   const even = Math.abs(down - scale) <= 1e-3 * scale;
-  if (!even && before.vector.shapes.some(({ stroke }) => stroke.enabled && stroke.width > 0)) return null;
+  const frames = frameShapesOf(before.vector);
+  if (!even && !frames && before.vector.shapes.some(({ stroke }) => stroke.enabled && stroke.width > 0)) return null;
   const carried = (point: Point): Point | null => {
     const landed = trySourceToDocumentPoint(after, point);
     return landed && tryDocumentToSourcePoint(before, landed);
@@ -45,7 +48,16 @@ export function shapeAtScale(before: Layer, after: Layer, room?: (content: Vecto
     }) }));
     return next.every(({ anchors }) => anchors.every(Boolean)) ? { subpaths: next as VectorPath['subpaths'] } : null;
   };
-  const shapes = before.vector.shapes.map((shape) => {
+  /** The new box is the one its line reaches to, so the line lies as far inside it as before. */
+  const reframed = (shape: VectorShape, { box: { h, w, x, y }, inBox }: FrameShape): VectorShape | null => {
+    const line = vectorStrokeReach(shape);
+    const from = carried({ x: x - line, y: y - line }), to = carried({ x: x + w + line, y: y + h + line });
+    if (!from || !to) return null;
+    const box = { x: from.x + line, y: from.y + line, w: to.x - from.x - 2 * line, h: to.y - from.y - 2 * line };
+    return box.w > 0 && box.h > 0 ? { ...shape, path: inBox(box) } : null;
+  };
+  const shapes = before.vector.shapes.map((shape, index) => {
+    if (frames) return reframed(shape, frames[index]!);
     const next = path(shape.path);
     const { stroke } = shape;
     return next && { ...shape, path: next, stroke: !even ? stroke : {
@@ -61,7 +73,7 @@ export function shapeAtScale(before: Layer, after: Layer, room?: (content: Vecto
   return fits ? content : null;
 }
 
-/** Draws an evenly scaled shape again in one Undo step. False when it can only be stretched, and nothing was changed. */
+/** Draws a scaled shape again in one Undo step. False when it can only be stretched, and nothing was changed. */
 export function redrawScaledShape(before: Layer | null, after: Layer | null, label: string): boolean {
   const { document, resourceBridge: bridge } = useEditorStore.getState();
   const content = document && before && after && shapeAtScale(before, after, (next) => (!bridge || canGrowVectorLayer(bridge)

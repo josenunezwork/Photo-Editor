@@ -72,7 +72,8 @@ import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '
 import { isPartialColorText, parseColorText } from '@/lib/color/colorText';
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
-import { carrySwatch, colorSelected, layersASwatchColors, swatchHint, useMarkedInContentField } from '@/ui/panels/color/colorSelectedLayers';
+import { layersASwatchColors } from '@/state/swatchLayers';
+import { carrySwatch, colorSelected, swatchHint, useMarkedInContentField } from '@/ui/panels/color/colorSelectedLayers';
 import { SavedColorName } from '@/ui/panels/color/SavedColorName';
 import { SampleColorActions } from '@/ui/panels/color/SampleColorActions';
 import { CapturedColorComparisonLauncher } from '@/ui/panels/color/CapturedColorComparisonLauncher';

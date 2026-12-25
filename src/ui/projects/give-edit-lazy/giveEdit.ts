@@ -18,6 +18,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { opensAsLayers } from '@/ui/canvas/hooks/documentOpenSteps';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { projectLinkedFailureMessage } from '@/ui/projects/projectLinkedCopy';
@@ -115,6 +116,8 @@ async function giveToPhoto(run: GiveEditRun, { inEditor, readFile, offscreen }: 
     });
   } else if (linked?.ok && !opensOffscreen(linked.file)) {
     saved = await inEditor(() => actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, ref, notes, lease.mutationAuthority.isolationToken), hub));
+  } else if (linked?.ok && await opensAsLayers(linked.file)) {
+    throw new PhotoRefused(COPY.layered);
   } else if (linked?.ok || source.kind === 'snapshot') {
     saved = await editOffscreen(run, await offscreen(), ref, linked?.ok ? linked.file : null, notes);
   } else throw new PhotoRefused(COPY.placeholder);

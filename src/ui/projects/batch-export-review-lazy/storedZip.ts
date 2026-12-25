@@ -8,7 +8,6 @@ const MAX_16 = 0xffff;
 const MAX_32 = 0xffffffff;
 const READ_CHUNK_BYTES = 1024 * 1024;
 const UTF8_WITH_DESCRIPTOR = 0x0808;
-const DOS_EPOCH_DATE = 0x21;
 
 interface ZipSink {
   write: (chunk: Uint8Array<ArrayBuffer>) => Promise<void>;
@@ -20,6 +19,14 @@ interface ZipEntry {
   offset: number;
   size: number;
   crc: number;
+  written: number;
+}
+
+/** Now, as a ZIP writes it: the local date above the local time, which counts in steps of two seconds. */
+function zipNow(): number {
+  const now = new Date();
+  const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  return date * 0x10000 + ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1));
 }
 
 function record(length: number, signature: number) {
@@ -39,13 +46,13 @@ function zip64Extra(values: readonly number[]): Uint8Array {
   return bytes;
 }
 
-function localHeader({ name, size }: ZipEntry): Uint8Array<ArrayBuffer> {
+function localHeader({ name, size, written }: ZipEntry): Uint8Array<ArrayBuffer> {
   const large = size >= MAX_32;
   const extra = zip64Extra(large ? [size, size] : []);
   const { bytes, view } = record(30 + name.length + extra.length, 0x04034b50);
   view.setUint16(4, large ? 45 : 20, true);
   view.setUint16(6, UTF8_WITH_DESCRIPTOR, true);
-  view.setUint16(12, DOS_EPOCH_DATE, true);
+  view.setUint32(10, written, true);
   view.setUint32(18, large ? MAX_32 : 0, true);
   view.setUint32(22, large ? MAX_32 : 0, true);
   view.setUint16(26, name.length, true);
@@ -69,7 +76,7 @@ function dataDescriptor({ crc, size }: ZipEntry): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function centralHeader({ name, offset, size, crc }: ZipEntry): Uint8Array<ArrayBuffer> {
+function centralHeader({ name, offset, size, crc, written }: ZipEntry): Uint8Array<ArrayBuffer> {
   const large = size >= MAX_32;
   const far = offset >= MAX_32;
   const extra = zip64Extra([...(large ? [size, size] : []), ...(far ? [offset] : [])]);
@@ -77,7 +84,7 @@ function centralHeader({ name, offset, size, crc }: ZipEntry): Uint8Array<ArrayB
   view.setUint16(4, 45, true);
   view.setUint16(6, large || far ? 45 : 20, true);
   view.setUint16(8, UTF8_WITH_DESCRIPTOR, true);
-  view.setUint16(14, DOS_EPOCH_DATE, true);
+  view.setUint32(12, written, true);
   view.setUint32(16, crc, true);
   view.setUint32(20, Math.min(size, MAX_32), true);
   view.setUint32(24, Math.min(size, MAX_32), true);
@@ -122,7 +129,7 @@ export function createStoredZip(sink: ZipSink) {
     async add(name: string, blob: Blob, current: ProjectExportFence): Promise<boolean> {
       if (!await current()) return false;
       if (damaged) throw new Error(COPY.zipWriteFailed);
-      const entry: ZipEntry = { name: strToU8(name), size: blob.size, offset, crc: 0 };
+      const entry: ZipEntry = { name: strToU8(name), size: blob.size, offset, crc: 0, written: zipNow() };
       if (entry.name.length > MAX_16) throw new Error(COPY.zipFileNameTooLong);
       const checksum = new ZipPassThrough(name);
       checksum.ondata = () => {};

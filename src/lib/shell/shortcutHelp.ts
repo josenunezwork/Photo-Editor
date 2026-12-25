@@ -25,6 +25,7 @@ const MASK_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click 
 const LAYER_ALPHA_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click layer thumbnail');
 // These act only while text is being typed on the photo; there Cmd+B and Cmd+I are not Color Balance and Invert.
 const TEXT_STYLE_SHORTCUT = displayShortcut('Cmd+B / Cmd+I');
+const TEXT_SIZE_SHORTCUT = displayShortcut('Shift+Cmd+> / Shift+Cmd+<');
 const TEXT_MOVE_SHORTCUT = displayShortcut('Cmd+drag');
 const LAYER_FOCUS_ONLY_SHORTCUT = displayShortcut('Cmd+Arrows');
 const SAVE_AS_SHORTCUT = displayShortcut('Shift+Cmd+S');
@@ -42,6 +43,7 @@ const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   MASK_TO_SELECTION_SHORTCUT,
   LAYER_ALPHA_TO_SELECTION_SHORTCUT,
   TEXT_STYLE_SHORTCUT,
+  TEXT_SIZE_SHORTCUT,
   TEXT_MOVE_SHORTCUT,
   LAYER_FOCUS_ONLY_SHORTCUT,
   SAVE_AS_SHORTCUT,
@@ -118,6 +120,9 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Sample color with Eyedropper while painting or filling', shortcut: 'Alt+click' },
       { action: 'Zoom out with the Zoom tool', shortcut: 'Alt+click' },
       { action: 'Bold or italic while typing text on the photo', shortcut: TEXT_STYLE_SHORTCUT },
+      { action: 'Larger or smaller letters while typing', shortcut: TEXT_SIZE_SHORTCUT },
+      { action: 'Room between the selected letters', shortcut: 'Alt+← / Alt+→' },
+      { action: 'Room between the lines, with letters selected', shortcut: 'Alt+↑ / Alt+↓' },
       { action: 'Move the text you are typing', shortcut: TEXT_MOVE_SHORTCUT },
       { action: 'Zoom smoothly with the Zoom tool', shortcut: 'Alt+drag' },
       { action: 'Put the view back during a Zoom tool drag', shortcut: 'Esc' },
@@ -197,7 +202,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Edit',
     rows: [
       { action: 'Cut pixels', shortcut: SHORTCUTS.cut },
-      { action: 'Copy selected area (the whole image when nothing is selected)', shortcut: SHORTCUTS.copy },
+      { action: 'Copy selected area, or the chosen layers when nothing is selected', shortcut: SHORTCUTS.copy },
       { action: 'Copy adjustments', shortcut: SHORTCUTS.copyAdjustments },
       { action: 'Paste adjustments', shortcut: SHORTCUTS.pasteAdjustments },
       { action: 'Copy full editor report', shortcut: SHORTCUTS.copyEditorHandoffPack },
@@ -346,7 +351,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Brush size up', shortcut: SHORTCUTS.brushSizeUp },
       { action: 'Brush hardness down', shortcut: SHORTCUTS.brushHardnessDown },
       { action: 'Brush hardness up', shortcut: SHORTCUTS.brushHardnessUp },
-      { action: 'Brush or eraser tip before or after this one; with Shift the first or last', shortcut: ', / .' },
+      { action: 'Brush tip, eraser tip or gradient before or after this one; with Shift the first or last', shortcut: ', / .' },
       { action: 'Set brush flow', shortcut: SHORTCUTS.brushFlow },
       { action: 'Resize the brush on the photo; drag up or down for hardness', shortcut: SHORTCUTS.brushAdjustDrag },
       { action: 'Size and hardness of the brush in hand', shortcut: 'Right-click' },

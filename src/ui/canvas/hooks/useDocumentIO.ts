@@ -17,6 +17,7 @@ import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
+import { lastCopiedLayers } from '@/state/copiedLayers';
 import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
@@ -681,6 +682,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       if (sourceDocumentEditIsActive()) {
         throw new OpenEditRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
+      }
+      const copiedLayers = options.pasted && !options.into ? lastCopiedLayers() : null;
+      const pastedLayers = copiedLayers && await (await import('./pasteCopiedLayers')).pasteCopiedLayers({ file, layers: copiedLayers, renderer: compositor,
+        mayPaste: () => !options.placing?.signal.aborted && !tabTransitionRef.current && !sourceDocumentEditIsActive() });
+      if (pastedLayers) {
+        if (options.placing?.signal.aborted) throw new OpeningCancelled();
+        if (pastedLayers.refusal) throw new FileOpenRefusal(pastedLayers.refusal);
+        if (pastedLayers.scale < 1) showToast(CLIPBOARD_PASTE_COPY.scaled(Math.max(1, Math.floor(pastedLayers.scale * 100))), 'info');
+        return;
       }
       const documentWitness = {
         document: currentDocument,

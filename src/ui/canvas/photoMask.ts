@@ -1,6 +1,7 @@
 import type { Compositor } from '@/engine/Compositor';
+import type { CutoutMendView } from '@/engine/gl/cutoutMendMask';
 import { byteRgbaToHex } from '@/lib/color/color';
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { layerDocumentBounds, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { layerHasPaint } from '@/lib/layer/layerContentBounds';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
@@ -10,7 +11,7 @@ import { cutOutOn, type CutoutEdge, type PhotoMaskTarget } from '@/lib/selection
 import type { Document } from '@/model/Document';
 import type { MaskFill } from '@/model/EditorValueTypes';
 import { activeLayerOf, findLayerById, type Layer } from '@/model/Layer';
-import type { Selection } from '@/model/Selection';
+import { createSelectionFromNormalizedMask, rasterizePolygon, type Selection, type SelectionBounds } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 
 type Refuse = (message: string, kind: 'refused') => void;
@@ -152,6 +153,24 @@ export function groundUnder(document: Document, cutOut: Layer, renderer: Composi
   const photo = photoOnAnother(document, cutOut, [], (under) => under === ground);
   const fills = photo ? frame(ground) === frame(photo) : !ground.rotation && !ground.quad && x <= 0 && y <= 0 && x + w >= width && y + h >= height;
   return { layer: ground, color, fills };
+}
+
+/** Past the photo's frame: more than a kept pixel has, so that no stroke changes it there, and drawn like one that is kept. */
+const BEYOND = 1.001;
+
+/** What shows while a cut-out is mended: on another picture the color stays in the photo's own frame, as it will when it is kept. */
+export function mendInFrame(view: CutoutMendView, document: Document, renderer: Compositor | null): CutoutMendView {
+  const { mask } = view, { data: kept, height, width } = mask, found = createSelectionFromNormalizedMask(width, height, kept), active = activeLayerOf(document);
+  // While nothing is kept, it is the chosen photo in which a person points at something.
+  const frame = found.bounds ? findPhotoMaskTarget(document, found, renderer, () => undefined)?.frame
+    : active?.type === 'raster' ? photoOnAnother(document, active, [], (under) => plainColor(under, renderer) !== null) : null;
+  if (!frame) return view;
+  const { data } = rasterizePolygon(layerDocumentCorners(frame), { height, width });
+  for (let at = 0; at < data.length; at += 1) data[at] = data[at]! < 0.5 ? BEYOND : kept[at]!;
+  const follow = ({ h, w, x, y }: SelectionBounds) => {
+    for (let row = y; row < y + h; row += 1) for (let at = row * width + x; at < row * width + x + w; at += 1) if (data[at]! <= 1) data[at] = kept[at]!;
+  };
+  return { ...view, mask: { width, height, data, takeDirty: () => { const dirty = mask.takeDirty(); if (dirty) follow(dirty); return dirty; } } };
 }
 
 /** Whether other pictures lie under a layer, and none of them is the same one: a masked copy blends into its own photo and keeps its edge. */

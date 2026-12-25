@@ -1,11 +1,10 @@
-import { layerContentBounds } from '@/lib/layer/layerContentBounds';
-import { photoForFrame, photoFrameAt, photoFrameBox, photoFrameHolding, photoInFrame } from '@/lib/layer/photoFrame';
+import { photoForFrame, photoFrameAt, photoFrameBox, photoInFrame } from '@/lib/layer/photoFrame';
 import type { Document as PhotoDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { expandedLayerTreeIds } from '@/state/layerStateHelpers';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { setLayerCarryOpensPhoto, type LayerCarry, type LayerCarryActions, type LayerCarryDrag } from './layerCarry';
+import { seenBounds } from './hooks/copyLayersBetweenPhotos';
 import { LAYER_CARRY_COPY as COPY } from './layerCarryCopy';
 
 /** A tab opens under a held layer after this rest, as a folder does in the Finder. */
@@ -19,21 +18,6 @@ interface CarryTarget {
   readonly frame: DOMRect;
   /** Where the photo's corner lies in the window and how large a photo pixel is; null on a tab. */
   readonly view: { readonly left: number; readonly top: number; readonly zoom: number } | null;
-}
-
-function unionOf(boxes: readonly Box[]): Box | null {
-  if (boxes.length === 0) return null;
-  const x = Math.min(...boxes.map((box) => box.x)), y = Math.min(...boxes.map((box) => box.y));
-  return { x, y, w: Math.max(...boxes.map((box) => box.x + box.w)) - x, h: Math.max(...boxes.map((box) => box.y + box.h)) - y };
-}
-
-/** The box a person sees of the layers held; null for layers without pixels, which act on the whole photo. */
-function heldBounds(photo: PhotoDocument, rootIds: readonly string[]): Box | null {
-  const ids = expandedLayerTreeIds(photo, rootIds);
-  const pictures = photo.layers.filter((layer) => ids.has(layer.id) && layer.type === 'raster'
-    && !(layer.clipToBelow && ids.has(photoFrameHolding(photo.layers, layer)?.id ?? '')));
-  const shown = pictures.filter((layer) => layer.visible);
-  return unionOf((shown.length > 0 ? shown : pictures).map(layerContentBounds));
 }
 
 function targetAt(x: number, y: number): CarryTarget | null {
@@ -111,7 +95,7 @@ export function openLayerCarry(drag: LayerCarryDrag, readActions: () => LayerCar
   const source = drag.photo;
   const sourceTabId = useDocumentTabsStore.getState().activeTabId;
   if (sourceTabId === null || useEditorStore.getState().document?.id !== source.id) return null;
-  const bounds = heldBounds(source, drag.rootIds);
+  const bounds = seenBounds(source, drag.rootIds);
   const what = COPY.what(source.layers.filter((layer) => drag.rootIds.includes(layer.id)).map((layer) => layer.name));
   const picture = drawCarry();
   let last = { x: 0, y: 0 };

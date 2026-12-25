@@ -13,6 +13,7 @@ export const HISTORY_STEP_MENU_COPY = {
     other: 'Only an added effect or layer can be taken out',
     gone: 'It was deleted, or merged into the photo',
     locked: 'Its layer is locked',
+    'group-locked': 'Its group is locked',
     clipped: 'Another layer is clipped to it',
   },
 } as const;

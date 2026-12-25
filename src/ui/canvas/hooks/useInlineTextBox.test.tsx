@@ -6,6 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { InlineTextInput } from '@/ui/canvas/overlay/InlineTextInput';
 import { applyTextDraftMutation, createTextDraftSession, undoTextDraft, updateTextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
 import { createTextContent } from '@/model/Layer';
+import { textStepOfKey } from '@/lib/text/textSteps';
 import { textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 
@@ -392,6 +393,32 @@ describe('styling the selected letters', () => {
     const undone = undoTextDraft(sessionRef.current!);
     expect(undone.current.selection).toMatchObject({ start: 0, end: 3 });
     expect(undone.current.currentText.runs?.[0]?.style.color).toBeUndefined();
+  });
+
+  it('steps large and small letters side by side from the keyboard, back again exactly, and leaves the arrows to a bare caret', () => {
+    const { input, result, sessionRef, text } = selectionHarness('Big sale');
+    result.current.changeLayout({ fontSize: 100 });
+    input.setSelectionRange(0, 3);
+    result.current.changeLayout({ fontSize: 400 });
+    const before = text();
+    const press = (key: string, code: string, keys: Partial<KeyboardEvent>, selected = true) => {
+      const step = textStepOfKey({ altKey: false, code, ctrlKey: false, key, metaKey: false, shiftKey: false, ...keys }, selected);
+      if (step) result.current.stepText(step);
+      return step !== null;
+    };
+    input.setSelectionRange(0, 8);
+    press('>', 'Period', { metaKey: true, shiftKey: true });
+    expect(text()).toMatchObject({ fontSize: 102, runs: [{ start: 0, end: 3, style: { fontSize: 408 } }] });
+    press('<', 'Comma', { metaKey: true, shiftKey: true });
+    expect(text()).toEqual(before);
+    // Letters that differ leave the size for new text alone; a held key is one Undo step.
+    expect(useEditorStore.getState().toolOptions.textFontSize).not.toBe(102);
+    expect(sessionRef.current!.past).toHaveLength(3);
+    input.setSelectionRange(4, 8);
+    press('ArrowRight', 'ArrowRight', { altKey: true });
+    expect(text().runs).toEqual([{ start: 0, end: 3, style: { fontSize: 400 } }, { start: 4, end: 8, style: { letterSpacing: 2 } }]);
+    expect(press('ArrowRight', 'ArrowRight', { altKey: true }, false)).toBe(false);
+    expect(press('ArrowRight', 'ArrowRight', { altKey: true, shiftKey: true })).toBe(false);
   });
 
   it('turns a half-bold selection all bold first, and with only a caret styles every letter', () => {
