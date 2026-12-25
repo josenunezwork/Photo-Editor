@@ -18,6 +18,8 @@ export const ROW_PICTURE_CLASS = 'block max-h-full max-w-full rounded-sm outline
 export const ROW_CHECKER_CLASS = '[background:repeating-conic-gradient(color-mix(in_srgb,var(--text-primary)_24%,var(--bg-panel))_0_25%,color-mix(in_srgb,var(--text-primary)_31%,var(--bg-panel))_0_50%)_0_0/8px_8px]';
 /** A row's quick action: there under the pointer or the keyboard, and never where a finger could press it unseen. */
 const ROW_ACTION_HIDDEN_CLASS = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:hidden';
+/** Delete is for the keyboard only: under the pointer it appeared over the end of the name, and a press on the name took the layer. */
+const ROW_KEYBOARD_ACTION_CLASS = 'pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100';
 export const ROW_ACTION_PX = 24;
 /** The edge is painted over the picture; a ring on the button itself sits under an opaque thumbnail. */
 export const ROW_TILE_CLASS = 'focus-ring relative grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded transition-shadow duration-150 ease-pro after:pointer-events-none after:absolute after:inset-0 after:rounded after:shadow-[inset_0_0_0_1px_var(--tile-edge)] after:content-[\'\'] hover:after:shadow-[inset_0_0_0_1px_var(--accent)] motion-reduce:transition-none';
@@ -130,7 +132,7 @@ export function LayerRowMask({ handlers, layer, maskActive, thumbnail }: {
   );
 }
 
-/** Delete, solo and lock, over the end of the row; for a moment after a hide, the way back instead. A lock or solo that is on stays shown, in the place it is pressed. */
+/** Solo and lock, and Delete for the keyboard, over the end of the row; for a moment after a hide, the way back instead. A lock or solo that is on stays shown, in the place it is pressed. */
 export function LayerRowActions({ deleteLabel, dragging, handlers, hideUndoCount, layer, lockPreview, soloed }: {
   deleteLabel: string;
   dragging: boolean;
@@ -153,7 +155,7 @@ export function LayerRowActions({ deleteLabel, dragging, handlers, hideUndoCount
       {offered ? null : <Tooltip content={deleteLabel} side="left">
         <button
           aria-label={deleteLabel}
-          className={clsx(BUTTON_ICON_SMALL, ROW_ACTION_HIDDEN_CLASS)}
+          className={clsx(BUTTON_ICON_SMALL, ROW_KEYBOARD_ACTION_CLASS)}
           data-layer-cell={'delete' satisfies LayerRowCell}
           onClick={(event) => {
             event.stopPropagation();

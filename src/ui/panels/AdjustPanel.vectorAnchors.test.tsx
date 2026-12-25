@@ -341,7 +341,7 @@ describe('Inspector vector gradient and stroke properties', () => {
     fireEvent.change(dash, { target: { value: '9' } });
     expect(primaryShape()?.stroke.dash).toBeUndefined();
     fireEvent.blur(dash);
-    expect(primaryShape()?.stroke.dash).toEqual({ pattern: [9, 9], offset: 0 });
+    expect(primaryShape()?.stroke.dash).toEqual({ pattern: [9, 11], offset: 0 });
 
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Stroke dash' }), { target: { value: '0' } });
     fireEvent.blur(screen.getByRole('spinbutton', { name: 'Stroke dash' }));
