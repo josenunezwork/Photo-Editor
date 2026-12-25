@@ -1,8 +1,10 @@
+import { layerContentPosition, layerContentSizedTo } from '@/lib/layer/layerContentGeometry';
 import { layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
+import type { Point } from '@/model/types';
 import {
   createGroupLayer,
   createRasterLayer,
@@ -904,4 +906,14 @@ describe('annotationSlice', () => {
       expect(commitDocumentChange).not.toHaveBeenCalled();
     });
   });
+});
+
+it('leaves X and Y alone when a turned or a bent layer is given a size', () => {
+  const quad = { corners: [{ x: 5, y: 9 }, { x: 48, y: 2 }, { x: 40, y: 36 }, { x: 3, y: 30 }] as [Point, Point, Point, Point] };
+  for (const patch of [{ rotation: 0.4 }, { quad }]) {
+    const layer = { ...placementDocument().layers[0]!, ...patch };
+    const sized = layerContentSizedTo(layer, { w: 80, h: 60 });
+    const from = layerContentPosition(layer), to = layerContentPosition(sized);
+    expect([to.x, to.y]).toEqual([expect.closeTo(from.x), expect.closeTo(from.y)]);
+  }
 });
