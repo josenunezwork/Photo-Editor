@@ -48,14 +48,16 @@ function areaRecord(photo: SkinPhoto, skin: Float32Array | null, document: Docum
 const samePixels = (a: SkinPhoto, b: SkinPhoto): boolean =>
   a === b || (a.width === b.width && a.height === b.height && a.data.every((value, index) => value === b.data[index]));
 
-let looking = false;
+/** The photos being looked at. They share one model, so each look waits for the one before. */
+const looking = new Set<string>();
+let lastLook: Promise<unknown> = Promise.resolve();
 
 /** Finds the skin on the photo in hand and puts Smooth Skin on it: one live filter, one step. Says why when it cannot. */
 export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void> {
   const port = shopReadyPort();
   const opened = useEditorStore.getState().document;
   const chosen = activeLayerOf(opened);
-  if (!port || !opened || looking) return;
+  if (!port || !opened || looking.has(opened.id)) return;
   const policy = { subject: { kind: 'document', documentId: opened.id }, ending: { kind: 'timed', delayMs: 5200 }, replaceKey: 'smooth-skin' } as const;
   // Up while it looks, however long: the step it adds ends it, or the notice that says why there is none takes its place.
   const looksPolicy = { ...policy, ending: { kind: 'timed', delayMs: LONGEST_LOOK_MS }, untilNextEdit: true } as const;
@@ -84,7 +86,7 @@ export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void
   const worn = chosen.effects.filter((effect) => effect.type === 'smooth-skin' && effect.enabled).at(-1);
   // Chosen again, it shows the one that is there; with something selected it is for another place.
   if (worn && !opened.selection?.bounds) { openNewAdjustmentLayer(() => { useEditorStore.getState().selectEffect(worn.id); }); return; }
-  looking = true;
+  looking.add(opened.id);
   try {
     await awaitPendingFullResolutionUpgrade(opened.id);
     const asked = inHand();
@@ -92,7 +94,9 @@ export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void
     const photo = read(asked.layer);
     if (!photo) { say(COPY.failed, 'error'); return; }
     say(COPY.finding, 'info');
-    const skin = await findSkin(photo, asked.document);
+    const look = lastLook.then(() => findSkin(photo, asked.document));
+    lastLook = look.catch(() => null);
+    const skin = await look;
     const now = inHand();
     // A selection made, a layer moved, an adjustment added meanwhile: the skin lies where it was found, and the step goes
     // on with the photo as it is. Only other pixels would make it wrong.
@@ -119,6 +123,6 @@ export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void
   } catch (error) {
     say(needsConnection(await asLoadFailure(error)) ? COPY.offline : COPY.failed, 'error');
   } finally {
-    looking = false;
+    looking.delete(opened.id);
   }
 }

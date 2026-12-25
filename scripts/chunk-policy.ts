@@ -326,7 +326,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts',
-    'src/lib/document/groundRoom.ts',
+    'src/lib/document/groundRoom.ts', 'src/ui/canvas/another-size-lazy/SizeQuestionsDialog.tsx', 'src/ui/canvas/another-size-lazy/sizeQuestions.ts',
     'src/lib/document/sameInAnotherSize.ts', 'src/lib/document/sizeNews.ts',
     'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx', 'src/ui/canvas/another-size-lazy/pixelPrints.ts',
     'src/ui/canvas/another-size-lazy/anotherSize.ts', 'src/ui/canvas/another-size-lazy/sizeWatch.ts',
@@ -1279,7 +1279,7 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recorded/useRecordedReplayDraft.ts',
   // Loaded by the line above only when a photo with a recorded Look or filter is drawn.
   'src/lib/automation/recorded/recordedEffectRender.ts',
-  // Loaded the same way, for a recording with a crop.
+  // Loaded the same way, for a recording with a crop or a size rule.
   'src/lib/automation/recorded/recordedCropRender.ts',
   'src/lib/automation/recorded/recordedRoleAtlas.ts',
   // Beside recordedRoleAtlas (it imports that statically; the atlas loads it back with import(), so no cycle) and
@@ -1288,7 +1288,7 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recorded/recordedBackdrop.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationModel.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts',
-  // Imported by the route above; the Automation sheet asks for it once a draft is saved.
+  // Imported by the route above and by the try-on; the Automation sheet asks for it as it opens.
   'src/lib/automation/recorded/recordedRunRefusal.ts',
   // The project batch run calls the try-on renderer (useRecordedReplayDraft) and must stay beside it: in
   // recorded-automation it gave that chunk a static edge back to the renderer's chunk, a cycle whose evaluation read

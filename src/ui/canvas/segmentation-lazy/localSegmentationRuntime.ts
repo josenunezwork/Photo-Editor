@@ -135,7 +135,7 @@ export class LocalSegmentationRuntime {
    * after `data()` is the one that matters, and it now exists once.
    */
   private async withLogits<T>(
-    input: { readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly signal?: AbortSignal },
+    input: { readonly binding: Pick<LocalSegmentationSourceBinding, 'width' | 'height'>; readonly rgba: Uint8Array; readonly signal?: AbortSignal },
     derive: (
       values: Float32Array,
       preprocess: ReturnType<typeof preprocessRgba8ForLocalSegmentation>['preprocess'],
@@ -237,6 +237,11 @@ export class LocalSegmentationRuntime {
       const face = deriveFaceConfidenceGridFromLogitsV1(logits, preprocess);
       return resultDto({ subject, face });
     });
+  }
+
+  /** The raw class scores of one 256 x 256 picture, six per pixel: where a photo shows people (photoPeople.ts). */
+  classScores(rgba: Uint8Array, signal?: AbortSignal): Promise<Float32Array> {
+    return this.withLogits({ binding: { width: 256, height: 256 }, rgba, ...(signal ? { signal } : {}) }, async (logits) => logits.slice());
   }
 
   /** Idempotent. Active inference finishes its cleanup before the compiled model is released. */

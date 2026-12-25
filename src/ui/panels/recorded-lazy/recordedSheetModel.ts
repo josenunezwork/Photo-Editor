@@ -22,6 +22,8 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 export const RECORDED_SHEET_COPY = Object.freeze({
   /** Followed by the step in the way and why. */
   cannotRunOnProject: 'Can’t run on a project: ',
+  /** After it, where the others would run without that step. */
+  deleteToRun: ' Delete that step to run the others.',
   title: 'Automation',
   description: 'These steps will be repeated on other photos. Check where each one goes.',
   deleteStep: 'Delete step',
