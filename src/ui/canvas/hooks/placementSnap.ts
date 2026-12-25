@@ -35,6 +35,11 @@ export function snapPlacementPoint(point: LocalPoint, lines: readonly SnapLine[]
   return { x: along('x'), y: along('y') };
 }
 
+/** Whether a dragged box touches the photo at all. A line's width and height carry its direction. */
+export function reachesPhoto({ x, y, w, h }: RectShape, photo: { readonly width: number; readonly height: number }): boolean {
+  return Math.min(x, x + w) <= photo.width && Math.max(x, x + w) >= 0 && Math.min(y, y + h) <= photo.height && Math.max(y, y + h) >= 0;
+}
+
 /**
  * The lines to draw while the box sits on them. A Line has no box, so only the end being dragged counts. A middle
  * that lines up only because an edge does says nothing more, and its line would cross the paint.
