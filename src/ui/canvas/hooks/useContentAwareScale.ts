@@ -2,6 +2,7 @@ import { useCallback, type MutableRefObject } from 'react';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { CarveImage } from '@/lib/seamCarving';
 import { scaleGuides } from '@/lib/shell/guides';
@@ -57,7 +58,7 @@ export function useContentAwareScale({
       // The carved result replaces every layer with one raster at the target
       // size; that pure after-model is built — and byte admission decided —
       // before any readback, carve work, or upload happens.
-      const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
+      const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight, aiMade: aiMadeIn(currentDocument) });
       const after = {
         ...replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id),
         width: safeWidth,

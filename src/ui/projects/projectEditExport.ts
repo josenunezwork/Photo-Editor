@@ -1,3 +1,4 @@
+import { pngWithAiMark } from '@/lib/export/aiMark';
 import { photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -71,7 +72,7 @@ export async function projectEditExportFile(projectId: string, ref: LibraryDocum
     const snapshot = await actions.snapshotComposite({ documentId: document.id, expectedDocument: document, expectedRevision: document.revision,
       includeDataUrl: false, maxEdge: Math.max(document.width, document.height) });
     if (!snapshot || snapshot.width !== document.width || snapshot.height !== document.height) throw new Error(COPY.changed);
-    return new File([snapshot.blob], `${ref.title.replace(/\.[^.]+$/, '')}-edited.png`, { type: 'image/png' });
+    return new File([await pngWithAiMark(snapshot.blob, document)], `${ref.title.replace(/\.[^.]+$/, '')}-edited.png`, { type: 'image/png' });
   } finally {
     if (tabs.activeTabId && useDocumentTabsStore.getState().tabs.some(tab => tab.id === tabs.activeTabId)) await actions.switchDocumentTab(tabs.activeTabId);
   }

@@ -1,5 +1,6 @@
 import { checkedRgba16BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import type { AiMade } from '@/model/Layer';
 
 import type { PixelBuffer16 } from './exportFormats';
 import type { ExportMetadata } from './metadata';
@@ -172,6 +173,7 @@ export function flattenU16AlphaForOpaqueMatte(
 export interface DeepTiffBlobOptions {
   /** Explicit authoring metadata. Empty fields emit no metadata container. */
   metadata?: ExportMetadata;
+  aiMade?: AiMade;
   /** Authoring density in dots per inch (`Document.dpi`). */
   resolution?: number;
 }
@@ -191,9 +193,9 @@ export async function encodeDeepTiffToBlob(
 
   let metadata: TiffExportMetadata | null = null;
 
-  if (options.metadata !== undefined) {
+  if (options.metadata !== undefined || options.aiMade !== undefined) {
     const metadataModule = await import('./metadata');
-    const normalized = metadataModule.normalizeExportMetadata(options.metadata);
+    const normalized = metadataModule.fileMetadata(options.metadata, options.aiMade);
 
     if (normalized) {
       metadata = {

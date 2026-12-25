@@ -27,6 +27,7 @@ export const LOOK_AREA_LAYER_RULES: Readonly<Record<keyof Layer, LookAreaLayerRu
   collapsed: 'harmless',
   colorLabel: 'harmless',
   sourceProvenance: 'harmless',
+  aiMade: 'harmless',
   // Only read when an older file is opened; nothing is limited by it.
   adjustmentSelection: 'harmless',
 

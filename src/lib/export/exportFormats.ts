@@ -1,6 +1,7 @@
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { Document } from '@/model/Document';
+import type { AiMade } from '@/model/Layer';
 
 import type { ExportMetadata } from './metadata';
 import type { ExportMetadataPolicy } from './exportFlowSettings';
@@ -62,6 +63,8 @@ export interface EncodeOptions {
   metadataPolicy?: ExportMetadataPolicy;
   /** Explicit authoring metadata. Empty fields emit no metadata container. */
   metadata?: ExportMetadata;
+  /** The picture holds pixels of an image model, and its file is to say so. Not one of the fields `metadataPolicy` rules. */
+  aiMade?: AiMade;
   quality?: number;
   /**
    * Optional high-compression JPEG encoder mode (`'mozjpeg'` progressive + trellis, or
@@ -95,6 +98,8 @@ export interface PixelBuffer16 {
 export interface DeepEncodeOptions {
   /** Explicit authoring metadata. Empty fields emit no metadata container. */
   metadata?: ExportMetadata;
+  /** As in {@link EncodeOptions}. */
+  aiMade?: AiMade;
   /** Flatten alpha onto the matte even though TIFF carries alpha. */
   flattenAlpha?: boolean;
   /** Output matte in the u16 domain (0–65535 per channel); defaults to white. */
@@ -239,6 +244,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     preset: options.preset,
     metadataPolicy: options.metadataPolicy,
     metadata: options.metadata,
+    aiMade: options.aiMade,
     flattenAlpha: options.flattenAlpha,
     quality: options.quality,
     jpegCompression: options.jpegCompression,
@@ -284,6 +290,7 @@ export async function encodeDeepPixelsToBlob(
     flattenAlpha: options.flattenAlpha,
     matte16: matte16 ? [matte16[0], matte16[1], matte16[2]] : undefined,
     metadata: options.metadata,
+    aiMade: options.aiMade,
     resolution: options.resolution,
   };
   if (typeof Worker !== 'undefined' && typeof window !== 'undefined') {
