@@ -6,8 +6,9 @@ import type { Locator, Page } from '@playwright/test';
 
 import type { ColorLabelId } from '@/driver/driverApi';
 import { driverAnchorSelector, type DriverAnchorId } from '@/driver/driverAnchors';
-import { emptyRunEvents, launchDriveBrowser, Pointer, readSample, sliderTrackBox, type Box, type DriveBrowser, type RunEvents } from '../drive/lib';
+import { easedPath, emptyRunEvents, launchDriveBrowser, Pointer, readSample, sliderTrackBox, type Box, type DriveBrowser, type DriveMouse, type RunEvents } from '../drive/lib';
 import { seedLocalModels } from './models';
+import { readPhoto } from './photos';
 
 export interface StageOptions {
   readonly url: string;
@@ -15,29 +16,53 @@ export interface StageOptions {
   readonly scheme: 'dark' | 'light';
   readonly width: number;
   readonly height: number;
+  /** Picture pixels for each page pixel; 2 when left out. */
+  readonly scale?: number;
   /** Copy the on-device models into this browser first; see models.ts. */
   readonly models: boolean;
+  /** Takes a picture at every mark instead of filming, to work on a take quickly. */
+  readonly rehearse?: boolean;
 }
 
 export type Target = Locator | { readonly x: number; readonly y: number };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** A filmed hand keeps its time: on a busy machine it leaves out the points it is late for, or its drags would grow longer. */
+class Hand extends Pointer {
+  constructor(private readonly own: DriveMouse, start: { readonly x: number; readonly y: number }) {
+    super(own, undefined, start);
+  }
+
+  override async to(x: number, y: number, ms = 600): Promise<void> {
+    if (ms <= 0) { await super.to(x, y, 0); return; }
+    const path = easedPath({ x: this.x, y: this.y }, { x, y }, ms);
+    const start = Date.now();
+    for (let index = 0; index < path.length; index += 1) {
+      index = Math.min(path.length - 1, Math.max(index, Math.floor(((Date.now() - start) * path.length) / ms)));
+      await this.own.move(path[index]!.x, path[index]!.y);
+      await sleep(Math.max(0, start + (ms * (index + 1)) / path.length - Date.now()));
+    }
+    this.x = x;
+    this.y = y;
+  }
+}
+
 export class Stage {
   readonly pointer: Pointer;
   readonly page: Page;
-  private readonly marks: { label: string; t: number }[] = [];
+  private readonly marks: { label: string; t: number; at?: Box }[] = [];
   private projectId = null as string | null;
   private shots = 0;
 
   private constructor(private readonly browser: DriveBrowser, private readonly events: RunEvents, readonly options: StageOptions) {
     this.page = browser.page;
-    this.pointer = new Pointer(browser.page.mouse, undefined, { x: options.width * 0.5, y: options.height * 0.62 });
+    this.pointer = new Hand(browser.page.mouse, { x: options.width * 0.5, y: options.height * 0.62 });
   }
 
   static async open(options: StageOptions): Promise<Stage> {
     const events = emptyRunEvents();
-    const browser = await launchDriveBrowser({ width: options.width, height: options.height, scale: 2, scheme: options.scheme, profile: null, cursor: true, headed: false, browser: 'chromium' }, events, new URL(options.url).origin, () => undefined);
+    const browser = await launchDriveBrowser({ width: options.width, height: options.height, scale: options.scale ?? 2, scheme: options.scheme, profile: null, cursor: true, headed: false, browser: 'chromium' }, events, new URL(options.url).origin, () => undefined);
     const stage = new Stage(browser, events, options);
     if (options.models) await seedLocalModels(stage.page, new URL(options.url).origin);
     await stage.page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -49,7 +74,8 @@ export class Stage {
   /** Stops the browser and says what would make this take unusable. */
   async close(): Promise<string[]> {
     const errors = await this.page.evaluate(() => (window.__gimpshopDriver?.errors?.() ?? []).map((entry) => JSON.stringify(entry))).catch(() => []);
-    const problems = [...this.events.pageErrors, ...errors].map((text) => `page error: ${text}`);
+    // The browser says this when a layout needs one more frame to settle; nothing is wrong on screen.
+    const problems = [...this.events.pageErrors, ...errors].filter((text) => !text.includes('ResizeObserver loop')).map((text) => `page error: ${text}`);
     await this.browser.close();
     return [...problems, ...this.events.egress.blocked().map((address) => `blocked request: ${address}`)];
   }
@@ -88,6 +114,21 @@ export class Stage {
     }, { projects, scene });
   }
 
+  /** A project of demo photos, opened. The photos keep the order given; `[photo, title]` gives one its own title. */
+  async photoProject(project: { readonly name: string; readonly colorLabel?: ColorLabelId; readonly photos: readonly (string | readonly [photo: string, title: string])[] }): Promise<void> {
+    const files = await Promise.all(project.photos.map((photo) => (typeof photo === 'string' ? readPhoto(photo) : readPhoto(...photo))));
+    const { projectId } = await this.page.evaluate((arg) => window.__gimpshopDriver!.seed!.project({ name: arg.name, colorLabel: arg.colorLabel, files: arg.files.map((file) => ({ ...file })) }), { name: project.name, colorLabel: project.colorLabel ?? 'none', files });
+    this.projectId = projectId;
+    await this.goto('project');
+  }
+
+  /** Opens a demo photo as its own tab, or places it as a layer. */
+  async openPhoto(name: string, o: { as?: 'document' | 'layer'; ask?: 'open' | 'closed'; workspace?: 'simple' | 'pro' } = {}): Promise<void> {
+    const { as = 'document', ...view } = o;
+    await this.page.evaluate((arg) => window.__gimpshopDriver!.seed!.openImage({ ...arg.file }, { as: arg.as }), { file: await readPhoto(name), as });
+    await this.goto('editor', { ask: 'closed', workspace: 'pro', ...view });
+  }
+
   async openSample(file: string, o: { ask?: 'open' | 'closed'; workspace?: 'simple' | 'pro' } = {}): Promise<void> {
     await this.page.evaluate((image) => window.__gimpshopDriver!.seed!.openImage({ ...image }, { as: 'document' }), await readSample(file));
     await this.goto('editor', { ask: 'closed', workspace: 'pro', ...o });
@@ -110,7 +151,7 @@ export class Stage {
   // The camera.
 
   async record(): Promise<void> {
-    await this.browser.drivePage.startScreencast(join(this.options.outDir, 'frames'));
+    if (!this.options.rehearse) await this.browser.drivePage.startScreencast(join(this.options.outDir, 'frames'));
     await this.mark('start');
   }
 
@@ -119,11 +160,13 @@ export class Stage {
     // The screencast sends a frame only when the page changes; one more move flushes the last state.
     await this.page.mouse.move(this.pointer.x + 1, this.pointer.y);
     await sleep(300);
-    await this.browser.drivePage.stopScreencast(this.marks);
+    if (!this.options.rehearse) await this.browser.drivePage.stopScreencast(this.marks);
   }
 
-  async mark(label: string): Promise<void> {
-    this.marks.push({ label, t: Date.now() / 1000 });
+  /** With `at`, the mark also says where a finished picture lies on the page: the opening shows it again. */
+  async mark(label: string, at?: Box): Promise<void> {
+    this.marks.push({ label, t: Date.now() / 1000, ...(at && { at }) });
+    if (this.options.rehearse) await this.shot(label);
   }
 
   /** One finished 2x picture without the pointer. */
@@ -154,6 +197,11 @@ export class Stage {
     const point = await this.page.evaluate((f) => window.__gimpshopDriver!.photoPoint!(f.fx, f.fy), { fx, fy });
     if (!point) throw new Error('No photo is open.');
     return point;
+  }
+
+  async photoBox(): Promise<Box> {
+    const [from, to] = await Promise.all([this.photo(0, 0), this.photo(1, 1)]);
+    return { ...from, width: to.x - from.x, height: to.y - from.y };
   }
 
   async box(target: Locator, timeout = 20_000): Promise<Box> {
@@ -225,7 +273,16 @@ export class Stage {
     await this.page.keyboard.press(key);
   }
 
+  /** On a busy machine the last frame of a change can get lost, and no other comes while nothing moves: a long pause asks for one. */
   async pause(ms: number): Promise<void> {
-    await sleep(ms);
+    const until = Date.now() + ms;
+    while (until - Date.now() > 500) {
+      await sleep(400);
+      await this.page.evaluate(() => {
+        const pixel = document.getElementById('__film-pixel') ?? document.documentElement.appendChild(Object.assign(document.createElement('i'), { id: '__film-pixel' }));
+        pixel.style.cssText = `position:fixed;left:0;top:0;width:${pixel.style.width === '1px' ? 2 : 1}px;height:1px;background:rgba(127,127,127,.02);pointer-events:none;z-index:2147483645`;
+      });
+    }
+    await sleep(Math.max(0, until - Date.now()));
   }
 }

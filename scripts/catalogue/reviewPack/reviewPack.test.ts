@@ -341,6 +341,14 @@ describe('an agent\'s answers', () => {
     expect((await pack()).result).toMatchObject({ dir: null, leftOut: { lookedAtTwice: 3 } });
   });
 
+  it('a room scene is counted under the one group its release lists it in', () => {
+    const held = (source: string, ...reasons: string[]) => ({ source, status: 'held', reasons, prepareReasons: [], methodReasons: reasons });
+    expect(holdClusters({ schema: 'catalogue-release-v1', complete: true,
+      rows: [held('a.jpg', 'room-scene:lifestyle-source', 'not-separated'), held('b.jpg', 'not-separated')],
+      holdGroups: [{ reason: 'room-scene', photos: ['a.jpg'] }, { reason: 'not-separated', photos: ['b.jpg'] }] }).clusters)
+      .toEqual([{ groups: ['not-separated'], count: 1, photos: ['b.jpg'] }, { groups: ['room-scene'], count: 1, photos: ['a.jpg'] }]);
+  });
+
   it('accept by name with the switch on: counted, filed and reported apart from Ready, and kept by the next run', async () => {
     const { pack, answer, report, out, root, run } = await release(), { truth } = await pack();
     const { recorded } = await answer(truth, { [itemOf(truth, 'stuck-c.png')]: 'unsure' }, { may: true });
