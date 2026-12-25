@@ -5314,6 +5314,10 @@ export class Compositor {
     return kind === 'mask' ? [1, 1, 1, 1] : channelWriteMask(this.channelTarget);
   }
 
+  private paintKeepsAlpha(kind: DrawableKind): boolean {
+    return kind === 'layer' && this.channelTarget.keepAlpha === true;
+  }
+
   private setPaintCoverageUniforms(
     kind: DrawableKind,
     erase: boolean,
@@ -5330,6 +5334,7 @@ export class Compositor {
     program.setUniform('uSpongeMode', { kind: 'int', value: effect?.type === 'sponge' && effect.mode === 'desaturate' ? 1 : 0 });
     program.setUniform('uSpongeRate', effect?.type === 'sponge' ? effect.rate : 0);
     program.setUniform('uChannelWrite', this.paintChannelWrite(kind));
+    program.setUniform('uKeepAlpha', { kind: 'int', value: this.paintKeepsAlpha(kind) ? 1 : 0 });
   }
 
   applyCoverageToDrawable(
@@ -5793,6 +5798,7 @@ export class Compositor {
           this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, writeRect, extraReadRect),
         setPaintCoverageUniforms: (kind, erase, effect, program) => this.setPaintCoverageUniforms(kind, erase, effect, program),
         paintChannelWrite: (kind) => this.paintChannelWrite(kind),
+        paintKeepsAlpha: (kind) => this.paintKeepsAlpha(kind),
         bumpLayerSourceRevisionRegion: (layerId, kind, rect) => this.bumpLayerSourceRevisionRegion(layerId, kind, rect),
         mergedSampleTexture: (document) => this.directSingleLayerSampleTexture(document) ?? this.composite(document).texture,
         captureMergedWitness: (document) => this.captureCompositeReadbackWitness(document),

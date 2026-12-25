@@ -38,6 +38,18 @@ vec3 apply_hsl_color(vec3 base, vec3 layer) {
 `;
 
 /**
+ * The pixel a stroke is laid over. With its transparent pixels locked a layer keeps every alpha, so the paint only turns
+ * one colour into another: a half-clear edge pixel has to end in the colour an opaque one gets. Weighing by its alpha,
+ * right while a stroke also fills the transparent part, would leave nearly plain paint there: a line round a cut-out.
+ */
+export const paintedUnderGLSL = `
+uniform int uKeepAlpha;
+vec4 paintedUnder(vec4 dst) {
+  return uKeepAlpha == 1 && dst.a > 0.0 ? vec4(dst.rgb, 1.0) : dst;
+}
+`;
+
+/**
  * What a stroke's colour becomes on the pixel under it. `uBlendMode` is `paintBlendModeIndex`; the host shader declares
  * it, EPSILON and the colour conversions. A mode blends only against the backdrop's opaque fraction: over the
  * transparent rest the paint lands unblended, so a faint edge does not become a solid black or white fringe.

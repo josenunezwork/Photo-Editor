@@ -4,7 +4,7 @@
  * under `shaders/ops`; the lazily loaded GPU dab evaluator keeps its own in `gpuPaint.ts`.
  */
 import { layerRimGLSL } from './layerRim';
-import { blendModeGLSL, paintBlendGLSL } from './shaders/blend';
+import { blendModeGLSL, paintBlendGLSL, paintedUnderGLSL } from './shaders/blend';
 import {
   blendIfGLSL,
   blendIfUniformsGLSL,
@@ -527,6 +527,7 @@ export const paintCoverageFragmentShader = [
   'uniform float uSpongeRate;',
   // Per-component write mask, 1 = this component may change. All ones is the ordinary stroke.
   'uniform vec4 uChannelWrite;',
+  paintedUnderGLSL,
   'out vec4 outColor;',
   colorManagementGLSL,
   'const float EPSILON = 1e-6;',
@@ -599,7 +600,8 @@ export const paintCoverageFragmentShader = [
   '    hsl.y = uSpongeMode == 0 ? clamp(hsl.y * (1.0 + 0.333333 * uSpongeRate), 0.0, 1.0) : hsl.y * (1.0 - 0.333333 * uSpongeRate);',
   '    outColor = vec4(mix(dst.rgb, srgb_to_linear(clamp(hsl2rgb(hsl), 0.0, 1.0)), cov), dst.a);',
   '  } else {',
-  '    outColor = srcOver(dst, vec4(paintBlend(dst, uColor), uColor.a), cov);',
+  '    vec4 under = paintedUnder(dst);',
+  '    outColor = srcOver(under, vec4(paintBlend(under, uColor), uColor.a), cov);',
   '  }',
   // Channel restriction (IMP51). Deliberately NOT gl.colorMask: the caller draws into a POOLED
   // framebuffer and then copies the whole thing back over the destination, so masked components

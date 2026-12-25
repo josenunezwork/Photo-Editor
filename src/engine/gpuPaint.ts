@@ -13,7 +13,7 @@ import { GPU_COVERAGE_BLEED_PX } from './gl/rawTextureTileSnapshot';
 import { Texture } from './gl/texture';
 import { makeWholeTexture } from './gl/wholeTexture';
 import { paintBlendModeIndex } from './blendModes';
-import { paintBlendGLSL } from './shaders/blend';
+import { paintBlendGLSL, paintedUnderGLSL } from './shaders/blend';
 import { colorManagementGLSL, fullscreenVertexShader } from './shaders/common';
 
 /**
@@ -197,6 +197,7 @@ const gpuPaintCoverageFragmentShader = [
   'uniform float uConvolveSigma;',
   'uniform float uConvolveGain;',
   'uniform vec4 uChannelWrite;',
+  paintedUnderGLSL,
   'out vec4 outColor;',
   colorManagementGLSL,
   'const float EPSILON = 1e-6;',
@@ -297,7 +298,8 @@ const gpuPaintCoverageFragmentShader = [
   '      outColor = vec4(srgb_to_linear(mix(selfSrgb, convolved, cov)), dst.a);',
   '    }',
   '  } else {',
-  '    outColor = srcOver(dst, vec4(paintBlend(dst, uColor), uColor.a), cov);',
+  '    vec4 under = paintedUnder(dst);',
+  '    outColor = srcOver(under, vec4(paintBlend(under, uColor), uColor.a), cov);',
   '  }',
   '  outColor = vec4(',
   '    uChannelWrite.r > 0.5 ? outColor.r : dst.r,',
@@ -361,6 +363,7 @@ const paintCloneCoverageFragmentShader = [
   'uniform vec2 uLayerDisplaySize;',
   'uniform vec2 uLayerCosSin;',
   'uniform vec4 uChannelWrite;',
+  paintedUnderGLSL,
   'out vec4 outColor;',
   'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
   '  float srcA = clamp(src.a * alpha, 0.0, 1.0);',
@@ -400,7 +403,7 @@ const paintCloneCoverageFragmentShader = [
   '  vec4 cloneSample = texelFetch(uCloneSource, ivec2(sx, srcH - 1 - sy), 0);',
   '  float cloneAlpha = clamp(cloneSample.a * cov, 0.0, 1.0);',
   '  if (cloneAlpha * opacity <= 0.0) { outColor = dst; return; }',
-  '  outColor = srcOver(dst, vec4(cloneSample.rgb, cloneAlpha), opacity);',
+  '  outColor = srcOver(paintedUnder(dst), vec4(cloneSample.rgb, cloneAlpha), opacity);',
   '  outColor = vec4(',
   '    uChannelWrite.r > 0.5 ? outColor.r : dst.r,',
   '    uChannelWrite.g > 0.5 ? outColor.g : dst.g,',
@@ -431,6 +434,8 @@ export interface GpuPaintHost {
   ): void;
   setPaintCoverageUniforms(kind: DrawableKind, erase: boolean, effect: PaintCoverageEffect | undefined, program: Program): void;
   paintChannelWrite(kind: DrawableKind): [number, number, number, number];
+  /** The layer's transparent pixels are locked: see `paintedUnderGLSL`. */
+  paintKeepsAlpha(kind: DrawableKind): boolean;
   bumpLayerSourceRevisionRegion(layerId: string, kind: DrawableKind, rect: RegionRect): void;
   /** The document's merged pixels as one document-sized texture. */
   mergedSampleTexture(document: Document): Texture;
@@ -1232,6 +1237,7 @@ export class GpuPaintEvaluator {
         programs.clone.setUniform('uLayerDisplaySize', [layerGeometry.size.w, layerGeometry.size.h]);
         programs.clone.setUniform('uLayerCosSin', [Math.cos(rotation), Math.sin(rotation)]);
         programs.clone.setUniform('uChannelWrite', this.host.paintChannelWrite('layer'));
+        programs.clone.setUniform('uKeepAlpha', { kind: 'int', value: this.host.paintKeepsAlpha('layer') ? 1 : 0 });
         this.quad.drawFullscreen(programs.clone);
       } finally {
         target.destroy();
