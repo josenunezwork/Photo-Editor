@@ -194,6 +194,7 @@ import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/adjust/selectedTextFormat
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { ClampNotice, clampNoticeText, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
+import { LayerStyleGroupNote } from './adjust/LayerStyleGroupNote';
 import { LayerStyleParamName, LayerStyleSliderControl } from './adjust/LayerStyleParamRow';
 import { LayerStylePresetWorkspace } from './adjust/LayerStylePresetWorkspace';
 import { TextStylePresetWorkspace } from './adjust/TextStylePresetWorkspace';
@@ -1328,7 +1329,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
 
       {activeLayer.vector ? <div className="p-3 pt-2"><VectorSection key={JSON.stringify([document?.id, activeLayer.id])} layer={activeLayer} /></div> : null}
 
-      {designLayer ? layerStyles : null}
+      {designLayer ? layerStyles : activeLayer.type === 'group' ? <LayerStyleGroupNote group={activeLayer} /> : null}
 
       <InspectorMoreFold holds={INSPECTOR_TEXT_COPY.moreHolds} off={!foldsTextRest} onOpenChange={setTextRestOpen} open={textRestOpen}
         title={INSPECTOR_TEXT_COPY.more}>
@@ -3274,6 +3275,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   const closeStyleAddPopover = () => {
     setStyleAddPopoverOpen(false);
     setActiveStyleType(null);
+    setStyleSearch('');
   };
   const submitStyleOption = (type: LayerStyleType) => {
     runEdit(() => addLayerStyle(type));
@@ -3351,10 +3353,8 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
             label="Add layer style"
             open={styleAddPopoverOpen}
             onOpenChange={(open) => {
-              setStyleAddPopoverOpen(open);
-              if (!open) {
-                setActiveStyleType(null);
-              }
+              if (open) setStyleAddPopoverOpen(true);
+              else closeStyleAddPopover();
             }}
             triggerClassName={BUTTON_ICON}
           >

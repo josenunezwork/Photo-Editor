@@ -787,8 +787,8 @@ still-editable* node rather than baking a correction:
 
 | Command | Node it appends |
 | --- | --- |
-| Auto Levels | A **Levels** node with per-channel input/gamma stretch. |
-| Auto Color | A **Levels** node with a neutralizing per-channel map. |
+| Auto Levels | A **Levels** node with one black and one white point, so grays stay gray. Colored light is taken out when the photo shows a gray to go by; otherwise only the tone changes. |
+| Auto Color | The same, and a photo that is still dark afterwards is lifted. |
 | Auto Contrast | A **Levels** node with a value-channel stretch. |
 | Auto White Balance | A **Channel Mixer** node with corrected R/G/B gains. |
 

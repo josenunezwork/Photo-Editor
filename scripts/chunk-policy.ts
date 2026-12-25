@@ -127,6 +127,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/badges/BadgePanel.tsx',
     'src/ui/badges/makeBadge.ts',
   ],
+  'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',

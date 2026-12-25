@@ -44,12 +44,12 @@ function meanNorm(bins: Uint32Array, total: number): number {
   return sum / total;
 }
 
-/** Whites below this are left as they are: a night photo is no flat photo. */
-const LOWEST_WHITE = 0.3;
+/** White is never taken lower than this: beyond it an underexposed photo turns into noise. */
+const LOWEST_WHITE = 0.12;
 
-/** How far up black may be taken. A photo that reaches white is no flat photo: with nothing black in it, a brass key on white must not turn black. */
+/** How far up black may be taken. A photo that reaches white is no flat photo: with nothing black in it, a brass key on white must not turn black. In a dark photo the darkest tones lie close to its white, which is no haze either. */
 function highestBlack(high: number): number {
-  return Math.min(0.35, 0.12 + 0.6 * (1 - high));
+  return Math.min(0.35, 0.12 + 0.6 * (1 - high), high * (0.2 + 0.3 * high));
 }
 
 /** A flat (or clip-collapsed) range has no tonal span to stretch: null leaves a solid photo as it is. */
@@ -72,12 +72,16 @@ function neutralGains(histogram: HistogramData): [number, number, number] {
   return [gain(red), gain(green), gain(blue)];
 }
 
+/** The lightest channel sets white for all three, so it may clip a little more: some red glints must not keep a photo dark. */
+const COLORED_CLIP = 2;
+
 /** One black and one white point for all three channels, moved per channel only by the color of the light: grays stay gray. */
 function balancedStretch(histogram: HistogramData, clip: number, gamma: (low: number, high: number) => number): LevelsMap {
   const map = defaultLevelsMap();
   const gains = neutralGains(histogram);
   const ranges = [histogram.red, histogram.green, histogram.blue].map((bins, index) => {
     const range = toneRange(bins, histogram.sampleCount, clip);
+    if (range) range.high = Math.max(range.low, clipPoint(bins, histogram.sampleCount, clip * COLORED_CLIP, true) / (bins.length - 1));
     return range && { low: range.low * gains[index]!, high: range.high * gains[index]! };
   });
   const spans = ranges.filter((range) => range !== null);
