@@ -1450,6 +1450,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     rename: photoRename.begin,
     rate: rateGridPhoto,
     flag: flagGridPhoto,
+    remove: photos => { selection.requestRemoval(captureProjectDocumentTargets(photos)); },
   });
   const marqueeRef = useProjectGridMarquee({
     // While Ask's drafts are on the grid a tick means Keep All includes the photo, so a box must not appear to change it.

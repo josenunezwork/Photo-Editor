@@ -314,6 +314,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
               <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
               <SelectionMenuRow danger disabled={busy} refusedBy={noneSelected} onSelect={() => runOverlayAction(onRemove)}>
                 <RowLabel>{COPY.remove}</RowLabel>
+                <MenuKeys keys="Backspace" />
               </SelectionMenuRow>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>

@@ -322,6 +322,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   results: 'Results',
   resultDetails: 'Details',
   targets: 'Selected Photos',
+  photosRemoved: (count: number) => `${countNoun(count, 'photo')} removed from the project.`,
   resultKinds: { rating: 'Rating', flag: 'Flag', 'clear-product': 'Clear product details', remove: 'Removal', export: 'Export' },
   /** Only the non-zero counts, in this order; all zero reads as "0 changes saved". */
   summary: (changed: number, unchanged: number, unconfirmed: number, missing: number, notAttempted: number, requested: number): string => {
