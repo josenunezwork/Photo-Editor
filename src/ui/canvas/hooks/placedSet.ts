@@ -84,4 +84,22 @@ export function settlePlacedSet({ cells, layerIds, looseIds, ...set }: PlacedSet
   if (looseIds.length > 1) useEditorStore.getState().setLayerSelection(looseIds, looseIds.at(-1));
 }
 
+/**
+ * Call before placing; the function it returns puts the transform frame on what was placed, whatever tool was in hand,
+ * and Enter gives that tool back. Not for a photo in a frame, which already fills it, nor once another tool was picked.
+ */
+export function framePlaced(): () => void {
+  const { activeTool, document } = useEditorStore.getState();
+  return () => {
+    const live = useEditorStore.getState();
+    const placed = live.document?.layers.find((layer) => layer.id === live.document?.activeLayerId);
+    if (!document || live.document?.id !== document.id || live.activeTool !== activeTool || !placed || placed.clipToBelow) return;
+    if (document.layers.some((layer) => layer.id === placed.id)) return;
+    live.setActiveTool('transform');
+    // The File menu keeps the focus after a pick, and Enter would open it again. Somebody typing keeps their field.
+    const { activeElement } = globalThis.document;
+    if (!activeElement?.matches('input, textarea, [contenteditable="true"]')) globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
+  };
+}
+
 const sizeAndOffset = ({ offset, size }: ReturnType<typeof cellPlacement>) => ({ offset, size });

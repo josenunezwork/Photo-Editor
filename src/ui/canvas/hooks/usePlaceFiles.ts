@@ -8,7 +8,7 @@ import { openFailureReason, placeBatchStoppedMessage } from './documentOpenFailu
 import type { BatchOpenFileOptions, DocumentIOActions } from './documentIoContracts';
 import { OPEN_BATCH_NOTICE_POLICY, openBatchFailureMessage, type OpenBatchFailure } from './openImportCopy';
 import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
-import { beginPlacedSet, settlePlacedSet } from './placedSet';
+import { beginPlacedSet, framePlaced, settlePlacedSet } from './placedSet';
 
 /** How often, and how many times, a file asks again for a photo somebody is working on: about ten seconds in all. */
 const BUSY_PHOTO_WAIT_MS = 200, BUSY_PHOTO_TRIES = 50;
@@ -31,6 +31,7 @@ export function usePlaceFiles(
       showToast(blocked, 'info');
       return;
     }
+    const showFrame = framePlaced();
     const placedSet = openable.length > 1 ? beginPlacedSet(start, openable.length) : undefined;
     let index = 0;
     let cancelled = false;
@@ -55,6 +56,7 @@ export function usePlaceFiles(
       }
     }
     if (placedSet) settlePlacedSet(placedSet);
+    showFrame();
     const unplaced = cancelled ? [] : [...missed, ...openable.slice(index).map((file) => file.name)];
     const notice = [
       ...(failures.length > 0 ? [openBatchFailureMessage(failures)] : []),
