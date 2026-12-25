@@ -3352,7 +3352,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const editor = useEditorStore.getState();
     const unsaved = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
     // The dialog names photos with unsaved edits and waits for the look ledger; one click never skips either.
-    if (photoLookSnapshot.status !== 'ready' || quickExportDocuments.some(ref => unsaved.has(ref.id))) { openDialog(); return; }
+    if (photoLookSnapshot.status !== 'ready' || project.documents.some(ref => unsaved.has(ref.id) && (ref.flag !== 'reject' || quickExportDocuments.includes(ref)))) { openDialog(); return; }
     const review = quickExportCode.catalogueQuickExport({
       projectId: project.id,
       documents: quickExportDocuments,
