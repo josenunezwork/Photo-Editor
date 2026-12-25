@@ -2,6 +2,8 @@ import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from '
 
 import { Search, X } from 'lucide-react';
 
+import { leavesMenuForSearch } from '@/lib/shell/searchFromMenu';
+
 import { MENU_FILTER_COPY as COPY } from './menuFilterCopy';
 
 /** A list longer than this gets a filter line at its top; a shorter one keeps plain type-ahead. */
@@ -110,7 +112,7 @@ export function useMenuFilter({ active, home, onNone, rows, surface }: MenuFilte
 export function MenuFilterLine({ count, filter }: { count: number; filter: MenuFilter }) {
   const { clear, query } = filter;
   return (
-    <div className="sticky -top-1 z-[1] -mx-1 -mt-1 mb-1 flex h-8 shrink-0 items-center gap-1.5 border-b border-hairline bg-panel-raised px-3 text-[12px] outline-none" data-menu-filter="true" role="presentation" tabIndex={-1}>
+    <div className="sticky -top-1 z-[1] -mx-1 -mt-1 mb-1 flex h-8 shrink-0 items-center gap-1.5 border-b border-hairline bg-panel-raised px-3 text-[12px] outline-none" data-menu-filter={query} role="presentation" tabIndex={-1}>
       <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
       <span aria-hidden="true" className={'min-w-0 flex-1 truncate ' + (query ? 'whitespace-pre text-primary' : 'text-muted')}>{query || COPY.placeholder}</span>
       {query ? (
@@ -130,7 +132,7 @@ export function MenuFilterEmpty() {
 
 /** Radix closes a menu on Escape from a document listener; with something typed, Escape takes that back first. */
 export function escapeClearsFilter(filter: RefObject<MenuFilter | null>, event: { preventDefault: () => void }): boolean {
-  if (!filter.current?.query) return false;
+  if (!filter.current?.query || leavesMenuForSearch(event)) return false;
   event.preventDefault();
   filter.current.clear();
   return true;
