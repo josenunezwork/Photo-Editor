@@ -116,6 +116,25 @@ export async function closePhotoWhenFree(tabId: string, readActions: () => Pick<
 }
 
 /**
+ * Closes every open photo, each with the question any close asks. The unsaved ones go first, so a Cancel at the first
+ * question leaves everything open; any photo that stays open ends it.
+ */
+export async function closeAllPhotos(readActions: () => Pick<CanvasActions, 'closeDocumentTab'> | null): Promise<void> {
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
+  if (tabsAreLeased() || photosToClose.length > 0) return;
+  // Every photo that is not on screen before the one that is, so the canvas changes photo as seldom as it can.
+  const order = tabs.filter((tab) => tab.kind === 'document').map(({ id, dirty }) => {
+    const shown = id === activeTabId;
+    return { id, turn: ((shown ? useEditorStore.getState().dirty : dirty) ? 0 : 2) + (shown ? 1 : 0) };
+  }).sort((a, b) => a.turn - b.turn);
+  for (const { id } of order) {
+    if (!(await tabsSettled(PRESS_WAIT_MS))) return;
+    await readActions()?.closeDocumentTab(id);
+    if (useDocumentTabsStore.getState().tabs.some((tab) => tab.id === id)) return;
+  }
+}
+
+/**
  * Ctrl+Tab and Ctrl+Shift+Tab, as in every Mac app with tabs; a browser keeps them for its own. Start it before the
  * canvas mounts: the canvas swallows every key while a tab change runs, and a quick second press must still be counted.
  * Cmd+W is the system menu's, except while a photo is on its way: the menu's row is off then, and the press means that photo.

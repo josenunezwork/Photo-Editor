@@ -9,6 +9,7 @@ import {
 // Not from subjectPhotoKey: that file loads with the subject selection tool, which is not stored for offline use.
 import { photoLayerRevisions, subjectPhotoModelKey, type SubjectPhotoRenderer } from '@/lib/selection/photoModelKey';
 import type { Document } from '@/model/Document';
+import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { BlendMode } from '@/model/types';
 
@@ -271,6 +272,41 @@ async function drawInTurn(request: SmallPhotoRequest, waiting: Map<string, Small
     if (drawn !== 'restart') return drawn;
   }
   return 'unavailable';
+}
+
+/** The layer by itself, whole and unturned, wearing its own adjustments; null when it cannot be drawn now. */
+export function requestAdjustedLayerPicture({ document, layer, longEdge, signal, source }: {
+  readonly document: Document;
+  readonly layer: Layer;
+  readonly longEdge: number;
+  readonly signal: AbortSignal;
+  readonly source: SmallPhotoSource;
+}): Promise<SmallPhotoPicture | null> {
+  const draw = async () => {
+    await whenIdle();
+    while (!signal.aborted && source.isBusy()) await new Promise((resolve) => { setTimeout(resolve, 80); });
+    if (signal.aborted) return null;
+    const { w, h } = layerSourceSize(layer);
+    const alone: Document = {
+      ...document, width: w, height: h, selection: null, activeLayerId: layer.id, revision: nextTransientRenderRevision(0),
+      layers: [{
+        ...layer, parentId: null, visible: true, opacity: 1, blendMode: 'normal', blendIf: undefined, clipToBelow: false,
+        offset: { x: 0, y: 0 }, size: { w, h }, sourceSize: { w, h }, rotation: 0, quad: undefined, hasMask: false, styles: [],
+      }],
+    };
+    const larger = layer.effects.some((node) => node.enabled && NEIGHBOUR_OPS.has(node.type));
+    const sampler = source.renderer.createDraftThumbnailSampler(alone, larger ? NEIGHBOUR_LONG_EDGE : longEdge);
+    if (!sampler) return null;
+    try {
+      const drawn = await sample(sampler, alone, signal);
+      return drawn && !signal.aborted ? shrink(drawn, longEdge) : null;
+    } finally {
+      sampler.dispose();
+    }
+  };
+  const drawn = turn.then(draw).catch(() => null);
+  turn = drawn;
+  return drawn;
 }
 
 /**

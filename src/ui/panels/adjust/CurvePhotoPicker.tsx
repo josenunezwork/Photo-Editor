@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { bakeCurve } from '@/engine/ops/curveMath';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { documentToSourcePoint } from '@/lib/layer/layerTransform';

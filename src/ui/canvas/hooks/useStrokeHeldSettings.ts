@@ -1,4 +1,4 @@
-import { useMemo, useReducer, useRef } from 'react';
+import { useCallback, useMemo, useReducer, useRef } from 'react';
 
 import type { CanvasInteractionPorts } from './canvasInteractionPorts';
 import type { CanvasInteractionState } from './useCanvasInteractionState';
@@ -33,15 +33,17 @@ export function useStrokeHeldSettings(live: StrokeSettings, strokeIsDown: () => 
       ? live.toolOptions
       : { ...live.toolOptions, ...Object.fromEntries(WHOLE_STROKE_OPTIONS.map((name) => [name, heldOptions[name]])) }
   ), [heldOptions, live.toolOptions]);
+  // Stable, so that a cancelled stroke lets go too: Escape gives up the pointer, and its release may never reach the canvas.
+  const letGo = useCallback(() => {
+    if (!heldRef.current) return;
+    heldRef.current = null;
+    renderWithLive();
+  }, []);
   return {
     activeTool,
     foregroundColor,
     toolOptions,
     hold: () => { if (strokeIsDown()) heldRef.current = { activeTool, foregroundColor, toolOptions }; },
-    letGo: () => {
-      const before = heldRef.current;
-      heldRef.current = null;
-      if (before && (before.activeTool !== live.activeTool || before.foregroundColor !== live.foregroundColor || toolOptions !== live.toolOptions)) renderWithLive();
-    },
+    letGo,
   };
 }

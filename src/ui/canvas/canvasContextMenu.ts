@@ -99,8 +99,9 @@ const CANVAS_CONTEXT_ROWS: Record<CanvasThing['kind'], readonly Row[]> = {
       ],
     }, null,
     COPY, { id: 'editor.layer.layer-via-copy', icon: 'duplicate', label: 'Copy to New Layer' },
+    { id: 'editor.layer.layer-via-cut', icon: 'crop', label: 'Cut to New Layer', when: 'usable' },
     { id: 'editor.layer.add-mask-from-selection', icon: 'mask', label: 'Mask the Layer to This', when: 'usable' },
-    { id: 'editor.edit.content-aware-fill', icon: 'fill', label: 'Content-Aware Fill' }, { id: 'editor.image.crop-to-selection', icon: 'crop', label: 'Crop to Selection' }, null,
+    { id: 'editor.edit.fill', icon: 'fill', label: 'Fill…' }, { id: 'editor.edit.content-aware-fill', icon: 'fill', label: 'Content-Aware Fill' }, { id: 'editor.image.crop-to-selection', icon: 'crop', label: 'Crop to Selection' }, null,
     ASK,
   ],
   guide: [

@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode, type RefObject } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronRight } from 'lucide-react';
@@ -455,9 +455,13 @@ const DropdownShell = memo(function DropdownShell({
   // be taught the exception.
   const suppressCloseAutoFocusRef = useRef(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  // State too: the rows' own effects run before this element's ref is attached, so a filter that read only the ref found
+  // nothing to listen on. Development hid that, because StrictMode runs the effects twice.
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
   const filterRef = useRef<MenuFilter | null>(null);
   const attachContent = useCallback((node: HTMLDivElement | null) => {
     contentRef.current = node;
+    setContent(node);
     if (node) takeOverFromMenu(node);
   }, []);
   const triggerNode = (
@@ -547,7 +551,7 @@ const DropdownShell = memo(function DropdownShell({
           sideOffset={4}
         >
           <DropdownStoreItems
-            contentRef={contentRef}
+            content={content}
             filterRef={filterRef}
             onManagedFocusSelect={() => {
               suppressCloseAutoFocusRef.current = true;
@@ -568,8 +572,8 @@ const readyRows = (surface: HTMLElement) => {
   return ready.length > 0 ? ready : rows;
 };
 
-function DropdownStoreItems({ contentRef, filterRef, onManagedFocusSelect, onSearchAll, store }: {
-  contentRef: RefObject<HTMLDivElement | null>;
+function DropdownStoreItems({ content, filterRef, onManagedFocusSelect, onSearchAll, store }: {
+  content: HTMLDivElement | null;
   filterRef: MutableRefObject<MenuFilter | null>;
   onManagedFocusSelect: () => void;
   onSearchAll: DropdownProps['onSearchAll'];
@@ -577,7 +581,7 @@ function DropdownStoreItems({ contentRef, filterRef, onManagedFocusSelect, onSea
 }) {
   const { beforeSelect, items } = useSyncExternalStore(store.subscribe, store.get);
   const long = items.filter((item) => item.label !== '-').length > MENU_FILTER_ROWS;
-  const filter = useMenuFilter({ active: long, rows: readyRows, surface: () => contentRef.current });
+  const filter = useMenuFilter({ active: long && content !== null, rows: readyRows, surface: () => content });
   useLayoutEffect(() => {
     filterRef.current = filter;
     return () => { filterRef.current = null; };

@@ -23,6 +23,7 @@ export const EXPORT_FLOW_COPY = {
   samplePreview: 'Part of the photo as the file will show it',
   regionEstimate: 'Estimated from parts of the photo; the final size may differ.',
   presets: 'Presets',
+  webpLongEdge: (pixels: number) => 'Long edge set to ' + pixels.toLocaleString('en-US') + ' px, the most WebP can hold.',
   lastUsed: 'Last used',
   lastUsedHint: 'The settings of your last export',
   savePreset: 'Save Preset Changes',

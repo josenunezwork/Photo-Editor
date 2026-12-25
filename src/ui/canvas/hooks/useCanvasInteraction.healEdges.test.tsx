@@ -29,7 +29,7 @@ function useHarness({ compositor }: { compositor: Compositor }): ReturnType<type
   };
   const ports: CanvasInteractionPorts = {
     state, containerRef: useRef(document.createElement('div')), compositorRef: useRef(compositor), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
-    document: editor.document, viewport: editor.viewport, activeTool: 'heal', activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
+    document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool, activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor, showRulers: false, showGuides: false, snapToGuides: false,
     openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor, beginInlineTextEdit: vi.fn(() => false), commitInlineTextEdit: vi.fn(), inlineTextEdit: null,
     showZoomReadout: vi.fn(), setViewport: editor.setViewport, zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide, deleteGuide: editor.deleteGuide,
@@ -54,7 +54,7 @@ function cutoutLayer(hidden: readonly [number, number, number]): Uint8Array {
   return layer;
 }
 
-async function healAt(layer: Uint8Array, x: number, y: number) {
+async function healAt(layer: Uint8Array, x: number, y: number, whileDown?: () => void) {
   const sub = (rect: Rect) => {
     const data = new Uint8Array(rect.w * rect.h * 4);
     for (let row = 0; row < rect.h; row += 1) data.set(layer.subarray(((rect.y + row) * W + rect.x) * 4, ((rect.y + row) * W + rect.x + rect.w) * 4), row * rect.w * 4);
@@ -103,6 +103,9 @@ async function healAt(layer: Uint8Array, x: number, y: number) {
   } as unknown as PointerEvent<HTMLElement>);
   act(() => {
     result.current.onPointerDown(evt('pointerdown'));
+  });
+  act(() => whileDown?.());
+  act(() => {
     result.current.endPointer(evt('pointerup'));
   });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
@@ -135,6 +138,13 @@ describe('Healing beside a transparent edge on the current layer', () => {
     expect(changedTransparent).toBe(0);
     // No dark or coloured fringe along the edge.
     expect(worstVisible).toBeLessThanOrEqual(4);
+  });
+
+  it('keeps a stroke whose tool key is pressed before the release', async () => {
+    const layer = cutoutLayer([0, 0, 0]);
+    await healAt(layer, 96, 100, () => useEditorStore.getState().setActiveTool('brush'));
+    expect(labels()).toEqual(['Healing brush']);
+    expect(layer[(100 * W + 96) * 4]).toBeGreaterThan(200);
   });
 
   it('adds no History entry when the dab covers only transparent pixels', async () => {

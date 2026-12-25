@@ -1,4 +1,5 @@
 export const photoshopExportCopy = {
+  drawnAsShown: 'Written the way it looks here. Its size, turn and adjustments can no longer be changed on their own in Photoshop.',
   smartObjectRasterized: 'The layer’s raster preview is exported. Smart Object structure is omitted from the PSD, and the embedded source is unavailable.',
 } as const;
 

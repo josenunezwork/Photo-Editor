@@ -4,6 +4,7 @@ import { FolderOpen, type LucideIcon } from 'lucide-react';
 import {
   formatRecentWhen, recentAssetHasHandle, recentAssetThumbnail, recentLibraryHandle, recentLibraryLink, recentLibraryPhoto,
 } from '@/lib/library/recentAssetView';
+import { isPhotoSavedAlone } from '@/lib/library/photoSavedAlone';
 import type { LibraryProject, RecentAsset } from '@/lib/library/types';
 import { canOpenFileAgain } from '@/lib/platform/openedFilesAgain';
 import { recentFileKindLabel } from '@/lib/recent/recentFiles';
@@ -29,7 +30,7 @@ export function recentWorkFace(work: RecentWork, recentAssets: Record<string, Re
   const when = formatRecentWhen(work.at);
   switch (work.kind) {
     case 'photo':
-      return { meta: `${when} · ${COPY.inProject(work.project.name)}`, thumbnail: work.ref.thumbnail, label: COPY.openLabel(work.name), action: COPY.open, icon: RECENT_FILE_KIND_ICON.image };
+      return { meta: `${when} · ${isPhotoSavedAlone(work.project) ? COPY.inProjects : COPY.inProject(work.project.name)}`, thumbnail: work.ref.thumbnail, label: COPY.openLabel(work.name), action: COPY.open, icon: RECENT_FILE_KIND_ICON.image };
     case 'project':
       return { meta: `${when} · ${recentFileKindLabel('project')}, ${countNoun(work.project.documents.length, 'photo')}`,
         thumbnail: work.project.documents.find(ref => ref.thumbnail)?.thumbnail, label: COPY.openProjectLabel(work.name), action: COPY.open, icon: FolderOpen };
