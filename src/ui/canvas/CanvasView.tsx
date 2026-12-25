@@ -411,17 +411,6 @@ import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
 import { sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument } from './pixelOps/spatialContentAwareFill';
-// `spatialRegionalGaussianBlur` is reached only once a Regional Blur actually
-// runs — every one of its values is used inside `regionalGaussianBlurReviewedMask`,
-// an awaited canvas action, and `regionalGaussianBlurApprovedMask` already
-// imported it on first use. The eager import here was the last boot-path edge to
-// it and, through it, to `regionalBlurSourceBound`, so both now load on that
-// first blur instead of on every cold boot. The request type is erased at build.
-// `approvedMaskAuthority` is reached only when an approved-mask Regional Blur
-// arrives from the already-lazy Local Region Cleanup workspace, so it loads on
-// that first use instead of boot. It drags spatialMaskStore and
-// localSegmentationAcceptedStore with it; a static import here was the only
-// boot-path edge to all three.
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { NotificationCenterHost } from './overlay/NotificationCenterHost';
@@ -495,7 +484,7 @@ import { InlineTextSeat } from './overlay/InlineTextSeat';
 import { ArchiveImportDialogs, type ProjectRestoreProgress } from './ArchiveImportDialogs';
 import { useTiledSessionRestore } from './hooks/useTiledSessionRestore';
 import { useContentAwareScale } from './hooks/useContentAwareScale';
-import { useReviewedMaskFills } from './hooks/useReviewedMaskFills';
+import { lendSeenPixels } from './pixelOps/seenPixels';
 import { useCompositeSnapshot } from './hooks/useCompositeSnapshot';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -524,7 +513,7 @@ import { useCompositeSnapshot } from './hooks/useCompositeSnapshot';
 // Then regions of the JSX, whose state and refs stay here: overlay/CropActionStripSeat.tsx,
 // overlay/InlineTextSeat.tsx, ArchiveImportDialogs.tsx. Then callbacks, each behind one hook called
 // where they stood: hooks/useTiledSessionRestore.ts, hooks/useContentAwareScale.ts,
-// hooks/useReviewedMaskFills.ts, hooks/useCompositeSnapshot.ts, useCanvasBackdropTheme.ts, useEscapeCancelsPlacement.ts;
+// hooks/useCompositeSnapshot.ts, useCanvasBackdropTheme.ts, useEscapeCancelsPlacement.ts;
 // and runPlaceDocumentCompositeCopy.ts, the body of that action.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -4054,6 +4043,8 @@ export function CanvasView() {
                   cursor.y,
                   metrics.outerRadius,
                   contextKey,
+                  // The swatch lies as the stroke will paint it: the layer's own pixels come back square to the layer.
+                  toolOptions.cloneSampleMerged ? 0 : layer.rotation,
                 );
               }
 
@@ -6211,21 +6202,8 @@ export function CanvasView() {
     );
   }, [runSelectionFill]);
 
-  const { contentAwareFillReviewedMask, opaqueCoverReviewedMask, regionalGaussianBlurReviewedMask } = useReviewedMaskFills({
-    activeRasterLayer, activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, canvasInteractionState,
-    commitCompletedResourceCommand, compositorRef, deferHeavyWork, dirtyRef,
-  });
-
-  const regionalGaussianBlurApprovedMask = useCallback(async (
-    request: import('./pixelOps/spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedRequest,
-  ): Promise<CanvasActionOutcome> => {
-    const parsed = (await import('./pixelOps/spatialRegionalGaussianBlur')).parseSpatialRegionalGaussianBlurApprovedRequest(request);
-    if (!parsed) {
-      const revision = useEditorStore.getState().document?.revision ?? null;
-      return canvasActionNoOp('An approved Regional Blur capability is required.', revision);
-    }
-    return regionalGaussianBlurReviewedMask(parsed.request, parsed.approvedMaskAuthority);
-  }, [regionalGaussianBlurReviewedMask]);
+  // Content-Aware Fill on a clear layer reads what the photo shows there.
+  useEffect(() => lendSeenPixels((photo, rect) => compositorRef.current?.readCompositeRegionPixelsSrgb(photo, rect) ?? null), []);
 
   const smoothFill = useCallback(() => {
     return runSelectionFill(
@@ -7811,10 +7789,6 @@ export function CanvasView() {
       scaleImage,
       contentAwareScale,
       contentAwareFill,
-      contentAwareFillReviewedMask,
-      opaqueCoverReviewedMask,
-      regionalGaussianBlurReviewedMask,
-      regionalGaussianBlurApprovedMask,
       smoothFill,
       redEyeRemoval,
       ...wholeLayerFilterActions,

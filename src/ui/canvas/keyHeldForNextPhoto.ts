@@ -7,11 +7,15 @@ import { useEditorStore } from '@/state/editorStore';
 
 /**
  * Changing to another photo takes a moment, and keys must not reach the photo that is leaving. A quick hand presses the
- * next key in that moment, so the last one waits here and is pressed again once the new photo is in front. Only what is
- * safe to do late: a tool letter, Select All, and a pasted picture, whose files must be read while its event lives. Undo and
- * Redo wait too, as often as they were pressed, for the one photo that was in front at the press and for no other.
+ * next keys in that moment, so they wait here and are pressed again, in order, once the new photo is in front. Only what is
+ * safe to do late: a tool letter, the view, brush and color keys, Select All, and a pasted picture, whose files must be read
+ * while its event lives and which takes the place of what waited. Undo and Redo wait too, as often as they were pressed, for the one photo that was in front at the press and for no other.
  */
 const HELD_KEY_MS = 3000;
+/** Zoom to fit, 100%, closer and farther. */
+const ZOOM_KEYS = '01=+-';
+/** Swap and default colors, full screen, Before and After and Two Up, brush size and hardness. */
+const VIEW_AND_BRUSH_KEYS = ['x', 'd', 'f', 'y', 'Y', '[', ']', '{', '}'];
 
 let held: { readonly at: number; readonly press: () => void; readonly onlyTabId?: string } | null = null;
 let leavingPhotoId: string | null = null;
@@ -61,9 +65,11 @@ export function holdKeyForNextPhoto(event: Event): void {
     held = { ...held!, onlyTabId: arrivingTabId };
     return;
   }
-  const waits = !altKey && (command ? !shiftKey && key.toLowerCase() === 'a' : toolIdForKey(key.toLowerCase(), shiftKey) !== null);
+  const waits = !altKey && (command ? (!shiftKey && key.toLowerCase() === 'a') || ZOOM_KEYS.includes(key)
+    : toolIdForKey(key.toLowerCase(), shiftKey) !== null || VIEW_AND_BRUSH_KEYS.includes(key));
   if (!waits) { held = null; return; }
-  wait(pressAgain);
+  const earlier = held?.onlyTabId === undefined ? held?.press : undefined;
+  wait(() => { earlier?.(); pressAgain(); });
 }
 
 /** The photo change is over. With the same photo still in front it was refused, and the key was not meant for that one. */
