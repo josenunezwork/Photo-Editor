@@ -6,9 +6,9 @@ Decided 24 December 2026 under the owner's delegation of product decisions.
   (`engine/layerPhotoPart.ts`), on a grid of 64 pixels counted from the photo's bottom left. Every pass still counts its
   coordinates over the whole photo, so its numbers, and the pixels, are those of a photo-sized picture. A layer that
   needs more than half the photo gets the whole of it, as before.
-- A style no longer touches pixels it does not reach. Before, each shadow, glow, stroke or overlay multiplied every
-  half-clear pixel of the photo by its opacity and divided it again, which some graphics cards round down by one step
-  of the half floats the canvas is held in.
+- The old passes also touched half-clear pixels all over the photo: each shadow, glow, stroke or overlay multiplied them
+  by their opacity and divided again, which darkens them by one step of a half float on cards that round down. Outside
+  the part the last pass does the same sum, so that a saved picture comes out as it did.
 - A shape with effects is drawn on the part of the photo its effects reach, where they draw a part as they draw the whole
   (`partAlike` in `engine/ops/opSpatialClass.ts`). An effect that goes by the place in the photo (Vignette, Grain, Clouds,
   Tilt-shift), an adjustment area, a legacy blend mode, Dissolve, and a turned, scaled or half-pixel shape keep the photo's area.

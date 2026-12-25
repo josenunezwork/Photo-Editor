@@ -372,9 +372,12 @@ void main() {
 }
 `;
 
-// Cuts the backdrop's part out for the style passes (`uTakeOut`), and at the end puts the styled part back: outside it
-// the backdrop goes on as those passes would have left it there. A style laid over the backdrop clears the colour of a
-// clear pixel, so `uClearsHidden` does too. The layer's own opacity fades the finished stack once.
+// Cuts the backdrop's part out for the style passes (`uTakeOut`), and at the end puts the styled part back. Each of the
+// `uCovers` styles laid over the backdrop also changes it where it does not cover it: a clear pixel loses its colour, and
+// a half-clear one is multiplied by its opacity and divided again, which graphics cards that store half floats rounded
+// down make one step darker. Outside the part the same sum is done (`uNone` is 0; written as a constant the compiler
+// would cancel the sum), rounded down between two styles as such a card does (`uHalfFloats`), so a layer's style leaves
+// the pixels a photo-sized picture left. The layer's own opacity fades the finished stack once.
 const stylePartOnPhotoFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -383,7 +386,9 @@ uniform sampler2D uStyled;
 uniform vec2 uPartOrigin;
 uniform float uOpacity;
 uniform int uTakeOut;
-uniform int uClearsHidden;
+uniform int uCovers;
+uniform int uHalfFloats;
+uniform float uNone;
 out vec4 outColor;
 void main() {
   ivec2 here = ivec2(gl_FragCoord.xy);
@@ -397,8 +402,14 @@ void main() {
   vec4 styled = backdrop;
   if (all(greaterThanEqual(inPart, ivec2(0))) && all(lessThan(inPart, textureSize(uStyled, 0)))) {
     styled = texelFetch(uStyled, inPart, 0);
-  } else if (uClearsHidden == 1 && !(backdrop.a > 1e-6)) {
-    styled.rgb = vec3(0.0);
+  } else {
+    for (int i = 0; i < uCovers; i++) {
+      float outA = uNone + backdrop.a * (1.0 - uNone);
+      styled.rgb = (outA > 1e-6) ? (vec3(uNone) + styled.rgb * backdrop.a * (1.0 - uNone)) / outA : vec3(0.0);
+      if (uHalfFloats == 1 && (i < uCovers - 1 || uOpacity < 1.0)) {
+        styled.rgb = uintBitsToFloat(floatBitsToUint(styled.rgb) & uvec3(0xFFFFE000u));
+      }
+    }
   }
   if (uOpacity >= 1.0 || all(equal(backdrop, styled))) {
     outColor = styled;
@@ -1273,7 +1284,7 @@ export class LayerStyleRenderer {
   }
 
   /** Without `styled` it cuts the part out of the photo; with it, it draws the photo with the styled part in place. */
-  private drawPartOnPhoto(target: Framebuffer, photo: Framebuffer, styled: Texture | null, part: StylePart, opacity: number, clearsHidden: boolean): void {
+  private drawPartOnPhoto(target: Framebuffer, photo: Framebuffer, styled: Texture | null, part: StylePart, opacity: number, covers: number): void {
     const program = this.stylePartOnPhotoProgram;
     target.bind();
     program.use();
@@ -1284,7 +1295,9 @@ export class LayerStyleRenderer {
     program.setUniform('uPartOrigin', [part.x, part.y]);
     program.setUniform('uOpacity', opacity);
     program.setUniform('uTakeOut', { kind: 'int', value: styled ? 0 : 1 });
-    program.setUniform('uClearsHidden', { kind: 'int', value: clearsHidden ? 1 : 0 });
+    program.setUniform('uNone', 0);
+    program.setUniform('uHalfFloats', { kind: 'int', value: photo.texture.internalFormat === this.gl.RGBA16F ? 1 : 0 });
+    program.setUniform('uCovers', { kind: 'int', value: covers });
     this.quad.drawFullscreen(program);
   }
 
@@ -1347,7 +1360,7 @@ export class LayerStyleRenderer {
       if (small) {
         const backdrop = this.pool.acquire(width, height);
         advance(backdrop);
-        this.drawPartOnPhoto(backdrop, base, null, part, 1, false);
+        this.drawPartOnPhoto(backdrop, base, null, part, 1, 0);
       }
 
       for (const { style, slotKey } of below) {
@@ -1464,7 +1477,7 @@ export class LayerStyleRenderer {
       if (!directToTarget) {
         // Keep the real backdrop in the style and layer passes so blend modes and Blend If see it.
         // Mixing the completed composite once prevents overlapping styles from stacking opacity.
-        this.drawPartOnPhoto(target, base, acc.texture, part, layer.opacity, styles.some((style) => style.type !== 'bevel-emboss'));
+        this.drawPartOnPhoto(target, base, acc.texture, part, layer.opacity, styles.filter((style) => style.type !== 'bevel-emboss').length);
       }
       return true;
     } finally {
