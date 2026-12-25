@@ -93,6 +93,7 @@ import { isolateLayerVisibilityInDocument, parentForNewLayer } from '@/state/lay
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { addMaskWhereItShows } from '@/ui/canvas/addMaskWhereItShows';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { layerAdjustmentRows, layerStyleMenuTargets, runLayerAdjustmentRow } from './layerAdjustmentRows';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { hiddenTextLayerEditRefusalMessage, lockedTextLayerEditRefusalMessage, textPlacementCopy } from '@/ui/canvas/textEditCopy';
@@ -915,6 +916,7 @@ function contextMenuItems(
       { label: layer.styles.every((style) => style.enabled) ? 'Hide Layer Styles' : 'Show Layer Styles', action: 'style-visibility',
         disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
     ]),
+    ...layerAdjustmentRows(document, layer.id, selectedLayerIds),
     { label: 'Copy Layer Style', action: 'style-copy', disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
     { label: batchSelection ? 'Paste Layer Style to ' + selectedLayerCountLabel : 'Paste Layer Style', action: 'style-paste',
       disabled: !hasStyleClipboard, disabledReason: 'Copy a layer style first' },
@@ -1047,6 +1049,7 @@ function contextMenuItems(
     ...submenu('Groups', groups),
     ...submenu(batchSelection ? 'Label ' + selectedLayerCountLabel : 'Labels', takePrefix('label:')),
     ...submenu(LAYER_MASK_MENU_LABEL, maskItems),
+    ...submenu('Adjustments', layer.type === 'group' ? [] : takePrefix('adjustments-')),
     // Only pixel and text layers draw styles; the store refuses the rest with a reason.
     ...submenu('Layer Styles', layer.type === 'raster' ? takePrefix('style-') : []),
   ];
@@ -1055,10 +1058,7 @@ function contextMenuItems(
 /** The row context menu, exported so its words and shape are tested without mounting the panel. */
 export const layerContextMenuItems = contextMenuItems;
 
-/** The layers a Layer Styles row acts on: the whole multi-selection when the clicked row is in it, else that row. */
-export function layerStyleMenuTargets(layerId: string, selectedLayerIds: readonly string[]): readonly string[] {
-  return selectedLayerIds.length > 1 && selectedLayerIds.includes(layerId) ? selectedLayerIds : [layerId];
-}
+export { layerStyleMenuTargets };
 
 // ── 3. Layers Panel Closure ───────────────────────────────────────────────────
 
@@ -2578,6 +2578,7 @@ export function LayersPanel() {
     if (action === 'style-add-soft-shadow') { maskState.swapLayerStylePreset('soft-shadow'); revealLayerStyles(layer.id); }
     if (action === 'style-add-stroke') { maskState.addLayerStyle('stroke'); revealLayerStyles(layer.id); }
     if (action === 'style-visibility') maskState.setLayerStylesEnabled(layer.id, !layer.styles.every((style) => style.enabled));
+    runLayerAdjustmentRow(action, layer.id, maskState.selectedLayerIds, actions?.showToast);
     if (action === 'style-copy') maskState.copyLayerStyles(layer.id);
     // Paste and Clear follow the batch the row belongs to, like the menu labels say.
     if (action === 'style-paste') maskState.pasteLayerStyles(layerStyleMenuTargets(layer.id, maskState.selectedLayerIds));
