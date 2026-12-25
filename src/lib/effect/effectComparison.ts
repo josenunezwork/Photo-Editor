@@ -2,6 +2,7 @@ import type { Document } from '@/model/Document';
 import type { Layer, LayerStyle } from '@/model/Layer';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import { hasOp } from '@/engine/ops/registry';
+import { chosenBeforeOf } from '@/lib/effect/chosenBefore';
 import { openedPhotoOf } from '@/lib/effect/openedPhoto';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -15,8 +16,10 @@ export const CAPTURE_KEY_VERSION = 1;
 export interface EffectComparisonSummary {
   adjustmentLayerCount: number;
   affectedLayerCount: number;
-  /** Before is the photo as it was opened; otherwise it is the edited photo without its effects. */
+  /** Before is a picture of its own, the photo as opened or at a chosen step; otherwise the edited photo without its effects. */
   asOpened: boolean;
+  /** The step of History a person chose as Before. */
+  beforeName?: string;
   available: boolean;
   effectCount: number;
   label: string;
@@ -295,8 +298,11 @@ export function effectComparisonSummary(document: Document | null): EffectCompar
   const totalCount = effectCount + styleCount;
   const label = comparisonCountLabel(effectCount, styleCount);
   const opened = openedPhotoOf(document.id);
-  const asOpened = opened !== null && opened.revision !== document.revision;
-  const scope = asOpened
+  const chosen = chosenBeforeOf(document.id);
+  const asOpened = chosen !== null || (opened !== null && opened.revision !== document.revision);
+  const scope = chosen
+    ? 'Before is the photo at “' + chosen.label + '”.'
+    : asOpened
     ? 'Before is the photo as it was opened.'
     : totalCount > 0
     ? 'Before leaves out ' + label.toLowerCase() + '. Pixel edits, masks, transforms, opacity, visibility, and blending remain visible.'
@@ -306,6 +312,7 @@ export function effectComparisonSummary(document: Document | null): EffectCompar
     adjustmentLayerCount,
     affectedLayerCount,
     asOpened,
+    ...(chosen ? { beforeName: chosen.label } : {}),
     available: asOpened || totalCount > 0,
     effectCount,
     label,

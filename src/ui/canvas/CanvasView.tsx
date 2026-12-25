@@ -8552,7 +8552,7 @@ export function CanvasView() {
       {compareEffectsPeek && comparisonGeometry ? (
         <BeforePill
           className="z-[12] max-w-[calc(100%-24px)] truncate"
-          detail={adjustmentBefore ? ADJUSTMENT_BEFORE_COPY.selectedDetail(adjustmentBefore.label) : undefined}
+          detail={adjustmentBefore ? ADJUSTMENT_BEFORE_COPY.selectedDetail(adjustmentBefore.label) : comparisonSummary.beforeName}
           style={{ left: comparisonGeometry.visibleDocumentRect.left + 8, top: comparisonGeometry.visibleDocumentRect.top + 8 }}
         />
       ) : null}
@@ -8560,9 +8560,11 @@ export function CanvasView() {
         <>
           {comparisonGeometry.beforeRect.width >= 72 ? (
             <BeforePill
-              className="z-[12]"
+              className="z-[12] truncate"
+              detail={comparisonSummary.beforeName}
               style={{
                 left: comparisonGeometry.beforeRect.left + 8,
+                maxWidth: comparisonGeometry.beforeRect.width - 16,
                 top: comparisonGeometry.visibleDocumentRect.top + 8,
               }}
             />
