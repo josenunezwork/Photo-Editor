@@ -53,6 +53,9 @@ export function createMaskRoom({ getDocument, getBridge, admitted }: MaskRoomPor
       const layers = after.layers.map((layer) => {
         if (!layer.vector || !layer.hasMask) return layer;
         const was = findLayerById(before.layers, layer.id);
+        // A mask moved on its own hides all past its edge: it needs no room, and with it a feather or blur would look different.
+        const { offset } = layer.maskProperties ?? {};
+        if (offset?.x || offset?.y) return layer;
         // An effect kept to an area names it in the layer's own pixels.
         if (!was?.hasMask || was.effects === layer.effects || was.vector !== layer.vector || layer.effects.some((effect) => effect.area)) return layer;
         return roomForMask(after, layer)?.layer ?? layer;

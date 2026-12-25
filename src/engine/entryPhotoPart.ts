@@ -2,6 +2,8 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { buildLayerSequence, type LayerSequenceEntry } from '@/model/LayerClipping';
 
+import { BLEND_F, getBlendModeDefinition } from './blendModes';
+import { passThroughGroupEligible } from './groupCompositing';
 import { styledPhotoPart, type PhotoPart, type StylePart } from './layerPhotoPart';
 import { isStyleBeyondRim } from './rimPainter';
 
@@ -37,6 +39,19 @@ export function stylesOverPhoto(styles: Layer['styles'], outsideRim: boolean): n
   return styles.filter((style) => outsideRim ? isStyleBeyondRim(style) : style.type !== 'bevel-emboss').length;
 }
 
+/** Dissolve decides by chance what shows, so a layer drawn larger than it is may leave a stray pixel where it is clear. */
+const dissolves = (layer: Layer): boolean => layer.blendMode !== 'pass-through' && getBlendModeDefinition(layer.blendMode).fIndex === BLEND_F.DISSOLVE;
+const dissolvesPastItself = (layer: Layer): boolean => dissolves(layer) && (layer.type === 'group' || layer.effects.some((effect) => effect.enabled));
+
+/** Whether a stray pixel may lie anywhere: a group and a finished clipping run are laid over the whole photo. */
+function dissolvesOverPhoto(layer: Layer, clipped: readonly Layer[], document: Document): boolean {
+  if (!layer.visible || layer.opacity <= 0) return false;
+  if (dissolvesPastItself(layer) || (clipped.length > 0 && dissolves(layer))) return true;
+  if (clipped.some((member) => dissolvesOverPhoto(member, [], document))) return true;
+  return layer.type === 'group' && buildLayerSequence(document.layers.filter((child) => child.parentId === layer.id))
+    .some((entry) => entry.kind === 'layer' ? dissolvesOverPhoto(entry.layer, [], document) : dissolvesOverPhoto(entry.base, entry.clipped, document));
+}
+
 function sequenceReach(layers: readonly Layer[], document: Document, sources: EntryReachSources): EntryReach | null {
   let box = null as PhotoPart | null;
   const beyond: string[] = [];
@@ -53,10 +68,16 @@ function sequenceReach(layers: readonly Layer[], document: Document, sources: En
 
 export function entryReach(entry: LayerSequenceEntry, document: Document, sources: EntryReachSources): EntryReach | null {
   const layer = entry.kind === 'layer' ? entry.layer : entry.base;
+  if (dissolvesOverPhoto(layer, entry.kind === 'clipping-run' ? entry.clipped : [], document)) return null;
   const mode = `${layer.blendMode}@${layer.opacity}`;
   if (layer.type === 'group') {
-    const inside = sequenceReach(document.layers.filter((child) => child.parentId === layer.id), document, sources);
-    return inside && { part: inside.part, beyond: `${entry.kind}[${mode}:${inside.beyond}]` };
+    // They are made on the whole photo, and may reach all of it.
+    if (layer.effects.some((effect) => effect.enabled)) return null;
+    const children = document.layers.filter((child) => child.parentId === layer.id);
+    const inside = sequenceReach(children, document, sources);
+    // A mask or Blend If ends drawing through: the group is then laid over the photo as one picture.
+    const through = entry.kind === 'layer' && passThroughGroupEligible(layer, 'full', children);
+    return inside && { part: inside.part, beyond: `${entry.kind}[${through ? 'through' : mode}:${inside.beyond}]` };
   }
   if (layer.type !== 'raster') return null;
   const styles = enabledStyles(layer), drawn = sources.drawnLayer(layer);
@@ -113,12 +134,12 @@ export function finishedRun(base: Layer, { width, height }: Pick<Document, 'widt
 /**
  * The part of the photo a clipping run is drawn in, or null for all of it. The run shows only where its base does. What
  * is clipped to it must draw a part of the photo as it draws all of it: photos do, and adjustments that go by a pixel's
- * colour alone; one with styles or a group needs the photo's size.
+ * colour alone; one with styles, a group, or Dissolve with an effect needs the photo's size.
  */
 export function clippingRunPart(base: Layer, clipped: readonly Layer[], styles: Layer['styles'], document: Document, byColour: (effects: Layer['effects']) => boolean): StylePart | null {
   if (base.type !== 'raster') return null;
   const fits = clipped.every((layer) => !layer.visible || layer.opacity <= 0
-    || (layer.type === 'raster' ? enabledStyles(layer).length === 0 : layer.type === 'adjustment' && !(layer.hasMask && layer.maskEnabled) && byColour(layer.effects)));
+    || (layer.type === 'raster' ? enabledStyles(layer).length === 0 && !dissolvesPastItself(layer) : layer.type === 'adjustment' && !(layer.hasMask && layer.maskEnabled) && byColour(layer.effects)));
   const part = fits ? styledPhotoPart(base, styles, document) : null;
   return part && { ...part, photo: { width: document.width, height: document.height } };
 }
