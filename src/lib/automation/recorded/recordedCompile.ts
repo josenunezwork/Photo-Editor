@@ -47,7 +47,7 @@ import type {
   RecordedReferenceV1,
   RecordedRoleNameV1,
 } from './recordedAutomationTypes';
-import { placeAnchoredV1, recordedAnchorSizeV1, recordedResizeOffsetV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
+import { placeAnchoredV1, placeBesideV1, placeInFrameV1, recordedAnchorSizeV1, recordedResizeOffsetV1, recordedTextLeadV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
 import type { RecordedStepContextV1 } from './recordedStepContext';
 
 type FrameSpec = Extract<RoleReframeSpec, { kind: 'frame' }>;
@@ -612,11 +612,18 @@ function boundFontSizeV1(recorded: number, longest: number, binding: RecordedBin
   return Math.round(((binding.size * reference.width) / (longest * RECORDED_GLYPH_WIDTH)) * 100) / 100;
 }
 
+/** A text kept at a part of the photo, not at its frame. */
+export function isTextOnPartV1({ binding, step }: RecordedDocumentStepV1): boolean {
+  return step.type === 'add-text-layer' && (binding.kind === 'anchor' || binding.kind === 'relative-box') && binding.of !== 'canvas';
+}
+
 function bindDocumentStep(
   entry: RecordedDocumentStepV1,
   context: RecordedStepContextV1,
   canvas: RecordedDocumentCanvasV1,
   keepFont: boolean,
+  /** No other text stands at a part, so the other side of it is free. */
+  isAlone: boolean,
 ): Readonly<{ step: AutomationRecipeStep } | { reason: RecordedHoldReasonKeyV1; part?: RecordedRoleNameV1 }> {
   const step = copy(entry.step);
   const binding = entry.binding;
@@ -628,17 +635,39 @@ function bindDocumentStep(
     const lines = step.text.content.split('\n');
     const longest = Math.max(1, ...lines.map((line) => line.length));
     const recorded = step.text.fontSize ?? 24;
+    // Whether the letters themselves stay inside is the painter's to say: it measures them.
+    const inFrame = binding.kind === 'anchor' && binding.of === 'canvas' && !keepFont
+      ? placeInFrameV1(binding, step.text, size, RECORDED_MAX_TEXT_PX / recorded) : null;
+    if (inFrame) {
+      const fontSize = inFrame.scale === 1 ? recorded : Math.round(recorded * inFrame.scale * 100) / 100;
+      if (fontSize < RECORDED_MIN_TEXT_PX) return { reason: 'text-does-not-fit' };
+      if (fontSize !== recorded) step.text.fontSize = fontSize;
+      step.text.position = { x: Math.round(inFrame.x), y: Math.round(inFrame.y) };
+      return { step };
+    }
     const scaled = keepFont ? recorded : boundFontSizeV1(recorded, longest, binding, reference);
-    const fontSize = Math.min(RECORDED_MAX_TEXT_PX, scaled);
+    let fontSize = Math.min(RECORDED_MAX_TEXT_PX, scaled);
     // A capped font is narrower than the anchor's box: it is aligned by its own width. So is a pinned text, which keeps
     // its recorded font: the pin's `size` may be a fraction of another reference (a canvas fraction under the product,
     // a product fraction in a corner), so it would misplace the label (rec-steerpin).
-    const placed = binding.kind === 'anchor'
+    let placed = binding.kind === 'anchor'
       ? placeAnchoredV1((fontSize < scaled || keepFont) && reference.width > 0
         ? { ...binding, size: (longest * fontSize * RECORDED_GLYPH_WIDTH) / reference.width }
         : binding, reference)
       : (() => { const box = boxOn(binding, reference); return { x: box.x, y: box.y, width: box.width }; })();
-    const box = { x: placed.x, y: placed.y, width: longest * fontSize * RECORDED_GLYPH_WIDTH, height: fontSize * 1.25 * lines.length };
+    // A typed rule names a place for the words; a recorded step kept the x that holds them.
+    if (keepFont) placed = { ...placed, x: placed.x + recordedTextLeadV1(step.text.align) * longest * fontSize * RECORDED_GLYPH_WIDTH };
+    const wordsBox = () => ({ x: placed.x, y: placed.y, width: longest * fontSize * RECORDED_GLYPH_WIDTH, height: fontSize * 1.25 * lines.length });
+    const drawn = () => { const words = wordsBox(); return { ...words, x: words.x - recordedTextLeadV1(step.text.align) * words.width }; };
+    let box = drawn();
+    const beside = binding.kind === 'anchor' && binding.of !== 'canvas' && !keepFont && !insideCanvas(box, size)
+      ? placeBesideV1(wordsBox(), step.text.align, binding.anchor, reference, size, isAlone) : null;
+    if (beside) {
+      fontSize = Math.floor(fontSize * beside.scale * 100) / 100;
+      placed = { ...placed, x: beside.x, y: beside.y };
+      if (beside.align) step.text.align = beside.align;
+      box = drawn();
+    }
     if (fontSize < RECORDED_MIN_TEXT_PX || !insideCanvas(box, size)) {
       return { reason: insideCanvas({ ...box, width: 1, height: 1 }, size) ? 'text-does-not-fit' : 'box-outside' };
     }
@@ -806,8 +835,9 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     ? { width: frame.width, height: frame.height, photo: framedPhotoV1(frame, context) }
     : { width: context.size.width, height: context.size.height, photo: { x: 0, y: 0, scale: 1 } };
   const bound: AutomationRecipeStep[] = [];
+  const isOneTextOnPart = plan.documentSteps.filter(isTextOnPartV1).length === 1;
   for (const entry of plan.documentSteps) {
-    const result = bindDocumentStep(entry, context, canvas, plan.pinnedTextStepIds?.includes(entry.stepId) === true);
+    const result = bindDocumentStep(entry, context, canvas, plan.pinnedTextStepIds?.includes(entry.stepId) === true, isOneTextOnPart);
     if ('reason' in result) {
       fail(entry.stepId, result.reason, 'part' in result ? result.part : null);
       continue;
