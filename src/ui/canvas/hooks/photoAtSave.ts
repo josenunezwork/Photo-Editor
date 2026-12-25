@@ -4,13 +4,14 @@ import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade } from '@/
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { assessProjectSnapshotCapacity, AuthoritativeSavedProjectDocumentSnapshot, ProjectSnapshotCapacityError } from '@/lib/library/projectDocuments';
 import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from '@/lib/library/projectSnapshotLimits';
+import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
 import { createId, layerSourceSize } from '@/model/Layer';
 import { reportLostMasks, settleMissingMasks, type SettledMasks } from '@/ui/canvas/missingLayerMasks';
-import { encodeStoredPicture, STORED_PICTURE_EDGE } from '@/ui/canvas/snapshot/photoThumbnailEncode';
+import { encodeStoredPicture } from '@/ui/canvas/snapshot/photoThumbnailEncode';
 import { prepareBoundedPngSource } from '@/ui/canvas/snapshot/snapshotEncode';
 import { SNAPSHOT_CAPACITY_COPY } from './projectSaveCopy';
 

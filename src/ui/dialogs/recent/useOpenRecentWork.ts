@@ -16,7 +16,7 @@ export interface OpenRecentWorkProps {
   onOpenRecent: (entry: RecentFileEntry) => void;
   /** Shows an open tab and leaves the hub. */
   onShowTab: (tabId: string) => void;
-  /** Restores the one waiting copy, or opens the review of several. */
+  /** The way to waiting copies where one cannot be restored by itself. */
   onRestoreUnsaved?: () => void;
 }
 
@@ -42,6 +42,7 @@ export function useOpenRecentWork({ recentAssets, onOpenRecent, onRestoreUnsaved
     } else if (work.kind === 'photo') run((opener, canvas) => opener.openRecentPhoto(work, canvas));
     else if (work.kind === 'project') openProjectHub({ section: 'projects', projectId: work.project.id });
     else if (work.tab) onShowTab(work.tab.id);
+    else if (work.copyKey !== undefined && actions?.restoreRecoveryCopy) actions.restoreRecoveryCopy(work.copyKey);
     else onRestoreUnsaved?.();
   };
   const openUnder = (under: RecentUnder) => {

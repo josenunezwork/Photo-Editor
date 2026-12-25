@@ -449,7 +449,7 @@ describe('ProjectPanel save-version document identity', () => {
       documentId: open.id,
       expectedDocument: open,
       expectedRevision: open.revision,
-      maxEdge: 192,
+      maxEdge: 512,
     });
     await waitFor(() => expect(container.querySelector('[data-project-document-thumbnail="snapshot-ref"]')?.getAttribute('src'))
       .toBe(nextThumb));

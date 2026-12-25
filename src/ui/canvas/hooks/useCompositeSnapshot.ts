@@ -4,6 +4,7 @@ import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObser
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { encodePixelsToBlob } from '@/lib/export/exportFormats';
 import { HISTORY_THUMBNAIL_MAX_EDGE } from '@/lib/history/historyVisuals';
+import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import type { Document } from '@/model/Document';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
@@ -16,9 +17,6 @@ import { scopedExportPixelsAsync, scopedExportPixels } from '@/ui/canvas/lazyCan
 import { encodePhotoThumbnail } from '@/ui/canvas/snapshot/photoThumbnailEncode';
 import { blobToDataUrl, encodePreparedBoundedPng, prepareBoundedPngSource } from '@/ui/canvas/snapshot/snapshotEncode';
 import type { DocumentIOPorts } from './documentIoContracts';
-
-/** A picture no larger than this is only looked at, as a stored thumbnail, so it is averaged down rather than sampled. */
-const SMALL_PICTURE_EDGE = 256;
 
 interface CompositeSnapshotPorts extends Pick<DocumentIOPorts, 'documentTabsRef'> {
   readonly compositorRef: MutableRefObject<Compositor | null>;
@@ -129,7 +127,8 @@ export function useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDoc
           ? readPixelOnlyDocumentOutput(
               pixelOutputPurpose,
               capturedDocument,
-              (target) => compositor.captureCompositeSample(target, boundedEdge, boundedEdge <= SMALL_PICTURE_EDGE),
+              // A picture no larger than a stored one is only looked at, so it is averaged down rather than sampled.
+              (target) => compositor.captureCompositeSample(target, boundedEdge, boundedEdge <= STORED_PICTURE_EDGE),
             )
           : await scopedExportPixelsAsync(compositor, capturedDocument, scope, documentIsCurrent);
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');

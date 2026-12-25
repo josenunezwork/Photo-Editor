@@ -15,6 +15,7 @@
 
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
+import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -55,7 +56,7 @@ export async function addCurrentDocument({
     expectedRevision: document.revision,
   };
   const thumbnail = await captureFittingLibraryThumbnail(async () => {
-    const thumb = await actions.snapshotComposite({ maxEdge: 192, ...captureRequest });
+    const thumb = await actions.snapshotComposite({ maxEdge: STORED_PICTURE_EDGE, ...captureRequest });
     return thumb?.dataUrl ?? null;
   });
   if (!thumbnail) {
