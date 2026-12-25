@@ -171,6 +171,7 @@ import {
   type LiquifyGridRect,
   type LiquifyPixelRect,
 } from '@/tools/paint/liquify';
+import { clearLiquifySubRect, diffLiquifyShadow, uploadLiquifySubRect } from './liquifyGridUpload';
 
 export interface DisplacementWarpDirtyRegion {
   readonly gridRect: LiquifyGridRect;
@@ -917,78 +918,6 @@ export class Compositor {
     return this.liquifyUploadScratch;
   }
 
-  private uploadLiquifySubRect(
-    grid: Texture,
-    gridWidth: number,
-    displacement: Float32Array,
-    shadow: Float32Array,
-    rect: LiquifyGridRect,
-  ): void {
-    const rowFloats = rect.w * 2;
-    if (rect.x === 0 && rect.w === gridWidth) {
-      const start = rect.y * gridWidth * 2;
-      const end = (rect.y + rect.h) * gridWidth * 2;
-      const slice = displacement.subarray(start, end);
-      grid.uploadSubPixels(0, rect.y, gridWidth, rect.h, slice, this.gl.RG, this.gl.FLOAT);
-      shadow.set(slice, start);
-      return;
-    }
-
-    const needed = rowFloats * rect.h;
-    const scratch = this.ensureLiquifyUploadScratch(needed);
-    for (let row = 0; row < rect.h; row += 1) {
-      const srcStart = ((rect.y + row) * gridWidth + rect.x) * 2;
-      const rowSlice = displacement.subarray(srcStart, srcStart + rowFloats);
-      scratch.set(rowSlice, row * rowFloats);
-      shadow.set(rowSlice, srcStart);
-    }
-    grid.uploadSubPixels(rect.x, rect.y, rect.w, rect.h, scratch.subarray(0, needed), this.gl.RG, this.gl.FLOAT);
-  }
-
-  private clearLiquifySubRect(grid: Texture, gridWidth: number, shadow: Float32Array, rect: LiquifyGridRect): void {
-    const rowFloats = rect.w * 2;
-    const needed = rowFloats * rect.h;
-    const scratch = this.ensureLiquifyUploadScratch(needed);
-    scratch.fill(0, 0, needed);
-    grid.uploadSubPixels(rect.x, rect.y, rect.w, rect.h, scratch.subarray(0, needed), this.gl.RG, this.gl.FLOAT);
-    if (rect.x === 0 && rect.w === gridWidth) {
-      shadow.fill(0, rect.y * gridWidth * 2, (rect.y + rect.h) * gridWidth * 2);
-      return;
-    }
-    for (let row = 0; row < rect.h; row += 1) {
-      const start = ((rect.y + row) * gridWidth + rect.x) * 2;
-      shadow.fill(0, start, start + rowFloats);
-    }
-  }
-
-  private diffLiquifyShadow(
-    displacement: Float32Array,
-    shadow: Float32Array,
-    gridWidth: number,
-    gridHeight: number,
-  ): LiquifyGridRect | null {
-    let minX = gridWidth;
-    let minY = gridHeight;
-    let maxX = -1;
-    let maxY = -1;
-    for (let gy = 0; gy < gridHeight; gy += 1) {
-      const rowBase = gy * gridWidth * 2;
-      for (let gx = 0; gx < gridWidth; gx += 1) {
-        const idx = rowBase + gx * 2;
-        if (displacement[idx] === shadow[idx] && displacement[idx + 1] === shadow[idx + 1]) {
-          continue;
-        }
-        if (gx < minX) minX = gx;
-        if (gx > maxX) maxX = gx;
-        if (gy < minY) minY = gy;
-        if (gy > maxY) maxY = gy;
-      }
-    }
-    return maxX >= minX && maxY >= minY
-      ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }
-      : null;
-  }
-
   /**
    * Liquify warp: resample a layer from its pre-stroke backup through an accumulated
    * displacement grid, writing only the dirty pixel region into the live layer texture.
@@ -1042,7 +971,7 @@ export class Compositor {
       || this.liquifyLastBackupRevision !== currentBackupRevision;
     if (isNewStroke) {
       if (this.liquifyDirtyBounds) {
-        this.clearLiquifySubRect(grid, gridWidth, shadow, this.liquifyDirtyBounds);
+        clearLiquifySubRect(this.gl, (floats) => this.ensureLiquifyUploadScratch(floats), grid, gridWidth, shadow, this.liquifyDirtyBounds);
         this.liquifyDirtyBounds = null;
       }
       this.liquifyStrokeLayerId = layerId;
@@ -1059,7 +988,7 @@ export class Compositor {
         dirtyGridRect = { x: gx0, y: gy0, w: gx1 - gx0, h: gy1 - gy0 };
       }
     } else {
-      dirtyGridRect = this.diffLiquifyShadow(displacement, shadow, gridWidth, gridHeight);
+      dirtyGridRect = diffLiquifyShadow(displacement, shadow, gridWidth, gridHeight);
     }
 
     if (!dirtyGridRect) {
@@ -1068,7 +997,7 @@ export class Compositor {
       return;
     }
 
-    this.uploadLiquifySubRect(grid, gridWidth, displacement, shadow, dirtyGridRect);
+    uploadLiquifySubRect(this.gl, (floats) => this.ensureLiquifyUploadScratch(floats), grid, gridWidth, displacement, shadow, dirtyGridRect);
     this.liquifyDirtyBounds = unionLiquifyGridRects(this.liquifyDirtyBounds, dirtyGridRect);
 
     const requiredPixelRect = liquifyGridRectToPixelRect(
