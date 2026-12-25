@@ -6,6 +6,7 @@ import { scanForTrim, startingTrimBasis, trimResult, type TrimBasis, type TrimSc
 import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TRIM_COPY } from '@/ui/canvas/trimCopy';
 import { Checkbox, Dialog, DraftNumberInput, Slider, ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
@@ -39,22 +40,22 @@ type Draft = Omit<TrimSettings, 'basis'> & { readonly basis: TrimBasis | null };
 /** The starting tolerance forgives JPEG noise in a plain border. */
 const START: Draft = { basis: null, margin: 0, sides: { bottom: true, left: true, right: true, top: true }, tolerance: 8 };
 
-/** Every row and column of the photo, read on this device. `undefined` while reading, null when it could not be read. */
-function useTrimScan(document: Document, open: boolean): TrimScan | null | undefined {
+/** Every row and column of the photo, read on this device. `undefined` while reading, the reason when it could not be read. */
+function useTrimScan(document: Document, open: boolean): TrimScan | string | undefined {
   const read = useCanvasActions()?.readExportPreviewPixels;
-  const [scan, setScan] = useState<TrimScan | null | undefined>(undefined);
+  const [scan, setScan] = useState<TrimScan | string | undefined>(undefined);
   const { height, layers, width } = document;
   useEffect(() => {
     if (!open) return;
     const live = useEditorStore.getState().document;
-    if (!read || !live) { setScan(null); return; }
+    if (!read || !live) { setScan(TRIM_COPY.failed); return; }
     const controller = new AbortController();
     setScan(undefined);
     void scanForTrim({ height, width }, async (rect) => (
       await read({ document: live, rect, revision: live.revision, scope: 'document', signal: controller.signal })
     )?.data ?? null)
       .catch(() => null)
-      .then((result) => { if (!controller.signal.aborted) setScan(result); });
+      .then((result) => { if (!controller.signal.aborted) setScan(result ?? pixelFailureReason(TRIM_COPY.failed, 'other')); });
     return () => controller.abort();
   }, [height, layers, open, read, width]);
   return scan;
@@ -71,7 +72,8 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
   const formId = useId();
   const marginField = useRef<HTMLInputElement>(null);
   const actions = useCanvasActions();
-  const scan = useTrimScan(document, open);
+  const read = useTrimScan(document, open);
+  const scan = typeof read === 'string' ? undefined : read;
   const thumbnail = usePhotoThumbnail(open);
   const sheetStyle = usePhotoSheetStyle(open);
   const [draft, setDraft] = useState(START);
@@ -83,7 +85,7 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
   const basis = draft.basis ?? (scan ? startingTrimBasis(scan) : 'transparent');
   const result = scan ? trimResult(scan, { ...draft, basis, margin: typedMargin ?? draft.margin }) : null;
   const rect = result?.kind === 'trim' ? result.rect : null;
-  const refusal = scan === null ? TRIM_COPY.failed
+  const refusal = typeof read === 'string' ? read
     : result === null ? TRIM_COPY.reading
       : !Object.values(draft.sides).includes(true) ? TRIM_COPY.sides
         : result.kind === 'trim' ? null : TRIM_COPY[result.kind];
