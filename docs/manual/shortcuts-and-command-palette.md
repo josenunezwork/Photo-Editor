@@ -476,7 +476,7 @@ tool keys, with Ask open too; press **/** or click the box to type to Ask:
 | New canvas | Cmd/Ctrl+N |
 | Open file | Cmd/Ctrl+O |
 | Save | Cmd/Ctrl+S |
-| Save Project As | Shift+Cmd/Ctrl+S |
+| Save Project As | Shift+Cmd/Ctrl+S · Alt+Cmd/Ctrl+S |
 | Export Image | Shift+Cmd/Ctrl+E · Alt+Shift+Cmd/Ctrl+S |
 | Quick Export | Shift+Cmd/Ctrl+' |
 
@@ -490,6 +490,8 @@ tool keys, with Ask open too; press **/** or click the box to type to Ask:
 | Paste adjustments | Shift+Cmd/Ctrl+V |
 | Copy full editor report | Shift+Cmd/Ctrl+H |
 | Paste or place photo | Cmd/Ctrl+V |
+| Paste into the selection | Alt+Shift+Cmd/Ctrl+V |
+| Transform again / on a copy | Alt+Cmd/Ctrl+T / Alt+Shift+Cmd/Ctrl+T |
 | Clear selected pixels | Delete |
 | Fill selection or layer with foreground color | Alt+Backspace |
 | Fill selection or layer with background color | Cmd/Ctrl+Backspace |
@@ -575,6 +577,8 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Add the layer below or above to the selected ones | Alt+Shift+[ / Alt+Shift+] |
 | Select the bottom or top layer | Alt+, / Alt+. |
 | Stamp the visible layers into a new one | Alt+Shift+Cmd/Ctrl+E |
+| Stamp the selected layers into a new one | Alt+Cmd/Ctrl+E |
+| Lock or unlock transparent pixels | / |
 | Create or release clipping mask | Cmd/Ctrl+Alt+G |
 | Merge down | Cmd/Ctrl+E |
 | Move through the layer list without selecting | Cmd/Ctrl+Arrows |
@@ -602,7 +606,7 @@ opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%, and two quick
 | Action | Shortcut |
 | --- | --- |
 | Fit on screen | Cmd/Ctrl+0 |
-| Actual size | Cmd/Ctrl+1 |
+| Actual size | Cmd/Ctrl+1 · Alt+Cmd/Ctrl+0 |
 | Zoom in | Cmd/Ctrl++ |
 | Zoom out | Cmd/Ctrl+- |
 | Show or hide rulers | Cmd/Ctrl+R |
@@ -691,6 +695,7 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | Brush size down | [ |
 | Brush size up | ] |
 | Size, hardness and tips of the brush in hand | Right-click |
+| Previous or next brush tip; with Shift the first or last | , / . |
 | Resize the brush on the photo; drag up or down for hardness (Control on a Mac too) | Ctrl+Alt+drag |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |

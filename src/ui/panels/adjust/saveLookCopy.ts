@@ -31,6 +31,7 @@ export const LOOK_WRITE_REASON_COPY: Readonly<Record<LookPresetWriteReason, stri
 
 export const LOOK_EXCLUSION_COPY: Readonly<Record<NonNullable<LookCaptureRow['exclusion']>, string>> = {
   lut: 'Excluded: this LUT needs a file on this device.',
+  fitted: 'Excluded: it fits the skin of this photo only. Add it on each photo.',
   unsupported: 'Excluded: this effect is unavailable.',
   'unavailable-params': 'Excluded: its settings could not be read.',
 };

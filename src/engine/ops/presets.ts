@@ -1,5 +1,5 @@
 import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
-import { createAdjustmentNode, defaultCurveMap, hasOp } from '@/engine/ops/registry';
+import { createAdjustmentNode, defaultCurveMap, hasOp, opFindsItsArea } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
 export interface OpPresetNode {
@@ -46,8 +46,8 @@ export function isSupportedOpPresetNode(value: unknown): value is OpPresetNode {
 
   const type = (value as { type?: unknown }).type;
   // LUT payloads are document-owned binaries, not portable preset parameters.
-  // A reusable Look cannot faithfully carry one, so it must never capture one.
-  return typeof type === 'string' && type !== '3d-lut' && hasOp(type);
+  // A reusable Look cannot faithfully carry one, so it must never capture one. Nor a step fitted to one photo.
+  return typeof type === 'string' && type !== '3d-lut' && hasOp(type) && !opFindsItsArea(type);
 }
 
 function clonePresetParamValue(value: AdjustmentParamValue): AdjustmentParamValue {

@@ -1,3 +1,4 @@
+import { fittedStepLabels, fittedTakenOffText } from '@/lib/effect/fittedSteps';
 import { answerCloseAllWithSaveAll, closeAllMaySaveAll } from '@/lib/shell/saveAllPort';
 import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
 import { hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
@@ -800,6 +801,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const step = placedSetStep(options.placedSet);
       try {
         if (replaced) {
+          const lost = fittedStepLabels(replaced.effects);
+          if (lost.length > 0) deferredPublication.push(() => { showToast(fittedTakenOffText(lost), 'info'); });
           useEditorStore.getState().replaceFramedPhoto(replaced.id, placedLayer, 'Replace photo');
           return flushOpenPublicationEffects(deferredPublication);
         }

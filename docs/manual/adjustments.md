@@ -96,7 +96,7 @@ Only a handful of actions turn live nodes into flat pixels, and each of them tel
   into pixels."* alongside any masks and layer styles being flattened.
 - **Image > Flatten Image** — same pattern: *"This captures the current composite from N visible
   layers, including … live effect …, as pixels."*
-- **Layer > Arrange > Stamp Visible** — writes the current composite into a new raster layer.
+- **Layer > Merge > Stamp Visible** — writes the current composite into a new raster layer.
 - **Export** — **Quick Export**, **Quick Export PNG**, **Export Image…** (PNG, JPEG, WebP, AVIF where the browser
   supports it, TIFF, BMP, PDF), and **File ▸ Export Layered File** (PSD, OpenRaster) all write
   rendered pixels. The nodes remain in the open document. **Save Project As…** is *not* an export: it
@@ -220,7 +220,7 @@ brings the selection back; **Select ▸ Reselect** (**Shift+Cmd/Ctrl+D**) brings
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels
   Adjustment Layer**, **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**,
   and **New White Balance Adjustment Layer** directly.
-- Any of the 61 operations in the searchable list can become an adjustment layer from the Adjust panel's
+- Any of the 62 operations in the searchable list can become an adjustment layer from the Adjust panel's
   Add popover — press the layer-stack icon on a picture (tooltip *"Add {Operation} as
   adjustment layer"*), or press **Shift+Enter** with the row active. The 62nd registry node, **3D
   LUT**, is imported onto the selected non-group layer through a separate button and has no search
@@ -376,7 +376,7 @@ you can type `50` or `50%`.
 | Color Balance | Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes. | Cyan / Red, Magenta / Green, Yellow / Blue (3 bands each, −1..1, default 0); Preserve luminosity (default on) |
 | Selective Color | Shift CMYK ink balance within individual color and tonal ranges, Photoshop-style. | Cyan, Magenta, Yellow, Black (9 ranges each, −1..1, default 0); Method (Relative / Absolute, default Relative) |
 | Vibrance | Boost muted colors while protecting already saturated areas. | Vibrance (−1..1, default 0); Saturation (−1..1, default 0) |
-| Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0); **Pick neutral point on photo** white-balance eyedropper (applies Temperature and Tint in one History entry) |
+| White Balance | Warm, cool, or tint the image for white-balance correction. Until December 2026 it was called Color Temperature; search finds it by both names. | Temperature (−1..1, default 0); Tint (−1..1, default 0); **Pick neutral point on photo** white-balance eyedropper (applies Temperature and Tint in one History entry) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds 0.4, Yellows 0.6, Greens 0.4, Cyans 0.6, Blues 0.2, Magentas 0.8 (each −2..3) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | Nine `Out ← In` weights (−2..2; identity by default); Monochrome (default off) |
 | Gradient Map | Map shadows and highlights through custom colors for duotone grading. | 2–32 ordered stops (color, position, opacity). Stop opacity multiplies the source alpha. |
@@ -422,6 +422,7 @@ trying again.
 | Motion Blur | Smear detail along an angle to suggest camera movement or speed. | Distance (0..100 px, default 20); Angle (−180..180°, default 0) |
 | Radial Blur | Blur around a center point with spin or zoom for rotation or dolly motion. | Mode (Spin / Zoom, default Spin); Amount (0..100, default 20); Center X, Center Y (0..1, default 0.5) |
 | Tilt-Shift | Blur outside a focus band for miniature and depth-of-field looks. | Blur (0..40, default 14); Focus center (0..1, default 0.5); Focus width (0.02..1, default 0.22); Orientation (Horizontal / Vertical) |
+| Smooth Skin | Even out blotches, redness and shine on skin and keep the pores. | Smoothing (0..1, default 0.5); Spot size (2..200 px, set from the face it finds) |
 
 ### Sharpen (3)
 
@@ -734,9 +735,9 @@ After**. The left side is labeled **Before** and the right side **After**. Drag 
 divider, or focus it and use Arrow keys (1%), Shift+Arrow (10%), or Home/End. Hold **`\`** for a
 momentary full-canvas Before peek, or hold **`Shift+\`** to peek without the selected adjustment. Escape leaves comparison.
 
-"Before" here is not the imported original. Paint, fill, crop, liquify,
-text, masks, transforms, visibility, opacity, and blend modes are present on both sides. Only enabled
-effect stacks, adjustment layers, and layer styles are bypassed.
+For a photo you opened from an image file, **Before** is that photo as it was opened. For any other document it is the
+same document without its effects, adjustment layers and layer styles. See
+[What "Before" means here](canvas-and-view.md#what-before-means-here). **`Shift+\`** always leaves out one adjustment only.
 
 ---
 

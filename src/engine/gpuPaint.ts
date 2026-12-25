@@ -13,6 +13,7 @@ import { GPU_COVERAGE_BLEED_PX } from './gl/rawTextureTileSnapshot';
 import { Texture } from './gl/texture';
 import { makeWholeTexture } from './gl/wholeTexture';
 import { paintBlendModeIndex } from './blendModes';
+import { paintBlendGLSL, paintedUnderGLSL } from './shaders/blend';
 import { colorManagementGLSL, fullscreenVertexShader } from './shaders/common';
 
 /**
@@ -196,6 +197,7 @@ const gpuPaintCoverageFragmentShader = [
   'uniform float uConvolveSigma;',
   'uniform float uConvolveGain;',
   'uniform vec4 uChannelWrite;',
+  paintedUnderGLSL,
   'out vec4 outColor;',
   colorManagementGLSL,
   'const float EPSILON = 1e-6;',
@@ -206,16 +208,7 @@ const gpuPaintCoverageFragmentShader = [
   '  vec3 rgb = outA > 1e-6 ? premul / outA : vec3(0.0);',
   '  return vec4(rgb, outA);',
   '}',
-  // Multiply/Screen blend only against the backdrop's opaque fraction; over the
-  // transparent rest the paint lands unblended (union compositing), so a faint
-  // edge does not become a solid black or white fringe. Opaque texels are unchanged.
-  'vec3 paintBlend(vec4 dst, vec4 src) {',
-  '  if (dst.a <= 1e-6 || uBlendMode == 0) return src.rgb;',
-  '  vec3 blended = src.rgb;',
-  '  if (uBlendMode == 1) blended = dst.rgb * src.rgb;',
-  '  else if (uBlendMode == 2) blended = 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);',
-  '  return mix(src.rgb, blended, clamp(dst.a, 0.0, 1.0));',
-  '}',
+  paintBlendGLSL,
   'vec3 rgb2hsl(vec3 c) {',
   '  float mx = max(c.r, max(c.g, c.b)); float mn = min(c.r, min(c.g, c.b));',
   '  float lightness = (mx + mn) * 0.5; float hue = 0.0; float saturation = 0.0; float delta = mx - mn;',
@@ -305,7 +298,8 @@ const gpuPaintCoverageFragmentShader = [
   '      outColor = vec4(srgb_to_linear(mix(selfSrgb, convolved, cov)), dst.a);',
   '    }',
   '  } else {',
-  '    outColor = srcOver(dst, vec4(paintBlend(dst, uColor), uColor.a), cov);',
+  '    vec4 under = paintedUnder(dst);',
+  '    outColor = srcOver(under, vec4(paintBlend(under, uColor), uColor.a), cov);',
   '  }',
   '  outColor = vec4(',
   '    uChannelWrite.r > 0.5 ? outColor.r : dst.r,',
@@ -369,6 +363,7 @@ const paintCloneCoverageFragmentShader = [
   'uniform vec2 uLayerDisplaySize;',
   'uniform vec2 uLayerCosSin;',
   'uniform vec4 uChannelWrite;',
+  paintedUnderGLSL,
   'out vec4 outColor;',
   'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
   '  float srcA = clamp(src.a * alpha, 0.0, 1.0);',
@@ -408,7 +403,7 @@ const paintCloneCoverageFragmentShader = [
   '  vec4 cloneSample = texelFetch(uCloneSource, ivec2(sx, srcH - 1 - sy), 0);',
   '  float cloneAlpha = clamp(cloneSample.a * cov, 0.0, 1.0);',
   '  if (cloneAlpha * opacity <= 0.0) { outColor = dst; return; }',
-  '  outColor = srcOver(dst, vec4(cloneSample.rgb, cloneAlpha), opacity);',
+  '  outColor = srcOver(paintedUnder(dst), vec4(cloneSample.rgb, cloneAlpha), opacity);',
   '  outColor = vec4(',
   '    uChannelWrite.r > 0.5 ? outColor.r : dst.r,',
   '    uChannelWrite.g > 0.5 ? outColor.g : dst.g,',
@@ -439,6 +434,8 @@ export interface GpuPaintHost {
   ): void;
   setPaintCoverageUniforms(kind: DrawableKind, erase: boolean, effect: PaintCoverageEffect | undefined, program: Program): void;
   paintChannelWrite(kind: DrawableKind): [number, number, number, number];
+  /** The layer's transparent pixels are locked: see `paintedUnderGLSL`. */
+  paintKeepsAlpha(kind: DrawableKind): boolean;
   bumpLayerSourceRevisionRegion(layerId: string, kind: DrawableKind, rect: RegionRect): void;
   /** The document's merged pixels as one document-sized texture. */
   mergedSampleTexture(document: Document): Texture;
@@ -1240,6 +1237,7 @@ export class GpuPaintEvaluator {
         programs.clone.setUniform('uLayerDisplaySize', [layerGeometry.size.w, layerGeometry.size.h]);
         programs.clone.setUniform('uLayerCosSin', [Math.cos(rotation), Math.sin(rotation)]);
         programs.clone.setUniform('uChannelWrite', this.host.paintChannelWrite('layer'));
+        programs.clone.setUniform('uKeepAlpha', { kind: 'int', value: this.host.paintKeepsAlpha('layer') ? 1 : 0 });
         this.quad.drawFullscreen(programs.clone);
       } finally {
         target.destroy();

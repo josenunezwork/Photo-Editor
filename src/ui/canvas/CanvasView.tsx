@@ -170,9 +170,11 @@ import {
   type UnprotectedAutosaveCode,
 } from '@/lib/platform/autosaveStatus';
 import {
+  effectComparisonGripX,
   effectComparisonSliderValueText,
   effectComparisonSplitFromKey,
   effectComparisonSplitFromPointer,
+  effectComparisonSplitOnScreen,
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
 } from '@/lib/effect/effectComparison';
@@ -8092,6 +8094,7 @@ export function CanvasView() {
   useCanvasFitInsets(containerRef);
 
   const comparisonValueText = effectComparisonSliderValueText(compareEffectsSplit);
+  const comparisonLineLeft = comparisonGeometry ? `calc(50% + ${String(comparisonGeometry.divider.x - effectComparisonGripX(comparisonGeometry))}px)` : undefined;
   const recentPreview = recentFiles.slice(0, 12);
   const emptyNewMeta = emptyCanvasActionMeta('new');
   const emptyOpenMeta = emptyCanvasActionMeta('open');
@@ -8580,7 +8583,7 @@ export function CanvasView() {
               data-effect-comparison-divider={comparisonGeometry.divider.visible ? 'ready' : 'offscreen'}
               onDoubleClick={(event) => {
                 event.stopPropagation();
-                setCompareEffectsSplit(0.5);
+                setCompareEffectsSplit(effectComparisonSplitOnScreen(document, viewport, canvasSize));
               }}
               onKeyDown={(event) => {
                 if (event.code === 'Backslash' && !event.shiftKey && !event.repeat) {
@@ -8658,9 +8661,7 @@ export function CanvasView() {
               ref={comparisonDividerRef}
               style={{
                 height: comparisonGeometry.divider.height,
-                left: comparisonGeometry.divider.visible
-                  ? comparisonGeometry.divider.x
-                  : comparisonGeometry.beforeRect.right,
+                left: effectComparisonGripX(comparisonGeometry),
                 top: comparisonGeometry.divider.top,
               }}
               tabIndex={0}
@@ -8669,10 +8670,7 @@ export function CanvasView() {
                 : 'The divider is outside the visible document. Use Arrow keys or drag this edge handle to bring it back.'}
             >
               {comparisonGeometry.divider.visible ? (
-                <>
-                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 bg-black/60" />
-                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-white" />
-                </>
+                <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-1 -translate-x-1/2 border-x border-black/60 bg-white bg-clip-padding" style={{ left: comparisonLineLeft }} />
               ) : null}
               <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 flex h-8 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded border border-strong bg-panel text-primary shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-150 ease-pro group-focus-visible:ring-2 group-focus-visible:ring-accent-hover group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app">
                 <GripVertical className="h-3.5 w-3.5" />

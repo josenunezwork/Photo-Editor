@@ -148,8 +148,21 @@ it('hides the whole soft edge with a mask, of the shadow and of any blurred shap
         await store().undo();
         const undone = picture(), after = store().document!.layers.find((layer) => layer.id === shadow.id)!.size;
         await store().redo();
+        // A blur dragged wider gives the mask room too, in the same step.
+        const area = () => { const { size } = store().document!.layers.find((layer) => layer.id === shadow.id)!; return size.w * size.h; };
+        const room = area(), drag = store().beginEffectParamChange(shadow.id, shadow.effects[0]!.id);
+        if (drag.status !== 'started') throw new Error('The blur cannot be dragged.');
+        store().previewEffectParam(drag.token, 'stdDevX', 70);
+        const dragged = picture(), waiting = area();
+        store().commitEffectParamChange(drag.token);
+        const wide = picture(), wideRoom = area();
+        await store().undo();
+        const wider = wideRoom > room && waiting === room && alike(dragged, wide, 0, height) && area() === room && alike(masked, picture(), 0, height);
+        await store().redo();
+        const again = area() === wideRoom && alike(wide, picture(), 0, height);
+        await store().undo();
         return {
-          softBelow: !alike(bare, whole, foot, height), keptAbove: alike(whole, masked, 0, foot), hiddenBelow: alike(bare, masked, foot, height),
+          wider, again, softBelow: !alike(bare, whole, foot, height), keptAbove: alike(whole, masked, 0, foot), hiddenBelow: alike(bare, masked, foot, height),
           undone: alike(whole, undone, 0, height) && after.w === box.w && after.h === box.h, redone: alike(masked, picture(), 0, height),
           small: box.w * box.h < width * height / 2,
         };
@@ -171,7 +184,7 @@ it('hides the whole soft edge with a mask, of the shadow and of any blurred shap
         renderer.dispose();
       }
     });
-    const right = { softBelow: true, keptAbove: true, hiddenBelow: true, undone: true, redone: true, small: true };
+    const right = { wider: true, again: true, softBelow: true, keptAbove: true, hiddenBelow: true, undone: true, redone: true, small: true };
     expect(result).toEqual([right, right]);
   } finally {
     await close();

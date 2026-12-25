@@ -6,6 +6,7 @@ import { gaussianPyramidPlan } from './gaussianPyramid';
 import { shadowsHighlightsRadius } from './shadowsHighlights';
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { usesEdgeSafeDetail } from './registry';
+import { smoothSkinFineSigma, smoothSkinSpotSigma } from './smoothSkin';
 
 /**
  * Spatial-reach classification for every adjustment op, consumed by the
@@ -197,6 +198,11 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
     const sigma = clarityGuideSigma(radius);
     return 2 * gaussianPad(sigma, sigma, layerSize) + 1;
   }),
+  'smooth-skin': around((node, layerSize) => {
+    const spot = smoothSkinSpotSigma(node);
+    const fine = smoothSkinFineSigma(node);
+    return Math.max(2 * gaussianPad(spot, spot, layerSize), gaussianPad(fine, fine, layerSize)); // the guided filter blurs twice
+  }),
 
   // Warp-domain / image-proportional ops.
   'radial-blur': UNBOUNDED, // displacement proportional to distance from centre
@@ -257,6 +263,14 @@ export function effectStackSpatialPadPx(effects: readonly AdjustmentNode[], laye
 /** Whether the enabled nodes give a part of a picture, with room for their reach, the pixels they give the whole of it. */
 export function drawsPartAlike(effects: readonly AdjustmentNode[]): boolean {
   return effects.every((effect) => !effect.enabled || (!effect.area && OP_SPATIAL_CLASS[effect.type]?.partAlike === true));
+}
+
+/** Whether every enabled node goes by the pixel's own colour, wherever it lies. Levels and Curves may also fill what is clear. */
+export function goesByColour(effects: readonly AdjustmentNode[]): boolean {
+  return effects.every(({ enabled, area, type }) => {
+    const spatialClass = OP_SPATIAL_CLASS[type] as OpSpatialClass | undefined;
+    return !enabled || (!area && spatialClass?.kind === 'pointwise' && (spatialClass.partAlike === true || type === 'levels' || type === 'curves'));
+  });
 }
 
 /** Whether every enabled node is pointwise (the adjustment-layer admission test). */

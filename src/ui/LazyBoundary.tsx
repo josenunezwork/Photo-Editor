@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
+import { APP_NAME } from '@/lib/brand';
 import { isModulePreloadError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
@@ -62,7 +63,7 @@ const RELOAD_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press min-h-8 rou
 export const LAZY_BOUNDARY_COPY = {
   body: 'Part of the editor couldn’t download, usually because a new version came out or the connection dropped. Your saved files are unchanged. Reload to get the current version, which offers to restore each edited tab from its crash-recovery copy.',
   offlineBody: 'You’re offline, so part of the editor couldn’t download. Your saved files are unchanged. Reconnect to the internet, then reload, which offers to restore each edited tab from its crash-recovery copy.',
-  heading: 'Part of GIMPshop Web Could Not Load',
+  heading: `Part of ${APP_NAME} Could Not Load`,
 } as const;
 
 export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState> {

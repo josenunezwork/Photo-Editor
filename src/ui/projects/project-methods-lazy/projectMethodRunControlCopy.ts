@@ -1,3 +1,4 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { PROJECT_RUN_STATUS_COPY } from '@/ui/projects/projectRunStatusCopy';
 
@@ -44,7 +45,7 @@ export const PROJECT_METHOD_RUN_CONTROL_COPY = {
   unavailableSource: 'A remaining photo changed, left this project or isn’t on this device. Run the look again to continue.',
   resumedWithUnreadable: (sources: readonly ProjectMethodUnreadableSource[]) => `Resumed. ${unreadableSummary(sources)}.`,
   noneReadable: (sources: readonly ProjectMethodUnreadableSource[]) => `None of the remaining photos can be read. ${unreadableSummary(sources)}.`,
-  lostAccess: 'GIMPshop lost access to the folder. Grant access to resume.',
+  lostAccess: `${APP_SHORT_NAME} lost access to the folder. Grant access to resume.`,
   grantAccess: 'Grant Access…',
   unconfirmed: 'The editor couldn’t confirm the request. Check the run status before trying again.',
 };

@@ -72,6 +72,7 @@ import { blendIfSummary } from '@/lib/shell/blendIfMeta';
 import { HISTOGRAM_COPY, histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { effectSoloControlMeta } from '@/lib/effect/effectSoloControlMeta';
+import { startSpecs } from '@/lib/effect/patternSize';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import {
   adjacentLayerStyleOption,
@@ -266,7 +267,7 @@ function isCancelableOnEscape(type: AdjustmentOpType): boolean {
 
 const TextStylePictures = retryableSurface(async () => ({ default: (await import('./adjust/TextStylePictures')).TextStylePictures }), 'Text Styles', 'inline');
 
-const EMPTY_EFFECT_QUICK_STARTS = emptyEffectQuickStartOptions();
+const EFFECT_QUICK_STARTS = emptyEffectQuickStartOptions();
 const EMPTY_LAYER_STYLE_QUICK_STARTS = emptyLayerStyleQuickStartOptions();
 const EFFECT_SOLO_HELP_ID = 'effect-solo-preview-help';
 const LOOK_PRESET_HOVER_DELAY_MS = 120;
@@ -1028,6 +1029,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   /** Without the worn look's own effects, unless they are shown or searched for. */
   const order = effectBrowser.filtering ? activeLayer.effects : listed;
   const listedCount = order.length;
+  // Over a list, the panel's own title already says Adjust and how many; the quick adds take the heading's room.
+  const quickAddsStand = listedCount > 0 && !designLayer;
   const supportedLookEffectCount = activeLayer.effects.filter(isSupportedOpPresetNode).length;
   const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
   const unavailableEffectCount = activeLayer.effects.reduce((count, effect) => (
@@ -1351,7 +1354,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
         {/* At the dock's 240 px minimum the row fits on one line; anything wider drops the controls to a second line, never over the title. */}
         <div className="flex min-h-9 flex-wrap items-center gap-x-2 py-1 pl-3 pr-2" data-inspector-effects-header="true">
           {/* The layer this acts on is the dock tab's accessible name and the Layers selection; the header names the section. */}
-          <div className="flex min-w-0 flex-auto items-baseline gap-1.5" title={activeLayer.name + ' · ' + layerKindLabel}>
+          <div className={quickAddsStand ? 'sr-only' : 'flex min-w-0 flex-auto items-baseline gap-1.5'} title={activeLayer.name + ' · ' + layerKindLabel}>
             <span className="shrink-0 text-[12px] font-semibold text-primary">{ADJUSTMENT_LIST_COPY.sectionTitle}</span>
             {listedCount === 0
               ? <span className="sr-only">{effectSectionSummary(listedCount)}</span>
@@ -1359,8 +1362,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                 <span aria-hidden="true">{effectSectionSummary(listedCount)}</span><span className="sr-only">{effectSectionCountLabel(listedCount)}</span>
               </span>}
           </div>
-          <div className="ml-auto flex shrink-0 items-center gap-0.5">
-            {/* With no adjustments there is nothing to hide or solo, so Add stands alone. */}
+          {/* What acts on the list stands left; the ways to add keep their places at the right, so a second press adds too. */}
+          <div className={clsx('flex shrink-0 items-center gap-0.5 empty:hidden', quickAddsStand ? '-ml-1.5' : 'ml-auto')}>
             {listedCount > 0 ? <><TooltipIconButton
               active={effectStackToggle.active}
               className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
@@ -1399,8 +1402,12 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
               >
                 <ShowOnlyThis aria-hidden="true" className="h-4 w-4" />
               </button>
-            </Tooltip></> : <div aria-label={ADJUSTMENT_LIST_COPY.emptyLead} className="flex" data-effect-quick-adds="true" role="group">
-              {EMPTY_EFFECT_QUICK_STARTS.map((option) => {
+            </Tooltip></> : null}
+            <AdjustmentsMenu canCopy={hasAdjustmentsToCopy(document)} showToast={actions?.showToast} />
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <div aria-label={ADJUSTMENT_LIST_COPY.quickAdds} className="flex" data-effect-quick-adds="true" role="group">
+              {EFFECT_QUICK_STARTS.map((option) => {
                 const Glyph = QUICK_ADJUSTMENT_GLYPHS[option.type] ?? Plus;
                 return (
                   <TooltipIconButton
@@ -1422,7 +1429,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                   </TooltipIconButton>
                 );
               })}
-            </div>}
+            </div>
             <AddPopover
               contentClassName="z-dialog w-[404px] max-w-[calc(100vw-16px)] rounded-floating border border-hairline bg-panel-raised p-2 text-[12px] text-primary shadow-floating"
               iconClassName={designLayer ? 'h-4 w-4' : 'h-3.5 w-3.5'}
@@ -1513,7 +1520,6 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                     {LUT_IMPORT_ACTION_LABEL}
                   </TooltipButton>
             </AddPopover>
-            <AdjustmentsMenu canCopy={hasAdjustmentsToCopy(document)} showToast={actions?.showToast} />
           </div>
         </div>
         <SelectedEffectToolbar
@@ -1650,7 +1656,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{ADJUSTMENT_LIST_COPY.noMatches}</p> : null}
             {effectBrowser.rows.map(({ node, known, label, meta }) => (
               <EffectRow
-                atDefaults={!known || node.type === '3d-lut' || effectAtDefaults(node)}
+                atDefaults={!known || node.type === '3d-lut' || effectAtDefaults(node, document!)}
                 active={selectedNode?.id === node.id}
                 browsing={effectBrowser.activeResultId === node.id && effectBrowser.browsing}
                 dragging={effectDrag.sourceId === node.id}
@@ -3949,9 +3955,14 @@ function NodeEditor({
   const setParam = useCallback((paramName: string, value: AdjustmentParamValue) =>
     setEffectParam(layerId, nodeId, paramName, value), [layerId, nodeId, setEffectParam]);
   const isComposing = useCallback(() => rangeComposingRef.current, []);
+  const width = useEditorStore((state) => state.document?.width ?? 0);
+  const height = useEditorStore((state) => state.document?.height ?? 0);
+  const specs = useMemo(() => (hasOp(node.type) ? startSpecs(node.type, { height, width }) : []), [height, node.type, width]);
   if (!hasOp(node.type)) return null;
   const definition = getOpDefinition(node.type);
   const rangeLayout = rangeAdjustmentLayout(node, definition);
+  // Measured from the face when Smooth Skin is added, so few people need it.
+  const foldedParam = node.type === 'smooth-skin' ? 'spotSize' : 'space';
 
   return (
     <div className="min-h-0"
@@ -3979,15 +3990,15 @@ function NodeEditor({
             node={node}
             openColorReview={openColorReview}
             setParam={setParam}
-            skip="space"
-            specs={definition.params}
+            skip={foldedParam}
+            specs={specs}
           />
         )}
       </div>
       <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
         <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
           setEffectOpacity={setEffectOpacity} />
-        {definition.params.filter(spec => spec.name === 'space').map(spec => <ParamControl
+        {definition.params.filter(spec => spec.name === foldedParam).map(spec => <ParamControl
           createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
           setParam={setParam} spec={spec} />)}
       </AdjustmentDisclosure>

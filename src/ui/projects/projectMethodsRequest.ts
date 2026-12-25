@@ -91,6 +91,8 @@ export interface OpenProjectMethodsFlow {
   readonly startLook?: ProjectStartLook;
   /** Opened from a Make These Consistent entry (selection, Check Set, a product family, Ask): the dialog is titled so. */
   readonly makeConsistent?: true;
+  /** "Run on this project" from a recording: every photo, whatever is selected. */
+  readonly wholeProject?: true;
 }
 const openFlows = new Map<string, OpenProjectMethodsFlow>();
 export function openProjectMethodsFlow(projectId: string): OpenProjectMethodsFlow | null { return openFlows.get(projectId) ?? null; }

@@ -73,11 +73,11 @@ button tooltips report.
 | --- | --- |
 | **Vivid** | Vibrance, Brightness-Contrast |
 | **Dramatic** | Brightness-Contrast, Vibrance, Sharpen, Vignette |
-| **Warm Sunset** | Color Temperature, Vibrance, Vignette |
+| **Warm Sunset** | White Balance, Vibrance, Vignette |
 | **Cool Cinematic** | Color Balance, Vibrance, Vignette |
-| **Vintage** | Gradient Map, Color Temperature, Vignette, RGB Noise |
-| **Matte Fade** | Brightness-Contrast, Vibrance, Color Temperature |
-| **Portra Soft** | Exposure (85%), Color Temperature, Vibrance, Clarity (75%), Film Grain (70%), Vignette |
+| **Vintage** | Gradient Map, White Balance, Vignette, RGB Noise |
+| **Matte Fade** | Brightness-Contrast, Vibrance, White Balance |
+| **Portra Soft** | Exposure (85%), White Balance, Vibrance, Clarity (75%), Film Grain (70%), Vignette |
 | **B&W Film** | Black & White, Brightness-Contrast, Vignette, RGB Noise |
 | **Sepia** | Black & White, Photo Filter |
 | **Dreamy Glow** | Glow, Vibrance |

@@ -136,9 +136,17 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
+    'src/ui/canvas/shop-ready-lazy/cutoutOnGround.ts',
     'src/ui/canvas/shop-ready-lazy/measureShopReady.ts',
+    'src/ui/canvas/shop-ready-lazy/secondLook.ts',
     'src/ui/canvas/shop-ready-lazy/shopReadyCopy.ts',
     'src/ui/canvas/shop-ready-lazy/shopReadyRun.ts',
+  ],
+  'menu-rare-smooth-skin': [
+    'src/ui/canvas/smooth-skin-lazy/findSkin.ts',
+    'src/ui/canvas/smooth-skin-lazy/skinArea.ts',
+    'src/ui/canvas/smooth-skin-lazy/smoothSkinCopy.ts',
+    'src/ui/canvas/smooth-skin-lazy/smoothSkinRun.ts',
   ],
   'menu-rare-shop-ready-project': [
     'src/ui/projects/shop-ready-lazy/ProjectShopReadyDialog.tsx',
@@ -316,6 +324,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-another-size': [
+    'src/lib/document/arrangeInSize.ts',
+    'src/lib/document/groundRoom.ts',
     'src/lib/document/sameInAnotherSize.ts',
     'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
     'src/ui/canvas/another-size-lazy/anotherSize.ts',
@@ -431,6 +441,8 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/shaders/ops/shadowsHighlights.ts',
   'src/engine/shaders/ops/maskedGaussianBlur.ts',
   'src/engine/backdropReplacementPreview.ts',
+  'src/engine/drawArea.ts',
+  'src/engine/entryPhotoPart.ts',
   'src/engine/gl/displayPyramid.ts',
   'src/engine/gl/draftDownsample.ts',
   'src/engine/gl/separableResample.ts',
@@ -441,6 +453,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/rimPainter.ts',
   'src/engine/shapeEffectRoom.ts',
   'src/engine/stylePartOnPhoto.ts',
+  'src/engine/ops/guidedPasses.ts',
   'src/engine/shaders/ops/edgeSafeDetail.ts',
   'src/lib/layer/placedCopySize.ts',
 ] as const);
@@ -525,6 +538,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
+  'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   'src/engine/gl/rasterTileRects.ts',
   'src/engine/gl/rawTextureLimits.ts',
@@ -1261,6 +1275,8 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx',
   'src/ui/panels/recorded-lazy/useRecordedReplayDraftState.ts',
   'src/lib/automation/recorded/useRecordedReplayDraft.ts',
+  // Loaded by the line above only when a photo with a recorded Look or filter is drawn.
+  'src/lib/automation/recorded/recordedEffectRender.ts',
   'src/lib/automation/recorded/recordedRoleAtlas.ts',
   // Beside recordedRoleAtlas (it imports that statically; the atlas loads it back with import(), so no cycle) and
   // useRecordedReplayDraft, its static importer. RecordedAutomationHost (history-recipe-recorder) reaches it only through
@@ -1268,6 +1284,8 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recorded/recordedBackdrop.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationModel.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts',
+  // Imported by the route above; the Automation sheet asks for it once a draft is saved.
+  'src/lib/automation/recorded/recordedRunRefusal.ts',
   // The project batch run calls the try-on renderer (useRecordedReplayDraft) and must stay beside it: in
   // recorded-automation it gave that chunk a static edge back to the renderer's chunk, a cycle whose evaluation read
   // RECORDED_PICTURE_COPY before initialization (check-chunk-evaluation, main df0c82061).

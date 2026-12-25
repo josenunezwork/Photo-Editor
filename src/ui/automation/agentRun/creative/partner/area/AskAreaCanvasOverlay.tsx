@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { createPortal } from 'react-dom';
 import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
+import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
@@ -729,9 +730,10 @@ export function AskAreaCanvasOverlay({
   }
   const keptUnderMark = markMadeOn.current !== null && openDocument !== null && openDocument.revision !== markMadeOn.current.revision;
   // While a draft shows, the area is not drawn at all: its edge over the draft read as a halo on the result
-  // (2026-12-13). It comes back on Discard. After an edit is kept on the area, it stays as a thin edge, so the wash
-  // never tints the kept result.
-  const underDraft = draftPresent && !interactive;
+  // (2026-12-13). It comes back on Discard. After an edit is kept on the area nothing is drawn over the kept result; the
+  // area still counts (its chip stays in the box), and its thin edge comes back while there are words that would use it.
+  const composerOccupied = useAskWorkspaceDraftStore(state => state.composerOccupied);
+  const underDraft = (draftPresent || keptUnderMark && !composerOccupied) && !interactive;
   const outline = keptUnderMark && !interactive;
   const showsArea = active && !suppressed && host !== null && openDocument !== null;
   const documentWidth = openDocument?.width ?? 0;

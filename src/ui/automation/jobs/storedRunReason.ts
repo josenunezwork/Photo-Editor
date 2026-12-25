@@ -9,6 +9,7 @@
  * words never say photos were left unchanged: a cancel proves only that the run stopped.
  */
 
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 
 /**
@@ -239,7 +240,7 @@ export const IN_PLAIN_WORDS: readonly PlainReason[] = [
   { stored: ['Could not open "*".', 'Could not reconstruct the saved snapshot for "*".'],
     says: '“*” could not be opened.', photo: 'unchanged', run: 'some-may-be-done', next: 'open-project' },
   { stored: ['Read permission was denied for "*".'],
-    says: 'GIMPshop does not have permission to read “*”.', photo: 'unchanged', run: 'some-may-be-done', next: 'open-project' },
+    says: `${APP_SHORT_NAME} does not have permission to read “*”.`, photo: 'unchanged', run: 'some-may-be-done', next: 'open-project' },
   { stored: ['The original file changed after this automation was reviewed and was skipped.'],
     says: 'The original file changed after you checked this run.',
     photo: 'unchanged', run: 'some-may-be-done', next: 'run-again' },

@@ -1,3 +1,5 @@
+import { APP_NAME } from '@/lib/brand';
+
 /**
  * The words people use for what Search Commands can do. Data only: `commandPaletteSearch` reads it, Ask does not, so a
  * phrase added here never makes Ask offer a tool. A target is the menu and the registered title.
@@ -68,8 +70,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   // Below: what people ask of a photo in words no menu uses.
   [['Tools > Dodge / Burn', 'Image > Shadows-Highlights', 'Image > Brightness-Contrast'], ['brighten face', 'brighter face', 'lighten face', 'dark face', 'brighten eyes', 'brighter eyes', 'under eye', 'dark circles', 'eye bags']],
   [['Tools > Dodge / Burn', 'Tools > Sponge'], ['whiten teeth', 'whiter teeth', 'white teeth', 'teeth', 'yellow teeth', 'teeth whitening']],
-  [['Image > Surface Blur', 'Tools > Healing Brush', 'Tools > Blur / Sharpen Brush'], ['smooth skin', 'soften skin', 'smoother skin', 'skin smoothing', 'skin', 'soft skin', 'airbrush skin', 'even skin', 'beautify', 'beauty']],
-  [['Tools > Healing Brush', 'Image > Surface Blur'], ['wrinkles', 'wrinkle', 'pimple', 'pimples', 'acne', 'spots', 'scar', 'freckles', 'scratches', 'dust', 'stain', 'lint']],
+  [['Filter > Smooth Skin', 'Tools > Healing Brush', 'Image > Surface Blur'], ['smooth skin', 'soften skin', 'smoother skin', 'skin smoothing', 'skin', 'soft skin', 'airbrush skin', 'even skin', 'beautify', 'beauty',
+    'skin retouch', 'retouch skin', 'retouch face', 'smooth face', 'soften face', 'perfect skin', 'better skin', 'uneven skin', 'blotchy skin', 'blotches', 'red skin', 'red face', 'redness', 'shiny skin', 'shiny face', 'shiny forehead', 'oily skin', 'pores', 'complexion']],
+  [['Tools > Healing Brush', 'Filter > Smooth Skin'], ['wrinkles', 'wrinkle', 'pimple', 'pimples', 'acne', 'spots', 'scar', 'freckles', 'scratches', 'dust', 'stain', 'lint']],
   [['Tools > Healing Brush', 'Tools > Clone', 'Edit > Content-Aware Fill'], [
     'erase something', 'erase object', 'erase person', 'erase people', 'delete object', 'delete person', 'remove logo', 'remove cable', 'remove tattoo', 'remove reflection', 'remove glasses', 'photobomb', 'power lines']],
   [['Tools > Liquify', 'Edit > Free Transform'], ['slim', 'slimmer', 'thinner', 'slim face', 'slim body', 'slim waist', 'smaller nose', 'bigger eyes', 'bigger lips', 'reshape', 'body', 'waist', 'nose', 'skinny']],
@@ -125,13 +128,17 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > Move Layer Up', 'Layer > Move Layer to Top'], ['bring forward', 'move forward', 'layer up', 'in front']],
   [['Layer > Move Layer Down', 'Layer > Move Layer to Bottom'], ['send backward', 'send backwards', 'move backward', 'layer down']],
   [['Layer > Move Layer to Top'], ['bring to front', 'to front', 'on top']],
-  [['Layer > Move Layer to Bottom'], ['send to back', 'to back', 'behind']],
+  [['Layer > Move Layer to Bottom'], ['send to back', 'to back']],
+  [['Layer > Put Behind', 'Layer > Move Layer to Bottom'], ['behind', 'words behind', 'text behind', 'text behind person', 'text behind subject', 'behind person', 'behind object', 'stand behind', 'depth effect']],
+  [['Filter > All Filters', 'Looks > Browse Looks'], ['filters', 'see filters', 'every filter', 'filter previews', 'try filters']],
+  [['Layer > Lock Transparent Pixels'], ['alpha lock', 'lock alpha', 'lock transparency', 'preserve transparency']],
+  [['File > Save All'], ['save everything', 'save all photos']],
   [['Filter > Oil Paint', 'Image > Painterly (Anisotropic Kuwahara)'], ['painting', 'like painting', 'into painting', 'oil painting', 'painted', 'watercolor', 'watercolour']],
   [['Filter > Sketch', 'Image > Ink Sketch (XDoG)'], ['drawing', 'like drawing', 'into drawing', 'pencil drawing', 'line art', 'line drawing']],
   [['Tools > Color Picker'], ['pick color', 'pick color from', 'match this color', 'what color', 'get color']],
   [['Window > Go to Color Panel', 'Tools > Color Picker'], ['color wheel', 'color palette', 'choose color', 'choose colors', 'palette']],
   [['Select > Subject', 'Select > Replace Background'], ['cut out dog', 'cut out product', 'cut out of', 'cut out from']],
-  [['Help > Keyboard Shortcuts', 'Help > About GIMPshop Web'], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support']],
+  [['Help > Keyboard Shortcuts', `Help > About ${APP_NAME}`], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support']],
 ];
 
 /**
@@ -151,7 +158,7 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
     words: ['curved text', 'curve text', 'text on curve', 'text on path', 'arc text', 'arched text', 'circular text', 'text in circle', 'bend text', 'warp text', 'wavy text'] },
   { says: 'There is no ready shape for this. Build it from simple ones, or draw it with the Pen:', nearest: ['Tools > Shape', 'Tools > Pen'],
     words: ['speech bubble', 'add speech bubble', 'speech balloon', 'thought bubble', 'callout', 'heart', 'add heart', 'heart shape'] },
-  { says: 'This is not one step here. Its two halves:', nearest: ['Image > Surface Blur', 'Filter > High Pass'],
+  { says: 'This is not one step here. Its two halves:', nearest: ['Filter > Smooth Skin', 'Filter > High Pass'],
     words: ['frequency separation'] },
 ];
 

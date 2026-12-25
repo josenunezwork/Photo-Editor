@@ -18,6 +18,7 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   'Stipple (Weighted Voronoi)…': 'Stipple…',
   'Painterly (Anisotropic Kuwahara)…': 'Painterly…',
   'Scanlines (CRT)': 'CRT Scanlines',
+  'Color Temperature': 'White Balance',
   'Copy Editor Handoff Pack': 'Copy Full Editor Report',
   'Copy Automation Recipe Pack': 'Copy Recipes',
   'Copy LLM Automation Prompt': 'Copy AI Prompt',

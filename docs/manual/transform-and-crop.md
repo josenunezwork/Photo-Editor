@@ -46,6 +46,7 @@ adjustment layers cannot carry one.
 | --- | --- | --- | --- |
 | Move tool | — | `V` | `Move` |
 | Free Transform tool | Edit ▸ Free Transform | `Cmd/Ctrl+T` | `free transform`, or `scale`, `rotate`, `skew`, `distort`, `warp` |
+| Transform Again / on a Copy | Edit ▸ Transform Again / Transform Again on a Copy | `Alt+Cmd/Ctrl+T` / `Alt+Shift+Cmd/Ctrl+T` | `Transform Again` |
 | Crop tool | — | `C` | `Crop`, or `trim`, `reframe`, `straighten`, `composition` |
 | Image Size… | Image ▸ Image Size… | `Cmd/Ctrl+Alt+I` | `Image Size`, or `resize`, `resample`, `dimensions`, `shrink`, `enlarge` |
 | Content-Aware Scale… | Image ▸ Content-Aware Scale… | — | `Content-Aware Scale` |
@@ -214,6 +215,17 @@ a mask, or one that would no longer fit its own layer, is stretched instead.
 
 Every one of these edits is non-destructive: the stored pixels are never resampled, and the preview
 you see while dragging is the real compositor output, not an approximation.
+
+### Transform Again
+
+**Edit ▸ Transform Again** (`Alt+Cmd/Ctrl+T`) repeats your last Free Transform on the selected layer or layers: the same
+move, size and turn, about their own middle. **Transform Again on a Copy** (`Alt+Shift+Cmd/Ctrl+T`) leaves the layer and
+gives the step to a copy, so pressing it again and again makes an even row or a fan.
+
+1. Duplicate the layer, press `Cmd/Ctrl+T`, move or turn the copy, and press **Enter**.
+2. Press `Alt+Shift+Cmd/Ctrl+T` once for each further copy.
+
+Each press is one Undo step. A perspective cannot be repeated, and the step is forgotten when you reload the app.
 
 ### A group or several layers
 

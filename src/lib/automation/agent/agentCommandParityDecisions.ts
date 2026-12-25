@@ -467,6 +467,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.filter.pixelize': { tier: 'agent-run', rationale: 'Scalar effect op pixelize, reachable through manage_effect.' },
   'editor.filter.polar-coordinates': { tier: 'agent-run', rationale: 'Scalar effect op polar-coords, reachable through manage_effect.' },
   'editor.filter.radial-blur': { tier: 'agent-run', rationale: 'Scalar effect op radial-blur, reachable through manage_effect.' },
+  'editor.filter.smooth-skin': { tier: 'reviewed-local', rationale: 'Finds the skin of the open photo first; as a plain effect op it would cover the whole photo.' },
   'editor.filter.repeat-last-filter': { tier: 'reviewed-local', rationale: 'Repeats the person\'s last filter from session memory; an agent names the op and settings through manage_effect instead.' },
   'editor.filter.rgb-noise': { tier: 'reviewed-local', rationale: 'Op noise-rgb exposes a seed param, so it is held out of the agent effect vocabulary.' },
   'editor.filter.ripple': { tier: 'agent-run', rationale: 'Scalar effect op ripple, reachable through manage_effect.' },

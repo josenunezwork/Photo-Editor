@@ -11,6 +11,7 @@ export const SHOP_READY_COPY = {
   busy: 'Finish the edit you are in first.',
   failed: 'The photo could not be made shop-ready. Nothing was changed.',
   concerns: {
+    blend: 'Parts of the product look just like the background. Check its cut-out first.',
     ground: 'The product is not on a plain background. Check its cut-out first.',
     shade: 'The cut-out may still hold the photo’s own shadow. Brush it away first.',
   },

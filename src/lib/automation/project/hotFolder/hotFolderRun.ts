@@ -1,9 +1,10 @@
 import { type HotFolderConfig, type HotFolderDeps, type HotFolder, active, listeners, type StorageLike, type Pending, type HotFolderWritten, type HotFolderStatus, type HotFolderRunResult, type HotFolderReshotAnswer, type HotFolderPauseReason, type HotFolderAddResult } from '@/lib/automation/project/hotFolder/hotFolder';
 import type { DESKTOP_MAX_PATH_LENGTH as CONTRACT_MAX_PATH, DESKTOP_MAX_FILES as CONTRACT_MAX_FILES, DesktopErrorCode } from '@/lib/platform/host/desktopBridgeContract';
 import { type HotFolderLedger, emptyHotFolderLedger, type HotFolderLedgerEntry, withHotFolderLedgerEntry, serializeHotFolderLedger, parseHotFolderLedger, HotFolderLedgerDamagedError, hotFolderSourcePath, isHotFolderOwnOutput, isNewToHotFolderLedger, hotFolderEarlierKey } from '@/lib/automation/project/hotFolder/hotFolderLedger';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedgerFile';
 
-export const HOT_FOLDER_DEFAULT_OUTPUT = 'GIMPshop output';
+export const HOT_FOLDER_DEFAULT_OUTPUT = `${APP_SHORT_NAME} output`;
 /** Quiet time after a change before the folder is listed again. A file is read only once two listings agree on it. */
 export const HOT_FOLDER_DEBOUNCE_MS = 1500;
 /**

@@ -1,14 +1,15 @@
 {
-  "base": "55ca2a35e1bd41d7c3d654f866de4e49c89cfbec2fd9c9856ecdfa45fb5ae305",
-  "result": "2a8ca70d0bd456cd3ee22506f60f806f09684c07066096b0419800d22355dadd",
+  "base": "1e58ca4cb04fb7e7a1e1d16d0d2bc55c20f5174d5d295df71987f2b6045d741a",
+  "result": "619fd7e585b54511be11f20c3e1e14e308688110ce02598988c4b18227f8cb40",
   "declarations": [
     {
-      "lane": "mb-u5-ownselect",
+      "lane": "mb-u5-fixask",
       "files": [
-        "src/tools/select/fuzzy.ts"
+        "src/lib/automation/generalImage/areaEdit.ts",
+        "src/lib/automation/generalImage/wholePhotoScale.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only an addition at the end of the file: the new function selectByColorSamples and its type, called by the Color Range dialog and the selection worker's color-range job alone. No existing line changed, so every function a saved Look, prepared photo or hold uses gives the same result from the same inputs."
+      "reason": "areaEdit.ts: the request limit is now worked out by requestPixelsBeside, which with nothing attached gives the same two numbers as before (maxTotalPixels / 3 and / 5, the constants areaEdit.test.ts still holds). changeWhollyInsideMark is new and only the canvas host calls it, for a mark drawn in Ask. wholePhotoScale.ts: the smaller limit applies only when the target carries attachedPixels, and only Ask's own capture (GeneralImageTaskPanel, GeneralImageTaskHost) passes them; no saved Look and no prepared photo does, so each plans the size it planned before."
     }
   ]
 }

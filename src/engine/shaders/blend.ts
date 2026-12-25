@@ -1,6 +1,81 @@
+/** The formulas a layer's blend mode and the brush's paint mode of the same name share; both work on sRGB-coded colour. */
+const sharedBlendGLSL = `
+float channel_overlay(float base, float layer) {
+  return (base < 0.5) ? 2.0 * base * layer : 1.0 - 2.0 * (1.0 - layer) * (1.0 - base);
+}
+
+vec3 apply_hsv_value(vec3 base, vec3 layer) {
+  float dest_v = max(max(base.r, base.g), base.b);
+  float src_v = max(max(layer.r, layer.g), layer.b);
+  return (abs(dest_v) > EPSILON) ? base * (src_v / dest_v) : vec3(src_v);
+}
+
+vec3 apply_hsl_color(vec3 base, vec3 layer) {
+  float dest_l = (min(min(base.r, base.g), base.b) + max(max(base.r, base.g), base.b)) * 0.5;
+  float src_l = (min(min(layer.r, layer.g), layer.b) + max(max(layer.r, layer.g), layer.b)) * 0.5;
+
+  if (abs(src_l) <= EPSILON || abs(1.0 - src_l) <= EPSILON) {
+    return vec3(dest_l);
+  }
+
+  bool dest_high = dest_l > 0.5;
+  bool src_high = src_l > 0.5;
+  dest_l = min(dest_l, 1.0 - dest_l);
+  src_l = min(src_l, 1.0 - src_l);
+  float ratio = dest_l / src_l;
+  float offset = 0.0;
+
+  if (dest_high) {
+    offset += 1.0 - 2.0 * dest_l;
+  }
+
+  if (src_high) {
+    offset += 2.0 * dest_l - ratio;
+  }
+
+  return layer * ratio + vec3(offset);
+}
+`;
+
+/**
+ * The pixel a stroke is laid over. With its transparent pixels locked a layer keeps every alpha, so the paint only turns
+ * one colour into another: a half-clear edge pixel has to end in the colour an opaque one gets. Weighing by its alpha,
+ * right while a stroke also fills the transparent part, would leave nearly plain paint there: a line round a cut-out.
+ */
+export const paintedUnderGLSL = `
+uniform int uKeepAlpha;
+vec4 paintedUnder(vec4 dst) {
+  return uKeepAlpha == 1 && dst.a > 0.0 ? vec4(dst.rgb, 1.0) : dst;
+}
+`;
+
+/**
+ * What a stroke's colour becomes on the pixel under it. `uBlendMode` is `paintBlendModeIndex`; the host shader declares
+ * it, EPSILON and the colour conversions. A mode blends only against the backdrop's opaque fraction: over the
+ * transparent rest the paint lands unblended, so a faint edge does not become a solid black or white fringe.
+ */
+export const paintBlendGLSL = `${sharedBlendGLSL}
+vec3 paintBlend(vec4 dst, vec4 src) {
+  if (dst.a <= 1e-6 || uBlendMode == 0) return src.rgb;
+  vec3 blended = src.rgb;
+  if (uBlendMode == 1) blended = dst.rgb * src.rgb;
+  else if (uBlendMode == 2) blended = 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);
+  else {
+    vec3 base = linear_to_srgb(clamp(dst.rgb, 0.0, 1.0));
+    vec3 paint = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+    if (uBlendMode == 3) blended = vec3(channel_overlay(base.r, paint.r), channel_overlay(base.g, paint.g), channel_overlay(base.b, paint.b));
+    else if (uBlendMode == 4) blended = (1.0 - base) * base * paint + base * (1.0 - (1.0 - base) * (1.0 - paint));
+    else if (uBlendMode == 5) blended = apply_hsl_color(base, paint);
+    else blended = apply_hsv_value(base, paint);
+    blended = srgb_to_linear(clamp(blended, 0.0, 1.0));
+  }
+  return mix(src.rgb, blended, clamp(dst.a, 0.0, 1.0));
+}
+`;
+
 export const blendModeGLSL = `
 const float EPSILON = 1e-6;
-const float SAFE_DIV_MAX = 1e6;
+${sharedBlendGLSL}const float SAFE_DIV_MAX = 1e6;
 
 float safe_div(float a, float b) {
   if (abs(a) <= EPSILON) {
@@ -33,10 +108,6 @@ float color_erase_channel_retention(float base, float eraseColor) {
   return (delta > 0.0)
     ? delta / (1.0 - background)
     : (-delta) / background;
-}
-
-float channel_overlay(float base, float layer) {
-  return (base < 0.5) ? 2.0 * base * layer : 1.0 - 2.0 * (1.0 - layer) * (1.0 - base);
 }
 
 float channel_hard_light(float base, float layer) {
@@ -91,38 +162,6 @@ vec3 apply_hsv_saturation(vec3 base, vec3 layer) {
   float ratio = src_s * dest_max / dest_delta;
   float offset = (1.0 - ratio) * dest_max;
   return base * ratio + vec3(offset);
-}
-
-vec3 apply_hsv_value(vec3 base, vec3 layer) {
-  float dest_v = max(max(base.r, base.g), base.b);
-  float src_v = max(max(layer.r, layer.g), layer.b);
-  return (abs(dest_v) > EPSILON) ? base * (src_v / dest_v) : vec3(src_v);
-}
-
-vec3 apply_hsl_color(vec3 base, vec3 layer) {
-  float dest_l = (min(min(base.r, base.g), base.b) + max(max(base.r, base.g), base.b)) * 0.5;
-  float src_l = (min(min(layer.r, layer.g), layer.b) + max(max(layer.r, layer.g), layer.b)) * 0.5;
-
-  if (abs(src_l) <= EPSILON || abs(1.0 - src_l) <= EPSILON) {
-    return vec3(dest_l);
-  }
-
-  bool dest_high = dest_l > 0.5;
-  bool src_high = src_l > 0.5;
-  dest_l = min(dest_l, 1.0 - dest_l);
-  src_l = min(src_l, 1.0 - src_l);
-  float ratio = dest_l / src_l;
-  float offset = 0.0;
-
-  if (dest_high) {
-    offset += 1.0 - 2.0 * dest_l;
-  }
-
-  if (src_high) {
-    offset += 2.0 * dest_l - ratio;
-  }
-
-  return layer * ratio + vec3(offset);
 }
 
 float lumY(vec3 lin) {

@@ -200,8 +200,8 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, conflict = null
             label={'Where: ' + step.say}
             onChange={(next) => onBinding(Number(next))}
             options={choices.map((binding, index) => ({
-              label: placeChoiceShortV1(binding),
-              title: placeChoiceShortV1(binding) === placeChoiceLabelV1(binding) ? undefined : placeChoiceLabelV1(binding),
+              label: placeChoiceShortV1(binding, step),
+              title: placeChoiceShortV1(binding, step) === placeChoiceLabelV1(binding) ? undefined : placeChoiceLabelV1(binding),
               value: index.toString(),
             }))}
             value="0"
@@ -258,7 +258,7 @@ export function RecordedStepRailV1({ rail, onGo }: { rail: readonly RecordedRail
 }
 
 /** The Automation sheet: plain steps, where each goes, Guide it, Save. Nothing leaves the device unless the person clicks Send on the ask card. */
-export function RecordedAutomationSheet({ contexts, documentId, initialSteps, onClose, raster = null, unrecorded = [], truncated = false }: {
+export function RecordedAutomationSheet({ contexts, documentId, initialSteps, notice = null, onClose, raster = null, unrecorded = [], truncated = false }: {
   contexts: RecordedStepContextsV1;
   documentId: string;
   initialSteps: readonly RecordedStepV1[];
@@ -266,6 +266,8 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   unrecorded?: readonly RecordedUnrecordedV1[];
   /** The recording held more steps than an automation may carry; the rest were left out. */
   truncated?: boolean;
+  /** Why the recording ended, when the person did not press Stop. */
+  notice?: string | null;
   onClose: () => void;
   /** The recorded photo before its first step, for the optional marked-up picture. */
   raster?: RecordedRasterV1 | null;
@@ -308,7 +310,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   // The draft as last saved (to the app or a file); closing with anything else asks first.
   const [savedDraft, setSavedDraft] = useState<unknown>(null);
   // The draft as last saved to the app's own list (not a file): the one "Run on this project" can choose.
-  const [appSavedDraft, setAppSavedDraft] = useState<unknown>(null);
+  const [appSavedDraft, setAppSavedDraft] = useState<ReturnType<typeof automation> | null>(null);
   const [confirmingClose, setConfirmingClose] = useState(false);
   // The one "Ask a model" action: opens the guide card (for Not understood phrases) and the places card together.
   const [askOpen, setAskOpen] = useState(false);
@@ -424,17 +426,23 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   // in the app (a file save leaves nothing in the picker's list).
   // The project modules load only once the draft is saved, so they stay off the sheet's own load path.
   const [linkedProjectId, setLinkedProjectId] = useState<string | null>(null);
+  /** Why this draft can't run on the project: then the button is not offered and the line under Saved names the step. */
+  const [runRefused, setRunRefused] = useState<string | null>(null);
   const appSaved = appSavedDraft !== null && appSavedDraft === draft;
   useEffect(() => {
-    if (!appSaved) return;
+    if (!appSaved || !appSavedDraft) return;
     let live = true;
-    void Promise.all([import('@/ui/projects/projectDocumentLinkage'), import('@/state/libraryStore')]).then(([linkage, library]) => {
+    void Promise.all([import('@/ui/projects/projectDocumentLinkage'), import('@/state/libraryStore'),
+      import('@/lib/automation/recorded/recordedRunRefusal')]).then(([linkage, library, run]) => {
       const link = linkage.getProjectDocumentLink(documentId);
       const found = link && library.useLibraryStore.getState().projects.some((entry) => entry.id === link.projectId && entry.deletedAt === undefined);
-      if (live) setLinkedProjectId(found && link ? link.projectId : null);
+      if (!live) return;
+      const refusal = found ? run.recordedRunRefusalV1(appSavedDraft) : null;
+      setRunRefused(refusal && RECORDED_SHEET_COPY.cannotRunOnProject + refusal.sentence);
+      setLinkedProjectId(found && link && !refusal ? link.projectId : null);
     }).catch(() => { if (live) setLinkedProjectId(null); });
     return () => { live = false; };
-  }, [appSaved, documentId]);
+  }, [appSaved, appSavedDraft, documentId]);
   const runFromSave = () => {
     if (linkedProjectId === null || !appSaved) return;
     const automationId = (draft as { id: string }).id;
@@ -471,7 +479,8 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
       {!blockedReason && message ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">
         <span className="block text-primary">{message}</span>
         {/* Where to run it later; beside "Run on this project" that would only repeat the button. */}
-        {savedLine?.where && !(linkedProjectId !== null && appSaved) ? <span className="block">{savedLine.where}</span> : null}
+        {runRefused !== null && appSaved ? <span className="block" data-recorded-run-refused="">{runRefused}</span>
+          : savedLine?.where && !(linkedProjectId !== null && appSaved) ? <span className="block">{savedLine.where}</span> : null}
       </p> : null}
       <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
       {/* One primary: Save until this draft is saved, then running it. Editing the draft brings Save back. */}
@@ -523,6 +532,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
       <RecordedAskSetUpContextV1.Provider value={onSetUp}>
       {/* Focus coming back into the sheet after "Set up a model…" means Accounts closed: list the models again. */}
       <div className="space-y-4" onFocusCapture={reprobeAfterSetUp} ref={sheetRoot}>
+        {notice ? <p className="text-[12px] text-secondary" role="status">{notice}</p> : null}
         <div className="space-y-3">
           <label className="flex items-center gap-1.5 rounded border border-transparent px-1 hover:border-border focus-within:border-border" id={sectionIds.save}>
             <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />

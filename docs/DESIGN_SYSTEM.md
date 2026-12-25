@@ -155,6 +155,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --scroll-edge:           rgba(0, 0, 0, 0.38);        /* shadow at a scrolled edge */
 --skeleton-band:         rgba(255, 255, 255, 0.6);   /* sweep over a waiting placeholder */
 --checker-tint:          rgba(255, 255, 255, 0.045);
+--reference-ground:      #a4a8af;                    /* behind an attached image's thumbnail, both themes */
 --bg-elevated:           #262628;                    /* dialog surface */
 --bg-dialog-footer:      #202022;
 --hairline:              rgba(255, 255, 255, 0.09);  /* dividers, card edges */
@@ -714,7 +715,8 @@ copy constants or template functions; they never quote the sentence.
   "Create or open".
 - **Delete vs Remove** — **Delete** destroys data (a project, a stored snapshot's bytes); **Remove**
   detaches without destroying (drops a document reference, clears a flag). Keep the two words honest.
-- **Product name** — the product is **"GIMPshop Web"** (exact casing) wherever it is named.
+- **Product name** — it is **GIMPshop Web**, and code takes it from `src/lib/brand.ts` and the logo from
+  `src/lib/brandDrawing.ts`; `npm run brand` carries both everywhere else.
 - **Dimensions** — dimensions are `W × H px` through `dimensionText`; sample grids are `N×N` through
   `gridText`; an ASCII `x` between numbers is a filename, never copy.
 - **Arrows** — before-and-after and menu paths use `→` through `arrowText`; never `->` or `>`.

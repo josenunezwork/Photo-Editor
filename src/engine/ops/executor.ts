@@ -37,10 +37,10 @@ import { AdjustmentAreaTextures } from './adjustmentAreaTextures';
 import { exactGaussianDirectFits, gaussianPyramidPlan } from './gaussianPyramid';
 import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
-import {
-  edgeSafeDetailFragmentShader, edgeSafeGuideCoefficientsFragmentShader, edgeSafeGuidePackFragmentShader,
-} from '@/engine/shaders/ops/edgeSafeDetail';
+import { edgeSafeDetailFragmentShader } from '@/engine/shaders/ops/edgeSafeDetail';
 import { clarityGuideSigma } from './edgeSafeDetail';
+import { CLARITY_GUIDE, guidedCoefficients, type PassTools, smoothSkinCoefficients, smoothSkinPass } from './guidedPasses';
+import { smoothSkinAmount, smoothSkinSpotSigma } from './smoothSkin';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesSmoothBlurTaps, usesSmoothRgbShift } from './registry';
@@ -1160,6 +1160,8 @@ export class OpExecutor {
           return this.applyEdgeSafeDetail(source, width, height, clarityGuideSigma(numberParam(node, 'radius', 40)), numberParam(node, 'amount', 0.3), 0, true);
         }
         return this.applyClarity(node, source, width, height);
+      case 'smooth-skin':
+        return this.applySmoothSkin(node, source, width, height);
       case 'split-toning':
         return this.applySplitToning(node, source, width, height);
       case 'chromatic-aberration':
@@ -1680,7 +1682,7 @@ export class OpExecutor {
       `${clarity ? 'guided' : 'gauss'}:${String(sigma)}`,
       width,
       height,
-      () => clarity ? this.applyGuidedCoefficients(source, width, height, sigma) : this.applyGaussianBlur(source, width, height, sigma, sigma),
+      () => clarity ? guidedCoefficients(this.passTools(width, height), source, sigma, CLARITY_GUIDE) : this.applyGaussianBlur(source, width, height, sigma, sigma),
       (blurredTexture) => {
         return leasePass(this.pool, width, height, (target) => {
           const program = this.program('edge-safe-detail', edgeSafeDetailFragmentShader);
@@ -1699,40 +1701,22 @@ export class OpExecutor {
     );
   }
 
-  /** Guided filter of lightness (He, Sun and Tang 2010): blurred (L, L²) → per-window a, b → blurred a, b. */
-  private applyGuidedCoefficients(source: Texture, width: number, height: number, sigma: number): Framebuffer {
-    let packed: Framebuffer | null = null;
-    let moments: Framebuffer | null = null;
-    let coefficients: Framebuffer | null = null;
-    try {
-      packed = leasePass(this.pool, width, height, (target) => {
-        const program = this.program('edge-safe-guide-pack', edgeSafeGuidePackFragmentShader);
-        target.bind();
-        program.use();
-        source.bind(0);
-        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-        this.quad.drawFullscreen(program);
-      });
-      moments = this.applyGaussianBlur(packed.texture, width, height, sigma, sigma);
-      this.pool.release(packed); packed = null;
-      const momentsTexture = moments.texture;
-      coefficients = leasePass(this.pool, width, height, (target) => {
-        const program = this.program('edge-safe-guide-coefficients', edgeSafeGuideCoefficientsFragmentShader);
-        target.bind();
-        program.use();
-        source.bind(0);
-        momentsTexture.bind(1);
-        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-        program.setUniform('uMoments', { kind: 'sampler2D', value: 1 });
-        this.quad.drawFullscreen(program);
-      });
-      this.pool.release(moments); moments = null;
-      return this.applyGaussianBlur(coefficients.texture, width, height, sigma, sigma);
-    } finally {
-      if (coefficients) this.pool.release(coefficients);
-      if (moments) this.pool.release(moments);
-      if (packed) this.pool.release(packed);
-    }
+  private applySmoothSkin(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    if (smoothSkinAmount(node) <= 0) return this.copyToTemp(source, width, height);
+    const tools = this.passTools(width, height);
+    return this.withIntermediateBlur(`skin:${String(smoothSkinSpotSigma(node))}`, width, height,
+      () => smoothSkinCoefficients(tools, source, node), (coefficients) => smoothSkinPass(tools, source, coefficients, node));
+  }
+
+  /** What passes in files of their own need, for one size of picture. */
+  private passTools(width: number, height: number): PassTools {
+    return {
+      lease: (draw) => leasePass(this.pool, width, height, draw),
+      release: (framebuffer) => { this.pool.release(framebuffer); },
+      program: (name, shader) => this.program(name, shader),
+      blur: (source, sigma) => this.applyGaussianBlur(source, width, height, sigma, sigma),
+      draw: (program) => { this.quad.drawFullscreen(program); },
+    };
   }
 
   private applyPixelize(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {

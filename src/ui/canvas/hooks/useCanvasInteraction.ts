@@ -121,7 +121,7 @@ import {
   aimHealDab, allStrokeDabs, applyBucketFillToDrawable, applyLiquifyPath as applyLiquifyFieldPath,
   applySelectionEdit, beginBrushStroke, blendHealChannel, blendHealPixelOver, BoundedRegionPixelOpIntegrityError,
   brushOptionsForRasterEffect, bucketFillCoverage, bucketFillCoverageToFullBytes,
-  bucketFillCoverageToRectBytes, buildCostMap, calmHealRim, clearOutside, clearPendingStrokeBounds, cloneSessionMachine,
+  bucketFillCoverageToRectBytes, buildCostMap, calmHealRim, clearOutside, keepToSeenTones, clearPendingStrokeBounds, cloneSessionMachine,
   coalescedDocSamples, combinedPendingStrokeDirtyRect, combinedStrokeCoveredGridTileRects, combinedStrokeDirtyRect,
   combinedStrokeTightTileRects, composeQuickMaskSelection,
   computeBucketFillRegion, computeLivewireLinkField, consumePendingStrokeDabs, convolveSessionMachine,
@@ -2069,6 +2069,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (inSteps) yield;
     const rim = calmHealRim(source.data, targetBackdrop.data, holes, targetRect.w, targetRect.h, aim, geometry.kind === 'sampled');
     const healed = healRegion(source.data, rim, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
+    if (geometry.kind === 'automatic') keepToSeenTones(healed, source.data, targetBackdrop.data, holes);
     if (inSteps) yield;
     const expectedData = new Uint8Array(original.data);
     let changed = false;
@@ -4391,6 +4392,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [commitQuadTransform, commitSetTransform],
   );
 
+  /** The frame round the words takes a press on its marks for a drag; let go without one, it was a click of the Text tool. */
+  const typeAtFrameClick = ({ clientX, clientY, pointerType, timeStamp }: { clientX: number; clientY: number; pointerType: string; timeStamp: number }, live: EditorDocument, point: LocalPoint) => {
+    if (point.x < 0 || point.y < 0 || point.x >= live.width || point.y >= live.height) return;
+    const words = textLayerAtDocumentPoint(live, point) ?? madeTextAt(live, useEditorStore.getState().selectedLayerIds, point, viewport.zoom);
+    const locked = words ? null : lockedTextLayerAtDocumentPoint(live, point);
+    if (words) beginInlineTextEdit(words, undefined, { clientX, clientY, pointerType, timeStamp });
+    else if (locked) refuseLockedTextGesture(locked);
+    else beginInlineTextPlacement?.({ ...point, w: 0, h: 0 }, false);
+  };
+
   /** Abandon a Free Transform. Escape was likewise the only route out. */
   const cancelActiveTransform = useCallback(
     (draft: TransformInteraction) => {
@@ -6703,7 +6714,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             }
           } else straightPaintGesture?.settle(event.pointerId, null, healing.endpoint);
         };
-        if (healing.dabs.pending || healing.scratch?.doubtful) {
+        if (healing.dabs.pending || healing.scratch?.doubtful()) {
           const pending = { settleSync: () => healing.dabs.settleSync(), cancel: cancelHealStroke };
           pendingAsyncCommitRef.current = pending;
           const unregister = registerPendingRasterCommit(pending.settleSync);
@@ -6712,7 +6723,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             if (pendingAsyncCommitRef.current === pending) pendingAsyncCommitRef.current = null;
           };
         }
-        healing.dabs.release(complete, (signal) => healScratchAgain(healing, compositorRef.current, signal)?.then(() => { dirtyRef.current = true; }, (error) => {
+        healing.dabs.release(complete, (signal, waiting) => healScratchAgain(healing, compositorRef.current, signal, waiting, () => { dirtyRef.current = true; })?.catch((error) => {
           if (!signal.aborted) showToast(pixelFailureReason('Healing could not be applied here. The layer is as it was before the stroke. Try again.'), 'error');
           throw error;
         }) ?? null);
@@ -6799,7 +6810,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       beginInlineTextPlacement?.(bounded ? interaction.rect : { ...interaction.rect, ...interaction.press }, bounded);
       setInteraction(null);
     } else if (interaction?.type === 'transform') {
+      const isClick = activeTool === 'text' && interaction.pendingPressClient !== undefined;
       commitActiveTransform(interaction);
+      if (isClick && document && useEditorStore.getState().document === document) typeAtFrameClick(event, document, interaction.start);
     } else if (document && interaction?.type === 'marquee') {
       const liveMarquee = interactionRef.current?.type === 'marquee' ? interactionRef.current : interaction;
       const combineMode = marqueeGestureRef.current?.latchedMode ?? toolOptions.selectionMode;

@@ -5,7 +5,6 @@
  * passes the live undo stack in.
  */
 
-import type { HistoryRecipeRangeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
 import { describeRecordedBindingV1, describeRecordedConstraintV1, describeRecordedSteerChipV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import {
   RECORDED_AUTOMATION_LIMITS,
@@ -19,27 +18,10 @@ import { normalizeRecordedSteerTextV1 } from '@/lib/automation/recorded/recorded
 import { RECORDED_GENERALIZE_THRESHOLDS, sayRoleLayerV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { parseRecordedSteerV1, splitRecordedSteerPhrasesV1 } from '@/lib/automation/recorded/recordedSteer';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
-import type { Command } from '@/state/history';
-
-/** Where a recording started: the document and the command just before the first recorded one. */
-export interface RecordedSessionV1 {
-  readonly documentId: string;
-  readonly startIndex: number;
-  /** `undoStack[startIndex - 1]` at Record time, or null when the stack was empty. */
-  readonly anchor: Command | null;
-}
-
-export type RecordedStopRefusalV1 = 'nothing-recorded' | 'document-changed' | 'history-rewound';
-
-export type RecordedStopResultV1 =
-  | Readonly<{ ok: true; range: HistoryRecipeRangeV1 }>
-  | Readonly<{ ok: false; reason: RecordedStopRefusalV1 }>;
 
 export const RECORDED_SHEET_COPY = Object.freeze({
-  record: 'Record',
-  recordHint: 'Record the next steps so you can repeat them on other photos',
-  stop: 'Stop',
-  cancel: 'Cancel recording',
+  /** Followed by the step in the way and why. */
+  cannotRunOnProject: 'Can’t run on a project: ',
   title: 'Automation',
   description: 'These steps will be repeated on other photos. Check where each one goes.',
   deleteStep: 'Delete step',
@@ -65,9 +47,9 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   notRecordedWhy: 'This kind of change can’t be repeated on other photos yet, so it was left out.',
   truncated: 'Only the first ' + countNoun(RECORDED_AUTOMATION_LIMITS.maxSteps, 'step') + ' were kept. The rest were left out.',
   modelDecided: 'A model chose this place. Check it before you save.',
-  'nothing-recorded': 'Nothing was recorded. Make a change to the photo, then press Stop.',
-  'document-changed': 'The recording stopped because another photo was opened.',
-  'history-rewound': 'The recording stopped because steps before it were undone.',
+  nothingRecorded: 'Nothing is recorded yet. Make a change to the photo, then press Stop.',
+  endedByClose: 'The photo was closed, so the recording ended. These are its steps.',
+  endedByReload: 'The app was loaded again, so the recording ended. These are its steps.',
   fileSaved: 'Automation file saved',
   fileCancelled: 'Not saved to a file.',
   fileDownloaded: 'Download started. Check it arrived; closing still asks until you Save.',
@@ -76,8 +58,6 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   discard: 'Discard',
   keepEditing: 'Keep Editing',
   savedWhere: 'Run it from a project’s ' + arrowText('⋯ menu', 'Run Automation…'),
-  cancelShort: 'Cancel',
-  stoppedShort: { 'nothing-recorded': 'Nothing recorded', 'document-changed': 'Recording stopped', 'history-rewound': 'Recording stopped' },
   lockedWhileSending: 'Locked while sending, so what is shown stays what is leaving.',
   sameSpot: 'Same spot on every photo',
   heldRow: 'Can’t repeat yet. The reason is beside Save.',
@@ -96,15 +76,6 @@ export const RECORDED_SHEET_SHORT_COPY = Object.freeze({
   noRecipient: 'No model set up',
   goTo: 'Go to',
 } as const);
-
-export function recordingStepsLabelV1(count: number): string {
-  return 'Recording ' + count.toString() + (count === 1 ? ' step…' : ' steps…');
-}
-
-/** The visible strip label; the dot and the full label say it is recording. */
-export function recordingStepsShortV1(count: number): string {
-  return count.toString() + (count === 1 ? ' step' : ' steps');
-}
 
 const heldWhy = new WeakMap<RecordedStepV1, string>();
 const heldPlaceClears = new WeakMap<RecordedStepV1, boolean>();
@@ -127,7 +98,7 @@ const HELD_WHY_COPY: Readonly<Record<string, string>> = Object.freeze({
   'protect-box': 'the area it protects is measured on the photo before it is framed, straightened or resized',
   'too-many': 'there are too many steps of this kind to repeat',
   'second-reframe': 'only one framing step can repeat',
-  'editor-only': 'this effect works only in the editor, not on a set of photos',
+  'editor-only': 'this effect can repeat only on the whole photo, not on a part of it',
   invalid: 'the steps together can’t be repeated',
   marked: 'it was recorded in a way that can’t repeat',
 });
@@ -248,34 +219,6 @@ export function askSentNoteV1(
   return RECORDED_ASK_MODEL_COPY.onDevice;
 }
 
-export function startRecordedSessionV1(documentId: string, undoStack: readonly Command[]): RecordedSessionV1 {
-  return { documentId, startIndex: undoStack.length, anchor: undoStack[undoStack.length - 1] ?? null };
-}
-
-/** Recorded steps so far, or the reason the recording can no longer stop cleanly. */
-export function recordedSessionStatusV1(
-  session: RecordedSessionV1,
-  documentId: string | null,
-  undoStack: readonly Command[],
-): Readonly<{ ok: true; count: number }> | Readonly<{ ok: false; reason: Exclude<RecordedStopRefusalV1, 'nothing-recorded'> }> {
-  if (documentId !== session.documentId) return { ok: false, reason: 'document-changed' };
-  if (undoStack.length < session.startIndex) return { ok: false, reason: 'history-rewound' };
-  const anchor = session.startIndex === 0 ? null : undoStack[session.startIndex - 1] ?? null;
-  if (anchor !== session.anchor) return { ok: false, reason: 'history-rewound' };
-  return { ok: true, count: undoStack.length - session.startIndex };
-}
-
-export function stopRecordedSessionV1(
-  session: RecordedSessionV1,
-  documentId: string | null,
-  undoStack: readonly Command[],
-): RecordedStopResultV1 {
-  const status = recordedSessionStatusV1(session, documentId, undoStack);
-  if (!status.ok) return status;
-  if (status.count === 0) return { ok: false, reason: 'nothing-recorded' };
-  return { ok: true, range: { startIndex: session.startIndex, endIndex: undoStack.length - 1 } };
-}
-
 function stableKey(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(stableKey).join(',') + ']';
   if (value && typeof value === 'object') {
@@ -351,11 +294,15 @@ export function placeChoiceLabelV1(binding: RecordedBindingV1): string {
   return binding.kind === 'relative-box' && binding.of === 'canvas' ? RECORDED_SHEET_COPY.sameSpot : describeRecordedBindingV1(binding);
 }
 
+const WHOLE_PHOTO_STEPS: ReadonlySet<string> = new Set(['apply-look-preset', 'minted-effect-add', 'minted-adjustment-add']);
+
 /**
  * The place menu's own words, shortened: the step title already says what the step does, so the menu says only
  * where ("On every photo: the product" reads "Every photo · product"). Anything it does not recognise stays whole.
  */
-export function placeChoiceShortV1(binding: RecordedBindingV1): string {
+export function placeChoiceShortV1(binding: RecordedBindingV1, step?: RecordedStepV1): string {
+  // A Look or a filter has no place of its own: it covers each photo.
+  if (binding.kind === 'literal' && step?.kind === 'document' && WHOLE_PHOTO_STEPS.has(step.literal.type)) return 'Every photo · whole photo';
   const full = placeChoiceLabelV1(binding);
   const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   const bare = (text: string) => text.replace(/^the /u, '');
