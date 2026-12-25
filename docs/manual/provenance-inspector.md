@@ -3,8 +3,6 @@
 Sometimes a color in a photo with many layers is not what you expect. **Inspect Pixel Provenance** answers one question
 about one point: which layer or adjustment made it this color? It only looks. It changes nothing.
 
-[![The pixel provenance window, listing how one pixel gets its color step by step](../screenshots/pixel-provenance.jpg)](../screenshots/pixel-provenance.jpg)
-
 ## Use it
 
 1. Choose **View ▸ Diagnostics ▸ Inspect Pixel Provenance**. In the Essentials workspace, press **Cmd+K** (Windows and

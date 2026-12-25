@@ -7,10 +7,13 @@ import { MendAdd } from '@/ui/icons/glyphs/mend';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
 import type { CutoutDoubt } from '@/tools/paint/cutoutMend';
 import { cutoutDoubtLine } from './cutoutDoubtLine';
+import { PHOTO_SHEET_OVERLAY_CLASS } from '@/ui/dialogs/photoSheet';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { ColorSwatch, Dialog } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 type BackdropMode = 'white' | 'custom' | 'none';
 
@@ -32,8 +35,8 @@ interface Props {
   doubt?: CutoutDoubt | null;
   /** Goes to the photo to mend the cut-out by hand. */
   mend?: () => void;
-  /** 'same' when that color already lies behind the photo. */
-  keep: (color: string | null) => boolean | 'same';
+  /** Keeps the color shown last, once the cut-out's edge is ready; 'same' when that color already lies behind the photo. */
+  keep: () => Promise<boolean | 'same'>;
   close: () => void;
   onPreviewChange?: (color: string | null) => void;
 }
@@ -56,6 +59,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
   const [backdrop, setBackdrop] = useState<BackdropMode>(startColor === null ? 'none' : startColor === '#ffffff' ? 'white' : 'custom');
   const [color, setColor] = useState(startColor === null || startColor === '#ffffff' ? DEFAULT_CUSTOM_BACKDROP : startColor);
   const [answer, setAnswer] = useState<string | null>(null);
+  const [keeping, setKeeping] = useState(false);
   const labelId = useId();
   const choiceFocusRef = useRef<HTMLButtonElement | null>(null);
   const choiceCards = useRef<(HTMLButtonElement | null)[]>([]);
@@ -107,10 +111,12 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
     ? `${COPY.noFill} · Mask only`
     : `${(previewColor ?? '#ffffff').toUpperCase()} · ${existingMask ? COPY.underPhoto : 'New layer below mask'}`;
 
-  function keepBackdrop() {
-    const kept = keep(backdrop === 'none' ? null : backdrop === 'white' ? '#ffffff' : color);
-    if (kept === true) close();
-    else setAnswer(kept === 'same' ? COPY.sameColor : COPY.unavailable);
+  async function keepBackdrop() {
+    setKeeping(true);
+    const kept = await keep();
+    if (kept === true) { close(); return; }
+    setKeeping(false);
+    setAnswer(kept === 'same' ? COPY.sameColor : COPY.unavailable);
   }
 
   return (
@@ -121,7 +127,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
       title={COPY.title}
       subtitle={existingMask ? COPY.existingMaskInfo : grouped ? COPY.groupInfo : COPY.maskInfo}
       initialFocusRef={choiceFocusRef}
-      overlayClassName="!bg-transparent"
+      overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       surfaceWidthClass="w-[min(400px,calc(100vw-24px))]"
       surfaceStyle={{ left: 'max(50%, calc(100% - 216px))' }}
       onOpenChange={open => { if (!open) close(); }}
@@ -129,7 +135,8 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
         <>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} type="button" onClick={close}>{COPY.cancel}</button>
           {/* A doubtful cut-out is looked at first, so then the loud button is the one that leads to the photo. */}
-          <button className={doubt ? `${DIALOG_CANCEL_BUTTON_CLASS} bg-button-fill !text-primary` : DIALOG_SUBMIT_BUTTON_CLASS} type="button" onClick={keepBackdrop}>{COPY.keep}</button>
+          <button className={doubt ? `${DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} bg-button-fill !text-primary` : `${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}`} type="button"
+            {...busyRefusal(keeping, () => { void keepBackdrop(); })}><SteadyLabel busy={keeping} rest={COPY.keep} working={COPY.keeping} /></button>
           {doubt && !existingMask && mend ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} type="button" onClick={mend}>{COPY.mend}</button> : null}
         </>
       }

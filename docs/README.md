@@ -9,11 +9,11 @@ for what is still open. The tables below identify each document's purpose and au
 | Document | What it is | Who reads it | When to read it |
 | --- | --- | --- | --- |
 | [README.md](README.md) | This routing index for the `docs/` tree | Anyone entering the documentation without a known destination | First, when you need to choose the authoritative document for a task |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Contributor map of the model, state, rendering, automation, UI, and file-I/O flows | Contributors and technical reviewers | Before changing a subsystem or tracing how an action becomes rendered pixels |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How the app is built, in fifteen minutes: where each part of the window is made, how a click becomes a picture, how to add an effect or a tool | Anyone new to the code | Before your first change, and when you look for the place that does something |
 | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) | Design tokens, how to use them, and the product voice for user-facing strings | Anyone writing UI or copy | Before adding a colour, a surface, a shadow, or a sentence a person will read |
 | [design/](design/) | Target visual language for dialogs, sheets and form controls, extending the design system | Anyone building or restyling a dialog or control | Before changing a dialog, sheet or shared form control |
 | [DIRECTORY_LAYOUT.md](DIRECTORY_LAYOUT.md) | The full documented `src/` tree, checked against the real one | Contributors adding, moving or looking for source | When adding a `src/` directory, or when the short map in AGENTS.md is not enough |
-| [AUTOMATION.md](AUTOMATION.md) | Detailed contract and integration reference for recipes, projects, agents, providers, review gates, and automation authority | Automation implementers, integrators, and safety reviewers | Before changing an automation grammar, transport, execution boundary, or agent-facing contract |
+| [AUTOMATION.md](AUTOMATION.md) | How a script, a coding agent or another app drives the editor: which way fits, a first example, what it may not do | People who write such a program, and people who change the commands it calls | When a program should do what a person does with the menus |
 | [run-contract.md](run-contract.md) | The files, verdicts, reason codes and exit codes that every batch tool shares (`run-v1`) | Programs that call the tools, and tool authors | Before reading a run from another program or adding an outcome to a tool |
 | [BATCH_TOOLS.md](BATCH_TOOLS.md) | Every command-line tool for many pictures: what you have, what you get, the command, and one worked example | Anyone with a folder of pictures or a price list | When a job repeats over many photos, sizes, stores or rows |
 | [GRAPHICS_PACK.md](GRAPHICS_PACK.md) | The list `graphics:pack` reads, and its limits | People and programs that write that list | When pictures must come out at several exact sizes |
@@ -22,7 +22,7 @@ for what is still open. The tables below identify each document's purpose and au
 | [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md) | Current-use boundary separating what ships, what is gated, and what is not promised | Users, operators, reviewers, and planners | When deciding whether a workflow is available and what authority it has now |
 | [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md) | Implemented hosted-control-plane schema, RLS, lifecycle, and opt-in project-backup boundary | Database, hosted-service, security, and operations contributors | Before changing hosted data, migrations, policies, deletion, backup, or admission behavior |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Entry point for choosing and publishing the static, hosted, or agentic artifact | Maintainers and deployment operators | First, when choosing a deployment track; continue there for static or agentic publishing |
-| [GLOSSARY.md](GLOSSARY.md) | Side-by-side definitions and owners for the project's automation vocabulary | Users, contributors, reviewers, and documentation writers | When two automation terms sound similar or a contract name needs an owner |
+| [GLOSSARY.md](GLOSSARY.md) | What the words in the code mean | Contributors | When you meet a word you do not know, or two that sound alike |
 | [HOSTED_COSTS.md](HOSTED_COSTS.md) | Dated operating-cost model and cost-control assumptions for the optional hosted control plane | Owners, operators, and budget reviewers | During hosted planning and quarterly cost review; re-check linked vendor pricing before relying on figures |
 | [HOSTED_DEPLOYMENT.md](HOSTED_DEPLOYMENT.md) | Production runbook for the Cloudflare Pages, Supabase, Stripe, SMTP, and hosted-monitoring stack | Hosted release and operations owners | After choosing the hosted track, from prerequisite setup through launch, monitoring, backup, and rollback |
 
@@ -37,20 +37,18 @@ for what is still open. The tables below identify each document's purpose and au
 | [engine-loop/](engine-loop/) | How the image engine is scored, the rules of a score, and what earlier attempts taught | People who work on the image engine | Before starting or scoring a change to the engine |
 | [generated/](generated/) | Machine-generated automation manifests, tool catalogs, commands, and sample reports | Automation integrators and maintainers | After regenerating automation artifacts or when inspecting the exact generated contract; never hand-edit these files |
 | [manual/](manual/) | Current user guidance organized by task | End users, support, product reviewers, and documentation writers | For how the shipped application behaves and how to complete a user task |
-| [readme/](readme/) | Front-page product screenshots and the showcase video (`showcase.mp4`, with its GIF teaser) for the root README, captured at 1440 × 900 with the app's built-in samples or generated, unbranded demo photos; `npm run readme:film` re-films the clips and retakes the stills | Documentation authors and release maintainers | When refreshing the root README's images; the manual's images stay in screenshots/ |
-| [screenshots/](screenshots/) | Canonical documentation images plus their capture and naming contract | Documentation authors and visual verifiers | When adding, refreshing, or citing a product screenshot |
+| [readme/](readme/) | The root README's pictures: the opening (`intro.svg`, and a still of it for readers who switched moving pictures off), short clips (animated WebP), the clip at the top (`hero.webp`), the long video it leads to (`showcase.mp4`) and the stills, filmed in the real app at 1280 × 800 with made-up, unbranded photos; `npm run readme:film` films, cuts and retakes them | Documentation authors and release maintainers | When refreshing the root README's images; the manual's images stay in screenshots/ |
+| [screenshots/](screenshots/) | The manual's pictures and how to take them again; `npm run docs:pictures` takes all of them | Documentation authors and release maintainers | When a picture is out of date, or a page needs a new one |
 
 ## Which automation document do I read?
 
-- To decide **what ships and what authority it has**, read [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md).
-- To understand **automation contracts, grammars, provider boundaries, and execution gates**, read
-  [AUTOMATION.md](AUTOMATION.md).
-- To trace **module ownership and runtime flow**, read
-  [ARCHITECTURE.md § Automation Architecture](ARCHITECTURE.md#automation-architecture).
-- To **describe a change in plain words and review the draft before keeping it**, read
-  [manual/ask.md](manual/ask.md).
-- To **run a recipe from a project and track it in Jobs**, read
-  [manual/automation-recipes.md](manual/automation-recipes.md).
+- To **say what should change** and look at the draft before you keep it: [Ask](manual/ask.md).
+- To **repeat an edit you made** on other photos: [record it](manual/automations.md).
+- To **write the steps yourself** in a file: [recipes](manual/automation-recipes.md).
+- To **work through a folder without the editor**: [batch tools](BATCH_TOOLS.md).
+- To let **a program, an AI app or a coding agent** drive the editor: [AUTOMATION.md](AUTOMATION.md).
+- To see **how it is built**: [Architecture](ARCHITECTURE.md#automation-architecture).
+- To check **what works today and what is not promised**: [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md).
 
 ## Which hosting document do I read?
 

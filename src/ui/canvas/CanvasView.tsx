@@ -25,6 +25,7 @@ import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { showDocumentEditSuccess } from './documentEditNotifications';
+import { measuredArea } from './measuredArea';
 import { showMemoryLimit } from './memoryLimitToast';
 import { canvasFillCompanion, type GeometryCompanion } from './geometryCompanion';
 import { TRIM_COPY } from './trimCopy';
@@ -2726,7 +2727,7 @@ export function CanvasView() {
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
         invalidateEffectCaches: (nodeIds) => compositor.invalidateEffectCaches(nodeIds),
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
-        captureSelectionHistogram: (layer) => compositor.captureLayerHistogram(layer, 256, 192, useEditorStore.getState().document?.selection ?? null),
+        captureSelectionHistogram: (layer) => compositor.captureLayerHistogram(layer, 256, 192, measuredArea(useEditorStore.getState().document)),
         captureCurveInput: (layerId, nodeId) => {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument ? compositor.captureCurveInput(currentDocument, layerId, nodeId) : null;
@@ -2744,7 +2745,7 @@ export function CanvasView() {
           while (!signal?.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
             await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
           }
-          return signal?.aborted ? null : compositor.captureLayerHistogramAsync(layer, 256, 192, signal, useEditorStore.getState().document?.selection ?? null);
+          return signal?.aborted ? null : compositor.captureLayerHistogramAsync(layer, 256, 192, signal, measuredArea(useEditorStore.getState().document));
         },
         captureCompositeSample: (maxEdge) => {
           const currentDocument = useEditorStore.getState().document;
@@ -8812,11 +8813,13 @@ export function CanvasView() {
               if (next !== 'remove-background') showDocumentEditSuccess(showToast, `${label} applied as an editable selection.`, state);
               if (next === 'remove-background') {
                 const chosen = useEditorStore.getState().document;
-                void import('./photoMask').then(({ findPhotoMaskTarget }) => {
+                void import('./photoMask').then(async ({ findPhotoMaskTarget }) => {
+                  const target = chosen?.selection?.bounds && useEditorStore.getState().document === chosen
+                    ? findPhotoMaskTarget(chosen, chosen.selection, compositorRef.current, showToast) : undefined;
+                  if (target === null) return;
+                  await target?.readyEdges?.();
                   const now = useEditorStore.getState();
                   if (now.document !== chosen) { showToast('The photo changed, so no mask was added. The subject is still selected.', 'info'); return; }
-                  const target = now.document?.selection?.bounds ? findPhotoMaskTarget(now.document, now.document.selection, compositorRef.current, showToast) : undefined;
-                  if (target === null) return;
                   const prepared = prepareRemoveBackgroundReview(now.document, now.resourceBridge, target);
                   if (prepared.status !== 'ready') { showToast(prepared.reason, 'info'); return; }
                   const { binding } = prepared;

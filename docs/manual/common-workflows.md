@@ -1,6 +1,6 @@
-# Recipes
+# Everyday jobs
 
-The jobs people do most, in a few steps each. Every recipe links to the page that explains more. ⌘Z takes any step back.
+The jobs people do most, in a few steps each. Each one links to the page that explains more. ⌘Z takes any step back.
 
 ## Make a photo look better in a minute
 
@@ -16,7 +16,8 @@ More: [Adjustments](adjustments.md), [Looks](presets-and-looks.md).
 
 - **A spot or a scratch:** `J`, then click the spot, or drag along the scratch.
 - **A thing:** draw around it with the Lasso (`L`), a little wider than the thing itself. Then **Edit ▸ Content-Aware Fill**.
-- **Something large, or in front of a busy background:** [Ask](ask.md) for it.
+- **Something large, or in front of a busy background:** Clone (`S`), piece by piece: ⌥-click where to copy from, then paint.
+  In versions with the [image engine](general-image-editing.md), Ask can do it for you.
 
 More: [Take something away](painting.md#take-something-away).
 
@@ -33,6 +34,8 @@ More: [Selections](selections.md), [Masks](layers.md#masks).
 ## Make a product photo ready for a shop
 
 Straight, on a white square, with a soft shadow, in one step.
+
+![A blue candle on a white square with a soft shadow, and beside it the card Shop-Ready with a switch for each thing the app did](../screenshots/shop-ready-one.webp)
 
 1. Open one product photo. A plain, light background works best.
 2. **Image ▸ Make Shop-Ready**. The app finds the product on your computer; nothing is uploaded.
@@ -75,7 +78,7 @@ More: [The same on other photos](adjustments.md#the-same-on-other-photos).
 
 ## Repair an old photo
 
-1. **Edit ▸ Find Specks…** for dust, then `J` for scratches.
+1. **Edit ▸ Find Specks…** for dust, then `J` for scratches and folds: drag once along each.
 2. **Image ▸ Auto Color** against yellowing.
 3. **Image ▸ Repair & Detail ▸ Denoise…**, gently, if the grain of the paper shows.
 

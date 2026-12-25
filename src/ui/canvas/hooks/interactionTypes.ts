@@ -444,6 +444,8 @@ export interface TransformInteraction {
   mode: 'rotate' | 'corner' | 'edge' | 'quad-move';
   /** The corner or side goes where the pointer goes, instead of scaling the layer. */
   distort?: boolean;
+  /** With `distort`: the corner at the other end of that side goes the opposite way, no keys held. */
+  perspective?: boolean;
   lockAspect?: boolean;
   layerId: string;
   before: EditorDocument;

@@ -425,6 +425,9 @@ describe('histogram', () => {
       const weights = selectionSampleWeights({ id: 's', width: 2, height: 6, data, bounds: null, feather: 0 }, 2, 2, grid(2, 2, { x: 0, y: 2 }));
 
       expect(Array.from(weights ?? [])).toEqual([1, 1, 0, 0]);
+      // Nothing selected in a 2x3 document: the row of the layer that a crop left outside does not count.
+      const cropped = selectionSampleWeights({ id: 'canvas', width: 2, height: 3, data: new Float32Array(0), bounds: null, feather: 0 }, 2, 2, grid(2, 2, { x: 0, y: 2 }));
+      expect(Array.from(cropped ?? [])).toEqual([1, 1, 0, 0]);
     });
 
     it('keeps transparent selected pixels out and reports zero when nothing opaque is selected', () => {

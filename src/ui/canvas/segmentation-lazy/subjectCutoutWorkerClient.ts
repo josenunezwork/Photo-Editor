@@ -3,6 +3,7 @@ import { createLiteRtWorker } from './createLiteRtWorker';
 import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
+import type { CutoutEdgeJob, CutoutEdgeTile } from '@/lib/selection/cutoutEdgeColor';
 import type { FoundSubject, SubjectFinishPorts } from '@/lib/selection/subjectFinish';
 import type { ThingCutOut } from '@/lib/selection/thingUnderClick';
 import {
@@ -21,6 +22,7 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'people-check'; frame: { width: number; height: number; rgba: Uint8Array } }
   | { kind: 'finish'; width: number; height: number; preview: PointObjectSample; found: FoundSubject | null }
   | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean }
+  | { kind: 'edge'; job: CutoutEdgeJob }
 );
 export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; faceUnchecked?: true; refusalReason?: SubjectCutoutRefusalReason | null; busyScene?: BusySubjectSceneEvidence; personMatte?: Uint8Array | null }
@@ -29,6 +31,7 @@ export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; kind: 'people-check'; verdict: 'detected' | 'clear' }
   | { ok: true; kind: 'finish'; found: FoundSubject | null }
   | { ok: true; kind: 'thing'; thing: ThingCutOut | null }
+  | { ok: true; kind: 'edge'; tiles: CutoutEdgeTile[] }
   | ({ ok: true; kind: 'finish-ask' } & SubjectFinishAsk)
   | { ok: false; error: string }
 );
@@ -265,6 +268,30 @@ export async function runSubjectFinishWorker(found: FoundSubject | null, width: 
     if (data.ok && 'kind' in data && data.kind === 'finish') resolve(data.found);
     else reject(new Error(data.ok ? 'subject-cutout-unavailable' : data.error));
   }, answerFrom(ports));
+}
+
+/** The same for a finder that works out of sight, with the page taking the last look where no worker runs. */
+export async function finishSubject(found: FoundSubject | null, width: number, height: number, ports: SubjectFinishPorts, signal: AbortSignal): Promise<FoundSubject | null> {
+  if (typeof Worker !== 'undefined') {
+    try { return await runSubjectFinishWorker(found, width, height, ports, signal); } catch { if (signal.aborted) return found; }
+  }
+  const { finishFoundSubject } = await import('@/lib/selection/subjectFinish');
+  return finishFoundSubject(found, width, height, ports);
+}
+
+/**
+ * `cutoutEdge` in the worker. The job's pixels go there for good; its selection, which the document holds, is copied.
+ * Nothing cancels it: ending the worker for a panel that was closed would cost the model it has loaded.
+ */
+export function runCutoutEdgeWorker({ kept, photo, ...rest }: CutoutEdgeJob): Promise<CutoutEdgeTile[]> {
+  const pixels = transferableSample(photo), mask = 'mask' in kept ? transferableSample(kept.mask) : null;
+  return post<CutoutEdgeTile[]>(cutoutLane, (id, wasmUrl) => ({
+    request: { id, wasmUrl, kind: 'edge', job: { ...rest, photo: pixels, kept: mask ? { mask } : kept } },
+    transfer: mask ? [pixels.data.buffer, mask.data.buffer] : [pixels.data.buffer],
+  }), new AbortController().signal, (data, resolve, reject) => {
+    if (data.ok && 'kind' in data && data.kind === 'edge') resolve(data.tiles);
+    else reject(new Error(data.ok ? 'subject-cutout-unavailable' : data.error));
+  });
 }
 
 /** The thing under a click at `x`, `y` (0 to 1), and what it stands on (`cutThingUnderClick`), in the worker as well. */

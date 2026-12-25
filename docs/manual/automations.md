@@ -5,7 +5,7 @@ Do an edit once, save it, and let the app repeat it on a whole project or a fold
 For one look on many product photos (background, size, room around the product) you do not need to record anything: a
 [project](project-hub.md#give-every-photo-the-same-look) does that by itself.
 
-See it: [a short film of recording an edit and running it on a project](../readme/record-automation.gif).
+See it: [a short film of recording an edit and running it on a project](../readme/record-automation.webp).
 
 ## Record
 
@@ -27,7 +27,10 @@ You can keep 50 automations. **Save to File…** writes one to a file, for anoth
 
 Open the project and choose **Project options ▸ Run Automation…**.
 
-- **Try on One Photo** shows one photo before and after. Then run it on the rest.
+![Run Automation with three samples, a mug, a cushion and a bowl, each before and after the edit to black and white](../screenshots/automation-samples.webp)
+
+- First you see it before and after on samples. Some automations take one (**Try on One Photo**), others up to three that
+  you pick and mark **Looks right**. Then run it on the rest.
 - **Stop** ends the run and keeps the finished photos.
 - Photos the automation could not handle safely are held back with the reason, such as "Has a person" or "Found more than
   one product".
