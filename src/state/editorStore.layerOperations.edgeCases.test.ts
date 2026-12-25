@@ -1145,6 +1145,7 @@ describe('editorStore.backgroundReplacement', () => {
     setLayerPixelBoundsReader(() => ({ x: 0, y: 0, w: 1600, h: 1000 }));
     try {
       expect(layerShowsInSelection(document, 'frame', box(0, 0, 700, 500))).toBe(true);
+      expect(layerShowsInSelection(document, 'frame', box(4, 4, 700, 500))).toBe(true);
       expect(layerShowsInSelection(document, 'frame', box(100, 100, 1500, 900))).toBe(false);
     } finally {
       setLayerAlphaReader(null);
