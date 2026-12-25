@@ -28,7 +28,8 @@ away later, and the photo below stays as it was. The **Layers** panel lists the 
 Right-click a row for everything that can be done with it.
 
 **Several at once.** ⇧-click takes all rows up to that one, ⌘-click adds or removes one, and ⌥⌘A takes every layer.
-Opacity, blend mode, eye, lock, label, moving, duplicating and deleting then act on all of them.
+Opacity, blend mode, eye, lock, label, moving, duplicating and deleting then act on all of them. On the photo, a drag
+from any of them moves them all, and a click on one chooses that one alone.
 
 ## Kinds of layers
 
