@@ -19,7 +19,7 @@ for what is still open. The tables below identify each document's purpose and au
 | [GRAPHICS_PACK.md](GRAPHICS_PACK.md) | The list `graphics:pack` reads, and its limits | People and programs that write that list | When pictures must come out at several exact sizes |
 | [SAM_LOCAL_SETUP.md](SAM_LOCAL_SETUP.md) | Optional local SAM 3.1 installation and reviewed object-selection workflow | Mac users and local worker operators | When connecting native SAM inference to the agentic editor |
 | [OUTLINE_LOCAL_SETUP.md](OUTLINE_LOCAL_SETUP.md) | Optional second outline model for command-line batches, and its licence | People who run batches | When a batch holds photos because it could not outline the product |
-| [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md) | Current-use boundary separating what ships, what is gated, and what is not promised | Users, operators, reviewers, and planners | When deciding whether a workflow is available and what authority it has now |
+| [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md) | "Can it…?", answered yes, in part or no: files, editing, print, many photos, Ask, where it runs | Anyone who wonders if the app fits a job | Before you start with it, and before you promise something to a client |
 | [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md) | Implemented hosted-control-plane schema, RLS, lifecycle, and opt-in project-backup boundary | Database, hosted-service, security, and operations contributors | Before changing hosted data, migrations, policies, deletion, backup, or admission behavior |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Entry point for choosing and publishing the static, hosted, or agentic artifact | Maintainers and deployment operators | First, when choosing a deployment track; continue there for static or agentic publishing |
 | [GLOSSARY.md](GLOSSARY.md) | What the words in the code mean | Contributors | When you meet a word you do not know, or two that sound alike |
@@ -48,7 +48,7 @@ for what is still open. The tables below identify each document's purpose and au
 - To **work through a folder without the editor**: [batch tools](BATCH_TOOLS.md).
 - To let **a program, an AI app or a coding agent** drive the editor: [AUTOMATION.md](AUTOMATION.md).
 - To see **how it is built**: [Architecture](ARCHITECTURE.md#automation-architecture).
-- To check **what works today and what is not promised**: [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md).
+- To check **what the app can do, and what not**: [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md).
 
 ## Which hosting document do I read?
 
@@ -64,8 +64,7 @@ for what is still open. The tables below identify each document's purpose and au
 ## What is kept here, and what is in git
 
 The manual and the pages for contributors describe the app as it is today. Check them
-against the source and the tests when you edit them. The
-[capability matrix](CAPABILITY_MATRIX.md) separates what ships from what is only proposed.
+against the app and the source when you edit them.
 
 Finished plans, work orders, reports and their evidence are not kept in the repo. The last commit that has them
 all is `b97b12a577` (25 December 2026): `git ls-tree -r --name-only b97b12a577 .codex docs/plan` lists folders of it and
