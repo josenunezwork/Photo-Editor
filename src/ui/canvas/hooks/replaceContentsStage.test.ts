@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRasterLayer } from '@/model/Layer';
+import { carryHidingMask, hiddenSide, outlinedThing, standInPlace } from './replaceContentsCutOut';
 import { stageReplaceContents } from './replaceContentsStage';
 
 const raw = (width: number, height: number, role: 'resource-color' | 'resource-mask', value: number) => ({
@@ -72,4 +73,28 @@ describe('replacement staging', () => {
     expect(resources.get(layer.id)).toBe(before);
   });
 
+});
+
+describe('swapping the thing in a cut-out', () => {
+  it('stands the new thing on the old feet at the old height, and what hid the old one hides it at the same place', () => {
+    const target = createRasterLayer({ name: 'Product', width: 10, height: 20, offset: { x: 100, y: 50 }, hasMask: true });
+    // Something stands in front of the right half of the old thing, which fills its picture: photo columns 105 to 109.
+    const mask = { width: 10, height: 20, data: new Uint8Array(10 * 20 * 4).map((_, at) => (at >> 2) % 10 < 5 ? 255 : 0) };
+    const old = { x: 0, y: 0, w: 10, h: 20 }, next = { w: 40, h: 40 }, side = hiddenSide(target, mask, old);
+    expect(side).toBe(1);
+    // The new thing is wider, inside a wide photo: it grows to the free side.
+    const place = standInPlace(target, old, next, { x: 10, y: 10, w: 20, h: 20 }, side);
+    expect(place).toMatchObject({ size: { w: 40, h: 40 }, offset: { x: 80, y: 40 } });
+    const carried = carryHidingMask(target, mask, next, place);
+    expect([90, 104, 105, 109].map((x) => carried[(60 - 40) * 40 + x - 80])).toEqual([1, 1, 0, 0]);
+  });
+
+  it('takes an outline for a cut-out, and leaves a circle, a fade and a hidden side alone', () => {
+    const find = (cover: (x: number, y: number) => number) => outlinedThing(40, 40, (at) => cover(at % 40, Math.floor(at / 40)), true);
+    const chair = (x: number, y: number) => (x >= 10 && x < 30 && y >= 5 && y < 30) || (x >= 10 && x < 14 && y < 36 && y >= 5) ? 1 : 0;
+    expect(find(chair)).toEqual({ x: 10, y: 5, w: 20, h: 31 });
+    expect(find((x, y) => (x - 19.5) ** 2 + (y - 19.5) ** 2 < 225 ? 1 : 0)).toBeNull();
+    expect(find((x) => x / 39)).toBeNull();
+    expect(find((x, y) => x > 25 + y / 8 ? 0 : 1)).toBeNull();
+  });
 });

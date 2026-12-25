@@ -286,7 +286,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     layer.text = text;
     const edge = Math.round(Math.min(document.width, document.height) * TEXT_EDGE_SHARE);
     sessionRef.current = { ...createTextDraftSession(text, { start: 0, end: text.content.length, direction: 'forward' }, readable, style),
-      edges: { left: edge, right: document.width - edge } };
+      edges: { left: edge, top: edge, right: document.width - edge, bottom: document.height - edge } };
     setEdit({ bounds: { x: text.x, y: text.y, w: text.boxWidth ?? 160, h: text.boxHeight ?? text.fontSize * text.lineHeight },
       baseContent: text.content, baseRevision: document.revision, currentText: text, documentId: document.id,
       expectedDocument: document, draft: text.content, layerId: layer.id, original: text.content, readable, splices: [], newLayer: layer });
