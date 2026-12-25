@@ -1080,6 +1080,28 @@ describe('editorStore.backgroundReplacement', () => {
     expect(useEditorStore.getState().document).toBe(state.document);
   });
 
+  it('gives the ground under a cut-out a new color in its place, cleans the edge, and Undo brings both back', () => {
+    const { before, source, subject, bridge, resource } = fixture();
+    expect(before.replaceLayerBackground(source, resource, subject, '#ffffff')).toBe(true);
+    const white = useEditorStore.getState().document!, [ground, photo] = white.layers;
+    const old = [{ old: true }], rect = { x: 0, y: 0, w: 2, h: 2 }, pixels = new Uint8Array(16).fill(9);
+    const edge = { copyLayer: vi.fn(), replaceLayer: vi.fn(), captureDrawableTiles: vi.fn(() => old), restoreDrawableTiles: vi.fn(), applyImageRegion: vi.fn(() => true) };
+    Object.assign(bridge, edge);
+    const target = { layer: photo!, document: white, copiesBelow: [], ground: ground!, edges: () => [{ layerId: photo!.id, size: { w: 2, h: 2 }, tiles: [{ rect, pixels }] }] };
+    expect(useEditorStore.getState().replaceLayerBackground(white, resource, null, '#102030', target)).toBe(true);
+    const blue = useEditorStore.getState().document!;
+    expect(blue.layers).toHaveLength(2);
+    expect(blue.layers[0]).toMatchObject({ name: ground!.name });
+    expect(blue.layers[1]).toBe(photo);
+    expect(bridge.disposeLayer).toHaveBeenCalledWith(ground!.id);
+    expect(edge.applyImageRegion).toHaveBeenCalledWith(photo!.id, 'layer', photo!.id, 2, 2, rect, pixels, 1, true);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(white);
+    expect(edge.restoreDrawableTiles).toHaveBeenCalledWith(photo!.id, 'layer', old);
+    expect(edge.replaceLayer).toHaveBeenCalledWith(edge.copyLayer.mock.calls.at(-1)![1], ground!.id);
+    expect(bridge.disposeLayer).toHaveBeenCalledWith(blue.layers[0]!.id);
+  });
+
   it('masks a photo of several layers as one group, whichever layer is selected, and Undo restores the stack', () => {
     const { subject, bridge, resource } = fixture();
     const photoId = useEditorStore.getState().document!.layers[0]!.id;

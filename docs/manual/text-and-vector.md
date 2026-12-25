@@ -32,8 +32,8 @@ model.
 
 Consequences worth knowing before you start:
 
-- **Point text and text boxes are distinct.** Point text has no fixed box and breaks only at typed
-  newlines. Set **Box width** and **Box height** in the Adjust panel to make a bounded text box; its width wraps
+- **Point text and text boxes are distinct.** Point text has no fixed box and breaks at typed
+  newlines; when a line would run off the photo, the text becomes a box that ends at the photo's edge. Set **Box width** and **Box height** in the Adjust panel to make a bounded text box; its width wraps
   words, and **Visible**, **Clip**, or **Auto-fit** controls overflow. **Remove Text Box** removes
   that box.
 - **`y` is the top of the first line**, not a baseline. Each following line sits
@@ -218,7 +218,7 @@ Controls, in order:
 - **Caps** — As typed, All caps, or Small caps. Caps changes only what is painted; the stored text
   keeps its own case, so it can be turned back off without retyping.
 - **Type styles** — a collapsible disclosure; see below.
-- **Developer handoff** — a collapsible disclosure; see below.
+- **Developer handoff** — a collapsible disclosure, in Pro only; see below.
 
 Two behaviors are easy to trip over and are worth stating plainly:
 
@@ -471,7 +471,7 @@ command produces no selection and no History entry.
 
 ## Developer handoff: copying type as code
 
-The Adjust panel's **Developer handoff** disclosure previews and copies the selected text layer
+In Pro, the Adjust panel's **Developer handoff** disclosure previews and copies the selected text layer
 in five formats. Its summary line shows what you are about to get: the literal string
 `literal content` for Text, or the generated CSS selector for the others.
 

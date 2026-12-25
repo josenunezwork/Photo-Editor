@@ -3,8 +3,10 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { assessProjectSampleSubject } from '@/lib/library/projectPhotoPrepSubject';
+import { mendOutline } from '@/lib/marketplace/outlineFromPhoto';
 import type { LibraryProject } from '@/lib/library/types';
 import { SAMPLE_PRODUCT_SPECS } from '@/ui/hub/hubSampleProductSpecs';
 import { sampleProductPixels } from '@/ui/hub/hubSampleProducts.testFixture';
@@ -160,6 +162,8 @@ describe('the sample project, with a counted network', () => {
     for (const [id, photo] of photos) {
       const evidence = await browserProjectMethodSubjectEvidence(definition, photo as LocalMethodSource);
       expect(evidence?.refusalReason ?? null, id).toBeNull();
+      // A cut-out that takes in the drawn shadow is refused afterwards, and the sample project cannot take its own look.
+      expect(mendOutline(photo, deriveClassicalSubject(photo).evidence.alpha!, [255, 255, 255]), id).toMatchObject({ held: null });
     }
     expect(device.modelRequests()).toBe(0);
   }, 60_000);

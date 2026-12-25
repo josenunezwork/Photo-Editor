@@ -40,8 +40,10 @@ function useUntouchedProductPhoto(wanted: boolean): boolean {
     const look = async () => {
       const { looksLikeProductPhoto } = await import('@/ui/canvas/shop-ready-lazy/measureShopReady');
       const { document, resourceBridge } = useEditorStore.getState();
-      const sample = !gone && document?.id === id ? resourceBridge?.captureCompositeSample(160) : null;
-      if (sample) setProduct(looksLikeProductPhoto(sample) ? id : null);
+      if (gone || document?.id !== id) return;
+      // Without a wait: the photo's pixels may still be on their way to the graphics card.
+      const sample = resourceBridge?.captureCompositeSampleAsync ? await resourceBridge.captureCompositeSampleAsync(160) : resourceBridge?.captureCompositeSample(160);
+      if (sample && !gone) setProduct(looksLikeProductPhoto(sample) ? id : null);
     };
     // The photo and the tools come first.
     const timer = window.setTimeout(() => { look().catch(() => { /* Only the offer is missing; the menu has the command. */ }); }, 400);

@@ -2,4 +2,4 @@
 3000 src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts
 4939 src/ui/canvas/hooks/useDocumentIO.ts
 7813 src/ui/canvas/hooks/useCanvasInteraction.ts
-9092 src/ui/canvas/CanvasView.tsx
+8980 src/ui/canvas/CanvasView.tsx
