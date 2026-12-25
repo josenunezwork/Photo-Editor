@@ -1386,7 +1386,7 @@ export function LayersPanel() {
   }, []);
   const { draggingLayerIds, dropIndicator, dropCopies, dropRefusedLayerId, dragFeedback, dropAction, startLayerDrag, overLayerDrag, dropLayerDrag,
     overLayerListEnd, dropLayerListEnd, overLayerDropAction, dropOnLayerAction, retireLayerDrag, clearLayerDragHover } = useLayerDragWorkflow(
-    document, layerFilterKey, layerFilterActive || layerSearch.trim().length > 0, panelRef, layerListRef, selectionAnchorRef,
+    document, layers, layerFilterKey, layerFilterActive || layerSearch.trim().length > 0, panelRef, layerListRef, selectionAnchorRef,
     publishLayerDragNotice, reorderLayer, (targetId, position) => useEditorStore.getState().duplicateActiveLayer({ dropAt: { targetId, position } }),
     springOpen,
   );
@@ -1778,6 +1778,14 @@ export function LayersPanel() {
   const handleLayerKeyDown = (layerId: string, event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) {
       moveFromLayerRowCell(event);
+      return;
+    }
+
+    if (event.key === 'Escape' && layerFilterActive) {
+      event.preventDefault();
+      hideFindLayers();
+      setRestoreFilterDisclosureFocus(false);
+      focusLayerRow(layerId);
       return;
     }
 
@@ -3427,7 +3435,7 @@ const LayerRow = memo(function LayerRow({
   // eye on one of its descendants promises pixels that are never drawn. The
   // closed-eye case already reads correctly, so only an open eye is annotated.
   const blockedByGroup = layer.visible && blockingGroupName !== null;
-  const rowMeta = layerRowMetaText(layer, groupChildCount, { allowEmpty: true, blockedByGroup, omitDefaults: true, omitLabeledColor: true });
+  const rowMeta = layerRowMetaText(layer, groupChildCount, { allowEmpty: true, blockedByGroup, omitDefaults: true, omitLabeledColor: true, sayUnlessNamed: layer.name });
   // The name stays the row's name; what the eye, padlock and gray line show is its description.
   const rowDescription = [
     layer.visible ? '' : 'Hidden',
@@ -3615,7 +3623,7 @@ const LayerRow = memo(function LayerRow({
                   <Type aria-hidden="true" className="h-4 w-4 text-primary" />
                 ) : thumbnailLayer ? (
                   <>
-                    <LayerRowPicture src={thumbnailLayer} />
+                    <LayerRowPicture layer={settledLayer} src={thumbnailLayer} />
                     {layer.vector ? (
                       <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 z-10 grid h-3.5 w-3.5 place-items-center rounded-tl bg-elevated text-primary">
                         <Shapes className="h-2.5 w-2.5" />
