@@ -6,7 +6,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import type { ColorLabelId } from '@/driver/driverApi';
 import { driverAnchorSelector, type DriverAnchorId } from '@/driver/driverAnchors';
-import { emptyRunEvents, launchDriveBrowser, Pointer, readSample, sliderTrackBox, type Box, type DriveBrowser, type RunEvents } from '../drive/lib';
+import { easedPath, emptyRunEvents, launchDriveBrowser, Pointer, readSample, sliderTrackBox, type Box, type DriveBrowser, type DriveMouse, type RunEvents } from '../drive/lib';
 import { seedLocalModels } from './models';
 import { readPhoto } from './photos';
 
@@ -26,6 +26,26 @@ export type Target = Locator | { readonly x: number; readonly y: number };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** A filmed hand keeps its time: on a busy machine it leaves out the points it is late for, or its drags would grow longer. */
+class Hand extends Pointer {
+  constructor(private readonly own: DriveMouse, start: { readonly x: number; readonly y: number }) {
+    super(own, undefined, start);
+  }
+
+  override async to(x: number, y: number, ms = 600): Promise<void> {
+    if (ms <= 0) { await super.to(x, y, 0); return; }
+    const path = easedPath({ x: this.x, y: this.y }, { x, y }, ms);
+    const start = Date.now();
+    for (let index = 0; index < path.length; index += 1) {
+      index = Math.min(path.length - 1, Math.max(index, Math.floor(((Date.now() - start) * path.length) / ms)));
+      await this.own.move(path[index]!.x, path[index]!.y);
+      await sleep(Math.max(0, start + (ms * (index + 1)) / path.length - Date.now()));
+    }
+    this.x = x;
+    this.y = y;
+  }
+}
+
 export class Stage {
   readonly pointer: Pointer;
   readonly page: Page;
@@ -35,7 +55,7 @@ export class Stage {
 
   private constructor(private readonly browser: DriveBrowser, private readonly events: RunEvents, readonly options: StageOptions) {
     this.page = browser.page;
-    this.pointer = new Pointer(browser.page.mouse, undefined, { x: options.width * 0.5, y: options.height * 0.62 });
+    this.pointer = new Hand(browser.page.mouse, { x: options.width * 0.5, y: options.height * 0.62 });
   }
 
   static async open(options: StageOptions): Promise<Stage> {
