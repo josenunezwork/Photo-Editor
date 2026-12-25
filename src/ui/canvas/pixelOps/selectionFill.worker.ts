@@ -1,6 +1,5 @@
-import { keepToPlainSurround } from '@/lib/fill/plainSurround';
+import { fillContentAware } from '@/lib/fill/contentAwareFill';
 import { fillSmooth } from '@/lib/fill/smoothFill';
-import { fillTexture } from '@/lib/fill/textureFill';
 import { loadTextureFillWasm } from '@/lib/fill/textureFillWasm';
 
 import type { SelectionFillWorkerRequest, SelectionFillWorkerResponse } from './selectionFillWorkerProtocol';
@@ -18,12 +17,7 @@ scope.onmessage = async (event) => {
     const native = await loadTextureFillWasm();
     const options = { seed: 1, native, onProgress: (fraction: number) => scope.postMessage({ kind: 'progress', fraction }) };
     // A surround too thin to hold one clean patch still has colours to carry across.
-    let filled: Uint8ClampedArray | null = null;
-    if (kind === 'texture') {
-      const plain = keepToPlainSurround(image, roles);
-      filled = (plain && fillTexture(image, plain, options)) ?? fillTexture(image, roles, options);
-    }
-    filled ??= fillSmooth(image, roles, options);
+    const filled = (kind === 'texture' ? fillContentAware(image, roles, options) : null) ?? fillSmooth(image, roles, options);
     if (!filled) { scope.postMessage({ kind: 'no-surround' }); return; }
     const buffer = filled.buffer as ArrayBuffer;
     scope.postMessage({ kind: 'done', pixels: buffer }, [buffer]);

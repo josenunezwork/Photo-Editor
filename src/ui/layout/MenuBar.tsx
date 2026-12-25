@@ -129,6 +129,7 @@ import { includeAutomationInWorkspaceReset } from '@/ui/layout/menuBar/workspace
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
+import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
@@ -755,6 +756,7 @@ export function MenuBar() {
           .slice(0, activeLayerIndex)
           .some((layer) => layer.parentId === activeLayer.parentId && hasPhotoColors(layer))
       : false;
+  const hasSizeNews = useSizeNews((state) => state.from !== null);
   const hasMatchColorReference = hasOtherPhotoTab || Boolean(document?.layers.some(
     layer => hasPhotoColors(layer) && layer.id !== activeLayer?.id,
   ));
@@ -2023,7 +2025,7 @@ export function MenuBar() {
       imageMenu({
         actions, activeLayer, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
         bakedFilterAvailability, bakedFilterRefusal, canAddEffect, canCutPixels, flipDocument, hasDocument,
-        hasMatchColorReference, hasRasterBelow, hasSelection, menuEffectPreview, cropToSelection,
+        hasMatchColorReference, hasRasterBelow, hasSelection, hasSizeNews, menuEffectPreview, cropToSelection,
         openFilterDialog, flattenImage, opItemsForCategories, paletteDisabledReason, rotateDocument,
         setCanvasDialogOpen, setCasDialogOpen, setRotateDialogOpen, setScaleDialogOpen, setTrimDialogOpen,
       }),
@@ -2117,7 +2119,7 @@ export function MenuBar() {
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
     canCropPixelLayerToSelection, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
-    canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference,
+    canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference, hasSizeNews,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
     canRedo, canRedoStep, canReselect, canTextToSelection, canUndo, canUndoStep, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
     clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, compareEffectsEnabled,

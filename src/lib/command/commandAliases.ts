@@ -85,6 +85,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'make marketplace-ready images': 'marketplace amazon etsy ebay walmart shopify product listing catalog packshot white background batch',
   'canvas size': 'resize extend border dimensions padding',
   'same in another size': 'banner story square portrait post other sizes resize for social instagram adapt layout magic',
+  'update sizes': 'sync linked sizes bring change to all square story banner everywhere same change propagate',
   'flip horizontal': 'mirror reflect',
   'flip vertical': 'mirror reflect',
   'rotate 90° cw': 'turn orientation clockwise right cw',

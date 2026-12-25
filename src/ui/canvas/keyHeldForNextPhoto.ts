@@ -5,17 +5,21 @@ import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 import { toolIdForKey } from '@/model/toolRegistry';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
+import { arrivingPhotoShows, holdClick, type HeldClick } from '@/ui/canvas/clickHeldForNextPhoto';
 
 /**
  * Changing to another photo takes a moment, and presses must not reach the photo that is leaving. This is the one place that
  * decides what becomes of them. Keys wait here and are pressed again, in order, once the new photo is in front: tool letters,
  * the view, brush and color keys, Select All and a pasted picture, whose files must be read while its event lives and which
  * takes the place of what waited. An edit, Undo and Redo wait for the one photo that was on its way at the press and count for
- * no other. So does Save, which nothing pressed after it takes away: saved a moment later is still saved. What cannot wait,
- * such as a stroke or a click, is refused, and the caller says so: nothing is lost without a word.
+ * no other, and so does a click on that photo's picture. So does Save, which nothing pressed after it takes away: saved a
+ * moment later is still saved. What cannot wait, such as a stroke, is refused, and the caller says so: nothing is lost without
+ * a word. An edit pressed after it is refused too, also when the change is over by then: it would hit what was chosen before.
  */
 const HELD_KEY_MS = 8000;
 const CHANGE_NOTED_MS = 200;
+/** As long as the notice of the refused press stands. */
+const EDITS_REFUSED_MS = NOTICE_KINDS.info.delayMs;
 /** Zoom to fit, 100%, closer and farther. */
 const ZOOM_KEYS = '01=+-';
 /** Swap and default colors, full screen, Before and After and Two Up, brush size and hardness. */
@@ -24,10 +28,13 @@ const VIEW_AND_BRUSH_KEYS = ['x', 'd', 'f', 'y', 'Y', '[', ']', '{', '}'];
 /** Files, the clipboard and the app itself: too late, or without the press that allows them, these do something else. */
 const COMMANDS_THAT_CANNOT_WAIT = 'ckmnopqrstvwx,';
 
-interface WaitingKey { readonly at: number; readonly press: () => void; readonly onlyTabId?: string; readonly isSave?: boolean }
-let held: WaitingKey[] = [];
-/** When a click or a stroke was last refused. It may have chosen a layer, so an edit after it cannot wait for the old one. */
+/** `press` answers false when it could not be made after all. */
+interface WaitingPress { readonly at: number; readonly press: () => boolean; readonly onlyTabId?: string; readonly isSave?: boolean; readonly click?: HeldClick }
+let held: WaitingPress[] = [];
+/** When a press was last refused during this change: an edit after it cannot wait for the photo it was to change first. */
 let refusedAt = null as number | null;
+/** When a click or a stroke was last lost, or an edit because of it. The click may have been there to choose another layer. */
+let clickLostAt = null as number | null;
 let leavingPhotoId: string | null = null;
 
 const keyboardTarget = (): EventTarget => document.activeElement ?? document.body;
@@ -43,6 +50,7 @@ export function notePhotoLeaving(): void {
   const begun = performance.now() - CHANGE_NOTED_MS;
   held = held.filter(({ at, isSave: saves }) => saves || at >= begun);
   if (refusedAt !== null && refusedAt < begun) refusedAt = null;
+  if (clickLostAt !== null && clickLostAt < begun) clickLostAt = null;
   leavingPhotoId = useEditorStore.getState().document?.id ?? null;
 }
 
@@ -50,6 +58,11 @@ const isOverCanvas = ({ clientX: x, clientY: y }: MouseEvent): boolean => {
   const box = document.getElementById('canvas-workspace')?.getBoundingClientRect();
   return box !== undefined && x >= box.left && x < box.right && y >= box.top && y < box.bottom;
 };
+
+/** A key that means the same on whichever photo comes: a tool letter, the view, a brush or color key, Select All. */
+const isForAnyPhoto = ({ altKey, key, shiftKey }: KeyboardEvent, command: boolean): boolean =>
+  !altKey && (command ? (!shiftKey && key.toLowerCase() === 'a') || ZOOM_KEYS.includes(key)
+    : toolIdForKey(key.toLowerCase(), shiftKey) !== null || VIEW_AND_BRUSH_KEYS.includes(key));
 
 /** An edit by key: Fill, Delete, a nudge, an opacity digit, and the chords for layers, selections and adjustments. */
 function isEdit({ altKey, code, key }: KeyboardEvent, command: boolean): boolean {
@@ -61,10 +74,11 @@ function isEdit({ altKey, code, key }: KeyboardEvent, command: boolean): boolean
 const isSave = ({ altKey, ctrlKey, key, metaKey, shiftKey }: KeyboardEvent): boolean =>
   (metaKey || ctrlKey) && !altKey && !shiftKey && key.toLowerCase() === 's';
 
-const again = ({ altKey, code, ctrlKey, key, metaKey, shiftKey }: KeyboardEvent) => (): void => {
+const again = ({ altKey, code, ctrlKey, key, metaKey, shiftKey }: KeyboardEvent) => (): boolean => {
   for (const type of ['keydown', 'keyup']) {
     keyboardTarget().dispatchEvent(new KeyboardEvent(type, { altKey, bubbles: true, cancelable: true, code, ctrlKey, key, metaKey, shiftKey }));
   }
+  return true;
 };
 
 function holdSave(event: KeyboardEvent, isBeingWritten: (documentId: string) => boolean): boolean {
@@ -81,21 +95,34 @@ function holdSave(event: KeyboardEvent, isBeingWritten: (documentId: string) => 
 
 /** Takes a press made during a photo change. True when it is lost, or made an edit that waited lost, and must be spoken of. */
 export function holdKeyForNextPhoto(event: Event, isBeingWritten: (documentId: string) => boolean): boolean {
-  const wait = (press: () => void, onlyTabId?: string) => { held.push({ at: performance.now(), press, onlyTabId }); return false; };
+  const { arrivingTabId } = useDocumentTabsStore.getState();
+  const wait = (press: () => boolean, onlyTabId?: string, click?: HeldClick) => { held.push({ at: performance.now(), press, onlyTabId, click }); return false; };
   const dropAllButSave = () => { held = held.filter((key) => key.isSave); };
-  const refuse = () => { dropAllButSave(); refusedAt = performance.now(); return true; };
+  const refuse = () => {
+    refusedAt = performance.now();
+    if (event instanceof MouseEvent || held.some(({ click }) => click)) clickLostAt = refusedAt;
+    dropAllButSave();
+    return true;
+  };
   if (useEditorStore.getState().hubOpen) { held = []; return false; }
-  // A press is newer than what was waiting.
   if (event.type === 'pointerdown') {
-    if (event instanceof MouseEvent && isOverCanvas(event)) return refuse();
+    if (event instanceof MouseEvent && isOverCanvas(event)) {
+      const click = arrivingTabId !== null && arrivingPhotoShows() ? holdClick(event as PointerEvent) : null;
+      if (arrivingTabId === null || !click) return refuse();
+      refusedAt = null;
+      clickLostAt = null;
+      return wait(click.press, arrivingTabId, click);
+    }
+    // A press beside the photo is newer than what was waiting.
     const losesEdit = held.some((key) => key.onlyTabId !== undefined && !key.isSave);
     dropAllButSave();
     return losesEdit;
   }
+  if (event.type === 'click' && held.filter(({ click }) => click).at(-1)?.click?.end(event as MouseEvent)) return false;
   if (event.type === 'click' || event.type === 'contextmenu') return refuse();
   if (event instanceof KeyboardEvent && event.type === 'keydown' && isSave(event)) return holdSave(event, isBeingWritten);
   if (isEditableTarget(keyboardTarget())) return false;
-  if (event instanceof ClipboardEvent && event.type === 'paste') {
+  if (event.type === 'paste' && event instanceof ClipboardEvent) {
     const files = Array.from(event.clipboardData?.files ?? []);
     // With a copy still being written the event carries the picture before it.
     if (files.length === 0 || imageCopyInProgress()) return true;
@@ -104,21 +131,28 @@ export function holdKeyForNextPhoto(event: Event, isBeingWritten: (documentId: s
       const clipboardData = new DataTransfer();
       for (const file of files) clipboardData.items.add(file);
       keyboardTarget().dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+      return true;
     });
   }
   if (!(event instanceof KeyboardEvent) || event.type !== 'keydown' || event.repeat || event.isComposing) return false;
   // A chord's own Cmd, and Cmd+V ahead of its paste, say nothing yet.
   if (['Meta', 'Control', 'Shift', 'Alt'].includes(event.key) || isPasteChord(event)) return false;
-  const { altKey, ctrlKey, key, metaKey, shiftKey } = event;
-  const command = metaKey || ctrlKey;
-  const pressAgain = again(event);
-  if (!altKey && (command ? (!shiftKey && key.toLowerCase() === 'a') || ZOOM_KEYS.includes(key)
-    : toolIdForKey(key.toLowerCase(), shiftKey) !== null || VIEW_AND_BRUSH_KEYS.includes(key))) return wait(pressAgain);
-  if (isEdit(event, command)) {
-    const { arrivingTabId } = useDocumentTabsStore.getState();
-    return arrivingTabId === null || refusedAt !== null ? refuse() : wait(pressAgain, arrivingTabId);
-  }
-  return command && key.length === 1 ? refuse() : false;
+  const command = event.metaKey || event.ctrlKey;
+  if (isForAnyPhoto(event, command)) return wait(again(event));
+  if (isEdit(event, command)) return arrivingTabId === null || refusedAt !== null ? refuse() : wait(again(event), arrivingTabId);
+  return command && event.key.length === 1 ? refuse() : false;
+}
+
+/** For a press made while no change runs. True for an edit that must go no further, because the click before it was lost. */
+export function isEditAfterLostClick(event: Event): boolean {
+  if (event.type === 'pointerdown') clickLostAt = null;
+  if (clickLostAt === null || performance.now() - clickLostAt > EDITS_REFUSED_MS) return false;
+  if (!(event instanceof KeyboardEvent) || event.type !== 'keydown' || isEditableTarget(keyboardTarget()) || useEditorStore.getState().hubOpen) return false;
+  const command = event.metaKey || event.ctrlKey;
+  const isCut = command && event.key.toLowerCase() === 'x';
+  if (!isCut && (isForAnyPhoto(event, command) || !isEdit(event, command))) return false;
+  clickLostAt = performance.now();
+  return true;
 }
 
 /**
@@ -126,14 +160,14 @@ export function holdKeyForNextPhoto(event: Event, isBeingWritten: (documentId: s
  * refused, and says so itself. An edit or a save that finds another photo in front than its own does not count, and `say` hears of it.
  */
 export function pressKeyHeldForNextPhoto(say: ((message: string, policy: NotificationPolicy) => void) | null): void {
-  const keys = held;
+  const presses = held;
   held = [];
   refusedAt = null;
   const { document: photo, hubOpen } = useEditorStore.getState();
-  if (keys.length === 0 || !photo || hubOpen) return;
+  if (presses.length === 0 || !photo || hubOpen) return;
   const { activeTabId, tabs } = useDocumentTabsStore.getState();
   let lost = null as string | null;
-  for (const { at, isSave: saves, onlyTabId, press } of keys) {
+  for (const { at, isSave: saves, onlyTabId, press } of presses) {
     const isElsewhere = onlyTabId !== undefined && onlyTabId !== activeTabId;
     // A key before this one may have opened a dialog.
     if (isElsewhere || hasOpenModalLayer()) {
@@ -143,7 +177,11 @@ export function pressKeyHeldForNextPhoto(say: ((message: string, policy: Notific
       else if (onlyTabId !== undefined && !(saves && isElsewhere)) lost ??= pressRefusedNotice();
       continue;
     }
-    if (onlyTabId !== undefined || (photo.id !== leavingPhotoId && performance.now() - at <= HELD_KEY_MS)) press();
+    if (onlyTabId === undefined && (photo.id === leavingPhotoId || performance.now() - at > HELD_KEY_MS)) continue;
+    const isAfterLostClick = clickLostAt !== null && onlyTabId !== undefined && !saves;
+    if (!isAfterLostClick && press()) continue;
+    clickLostAt = performance.now();
+    lost ??= pressRefusedNotice();
   }
   if (lost !== null) say?.(lost, PRESS_REFUSED_POLICY);
 }
@@ -152,6 +190,9 @@ export function pressKeyHeldForNextPhoto(say: ((message: string, policy: Notific
 export const PRESS_REFUSED_POLICY: NotificationPolicy = {
   subject: { kind: 'application', key: 'press-refused' }, ending: { kind: 'timed', delayMs: NOTICE_KINDS.info.delayMs }, replaceKey: 'press-refused',
 };
+
+/** For an edit pressed once the photo is here, right after a click that came too early. */
+export const EDIT_AFTER_LOST_CLICK_NOTICE = 'Your last click did not count, so this did not either. Click again first.';
 
 /** For a save that waited for a photo while the person went on to another one. */
 export const notSavedNotice = (photo: string): string => `“${photo}” was not saved, because another photo came to the front first.`;

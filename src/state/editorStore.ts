@@ -131,7 +131,7 @@ import {
   withTransientRevision,
 } from './effectStateHelpers';
 
-import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
+import { autoCommandParams } from '@/lib/autoEnhance';
 import { requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import {
   autoEnhanceHistogramRefusalMessage,
@@ -147,7 +147,7 @@ import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelColumnId, PanelDockPanelId } from '@/lib/shell/panelDock';
 import { mergeEditorStoreSlices, type EditorStoreCore } from './editorStoreSlices';
-import { createParkedTabCommands, type ParkedTabCommands } from './parkedTabCommands';
+import { createParkedTabCommands, withSizeLinkKept, type ParkedTabCommands } from './parkedTabCommands';
 import { noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -210,7 +210,6 @@ import { rememberPresetAddedStyles, stylesWithPresetAdded } from '@/lib/layer/pr
 import { normalizeHexColor } from '@/lib/color/color';
 import type { AppearanceState, ThemeMode } from '@/lib/platform/appearance';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
-import type { HistogramData } from '@/model/Histogram';
 import type { BlendMode, Point } from '@/model/types';
 import {
   combineSelections,
@@ -3935,19 +3934,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   /**
-   * Publishes a document that differs only in which groups are folded or which layers are shown: no History. It keeps
+   * Publishes a document that differs only in folded groups, shown layers or its other sizes: no History. It keeps
    * the checkpoint of `before`, without which the next Undo or Redo of a retained-pixel command refuses to run.
    */
   const publishViewedDocument = (before: Document, document: Document, patch?: Pick<EditorState, 'dirty'>): void => {
     set((state) => {
       if (state.document !== before) return state;
       recordIsolationDocument(state, undefined, document);
-      linkDocumentHistoryCheckpoint(before, document);
-      linkPublishedDocumentPair(before, document);
-      const command = publishedCommandsByDocument.get(before) ?? commandsUnderViewChange.get(before);
-      if (command) commandsUnderViewChange.set(document, command);
+      carryHistoryOver(before, document);
       return { document, ...patch };
     });
+  };
+  const carryHistoryOver = (before: Document, document: Document): void => {
+    linkDocumentHistoryCheckpoint(before, document);
+    linkPublishedDocumentPair(before, document);
+    const command = publishedCommandsByDocument.get(before) ?? commandsUnderViewChange.get(before);
+    if (command) commandsUnderViewChange.set(document, command);
   };
 
   const setGroupsCollapsed = (collapsedAfter: (group: Layer) => boolean): void => {
@@ -3997,7 +3999,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       viewHeldForRelease = { command, history, before, replayed: state.document };
       return;
     }
-    const document = groupFolds.keep(command, layerVisibility.keep(command, before, state.document));
+    const document = withSizeLinkKept(command, before, groupFolds.keep(command, layerVisibility.keep(command, before, state.document)));
     const dirty = state.dirty && !(layerVisibility.hasChanged(document.id) && cleanHistory.isCleanShowing(history, document));
     if (document === state.document) {
       if (dirty !== state.dirty) set({ dirty });
@@ -4244,8 +4246,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     });
   };
 
-  /** `build` answers with the adjustment, or with why there is nothing to adjust. */
-  const buildAutoNode = (label: AutoEnhanceCommandLabel, build: (histogram: import('@/model/Histogram').HistogramData) => AdjustmentNode | string) => {
+  const buildAutoNode = (label: AutoEnhanceCommandLabel) => {
     settleRasterEditsBeforeHistoryMoves();
     const document = get().document;
     const layer = activeLayerOf(document);
@@ -4264,9 +4265,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
 
-    const node = build(histogram);
-    if (typeof node === 'string') return tellRefusedEdit(node);
-    noteMeasuredOnPhoto(node.id, label, node.params);
+    const params = autoCommandParams(label, histogram);
+    if (!params) return tellRefusedEdit(NO_COLOR_CAST_FOUND);
+    const node = createAdjustmentNode(label === 'Auto White Balance' ? 'channel-mixer' : 'levels');
+    node.params = { ...node.params, ...params };
+    noteMeasuredOnPhoto(node.id, label, node.params, label);
     appendConfiguredNode(node, label);
   };
 
@@ -7072,37 +7075,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         },
       }, options);
     },
-    applyAutoLevels: () => {
-      buildAutoNode('Auto Levels', (histogram) => {
-        const node = createAdjustmentNode('levels');
-        node.params = { ...node.params, levels: autoLevelsMap(histogram) };
-        return node;
-      });
-    },
-    applyAutoColor: () => {
-      buildAutoNode('Auto Color', (histogram) => {
-        const node = createAdjustmentNode('levels');
-        node.params = { ...node.params, levels: autoColorMap(histogram) };
-        return node;
-      });
-    },
-    applyAutoContrast: () => {
-      buildAutoNode('Auto Contrast', (histogram) => {
-        const node = createAdjustmentNode('levels');
-        node.params = { ...node.params, levels: autoContrastMap(histogram) };
-        return node;
-      });
-    },
-    applyAutoWhiteBalance: () => {
-      buildAutoNode('Auto White Balance', (histogram) => {
-        const gains = autoWhiteBalanceGains(histogram);
-        // An adjustment that changes nothing would pass for an answer.
-        if (histogram.neutral && Object.values(gains).every((gain) => Math.abs(gain - 1) < 0.01)) return NO_COLOR_CAST_FOUND;
-        const node = createAdjustmentNode('channel-mixer');
-        node.params = { ...node.params, rr: gains.rr, gg: gains.gg, bb: gains.bb };
-        return node;
-      });
-    },
+    applyAutoLevels: () => buildAutoNode('Auto Levels'),
+    applyAutoColor: () => buildAutoNode('Auto Color'),
+    applyAutoContrast: () => buildAutoNode('Auto Contrast'),
+    applyAutoWhiteBalance: () => buildAutoNode('Auto White Balance'),
     flipDocument: (axis) => {
       get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
@@ -8408,6 +8384,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       recordUndo: (command, previous, next) => cleanHistory.replay(previous, next, command, 'undo'),
       park: (session) => { get().parkDocumentSession(session); },
       settle: disposeRetiredHistoryAfterPublish,
+      shown: () => get().document,
+      publishUnseen: (before, after, dirty) => {
+        assertDocumentMutationAllowed();
+        publishViewedDocument(before, after, { dirty: dirty || get().dirty });
+      },
+      carryHistory: carryHistoryOver,
     }), createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
       set,
       get,

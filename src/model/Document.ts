@@ -11,6 +11,7 @@ import { normalizeLayerClipping, normalizeLayerParentage } from './LayerClipping
 import type { Guide } from './Guide';
 import type { Annotation } from './Annotation';
 import type { Selection } from './Selection';
+import { withRenewedLayerIds, type SizeLink } from './SizeLink';
 import { normalizeLayoutFrames, type LayoutFrame } from './LayoutFrame';
 import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/documentColorSettings';
 import { normalizeLayerQuads } from '@/lib/layer/layerQuad';
@@ -37,6 +38,8 @@ export interface Document {
   /** Local-only immutable 3D LUT payloads referenced by non-destructive nodes. */
   lutAssets: DocumentLutAssets;
   originalEmbeddedSources: DocumentEmbeddedSources;
+  /** Set when other sizes were made from this picture, or this one from another. */
+  sizeLink?: SizeLink;
   revision: number;
 }
 
@@ -56,6 +59,7 @@ export interface CreateDocumentOptions {
   activeLayerId?: string | null;
   lutAssets?: DocumentLutAssets;
   originalEmbeddedSources?: DocumentEmbeddedSources;
+  sizeLink?: SizeLink;
 }
 
 /**
@@ -83,6 +87,7 @@ export function createDocument({
   activeLayerId = layers.length > 0 ? layers[layers.length - 1].id : null,
   lutAssets = {},
   originalEmbeddedSources = {},
+  sizeLink,
 }: CreateDocumentOptions): Document {
   const normalizedLayers = normalizeLayerStack(layers);
 
@@ -110,6 +115,7 @@ export function createDocument({
     selection: null,
     lutAssets: cloneLutAssets(lutAssets),
     originalEmbeddedSources: cloneEmbeddedSources(originalEmbeddedSources),
+    ...(sizeLink ? { sizeLink } : {}),
     revision: 1,
   };
 }
@@ -157,6 +163,7 @@ export function remapImportedDocumentIds(document: Document): {
     sourceLayerIdByRuntimeId,
     document: {
       ...document,
+      ...(document.sizeLink ? { sizeLink: withRenewedLayerIds(document.sizeLink, layerIdMap) } : {}),
       id: createId('doc'),
       layers,
       activeLayerId: document.activeLayerId ? layerIdMap.get(document.activeLayerId) ?? null : null,
