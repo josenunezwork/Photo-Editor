@@ -532,7 +532,7 @@ describe('Eyedropper drag on a layer mask', () => {
     }),
   }) as unknown as Compositor;
 
-  it.each(['foreground', 'background'] as const)('a cancelled %s drag leaves black and white as they were before the press', (target) => {
+  it.each(['foreground', 'background'] as const)('a cancelled %s drag leaves the mask colors as they were before the press', (target) => {
     const canvas = openCanvas('picker', undefined, darkCompositor());
     const document = useEditorStore.getState().document!;
     document.layers[0]!.hasMask = true;
@@ -545,9 +545,9 @@ describe('Eyedropper drag on a layer mask', () => {
     }));
     pointer(canvas, 'pointerdown', [20, 20]);
     // The press previews the sampled dark grey.
-    expect(useEditorStore.getState().maskForegroundWhite).toBe(target === 'background');
+    expect(useEditorStore.getState().maskGrays[target]).toBe('#202020');
     fireEvent(canvas, Object.assign(new MouseEvent('pointercancel', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }), { pointerId: 1, pointerType: 'mouse' }));
-    expect(useEditorStore.getState()).toMatchObject({ maskForegroundWhite: false, foregroundColor: '#f2f2f4', backgroundColor: '#17171a' });
+    expect(useEditorStore.getState()).toMatchObject({ maskForegroundWhite: false, maskGrays: { foreground: null, background: null }, foregroundColor: '#f2f2f4', backgroundColor: '#17171a' });
   });
 });
 

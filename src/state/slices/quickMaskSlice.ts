@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
+import { NO_MASK_GRAYS, type MaskGrays } from './workspaceSlice';
 
-type QuickMaskChange = Partial<QuickMaskSliceState> & { maskForegroundWhite?: boolean };
+type QuickMaskChange = Partial<QuickMaskSliceState> & { maskForegroundWhite?: boolean; maskGrays?: MaskGrays };
 
 type SetState<State> = (
   partial: QuickMaskChange | ((state: State) => QuickMaskChange),
@@ -55,7 +56,7 @@ export function createQuickMaskSlice<State extends QuickMaskSliceState>(
 
       const next = !state.quickMaskActive;
       // White selects, so a first stroke adds to the selection; a layer mask painted afterwards starts on black, as ever.
-      ports.set({ quickMaskActive: next, maskForegroundWhite: next });
+      ports.set({ quickMaskActive: next, maskForegroundWhite: next, maskGrays: NO_MASK_GRAYS });
       return next ? 'entered' : 'exited';
     },
   };

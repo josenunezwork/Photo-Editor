@@ -64,11 +64,10 @@ export function cropTargetAt(rect: RectShape, point: { x: number; y: number }, z
  * and not held. It holds nothing the person made, so it must not count as an unfinished edit: Save, tab switches and
  * Rotate would wait on it, and Undo would take it away instead of the last edit.
  */
-export function cropFrameAtRest(live: CanvasInteraction): boolean {
+export function cropFrameAtRest(live: CanvasInteraction, photo = useEditorStore.getState().document): boolean {
   if (live?.type !== 'crop' || live.angle || live.drag || live.turn || live.turning || live.horizon || live.drawHorizon) return false;
-  const { document, toolOptions } = useEditorStore.getState();
-  if (!document) return false;
-  const start = sessionCropRect(toolOptions.cropAspectRatio, document);
+  if (!photo) return false;
+  const start = sessionCropRect(useEditorStore.getState().toolOptions.cropAspectRatio, photo);
   return near(live.rect.x, start.x) && near(live.rect.y, start.y) && near(live.rect.w, start.w) && near(live.rect.h, start.h);
 }
 
@@ -160,6 +159,10 @@ export function useCropPreviewEntry(ports: Ports) {
       return true;
     }
     if (entry.retired) return false;
+    // On the way to another photo the box is not ended: useCropPutAway keeps it for this one.
+    const tabs = useDocumentTabsStore.getState();
+    if (tabs.busy || tabs.transitioning || useEditorStore.getState().hubOpen) return false;
+    if (tabs.activeTabId !== entry.tabId) { entryRef.current = null; return false; }
     if (!sourceMatches(entry) || !eligible(false)) {
       if (cropFrameAtRest(ports.state.interactionRef.current)) { entryRef.current = null; return true; }
       retire(entry);

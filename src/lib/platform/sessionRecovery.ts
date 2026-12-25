@@ -246,6 +246,8 @@ export interface StoredTiledSession extends SessionRecoveryMeta {
   savedSelections?: readonly RecoverySavedSelectionDescriptor[];
   /** The project photo this tab was opened from; absent on older checkpoints and unlinked tabs. Re-checked on restore. */
   projectLink?: RecoveryProjectLink;
+  /** The work as it looked, small, as an image data URL. Absent on older checkpoints and when there was no room for it. */
+  picture?: string;
   selectionResource: RecoveryTileReference | null;
   tabId: string;
   tileDocumentId: string;
@@ -1027,6 +1029,32 @@ async function runTiledRecoverySave({
   } finally {
     if (pendingRecoveryCapture === departureCandidate) pendingRecoveryCapture = null;
   }
+}
+
+/** A checkpoint with larger metadata (many saved selections) is not written a second time for its picture. */
+const MAX_PICTURED_RECORD_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Adds a small picture to the checkpoint that holds exactly `document`. It is a write of its own, after the checkpoint
+ * is safe, so a picture that does not fit costs nothing but itself: a refused write leaves the stored checkpoint whole.
+ */
+export async function keepRecoveryPicture(tabId: string, document: Document, picture: string): Promise<void> {
+  if (!idbAvailable()) return;
+  try {
+    await enqueueRecoveryMutation(async () => {
+      const saved = lastSavedDocumentByTab.get(tabId);
+      if (saved?.document !== document) return;
+      const record = await tileStore.loadDocument<unknown>(recoveryTileDocumentId(tabId));
+      const session = record ? tiledSessionFromRecord(record) : null;
+      if (!record?.resourceHashes || session?.checkpointId !== saved.checkpointId) return;
+      const pictured: StoredTiledSession = { ...session, picture };
+      const bytes = checkpointMetadataRecordBytes(pictured);
+      if (bytes > MAX_PICTURED_RECORD_BYTES) return;
+      const headroom = await readOriginStorageHeadroomBytes();
+      if (headroom !== null && headroom < bytes) return;
+      await tileStore.commitResourceDocument({ ...record, payload: pictured }, record.resourceHashes, collectDeepResourceHashes(pictured));
+    });
+  } catch { /* The card then shows the last saved picture. */ }
 }
 
 // ── 4. Inventory and consumption ─────────────────────────────────────────

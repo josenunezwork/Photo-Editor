@@ -8,6 +8,7 @@ import type { DocumentTabTransitionOwner } from '@/lib/document/documentTabTrans
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
+import type { PlacedSet } from './placedSet';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { DocumentTransitionToken } from '@/state/editorStore';
@@ -22,6 +23,8 @@ export type FilePickerMode = 'open' | 'place' | 'replace-contents';
 
 export interface DocumentTabFailureFeedback {
   reported: boolean;
+  /** Why the photo in front could not be left, for a page that shows the refusal itself. */
+  reason?: string;
 }
 
 /** Multi-file opens pass a collector so every failed file lands in one application notice. */
@@ -31,6 +34,8 @@ export interface BatchOpenFileOptions extends OpenImageFileOptions {
   readonly onCancelled?: () => void;
   /** Receives a file that opened as a smaller copy, so the batch notice can name it. */
   readonly onOpenedSmallerCopy?: (fileName: string) => void;
+  /** This file is one of several placed together: they share one History step and stand side by side. */
+  readonly placedSet?: PlacedSet;
 }
 
 export interface OpenProjectRuntimeOptions {
