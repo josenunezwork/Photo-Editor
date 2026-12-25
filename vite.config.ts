@@ -1115,9 +1115,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // code, which compresses to about half beside its copies.
   ...([
     'src/ui/canvas/hooks/layerMergeRun.ts',
-    'src/ui/canvas/hooks/replaceContentsMemory.ts',
-    'src/ui/canvas/hooks/replaceContentsRun.ts',
-    'src/ui/canvas/hooks/replaceContentsStage.ts',
+    ...['CutOut', 'Memory', 'Run', 'Stage'].map((part) => `src/ui/canvas/hooks/replaceContents${part}.ts` as const),
     'src/ui/canvas/manualGeometryTransaction.ts',
     'src/ui/canvas/pixelOps/reviewedMaskFillRun.ts',
     'src/ui/canvas/pixelOps/selectionRegionFill.ts',
@@ -1767,6 +1765,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // substring would let unrelated canvas code escape install caching unchecked.
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/layerSubject.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectCutoutIdle.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectSelection.ts' },

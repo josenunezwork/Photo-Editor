@@ -46,6 +46,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.image.auto-color': g.AutoColor,
   'editor.image.auto-white-balance': g.AutoWhiteBalance,
   'editor.image.make-shop-ready': g.ShopReady,
+  'editor.image.same-in-another-size': g.ImageSizes,
   'editor.image.flatten-image': g.MergeVisible,
   'editor.image.rotate-90-cw': g.RotateRight,
   'editor.image.rotate-90-ccw': g.RotateLeft,

@@ -235,4 +235,12 @@ describe('a selection on plain ground', () => {
     expect(keepToPlainSurround(line(true), state)).toBeNull();
     expect(keepToPlainSurround(line(false), state)).not.toBeNull();
   });
+
+  it('keeps a rail when something else in the selection is what goes', () => {
+    const rail = (sign: readonly [number, number, number], y0: number, y1: number) => picture(400, 400, (x, y) => (
+      dark(x, y, 130, y0, 230, y1) ? sign : dark(x, y, 0, 200, 400, 208) ? [70, 66, 62] : [226, 222, 214]));
+    expect(keepToPlainSurround(rail([170, 40, 50], 120, 180), state)).toBeNull();
+    expect(keepToPlainSurround(rail([170, 40, 50], 120, 204), state)).toBeNull();
+    expect(keepToPlainSurround(rail([60, 60, 64], 150, 240), state)).toBeNull();
+  });
 });

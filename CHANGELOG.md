@@ -14,6 +14,119 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### The evening of 24 December and the night after (2026-12-25)
+
+#### Finding your way
+- **Help > What's New** shows the latest things the app can do, each with a small drawing and a **Try It**.
+- **Command+K** opens **Search Commands** from an open menu, with the words you typed there. A menu or shortcut list that finds nothing leads there too.
+- After a command from **Search Commands**, the keyboard is back where it was.
+- Screen readers hear every new step once, and a layer that was shown or hidden.
+- The focus ring shows on refused buttons and chosen cards.
+
+#### Opening, closing and coming back
+- After a crash, one press on **Restore All** brings every unsaved photo back, each shown by its picture, with the one you worked on last in front.
+- **File > Close All Photos** closes everything, and asks about each unsaved photo first.
+- Photos dropped on **Start** while another opens wait their turn, and a folder comes in by name.
+- A photo you saved is listed once on **Start** and opens at once.
+- **New Canvas** offers a post, a story, a banner and a postcard.
+- Changing photos quickly always opens the one you asked for last, and the zoom, the title and **Undo** never belong to another photo.
+- When the browser's storage is full, going to another photo says why it cannot, and offers a copy as a file.
+
+#### Photoshop's keys
+- Hold **Command** to move a layer with a paint, fill or selection tool in hand, and **Option**-drag to copy it.
+- **Shift+Option** with a letter sets the blend mode, and two quick digits set an exact opacity or flow.
+- **Shift+Delete** opens **Fill**, **Shift+Command+J** cuts the selection to a new layer, and **Control+H** hides the selection outline.
+- About twenty more keys work and stand in the menus, for **Auto Levels**, **Feather**, **Refine Edge** and **Stamp Visible** among others.
+- **Quick Export** moved to **Shift+Command+'**. Its old key now stamps the visible layers, as in Photoshop.
+- Right-click with a brush for its size, hardness and tips.
+- Right-click also offers **Fill**, **Cut to New Layer**, **Convert to Smart Object** and **Flatten Image**.
+
+#### A product photo, ready for a shop
+- **Image > Make Shop-Ready** puts a product straight, on a white square, with a soft shadow. Each part has a switch, and a doubtful cut-out waits for your look.
+- **Add Contact Shadow** lays the shadow under every leg of a chair or table.
+
+#### Selecting and cut-outs
+- **Select Subject** and **Replace Background** give products a clean, smooth edge, and keep a two-toned product whole in front of a wall and a table.
+- White plates and panels on white are cut out whole. A doubtful cut-out says that it may be wrong.
+- **Mend Cut-Out** follows the edges in the photo, so a loose stroke adds or takes away just the thing it lies on.
+- **Color Range** takes several colors: **Shift**-click adds one, **Option**-click takes one away.
+- A marquee or freehand lasso can start beside the photo, and draws a new area after **Select All**.
+- **Add Mask** takes the selection with it, so you can paint on both sides of the mask's edge.
+- The **Channels** panel loads a channel, or the brightness, as a selection.
+
+#### Repairing and painting
+- One click of the **Healing Brush** removes a spot up to 384 px wide. Where nothing nearby fits, it says so instead of smearing.
+- One stroke takes a scratch across print off as one piece, and healing works right up to the photo's border.
+- **Find Specks** leaves rivets, locks and the holes of printed letters alone.
+- **Content-Aware Fill** on a plain background no longer copies other objects in, and works on an empty layer above the photo.
+- A stroke keeps its tool, color and opacity when you press the next key a moment early.
+
+#### Text and shapes
+- Twelve text styles and a set of labels are shown with your own words, sized for the photo.
+- The font list draws each name in its own font, has favorites, and previews on the photo.
+- **Readable** picks the ink that shows up under your words, light or dark, and adds only as much shadow as they still need.
+- Long text wraps at the edge of the photo.
+- A shape's stroke width, dashes and corners are sliders you see live on the photo.
+
+#### Layers, color and adjustments
+- A layer's small picture shows its own Levels, Curves and Looks.
+- A photo you drop or place arrives with the transform frame on it, and **Enter** gives your tool back.
+- **Replace Contents** keeps a picture's proportions behind a mask and in perspective.
+- Press a color swatch to color the selected text and shapes, or drop it on one. Saved colors can have names.
+- **Match Color** reads only the visible part of a cut-out, and starts it at half strength.
+- **Curves** takes one tone after another straight from the photo.
+- **Add** in **Adjust** finds adjustments by everyday words such as brighter or warmth, and the list stays still while you work in it.
+- Filter previews on large and masked photos look like the result.
+
+#### Crop and canvas
+- An unfinished crop is there again after another tool, whichever ratio began it.
+- A crop to a ratio keeps that ratio to the nearest pixel, and a second **Enter** cuts nothing more.
+- Making the canvas larger again in the same color stretches the **Canvas Fill** that is there.
+- In **Two Up** both photos are equally sharp when you zoom in.
+- A guide's position takes sums such as `+10` or `*2`.
+
+#### Export
+- Type the **Largest file** you can use, and the best quality that fits is found for you.
+- One file that is too large no longer holds back the others, and a refused export says why.
+- **Quick Export** writes every size and format of your last export again.
+- A Photoshop file holds each layer at the size, angle, color and mask you see in the editor.
+- A hidden layer can be exported on its own.
+
+#### History and notices
+- **Save These Steps** opens on the steps that can be repeated, and names each setting as its slider does.
+- **History** opens on the step you are on.
+- Notices no longer cover the crop bar, and leave once you have done what they ask.
+
+#### Ask
+- Ask for an arrow and Ask hands you the arrow tool, so what you draw stays a line you can edit.
+- Ask straightens a photo as **Auto** in **Crop** does, or says that it is not sure the photo is crooked.
+- **Keep** works again for results made before 16 December on a photo with a turned small layer.
+- Picking a gray or a tone on the photo while Ask is open no longer marks an object for Ask.
+- A photo you open always shows as it is, even when the pointer rests on an idea.
+
+#### Projects
+- Project photos have sharp small pictures. One whose file is gone offers its kept copy or another file.
+- A project opens at its top, and filters stand in a row of their own.
+- An export shows its progress in the tab title, and on the Dock icon in the Mac app.
+- A ragged outline is mended from the photo first, and held when it still looks wrong, never marked **Ready**.
+
+#### Speed
+- The first brush stroke starts without a pause, and shadows, strokes and glows cost only what they cover.
+- The editor starts with less code, and the offline install is smaller again.
+
+#### For an agent working on the code
+- One table says which files every lazy part needs, and a worker reads the imports of the files it downloads (`scripts/sw-build.ts`).
+- The chunk lists are checked by their rule, not by their length, so a new file no longer stops a landing for the count alone.
+- Painting, healing and selection code loads with the renderer. A test that drives a tool loads that code itself.
+- `src/lib/shell/commandKeys.ts` gives a menu command a key: one row runs it and prints it in the menu.
+- The set-up check follows what the test set-up imports, not what it only stands in for.
+
+#### For other parts of the repo
+- Folder batches and saved Looks use the mended outline, so a photo with a ragged outline can come out differently, or be held (ADR 2121).
+- Text styles in a recipe choose an ink that reads on the photo.
+- Ask, the engine and batch runs keep their own outline of a product. The smoother edge is only in **Select Subject** and **Replace Background**.
+- A Photoshop file writes a scaled, turned or adjusted layer as finished pixels, with a warning that names it.
+
 ### The rest of the same day (2026-12-24)
 
 What landed after the section below.

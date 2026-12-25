@@ -21,7 +21,7 @@ const tabsAreChanging = (): boolean => { const { busy, transitioning } = useDocu
 /** Agent work holds the tabs until it ends. */
 const tabsAreLeased = (): boolean => { const { automationIsolation, automationLease } = useDocumentTabsStore.getState(); return automationLease !== null || automationIsolation !== null; };
 
-function tabsSettled(atMostMs = OTHERS_WAIT_MS): Promise<boolean> {
+export function tabsSettled(atMostMs = OTHERS_WAIT_MS): Promise<boolean> {
   if (!tabsAreChanging()) return Promise.resolve(true);
   return new Promise((resolve) => {
     const end = (settled: boolean) => { window.clearTimeout(timer); stop(); resolve(settled); };
