@@ -10,7 +10,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { passThroughGroupEligibility } from '@/engine/groupCompositing';
-import { setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
+import { setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
 import { measureTextInkBounds, renderTextToPixels } from '@/lib/text/text';
 import { createDocument } from '@/model/Document';
@@ -447,6 +447,21 @@ describe('picking a painted layer', () => {
       setLayerPixelBoundsReader(null);
     }
   });
+});
+
+it('looks through clear pixels, and over nothing at all keeps the picked layer', () => {
+  const photo = createRasterLayer({ id: 'photo', name: 'photo', width: 400, height: 300 });
+  const cutout = createRasterLayer({ id: 'cutout', name: 'cutout', width: 400, height: 300 });
+  const document = createDocument({ name: 'd', width: 400, height: 300, layers: [photo, cutout], activeLayerId: 'cutout' });
+  // The cut-out covers the left half, the photo all but the bottom.
+  setLayerAlphaReader((layer, { x, y }) => Number(layer.id === 'cutout' ? x < 200 : y < 250));
+  try {
+    expect(movePressAt(document, { x: 100, y: 100 }, 'layer', []).target?.id).toBe('cutout');
+    expect(movePressAt(document, { x: 300, y: 100 }, 'layer', []).target?.id).toBe('photo');
+    expect(movePressAt(document, { x: 300, y: 280 }, 'layer', []).target?.id).toBe('cutout');
+  } finally {
+    setLayerAlphaReader(null);
+  }
 });
 
 describe('canvasThingAt', () => {

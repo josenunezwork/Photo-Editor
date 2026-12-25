@@ -21,6 +21,8 @@ export type FilePickerMode = 'open' | 'place' | 'replace-contents';
 
 export interface DocumentTabFailureFeedback {
   reported: boolean;
+  /** Why the photo in front could not be left, for a page that shows the refusal itself. */
+  reason?: string;
 }
 
 /** Multi-file opens pass a collector so every failed file lands in one application notice. */

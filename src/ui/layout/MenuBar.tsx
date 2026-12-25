@@ -422,7 +422,6 @@ export function MenuBar() {
   const setLayerName = useEditorStore((state) => state.setLayerName);
   const setLayerColorLabel = useEditorStore((state) => state.setLayerColorLabel);
   const setLayerBlendMode = useEditorStore((state) => state.setLayerBlendMode);
-  const addLayerMask = useEditorStore((state) => state.addLayerMask);
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
   const selectFromActiveLayerMask = useEditorStore((state) => state.selectFromActiveLayerMask);
   const selectLuminosity = useEditorStore((state) => state.selectLuminosity);
@@ -2113,7 +2112,7 @@ export function MenuBar() {
 
     const ungroupLockedReason = layerUngroupLockedReason(document, activeLayer);
     const { maskRows, hiddenMaskRows } = layerMaskRows({
-      actions, activeLayer, addLayerMask, canApplyMask, document, hasDocument, hasSelection, maskClipboard,
+      actions, activeLayer, canApplyMask, document, hasDocument, hasSelection, maskClipboard,
       openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openSelectionAdjustDialog, selectFromActiveLayerMask,
       toggleLayerMaskEnabled,
     });
@@ -3015,7 +3014,7 @@ export function MenuBar() {
     }));
   }, [
     actions, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
-    menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
+    menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
     canAlignLayer, turnSet, turnSetReason, canAlignLayerToSelection, canApplyMask, canCenterText,

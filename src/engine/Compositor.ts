@@ -52,6 +52,7 @@ import {
   type DocDirtyState,
   type RegionRect,
 } from './compositeDirtyRegion';
+import { CoveragePatches, type CoverageSource } from './coveragePatches';
 import { CompositorReadback, loadAsyncTextureReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
 import { placedCopySize } from '@/lib/layer/placedCopySize';
 import { PlacedLayerCopies } from './placedLayerCopies';
@@ -424,6 +425,7 @@ export class Compositor {
   /** True only while compositeRegion() replays under the document-space scissor. */
   private regionReplayActive = false;
   private readonly sourceRevisions = new Map<string, number>();
+  private readonly coveragePatches = new CoveragePatches((texture, size, rect, mask) => this.readback.readTextureRegionSrgb(texture, size.w, size.h, rect, mask));
   private readonly pixelBounds = new Map<string, { texture: Texture; revision: number; generation: number; box: RegionRect | null }>();
   private readonly textureIdentityIds = new WeakMap<object, number>();
   private nextTextureIdentityId = 1;
@@ -5955,20 +5957,21 @@ export class Compositor {
     return box;
   }
 
-  /** The strongest opacity, 0 to 1, of a raster layer's pixels under its mask within `reach` of a top-left source point; null when not resident. */
-  readLayerAlphaNear(layer: Layer, point: { readonly x: number; readonly y: number }, reach: number): number | null {
-    if (this.disposed || this.isContextLost() || layer.type !== 'raster' || this.resources.isLayerResourcePaged(layer.id)) return null;
-    const texture = this.resources.getTexture(layer.id);
-    if (!texture) return null;
-    const { w, h } = layerSourceSize(layer);
-    const x = Math.max(0, Math.min(w - 1, Math.floor(point.x - reach))), y = Math.max(0, Math.min(h - 1, Math.floor(point.y - reach)));
-    const rect = { x, y, w: Math.max(1, Math.min(w, Math.ceil(point.x + reach)) - x), h: Math.max(1, Math.min(h, Math.ceil(point.y + reach)) - y) };
+  /**
+   * The strongest opacity, 0 to 1, of a raster layer's pixels under its mask within `reach` of a top-left source point;
+   * of the mask alone for a group or with `maskOnly`. Null when not resident.
+   */
+  readLayerAlphaNear(layer: Layer, point: { readonly x: number; readonly y: number }, reach: number, maskOnly = layer.type !== 'raster'): number | null {
+    if (this.disposed || this.isContextLost() || this.resources.isLayerResourcePaged(layer.id)) return null;
+    const texture = maskOnly ? null : this.resources.getTexture(layer.id);
+    if (!texture && !maskOnly) return null;
     const mask = layerMaskInEffect(layer) ? this.withGlState(() => this.withScissorDisabled(() => this.effectiveMask(layer))) : null;
-    const pixels = this.readback.readTextureRegionSrgb(texture, w, h, rect);
-    const cover = mask && this.readback.readTextureRegionSrgb(mask, w, h, rect, true);
-    let strongest = 0;
-    for (let at = 0; pixels && at < pixels.data.length; at += 4) strongest = Math.max(strongest, pixels.data[at + 3]! * (cover ? cover.data[at]! / 255 : 1));
-    return pixels && strongest / 255;
+    const revision = this.getSourceRevision(layer.id);
+    const sources: CoverageSource[] = [];
+    if (texture) sources.push({ texture, mask: false, stamp: `${revision}|${texture.storageMutationGeneration}` });
+    if (mask) sources.push({ texture: mask, mask: true,
+      stamp: `${layer.id}|${revision}|${mask.storageMutationGeneration}|${this.resources.getMaskGeneration(layer.id)}|${this.processedMasks.get(layer.id)?.key ?? ''}` });
+    return sources.length > 0 ? this.coveragePatches.strongestNear(sources, layerSourceSize(layer), point, reach) : null;
   }
 
   readLayerPixelsSrgb(layer: Layer): ReadbackPixels | null {
