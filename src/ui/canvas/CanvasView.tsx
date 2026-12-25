@@ -6505,12 +6505,12 @@ export function CanvasView() {
       return canvasActionNoOp(sourceRefusal, revisionBefore);
     }
 
-    // Nearest raster sibling below the active layer is the colour reference.
+    // The nearest photo below is the reference. A contact shadow always lies right below its product, and matched to that the product turns black.
     const activeIndex = currentDocument.layers.findIndex((l) => l.id === layer.id);
     let reference: Layer | null = null;
     for (let i = activeIndex - 1; i >= 0; i -= 1) {
       const cand = currentDocument.layers[i];
-      if (cand.parentId === layer.parentId && cand.type === 'raster') {
+      if (cand.parentId === layer.parentId && cand.type === 'raster' && cand.visible && !cand.vector && !cand.text) {
         reference = cand;
         break;
       }

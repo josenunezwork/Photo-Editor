@@ -2,7 +2,7 @@ import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { acquireDocumentResourceVisit, captureDocumentTabPreview, hydrateDocumentResources, pageInactiveDocument, photosFitTogether } from './hooks/documentTabPaging';
+import { acquireDocumentResourceVisit, captureDocumentTabPreview, loadDocumentAhead, pageInactiveDocument, photosFitTogether } from './hooks/documentTabPaging';
 
 type RegionRect = Readonly<{ x: number; y: number; w: number; h: number }>;
 /** Pixels of a photo, and the place in it they cover. */
@@ -24,7 +24,8 @@ async function visitPhoto<T>({ isChangingTab, readRenderer, refreshTabBytes }: O
     if (isChangingTab() || useEditorStore.getState().automationDocumentIsolationActive) return null;
     const kept = keeps?.() === true;
     try {
-      await hydrateDocumentResources(renderer, document);
+      // Writes down first what the photo owns: one kept loaded beside the open photo must not pass for a part of that one.
+      await loadDocumentAhead(renderer, document);
       return await work(renderer);
     } finally {
       try { if (!kept) await pageInactiveDocument(renderer, document); } finally { await refreshTabBytes(); }

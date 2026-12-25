@@ -403,8 +403,9 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, onDrawn, second, tabId, ti
           <img alt="" className="checkerboard pointer-events-none absolute left-0 top-0 max-w-none select-none" decoding="sync" draggable={false} src={preview}
             style={{ width: width * viewport.zoom, height: height * viewport.zoom, transform: `translate(${viewport.panX.toString()}px, ${viewport.panY.toString()}px)` }} />
         ) : null}
-        {viewport && box && second ? <TwoUpSharpPhoto box={box} onDrawn={onDrawn} tabId={tabId} viewport={viewport} /> : null}
+        {/* The copy is as sharp as the photo was when it was left; zoomed since, the newly drawn part goes over it. */}
         {viewport && second ? <ShownPhotoCopy tabId={tabId} viewport={viewport} /> : null}
+        {viewport && box && second ? <TwoUpSharpPhoto box={box} onDrawn={onDrawn} tabId={tabId} viewport={viewport} /> : null}
       </div>
       {viewport && second ? <TwoUpZoomBar onFit={fit} onStep={step} onSync={setSynced} onZoom={zoomTo} synced={synced} zoom={viewport.zoom} /> : null}
     </div>
