@@ -57,7 +57,7 @@ const WHATS_NEW = [
   {
     id: 'arrows', group: 'Text and Badges', title: 'Arrows', day: '2026-12-24', picture: ArrowPicture,
     sentence: 'Drag from the words to the detail you mean, and an arrow points at it.',
-    tryIt: async (app) => { await app.showPhoto(); await app.run('human:tool-options:arrow'); },
+    tryIt: async (app) => { await app.showPhoto(); await app.run('tool-options:arrow'); },
   },
   {
     id: 'same-edits', group: 'Adjust', title: 'Same Edits, Every Photo', day: '2026-12-24', picture: SameEditsPicture,
