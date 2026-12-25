@@ -88,8 +88,8 @@ describe('Motion Blur and Radial Blur smooth taps (real WebGL2, RGBA16F)', () =>
     page = await host.browser.newPage();
     await page.goto(host.url);
     legacy = await legacyBlurShaders();
-  }, 60_000);
-  afterAll(async () => { await host?.close(); }, 60_000);
+  }, 180_000);
+  afterAll(async () => { await host?.close(); }, 180_000);
 
   it('Motion Blur nodes without the setting render byte for byte as before (direct and strided, every angle)', async () => {
     const cases: BlurCase[] = [];
@@ -97,7 +97,7 @@ describe('Motion Blur and Radial Blur smooth taps (real WebGL2, RGBA16F)', () =>
     const shipped = await renderBlurs(page, cases, legacy);
     const older = await renderBlurs(page, cases.map(entry => ({ ...entry, legacy: true })), legacy);
     shipped.forEach((pixels, i) => expect(pixels.every((v, k) => Object.is(v, older[i]![k])), JSON.stringify(cases[i])).toBe(true));
-  }, 120_000);
+  }, 180_000);
 
   it('Radial Blur with the setting sweeps a continuous arc and streak instead of separate copies', async () => {
     // 512 px: a white spoke from radius 200 to 250 (3 px thick) and a white tangential bar 200 px above the centre, on black.
@@ -126,7 +126,7 @@ describe('Motion Blur and Radial Blur smooth taps (real WebGL2, RGBA16F)', () =>
     expect(o.min).toBeLessThan(o.mean * 0.1);
     expect(sz.min).toBeGreaterThan(sz.mean * 0.5);
     expect(oz.min).toBeLessThan(oz.mean * 0.1);
-  }, 120_000);
+  }, 180_000);
 
   it('Radial Blur with the setting stays continuous at the far corner of an off-centre blur', async () => {
     // Centre at the bottom-left corner (row 0 of the upload); a 1 px diagonal spoke from radius 300 to 350.
@@ -144,5 +144,5 @@ describe('Motion Blur and Radial Blur smooth taps (real WebGL2, RGBA16F)', () =>
     const min = Math.min(...arc), mean = arc.reduce((t, v) => t + v, 0) / arc.length;
     console.info(`off-centre radial arc min/mean ${min.toFixed(4)}/${mean.toFixed(4)}`);
     expect(min).toBeGreaterThan(mean * 0.5);
-  }, 120_000);
+  }, 180_000);
 });

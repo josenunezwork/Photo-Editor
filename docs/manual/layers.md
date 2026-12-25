@@ -8,10 +8,11 @@ away later, and the photo below stays as it was. The **Layers** panel lists the 
 ## Work above the photo
 
 1. Open a photo. It is one layer.
-2. Press **New layer** and paint or retouch there. Clone and Healing Brush have **All layers** in their settings, so they
-   can take from the photo and leave the repair on the new sheet.
-3. Press **Adjustment** and choose one, such as **Curves**. It changes everything below it, and you can open it again
-   at any time.
+2. Press **New layer**, the first of the small buttons at the foot of the panel, and paint or retouch there. Clone and
+   Healing Brush have **All layers** in their settings, so they can take from the photo and leave the repair on the new
+   sheet.
+3. Press **New adjustment layer** in the same row and choose one, such as **Curves**. It changes everything below it, and
+   you can open it again at any time.
 4. Press the eye of a layer to see the photo without it.
 
 ## What a row shows
@@ -36,7 +37,7 @@ from any of them moves them all, and a click on one chooses that one alone.
 | Kind | How to get one |
 | --- | --- |
 | Pixels | **New layer**, or drop a photo on the open one |
-| Adjustment | **Adjustment** in the panel, or **Layer ▸ New Adjustment Layer** |
+| Adjustment | **New adjustment layer** at the foot of the panel, or **Layer ▸ New Adjustment Layer** |
 | Text | The Text tool, or **Layer ▸ Add Text Layer…** ([Text and shapes](text-and-vector.md)) |
 | Shape or path | The Shape and Pen tools |
 | Badge | **Layer ▸ Add Badge…**: a price, a discount or a "New" |
@@ -137,10 +138,10 @@ the brightness of what lies below. Pull the two halves of a handle apart for a s
 
 ## Smart Objects
 
-Scaling, turning and adjusting never wear a layer out here, so you do not need a Smart Object for that. **Layer ▸
-Specialist Tools ▸ Smart Object ▸ Convert to Smart Object** adds one thing: no tool can paint on the layer’s pixels.
-**Edit Contents** opens them in a tab of their own, and **Commit Contents…** puts the result back. To change the picture
-and keep place, mask and styles, use **File ▸ Replace Contents…**.
+Scaling, turning and adjusting never wear a layer out here, so you do not need a Smart Object for that. **Convert to
+Smart Object** (find it with ⌘K, or in Pro under **Layer ▸ Specialist Tools**) adds one thing: no tool can paint on the
+layer’s pixels. **Edit Contents** opens them in a tab of their own, and **Commit Contents…** puts the result back. To
+change the picture and keep place, mask and styles, use **File ▸ Replace Contents…**.
 
 ## Merge layers
 

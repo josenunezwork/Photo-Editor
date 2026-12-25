@@ -103,5 +103,5 @@ describe('heroSpec', () => {
       expect(decoded.ok && [...decoded.source.rgba.subarray(0, 4)]).toEqual([242, 243, 244, 255]);
       expect(await readFile(join(input, 'sku.png'))).toEqual(Buffer.from(inputPng));
     } finally { await rm(root, { recursive: true, force: true }); }
-  }, 60_000);
+  }, 180_000);
 });

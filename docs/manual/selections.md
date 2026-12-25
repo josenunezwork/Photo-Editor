@@ -32,8 +32,8 @@ These run on your computer; nothing is sent anywhere. The first time takes a mom
 3. Use the bar on the photo: **Cut Out** hides the rest behind a mask, so nothing is lost.
 
 **Select ▸ Sky…** is a rough guess along the top of the photo, so look at its edge before you use it. Raise **Strictness**
-there when too much is taken. **Select Object…** marks a thing you click or draw a box around, but only with the optional
-[local image engine](general-image-editing.md).
+there when too much is taken. **Select Object…** marks a thing you click or draw a box around, in a photo of up to 4
+megapixels. It needs the Mac app, or the optional [image engine](general-image-editing.md) on your computer.
 
 Subject works best on one clear thing against a different background. On glass, thin wires, or hair of the same color as
 what is behind it, finish by hand.
@@ -119,7 +119,8 @@ Only Brush, Pencil and Eraser work here. If a tool will not paint and the photo 
 ## From layers, and into them
 
 - **Select ▸ Alpha to Selection** selects what a layer covers. ⌘-click on a layer's small picture does the same.
-- **Layer ▸ Selection** has the bounds of a layer; text and shapes become selections under **Layer ▸ Specialist Tools**.
+- **Layer ▸ Selection** selects the box around a layer. For a text or a shape, the **Adjust** panel has a button that
+  turns its outline into a selection.
 - **Edit ▸ Paste Into Selection** (⌥⇧⌘V) puts a copied picture inside the selection, for example a view into a window.
   Drag it with Move; the window stays where it is.
 - **Select ▸ Replace Background…** puts a color or another photo behind the thing you selected.

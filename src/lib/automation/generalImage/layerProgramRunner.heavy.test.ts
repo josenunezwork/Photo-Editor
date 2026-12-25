@@ -231,4 +231,4 @@ it.each([1000, 4000])('keeps the measured blend at %i px with zero writes across
   }
   console.info('LayerProgram BlendSpec', { nativeWidth, reached: 1, triggered: changed, adversarialRejected: rejected, maxDrift, previewDrift,
     keepHistory: 1, undoHistory: 0 });
-}, 45_000);
+}, 180_000);

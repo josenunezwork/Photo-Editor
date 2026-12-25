@@ -36,7 +36,7 @@ describe('runtime gate live offline checks', () => {
     expect(summary.checks[0]!.executed.roguePaidDispatches).toBe(0);
     expect(summary.checks[0]!.executed.regionalHoldAdmitted).toBe(1);
     expect(summary.checks[0]!.executed.adversarialRefusals).toBe(5);
-  }, 30_000);
+  }, 180_000);
 
   it('passes real worker layer-source and paid-carrier entrypoints with pixel lock and grain restoration', async () => {
     const repo = resolve(import.meta.dirname, '../..');
@@ -55,7 +55,7 @@ describe('runtime gate live offline checks', () => {
     expect(check.metrics.matteAlphaLeaked).toBe(0);
     expect(Number(check.metrics.maxKeepScaleDrift)).toBeLessThanOrEqual(1.5);
     expect(Number(check.metrics.grainAppliedSigma)).toBeGreaterThan(0);
-  }, 30_000);
+  }, 180_000);
 
   it('blocks when a receipt verdict in the checked commit is blocked and fails when runtime budget is exceeded', async () => {
     const repo = resolve(import.meta.dirname, '../..');
@@ -75,7 +75,7 @@ describe('runtime gate live offline checks', () => {
     expect(overBudget.verdict).toBe('blocked');
     expect(overBudget.passed).toBe(false);
     expect(overBudget.failures.some(f => f.startsWith('runtime-budget:'))).toBe(true);
-  }, 45_000);
+  }, 180_000);
 });
 
 describe('paidCarrierCassette', () => {

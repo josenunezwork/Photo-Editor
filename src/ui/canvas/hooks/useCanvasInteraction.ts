@@ -58,6 +58,7 @@ import {
 } from '@/lib/shell/guides';
 import { hasLiveCanvasDraft, noteCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, takeBackCanvasDraft, type RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
+import { attachHistoryRecordedWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { autoSelectAtPress } from '@/lib/shell/lentMove';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { colorName } from '@/lib/shell/colorName';
@@ -116,7 +117,8 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
-import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
+import { commandPublishedForWitness, flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
+import { refreshMaskTokens } from '@/state/maskOrigins';
 import {
   aimHealDab, allStrokeDabs, applyBucketFillToDrawable, applyLiquifyPath as applyLiquifyFieldPath,
   applySelectionEdit, beginBrushStroke, blendHealChannel, blendHealPixelOver, BoundedRegionPixelOpIntegrityError,
@@ -241,7 +243,7 @@ import {
 } from './gestureGeometry';
 import { carryMoveToOtherPhoto } from './moveToOtherPhoto';
 import { dropMagneticAnchors, magneticResumeDistance, withMagneticEdgeShown } from './magneticAnchors';
-import { placementSnapLines, snapPlacementPoint } from './placementSnap';
+import { placementSnapLines, reachesPhoto, snapPlacementPoint } from './placementSnap';
 import { panWithinReach, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
@@ -2000,7 +2002,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const sourcePlace = aim.source;
     session.scratch?.dab(targetCenter, sourcePlace?.score);
     if (!sourcePlace) {
-      const layerOnly = !sampleMerged && cachedSearch && !spotHealSourceRegionIsOpaque(cachedSearch.pixels);
+      const layerOnly = !sampleMerged && cachedSearch
+        && !spotHealSourceRegionIsOpaque({ ...cachedSearch.pixels, data: session.pixels.keepHidden(cachedSearch.rect, cachedSearch.pixels.data) });
       queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal, layerOnly ? sampleAllLayersAction(currentDocument) : undefined);
       return 'refused';
     }
@@ -2184,12 +2187,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
           dabs: new HealStrokeDabs(applyBoundedSpotHeal, cancelHealStroke),
           tiles: new HealStrokeTiles(), sourceOffset: sampled?.offset ?? null, endpoint: docPoint,
-          pixels: new HealStrokePixels(target.width, target.height, (rect) => compositorRef.current?.readLayerRegionPixelsSrgb(healReadableLayer(target.layer), rect) ?? null),
+          pixels: new HealStrokePixels(target.width, target.height, (rect) => compositorRef.current?.readLayerRegionPixelsSrgb(healReadableLayer(target.layer), rect) ?? null,
+            toolOptions.healAutomatic && !toolOptions.cloneSampleMerged ? { layer: target.layer, canvas: doc } : undefined),
           mergedPixels: toolOptions.cloneSampleMerged
             ? new HealStrokePixels(doc.width, doc.height, (rect) => compositorRef.current?.readCompositeRegionPixelsSrgb(doc, rect) ?? null)
             : undefined,
-          scratch: toolOptions.healAutomatic && !toolOptions.cloneSampleMerged && healLayerIsPlain(target.layer)
-            ? new HealScratchStroke(healEffectiveDiameter(toolOptions.brushSize, true) / 2) : undefined,
+          scratch: toolOptions.healAutomatic && !toolOptions.cloneSampleMerged
+            ? HealScratchStroke.on(target.layer, healEffectiveDiameter(toolOptions.brushSize, true) / 2) : undefined,
           options: { ...toolOptions },
         };
         if (toolOptions.healAutomatic === false && !source) {
@@ -3932,6 +3936,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (!shapeDragHasExtent(toolOptions.shapeKind, rect)) {
       return;
     }
+    // Nor is one dragged wholly beside the photo, where nobody would see it.
+    const photo = useEditorStore.getState().document;
+    if (photo && !reachesPhoto(rect, photo)) return;
 
     // A line is exempt: it has no Fill or Stroke switch and always gets its stroke below.
     if (toolOptions.shapeKind !== 'line' && !style.fill.enabled && !style.stroke.enabled) {
@@ -4228,7 +4235,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (!rectHasArea(rect)) return;
       const crop = cropOutputRect(rect, currentDocument, angle, options?.constrain !== false);
       if (cropCoversPhoto(crop, currentDocument, angle)) return;
-      const operation: DocumentGeometryOperation = { kind: 'crop', x: crop.x, y: crop.y, width: crop.w, height: crop.h, ...(angle ? { angle } : {}) };
+      const operation: Extract<DocumentGeometryOperation, { kind: 'crop' }> = { kind: 'crop', x: crop.x, y: crop.y, width: crop.w, height: crop.h, ...(angle ? { angle } : {}) };
       // The shared executor rejects while a source document edit is active.
       // Retire this crop interaction before entering its synchronous preflight.
       // The painted frame stays until the cropped photo is in the store, where
@@ -4238,8 +4245,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       setInteraction((current) => (current?.type === 'crop'
         ? { ...current, rect, angle, constrain: options?.constrain, drag: undefined, turn: undefined, applying }
         : null));
-      void Promise.resolve(executeManualDocumentGeometry(operation)).catch(() => undefined).then(() => {
-        if (useEditorStore.getState().document !== currentDocument) return;
+      void Promise.resolve(executeManualDocumentGeometry(operation)).catch(() => undefined).then((committed) => {
+        const { document: cropped, resourceBridge } = useEditorStore.getState();
+        const command = committed ? commandPublishedForWitness(committed) : null;
+        if (command && cropped) {
+          attachHistoryRecordedWitnessV1(command, { ...operation, of: { width: currentDocument.width, height: currentDocument.height } }, currentDocument, cropped);
+          // The cut masks were stamped once more after the step was published; the next step is not what wrote them.
+          refreshMaskTokens(cropped, resourceBridge);
+        }
+        if (cropped !== currentDocument) return;
         // Nothing was cropped, so the box is the person's again.
         setInteraction((current) => (current?.type === 'crop' && current.applying === applying ? { ...current, applying: undefined } : current));
       });

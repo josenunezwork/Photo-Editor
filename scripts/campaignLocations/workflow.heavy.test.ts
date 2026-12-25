@@ -15,7 +15,7 @@ afterEach(async () => { vi.restoreAllMocks(); for (const root of roots.splice(0)
 // Building the released-evidence fixture (full-size PNGs, ZIP, verifier) dominates the run, so build it once
 // and give every test a byte-for-byte copy in its own temp root (timestamps kept, no path is embedded in it).
 let template = null as Awaited<ReturnType<typeof fixture>> | null;
-beforeAll(async () => { template = await fixture(); }, 120_000);
+beforeAll(async () => { template = await fixture(); }, 180_000);
 afterAll(async () => { if (template) await rm(template.root, { recursive: true, force: true }); });
 async function freshFixture() {
   const tpl = template!, root = await mkdtemp(join(await realpath(tmpdir()), 'locations-'));

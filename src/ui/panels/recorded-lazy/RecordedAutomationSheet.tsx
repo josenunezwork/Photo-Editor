@@ -131,7 +131,8 @@ async function saveFile(text: string, fileName: string): Promise<'written' | 'ca
 type PlaceGlyphV1 = 'same-spot' | 'part' | 'anchor' | 'frame' | 'fixed';
 
 /** A small picture of where a step lands; the place menu keeps the words. */
-function placeGlyphV1(binding: RecordedStepV1['binding']): readonly [PlaceGlyphV1, LucideIcon] {
+function placeGlyphV1(binding: RecordedStepV1['binding'], kind: RecordedStepV1['kind']): readonly [PlaceGlyphV1, LucideIcon] {
+  if (kind === 'crop') return ['frame', Crop];
   switch (binding.kind) {
     case 'relative-box': return binding.of === 'canvas' ? ['same-spot', Focus] : ['part', ScanSearch];
     case 'role': return ['part', ScanSearch];
@@ -190,7 +191,7 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, conflict = null
           {(() => {
             const first = choices[0];
             if (!first) return null;
-            const [glyph, Icon] = placeGlyphV1(first);
+            const [glyph, Icon] = placeGlyphV1(first, step.kind);
             return <Icon aria-hidden="true" className={'h-3.5 w-3.5 shrink-0 ' + (needs ? 'text-warn' : 'text-muted')} data-place-glyph={glyph} />;
           })()}
           <Select

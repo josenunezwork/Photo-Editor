@@ -8,7 +8,7 @@ The jobs people do most, in a few steps each. Every recipe links to the page tha
 2. **Image ▸ Auto Color** takes out a color cast and sets dark and bright.
 3. In the **Adjust** panel, click a picture under **Looks**, and set **Strength**.
 4. Hold `\` to compare with the photo as it was.
-5. **Crop** (`C`) for a better frame, then **Export…**.
+5. **Crop** (`C`) for a better frame, then **File ▸ Export Image…** (⇧⌘E).
 
 More: [Adjustments](adjustments.md), [Looks](presets-and-looks.md).
 
@@ -25,7 +25,8 @@ More: [Take something away](painting.md#take-something-away).
 1. **Select ▸ Subject**.
 2. In the bar on the photo press **Cut Out**. The rest is hidden behind a mask, not deleted.
 3. If the edge is not right: click the mask in **Layers** and paint. Black hides, white shows.
-4. **Export…** as **PNG** keeps the background see-through. For another background, put a photo or a color on a layer below.
+4. Press ⇧⌘E and choose **PNG**: it keeps the background see-through. For another background, put a photo or a color on a
+   layer below.
 
 More: [Selections](selections.md), [Masks](layers.md#masks).
 
@@ -37,7 +38,7 @@ Straight, on a white square, with a soft shadow, in one step.
 2. **Image ▸ Make Shop-Ready**. The app finds the product on your computer; nothing is uploaded.
 3. A small card shows what it did: **Straighten**, **Background**, **Shadow**, **Light**, **Square**. Switch off what you do not want. Gray
    ones were not needed, or do not fit this photo.
-4. Look at the edge at 100%. If it is wrong, press the button beside **Background** and correct it.
+4. Look at the edge at 100%. If it is wrong, press **Mend Cut-Out**, the button beside **Background**, and paint it right.
 5. **Export for Shop…**.
 
 It needs a photo with one visible layer. For all photos of a project at once, see
@@ -52,7 +53,7 @@ More: [Text and shapes](text-and-vector.md).
 
 ## Get a file small enough for a website
 
-1. **Export…**, preset **Web**.
+1. Press ⇧⌘E and choose the preset **Web**.
 2. Type the limit of the website, such as 500 KB, into **Largest file**.
 3. Look at the picture at 100%. If it is too rough, make **Long edge** smaller instead of losing more quality.
 
@@ -83,11 +84,11 @@ More: [Take something away](painting.md#take-something-away), [Filters](filters.
 ## Prepare a print
 
 1. **Crop** (`C`) to the shape of the paper. **3:2** fits 4 × 6 inch and 10 × 15 cm, **Custom** takes any other.
-2. **Export…**, preset **Print**, and choose the paper. A line says whether the photo has enough pixels.
+2. Press ⇧⌘E, choose the preset **Print** and the paper. A line says whether the photo has enough pixels.
 
 More: [Save and export](saving-and-export.md#export-a-picture).
 
 ## Say what you want instead
 
-⌘/ opens **Ask**. Write "warmer, and a little more contrast in the sky". A draft appears on your photo; **Keep** takes it, Esc drops it. The changes are
-ordinary adjustments that you can still change afterwards. See [Ask](ask.md).
+⌘/ opens **Ask**. Write "warmer, and a little more contrast in the sky". A draft appears on your photo. **Keep** takes it,
+**Discard** drops it. The changes are ordinary adjustments that you can still change afterwards. See [Ask](ask.md).

@@ -39,6 +39,7 @@ export const RECORDED_STEP_KIND_COPY: Readonly<Record<RecordedStepKindV1, string
   'role-layer': 'Change part of the photo',
   reframe: 'Crop or resize',
   document: 'Add to the photo',
+  crop: 'Crop the photo',
 });
 
 export const RECORDED_STEP_STATUS_COPY: Readonly<Record<RecordedStepStatusV1, string>> = Object.freeze({
@@ -248,8 +249,8 @@ export function describeRecordedConstraintV1(constraint: RecordedConstraintV1): 
         ? 'Always use this color: ' + constraint.color.rgb.join(', ')
         : 'Always: ' + describeRecordedBindingV1(constraint.binding).replace(/^On every photo: /, '');
     case 'frame':
-      return 'Frame ' + constraint.width.toString() + ' × ' + constraint.height.toString() + ' px with a '
-        + Math.round(constraint.margin * 100).toString() + '% margin';
+      return 'Frame ' + constraint.width.toString() + ' × ' + constraint.height.toString() + ' px with a margin of '
+        + Math.round(constraint.margin * 100).toString() + '%';
     case 'tone':
       return 'Match brightness across the set';
     case 'unmapped':
