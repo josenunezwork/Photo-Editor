@@ -54,7 +54,9 @@ function edgesOf({ layers }: Document, cutOut: Layer, subject: Selection | null,
     if (found || !renderer || (subject && isBox(subject))) return found ?? [];
     const pictures = (cutOut.type === 'group' ? layers.filter(({ parentId }) => parentId === cutOut.id) : [cutOut])
       .filter(({ text, type, vector, visible }) => type === 'raster' && !text && !vector && visible);
-    found = pictures.flatMap((layer): CutoutEdge[] => {
+    // Without its pixels a photo keeps its edge; that is no reason to refuse the mask.
+    found = [];
+    try { found = pictures.flatMap((layer): CutoutEdge[] => {
       const photo = renderer.readLayerPixelsSrgb(layer), mask = subject || !layer.hasMask ? null : renderer.readMaskPixelsSrgb(layer);
       if (!photo) return [];
       const { data: rgba, height, width } = photo;
@@ -62,7 +64,7 @@ function edgesOf({ layers }: Document, cutOut: Layer, subject: Selection | null,
         : mask?.width === width && mask.height === height ? Uint8Array.from({ length: width * height }, (_, at) => mask.data[at * 4]!) : null;
       const tiles = kept ? cutoutEdgeTiles({ width, height, rgba, kept }) : [];
       return tiles.length > 0 ? [{ layerId: layer.id, size: { w: width, h: height }, tiles }] : [];
-    });
+    }); } catch { /* The graphics card gave nothing back. */ }
     return found;
   };
 }
