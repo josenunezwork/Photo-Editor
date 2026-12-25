@@ -48,8 +48,10 @@ export interface SpotHealSource {
 export const SPOT_HEAL_MAX_CANDIDATES = 128;
 /** A 96px brush stays inside the bounded regional readback budget. */
 export const SPOT_HEAL_MAX_RADIUS = 96;
-/** Automatic source search is deliberately narrower than manual repair. */
+/** The largest radius a source is scored at. A larger spot is scored on a reduced copy, then taken at full size. */
 export const SPOT_HEAL_AUTOMATIC_MAX_RADIUS = 48;
+/** How far the scored copy may be reduced for what a person asks for; a spot found under the largest brush may need one step more. */
+export const SPOT_HEAL_MAX_REDUCTION = 4;
 export const SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS = 192;
 export const SPOT_HEAL_MAX_REGION_PIXELS = 512 * 512;
 
@@ -110,8 +112,8 @@ export interface SpotHealSearchPlan {
 
 /** Shared caller/helper geometry. `null` means use an explicit Alt-click source. */
 export function spotHealAutomaticSearchPlan(radiusInput: number): SpotHealSearchPlan | null {
-  const radius = Math.max(1, Math.min(SPOT_HEAL_MAX_RADIUS, Math.round(radiusInput)));
-  if (radius > SPOT_HEAL_AUTOMATIC_MAX_RADIUS) return null;
+  const radius = Math.max(1, Math.round(radiusInput));
+  if (radius > SPOT_HEAL_AUTOMATIC_MAX_RADIUS * SPOT_HEAL_MAX_REDUCTION) return null;
   const boundary = spotHealBoundary(radius);
   const exclusion = radius * 2 + 1;
   const maxSearchRadius = Math.max(exclusion, Math.min(SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS, radius * 6));
