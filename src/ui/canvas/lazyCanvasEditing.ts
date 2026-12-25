@@ -36,6 +36,7 @@ export let applyLiquifyPath: CanvasEditing['applyLiquifyPath'];
 export let composeQuickMaskSelection: CanvasEditing['composeQuickMaskSelection'];
 export let largestFittingHealDiameter: CanvasEditing['largestFittingHealDiameter'];
 export let SPOT_HEAL_AUTOMATIC_MAX_RADIUS: CanvasEditing['SPOT_HEAL_AUTOMATIC_MAX_RADIUS'];
+export let SPOT_HEAL_MAX_REDUCTION: CanvasEditing['SPOT_HEAL_MAX_REDUCTION'];
 export let spotHealAutomaticSearchPlan: CanvasEditing['spotHealAutomaticSearchPlan'];
 export let spotHealDabRect: CanvasEditing['spotHealDabRect'];
 export let spotHealEdgeDabRect: CanvasEditing['spotHealEdgeDabRect'];
@@ -126,7 +127,7 @@ export function loadCanvasEditing(): Promise<void> {
       forkBrushStroke, joinBrushStroke, selectionClipTexelShift, settleJoinedStroke, strokeCoverageSource,
       strokeCoverageStore, strokeDirtyRect, strokeHasCoverage, strokePendingDirtyRect, strokeSelectionClip,
       blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm, applyLiquifyPath, composeQuickMaskSelection,
-      largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, spotHealAutomaticSearchPlan, spotHealDabRect,
+      largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_REDUCTION, spotHealAutomaticSearchPlan, spotHealDabRect,
       spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque, calmHealRim,
       DEFAULT_DECIMATION_TOLERANCE, LivewireWorkerHost, buildCostMap, computeLivewireLinkField, decimatePath,
       livewireRegion, regionContainsPoint, regionExceedsBudget, traceLivewirePath, contextReopenAvailable,
