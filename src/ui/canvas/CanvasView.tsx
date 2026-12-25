@@ -8812,11 +8812,13 @@ export function CanvasView() {
               if (next !== 'remove-background') showDocumentEditSuccess(showToast, `${label} applied as an editable selection.`, state);
               if (next === 'remove-background') {
                 const chosen = useEditorStore.getState().document;
-                void import('./photoMask').then(({ findPhotoMaskTarget }) => {
+                void import('./photoMask').then(async ({ findPhotoMaskTarget }) => {
+                  const target = chosen?.selection?.bounds && useEditorStore.getState().document === chosen
+                    ? findPhotoMaskTarget(chosen, chosen.selection, compositorRef.current, showToast) : undefined;
+                  if (target === null) return;
+                  await target?.readyEdges?.();
                   const now = useEditorStore.getState();
                   if (now.document !== chosen) { showToast('The photo changed, so no mask was added. The subject is still selected.', 'info'); return; }
-                  const target = now.document?.selection?.bounds ? findPhotoMaskTarget(now.document, now.document.selection, compositorRef.current, showToast) : undefined;
-                  if (target === null) return;
                   const prepared = prepareRemoveBackgroundReview(now.document, now.resourceBridge, target);
                   if (prepared.status !== 'ready') { showToast(prepared.reason, 'info'); return; }
                   const { binding } = prepared;

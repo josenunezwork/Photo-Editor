@@ -26,6 +26,8 @@ export interface PhotoMaskTarget {
   readonly frame?: Layer | null;
   /** The old background's color out of the edge, worked out on the first call: a big photo takes a moment. */
   readonly edges?: () => readonly CutoutEdge[];
+  /** Has `edges` worked out off the page, so that the call finds them there. It never fails: then the call does the work. */
+  readonly readyEdges?: () => Promise<void>;
 }
 
 /** The cut-out photo or group standing right on a pixel layer, or null. Whether that layer is a plain ground its pixels tell. */

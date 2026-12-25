@@ -130,6 +130,17 @@ async function runLastLook(
   }
 }
 
+/** The old background out of a cut-out's edge. The squares that changed are transferred, not copied. */
+async function runEdge({ id, job }: Extract<SubjectCutoutWorkerRequest, { kind: 'edge' }>): Promise<{ response: SubjectCutoutWorkerResponse; transfer: Transferable[] }> {
+  try {
+    const { cutoutEdge } = await import('@/lib/selection/cutoutEdgeColor');
+    const tiles = cutoutEdge(job);
+    return { response: { id, ok: true, kind: 'edge', tiles }, transfer: tiles.flatMap(({ pixels }) => pixels.buffer instanceof ArrayBuffer ? [pixels.buffer] : []) };
+  } catch (error) {
+    return { response: { id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' }, transfer: [] };
+  }
+}
+
 self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | PhotoMeasurementWorkerRequest | SubjectFinishAnswer | { kind: 'cancel'; id: number }>) => {
   if (data.kind === 'cancel') {
     jobs.get(data.id)?.abort();
@@ -157,8 +168,9 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
     self.postMessage(response);
     return;
   }
-  if (data.kind === 'point-object' || data.kind === 'finish' || data.kind === 'thing') {
-    const { response, transfer } = data.kind === 'point-object' ? await runPointObject(data, controller.signal) : await runLastLook(data, controller.signal);
+  if (data.kind === 'point-object' || data.kind === 'finish' || data.kind === 'thing' || data.kind === 'edge') {
+    const { response, transfer } = data.kind === 'point-object' ? await runPointObject(data, controller.signal)
+      : data.kind === 'edge' ? await runEdge(data) : await runLastLook(data, controller.signal);
     jobs.delete(data.id);
     self.postMessage(response, { transfer });
     return;
