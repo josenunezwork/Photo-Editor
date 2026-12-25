@@ -2,9 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 
 import { chosenBadgeColors, photoBadgeColors, type BadgeColors } from '@/lib/badge/badgeColors';
-import { BADGE_DESIGNS, badgeCorners, badgeMeasure, seatBadge, type BadgeDesign, type PhotoCorner } from '@/lib/badge/badgeDesigns';
+import { BADGE_DESIGNS, badgeMeasure, badgePlaces, seatBadge, type BadgeDesign, type BadgePlace } from '@/lib/badge/badgeDesigns';
 import { badgeWords } from '@/lib/badge/badgeWords';
-import { calmestCorner, colorUnder, type SmallPicture } from '@/lib/badge/calmCorner';
+import { calmestPlace, colorUnder, type SmallPicture } from '@/lib/badge/calmCorner';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { colorName } from '@/lib/shell/colorName';
@@ -74,8 +74,6 @@ function BadgeDrawing({ badge: { seat, shape, text } }: { badge: LaidOutBadge })
   );
 }
 
-const TILE_CORNER: Readonly<Record<BadgeDesign['seat'], PhotoCorner>> = { inset: 'top-left', side: 'top-left', top: 'top-left', corner: 'top-right' };
-
 /** The lit edge lies over the drawing, which covers the button's own. */
 const TILE_CLASS = 'focus-ring mo-press relative block overflow-hidden rounded bg-control-fill after:pointer-events-none after:absolute after:inset-0 after:rounded after:shadow-[inset_0_0_0_1px_var(--hairline)] after:transition-shadow after:duration-[var(--mo-hover)] after:ease-pro hover:after:shadow-[inset_0_0_0_2px_var(--accent)]';
 
@@ -84,7 +82,7 @@ function BadgeTile({ buttonRef, onPlace, onShow, request }: {
   buttonRef?: Ref<HTMLButtonElement>; onPlace: () => void; onShow: (shown: boolean) => void; request: Omit<BadgeRequest, 'frame' | 'measure'>;
 }) {
   const { design } = request;
-  const badge = layOutBadge({ ...request, corner: TILE_CORNER[design.seat], frame: TILE, measure: TILE_MEASURE });
+  const badge = layOutBadge({ ...request, place: { corner: design.seat === 'corner' ? 'top-right' : 'top-left' }, frame: TILE, measure: TILE_MEASURE });
   const { h, w, x, y } = badge.seat.box;
   // Free ones stand in the middle of the tile; one that belongs to an edge stands against the tile's.
   const shift = { x: design.seat === 'inset' || design.seat === 'top' ? (TILE.w - w) / 2 - x : 0, y: design.seat === 'inset' || design.seat === 'side' ? (TILE.h - h) / 2 - y : 0 };
@@ -163,25 +161,26 @@ export function BadgePanel({ onOpenChange, open }: { onOpenChange: (open: boolea
   }, [document, open, readSource]);
 
   const read = reading?.document === document ? reading : null;
-  const corners = useMemo(() => {
-    const found = new Map<string, { corner: PhotoCorner; under: string | null }>();
+  const places = useMemo(() => {
+    const found = new Map<string, { place: BadgePlace; under: string | null }>();
     if (!document) return found;
     const frame = { w: document.width, h: document.height }, measure = badgeMeasure(frame);
     const taken = document.layers.filter((layer) => (layer.text || layer.vector) && layerHasVisibleAncestry(document, layer)).map(layerContentBounds);
     for (const design of BADGE_DESIGNS) {
-      const seats = badgeCorners(design).map((corner) => ({ corner, box: seatBadge(design, frame, corner, measure).box }));
-      const corner = read ? calmestCorner(read.picture, document.width, seats, taken) : seats[0]!.corner;
-      found.set(design.id, { corner, under: read ? colorUnder(read.picture, document.width, seats.find((seat) => seat.corner === corner)!.box) : null });
+      const kinds = badgePlaces(design, frame, measure).map((kind) => kind.map((place) => ({ place, box: seatBadge(design, frame, place, measure).box })));
+      if (!read) { found.set(design.id, { place: kinds[0]![0]!.place, under: null }); continue; }
+      const { box, place } = calmestPlace(read.picture, frame, kinds, taken, measure * 0.14);
+      found.set(design.id, { place, under: colorUnder(read.picture, document.width, box) });
     }
     return found;
   }, [document, read]);
 
-  const pairs = useMemo(() => photoBadgeColors(read?.colors ?? [], corners.get('circle')?.under ?? null), [corners, read]);
+  const pairs = useMemo(() => photoBadgeColors(read?.colors ?? [], places.get('circle')?.under ?? null), [places, read]);
   const chosen = chosenBadgeColors(foreground, background);
   const choice = colorChoice ?? (pairs.length > 0 ? '0' : CHOSEN);
   const colors = choice === CHOSEN ? chosen : pairs[Number(choice)] ?? pairs[0] ?? chosen;
 
-  const requestFor = (design: BadgeDesign): Omit<BadgeRequest, 'frame'> => ({ design, colors, fontFamily, words: words[design.words], corner: 'top-left', under: null, ...corners.get(design.id) });
+  const requestFor = (design: BadgeDesign): Omit<BadgeRequest, 'frame'> => ({ design, colors, fontFamily, words: words[design.words], place: { corner: 'top-left' }, under: null, ...places.get(design.id) });
   const place = (design: BadgeDesign) => {
     const state = useEditorStore.getState();
     if (!document || state.document !== document) return;

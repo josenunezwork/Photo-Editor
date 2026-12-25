@@ -1,5 +1,5 @@
 import { outlineColor, type BadgeColors } from '@/lib/badge/badgeColors';
-import { badgeMeasure, seatBadge, type BadgeDesign, type BadgeSeat, type PhotoCorner } from '@/lib/badge/badgeDesigns';
+import { badgeMeasure, seatBadge, type BadgeDesign, type BadgePlace, type BadgeSeat } from '@/lib/badge/badgeDesigns';
 import { rotatePointAround } from '@/lib/layer/layerTransform';
 import { planNewPointTextLayerV1 } from '@/lib/text/pointTextSourcePlan';
 import { textLayerNameFromContent } from '@/lib/text/textLayerName';
@@ -15,7 +15,7 @@ import { naturalWordSize, wordRoom, wordsInRoom } from '@/state/textInShape';
 export interface BadgeRequest {
   readonly design: BadgeDesign;
   readonly frame: Size;
-  readonly corner: PhotoCorner;
+  readonly place: BadgePlace;
   readonly colors: BadgeColors;
   /** The photo's color below the badge. */
   readonly under: string | null;
@@ -33,8 +33,8 @@ export interface LaidOutBadge {
 }
 
 /** A badge as it lies on the photo, before it is any layer: the sheet draws it from this, and so does the photo. */
-export function layOutBadge({ colors, corner, design, fontFamily, frame, measure = badgeMeasure(frame), under, words }: BadgeRequest): LaidOutBadge {
-  const seat = seatBadge(design, frame, corner, measure);
+export function layOutBadge({ colors, design, fontFamily, frame, measure = badgeMeasure(frame), place, under, words }: BadgeRequest): LaidOutBadge {
+  const seat = seatBadge(design, frame, place, measure);
   const line = design.outlined ? outlineColor(colors, under) : colors.fill;
   const shape: LaidOutBadge['shape'] = {
     path: seat.path,

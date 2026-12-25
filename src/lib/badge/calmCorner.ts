@@ -1,5 +1,3 @@
-import type { PhotoCorner } from './badgeDesigns';
-
 interface Box { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 /** Straight sRGB bytes, rows top down. */
 export interface SmallPicture { readonly width: number; readonly height: number; readonly data: ArrayLike<number> }
@@ -29,11 +27,20 @@ function pixelsUnder({ width, height, data }: SmallPicture, box: Box, photoWidth
   return { mean, unrest: (steps / count) * 2 + spread * 0.5 };
 }
 
-/** Where a badge covers the least: the corner with the calmest pixels under it. Nearly equal corners go to the first, and one that holds a shape or words already goes last. */
-export function calmestCorner(picture: SmallPicture, photoWidth: number, seats: readonly { readonly corner: PhotoCorner; readonly box: Box }[], taken: readonly Box[]): PhotoCorner {
-  const crowded = (box: Box) => taken.some((other) => other.x < box.x + box.w && other.x + other.w > box.x && other.y < box.y + box.h && other.y + other.h > box.y);
-  const scored = seats.map(({ corner, box }, index) => ({ corner, score: pixelsUnder(picture, box, photoWidth).unrest * (1 + index * 0.08) + index + (crowded(box) ? 10_000 : 0) }));
-  return scored.reduce((best, next) => (next.score < best.score ? next : best)).corner;
+/**
+ * Where a badge covers the least: the calmest free place of the first kind in `kinds` that has one. Nearly equal places
+ * go to the first. `gap` is the clear space kept to what is `taken`. With nothing free it is the calmest of the first kind.
+ */
+export function calmestPlace<Place extends { readonly box: Box }>(
+  picture: SmallPicture, photo: { readonly w: number; readonly h: number }, kinds: readonly (readonly Place[])[], taken: readonly Box[], gap: number,
+): Place {
+  // A panel or a frame over most of the photo is what badges stand on, not something to keep clear of.
+  const others = taken.filter(({ w, h }) => w * h < (photo.w * photo.h) / 2);
+  const free = ({ box }: Place) => others.every((other) => other.x >= box.x + box.w + gap || other.x + other.w + gap <= box.x
+    || other.y >= box.y + box.h + gap || other.y + other.h + gap <= box.y);
+  const places = kinds.map((kind) => kind.filter(free)).find((kind) => kind.length > 0) ?? kinds[0]!;
+  return places.map((place, index) => ({ place, score: pixelsUnder(picture, place.box, photo.w).unrest * (1 + Math.min(index, 4) * 0.08) + Math.min(index, 4) }))
+    .reduce((best, next) => (next.score < best.score ? next : best)).place;
 }
 
 /** The photo's average color under `box`. */

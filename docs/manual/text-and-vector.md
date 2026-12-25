@@ -117,8 +117,8 @@ the fields.
 **Layer ▸ Add Badge…**, the **Badges** button in the Shape tool's options, or *badge*, *price*, *sale* or
 *sticker* in Search Commands opens a sheet with twelve drawn badges. They wear colors taken from the photo;
 the last pair is the two current colors. Hold the pointer over one to see it on the photo. A press puts it into
-the calmest corner that is still free, and its words are open for typing: what you type replaces them. Prices
-and percentages are written as your region writes them.
+the calmest corner that is still free, or a free place along the edges once the corners are taken, and its words are
+open for typing: what you type replaces them. Prices and percentages are written as your region writes them.
 
 A badge is a group with a shape and a text, and both stay editable. With the Move tool it moves as one; pick the
 shape or the text in the Layers panel to move that alone. While you type, the words keep to the middle of the

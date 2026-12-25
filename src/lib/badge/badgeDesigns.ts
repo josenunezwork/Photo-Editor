@@ -35,6 +35,12 @@ export const BADGE_DESIGNS: readonly BadgeDesign[] = [
   { id: 'price-tag-line', name: 'Outlined price tag', words: 'price', outlined: true, seat: 'inset', w: 1.62, h: 0.6 },
 ];
 
+/** Where a badge goes: into a corner, or `slide` photo pixels from its seat there. */
+export interface BadgePlace {
+  readonly corner: PhotoCorner;
+  readonly slide?: Point;
+}
+
 /** The clear space between a badge and the photo's edges, as a share of the badge measure. */
 const MARGIN = 0.28;
 const OUTLINE = 0.045;
@@ -92,8 +98,8 @@ function seal(center: Point, radius: number): VectorSubpath {
   }));
 }
 
-/** `design` on a photo of `frame` size, drawn for one corner of it. `measure` is the length its shares are of. */
-export function seatBadge(design: BadgeDesign, frame: Size, corner: PhotoCorner, measure: number): BadgeSeat {
+/** `design` on a photo of `frame` size, drawn for one place on it. `measure` is the length its shares are of. */
+export function seatBadge(design: BadgeDesign, frame: Size, { corner, slide }: BadgePlace, measure: number): BadgeSeat {
   const right = corner.endsWith('right'), bottom = corner.startsWith('bottom');
   const outline = design.outlined ? Math.max(1.5, measure * OUTLINE) : 0;
   const whole = (value: number) => Math.max(1, Math.round(value));
@@ -108,8 +114,8 @@ export function seatBadge(design: BadgeDesign, frame: Size, corner: PhotoCorner,
     return { path: { subpaths: [closed(points)] }, center: place((near + far) / 4, (near + far) / 4), angle: (right === bottom ? -1 : 1) * Math.PI / 4, outline, box };
   }
 
-  const x = design.seat === 'side' ? (right ? frame.w - w : 0) : right ? frame.w - margin - w : margin;
-  const y = design.seat === 'top' ? 0 : bottom ? frame.h - margin - h : margin;
+  const x = (design.seat === 'side' ? (right ? frame.w - w : 0) : right ? frame.w - margin - w : margin) + (slide?.x ?? 0);
+  const y = (design.seat === 'top' ? 0 : bottom ? frame.h - margin - h : margin) + (slide?.y ?? 0);
   const box = { x, y, w, h };
   const middle = { x: x + w / 2, y: y + h / 2 };
   const seated = (path: VectorPath, center: Point = middle): BadgeSeat => ({ path, center, angle: 0, outline, box });
@@ -137,8 +143,28 @@ export function seatBadge(design: BadgeDesign, frame: Size, corner: PhotoCorner,
   }
 }
 
-/** The corners a design can sit in: a flag hangs, so never from the bottom. */
-export const badgeCorners = (design: BadgeDesign): readonly PhotoCorner[] => PHOTO_CORNERS.filter((corner) => design.seat !== 'top' || corner.startsWith('top'));
+/**
+ * The places a design can take, best kind first: corners, then along the edges, then anywhere. A flag hangs from the
+ * top edge, a strip keeps to a side, and a ribbon only runs across a corner.
+ */
+export function badgePlaces(design: BadgeDesign, frame: Size, measure: number): readonly (readonly BadgePlace[])[] {
+  const corners = PHOTO_CORNERS.filter((corner) => design.seat !== 'top' || corner.startsWith('top')).map((corner): BadgePlace => ({ corner }));
+  if (design.seat === 'corner') return [corners];
+  const first = seatBadge(design, frame, { corner: 'top-left' }, measure).box, last = seatBadge(design, frame, { corner: 'bottom-right' }, measure).box;
+  const steps = (room: number) => {
+    const count = Math.max(1, Math.ceil(room / (measure / 2)));
+    return room > 0 ? Array.from({ length: count + 1 }, (_, index) => Math.round((room * index) / count)) : [0];
+  };
+  const across = steps(last.x - first.x), down = steps(design.seat === 'top' ? 0 : last.y - first.y);
+  const edges: BadgePlace[] = [], inner: BadgePlace[] = [];
+  down.forEach((y, row) => across.forEach((x, column) => {
+    const atSide = column === 0 || column === across.length - 1;
+    // A strip is drawn for the side it lies against.
+    if (design.seat === 'side') { if (atSide) edges.push({ corner: column === 0 ? 'top-left' : 'top-right', slide: { x: 0, y } }); return; }
+    (atSide || row === 0 || row === down.length - 1 ? edges : inner).push({ corner: 'top-left', slide: { x, y } });
+  }));
+  return [corners, edges, inner];
+}
 
 /** A sixth of the photo's short side. */
 export const badgeMeasure = (frame: Size): number => Math.max(12, Math.min(frame.w, frame.h) / 6);
