@@ -163,6 +163,8 @@ export function useCropPreviewEntry(ports: Ports) {
     const tabs = useDocumentTabsStore.getState();
     if (tabs.busy || tabs.transitioning || useEditorStore.getState().hubOpen) return false;
     if (tabs.activeTabId !== entry.tabId) { entryRef.current = null; return false; }
+    // This runs before useCropPutAway, which keeps the box for the way back: ending it here would lose it.
+    if (useEditorStore.getState().activeTool !== 'crop') { entryRef.current = null; return true; }
     if (!sourceMatches(entry) || !eligible(false)) {
       if (cropFrameAtRest(ports.state.interactionRef.current)) { entryRef.current = null; return true; }
       retire(entry);
