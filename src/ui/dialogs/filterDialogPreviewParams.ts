@@ -140,7 +140,7 @@ export function isTooFineForPreview(method: string, values: EditorCommandParamet
  */
 const LEAST_MARK_PX: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   cannyEdges: { sigma: 0.6 },
-  crosshatchImage: { lineWidth: 0.8, spacing: 3 },
+  crosshatchImage: { lineWidth: 1.6, spacing: 6 },
   halftoneImage: { cellSize: 4 },
   inkSketch: { sigma: 0.6 },
   stippleImage: { dotRadius: 0.7 },
