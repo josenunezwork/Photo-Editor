@@ -56,7 +56,7 @@ describe('subscribeAppliedEffects', () => {
     expect(offer!.label).toBe('Gaussian Blur');
     expect(offer!.layerId).toBe(store().document!.activeLayerId);
     expect(node(offer!)?.type).toBe('gaussian-blur');
-    expect(appliedEffectStatus(offer!, store())).toMatchObject({ valueText: 'Radius 1.5 px', canLess: true, canMore: true });
+    expect(appliedEffectStatus(offer!, store())).toMatchObject({ valueText: 'Radius 3 px', canLess: true, canMore: true });
   });
 
   it('offers Image > Auto Contrast, derived from History alone', async () => {
@@ -118,21 +118,21 @@ describe('stepAppliedEffect', () => {
   it('More works at the default, both blur axes move, and each press is one History command', async () => {
     let offer = (await offerFrom(() => store().addEffectToActiveLayer('gaussian-blur')))!;
     offer = stepAppliedEffect(offer, 'more')!;
-    expect(node(offer)?.params).toMatchObject({ stdDevX: 2, stdDevY: 2 });
+    expect(node(offer)?.params).toMatchObject({ stdDevX: 3.5, stdDevY: 3.5 });
     expect(node(offer)?.opacity ?? 1).toBe(1);
     expect(store().history.undoStack).toHaveLength(2);
     store().undo();
-    expect(node(offer)?.params).toMatchObject({ stdDevX: 1.5, stdDevY: 1.5 });
+    expect(node(offer)?.params).toMatchObject({ stdDevX: 3, stdDevY: 3 });
   });
 
   it('Less reaches the parameter floor, More grows again, and the owned chain stays undoable', async () => {
     let offer = (await offerFrom(() => store().addEffectToActiveLayer('gaussian-blur')))!;
-    for (const expected of [1, 0.5, 0]) {
+    for (const expected of [2.5, 2, 1.5, 1, 0.5, 0]) {
       offer = stepAppliedEffect(offer, 'less')!;
       expect(node(offer)?.params).toMatchObject({ stdDevX: expected, stdDevY: expected });
     }
     expect(store().history.undoStack.map((command) => command.label)).toEqual([
-      'Add Gaussian Blur', 'Gaussian Blur: Radius', 'Gaussian Blur: Radius', 'Gaussian Blur: Radius',
+      'Add Gaussian Blur', ...Array<string>(6).fill('Gaussian Blur: Radius'),
     ]);
     expect(appliedEffectStatus(offer, store())).toMatchObject({ valueText: 'Radius 0 px', canLess: false, canMore: true });
     expect(stepAppliedEffect(offer, 'less')).toBeNull();

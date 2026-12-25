@@ -73,8 +73,10 @@ export function effectStrengthControl(node: AdjustmentNode): EffectStrengthContr
   }) ? control : null;
 }
 
-export function steppedEffectParams(node: AdjustmentNode, control: EffectStrengthControl, direction: 'less' | 'more', directions: Readonly<Record<string, number>> = {}): Record<string, number> {
-  const delta = (direction === 'more' ? 1 : -1) * (control.inverse ? -1 : 1) * control.step;
+/** `growth`: how much larger sizes in pixels are on this photo (`patternGrowth`), so a press shows there too. A short range keeps small steps. */
+export function steppedEffectParams(node: AdjustmentNode, control: EffectStrengthControl, direction: 'less' | 'more', directions: Readonly<Record<string, number>> = {}, growth = 1): Record<string, number> {
+  const steps = control.suffix === ' px' ? Math.max(1, Math.round(Math.min(growth, (control.max - control.min) / control.step / 8))) : 1;
+  const delta = (direction === 'more' ? 1 : -1) * (control.inverse ? -1 : 1) * control.step * steps;
   return Object.fromEntries(control.params.map((name) => {
     const value = node.params[name] as number;
     const sign = control.preserveSign ? directions[name] ?? (value < 0 ? -1 : 1) : 1;

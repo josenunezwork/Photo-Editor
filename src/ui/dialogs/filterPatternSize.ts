@@ -11,17 +11,18 @@ import type { Document } from '@/model/Document';
 const STARTS: Readonly<Record<string, EditorCommandParameters>> = {
   cannyEdges: { highPercentile: 0.9 },
   dehazeImage: { omega: 0.55, smoothRadius: 30 },
+  generateNormalMap: { strength: 3 },
   inkSketch: { epsilon: 0.35, phi: 8 },
   oilPaintImage: { radius: 8 },
-  retinexImage: { alpha: 60, beta: 30 },
-  stippleImage: { density: 0.16, dotRadius: 2.2, iterations: 5 },
-  superpixelMosaic: { compactness: 20 },
+  retinexImage: { alpha: 200, beta: 100, clip: 4 },
+  stippleImage: { density: 0.2, dotRadius: 3, iterations: 5 },
+  superpixelMosaic: { compactness: 40 },
   surfaceBlur: { radius: 6, rangeSigma: 45 },
 };
 
 /** Sizes measured on the reduced copy a filter works on: its longest edge, and the size as a share of that. */
 const COPY_SIZES: Readonly<Record<string, { readonly edge: number; readonly name: string; readonly share: number }>> = {
-  lowPolyImage: { edge: 1600, name: 'cellSize', share: 1 / 70 },
+  lowPolyImage: { edge: 1600, name: 'cellSize', share: 1 / 52 },
   superpixelMosaic: { edge: 2048, name: 'regionSize', share: 1 / 32 },
 };
 
@@ -29,7 +30,6 @@ const COPY_SIZES: Readonly<Record<string, { readonly edge: number; readonly name
 const MARK_SIZES: Readonly<Record<string, readonly string[]>> = {
   cannyEdges: ['sigma'],
   crosshatchImage: ['spacing', 'lineWidth'],
-  generateNormalMap: ['strength'],
   halftoneImage: ['cellSize'],
   inkSketch: ['sigma'],
   stippleImage: ['dotRadius'],
@@ -57,10 +57,10 @@ export function growMarks(method: string, values: EditorCommandParameters, growt
   return grown;
 }
 
-/** The start before its marks have grown; a preset is laid over it. */
-export function startDefaults(method: string, growth: number): EditorCommandParameters {
+/** The start before its marks have grown; a preset is laid over it, with pieces that many times the size. */
+export function startDefaults(method: string, growth: number, pieces = 1): EditorCommandParameters {
   const copy = COPY_SIZES[method];
-  const size = copy && { [copy.name]: Math.round(Math.min(copy.edge, growth * PLAIN_EDGE) * copy.share) };
+  const size = copy && { [copy.name]: Math.max(8, Math.round(Math.min(copy.edge, growth * PLAIN_EDGE) * copy.share * pieces)) };
   return { ...WHOLE_LAYER_FILTER_PARAMS[method]?.defaults, ...STARTS[method], ...size };
 }
 

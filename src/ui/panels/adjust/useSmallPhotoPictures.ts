@@ -42,6 +42,8 @@ interface SmallPhotoPicturesInput {
   readonly layerId: string | null | undefined;
   /** Keep the array's identity while the tiles are the same: a new one starts over. */
   readonly variants: readonly SmallPhotoVariant[];
+  /** How many of `variants`, from the front, are on screen when the tiles appear; those come first. */
+  readonly inView?: number;
   /** A tile's size in CSS pixels; the picture covers it. */
   readonly tile: Readonly<{ width: number; height: number }>;
   readonly readSource: (() => SmallPhotoSource | null) | undefined;
@@ -56,7 +58,7 @@ function longEdgeFor(document: Document, tile: SmallPhotoPicturesInput['tile']):
  * Small pictures of the open photo, one per variant. After an edit each tile keeps its last picture until its new one
  * lands; another photo or layer starts from empty tiles.
  */
-export function useSmallPhotoPictures({ document, enabled, layerId, readSource, tile, variants }: SmallPhotoPicturesInput): SmallPictureShelf {
+export function useSmallPhotoPictures({ document, enabled, inView, layerId, readSource, tile, variants }: SmallPhotoPicturesInput): SmallPictureShelf {
   const documentId = document?.id;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a new photo or layer is what empties the shelf
   const shelf = useMemo(() => new SmallPictureShelf(), [documentId, layerId]);
@@ -72,7 +74,7 @@ export function useSmallPhotoPictures({ document, enabled, layerId, readSource, 
       const { requestSmallPhotoPictures } = await import('@/lib/shell/smallPhotoPictures');
       const source = signal.aborted ? null : readSource();
       const outcome = source ? await requestSmallPhotoPictures({
-        document, layerId, longEdge: longEdgeFor(document, { height, width }), onPicture: shelf.put, signal, source, variants,
+        document, inView, layerId, longEdge: longEdgeFor(document, { height, width }), onPicture: shelf.put, signal, source, variants,
       }) : 'unavailable';
       if (signal.aborted || outcome === 'done') return;
       tries += 1;
@@ -88,7 +90,7 @@ export function useSmallPhotoPictures({ document, enabled, layerId, readSource, 
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [document, enabled, height, layerId, readSource, shelf, variants, width]);
+  }, [document, enabled, height, inView, layerId, readSource, shelf, variants, width]);
 
   return shelf;
 }
