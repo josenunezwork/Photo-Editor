@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { X } from 'lucide-react';
 
-import { photoUnderText, type PhotoUnderText } from '@/lib/text/photoUnderText';
+import type { PhotoUnderText } from '@/lib/text/photoUnderText';
 import { readableTextFilter, readableTextOf } from '@/lib/text/readableText';
 import { renderTextToPixels } from '@/lib/text/text';
 import { measureTextEditingLayout, textFrameBox } from '@/lib/text/textFrame';
@@ -21,6 +21,7 @@ import { BADGE_DESIGNS, seatBadge } from '@/lib/badge/badgeDesigns';
 import { activeLayerOf } from '@/model/Layer';
 import { shapeWithWords } from '@/model/shapeWithWords';
 import { useEditorStore } from '@/state/editorStore';
+import { photoUnderWords } from '@/state/photoUnderWords';
 import { textStylePresetPreviewFrame } from './stylePresetPreviewFrame';
 import { useStylePresetPreview } from './useStylePresetPreview';
 
@@ -179,7 +180,7 @@ export function TextStylePictures({ activeId, columns, custom, document, layer, 
   const editedId = draft ? draftLayerId ?? null : layer?.id ?? null;
   const readSource = actions?.smallPhotoSource;
   const [read, setRead] = useState(0);
-  const photo = useMemo(() => photoUnderText(document, editedId, readSource?.()),
+  const photo = useMemo(() => photoUnderWords(document, editedId, readSource?.()),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` asks again for a photo that was not on the graphics card yet
     [document, editedId, read, readSource]);
   useEffect(() => {

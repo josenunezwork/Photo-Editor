@@ -11,7 +11,6 @@ import { TOOL_LABELS, TOOL_SHORTCUTS } from '@/lib/shell/keymap';
 import { menuItemRequiresInput } from '@/lib/shell/menuCommands';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
-import { photoUnderText } from '@/lib/text/photoUnderText';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
@@ -269,7 +268,10 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
       ...meta,
       run: () => runEdit(() => {
         const { document } = useEditorStore.getState();
-        applyTextStylePreset(preset.id, undefined, document ? photoUnderText(document, document.activeLayerId, actions?.smallPhotoSource?.()) : undefined);
+        if (!document) { applyTextStylePreset(preset.id); return; }
+        void import('@/state/photoUnderWords').then(({ photoUnderWords }) => {
+          if (useEditorStore.getState().document === document) applyTextStylePreset(preset.id, undefined, photoUnderWords(document, document.activeLayerId, actions?.smallPhotoSource?.()));
+        }, () => undefined);
       }),
     });
   }

@@ -1177,8 +1177,8 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
   /**
    * Puts a group with its live shape and text on top of everything as one History step, and selects `selectedLayerId`.
    * Null when there was no room. `cancelTextLayerCreation` takes the step back while nothing came after it.
+   * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
-  /** `replaces` is a text layer whose words it took over, which goes in the same step. */
   addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
