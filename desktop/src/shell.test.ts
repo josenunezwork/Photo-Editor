@@ -64,7 +64,7 @@ const electron = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   // main.ts evaluates these at import; the instance lock is refused so `run()` never starts.
-  app: { enableSandbox: vi.fn(), commandLine: { appendSwitch: electron.appendSwitch }, getPath: () => '/tmp/none', setPath: vi.fn(), requestSingleInstanceLock: () => false, quit: vi.fn() },
+  app: { enableSandbox: vi.fn(), commandLine: { appendSwitch: electron.appendSwitch }, getPath: () => '/tmp/none', setPath: vi.fn(), setName: vi.fn(), requestSingleInstanceLock: () => false, quit: vi.fn() },
   protocol: { registerSchemesAsPrivileged: vi.fn() },
   BrowserWindow: {},
   ipcMain: {},

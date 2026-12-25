@@ -17,6 +17,7 @@ import * as nodeFs from 'node:fs/promises';
 import * as nodePath from 'node:path';
 
 import { DESKTOP_APP_ORIGIN } from '../../src/lib/platform/host/desktopBridgeContract';
+import { APP_SHORT_NAME } from '../../src/lib/brand';
 
 export const APP_SCHEME = 'gimpshop';
 export const APP_HOST = 'app';
@@ -234,8 +235,8 @@ export function applyRestrictedPickPolicy<C>(session: RestrictedPickSession<C>, 
 /** The words for a refused pick. */
 export function refusedPickMessage(isDirectory: boolean): { readonly message: string; readonly detail: string } {
   return isDirectory
-    ? { message: 'GIMPshop can’t use this folder', detail: 'It also holds files that your Mac and other apps rely on. Choose the folder your photos are in.' }
-    : { message: 'GIMPshop can’t use this file', detail: 'It is in a folder that your Mac or other apps rely on. Choose a file somewhere else.' };
+    ? { message: `${APP_SHORT_NAME} can’t use this folder`, detail: 'It also holds files that your Mac and other apps rely on. Choose the folder your photos are in.' }
+    : { message: `${APP_SHORT_NAME} can’t use this file`, detail: 'It is in a folder that your Mac or other apps rely on. Choose a file somewhere else.' };
 }
 
 // --- Navigation and windows ------------------------------------------------------------------

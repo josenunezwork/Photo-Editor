@@ -7,6 +7,7 @@ import { BrowserWindow, MessageChannelMain, session, utilityProcess } from 'elec
 
 import type { BatchHostDeps, BatchPage, BatchProcess } from './host';
 import type { BatchPort } from './protocol';
+import { APP_SHORT_NAME } from '../../../src/lib/brand';
 
 let pages = 0;
 const FRAME_GONE = /^Render frame was disposed|^Object has been destroyed/u;
@@ -56,7 +57,7 @@ export function electronBatchDeps(bundle: string, work: string): BatchHostDeps {
   mkdirSync(work, { recursive: true });
   return {
     start: (program, env) => utilityProcess.fork(nodePath.join(bundle, 'bundle', 'start.mjs'), [], {
-      cwd: work, env: { ...env }, stdio: ['ignore', 'ignore', 'pipe'], serviceName: `GIMPshop batch ${program}`,
+      cwd: work, env: { ...env }, stdio: ['ignore', 'ignore', 'pipe'], serviceName: `${APP_SHORT_NAME} batch ${program}`,
     }) as unknown as BatchProcess,
     openPage,
     channel: () => new MessageChannelMain() as unknown as { port1: BatchPort; port2: BatchPort },

@@ -6,6 +6,7 @@
 // person shows the window or quits; a quit is never turned into a hide.
 
 import type { DesktopSection } from './ipcRouter';
+import { APP_SHORT_NAME } from '../../src/lib/brand';
 
 export type AliveReason = 'work' | 'watch';
 
@@ -46,7 +47,7 @@ export function unsavedChangesMessage(kind: UnloadKind, kept = false): UnloadShe
     return {
       type: 'warning',
       message: `${verb} without saving?`,
-      detail: 'GIMPshop keeps a copy of your unsaved edits on this Mac and offers it the next time you open the app.',
+      detail: `${APP_SHORT_NAME} keeps a copy of your unsaved edits on this Mac and offers it the next time you open the app.`,
       buttons: [verb, 'Cancel'],
       defaultId: 0,
       cancelId: 1,
@@ -83,8 +84,8 @@ export function quitSheet(input: { readonly reason: AliveReason | null; readonly
 /** The one notice shown, once per launch, when the window first hides instead of closing. */
 export function hiddenNotice(reason: AliveReason, folderName: string | null): { readonly title: string; readonly body: string } {
   if (reason === 'work') {
-    return { title: 'GIMPshop is still working', body: 'Closing the window doesn’t stop it. Click the Dock icon to see how it’s going.' };
+    return { title: `${APP_SHORT_NAME} is still working`, body: 'Closing the window doesn’t stop it. Click the Dock icon to see how it’s going.' };
   }
   const name = folderName === null || folderName.trim() === '' ? 'a folder' : `“${folderName}”`;
-  return { title: `GIMPshop is still watching ${name}`, body: 'New photos are added while the window is closed. Click the Dock icon to open it.' };
+  return { title: `${APP_SHORT_NAME} is still watching ${name}`, body: 'New photos are added while the window is closed. Click the Dock icon to open it.' };
 }

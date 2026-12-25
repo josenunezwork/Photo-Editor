@@ -111,6 +111,7 @@ import {
   useAutomationJobCoordinatorPublished,
 } from '@/automationRuntime/automationJobCoordinatorStore';
 import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
+import { APP_NAME } from '@/lib/brand';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import {
   useEditorStore,
@@ -1566,8 +1567,8 @@ export function AppShell() {
               quarantine={automationIsolationQuarantine}
             />
             <AutomationRecoveryGuard
-              confirmBody="Reloading may discard unsaved work in this browser session. If you stay, this session remains open but editing remains blocked. Reload restarts GIMPshop Web; it does not save or recover the unpublished Studio result."
-              description="GIMPshop Web could not verify that Creative Studio publication rolled back safely. Editing remains blocked to protect this session."
+              confirmBody={`Reloading may discard unsaved work in this browser session. If you stay, this session remains open but editing remains blocked. Reload restarts ${APP_NAME}; it does not save or recover the unpublished Studio result.`}
+              description={`${APP_NAME} could not verify that Creative Studio publication rolled back safely. Editing remains blocked to protect this session.`}
               quarantine={effectiveStudioPublicationQuarantine}
               title="Creative Studio Recovery Required"
             />
@@ -1649,8 +1650,8 @@ const ExternalAutomationHostSeat = memo(function ExternalAutomationHostSeat({ as
 function AutomationRecoveryGuard({
   quarantine,
   title = 'Automation Recovery Required',
-  description = 'GIMPshop Web could not verify that the automation restored safely. Editing remains blocked to protect this session.',
-  confirmBody = 'Reloading may discard unsaved work in this browser session. If you stay, this browser session remains open but editing remains blocked. Reload restarts GIMPshop Web; it does not recover the automation.',
+  description = `${APP_NAME} could not verify that the automation restored safely. Editing remains blocked to protect this session.`,
+  confirmBody = `Reloading may discard unsaved work in this browser session. If you stay, this browser session remains open but editing remains blocked. Reload restarts ${APP_NAME}; it does not recover the automation.`,
 }: {
   quarantine: AutomationIsolationQuarantine | StudioPublicationTransitionQuarantine | null;
   title?: string;
@@ -1728,20 +1729,20 @@ function AutomationRecoveryGuard({
           ref={reloadButtonRef}
           type="button"
         >
-          Reload GIMPshop Web…
+          Reload {APP_NAME}…
         </button>
       </Dialog>
       <ConfirmDialog
         body={confirmBody}
         cancelLabel="Stay Blocked"
-        confirmLabel="Reload GIMPshop Web"
+        confirmLabel={`Reload ${APP_NAME}`}
         onConfirm={reloadRecoveryPage}
         onOpenChange={handleConfirmReloadOpenChange}
         overlayClassName="z-safety-confirm"
         open={confirmReload}
         surfaceClassName="z-safety-confirm"
         surfaceStyle={surfaceStyle}
-        title="Reload GIMPshop Web?"
+        title={`Reload ${APP_NAME}?`}
       />
     </>
   );
@@ -1809,7 +1810,7 @@ function CanvasProjectPhotoConflict() {
  * replaces the page, so the toast needs no timer and no separate Later button
  * (the toast's own Dismiss is that exit). It is raised once per session.
  */
-export const SERVICE_WORKER_UPDATE_TOAST_MESSAGE = 'A new version of GIMPshop Web is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history.';
+export const SERVICE_WORKER_UPDATE_TOAST_MESSAGE = `A new version of ${APP_NAME} is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history.`;
 export const SERVICE_WORKER_RELOAD_SAVING_TOAST_MESSAGE = 'Saving a recovery copy before reloading…';
 
 /** A recovery write that has not finished by then counts as failed, so a hung database never blocks the update. */

@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode,
 
 import { Box, Search } from 'lucide-react';
 
+import { APP_NAME } from '@/lib/brand';
 import { commandPaletteLauncherMeta } from '@/lib/command/commandPaletteCore';
 import { EXPERIENCE_MODE_OPTIONS, type ExperienceMode } from '@/lib/shell/experienceMode';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
@@ -14,7 +15,7 @@ function TopBarBrand({ name, hubOpen, onOpenHub }: { name: string; hubOpen: bool
     <button
       aria-current={hubOpen ? 'page' : undefined}
       aria-disabled={hubOpen}
-      aria-label={hubOpen ? 'GIMPshop Web, Project Hub' : 'GIMPshop Web, open the Project Hub'}
+      aria-label={hubOpen ? `${APP_NAME}, Project Hub` : `${APP_NAME}, open the Project Hub`}
       className="focus-ring mo-press ml-1.5 flex h-7 w-8 shrink-0 items-center justify-center gap-2 rounded text-secondary hover:bg-hover hover:text-primary aria-disabled:pointer-events-none aria-disabled:cursor-default xl:mr-2 xl:w-auto xl:px-1.5"
       onClick={() => { if (!hubOpen) onOpenHub(); }}
       type="button"

@@ -14,9 +14,10 @@ import type { Menu, MenuItemConstructorOptions } from 'electron';
 import {
   DESKTOP_MAX_MENU_ROWS_TOGETHER, DESKTOP_MENUS, type DesktopEditCommand, type DesktopEditing, type DesktopMenu, type DesktopMenuCommand, type DesktopMenuRequest,
 } from '../../src/lib/platform/host/desktopBridgeContract';
+import { APP_SHORT_NAME } from '../../src/lib/brand';
 
-/** The name in the macOS app menu. Not `app.setName`: that would rename the keychain item `safeStorage` keys use. */
-export const APP_MENU_NAME = 'GIMPshop';
+/** The name in the macOS app menu. Not `app.name`: main.ts holds that still, because the keychain item of the saved keys is named after it. */
+export const APP_MENU_NAME = APP_SHORT_NAME;
 
 type TextAction = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'pasteAndMatchStyle' | 'delete' | 'selectAll';
 type Rows = readonly (DesktopMenuCommand | null)[];

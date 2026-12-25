@@ -14,6 +14,7 @@ import { app, Menu, Notification, Tray, nativeImage } from 'electron';
 
 import type { DesktopProgress } from '../../../src/lib/platform/host/desktopBridgeContract';
 import type { AppWindowLike, DesktopSection, SectionContext } from '../ipcRouter';
+import { APP_SHORT_NAME } from '../../../src/lib/brand';
 
 /** Notices kept so a click can be answered and a same-tag notice can replace its predecessor. */
 export const MAX_LIVE_NOTICES = 32;
@@ -113,12 +114,12 @@ export function createSection(context: SectionContext): DesktopSection {
       { type: 'separator' as const },
       { label, enabled: false },
       { type: 'separator' as const },
-      { label: 'Quit GIMPshop', click: () => app.quit() },
+      { label: `Quit ${APP_SHORT_NAME}`, click: () => app.quit() },
     ];
     try {
       if (tray === null) tray = new Tray(nativeImage.createEmpty());
       tray.setTitle(trayTitle(value));
-      tray.setToolTip(`GIMPshop: ${label}`);
+      tray.setToolTip(`${APP_SHORT_NAME}: ${label}`);
       tray.setContextMenu(Menu.buildFromTemplate(template));
     } catch { /* A shell without a menu bar still shows the badge. */ }
     return null;

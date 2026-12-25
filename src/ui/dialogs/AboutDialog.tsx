@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Box, Check, Copy } from 'lucide-react';
 
+import { APP_NAME, APP_SHORT_NAME, APP_TAGLINE } from '@/lib/brand';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import {
   requestServiceWorkerUpdateReload,
@@ -85,8 +86,8 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       initialFocusRef={bodyRef}
       onOpenChange={onOpenChange}
       open={open}
-      subtitle={desktop ? 'A photo editor' : 'A photo editor that runs in your browser'}
-      title={desktop ? 'About GIMPshop' : 'About GIMPshop Web'}
+      subtitle={desktop ? 'A photo editor' : APP_TAGLINE}
+      title={desktop ? `About ${APP_SHORT_NAME}` : `About ${APP_NAME}`}
       tone="tool"
     >
       <div className="space-y-4 outline-none" data-about-body="true" ref={bodyRef} tabIndex={-1}>
