@@ -200,13 +200,13 @@ export function BadgePanel({ onOpenChange, open }: { onOpenChange: (open: boolea
   return (
     <>
       {shownDesign && document ? <BadgeOnPhoto badge={layOutBadge({ ...requestFor(shownDesign), frame: { w: document.width, h: document.height } })} document={document} /> : null}
-      <Dialog
+      {/* Gone at once after a press: while it faded it would still hold the keys, and a space would press the tile again. */}
+      {placed ? null : <Dialog
         icon={Badge}
         initialFocusRef={firstTile}
         onOpenChange={onOpenChange}
         open={open}
         overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
-        returnFocusTarget={() => (placed ? globalThis.document.querySelector<HTMLElement>('[data-inline-text-input]') : null)}
         subtitle={COPY.hint}
         surfaceStyle={sheetStyle}
         surfaceWidthClass="w-[min(380px,calc(100vw-24px))]"
@@ -235,7 +235,7 @@ export function BadgePanel({ onOpenChange, open }: { onOpenChange: (open: boolea
             ))}
           </div>
         </div>
-      </Dialog>
+      </Dialog>}
     </>
   );
 }
