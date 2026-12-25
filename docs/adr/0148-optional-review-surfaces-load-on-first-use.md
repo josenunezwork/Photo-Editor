@@ -13,7 +13,7 @@ round also left the pixel-preparation worker statically importing editor UI: thr
 
 ## Decisions
 
-1. **The install fence stays at 1,515 kB.** Per ADR 0145, optional code never joins boot or precache to fit a raised
+1. **The install fence stays at 1,515 kB.** Optional code never joins boot or precache to fit a raised
    fence.
 2. **Optional review and export dialogs are fetched when they open.** Each moves behind a `retryableSurface` boundary
    that loads when the dialog first opens and stays mounted afterwards, so closing and focus return behave as before:

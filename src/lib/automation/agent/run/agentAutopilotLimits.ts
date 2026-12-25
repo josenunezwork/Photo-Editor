@@ -1,4 +1,4 @@
-/** ADR 0087's fixed V1 Autopilot ceilings, shared without pulling in trust code. */
+/** The fixed V1 Autopilot ceilings, shared without pulling in trust code. */
 export const AGENT_AUTOPILOT_MAX_TURNS_V1 = 24;
 export const AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_PER_TURN_V1 = 2;
 export const AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_V1 = AGENT_AUTOPILOT_MAX_TURNS_V1 * AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_PER_TURN_V1;

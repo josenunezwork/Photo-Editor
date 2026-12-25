@@ -594,8 +594,8 @@ provider attestation, billing record, or proof that a browser download
 persisted.
 
 **Reviewed Procedure** is the steps pause of the **Agent Run** intake, opened by
-**Steps**; an admitted step list declares the `checked-local` proof rule
-([ADR 0088](adr/0088-one-agent-surface.md)), and the pause ships in every artifact
+**Steps**; an admitted step list declares the `checked-local` proof rule,
+and the pause ships in every artifact
 under [ADR 0024](adr/0024-keyless-agent-run-ships.md). A
 person pastes or chooses one literal `agent-procedure-v1`, `agent-procedure-v2`,
 or `agent-procedure-v3` JSON file; local version dispatch chooses exactly that
@@ -1174,7 +1174,7 @@ The output starters open only their matching human-owned handoff: **Export A Rev
 
 #### Direct Spatial Handoff
 
-Recognized spatial goals—including “remove all red logos or text from the background”—never reach the companion or consent: the run **pauses in place** into **Local Region Treatment**, hosted inside Agent Run as the region pause ([ADR 0088](adr/0088-one-agent-surface.md)). The run's identity, counters, and grant survive the pause, which spends no turn, request, observation, or mutation attempt; settling it resumes the run and cancelling it returns to the run with nothing settled. The pause captures the current editor state as a fresh Library snapshot, including for a document already linked to a project. For a selected project with Cloud backup already enabled, backup is attempted asynchronously after capture; neither capture nor the pause claims that upload completed. A newly created review project stays local. At capture, the pause stages the current edited workspace goal, never a goal retained from an earlier terminal run. The exact reviewed goal remains visible up to 2,000 characters. Only a normalized goal of at most 512 characters can prefill the optional region-suggestion query; longer goals show an explanation and are neither truncated nor sent as that query.
+Recognized spatial goals—including “remove all red logos or text from the background”—never reach the companion or consent: the run **pauses in place** into **Local Region Treatment**, hosted inside Agent Run as the region pause. The run's identity, counters, and grant survive the pause, which spends no turn, request, observation, or mutation attempt; settling it resumes the run and cancelling it returns to the run with nothing settled. The pause captures the current editor state as a fresh Library snapshot, including for a document already linked to a project. For a selected project with Cloud backup already enabled, backup is attempted asynchronously after capture; neither capture nor the pause claims that upload completed. A newly created review project stays local. At capture, the pause stages the current edited workspace goal, never a goal retained from an earlier terminal run. The exact reviewed goal remains visible up to 2,000 characters. Only a normalized goal of at most 512 characters can prefill the optional region-suggestion query; longer goals show an explanation and are neither truncated nor sent as that query.
 
 The pause transfers no region, mask, treatment, preview, consent, approval, provider output, or execution authority. Optional Gemini region rectangles are individually added as human drafts. The person selects **Content-Aware Fill**, **Opaque Cover**, or **Regional Blur**, then reviews and approves the exact local result; Gemini never selects the treatment or executes it. See [ADR 0004](adr/0004-agent-runs.md) for the architecture and recovery decision.
 
