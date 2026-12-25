@@ -325,7 +325,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-another-size': [
-    'src/lib/document/arrangeInSize.ts',
+    'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts',
     'src/lib/document/groundRoom.ts',
     'src/lib/document/sameInAnotherSize.ts',
     'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
