@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type MouseEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
@@ -14,7 +14,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { INSTANT_EFFECT_PILL_COPY } from './InstantEffectPill.copy';
-import { INSTANT_EFFECT_PILL_SEAT_CLASS, NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
+import { INSTANT_EFFECT_PILL_LIFTED_CLASS, INSTANT_EFFECT_PILL_SEAT_CLASS, NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 /**
@@ -49,11 +49,31 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
   // A primitive keeps the selector stable between renders; an empty value retires a stale offer.
   const valueText = useEditorStore((state) => (offer ? appliedEffectStatus(offer, state)?.valueText ?? '' : ''));
   const status = offer ? appliedEffectStatus(offer, useEditorStore.getState()) : null;
+  const hasSelection = useEditorStore((state) => Boolean(state.document?.selection));
 
   useEffect(() => {
     setPortal(globalThis.document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID));
     return subscribeAppliedEffects((next) => { setRefusal(''); setOffer(proposalShowing() ? null : next); });
   }, []);
+
+  /** The row's own room, measured apart from the pill's seat: that one moves when the pill is lifted. */
+  const rowRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLElement>(null);
+  const [lift, setLift] = useState<keyof typeof INSTANT_EFFECT_PILL_LIFTED_CLASS | null>(null);
+  const shown = Boolean(offer && valueText);
+  useLayoutEffect(() => {
+    const row = rowRef.current, bar = barRef.current;
+    if (!shown || !row || !bar || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const fits = row.clientWidth === 0 || bar.scrollWidth <= row.clientWidth;
+      setLift(fits ? null : globalThis.document.querySelector('[data-selection-hud]') ? 'two' : 'one');
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [shown, hasSelection]);
 
   useEffect(() => {
     if (offer && !valueText) setOffer(null);
@@ -112,12 +132,14 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
       <span aria-live="polite" aria-atomic="true" role="status" className="sr-only">
         {offer && status && valueText ? refusal || INSTANT_EFFECT_PILL_COPY.announcement(offer.label) : ''}
       </span>
-      {offer && status && valueText ? <div className={INSTANT_EFFECT_PILL_SEAT_CLASS} data-instant-effect-pill-seat="true">
+      {offer && status && valueText ? <div aria-hidden="true" className={INSTANT_EFFECT_PILL_SEAT_CLASS + ' invisible'} ref={rowRef} /> : null}
+      {offer && status && valueText ? <div className={INSTANT_EFFECT_PILL_SEAT_CLASS + (lift ? ' ' + INSTANT_EFFECT_PILL_LIFTED_CLASS[lift] : '')} data-instant-effect-pill-seat="true">
         <section
           aria-label={'Last change: ' + offer.label}
           className="floating-material pointer-events-auto inline-flex animate-pop-in items-center gap-0.5 rounded-floating p-1 shadow-xl shadow-black/25 ring-1 ring-inset ring-border"
           data-instant-effect-pill="true"
           onMouseDown={keepFocus}
+          ref={barRef}
         >
           <Tooltip content="Open in the Adjust panel" side="top">
             <button
