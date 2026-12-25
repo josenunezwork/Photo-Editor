@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
 import { BatchExportRefusal } from '@/lib/library/batchExportCopy';
-import { operationNotificationPolicy, type NotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
+import { operationNotificationPolicy, shownEverywhere, type NotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import type { ProjectExportReservation } from './useProjectBatchExportWorkflow';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -51,8 +51,8 @@ export function sampleProjectPhotoIds(
   return ids;
 }
 
-/** Undo and Redo answer on one card: the newest answer takes the place of the one before. */
-const UNDO_CARD: NotificationPolicy = { ...operationNotificationPolicy(null, 'info'), replaceKey: 'project-undo' };
+/** Undo and Redo answer on one card, also while a photo is open in a tab: the newest answer takes the place of the one before. */
+const UNDO_CARD: NotificationPolicy = { ...shownEverywhere(operationNotificationPolicy(null, 'info'), 'project-undo'), replaceKey: 'project-undo' };
 
 interface BatchOwner { projectId: string; active: boolean; }
 interface SelectionWorkPorts {
