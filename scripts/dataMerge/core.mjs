@@ -1,4 +1,4 @@
-/** Literal CSV and approved slot grammar for the local producer. See docs/DATA_MERGE.md. */
+/** Literal CSV and approved slot grammar for the local producer. See docs/BATCH_TOOLS.md. */
 import { createHash } from 'node:crypto';
 
 export const LIMITS = Object.freeze({ rows: 1000, fields: 8, csvBytes: 1024 * 1024, fieldChars: 256, pixels: 4_000_000, side: 2400, fileBytes: 20 * 1024 * 1024, fontBytes: 8 * 1024 * 1024 });

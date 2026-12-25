@@ -270,8 +270,8 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 ## Local CSV graphics production
 
-Follow the [catalogue batch runbook](../docs/manual/catalogue.md) to run Prepare, pass its held
-originals to Method with `create --remove-logo` and `run --catalogue-release`, and report the remaining holds.
+What each tool is for, which order they go in and the files they read: [Batch tools](../docs/BATCH_TOOLS.md). A whole
+folder of product photos: [Product photos for a shop](../docs/manual/catalogue.md).
 
 | Script | Alias | Purpose |
 |---|---|---|
@@ -283,32 +283,32 @@ originals to Method with `create --remove-logo` and `run --catalogue-release`, a
 | `catalogue/catalogueReleaseDriftCli.ts` | `catalogue:drift` | `--release DIR [--out DIR]`: measures delivered release outputs per row, across Prepare/Method/outline routes, and against the release Look; prints JSON to stdout and a summary table to stderr. |
 | `catalogue/cataloguePackageCli.ts` | `catalogue:package` | `--release DIR (--dir OUT | --file OUT.zip) [--sku-map FILE] [--include-gimpshop]`: verifies SHA-256 digests and packages released outputs from a flat or `--recursive` release into one clean folder or ZIP archive under original relative names or SKUs; skips `.gimpshop` sidecars by default. Leaves out held, review-marked and rejected pictures unless the person accepted that exact picture. |
 | `catalogue/cli.ts` | `catalogue:prepare` | Local listings + assets + closed shop policy → staged candidates, listing manifest, exceptions, summary and hash-bound resume. Modules in `catalogue/` adapt the shipped marketplace, graphics and studio stages; no provider calls. |
-| `dataMerge/cli.mjs` | `data:merge` | Supported local example, prepare, run and audit commands; see [Data Merge](../docs/DATA_MERGE.md). |
+| `dataMerge/cli.mjs` | `data:merge` | Supported local example, prepare, run and audit commands. |
 | `dataMerge/core.mjs`, `dataMerge/font.mjs`, `dataMerge/shaping.mjs`, `dataMerge/files.mjs`, `dataMerge/render.mjs`, `dataMerge/producer.mjs`, `dataMerge/example.mjs` | *(imported)* | Bounded CSV/template admission, exact local font coverage, immutable serial PNG production and original starter artwork. |
 | `dataMerge/core.checks.mjs`, `dataMerge/production.checks.mjs`, `dataMerge/render.checks.mjs` | `node --test <file>` | Dedicated focused Node checks; production checks require the documented evidence-root and local-font environment variables. |
 | `dataMerge/qualify.mjs` | `node scripts/dataMerge/qualify.mjs` | Focused 100-row CLI run, independent full text raster oracle, Pillow decode, repeatability and review report proof; uses the same evidence-root/font variables. |
-| `catalogCards/cli.ts` | `catalog:cards` | Local prepare/run/verify for exact product photos in audited CSV masters; see [Catalog Cards](../docs/CATALOG_CARDS.md). |
-| `campaignEditions/cli.ts` · `campaignEditions/changes/cli.ts` | `campaign:editions` · `campaign:changes` | Prepare, review, publish and verify a local campaign edition, then deliver its revisions. See [Campaign Editions](../docs/CAMPAIGN_EDITIONS.md). |
-| `campaignReviewChanges/run.mjs` | `campaign:compare` | Compare a completed release with a prepared revision and verify the offline proof. [Campaign Review Changes](../docs/CAMPAIGN_REVIEW_CHANGES.md). |
-| `retailTickets/cli.mjs` | `retail:tickets` | Prepare, review, publish and verify [shelf price tickets](../docs/RETAIL_TICKETS.md) with internal SKU barcodes. |
-| `featureAnnotate/cli.ts` | `studio:annotate` | Prepare a private [feature annotation proof](../docs/FEATURE_ANNOTATION.md) and collect the designer’s marked details for listing cards. |
-| `productFeatures/cli.ts` | `studio:features` | Prepare, review and deliver selected [product feature graphics](../docs/PRODUCT_FEATURES.md) with native detail crops. |
-| `campaignLocations/cli.ts` | `campaign:locations` | Review and verify assigned offers, then package approved artwork per store. See [Campaign Packets by Location](../docs/CAMPAIGN_LOCATIONS.md). |
-| `retailReprints/cli.mjs` | `retail:reprints` | Prepare, review, publish and verify [replacement shelf tickets](../docs/RETAIL_REPRINTS.md) and the separate list of old cards to pull. |
-| `cameraIntake/cli.ts` | `studio:camera` | [Prepare JPEGs for studio work](../docs/CAMERA_INTAKE.md), inspect eligible appearances locally and collect the approved PNGs. |
-| `webDelivery/cli.ts` | `web:delivery` | Prepare native-size web derivatives, compare them offline and verify the selected delivery. [Web Delivery](../docs/WEB_DELIVERY.md). |
-| `featureProjects/workingSet/cli.mjs` | `studio:working-files` | Prepare and verify up to four selected editable native projects through the supervised local runtime. [Editable Feature Projects](../docs/FEATURE_PROJECTS.md). |
-| `featureProjects/cli.ts` | `studio:feature-projects` | Historical single-target native project route with its original qualified editor binding. [Historical qualification](../docs/FEATURE_PROJECTS.md#historical-single-target-qualification). |
+| `catalogCards/cli.ts` | `catalog:cards` | Local prepare/run/verify for exact product photos in audited CSV masters. |
+| `campaignEditions/cli.ts` · `campaignEditions/changes/cli.ts` | `campaign:editions` · `campaign:changes` | Prepare, review, publish and verify a local campaign edition, then deliver its revisions. |
+| `campaignReviewChanges/run.mjs` | `campaign:compare` | Compare a completed release with a prepared revision and verify the offline proof. |
+| `retailTickets/cli.mjs` | `retail:tickets` | Prepare, review, publish and verify shelf price tickets with internal SKU barcodes. |
+| `featureAnnotate/cli.ts` | `studio:annotate` | Prepare a private feature annotation proof and collect the designer’s marked details for listing cards. |
+| `productFeatures/cli.ts` | `studio:features` | Prepare, review and deliver selected product feature graphics with native detail crops. |
+| `campaignLocations/cli.ts` | `campaign:locations` | Review and verify assigned offers, then package approved artwork per store. |
+| `retailReprints/cli.mjs` | `retail:reprints` | Prepare, review, publish and verify replacement shelf tickets and the separate list of old cards to pull. |
+| `cameraIntake/cli.ts` | `studio:camera` | Prepare JPEGs for studio work, inspect eligible appearances locally and collect the approved PNGs. |
+| `webDelivery/cli.ts` | `web:delivery` | Prepare native-size web derivatives, compare them offline and verify the selected delivery. |
+| `featureProjects/workingSet/cli.mjs` | `studio:working-files` | Prepare and verify up to four selected editable native projects through the supervised local runtime. |
+| `featureProjects/cli.ts` | `studio:feature-projects` | Historical single-target native project route with its original qualified editor binding. |
 | `run/runFolder.ts` | *(imported)* | Keeps the [`run-v1`](../docs/run-contract.md) files of a run on disk: whole-file replacement, synced appends, and the last five records that a newer run replaced. |
 | `run/request.ts` | *(imported)* | Saves the command behind a [`run-v1`](../docs/run-contract.md#running-again) record, with copies of the small files it read. |
 | `run/live.ts` | *(imported)* | Keeps how far a batch run is beside its record, and stops the run cleanly at Ctrl+C or SIGTERM. |
-| `photoCrops/cli.ts` | `studio:crops` | [Prepare multiple photo crops](../docs/PHOTO_CROPS.md) from explicit protected areas, with native-coordinate corrections and per-image review. |
+| `photoCrops/cli.ts` | `studio:crops` | Prepare multiple photo crops from explicit protected areas, with native-coordinate corrections and per-image review. |
 | `photoCrops/admission.ts`, `photoCrops/marks.ts` | *(imported)* | Decide which photos can be cropped, converting colour profiles to sRGB; read supplied masks and boxes; give each photo its verdict. |
 | `photoCrops/draftReuse.ts` | *(imported)* | Validate historical crop artifacts and seed fresh framing drafts for uniquely matched source photos. |
-| `studioAssets/cli.ts` · `studioProof/cli.ts` | `studio:assets` · `studio:proof` | [Trim and watermark artwork](../docs/STUDIO_ASSETS.md) or [collect approved original photos](../docs/CLIENT_SELECTS.md) and [marked retouch requests](../docs/CLIENT_RETOUCH.md). |
+| `studioAssets/cli.ts` · `studioProof/cli.ts` | `studio:assets` · `studio:proof` | Trim and watermark artwork or collect approved original photos and marked retouch requests. |
 | `catalogCards/contract.ts`, `catalogCards/io.ts`, `catalogCards/upstream.ts`, `catalogCards/compose.ts`, `catalogCards/engine.ts`, `catalogCards/proof.ts`, `catalogCards/workflow.ts`, `catalogCards/main.ts` | *(imported)* | Bounded snapshots, strict upstream audit, exact SKU/photo binding, linear-light composition and authoritative reconstruction. |
 | `catalogCards/qualification.mjs` | `node scripts/catalogCards/qualification.mjs EVIDENCE_DIRECTORY FONT` | Actual normal CLI qualification on its own small local fixtures with retained commands and mutation evidence. |
-| `graphicsIntake/cli.ts` | `graphics:prepare` | Prepare a hash-bound size plan from approved local files or audited CSV outputs. See [bulk graphics](../docs/BULK_GRAPHICS.md). |
+| `graphicsIntake/cli.ts` | `graphics:prepare` | Prepare a hash-bound size plan from approved local files or audited CSV outputs. |
 | `graphics-pack.ts` | `graphics:pack` | Render the size plan, write its proof page and verify saved PNGs. See [graphics packs](../docs/GRAPHICS_PACK.md). |
 
 ## Local catalogue tone correction

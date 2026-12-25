@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Reviewed physical deltas from complete normal retail releases. See docs/RETAIL_REPRINTS.md. */
+/** Reviewed physical deltas from complete normal retail releases. See docs/BATCH_TOOLS.md. */
 import path from 'node:path';
 import { lstat } from 'node:fs/promises';
 import { createRenderer } from '../dataMerge/render.mjs';
@@ -217,7 +217,7 @@ async function main() {
   if (command === 'review') { const o = argumentsFor(args, ['--plan']), p = await readJson(o['--plan']); await checkPlan(o['--plan'], p.approval); console.log(`Private review: ${path.join(path.dirname(path.resolve(o['--plan'])), 'review.html')}\nApproval SHA256: ${p.approval}`); return; }
   if (command === 'publish') return publishApproved(argumentsFor(args, ['--plan', '--approve', '--out']));
   if (command === 'verify') { const o = argumentsFor(args, ['--out', '--approve']); await checkPublic(path.resolve(o['--out']), o['--approve'], true); console.log('Approved replacement bytes and exact inventory verified. No physical action or hardware scan performed.'); return; }
-  throw Error('Use prepare, review, publish or verify; see docs/RETAIL_REPRINTS.md');
+  throw Error('Use prepare, review, publish or verify; see docs/BATCH_TOOLS.md');
 }
 const timer = setTimeout(() => { console.error('retail:reprints: Exceeded 10 minutes; retain provenance and use fresh output'); process.exit(1); }, 600000); timer.unref();
 main().catch(error => { console.error(`retail:reprints: ${error.message}`); process.exitCode = 1; });
