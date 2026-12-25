@@ -82,7 +82,7 @@ import {
 } from '@/lib/vector/vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { DELETE_VECTOR_ANCHOR_BLOCKED, deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
-import { continuedPenDraft, continuedVectorContent, insertVectorAnchor, type PenOnPath } from '@/lib/vector/penOnPath';
+import type { PenOnPath } from '@/lib/vector/penOnPath';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import { toolHasFamily, type ToolId } from '@/model/toolRegistry';
 import { shortcutPlatform } from '@/lib/shell/shortcutLabels';
@@ -276,7 +276,7 @@ import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useC
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
-import { PEN_HOVER_CURSOR, penPathTarget } from './penPathTarget';
+import { PEN_HOVER_CURSOR, penPathTarget, pressPenOnPath, writeContinuedPath } from './penPathTarget';
 import { showsPenPath, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRingShapes';
@@ -4055,26 +4055,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const commitPenPath = useCallback((session: PenInteraction) => {
     const path = penDraftToVectorPath(session.anchors, session.closed);
 
-    if (session.continues) {
-      const { layerId } = session.continues;
-      const live = () => useEditorStore.getState().document?.layers.find((layer) => layer.id === layerId) ?? null;
-      const before = live()?.vector;
-      const next = continuedVectorContent(live(), session.continues, path, session.anchors);
-      if (next) {
-        // Refused for want of memory, the drawn points stay on the canvas to be tried again.
-        if (next !== before) {
-          useEditorStore.getState().updateVectorContent(layerId, next, session.closed ? 'Close path' : 'Continue path');
-          if (live()?.vector === before) return;
-        }
-        retireSteppedDraft();
-        interactionRef.current = null;
-        setInteraction(null);
-        return;
-      }
-      // The path it went on from is gone, so what was drawn becomes a path of its own.
-    }
-
-    if (!path) {
+    // Gone: the path it went on from is no longer there, so what was drawn becomes a path of its own.
+    const goneOn = session.continues ? writeContinuedPath(session.continues, session, path) : 'gone';
+    // Refused for want of memory, the drawn points stay on the canvas to be tried again.
+    if (goneOn === 'refused') return;
+    if (goneOn === 'written' || !path) {
       retireSteppedDraft();
       interactionRef.current = null;
       setInteraction(null);
@@ -5456,20 +5441,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const first = existing?.anchors[0] ?? null;
 
       // With no path in hand, a press on the active layer's own path works on it. Shift starts a new path there.
-      const target = existing || event.shiftKey ? null : penPathTarget(currentDocument, docPoint, viewport.zoom);
-      if (target?.layer.vector) {
-        const { layer: pathLayer, layer: { vector }, onPath } = target;
-        const store = useEditorStore.getState();
-        if (onPath.kind === 'add') {
-          store.updateVectorContent(pathLayer.id, insertVectorAnchor(vector, onPath.ref, onPath.t), 'Add anchor');
-        } else if (onPath.kind === 'remove') {
-          const next = deleteVectorAnchor(vector, onPath.ref);
-          if (next) store.updateVectorContent(pathLayer.id, next, 'Delete anchor');
-          else showToast(DELETE_VECTOR_ANCHOR_BLOCKED, 'info');
-        } else {
-          const draft = continuedPenDraft(pathLayer, onPath.ref);
-          if (draft) setInteraction({ type: 'pen', ...draft, closed: false, cursor: docPoint });
-        }
+      const pressed = existing || event.shiftKey ? null : pressPenOnPath(currentDocument, docPoint, viewport.zoom);
+      if (pressed) {
+        if (pressed.kind === 'blocked') showToast(DELETE_VECTOR_ANCHOR_BLOCKED, 'info');
+        if (pressed.kind === 'draft') setInteraction({ type: 'pen', ...pressed.draft, closed: false, cursor: docPoint });
         setPenHover(null);
         return;
       }

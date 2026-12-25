@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_DUPLICATE_HOST_COPY = {
   title: 'Duplicate Layer',
@@ -9,7 +10,7 @@ export const LAYER_DUPLICATE_HOST_COPY = {
 export const LAYER_DUPLICATE_COPY = {
   name: 'Name',
   undo: 'Undo',
-  created: (name: string, count = 1) => count > 1 ? `Duplicated ${count.toString()} layers.` : `Created “${name}”.`,
+  created: (name: string, count = 1) => count > 1 ? `Duplicated ${countNoun(count, 'layer')}.` : `Created “${name}”.`,
   selectionMissesLayer: 'The selection doesn’t cover this layer, so nothing was copied.',
   source: 'Source',
   inspect: 'Inspect Included Layers',
