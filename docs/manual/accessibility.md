@@ -205,7 +205,7 @@ focused row:
 | Extend the multi-selection to the previous or next layer | Shift+↑ ↓ |
 | Move focus without changing the selection | Cmd/Ctrl+↑ ↓ |
 | Add or remove this layer from the multi-selection | Space (or Cmd/Ctrl+Space) |
-| Open a closed group; otherwise enter the row's controls (eye, pixels, mask, lock) | → |
+| Open a closed group; otherwise enter the row's controls (eye, pixels, mask, lock, and Delete last) | → |
 | Close an open group; otherwise go to the parent group | ← |
 | Open this layer's menu (hide, lock, group, masks and more) | Shift+F10 |
 | Rename this layer | Enter / F2 |
@@ -306,7 +306,8 @@ Inventory updates preserve result identity; a disappearing result requires a del
 These describe source behavior for the workflow-reach changes. Real keyboard, IME, speech,
 assistive-technology, narrow-layout and focus acceptance are separate qualification work.
 
-**Escape and an uncommitted numeric draft.** A numeric field commits on blur or `Enter`, and while it
+**Escape and an uncommitted numeric draft.** A numeric field commits on blur or `Enter`; in the options row
+and the panels `Enter` also hands the keyboard back to the photo. While it
 is holding an uncommitted edit the first `Escape` belongs to the field: it reverts to the committed
 value and leaves the dialog open, so a stray keypress cannot discard every other value you had set
 up. The second `Escape`, with the draft gone, closes the dialog as before. A committed value is also

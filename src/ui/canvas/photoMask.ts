@@ -1,14 +1,17 @@
 import type { Compositor } from '@/engine/Compositor';
+import { layerHasPaint } from '@/lib/layer/layerContentBounds';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
-import { layerShowsInSelection, maskedPhotoLayer, photoMaskTarget } from '@/lib/selection/photoLayers';
+import { layerShowsInSelection, maskedPhotoLayer, photoLayerSeen, photoMaskTarget } from '@/lib/selection/photoLayers';
 import type { PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { Document } from '@/model/Document';
-import { activeLayerOf, type Layer } from '@/model/Layer';
+import type { MaskFill } from '@/model/EditorValueTypes';
+import { activeLayerOf, findLayerById, type Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 
 type Refuse = (message: string, kind: 'refused') => void;
+type ShowToast = (message: string, kind: 'refused' | 'info') => void;
 
 /** Mean difference per channel, of 255: a retouched copy stays under it, another photo does not. */
 const COPY_DIFFERENCE = 12;
@@ -42,14 +45,39 @@ export function findCutOutPhoto(document: Document, refuse: Refuse): PhotoMaskTa
 }
 
 /**
- * Add Mask from the bars on the photo promises to hide the rest of the photo. When the selected layer shows nothing in
- * the selection, its mask would hide nothing, so the photo's own layer gets it. False when the selected layer is right.
+ * Add Mask while the selected layer shows nothing the mask could hide: an empty layer, or one with nothing in the
+ * selection. The photo's own layer gets the mask then, and the person is told which one. False when the selected layer
+ * is the right one.
  */
-export function maskPhotoToSelection(renderer: Compositor | null, refuse: Refuse): boolean {
-  const { document, resourceBridge, replaceLayerBackground } = useEditorStore.getState();
+export function maskPhotoInstead(fill: MaskFill, renderer: Compositor | null, showToast: ShowToast): boolean {
+  const { addLayerMask, document, replaceLayerBackground, resourceBridge, setActiveLayer } = useEditorStore.getState();
   const active = activeLayerOf(document);
-  if (!document?.selection?.bounds || !resourceBridge || active?.type !== 'raster' || layerShowsInSelection(document, active.id, document.selection)) return false;
-  const target = findPhotoMaskTarget(document, document.selection, renderer, refuse);
-  if (target && !replaceLayerBackground(document, resourceBridge, document.selection, null, target, COPY.maskHistory)) refuse(COPY.unavailable, 'refused');
+  if (!document || !resourceBridge || active?.type !== 'raster') return false;
+  const selection = fill === 'selection' || fill === 'selection-inverted' ? document.selection : null;
+  if (selection?.bounds ? layerShowsInSelection(document, active.id, selection) : layerHasPaint(active)) return false;
+  let name: string;
+  if (fill === 'selection' && selection?.bounds) {
+    const target = findPhotoMaskTarget(document, selection, renderer, showToast);
+    if (!target) return true;
+    if (!replaceLayerBackground(document, resourceBridge, selection, null, target, COPY.maskHistory)) {
+      showToast(COPY.unavailable, 'refused');
+      return true;
+    }
+    name = target.layer.name;
+  } else {
+    const photo = photoLayerSeen(document);
+    if (!photo) return false;
+    const refusal = layerMaskEditLockedReason(document, photo) ? COPY.locked(photo.name) : photo.hasMask ? COPY.photoHasMask(photo.name, active.name) : null;
+    if (refusal) {
+      showToast(refusal, 'refused');
+      return true;
+    }
+    setActiveLayer(photo.id);
+    addLayerMask(fill);
+    // Refused for want of memory, which has already been said.
+    if (!findLayerById(useEditorStore.getState().document?.layers, photo.id)?.hasMask) return true;
+    name = photo.name;
+  }
+  showToast(COPY.photoMasked(name, active.name, selection !== null), 'info');
   return true;
 }

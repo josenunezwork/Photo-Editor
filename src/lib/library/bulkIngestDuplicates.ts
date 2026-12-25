@@ -200,7 +200,7 @@ export async function computeCompositeHash(composite: PixelBuffer): Promise<stri
   }
 }
 
-function pixelBuffersEqual(left: PixelBuffer, right: PixelBuffer): boolean {
+export function pixelBuffersEqual(left: PixelBuffer, right: PixelBuffer): boolean {
   if (left.width !== right.width || left.height !== right.height) return false;
   if (left.data.byteLength !== right.data.byteLength) return false;
   if (left.data === right.data) return true;
@@ -264,7 +264,7 @@ async function isUntouchedImportedSnapshotNow(
   return loadedCompositeHash !== undefined && loadedCompositeHash === candidate.compositeHash;
 }
 
-async function readReadableHandleFile(handle: FileSystemFileHandle): Promise<File | null> {
+export async function readReadableHandleFile(handle: FileSystemFileHandle): Promise<File | null> {
   if (typeof handle.queryPermission === 'function') {
     const permission = await handle.queryPermission({ mode: 'read' });
     if (permission !== 'granted') return null;
@@ -273,7 +273,7 @@ async function readReadableHandleFile(handle: FileSystemFileHandle): Promise<Fil
   return await handle.getFile();
 }
 
-async function sameCandidateHandle(
+export async function sameCandidateHandle(
   current: FileSystemFileHandle,
   candidate: FileSystemFileHandle,
 ): Promise<boolean> {

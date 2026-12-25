@@ -117,8 +117,8 @@ export interface LayerResourceBridge {
   readMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
   /** The box of a raster layer's pixels with any opacity, in top-left source pixels; null when empty or not resident. */
   readLayerPixelBounds?: (layer: Layer) => { x: number; y: number; w: number; h: number } | null;
-  /** The strongest opacity, 0 to 1, of a raster layer's pixels under its mask within `reach` of a top-left source point; null when not resident. */
-  readLayerAlphaNear?: (layer: Layer, point: { readonly x: number; readonly y: number }, reach: number) => number | null;
+  /** The strongest opacity, 0 to 1, of a raster layer's pixels under its mask within `reach` of a top-left source point; the mask alone for a group or `maskOnly`; null when not resident. */
+  readLayerAlphaNear?: (layer: Layer, point: { readonly x: number; readonly y: number }, reach: number, maskOnly?: boolean) => number | null;
   readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
   readLayerSelectionPixelsAsync?: (layer: Layer, alpha: boolean, signal: AbortSignal) => Promise<LayerSelectionPixels | null>;
   applyMask: (layerId: string) => void;
@@ -223,6 +223,8 @@ export interface LayerResourceBridge {
     displacement: Float32Array,
     dirty?: DisplacementWarpDirtyRegion | null,
   ) => void;
+  /** Cuts or widens a layer and its mask to whole pixels of `layer` as it is now; a failure leaves both as they were. */
+  regridLayer?: (layer: Layer, rect: { x: number; y: number; w: number; h: number }) => void;
   resampleDrawable: (
     layerId: string,
     kind: DrawableKind,

@@ -106,7 +106,7 @@ function isEditableForPointerPanHandoff(
   return ports.isEditableTarget(handoffHost);
 }
 
-/** Opening a photo leaves the caret in Ask's box. While it is empty a Space starts no sentence, so it can pan the photo. */
+/** After a request the caret stays in Ask's box. While it is empty a Space starts no sentence, so it can pan the photo. */
 function isEmptyAskBox(target: EventTarget | null): boolean {
   return target instanceof HTMLTextAreaElement && target.matches('[data-ask-composer]') && target.value === '';
 }
@@ -221,8 +221,11 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       if (document.visibilityState === 'hidden') onWindowBlur();
     };
     const onPaste = (event: ClipboardEvent) => {
-      if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(event.target)
-        || (ports.isEditableTarget(event.target) && !rowPassesPasteToCanvas(event.target))) return;
+      // Chromium aims a paste at the text nearest the last click, which can be a word in Ask or the Activity button. The
+      // person means the place the keyboard is, and with focus on nothing that is the photo.
+      const target = document.activeElement ?? event.target;
+      if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(target)
+        || (ports.isEditableTarget(target) && !rowPassesPasteToCanvas(target))) return;
       const clipboard = event.clipboardData;
       if (!clipboard) return;
       const files = Array.from(clipboard.files);

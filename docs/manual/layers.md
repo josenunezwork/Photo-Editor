@@ -141,10 +141,13 @@ stronger accent marker and an inset accent bar; other selected rows carry a ligh
 | **Shift**-click | Selects the visible range from the stable anchor to the clicked row |
 | **Cmd**-click (macOS) / **Ctrl**-click | Adds or removes one row from the selection |
 | **Shift + Cmd/Ctrl**-click | Adds the range to the existing selection |
-| **Arrow Up / Down** with a row focused | Moves *which* layer is active up or down the visible list — it does not reorder the stack |
+| **Arrow Up / Down** with a row focused from the keyboard | Moves *which* layer is active up or down the visible list — it does not reorder the stack |
 | **Shift + Arrow Up / Down** | Extends or contracts the range from the anchor |
 | **Cmd/Ctrl + Arrow Up / Down** | Moves focus along the list and leaves the selection alone |
 | **Space** (or **Cmd/Ctrl + Space**) | Toggles the focused row in or out of the selection |
+
+After a click on a row the keys act on the photo: the arrows nudge, **Space** pans and letters pick tools; **F2** still
+renames the layer and **Delete** still removes it. To walk the list with the arrows, come into it with **Tab**.
 
 The active row always remains inside the selection. Removing the active row from a multi-selection
 promotes the nearest remaining row instead of leaving nothing active. If a filter or a collapsed
@@ -1128,7 +1131,7 @@ original layers, masks, and effects are not independently editable in it.
 | Show or hide several layers | Drag along their eye icons |
 | Merge Down, or Merge Layers / Merge Group when several layers or a group are selected | **Cmd/Ctrl+E** |
 | Set layer opacity (applies to the current selection; or active paint tool opacity when a paint/fill tool is active) | **1**–**9** (10%–90%), **0** (100%) |
-| Rename, with the layer's name button focused | **F2** |
+| Rename the active layer | **F2** |
 | Keep the name and rename the next / previous row | **Tab** / **Shift+Tab** |
 | Move the active-layer highlight up / down the list (not a reorder) | **Arrow Up / Down** |
 | Extend layer selection | **Shift + Arrow Up / Down** |

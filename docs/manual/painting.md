@@ -688,7 +688,8 @@ With a layer mask selected as the edit target, Brush, Pencil, Eraser, Bucket Fil
 the mask instead of the pixels.
 
 For Brush, Pencil, and Bucket Fill the mask is single-channel, so the foreground color contributes its
-**luminance**: white paints the mask in, black paints it out, mid grays give partial coverage. The
+**luminance**: white paints the mask in, black paints it out, mid grays give partial coverage. Pick
+a gray in the swatch or the Color panel as you would any color; a color becomes its gray. The
 Eraser removes mask coverage regardless of the foreground color. **Hide** and **Reveal** in the options
 bar pick the color for you, and **X** swaps them. An inverted mask works the same way: white
 always reveals and black always hides, as its thumbnail shows. A Gradient placed on a mask is

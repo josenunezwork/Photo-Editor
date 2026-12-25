@@ -69,3 +69,25 @@ export function passThroughGroupEligibility(layer: PassThroughGroupCandidate): P
 
   return { eligible: true, reason: 'pass-through' };
 }
+
+export function passThroughGroupEligible(group: Layer, variant: 'full' | 'effects-bypassed', children: readonly Layer[]): boolean {
+  if (variant === 'full') {
+    const activeGroupScopedAdjustment = children.some((layer) => (
+      layer.type === 'adjustment'
+      && layer.adjustmentScope === 'group'
+      && layer.visible
+      && layer.opacity > 0
+      && layer.effects.some((effect) => effect.enabled)
+    ));
+
+    return !activeGroupScopedAdjustment && passThroughGroupEligibility(group).eligible;
+  }
+
+  if (group.type !== 'group' || group.blendMode !== 'pass-through') {
+    return false;
+  }
+
+  return passThroughGroupIsolationReasons(group).every(
+    (reason) => reason === 'has-effects' || reason === 'has-styles',
+  );
+}
