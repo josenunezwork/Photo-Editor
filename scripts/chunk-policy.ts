@@ -138,6 +138,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   // The Add adjustment list shows plain names until they are stored.
   'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
+  'menu-rare-filter-gallery': ['src/ui/dialogs/FilterGallery.tsx', 'src/ui/dialogs/filterGalleryPictures.ts'],
   // The font button shows its font without them.
   'menu-rare-fonts': ['src/lib/shell/fontCatalogList.ts', 'src/lib/shell/fontShelf.ts', 'src/ui/panels/FontList.tsx', 'src/ui/panels/adjust/textPreviewFrame.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
