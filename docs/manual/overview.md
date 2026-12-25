@@ -32,7 +32,7 @@ No photo at hand? **File ▸ Samples** has four to play with.
 | Second row | The settings of the tool in your hand. The ones used less wait behind **⋯** |
 | Left edge | The tools, and below them the two colors you paint with |
 | Tabs above the photo | One for each open photo, up to 24. A dot means it has changes you have not saved. **Projects**, at their left, goes to your library |
-| Bottom right of the photo | Zoom, **Fit**, **100%**, the navigator, before and after, and guides |
+| Bottom right of the photo | A bell with the last messages, a small map of the photo, zoom, **Fit**, **100%**, before and after, and guides |
 | Right edge | The panels: **Layers**, **Adjust**, **History** and **Color**, and more in Pro. Drag the line beside them to make them wider |
 | Bottom row | Left: whether the photo is saved. Middle: what the tool does next; the **?** beside it shows everything else it can do. Right: the size of the photo and the zoom |
 
@@ -49,7 +49,7 @@ Both are the same editor with the same photos, menus, keys and files. Only what 
 switching changes nothing in your photo.
 
 - **Essentials** shows the tools most people use; the rest are under **⋯** at the end of the tools. The panels are four
-  tabs, one open at a time. A small bar over the photo suggests what to do next.
+  tabs, one open at a time. A small strip below the photo suggests what to do next.
 - **Pro** shows every tool, and the panels stand below each other. The row of small pictures under them opens and closes
   each one: Layers, History, Color, Adjust, Automation, Scopes, Navigator, Channels and Project.
 

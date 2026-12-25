@@ -37,7 +37,7 @@ Straight, on a white square, with a soft shadow, in one step.
 2. **Image ▸ Make Shop-Ready**. The app finds the product on your computer; nothing is uploaded.
 3. A small card shows what it did: **Straighten**, **Background**, **Shadow**, **Light**, **Square**. Switch off what you do not want. Gray
    ones were not needed, or do not fit this photo.
-4. Look at the edge at 100%. If it is wrong, press the button beside **Background** and correct it.
+4. Look at the edge at 100%. If it is wrong, press **Mend Cut-Out**, the button beside **Background**, and paint it right.
 5. **Export for Shop…**.
 
 It needs a photo with one visible layer. For all photos of a project at once, see
