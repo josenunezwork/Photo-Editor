@@ -19,7 +19,7 @@ import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 const DRAG_PX = 6;
 const DONE_MS = MOTION_MS.reveal;
-const FAREWELL_MS = 8000;
+const FAREWELL_MS = 4000;
 
 function KeyCap({ children }: { readonly children: string }) {
   return <kbd className="inline-flex h-5 shrink-0 items-center rounded-mark bg-control-fill px-1.5 font-sans text-[11px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)]">{children}</kbd>;

@@ -6,7 +6,7 @@ export const ADJUSTMENT_LIST_COPY = {
   sectionTitle: 'Adjustments',
   sectionEmpty: 'None yet',
   /** The one Meta line above the empty stack's quick adds. */
-  emptyLead: 'Start with one of these',
+  quickAdds: 'Quick adjustments',
   add: 'Add',
   actions: 'Adjustment actions',
   moveUp: 'Move Up',

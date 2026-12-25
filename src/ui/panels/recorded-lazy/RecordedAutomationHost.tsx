@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
 import { currentHistoryIndex } from '@/state/history';
@@ -6,23 +6,31 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { recordedFromHistoryV1, type RecordedFromHistoryResultV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
+import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
+import { endHistoryRecording, historyRecordingStart, keepHistoryRecording, useHistoryRecordingStore, type HistoryRecordingSession } from '@/state/historyRecordingStore';
 
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
 import { observeRecordedTransitionV1, recordedContextsOfV1, setRecordedStepAtlasV1, startRecordedContextCaptureV1 } from './recordedContextCapture';
-import {
-  RECORDED_SHEET_COPY,
-  recordedSessionStatusV1,
-  recordingStepsLabelV1,
-  recordingStepsShortV1,
-  stopRecordedSessionV1,
-  type RecordedSessionV1,
-  type RecordedStopRefusalV1,
-} from './recordedSheetModel';
+import { RECORDED_SHEET_COPY } from './recordedSheetModel';
+import { forgetEndedRecordingV1, readEndedRecordingV1, writeEndedRecordingV1 } from './endedRecording';
+
+type Session = HistoryRecordingSession;
 
 export interface RecordedAutomationHostProps {
-  readonly session: RecordedSessionV1;
-  readonly onEnd: () => void;
+  /** The running recording; null shows the steps a reload left behind. */
+  readonly session: Session | null;
+  readonly onEndedShown: () => void;
+}
+
+interface SheetContent {
+  readonly documentId: string;
+  readonly recorded: Pick<RecordedFromHistoryResultV1, 'steps' | 'truncated' | 'unrecorded'>;
+  readonly contexts: RecordedStepContextsV1;
+  readonly raster: RecordedRasterV1 | null;
+  /** Why the recording ended, when Stop did not end it. */
+  readonly notice: string | null;
 }
 
 /** A thumbnail data URL as RGBA pixels; null when the browser cannot decode it. */
@@ -43,26 +51,42 @@ async function pixelsOfDataUrl(dataUrl: string): Promise<RecordedRasterV1 | null
   }
 }
 
-const BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press shrink-0 whitespace-nowrap rounded border border-transparent bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover';
+/** How long the recording's tab may show another photo before that photo counts as opened in its place. */
+const REPLACED_AFTER_MS = 800;
 
-/** The recording bar (red dot, step count, Stop) and, after Stop, the Automation sheet. */
-export default function RecordedAutomationHost({ session, onEnd }: RecordedAutomationHostProps) {
-  const documentId = useEditorStore((state) => state.document?.id ?? null);
+/** The steps a reload left behind. */
+function EndedRecording({ onEndedShown }: Pick<RecordedAutomationHostProps, 'onEndedShown'>) {
+  const [kept] = useState(readEndedRecordingV1);
+  useEffect(() => { forgetEndedRecordingV1(); if (!kept) onEndedShown(); }, [kept, onEndedShown]);
+  if (!kept) return null;
+  return <RecordedAutomationSheet contexts={new Map()} documentId={kept.documentId} initialSteps={kept.steps} notice={RECORDED_SHEET_COPY.endedByReload}
+    onClose={onEndedShown} truncated={kept.truncated} unrecorded={kept.unrecorded} />;
+}
+
+/** Follows a running recording and, when it ends, shows its steps. It draws nothing while it runs: History and the photo's tab do. */
+export default function RecordedAutomationHost({ onEndedShown, session }: RecordedAutomationHostProps) {
+  return session ? <LiveRecording key={session.documentId} session={session} /> : <EndedRecording onEndedShown={onEndedShown} />;
+}
+
+function LiveRecording({ session }: { session: Session }) {
   const undoStack = useEditorStore((state) => state.history.undoStack);
-  // The whole result: the steps, and the changes that could not be recorded (and whether the list was cut), so none vanish unsaid.
-  const [recorded, setRecorded] = useState<RecordedFromHistoryResultV1 | null>(null);
-  const steps = recorded?.steps ?? null;
-  const [contexts, setContexts] = useState<RecordedStepContextsV1>(() => new Map());
-  const [refusal, setRefusal] = useState<RecordedStopRefusalV1 | null>(null);
-  const [capture] = useState(() => startRecordedContextCaptureV1(session.documentId, useEditorStore.getState().history.undoStack.slice(0, session.startIndex)));
+  const stopAsked = useHistoryRecordingStore((state) => state.stopAsked);
+  const tabId = useHistoryRecordingStore((state) => state.tabId);
+  const [sheet, setSheet] = useState<SheetContent | null>(null);
+  const [capture] = useState(() => {
+    const { undoStack: now } = useEditorStore.getState().history;
+    return startRecordedContextCaptureV1(session.documentId, now.slice(0, historyRecordingStart(session, now)));
+  });
   const actions = useCanvasActions();
-  const [raster, setRaster] = useState<RecordedRasterV1 | null>(null);
   const firstRaster = useRef<RecordedRasterV1 | null>(null);
+  // The recorded photo as last seen: Stop works from another photo, and a closed one still gives its steps.
+  const last = useRef<{ document: Document; undoStack: readonly Command[] } | null>(null);
+  const isDone = sheet !== null;
 
   // Each state the recording passes through is the before-document of the next step: read its pixels once, on
   // device, into that step's role atlas. The first one is also the picture the ask card may mark up.
   useEffect(() => {
-    if (steps || !actions) return undefined;
+    if (isDone || !actions) return undefined;
     const state = useEditorStore.getState();
     const document = state.document;
     if (!document || document.id !== session.documentId) return undefined;
@@ -84,68 +108,66 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [actions, capture, session.documentId, steps, undoStack]);
+  }, [actions, capture, isDone, session.documentId, undoStack]);
 
-  useEffect(() => useEditorStore.subscribe((state, previous) => {
-    if (state.history.undoStack === previous.history.undoStack) return;
-    observeRecordedTransitionV1(
-      capture,
-      { document: previous.document, length: previous.history.undoStack.length, entries: previous.history.undoStack },
-      { document: state.document, length: state.history.undoStack.length, entries: state.history.undoStack },
-    );
-  }), [capture]);
+  useEffect(() => {
+    // Only this photo's own states are compared: a visit to another photo is no change to the recording.
+    const see = ({ document, history: { undoStack: now } }: ReturnType<typeof useEditorStore.getState>) => {
+      if (document?.id !== session.documentId) return;
+      const before = last.current;
+      last.current = { document, undoStack: now };
+      if (!before || before.undoStack === now) return;
+      observeRecordedTransitionV1(
+        capture,
+        { document: before.document, length: before.undoStack.length, entries: before.undoStack },
+        { document, length: now.length, entries: now },
+      );
+    };
+    see(useEditorStore.getState());
+    return useEditorStore.subscribe(see);
+  }, [capture, session.documentId]);
 
-  if (recorded) {
-    return (
-      <RecordedAutomationSheet
-        contexts={contexts}
-        documentId={session.documentId}
-        initialSteps={recorded.steps}
-        onClose={onEnd}
-        raster={raster}
-        truncated={recorded.truncated}
-        unrecorded={recorded.unrecorded}
-      />
-    );
-  }
+  /** The steps so far; null when there are none. */
+  const made = useCallback(() => {
+    if (!last.current) return null;
+    const { document, undoStack: stack } = last.current;
+    const startIndex = historyRecordingStart(session, stack);
+    return startIndex === stack.length ? null
+      : recordedFromHistoryV1(stack, { startIndex, endIndex: stack.length - 1 }, recordedContextsOfV1(capture), { document });
+  }, [capture, session]);
+  const show = useCallback((notice: string | null) => {
+    const recorded = made();
+    if (recorded) setSheet({ documentId: session.documentId, recorded, contexts: recorded.contexts, raster: firstRaster.current, notice });
+    return recorded !== null;
+  }, [made, session.documentId]);
 
-  const status = recordedSessionStatusV1(session, documentId, undoStack);
-  const reason = refusal ?? (status.ok ? null : status.reason);
-  if (reason) {
-    return (
-      <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap" role="status">
-        <span className="min-w-0 truncate whitespace-nowrap text-[11px] text-secondary" title={RECORDED_SHEET_COPY[reason]}>
-          <span aria-hidden="true">{RECORDED_SHEET_COPY.stoppedShort[reason]}</span>
-          <span className="sr-only">{RECORDED_SHEET_COPY[reason]}</span>
-        </span>
-        <button className={BUTTON_CLASS} onClick={onEnd} type="button">{RECORDED_SHEET_COPY.close}</button>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (!stopAsked || isDone || show(null)) return;
+    keepHistoryRecording();
+    actions?.showToast(RECORDED_SHEET_COPY.nothingRecorded, 'refused');
+  }, [actions, isDone, show, stopAsked]);
 
-  const stop = () => {
-    const live = useEditorStore.getState();
-    const result = stopRecordedSessionV1(session, live.document?.id ?? null, live.history.undoStack);
-    if (!result.ok) {
-      setRefusal(result.reason);
-      return;
-    }
-    const captured = recordedContextsOfV1(capture);
-    setRaster(firstRaster.current);
-    const made = recordedFromHistoryV1(live.history.undoStack, result.range, captured, live.document ? { document: live.document } : {});
-    setContexts(made.contexts);
-    setRecorded(made);
-  };
+  // The photo was closed, or another one was opened in its tab: its steps are shown instead of dropped.
+  const isTabGone = tabId !== null && actions !== null && !actions.documentTabs.some((tab) => tab.id === tabId);
+  const isReplaced = useEditorStore((state) => state.document?.id !== session.documentId) && tabId !== null && actions?.activeDocumentTabId === tabId;
+  useEffect(() => {
+    if (isDone || !(isTabGone || isReplaced)) return undefined;
+    const timer = setTimeout(() => { if (!show(RECORDED_SHEET_COPY.endedByClose)) endHistoryRecording(); }, REPLACED_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [isDone, isReplaced, isTabGone, show]);
 
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap" role="status">
-      <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-danger-action" />
-      <span className="min-w-0 truncate text-[11px] text-primary" data-recording-label="" title={recordingStepsLabelV1(status.ok ? status.count : 0)}>
-        <span aria-hidden="true">{recordingStepsShortV1(status.ok ? status.count : 0)}</span>
-        <span className="sr-only">{recordingStepsLabelV1(status.ok ? status.count : 0)}</span>
-      </span>
-      <button className={BUTTON_CLASS} onClick={stop} type="button">{RECORDED_SHEET_COPY.stop}</button>
-      <button aria-label={RECORDED_SHEET_COPY.cancel} className={BUTTON_CLASS} onClick={onEnd} title={RECORDED_SHEET_COPY.cancel} type="button">{RECORDED_SHEET_COPY.cancelShort}</button>
-    </div>
-  );
+  useEffect(() => {
+    if (isDone) return undefined;
+    const keep = () => { const recorded = made(); if (recorded) writeEndedRecordingV1(session.documentId, recorded); };
+    // A page the browser kept whole goes on recording.
+    const forget = (event: PageTransitionEvent) => { if (event.persisted) forgetEndedRecordingV1(); };
+    window.addEventListener('pagehide', keep);
+    window.addEventListener('pageshow', forget);
+    return () => { window.removeEventListener('pagehide', keep); window.removeEventListener('pageshow', forget); };
+  }, [isDone, made, session.documentId]);
+
+  return sheet ? (
+    <RecordedAutomationSheet contexts={sheet.contexts} documentId={sheet.documentId} initialSteps={sheet.recorded.steps} notice={sheet.notice}
+      onClose={endHistoryRecording} raster={sheet.raster} truncated={sheet.recorded.truncated} unrecorded={sheet.recorded.unrecorded} />
+  ) : null;
 }
