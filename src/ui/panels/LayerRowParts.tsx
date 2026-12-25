@@ -1,9 +1,9 @@
 import { type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { Eye, Link2, Link2Off, Lock, ScanEye, SquareDashed, Unlock, X } from 'lucide-react';
+import { Eye, Link2, Link2Off, ScanEye, SquareDashed, X } from 'lucide-react';
 
-import { layerMaskActionMeta, layerPanelLockActionMeta } from '@/lib/layer/layerPanelMeta';
+import { layerMaskActionMeta } from '@/lib/layer/layerPanelMeta';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import type { Layer } from '@/model/Layer';
 import { Trash2 } from '@/ui/icons/startupIcons';
@@ -11,6 +11,7 @@ import { Tooltip } from '@/ui/primitives';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { LayerHideUndoButton } from './LayerHideUndoButton';
 import type { LayerRowCell } from './layerRowKeys';
+import { LayerRowLock } from './LayerRowLock';
 
 /** The whole picture in its own proportions: a cropped one hides the edges, where a cut-out or a caption often is. */
 export const ROW_PICTURE_CLASS = 'block max-h-full max-w-full rounded-sm outline outline-1 -outline-offset-1 outline-[var(--tile-edge)]';
@@ -47,7 +48,7 @@ export interface LayerRowHandlers {
   onSelectPixels: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
   onSelectMask: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
   onToggleMaskEnabled: (layer: Layer, button: HTMLButtonElement) => void;
-  /** This row's layer only, so the row's own label stays true inside a multi-selection. */
+  /** Takes away the lock the row shows, or locks this row's layer only: the row's label stays true inside a multi-selection. */
   onToggleLock: (layer: Layer, button: HTMLButtonElement) => void;
   onToggleMaskLinked: (layer: Layer) => void;
   onToggleCollapse: (layer: Layer, all: boolean) => void;
@@ -133,19 +134,20 @@ export function LayerRowMask({ handlers, layer, maskActive, thumbnail }: {
 }
 
 /** Solo and lock, and Delete for the keyboard, over the end of the row; for a moment after a hide, the way back instead. A lock or solo that is on stays shown, in the place it is pressed. */
-export function LayerRowActions({ deleteLabel, dragging, handlers, hideUndoCount, layer, lockPreview, soloed }: {
+export function LayerRowActions({ deleteLabel, dragging, handlers, hideUndoCount, layer, lockedGroupName, lockPreview, showsLock, soloed }: {
   deleteLabel: string;
   dragging: boolean;
   handlers: LayerRowHandlers;
   /** Layers the row's Undo would show again; 0 while nothing is offered. */
   hideUndoCount: number;
   layer: Layer;
+  /** The nearest locked group the layer is in, else null. */
+  lockedGroupName: string | null;
   /** The lock a swipe across this row will give it, else null. */
   lockPreview: boolean | null;
+  showsLock: boolean;
   soloed: boolean;
 }) {
-  const lockMeta = layerPanelLockActionMeta(layer);
-  const shownLocked = lockPreview ?? layer.locked;
   const offered = hideUndoCount > 0;
   return (
     <span className={clsx('absolute inset-y-0 right-2 flex items-center', dragging && 'invisible')} data-layer-row-actions="">
@@ -183,24 +185,8 @@ export function LayerRowActions({ deleteLabel, dragging, handlers, hideUndoCount
           <ScanEye aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       </Tooltip>}
-      {offered && !shownLocked && !soloed ? null : <Tooltip content={lockMeta.tooltip} side="left">
-        <button
-          aria-label={lockMeta.ariaLabel}
-          aria-pressed={layer.locked}
-          className={clsx(BUTTON_ICON_SMALL, !shownLocked && lockPreview === null && ROW_ACTION_HIDDEN_CLASS)}
-          data-layer-row-lock="true"
-          data-layer-cell={'lock' satisfies LayerRowCell}
-          onClick={(event) => {
-            event.stopPropagation();
-            handlers.onToggleLock(layer, event.currentTarget);
-          }}
-          onPointerDown={(event) => handlers.onLockPointerDown(layer, event)}
-          tabIndex={-1}
-          type="button"
-        >
-          {shownLocked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
-        </button>
-      </Tooltip>}
+      {offered && !showsLock && !soloed ? null
+        : <LayerRowLock handlers={handlers} hiddenClass={ROW_ACTION_HIDDEN_CLASS} layer={layer} lockedGroupName={lockedGroupName} lockPreview={lockPreview} />}
     </span>
   );
 }

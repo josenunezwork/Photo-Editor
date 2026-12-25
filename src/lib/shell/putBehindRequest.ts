@@ -20,6 +20,28 @@ export function usePutBehindRequest(): PutBehindRequest | null {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => request);
 }
 
+/** The question before the object finder's download, or how that download is going, where a press found nothing. */
+export interface PutBehindFinderAsk {
+  readonly stage: 'ask' | 'download-failed' | 'offline' | 'downloading';
+  readonly progress?: { readonly loaded: number; readonly total: number };
+  /** The yes is on record: look again at the same spot. */
+  readonly onDownload: () => void;
+  /** Not Now, or Cancel on the download. */
+  readonly onStop: () => void;
+}
+
+let finderAsk: PutBehindFinderAsk | null = null;
+
+/** The canvas may not reach Ask's record of the yes, so the shell shows the question for it. */
+export function askForPutBehindFinder(next: PutBehindFinderAsk | null): void {
+  finderAsk = next;
+  for (const listener of [...listeners]) listener();
+}
+
+export function usePutBehindFinderAsk(): PutBehindFinderAsk | null {
+  return useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => finderAsk);
+}
+
 /** Why a layer cannot be put behind something in the photo, or undefined when it can. */
 export function putBehindRefusal(document: Document | null, layer: Layer | null): string | undefined {
   if (!document || !layer) return 'Select a layer first';

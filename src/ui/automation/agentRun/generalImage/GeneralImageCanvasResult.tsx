@@ -539,7 +539,9 @@ export function GeneralImageCanvasProgress({
     : photoStep === 'painting' && latest !== null ? COPY.attemptLabel(latest.number) : photoStep !== null ? COPY.photoStep[photoStep] : null;
   // The pill stays one exit beat after the wait ends, fading out with its last words and place, so the end of a run
   // does not blink while the light beside it fades.
-  const pillNow = showWait && pillLabel ? { step: photoStep, label: pillLabel, trailing: behindDraft ? clock : timingLabel, behind: behindDraft, centre: pillPlace.centre, top: pillPlace.top, edge: pillPlace.edge } : null;
+  // Behind a draft whose bar is on the photo, the bar's own line says it is still improving, with the clock and Stop.
+  const barSaysIt = behindDraft && toolbar.length > 0;
+  const pillNow = showWait && pillLabel && !barSaysIt ? { step: photoStep, label: pillLabel, trailing: behindDraft ? clock : timingLabel, behind: behindDraft, centre: pillPlace.centre, top: pillPlace.top, edge: pillPlace.edge } : null;
   if (pillNow) lastPill.current = pillNow;
   const pill = pillNow ?? (pillPresence.mounted ? lastPill.current : null);
   const projectRegion = (bounds: Parameters<typeof generalImageRegionFrame>[0]) => areaPreview.areaEdit
@@ -1364,7 +1366,9 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       discard={{ onDiscard, disabled: busy }}
       keep={{ onKeep, canKeep: keepable && !busy && !swapPending, pending: keeping, checking: keepCheckPending, hidden: keepLabel === null, beat: keepBeat, seatHeld,
         ...(onKeepInteractionChange ? { onInteractionChange: onKeepInteractionChange } : {}) }}
-      above={<>{strip}{refine}</>}
+      above={refine}
+      versions={strip}
+      sideRoom={placement.sideRoom}
       checkLine={checkLine}
       enterKeeps={enterKeeps}
       stackSide={placement.grow === 'down' ? 'below' : 'above'}

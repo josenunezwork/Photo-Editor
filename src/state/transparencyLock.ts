@@ -47,15 +47,25 @@ export function transparencyLockRefusal(layer: Layer | null | undefined): string
   return layer && holdsPixels(layer) ? undefined : 'Select a pixel layer first';
 }
 
-/** Locks or frees the transparent pixels of the selected pixel layers. One Undo step. */
-export function toggleTransparencyLock(): void {
-  const { commitDocumentChange, document, selectedLayerIds } = useEditorStore.getState();
-  const active = activeLayerOf(document);
-  if (!document || !active || transparencyLockRefusal(active)) return;
-  const lock = !active.transparencyLocked;
-  const chosen = selectedLayerIds.includes(active.id) ? selectedLayerIds : [active.id];
+/** One Undo step. */
+function setTransparencyLock(layerIds: readonly string[], lock: boolean): void {
+  const { commitDocumentChange, document } = useEditorStore.getState();
+  const changes = (layer: Layer) => layerIds.includes(layer.id) && holdsPixels(layer) && (layer.transparencyLocked === true) !== lock;
+  if (!document?.layers.some(changes)) return;
   commitDocumentChange(lock ? 'Lock transparent pixels' : 'Unlock transparent pixels', document, {
     ...document,
-    layers: document.layers.map((layer) => (chosen.includes(layer.id) && holdsPixels(layer) ? { ...layer, transparencyLocked: lock || undefined } : layer)),
+    layers: document.layers.map((layer) => (changes(layer) ? { ...layer, transparencyLocked: lock || undefined } : layer)),
   });
+}
+
+/** Locks or frees the transparent pixels of the selected pixel layers. */
+export function toggleTransparencyLock(): void {
+  const { document, selectedLayerIds } = useEditorStore.getState();
+  const active = activeLayerOf(document);
+  if (!active || transparencyLockRefusal(active)) return;
+  setTransparencyLock(selectedLayerIds.includes(active.id) ? selectedLayerIds : [active.id], !active.transparencyLocked);
+}
+
+export function unlockTransparentPixels(layerId: string): void {
+  setTransparencyLock([layerId], false);
 }

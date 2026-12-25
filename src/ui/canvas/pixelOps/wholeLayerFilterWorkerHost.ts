@@ -59,18 +59,6 @@ export interface WholeLayerFilterWorkerRunInput {
   readonly coverage?: WholeLayerFilterCoverage;
 }
 
-export interface WholeLayerMatchColorWorkerRunInput {
-  readonly identity: WholeLayerFilterJobIdentity;
-  readonly width: number;
-  readonly height: number;
-  /** Dedicated target copy. Its buffer is transferred and is detached when this returns. */
-  readonly pixels: Uint8ClampedArray;
-  readonly referenceWidth: number;
-  readonly referenceHeight: number;
-  /** Dedicated reference copy. Its buffer is transferred and is detached when this returns. */
-  readonly referencePixels: Uint8ClampedArray;
-}
-
 export type WholeLayerFilterWorkerOutcome =
   | { readonly kind: 'ok'; readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
   | { readonly kind: 'cancelled'; readonly reason: string }
@@ -199,8 +187,8 @@ function buildSingleRunPayload(
  * input rows `[y - halo, y + halo]` (after optional `workingEdge` downsampling).
  *
  * Global-statistics filters (`retinexImage`, `superpixelMosaic`, `tvDenoise`, `anisotropicSmooth`,
- * `equalizeImage`, `adaptiveEqualize`, `dehazeImage`, `cannyEdges`, etc.) and `match-color` are
- * deliberately excluded and always run on the single primary worker.
+ * `equalizeImage`, `adaptiveEqualize`, `dehazeImage`, `cannyEdges`, etc.) are deliberately excluded and
+ * always run on the single primary worker.
  */
 export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> = Object.freeze({
   surfaceBlur: {
@@ -565,35 +553,6 @@ export class WholeLayerFilterWorkerHost {
       input.height,
       payload,
       transfer,
-      signal,
-    );
-  }
-
-  /**
-   * Admits one whole-layer Match Color job on the same worker and generation
-   * lifecycle as {@link run}, transferring both target and reference buffers.
-   */
-  runMatchColor(
-    input: WholeLayerMatchColorWorkerRunInput,
-    signal?: AbortSignal,
-  ): Promise<WholeLayerFilterWorkerOutcome> {
-    const targetBuffer = input.pixels.buffer as ArrayBuffer;
-    const referenceBuffer = input.referencePixels.buffer as ArrayBuffer;
-    return this.#admitAndPostSingle(
-      input.identity,
-      input.width,
-      input.height,
-      {
-        kind: 'match-color',
-        identity: input.identity,
-        width: input.width,
-        height: input.height,
-        pixels: targetBuffer,
-        referenceWidth: input.referenceWidth,
-        referenceHeight: input.referenceHeight,
-        referencePixels: referenceBuffer,
-      },
-      targetBuffer === referenceBuffer ? [targetBuffer] : [targetBuffer, referenceBuffer],
       signal,
     );
   }

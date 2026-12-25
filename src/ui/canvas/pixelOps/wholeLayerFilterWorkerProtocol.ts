@@ -79,19 +79,6 @@ export interface WholeLayerFilterMeasureNoiseRequest {
   readonly pixels: ArrayBuffer;
 }
 
-export interface WholeLayerMatchColorRequest {
-  readonly kind: 'match-color';
-  readonly identity: WholeLayerFilterJobIdentity;
-  readonly width: number;
-  readonly height: number;
-  /** Target copy buffer, transferred. */
-  readonly pixels: ArrayBuffer;
-  readonly referenceWidth: number;
-  readonly referenceHeight: number;
-  /** Reference copy buffer, transferred. */
-  readonly referencePixels: ArrayBuffer;
-}
-
 export interface WholeLayerFilterBandRequest {
   readonly kind: 'run-band';
   readonly identity: WholeLayerFilterJobIdentity;

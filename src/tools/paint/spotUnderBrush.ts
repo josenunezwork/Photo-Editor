@@ -528,3 +528,33 @@ export function calmHealRim(
   }
   return calm;
 }
+
+/**
+ * Keeps a repair within the tones that its source and its surroundings show. Where a dot, a glint or the scratch
+ * itself lies on the source's rim, the solve takes its full difference off the repair: dark red blotches on a red dress.
+ */
+export function keepToSeenTones(healed: Uint8ClampedArray, source: ArrayLike<number>, destination: ArrayLike<number>, holes: Uint8Array): void {
+  for (let c = 0; c < 3; c += 1) {
+    const seen = new Int32Array(256);
+    let count = 0;
+    for (let i = 0; i < holes.length; i += 1) {
+      if (holes[i] || (destination[i * 4 + 3] ?? 0) === 0) continue;
+      seen[destination[i * 4 + c]!]! += 1;
+      count += 1;
+    }
+    if (count < 8) return;
+    // The few darkest and lightest pixels are grain, or the flaw where it leaves the brush.
+    const few = count * 0.01;
+    let low = 0;
+    for (let sum = seen[0]!; sum <= few; sum += seen[low]!) low += 1;
+    let high = 255;
+    for (let sum = seen[255]!; sum <= few; sum += seen[high]!) high -= 1;
+    for (let i = 0; i < holes.length; i += 1) {
+      if (!holes[i]) continue;
+      const own = source[i * 4 + c]!;
+      const value = healed[i * 4 + c]!;
+      if (value < low && value < own) healed[i * 4 + c] = Math.min(low, own);
+      else if (value > high && value > own) healed[i * 4 + c] = Math.max(high, own);
+    }
+  }
+}

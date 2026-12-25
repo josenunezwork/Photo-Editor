@@ -65,7 +65,7 @@ export function slicMosaic(img: RgbaImage, options: SlicOptions = {}): RgbaImage
   const iterations = Math.max(1, Math.floor(options.iterations ?? 10));
   const ratio = m / S; // weights spatial distance relative to colour
 
-  // WASM path (same distances, tie order and sums, so the same labels and bytes; see slicMatch.wasm.test.ts) when
+  // WASM path (same distances, tie order and sums, so the same labels and bytes; see slic.wasm.test.ts) when
   // loaded.
   const fast = slicMosaicWasm(data, width, height, S, m, iterations);
   if (fast) return { width, height, data: fast };

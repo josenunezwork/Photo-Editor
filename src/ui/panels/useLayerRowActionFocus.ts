@@ -6,16 +6,18 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { commandPublishedForDocument, useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 
-type LayerRowFocusAction = 'visibility-show' | 'visibility-hide' | 'visibility-solo' | 'mask-toggle' | 'lock' | 'unlock';
+export type LayerRowLockAction = 'lock' | 'unlock' | 'unlock-transparent-pixels';
+type LayerRowFocusAction = 'visibility-show' | 'visibility-hide' | 'visibility-solo' | 'mask-toggle' | LayerRowLockAction;
 
-const ROW_ACTION_LABELS: Record<'lock' | 'unlock', string> = {
+const ROW_ACTION_LABELS: Record<LayerRowLockAction, string> = {
   lock: 'Lock layer',
   unlock: 'Unlock layer',
+  'unlock-transparent-pixels': 'Unlock transparent pixels',
 };
 
 /** The History label the action will publish, or null for an eye, which adds no step. The mask eye names the state it moves to (layerMaskSlice). */
 function rowActionLabel(action: LayerRowFocusAction, document: Document, layerId: string): string | null {
-  if (action === 'lock' || action === 'unlock') return ROW_ACTION_LABELS[action];
+  if (action === 'lock' || action === 'unlock' || action === 'unlock-transparent-pixels') return ROW_ACTION_LABELS[action];
   if (action !== 'mask-toggle') return null;
   return document.layers.find((layer) => layer.id === layerId)?.maskEnabled ? 'Disable layer mask' : 'Enable layer mask';
 }

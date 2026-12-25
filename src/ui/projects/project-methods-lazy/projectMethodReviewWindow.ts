@@ -19,6 +19,12 @@ export const REVIEW_CARD_GAP = 12;
 export const REVIEW_CARD_MIN_WIDTH = 520;
 /** Initial estimated row height before a card measures via ResizeObserver. */
 export const REVIEW_STOREFRONT_ESTIMATED_HEIGHT = 216;
+/** So few photos get larger tiles: in rows of six they would leave most of the window empty. */
+const STOREFRONT_LARGE_TILES = 8;
+
+/** The grid's columns; `reviewSectionColumns` counts the same ones for the window of mounted rows. */
+export const storefrontColumnsClass = (photos: number): string => (photos <= 3 ? 'grid-cols-3'
+  : photos <= STOREFRONT_LARGE_TILES ? 'grid-cols-3 md:grid-cols-4' : 'grid-cols-3 md:grid-cols-4 lg:grid-cols-6');
 export const REVIEW_CARD_ESTIMATED_HEIGHT = 280;
 
 export interface ReviewWindowViewport {
@@ -63,9 +69,11 @@ export function reviewSectionColumns(
   containerWidth: number,
   storefront: boolean,
   viewportWidth = containerWidth,
+  photos = Infinity,
 ): number {
   if (storefront) {
-    if (viewportWidth >= 1024) return 6;
+    if (photos <= 3) return 3;
+    if (viewportWidth >= 1024 && photos > STOREFRONT_LARGE_TILES) return 6;
     if (viewportWidth >= 768) return 4;
     return 3;
   }

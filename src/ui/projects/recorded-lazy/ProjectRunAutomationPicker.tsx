@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Ban, Check, ChevronRight, CircleDot, CircleSlash, Info, Layers, Play, Scaling, Type, type LucideIcon } from 'lucide-react';
+import { Ban, Check, ChevronRight, CircleDot, CircleSlash, Info, Layers, Play, Scaling, type LucideIcon } from 'lucide-react';
 
 import type { RecordedAutomationInventory, RecordedAutomationStorageLike } from '@/lib/automation/recorded/recordedAutomationStorage';
+import type { RecordedRunRefusalV1 } from '@/lib/automation/recorded/recordedRunRefusal';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -12,10 +13,10 @@ import {
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 
 type RouteOf = (automation: RecordedAutomationV1) => ProjectRunAutomationRouteV1;
-type BlockerOf = (automation: RecordedAutomationV1) => ProjectRunAutomationBlockerV1 | null;
+type RefusalOf = (automation: RecordedAutomationV1) => RecordedRunRefusalV1 | null;
 
 const REFUSAL_ICON: Readonly<Record<ProjectRunAutomationBlockerV1, LucideIcon>> = {
-  'adds-text': Type, 'resizes-canvas': Scaling, 'needs-the-editor': Layers, 'cannot-repeat': Ban, 'nothing-to-do': CircleSlash,
+  'resizes-canvas': Scaling, 'needs-the-editor': Layers, 'cannot-repeat': Ban, 'nothing-to-do': CircleSlash,
 };
 
 const RAIL_DOT: Readonly<Record<ProjectRunRailStateV1, string>> = {
@@ -73,11 +74,11 @@ export function StepRailV1<Key extends string>({ label, stages, icons, onGo }: {
   );
 }
 
-/** The one honest line for an automation that can't run on a whole project, with its reason's icon. */
-export function ProjectRunAutomationRefusal({ blocker, name }: { blocker: ProjectRunAutomationBlockerV1; name: string }) {
+/** The one honest line for an automation that can't run on a whole project: the step in the way, and why. */
+export function ProjectRunAutomationRefusal({ blocker, name, sentence }: { blocker: ProjectRunAutomationBlockerV1; name: string; sentence?: string }) {
   const Icon = REFUSAL_ICON[blocker];
   return <p className="flex items-center gap-2 rounded border-l-2 border-l-warn bg-warn-surface px-3 py-2 text-[12px] text-primary" role="status">
-    <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" /><span className="font-medium">{name}</span><span>{PROJECT_RUN_AUTOMATION_COPY.refused[blocker]}</span>
+    <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" /><span className="font-medium">{name}</span><span>{sentence ?? PROJECT_RUN_AUTOMATION_COPY.refused[blocker]}</span>
   </p>;
 }
 
@@ -104,20 +105,20 @@ export function ProjectRunAutomationPicker({ emptyView, onClose, onOpenInEditor,
   storage?: RecordedAutomationStorageLike | null;
 }) {
   // The reader and the compiler load only once the picker is open.
-  const [loaded, setLoaded] = useState<Readonly<{ inventory: RecordedAutomationInventory; routeOf: RouteOf; blockerOf: BlockerOf }> | null>(null);
+  const [loaded, setLoaded] = useState<Readonly<{ inventory: RecordedAutomationInventory; routeOf: RouteOf; refusalOf: RefusalOf }> | null>(null);
   useEffect(() => {
     let live = true;
-    void Promise.all([import('./projectRunAutomationModel'), import('./projectRunAutomationRoute')]).then(([model, route]) => {
-      if (live) setLoaded({ inventory: model.projectRunAutomationChoicesV1(storage), routeOf: route.projectRunAutomationRouteV1, blockerOf: route.projectRunAutomationBlockerV1 });
-    }).catch(() => { if (live) setLoaded({ inventory: { status: 'unreadable' }, routeOf: () => { throw new Error('unreachable'); }, blockerOf: () => null }); });
+    void Promise.all([import('./projectRunAutomationModel'), import('./projectRunAutomationRoute'), import('@/lib/automation/recorded/recordedRunRefusal')]).then(([model, route, refusal]) => {
+      if (live) setLoaded({ inventory: model.projectRunAutomationChoicesV1(storage), routeOf: route.projectRunAutomationRouteV1, refusalOf: refusal.recordedRunRefusalV1 });
+    }).catch(() => { if (live) setLoaded({ inventory: { status: 'unreadable' }, routeOf: () => { throw new Error('unreachable'); }, refusalOf: () => null }); });
     return () => { live = false; };
   }, [storage]);
   const inventory = loaded?.inventory ?? null;
   const rows = useMemo(() => (loaded && loaded.inventory.status === 'readable'
     ? loaded.inventory.automations.map((automation) => {
       // One saved automation that no longer compiles is refused on its own row; the others stay on offer.
-      try { return { automation, route: loaded.routeOf(automation), blocker: loaded.blockerOf(automation) }; }
-      catch { return { automation, route: null, blocker: 'cannot-repeat' as const }; }
+      try { return { automation, route: loaded.routeOf(automation), refusal: loaded.refusalOf(automation) }; }
+      catch { return { automation, route: null, refusal: { blocker: 'cannot-repeat', sentence: PROJECT_RUN_AUTOMATION_COPY.refused['cannot-repeat'] } as const }; }
     })
     : []), [loaded]);
   // Rows this version skips stay in storage untouched; the picker only counts them.
@@ -127,13 +128,13 @@ export function ProjectRunAutomationPicker({ emptyView, onClose, onOpenInEditor,
   useEffect(() => {
     if (handedOver.current || !preselected) return;
     handedOver.current = true;
-    if (preselected.blocker) setRefused({ blocker: preselected.blocker, name: preselected.automation.name });
+    if (preselected.refusal) setRefused({ ...preselected.refusal, name: preselected.automation.name });
     else if (preselected.route) onRoute(preselected.route);
   }, [preselected, onRoute]);
   const detailId = useId();
-  const [refused, setRefused] = useState<{ blocker: ProjectRunAutomationBlockerV1; name: string } | null>(null);
+  const [refused, setRefused] = useState<(RecordedRunRefusalV1 & { name: string }) | null>(null);
   // Already chosen and not refused: the next screen is on its way, so no list flashes up first.
-  if (preselectedId !== null && (inventory === null || (preselected && !preselected.blocker))) return null;
+  if (preselectedId !== null && (inventory === null || (preselected && !preselected.refusal))) return null;
   const footer = (
     <>
       {refused && onOpenInEditor ? <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onOpenInEditor} type="button">{PROJECT_RUN_AUTOMATION_COPY.openInEditor}</button> : null}
@@ -150,21 +151,21 @@ export function ProjectRunAutomationPicker({ emptyView, onClose, onOpenInEditor,
           <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{projectRunAutomationUnreadableRowsCopy(skipped)}
         </p>
       ) : null}
-      {refused ? <ProjectRunAutomationRefusal blocker={refused.blocker} name={refused.name} /> : null}
+      {refused ? <ProjectRunAutomationRefusal {...refused} /> : null}
       {rows.length > 0 ? (
         <ul className="mt-3 space-y-1">
-          {rows.map(({ automation, route, blocker }, index) => (
+          {rows.map(({ automation, route, refusal }, index) => (
             <li key={automation.id}>
               {/* Named by the automation alone; the step count or the refusal is its description. */}
               <button aria-label={automation.name} aria-describedby={`${detailId}-${index}`} aria-current={automation.id === preselectedId ? 'true' : undefined} autoFocus={automation.id === preselectedId}
                 className={ROW + (automation.id === preselectedId ? ' bg-accent-surface hover:bg-accent-surface-strong' : ' bg-control-fill hover:bg-control-fill-hover')} data-preselected={automation.id === preselectedId ? '' : undefined} type="button" onClick={() => {
-                if (blocker) setRefused({ blocker, name: automation.name });
+                if (refusal) setRefused({ ...refusal, name: automation.name });
                 else if (route) onRoute(route);
               }}>
                 <CircleDot aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />
                 <span className="min-w-0 flex-1 truncate" title={automation.name}>{automation.name}</span>
                 <span className="shrink-0 text-[12px] font-normal tabular-nums text-secondary" id={`${detailId}-${index}`}>
-                  {blocker ? PROJECT_RUN_AUTOMATION_COPY.cannotRun : PROJECT_RUN_AUTOMATION_COPY.steps(automation.steps.length)}</span>
+                  {refusal ? PROJECT_RUN_AUTOMATION_COPY.cannotRun : PROJECT_RUN_AUTOMATION_COPY.steps(automation.steps.length)}</span>
                 <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted group-hover:text-secondary" />
               </button>
             </li>

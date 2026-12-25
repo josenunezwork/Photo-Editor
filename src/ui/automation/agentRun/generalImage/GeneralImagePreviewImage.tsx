@@ -23,5 +23,5 @@ export function GeneralImagePreviewImage({ pixels, assetId, role, className = 'h
     void createGeneralImagePreview(pixels, assetId, role).then(preview => { if (current) setLoaded({ pixels, assetId, role, url: preview.dataUrl }); }, () => { if (current) setLoaded(null); });
     return () => { current = false; };
   }, [assetId, pixels, role]);
-  return url ? <img className={`${className} rounded object-contain`} src={url} alt={alt} /> : <div className={`${className} rounded border border-border`} aria-hidden="true" />;
+  return url ? <img className={`${className} rounded object-contain ${role === 'reference' ? 'bg-[var(--reference-ground)]' : ''}`} src={url} alt={alt} /> : <div className={`${className} rounded border border-border`} aria-hidden="true" />;
 }
