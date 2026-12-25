@@ -1,0 +1,10 @@
+{
+  "lane": "mb-u5-edges",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/selection/keptShadowTears.ts",
+    "src/lib/selection/subjectBackgroundFill.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "An outline that took in old backdrop or left product out is now mended from the photo before framing, and held (background-residual, edge-disagreement) when it stays wrong; six or more stitch-sized gaps in a product on a backdrop that would show are no longer opened. A saved Look can so give other pixels or a new hold on such photos. The torn-shadow reading is unchanged for Looks: its new branch runs for Prepare only."
+}
