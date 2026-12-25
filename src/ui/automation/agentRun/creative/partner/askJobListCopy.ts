@@ -19,6 +19,8 @@ export type AskJob = Readonly<{
   synonyms: readonly string[];
   property?: AskStarter['property'];
   look?: string;
+  /** An `engine` job's words where there is no engine: the part of it Ask does on this device. Without them, `text`. */
+  deviceText?: string;
   /** Spends on the paid image service; the row keeps its Paid badge. */
   paid?: true;
   /** Works on a marked area even though its operations are not in the on-device regional table. */
@@ -50,7 +52,7 @@ const BLUR_BACKGROUND = deviceJob(starter(ASK_SUBJECT_STARTERS, 'blur-background
 const REMOVE: AskJob = Object.freeze({ id: 'remove', name: 'Remove something…', text: starter(ASK_IMAGE_STARTERS, 'remove').text, route: 'engine' as const,
   synonyms: ['erase', 'delete', 'clear', 'retouch', 'object', 'take', 'rid'], paid: true as const, area: true as const, kinds: ['mark-removal'] });
 const SHADOW: AskJob = Object.freeze({ id: 'shadow', name: 'Add a shadow', text: starter(ASK_ENGINE_STARTERS, 'contact-shadow').text, route: 'engine' as const,
-  synonyms: ['drop', 'contact', 'ground'], kinds: ['floor-shadow'] });
+  deviceText: 'Add a soft contact shadow under the product', synonyms: ['drop', 'contact', 'ground'], kinds: ['floor-shadow'] });
 const LOOKS: AskJob = Object.freeze({ id: ASK_JOB_LOOKS_ID, name: 'Styles', text: '', route: 'looks' as const,
   synonyms: ['look', 'looks', 'mood', 'moods', 'filter', 'filters', 'style', 'styles', 'presets'] });
 
@@ -87,7 +89,6 @@ export const ASK_JOBS_SET: readonly AskJob[] = Object.freeze([
 export const ASK_JOB_LIST_COPY = Object.freeze({
   listLabel: 'Ideas',
   looksLabel: 'Styles',
-  needsEngine: 'Needs the image engine',
   paid: 'Paid',
   usesPaid: 'Uses paid images',
   before: 'Before',
