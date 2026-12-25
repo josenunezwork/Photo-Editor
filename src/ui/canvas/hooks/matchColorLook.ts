@@ -1,9 +1,9 @@
+import { MATCH_COLOR_LUT_ID, matchColorLutTitle } from '@/lib/effect/effectName';
 import { createMatchColorCube, type ColorImage } from '@/lib/matchColor';
 import { createSceneLightCube, isCutOut } from '@/lib/sceneLight';
 import { createId } from '@/model/Layer';
 import { createLutAsset, type LutAsset } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
-import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { sampleSeenThroughMask, standsInReference, type MatchColorReference, type MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
 
 /** Small samples of the layer and of the reference, as they look before the new adjustment. Null when either cannot be read. */
@@ -31,11 +31,11 @@ export async function readMatchColorLook(
     reference.kind === 'layer' ? sampleSeenThroughMask(samples.reference, reference.layer, resourceBridge, signal) : samples.reference,
   ]);
   if (!targetSample || !referenceSample || signal.aborted) return null;
-  const title = COPY.assetTitle(reference.name);
+  const title = matchColorLutTitle(reference.name);
   // A placed thing takes the light of its scene; a whole photo takes on the look of the other.
   const placed = isCutOut(targetSample) || standsInReference(review, reference);
   const cube = placed ? createSceneLightCube(referenceSample, title) : createMatchColorCube(targetSample, referenceSample, title);
-  const asset = await createLutAsset(createId('match-lut'), cube);
+  const asset = await createLutAsset(createId(MATCH_COLOR_LUT_ID), cube);
   return signal.aborted ? null : { reference, asset, targetSample, referenceSample };
 }
 
