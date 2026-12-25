@@ -13,7 +13,7 @@ import type {
   LevelsChannel,
   LevelsMap,
 } from '@/model/AdjustmentNode';
-import { autoContrastMap, autoLevelsMap } from '@/lib/autoEnhance';
+import { autoChannelLevels, autoContrastMap } from '@/lib/autoEnhance';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { MEASURED_LABEL, noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import { clampFinite } from '@/lib/mathUtils';
@@ -463,8 +463,8 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
 
   const linear = input.layer?.effects.find(node => node.id === nodeId)?.params.space === 'linear';
   const applyAuto = () => {
-    if (!displayHistogram) return;
-    const fitted = (channel === 'value' ? autoContrastMap(displayHistogram) : autoLevelsMap(displayHistogram))[channel];
+    if (!displayHistogram || channel === 'alpha') return;
+    const fitted = channel === 'value' ? autoContrastMap(displayHistogram).value : autoChannelLevels(displayHistogram, channel);
     // The histogram counts encoded tones; a Linear Levels reads its endpoints in linear light.
     const lowInput = linear ? srgbToLinearChannel(fitted.lowInput) : fitted.lowInput;
     const highInput = linear ? srgbToLinearChannel(fitted.highInput) : fitted.highInput;
