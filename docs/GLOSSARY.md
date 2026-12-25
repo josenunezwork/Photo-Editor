@@ -32,7 +32,7 @@ keys, `data-` attributes and chunk names keep their older words, because changin
 | Filter dialog | The window a filter opens from the Filter menu, with its preview and loupe | `src/ui/dialogs/` | photo action |
 | History | The steps of one document that Undo, Redo and the History panel walk through | `src/state/`, `src/ui/panels/` | |
 | Bookmark (History) | A name a person gives to one step. It lasts for the session and holds no picture | `src/lib/history/`, `src/ui/panels/` | snapshot: that is a captured copy |
-| History Brush | Paints a place of the chosen layer back as it was when the photo was opened. `historyBrushPixels.ts` keeps those pixels, `layerPixelRecord.ts` knows how they were laid out anew since | `src/ui/canvas/hooks/`, `src/lib/document/` | |
+| History Brush | Paints a place of the chosen layer back as it was when the photo was opened, or at the step marked in History. `historyBrushPixels.ts` keeps those pixels, `layerPixelRecord.ts` knows how they were laid out anew since | `src/ui/canvas/hooks/`, `src/lib/document/` | |
 | Save These Steps | The dialog that turns steps of the History into an automation (`SaveStepsDialog.tsx`) | `src/ui/panels/` | history recipe recorder |
 | Open Documents | The list of all open documents (`OpenDocumentsDialog`) | `src/ui/layout/` | document navigator: the Navigator is the map of the photo |
 | Recent files | The names of files opened before; no pictures (`recentFiles.ts`) | `src/lib/recent/` | a bare "recent" |

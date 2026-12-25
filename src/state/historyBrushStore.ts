@@ -2,6 +2,8 @@ import { create } from 'zustand';
 
 import type { Document } from '@/model/Document';
 
+import type { Command } from './history';
+
 /** The earlier pixels of one layer, on the pixel grid that layer has now. */
 export interface HistoryBrushPixels {
   readonly layerId: string;
@@ -11,11 +13,28 @@ export interface HistoryBrushPixels {
   readonly seeThrough: boolean;
 }
 
-/** What the History Brush paints with. Filled only while the tool is in hand; `historyBrushPixels.ts` keeps it. */
+/** The step of History a person marked for the brush to paint from. */
+export interface HistoryBrushStep {
+  readonly documentId: string;
+  /** Null is the state History starts from. */
+  readonly step: Command | null;
+  readonly name: string;
+}
+
+/** What the History Brush paints with. All but `marked` is filled only while the tool is in hand; `historyBrushPixels.ts` keeps it. */
 export const useHistoryBrushStore = create<{
   /** Why a press would paint nothing, in the words beside the pointer. */
   readonly refusal: string | null;
   readonly pixels: HistoryBrushPixels | null;
-}>(() => ({ refusal: null, pixels: null }));
+  /** One at a time. Null: the brush paints from the photo as it was opened. */
+  readonly marked: HistoryBrushStep | null;
+}>(() => ({ refusal: null, pixels: null, marked: null }));
 
 export const useHistoryBrushRefusal = (): string | null => useHistoryBrushStore((state) => state.refusal);
+
+export const historyBrushStepOf = (documentId: string | undefined, { marked } = useHistoryBrushStore.getState()): HistoryBrushStep | null => (
+  marked?.documentId === documentId ? marked : null);
+
+/** The marked step's name, for the hint that says where the brush paints from. */
+export const useHistoryBrushStepName = (documentId: string | undefined): string | null => (
+  useHistoryBrushStore((state) => historyBrushStepOf(documentId, state)?.name ?? null));

@@ -1,12 +1,16 @@
+import { historyStartsAtOpening } from '@/lib/document/layerPixelRecord';
 import { chosenBefore } from '@/lib/effect/chosenBefore';
 import { effectName } from '@/lib/effect/effectName';
+import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import { stepOriginOf, takeOutRefusal } from '@/lib/history/stepOrigins';
 import { findLayerById } from '@/model/Layer';
 import type { Command } from '@/state/history';
-import { currentHistoryIndex } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
+import { useHistoryBrushStore } from '@/state/historyBrushStore';
+import { visitHistoryStep } from '@/state/visitHistoryStep';
 
 import { HISTORY_STEP_MENU_COPY as COPY } from './historyStepMenuCopy';
+import { historyStepLine, historyStepText } from './historyStepText';
 
 /** Longest side of a kept Before: sharp on a large screen, and at most about 35 MB. */
 const KEPT_EDGE = 3000;
@@ -29,26 +33,29 @@ export function takeOutStep(command: Command | null): string | null {
   return useEditorStore.getState().document !== state.document ? layer?.name ?? '' : null;
 }
 
-/**
- * Goes to the step, takes its picture and comes back, all by Undo and Redo and before the next frame, so nothing moves
- * on screen. A step still on disk is loaded first; the photo then stands on it until it is read.
- */
+/** Takes the picture of a step and shows it as Before. */
 export function showStepAsBefore(index: number, label: string, report: (text: string | null) => void): void {
-  const start = useEditorStore.getState();
-  if (!start.document || start.effectDraft || start.opacityDraft) { report(COPY.finishEdit); return; }
-  const documentId = start.document.id;
-  const back = currentHistoryIndex(start.history);
-  const take = () => {
-    const at = useEditorStore.getState();
-    if (at.document?.id !== documentId || currentHistoryIndex(at.history) !== index) { report(COPY.notReached); return; }
-    const { width, height } = at.document;
-    let picture: HTMLCanvasElement | null = null;
-    try { picture = pictureNow(); } finally { at.jumpToHistory(back); }
-    if (!picture) { report(COPY.notReached); return; }
-    chosenBefore.setState({ chosen: { documentId, step: at.history.undoStack.at(-1) ?? null, label, width, height, picture } });
+  const { document, effectDraft, opacityDraft } = useEditorStore.getState();
+  if (!document || effectDraft || opacityDraft) { report(COPY.finishEdit); return; }
+  void visitHistoryStep(index, ({ document: then, history }) => {
+    const picture = pictureNow();
+    return then && picture && { documentId: then.id, step: history.undoStack.at(-1) ?? null, label, width: then.width, height: then.height, picture };
+  }).catch(() => null).then((chosen) => {
+    if (!chosen) { report(COPY.notReached); return; }
+    chosenBefore.setState({ chosen });
     useEditorStore.getState().setCompareEffectsEnabled(true);
-  };
-  if (start.jumpToHistory(index, take) === 'ran') take();
+  });
+}
+
+/** A step in the words of its row; null is the state History starts from. */
+export const historyStepName = (command: Command | null): string => historyStepLine(historyStepText(command, command?.label ?? HISTORY_BASELINE_LABEL));
+
+/** The History Brush paints from this step from now on. */
+export function markForHistoryBrush(step: Command | null): void {
+  const documentId = useEditorStore.getState().document?.id;
+  if (!documentId) return;
+  const opening = step === null && historyStartsAtOpening(documentId);
+  useHistoryBrushStore.setState({ marked: opening ? null : { documentId, step, name: historyStepName(step) } });
 }
 
 function pictureNow(): HTMLCanvasElement | null {

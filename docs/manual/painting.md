@@ -77,7 +77,8 @@ again from that place; with **Aligned** the source walks along with your brush.
 On a new layer, set both tools to **All layers**, or they find nothing to copy.
 
 **You went too far in one place.** Take the History Brush and paint over it. That place comes back as it was when you
-opened the photo, and everything else you did stays, also after a crop, a turn or a new size.
+opened the photo, and everything else you did stays, also after a crop, a turn or a new size. To paint from a later
+moment, click the small brush to the left of its step in [History](history-and-undo.md).
 
 **Red eyes.** Select the eye and choose **Edit ▸ Remove Red-eye**.
 

@@ -1,5 +1,5 @@
 import type { Size } from '@/model/types';
-import type { Command, HistoryState } from '@/state/history';
+import { historyBaselineToken, type Command, type HistoryState } from '@/state/history';
 
 import type { DocumentGeometryOperation, DocumentGeometryPlan } from './documentGeometry';
 
@@ -33,6 +33,8 @@ interface PixelRecord {
   readonly copies: Map<string, { readonly of: string; readonly steps: readonly PixelStep[] }>;
   /** Layers that began without a pixel. */
   readonly empty: Set<string>;
+  /** History was cleared, or its oldest steps have left. */
+  startMoved: boolean;
 }
 
 const records = new Map<string, PixelRecord>();
@@ -41,7 +43,7 @@ let publishing = null as PixelMoves | null;
 function recordOf(documentId: string): PixelRecord {
   const known = records.get(documentId);
   if (known) return known;
-  const record: PixelRecord = { steps: [], copies: new Map(), empty: new Set() };
+  const record: PixelRecord = { steps: [], copies: new Map(), empty: new Set(), startMoved: false };
   records.set(documentId, record);
   return record;
 }
@@ -70,6 +72,7 @@ export function followPixelMoves(documentId: string, before: HistoryState, after
   if (publishing?.size && top && !before.undoStack.includes(top) && !before.redoStack.includes(top)) {
     recordOf(documentId).steps.push({ command: new WeakRef(top), moves: publishing, applied: true });
   }
+  if (before.undoStack.length > 0 && historyBaselineToken(before) !== historyBaselineToken(after)) recordOf(documentId).startMoved = true;
   const record = records.get(documentId);
   if (!record) return;
   for (const step of record.steps) {
@@ -80,6 +83,9 @@ export function followPixelMoves(documentId: string, before: HistoryState, after
     else if (!step.applied) record.steps = record.steps.filter((other) => other !== step);
   }
 }
+
+/** Whether the first state in History is still the one the document opened with. */
+export const historyStartsAtOpening = (documentId: string): boolean => records.get(documentId)?.startMoved !== true;
 
 export function noteLayerCopy(documentId: string, sourceId: string, copyId: string): void {
   const record = recordOf(documentId);
