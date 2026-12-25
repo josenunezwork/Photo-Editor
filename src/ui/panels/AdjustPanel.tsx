@@ -140,6 +140,7 @@ import { FoldMotion, ListMotion } from '@/ui/primitives/layoutMotion';
 import { FontBrowser } from './FontBrowser';
 import { READABLE_TEXT_COPY, useReadableText } from './useReadableText';
 import { readableTextOf } from '@/lib/text/readableText';
+import { textBoxRoomV1 } from '@/lib/text/pointTextSourcePlan';
 import { alignmentInPlace } from '@/lib/text/textStyleOnPhoto';
 import { BlendIfWidget } from './adjust/BlendIfWidget';
 import { ParamControl, ParamControlList } from './adjust/ParamControl';
@@ -193,6 +194,7 @@ import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/adjust/selectedTextFormat
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { ClampNotice, clampNoticeText, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
+import { LayerStyleGroupNote } from './adjust/LayerStyleGroupNote';
 import { LayerStyleParamName, LayerStyleSliderControl } from './adjust/LayerStyleParamRow';
 import { LayerStylePresetWorkspace } from './adjust/LayerStylePresetWorkspace';
 import { TextStylePresetWorkspace } from './adjust/TextStylePresetWorkspace';
@@ -1327,7 +1329,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
 
       {activeLayer.vector ? <div className="p-3 pt-2"><VectorSection key={JSON.stringify([document?.id, activeLayer.id])} layer={activeLayer} /></div> : null}
 
-      {designLayer ? layerStyles : null}
+      {designLayer ? layerStyles : activeLayer.type === 'group' ? <LayerStyleGroupNote group={activeLayer} /> : null}
 
       <InspectorMoreFold holds={INSPECTOR_TEXT_COPY.moreHolds} off={!foldsTextRest} onOpenChange={setTextRestOpen} open={textRestOpen}
         title={INSPECTOR_TEXT_COPY.more}>
@@ -2327,6 +2329,8 @@ function TextEditorSection({
   const shownTextStyleIds = useMemo(() => new Set([...filteredBuiltInTextStylePresets, ...filteredCustomTextStylePresets].map((preset) => preset.id)),
     [filteredBuiltInTextStylePresets, filteredCustomTextStylePresets]);
   const placeholderWords = useEditorStore((state) => state.toolOptions.textContent);
+  const maxBoxWidth = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document.layers, document).w : 1));
+  const maxBoxHeight = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document.layers, document).h : 1));
   const inlineScope = useInlineTextScope();
   const inlineDraftText = useInlineTextStyle();
   const canvasDraftIsThis = inlineScope?.layerId === layer.id;
@@ -2596,9 +2600,9 @@ function TextEditorSection({
         <TextMetricField caption="Y" disabled={locked} entry={metricEntry} field="y" label={textPlacementCopy.boxY}
           max={maxTextY} min={0} step={1} value={Math.round(text.y)} />
         <TextMetricField caption="Width" disabled={locked} entry={metricEntry} field="boxWidth" label="Box width"
-          max={textSourceSize.w} min={1} step={1} value={Math.round(text.boxWidth ?? textSourceSize.w)} />
+          max={maxBoxWidth} min={1} step={1} value={Math.round(text.boxWidth ?? textSourceSize.w)} />
         <TextMetricField caption="Height" disabled={locked} entry={metricEntry} field="boxHeight" label="Box height"
-          max={textSourceSize.h} min={1} step={1} value={Math.round(text.boxHeight ?? textSourceSize.h)} />
+          max={maxBoxHeight} min={1} step={1} value={Math.round(text.boxHeight ?? textSourceSize.h)} />
       </div>
       <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-secondary">Overflow</span>
@@ -3271,6 +3275,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   const closeStyleAddPopover = () => {
     setStyleAddPopoverOpen(false);
     setActiveStyleType(null);
+    setStyleSearch('');
   };
   const submitStyleOption = (type: LayerStyleType) => {
     runEdit(() => addLayerStyle(type));
@@ -3348,10 +3353,8 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
             label="Add layer style"
             open={styleAddPopoverOpen}
             onOpenChange={(open) => {
-              setStyleAddPopoverOpen(open);
-              if (!open) {
-                setActiveStyleType(null);
-              }
+              if (open) setStyleAddPopoverOpen(true);
+              else closeStyleAddPopover();
             }}
             triggerClassName={BUTTON_ICON}
           >

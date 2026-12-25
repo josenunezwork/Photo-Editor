@@ -16,6 +16,8 @@ export const REFINEMENT_WORKER_IDLE_MS = 15_000;
 
 let sharedRefinementWorker: Worker | null = null;
 let sharedWorkerSourceId: string | null = null;
+/** The source whose photo the worker holds for the hair brush. */
+let sharedWorkerPhotoId: string | null = null;
 let mountedRefinementPreviews = 0;
 let refinementWorkerIdleTimer: ReturnType<typeof setTimeout> | null = null;
 let refinementLifecycleAttached = false;
@@ -78,7 +80,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
   const [canvasKey, setCanvasKey] = useState(0);
 
   const { preview: publish, refineEdge } = workflow;
-  const { source, kind, radii, token, decision, ready, area, applied } = view;
+  const { source, kind, radii, token, decision, ready, area, applied, hair } = view;
   const radius = radii[kind];
 
   useEffect(() => {
@@ -123,7 +125,9 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
       screenCacheRef.current = screenCache;
     }
 
-    if (screenCache.screen !== source) {
+    // Strokes add up: what the ones before brought out stays on screen while the next is worked out.
+    const keepShown = kind === 'edge' && hair && viewRef.current.preview;
+    if (screenCache.screen !== source && !keepShown) {
       try {
         // Refine Edge drafts the selection itself: a feathered draft would flash soft before the edge comes back
         // hard wherever the photo is flat.
@@ -142,9 +146,14 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
     const isInitialForSource = initialSourceIdRef.current !== source.id;
     initialSourceIdRef.current = source.id;
 
-    const dispatchWorker = () => {
+    const dispatchWorker = async () => {
       if (signal.aborted) return;
       try {
+        const readsPhoto = kind === 'edge' && !!hair?.length && !(sharedWorkerSourceId === source.id && sharedWorkerPhotoId === source.id);
+        const photo = readsPhoto
+          ? await useEditorStore.getState().resourceBridge?.captureCompositeSampleAsync?.(Math.max(source.width, source.height), signal) : undefined;
+        if (signal.aborted) return;
+        if (readsPhoto && photo?.width !== source.width) { publish(token, decision, null); return; }
         const worker = getSharedRefinementWorker();
         const onmessage = ({ data }: MessageEvent<RefinementWorkerResponse>) => {
           if (signal.aborted || data.requestId !== requestId) return;
@@ -174,12 +183,15 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
           if (worker.onerror === onerror) worker.onerror = null;
         };
 
+        const sent = photo ? { photo: { width: photo.width, height: photo.height, data: photo.data } } : {};
         const needsSourceTransfer = sharedWorkerSourceId !== source.id;
         const message: RefinementWorkerRequest = needsSourceTransfer
-          ? { requestId, sourceId: source.id, source, kind, radius }
-          : { requestId, sourceId: source.id, kind, radius };
+          ? { requestId, sourceId: source.id, source, kind, radius, hair, ...sent }
+          : { requestId, sourceId: source.id, kind, radius, hair, ...sent };
         worker.postMessage(message);
         sharedWorkerSourceId = source.id;
+        if (photo) sharedWorkerPhotoId = source.id;
+        else if (needsSourceTransfer) sharedWorkerPhotoId = null;
       } catch {
         if (!signal.aborted) publish(token, decision, null);
       }
@@ -189,10 +201,10 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
       // Yield one paint frame so the reduced-resolution draft renders immediately
       // before cloning a multi-megapixel mask to the worker.
       raf = window.requestAnimationFrame(() => {
-        timer = window.setTimeout(dispatchWorker, 0);
+        timer = window.setTimeout(() => { void dispatchWorker(); }, 0);
       });
     } else {
-      timer = window.setTimeout(dispatchWorker, REFINEMENT_SLIDER_DEBOUNCE_MS);
+      timer = window.setTimeout(() => { void dispatchWorker(); }, REFINEMENT_SLIDER_DEBOUNCE_MS);
     }
 
     return () => {
@@ -201,7 +213,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
       if (raf) window.cancelAnimationFrame(raf);
       if (timer) window.clearTimeout(timer);
     };
-  }, [source, kind, radius, token, decision, ready, publish, refineEdge, area, applied]);
+  }, [source, kind, radius, token, decision, ready, publish, refineEdge, area, applied, hair]);
 
   // One canvas and program serve every radius step of a visit: linking the program again on each step stalls the slider.
   useLayoutEffect(() => {

@@ -7,6 +7,7 @@ import {
   CANVAS_ANCHOR_FACTORS, edgeBand, edgeColor, extendToAspect, FRAME_SIDES, frameSideChanges, frameSideLines, layersReachInto, openSides, sizeWithMargins,
   type FrameSide, type FrameSize, type Rgb,
 } from '@/lib/document/canvasFrame';
+import { fitPhotoInto } from '@/lib/shell/anotherSizeState';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
@@ -55,6 +56,7 @@ export const CANVAS_SIZE_COPY = {
   edgeReading: 'Reading the edge color…',
   edgeSeeThrough: 'The photo’s edges are see-through, so they have no color.',
   fillFirst: 'Make the canvas larger to choose what fills the new space.',
+  fitIn: 'Fit the Photo In…',
   fillLayer: 'Goes on its own layer under the photo.',
   pull: 'Pull an edge on the photo, or type a size.',
   hidden: 'Layers that reach past the canvas show in the new space.',
@@ -281,6 +283,9 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
                   <span className="min-w-0">{line.text}</span>
                 </div>
               ))}
+              {cuts && !tooLarge ? (
+                <button className="focus-ring mt-1 rounded font-medium text-accent hover:underline" onClick={() => { onOpenChange(false); fitPhotoInto(target); }} type="button">{CANVAS_SIZE_COPY.fitIn}</button>
+              ) : null}
               {tooLarge ? <div className="mt-1 text-warn">{disabledReason}</div> : null}
             </div>
             {sheetStyle ? null : (

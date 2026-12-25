@@ -23,7 +23,7 @@ reached disk, so the app names the destination in its success message.
 | Keep editing a photo in its project | **File ▸ Save** (`Cmd/Ctrl+S`) | Yes, as a project version |
 | Keep a separate editable document | **File ▸ Save a Copy as File…** for a project photo, or **File ▸ Save Project File** / **File ▸ Save Project As…** (or **File ▸ Save Project** on an opened `.gimpshop` file) | Yes |
 | A finished image for the web, print, or a client | **File ▸ Export Image…** (`Shift+Cmd/Ctrl+E`) | No, flattened |
-| Repeat your last export settings in one step | **File ▸ Quick Export** (`Alt+Shift+Cmd/Ctrl+E`) | No |
+| Repeat your last export settings in one step | **File ▸ Quick Export** (`Shift+Cmd/Ctrl+'`) | No |
 | The fastest possible flattened PNG | **File ▸ Quick Export PNG** | No |
 | To hand layers to GIMP, Krita, MyPaint | **File ▸ Export Layered File ▸ Export OpenRaster (.ora)…** (Pro menu; Search Commands in Essentials) | Approximated |
 | To hand layers to Photoshop | **File ▸ Export Layered File ▸ Export Photoshop (.psd)…** (Pro menu; Search Commands in Essentials) | Approximated |
@@ -223,7 +223,7 @@ prompt. It never uploads. Treat it as a safety net, not as a saved file.
 
 ## Quick Export and Quick Export PNG
 
-**File ▸ Quick Export** (`Alt+Shift+Cmd/Ctrl+E`) repeats your last **Export Image** settings
+**File ▸ Quick Export** (`Shift+Cmd/Ctrl+'`) repeats your last **Export Image** settings, every size and format of it,
 immediately without reopening the dialog (if no settings are remembered yet, or the remembered scope
 no longer applies to this document, it opens **Export Image** instead). While encoding takes more
 than half a second, a toast reads **Preparing export…** with a **Cancel** action.
@@ -426,6 +426,21 @@ container captures everything the pipeline holds — roughly 11–12 effective b
 encoding. It is strictly better than 8-bit and immune to 8-bit readback quantization. It is not
 sixteen independent bits of scene information, and the app does not claim it is.
 
+### Print
+
+**Print** writes a full-size JPEG with 300 ppi in it, and its tile says how large that is on paper, in centimetres and
+inches. **Paper** then fits the picture to a paper (4 × 6 in to A3): a photo with more pixels than the paper needs is
+made smaller, one with fewer keeps its pixels, and the line below says when it will look soft and up to what size it is
+sharp. The paper size is written into JPEG, PNG, TIFF, BMP and PDF files; WebP and AVIF cannot hold it.
+
+### A second size
+
+**Add a Second Size** under the size writes the same picture once more, smaller, in the same export. Each size is a row
+with its pixels and its file name, for example `photo-2000px.jpg` and `photo-1200px.jpg`; press a row to change that size, or
+its × to leave it out. **Last used** and **Quick Export** repeat all of them.
+
+When every layer is hidden, Export says the file will be empty, and **Quick Export** opens **Export Image** instead.
+
 ### Largest file
 
 Type a number beside **Largest file**, in KB or MB (1 KB is 1,000 bytes, as in Finder), when a website or a shop accepts
@@ -437,9 +452,11 @@ Move **Quality** yourself and it stays where you put it. If the file is then ove
 offers **Fit Quality**. When even 10% is too large, choose a smaller size. PNG and the other exact formats have no quality to
 lower: choose JPEG or WebP, or a smaller size. With several sizes selected, the largest of them decides the quality.
 
-Every file, 16-bit TIFF included, is checked again before the browser is asked to download it. One over the limit stops the
-export there and says how large it was; files already sent stay sent. Delivery presets and **Last used** keep the limit.
-**Quick Export** does not change the quality: when a file is over the limit it says so and offers **Open Export**.
+With several formats, the line names the one it speaks of, or the one that is too large.
+
+Every file, 16-bit TIFF included, is checked again before the browser is asked to download it. One over the limit is left out
+and named, with its size; the others are still exported. Delivery presets and **Last used** keep the limit.
+**Quick Export** does not change the quality: when a file is over the limit it says so, writes the others and offers **Open Export**.
 
 ### The responsive size queue
 

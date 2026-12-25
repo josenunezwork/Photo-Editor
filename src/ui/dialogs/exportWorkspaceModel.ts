@@ -117,6 +117,32 @@ export function seedExportQueue(sizes: readonly Omit<ExportQueueItem, 'id' | 'in
   return { activeId: items[0]?.id ?? nextId, items, nextId: nextId + items.length };
 }
 
+/** `-1200px`: a name that says the long side, and follows it when the size changes. */
+const PIXEL_SUFFIX = /^-\d+px$/u;
+export const pixelSuffix = (suffix: string, pixels: number): string => PIXEL_SUFFIX.test(suffix) ? `-${pixels.toString()}px` : suffix;
+/** Of the file: a photo smaller than the size asked for stays at its own; a square always has the side it was given. */
+const itemPixels = (item: ExportQueueItem, longEdge: number, square: boolean): number =>
+  square && item.repeatLongEdge ? item.repeatLongEdge : Math.max(1, Math.round(longEdge * item.scale));
+/** The queue with the names its files get. */
+export const namedExportSizes = (items: readonly ExportQueueItem[], longEdge: number, square: boolean): ExportQueueItem[] =>
+  items.map((item) => ({ ...item, suffix: longEdge > 0 ? pixelSuffix(item.suffix, itemPixels(item, longEdge, square)) : item.suffix }));
+
+/** One more size, smaller than the others and named by its pixels; the ones without a name of their own get theirs that way too. */
+export function addSmallerExportSize(draft: ExportQueueDraft, longEdge: number, square: boolean): ExportQueueDraft {
+  if (draft.items.length >= MAX_EXPORT_QUEUE_ITEMS || !(longEdge > 0)) return draft;
+  const items = draft.items.map((item) => {
+    const pixels = itemPixels(item, longEdge, square);
+    const unnamed = !item.suffix.trim() || item.suffix === suggestedExportSuffix(item.scale);
+    return { ...item, repeatLongEdge: item.repeatLongEdge ?? (item.scale === 1 ? undefined : pixels), suffix: unnamed ? `-${pixels.toString()}px` : item.suffix };
+  });
+  const smallest = Math.min(...items.map((item) => itemPixels(item, longEdge, square)));
+  const pixels = Math.max(1, smallest > 1800 ? 1200 : Math.round(smallest / 2));
+  const scale = clampExportScale(pixels / longEdge);
+  if (items.some((item) => Math.abs(item.scale - scale) < 0.0001)) return draft;
+  return { activeId: draft.nextId, nextId: draft.nextId + 1,
+    items: [...items, { id: draft.nextId, scale, suffix: `-${pixels.toString()}px`, repeatLongEdge: pixels, included: true }] };
+}
+
 export type ExportQueueAction =
   | { type: 'select'; id: number }
   | { type: 'include'; id: number; included: boolean }

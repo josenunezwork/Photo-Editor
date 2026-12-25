@@ -105,7 +105,7 @@ another's name, which no test would notice.
 | `lazyMenuBarDialogs.ts` | The dialogs and hosts the menu bar opens, each loaded on first use |
 | `MenuBarMenu.tsx` | One menu of the bar: its trigger and its dropdown |
 | `menuCommandTitle.ts` | The registered title and palette id behind a row |
-| `selectMenu.ts`, `viewMenu.ts`, `windowMenu.ts`, `filterMenu.ts`, `imageMenu.ts`, `fileMenu.ts` | The rows of the menu each is named for |
+| `selectMenu.ts`, `viewMenu.ts`, `windowMenu.ts`, `filterMenu.ts`, `imageMenu.ts`, `fileMenu.ts`, `layerMenu.ts` | The rows of the menu each is named for |
 | `layerMaskRows.ts` | The Layer menu's mask rows |
 | `paletteCommandList.ts` | The commands Search Commands and Ask read |
 

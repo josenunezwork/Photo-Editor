@@ -238,6 +238,7 @@ function removeKeys(removal: Removal, jobIds: readonly string[], idInUse: boolea
   rewriteList(storage, 'gimpshop.projectExportsInFlight.v1', 'exports', thisProject);
   rewriteList(storage, 'gimpshop.projectDeliveryLedger.v1', 'projects', thisProject);
   rewriteList(storage, 'gimpshop.projectPins.v1', 'pins', thisProject);
+  rewriteList(storage, 'gimpshop.givenEdits', 'given', row => isRecord(row) && row.projectId === id && row.createdAt === createdAt);
   const ofPhoto = (row: unknown) => isRecord(row) && typeof row.key === 'string' && row.key.startsWith(`[${JSON.stringify(id)},${createdAt},`);
   rewriteList(storage, 'gimpshop:ask-photo-conversations:v1', null, ofPhoto);
   rewriteList(storage, 'gimpshop:ask-photo-edit-memory:v1', 'photos', ofPhoto);

@@ -10,6 +10,7 @@ import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { normalizeSelectedLayerIds } from '@/state/layerStateHelpers';
+import { createPutLayerBehind, type InFrontCoverage } from './putLayerBehind';
 import type { MaskOrigin } from '@/state/maskOrigins';
 import { rasterizedShapeReplay } from '@/state/vectorSourceHistory';
 
@@ -69,6 +70,8 @@ export interface LayerMaskSlice {
   copyLayerMaskToClipboard: (sourceId: string) => void;
   pasteLayerMask: (targetId: string, snapshot?: LayerMaskClipboard) => void;
   copyLayerMask: (sourceId: string, targetId: string) => void;
+  /** Lets what the coverage shows stand in front of the layer, wherever that is moved. False when nothing changed. */
+  putLayerBehind: (layerId: string, inFront: InFrontCoverage) => boolean;
 }
 
 type SetState = (partial: Partial<Pick<LayerMaskSliceState, 'activeEditTarget' | 'maskClipboard' | 'selectedLayerIds'>>) => void;
@@ -241,6 +244,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
 
   return {
     maskClipboard: null,
+    putLayerBehind: createPutLayerBehind({ admitDocumentGrowthOrWarn, commitDocumentChange, get, settlePendingStroke }),
     addLayerMask: (fill) => {
       settlePendingStroke();
       const before = get().document;

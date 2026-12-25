@@ -18,6 +18,11 @@ import * as testFast from './testFast.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 
+// Each reads every test or source in the repository, which can wait 20 s for the disk on a busy machine: read here, while
+// the file loads, no case's limit runs.
+const FAST_SELECTION = testFast.selectFastTests({ changed: ['scripts/check-segmentation-lazy-boundary.ts'] });
+const UNREGISTERED = findUnregisteredTreeWalkingTests({ root: REPO_ROOT });
+
 const temporary: string[] = [];
 afterEach(() => {
   for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -51,8 +56,7 @@ describe('contractLinks registry and matcher', () => {
   });
 
   it('wires contract links into testFast for scanned files', () => {
-    const { selected } = testFast.selectFastTests({ changed: ['scripts/check-segmentation-lazy-boundary.ts'] });
-    expect(selected).toContain('src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts');
+    expect(FAST_SELECTION.selected).toContain('src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts');
   });
 
   it('wires contract links into gate.mjs selectUnitFiles for scanned files including .test.tsx edits', () => {
@@ -69,9 +73,8 @@ describe('contractLinks registry and matcher', () => {
 
 describe('tree-walking contract test registration meta-test', () => {
   it('has no unregistered tree-walking test anywhere in src/, scripts/ or tests/unit/', () => {
-    const unregistered = findUnregisteredTreeWalkingTests({ root: REPO_ROOT });
     expect(
-      unregistered,
+      UNREGISTERED,
       'Every test that walks repository trees (readdirSync/globSync/git ls-files/git grep) must be registered '
         + 'in scripts/gate/contractLinks.json under "links" (or justified under "nonScanners" if it only reads temp dirs/spies).',
     ).toEqual([]);

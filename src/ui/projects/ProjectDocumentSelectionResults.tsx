@@ -177,9 +177,11 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
     </section> : result && compactMark ? <section aria-label={COPY.results} className="mt-1.5 rounded bg-panel px-2.5 py-1.5 text-[12px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p aria-atomic="true" aria-live="polite" className="min-w-0 text-primary" role="status">
-          <span className="font-medium">{operationLabel(result.operation)}</span>
-          <span className="text-secondary"> · </span>
-          <span className="text-secondary">{projection.summary}</span>
+          {result.operation.kind === 'remove' ? COPY.photosRemoved(result.outcomes.length) : <>
+            <span className="font-medium">{operationLabel(result.operation)}</span>
+            <span className="text-secondary"> · </span>
+            <span className="text-secondary">{projection.summary}</span>
+          </>}
         </p>
         {onUndo ? (
           <ProjectUndoButton busy={busy} className={COMPACT_ACTION_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-dim'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>

@@ -31,6 +31,7 @@ import type { Command } from '@/state/history';
 import { formatAskReplySentence } from './askTurnSummary';
 import { AskOptionAction } from './askOptionsClose';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
+import '@/test/askLateModules';
 
 const canvasExtension = vi.hoisted(() => ({ extendAskCanvas: vi.fn((): 'extended' | 'unavailable' => 'extended') }));
 vi.mock('./askCanvasExtension', () => canvasExtension);

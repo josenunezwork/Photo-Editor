@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { OpPreset } from '@/engine/ops/presets';
 import { findLookAgain } from '@/lib/effect/findLookAgain';
 import { lookOnLayer } from '@/lib/effect/lookOnLayer';
+import { lookStepWitness } from '@/lib/automation/recipe/lookStep';
 import { putLookOn } from '@/lib/effect/putLookOn';
 import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -76,7 +77,7 @@ export function wearLook(preset: OpPreset | null, strength: number, label: strin
   let refusal = '';
   try {
     // No label for the offer: its line would push the looks down from under the pointer.
-    const published = undo.observeMutation(() => { refusal = putLookOn(preset, strength, label); }, '');
+    const published = undo.observeMutation(() => { refusal = putLookOn(preset, strength, label, undefined, lookStepWitness); }, '');
     return refusal || published;
   } catch {
     undo.retire();

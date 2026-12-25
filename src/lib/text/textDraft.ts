@@ -6,7 +6,7 @@ import { applyTextSplice, type TextSplice } from './textSplice';
 import type { TextContent } from '@/model/Layer';
 
 import type { ReadableText } from './readableText';
-import { textBoxGrownToWords, textWrappedAtEdge, type TextEdges } from './textBoxGrowth';
+import { textAboveFoot, textBoxGrownToWords, textWrappedAtEdge, type TextEdges } from './textBoxGrowth';
 import { textKeptInPlace, withQuietLines } from './textStyleOnPhoto';
 import type { TextStylePreset } from './textStylePresets';
 
@@ -84,7 +84,7 @@ export function applyTextDraftMutation(session: TextDraftSession, mutation: Text
 
   const splices = [...session.splices.slice(0, before.spliceCount), mutation.splice];
   const styled = before.style ? withQuietLines(applied.text, before.style) : applied.text;
-  const typed = keepTextLinesInPlace(before.currentText, textWrappedAtEdge(styled, session.edges));
+  const typed = textAboveFoot(keepTextLinesInPlace(before.currentText, textWrappedAtEdge(styled, session.edges)), session.edges);
   const current: TextDraftFrame = {
     ...before,
     currentText: textBoxGrownToWords(before.currentText, typed, roomBelow),
@@ -233,7 +233,8 @@ export function updateTextDraftLayout(
   const range = options?.range ?? null;
   const dressed = !range && style ? withQuietLines(styled.text, style) : styled.text;
   const aligned = patch.x === undefined ? textWrappedAtEdge(textKeptInPlace(currentText, dressed), 'boxWidth' in patch ? undefined : session.edges) : dressed;
-  const nextText = patch.boxHeight === undefined && patch.boxWidth === undefined ? textBoxGrownToWords(currentText, aligned, options?.roomBelow ?? 0) : aligned;
+  const nextText = patch.boxHeight === undefined && patch.boxWidth === undefined
+    ? textBoxGrownToWords(currentText, patch.y === undefined ? textAboveFoot(aligned, session.edges) : aligned, options?.roomBelow ?? 0) : aligned;
   const changed = (Object.keys(nextText) as Array<keyof TextContent>).some((key) => !Object.is(currentText[key], nextText[key]));
   if (!changed) return session;
   const coalesce = options?.coalesce === true && session.past.length > 0;

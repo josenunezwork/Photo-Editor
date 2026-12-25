@@ -1075,7 +1075,8 @@ export async function renderAskStarterThumbnailsBatchV1(
     const rawStatus = input.getSubjectStatus ? input.getSubjectStatus() : 'no-subject';
     const status = !cutoutFailed && (rawStatus === 'no-subject' || rawStatus === 'translucent') ? 'no-subject' : 'unavailable';
     input.onSubjectStatus?.(status);
-    for (const starter of subjectStarters) onNullLook(starter.text);
+    // "Cannot be made" takes the job off the list, so an unknown photo says nothing: Ask finds the subject again on request.
+    if (status === 'no-subject') for (const starter of subjectStarters) onNullLook(starter.text);
     return;
   }
   input.onSubjectStatus?.('ready');

@@ -4,6 +4,7 @@ import { maskGeometry } from '@/lib/layer/maskProperties';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, createId, layerSourceSize, type Layer } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore, type LayerResourceBridge as ResourceBridge } from '@/state/editorStore';
+import { paintPastTransparencyLock } from '@/state/transparencyLock';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { copyDrawableTarget, drawablePaintColor, redoFromCopy, restoreDrawableTarget } from '@/ui/canvas/hooks/useDrawableTarget';
 import {
@@ -82,7 +83,7 @@ function fillStrength({ bytes, rect }: SelectionEditCoverage, opacity: number, a
 }
 
 /** Paints the fill into `id`, starting from the pixels kept under `from`. */
-function paintFill(
+function paintFillNow(
   bridge: ResourceBridge, id: string, from: string, target: DrawableTarget, coverage: SelectionEditCoverage, fill: FillPaint, alpha: Float32Array | null,
 ): boolean {
   const { height, kind, width } = target;
@@ -109,6 +110,9 @@ function paintFill(
     bridge.disposeBackup(painted);
   }
 }
+
+/** A fill that keeps transparency works it out itself, to the last soft edge; any other is held by the layer's lock. */
+const paintFill = (...fill: Parameters<typeof paintFillNow>): boolean => (fill.at(-1) ? paintPastTransparencyLock(() => paintFillNow(...fill)) : paintFillNow(...fill));
 
 export interface FillPreview {
   /** Shows the fill on the photo; false when the photo cannot show it now. */

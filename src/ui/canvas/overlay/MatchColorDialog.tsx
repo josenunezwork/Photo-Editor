@@ -4,12 +4,13 @@ import { ArrowRight, Palette } from 'lucide-react';
 
 import { buildLutEffect } from '@/lib/layer/lutEffect';
 import { createMatchColorCube, type ColorImage } from '@/lib/matchColor';
+import { createSceneLightCube, isCutOut } from '@/lib/sceneLight';
 import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
 import { createId } from '@/model/Layer';
 import { createLutAsset, type LutAsset } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
 import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
-import { sampleSeenThroughMask, type MatchColorReference, type MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
+import { firstMatchColorReference, sampleSeenThroughMask, standsInReference, type MatchColorReference, type MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { Dialog, DraftNumberInput, Select, Slider } from '@/ui/primitives';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
@@ -91,12 +92,8 @@ function buildSubtitle(review: MatchColorReview): string {
 
 export function MatchColorDialog({ review, sample, preview, keep, close, turnOffCompare }: Props) {
   usePhotoSheetPreviewHold();
-  const [sourceKey, setSourceKey] = useState(() => (
-    review.references.length === 1 ? review.references[0]?.key ?? '' : ''
-  ));
-  // A full match paints a cut-out product in the room's colors; half keeps it recognisable.
-  const startStrength = review.target.hasMask && review.target.maskEnabled ? 50 : 100;
-  const [strength, setStrength] = useState(startStrength);
+  const [sourceKey, setSourceKey] = useState(() => firstMatchColorReference(review)?.key ?? '');
+  const [strength, setStrength] = useState(100);
   const [loaded, setLoaded] = useState<LoadedMatch | null>(null);
   const [shown, setShown] = useState<{ asset: LutAsset; strength: number } | null>(null);
   const [feedback, setFeedback] = useState('');
@@ -129,7 +126,10 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
           setFeedback(COPY.unavailable);
           return;
         }
-        const cube = createMatchColorCube(target, reference, COPY.assetTitle(selected.name));
+        const title = COPY.assetTitle(selected.name);
+        // A placed thing takes the light of its scene; a whole photo takes on the look of the other.
+        const placed = isCutOut(target) || standsInReference(review, selected);
+        const cube = placed ? createSceneLightCube(reference, title) : createMatchColorCube(target, reference, title);
         const nextAsset = await createLutAsset(createId('match-lut'), cube);
         if (abort.signal.aborted) return;
         setFeedback('');
@@ -266,7 +266,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
       onOpenChange={open => { if (!open) close(); }}
       footer={
         <>
-          <button aria-disabled={strength === startStrength || undefined} className={DIALOG_RESET_BUTTON_CLASS} onClick={() => changeStrength(startStrength)} type="button">{COPY.reset}</button>
+          <button aria-disabled={strength === 100 || undefined} className={DIALOG_RESET_BUTTON_CLASS} onClick={() => changeStrength(100)} type="button">{COPY.reset}</button>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{COPY.cancel}</button>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!canKeep} aria-describedby={keepReason ? KEEP_REASON_ID : undefined} onClick={keepMatch} type="button">{COPY.keep}</button>
         </>
@@ -360,11 +360,11 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
           <Slider
             disabled={!asset}
             label={COPY.strength}
-            defaultValue={startStrength}
+            defaultValue={100}
             max={100}
             min={0}
             onChange={changeStrength}
-            onThumbDoubleClick={() => changeStrength(startStrength)}
+            onThumbDoubleClick={() => changeStrength(100)}
             value={strength}
             valueText={`${strength}%`}
           />

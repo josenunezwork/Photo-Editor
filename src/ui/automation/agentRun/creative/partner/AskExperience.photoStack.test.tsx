@@ -8,6 +8,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import type { AskBeforeImage, AskMessage, AskPhotoPorts } from './askPresentationTypes';
+import '@/test/askLateModules';
 
 // The device draft's stack on the photo, assembled through AskExperience itself (not AskDraftBar with hand-fed props):
 // the refine row over the bar, and the pill that takes the bar's seat after Keep or Discard.

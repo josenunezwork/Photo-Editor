@@ -309,6 +309,7 @@ describe('a recording keeps where each look applied', () => {
       id: (l) => l,
       name: (l) => ({ ...l, name: 'Renamed' }),
       locked: (l) => ({ ...l, locked: true }),
+      transparencyLocked: (l) => ({ ...l, transparencyLocked: !l.transparencyLocked }),
       collapsed: (l) => ({ ...l, collapsed: true }),
       colorLabel: (l) => ({ ...l, colorLabel: 'blue' }),
       sourceProvenance: (l) => ({

@@ -1,5 +1,5 @@
 import type { OpPreset } from '@/engine/ops/presets';
-import { createNewAdjustmentNode } from '@/engine/ops/registry';
+import { newNodeForPhoto } from '@/lib/effect/patternSize';
 import { holdPassingPreview } from '@/lib/shell/canvasDraftPresence';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
@@ -27,7 +27,7 @@ export function showNewAdjustmentLayer(actions: CanvasActions, type: AdjustmentO
   const source = state.document;
   if (!source || state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive || state.automationIsolationQuarantine
     || actions.hasInlineTextDraft?.(source.id)) return null;
-  const start = createNewAdjustmentNode(type);
+  const start = newNodeForPhoto(type, source);
   const node = { ...start, params: { ...start.params, ...example?.nodes[0]?.params } };
   const ownerToken = createId('new-adjustment-preview');
   const letGo = () => {

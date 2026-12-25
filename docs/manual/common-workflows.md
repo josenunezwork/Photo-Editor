@@ -68,6 +68,22 @@ like any other.
 
 See [Painting, filling, and retouching](painting.md).
 
+## Make a product photo ready for a shop
+
+**Outcome:** the product straight, on a white square, with a soft shadow.
+
+1. Open one product photo. A plain, light backdrop works best.
+2. Choose **Image ▸ Make Shop-Ready**. The app finds the product on this device.
+3. In the card, switch **Straighten**, **Background**, **Shadow**, **Light** and **Square** on or off.
+4. If the card doubts the cut-out, choose **Mend Cut-Out** and correct the edge first.
+5. Choose **Export for Shop…**.
+
+**Expected result:** a mask on the photo, a **White Background** layer and a **Shadow** layer, in one **Make Shop-Ready**
+History step.
+
+**Boundary:** it works on one visible photo layer without a mask. For whole folders, see
+[Prepare a shop catalog](catalogue.md).
+
 ## Create wrapped, editable text
 
 **Outcome:** keep type editable while fitting it into a fixed area.

@@ -4,6 +4,7 @@ import { replaceLayers, updateLayer, type Document } from '@/model/Document';
 import type { DuplicateLayerOptions, LayerDropPosition, NewGroupOptions, NewLayerOptions } from '@/model/EditorValueTypes';
 import { activeLayerOf, createGroupLayer, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { layerName, stringListsEqual } from '@/state/editorStateHelpers';
+import { writeCutoutEdgeTiles } from '@/state/cutoutEdgeWrite';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import {
   cloneLayerForest,
@@ -192,7 +193,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
    * styles and placement, so the photo looks the same until one of the two is moved. Layers clipped to `source` stay with it: they no longer show
    * over the cut piece, which goes above them.
    */
-  const cutSelectionToNewLayer = (before: Document, source: Layer, name: string | undefined) => {
+  const cutSelectionToNewLayer = (before: Document, source: Layer, name: string | undefined, edge: DuplicateLayerOptions['edge'] = []) => {
     const { bounds, data, width } = documentSelectionToSource(before.selection!, source);
     if (!bounds) return;
 
@@ -237,6 +238,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
           bridge.duplicateLayer(source.id, layer);
           for (const band of outside) erase(layer.id, backup, band, null);
           erase(layer.id, backup, rect, left);
+          writeCutoutEdgeTiles(bridge, layer.id, { w, h }, edge);
           erase(source.id, backup, rect, taken);
         } catch (error) {
           bridge.disposeLayer(layer.id);
@@ -336,7 +338,8 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       if (options.cut && beforeState.selectedLayerIds.length > 1) return;
 
       if (options.fromSelection && before.selection?.bounds && active.type === 'raster' && beforeState.selectedLayerIds.length <= 1) {
-        (options.cut ? cutSelectionToNewLayer : copySelectionToNewLayer)(before, active, options.name);
+        if (options.cut) cutSelectionToNewLayer(before, active, options.name, options.edge);
+        else copySelectionToNewLayer(before, active, options.name);
         return;
       }
 

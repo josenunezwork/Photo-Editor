@@ -34,6 +34,7 @@ import {
   exportTargetValidationError,
   type ExportPreviewBackdrop,
   type ExportSizeTarget,
+  MAX_EXPORT_QUEUE_ITEMS,
 } from '@/lib/export/exportSizePresets';
 import { EXPORT_BATCH_STOP_REQUESTED_STATUS, exportBatchEncodingLabel, exportBatchFailureMessage, isExportRefusalReason, exportBatchOutcomeMessage, exportFooterActionMeta, type ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
 import {
@@ -82,7 +83,7 @@ import { EXPORT_FORMAT_SET_COPY, exportDeliveryFormatLabel } from './exportForma
 import { exportByteLimitDraftFor, INITIAL_EXPORT_BYTE_LIMIT_DRAFT, parseExportByteLimit } from './exportByteLimitModel';
 import { useExportSizeFit } from './useExportSizeFit';
 import {
-  editExportQueue, exportNeedsDecision, exportRemainingIndices, fitExportQueue, projectExportQueue, recordExportDelivery, reviseExportRemaining, seedExportQueue,
+  addSmallerExportSize, editExportQueue, exportNeedsDecision, namedExportSizes, exportRemainingIndices, fitExportQueue, projectExportQueue, recordExportDelivery, reviseExportRemaining, seedExportQueue,
   type ExportQueueAction, type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportLargestSize, exportPrimaryActionLabel, exportRecoveryAnnouncement, exportSizesMerged, exportSmallerSize } from './exportWorkspaceCopy';
@@ -106,11 +107,14 @@ import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSu
 import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions, saveExportMoreOptions } from './exportMoreOptions';
 import { encodeExportChoice, EXPORT_PREVIEW_DETAIL_THRESHOLD, exportChoiceOptions, exportPresetOptions, quickPresetWorkspaceScale, type HeldPixels, type HeldSample } from './exportChoiceFile';
 import { rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
+import { AddSizeButton, ExportSizeTabs } from './ExportSizeTabs';
 import { useWhiteEdge } from './useWhiteEdge';
+import { carriesPaperSize, ExportPaperRow, paperSizeText } from './ExportPaperRow';
+import { everyLayerHidden } from './quickExportCopy';
 import { useEditorStore } from '@/state/editorStore';
 import {
   clearRequestedExportPreset, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, requestedExportPreset,
-  quickExportSizeForTarget, quickExportSizeMatches, saveQuickExportPreset, type QuickExportPreset,
+  paperScale, PRINT_PPI, printedPpi, quickExportSizeForTarget, quickExportSizeMatches, saveQuickExportPreset, type ExportPrint, type QuickExportPreset,
 } from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
@@ -236,7 +240,8 @@ export function ExportDialog({
   const [nameTyped, setNameTyped] = useState(false);
   // Held through a run: its own files must not rename what is on screen.
   const [namesTaken, setNamesTaken] = useState(exportedNames);
-  const [squareSize, setSquareSize] = useState<number | undefined>();
+  const [chosenSquare, setSquareSize] = useState<number | undefined>();
+  const [print, setPrint] = useState<ExportPrint | null>(null);
   const [squareNotice, setSquareNotice] = useState<HeldClampNotice | null>(null);
   const [limitNotice, setLimitNotice] = useState<(HeldClampNotice & { askedScale?: number }) | null>(null);
   const sizeGuard = useDraftSubmitGuard();
@@ -368,6 +373,7 @@ export function ExportDialog({
   const deepColor = exportFormat === 'tiff' && bitDepth === 16;
   const effectiveSizeTargets = deepColor ? DEEP_SIZE_TARGETS : sizeTargets;
   const activeQueueItem = queue.items.find((item) => item.id === queue.activeId) ?? queue.items[0]!;
+  const squareSize = chosenSquare !== undefined && queue.items.length > 1 ? activeQueueItem.repeatLongEdge ?? chosenSquare : chosenSquare;
   const activeTarget = deepColor ? DEEP_SIZE_TARGETS[0]! : activeQueueItem;
   const opaqueMatteRequired = exportFormat === 'jpeg' || exportFormat === 'bmp';
   const backgroundForFormat: ExportBackground = opaqueMatteRequired && exportBackground === 'transparent' ? 'white' : exportBackground;
@@ -408,16 +414,21 @@ export function ExportDialog({
     const files = repeatedExportFiles(preset, (value) => quickPresetWorkspaceScale(value, width, height));
     setFormatSet({ primary: preset.format, companions: files.map((file) => file.format)
       .filter((format, index, all): format is ExportCompanionFormat => supportsExportFormatSet(format) && format !== preset.format && all.indexOf(format) === index) });
+    // A change of format forgets the copies, unless a preset made it.
+    if (preset.format !== exportFormat) presetFormatApplyRef.current = { primary: preset.format, visit };
     onFormatChange(preset.format);
     onQualityChange(preset.wantedQuality ?? preset.quality);
-    onBackgroundChange(preset.background);
+    // A JPEG was written on white; its PNG copy keeps the transparent ground that was chosen.
+    onBackgroundChange(files.some((file) => file.background === 'transparent') ? 'transparent' : preset.background);
     setMetadataPolicy(preset.metadataPolicy);
     setSquareSize(preset.size.kind === 'square' ? preset.size.pixels : undefined);
+    setPrint(preset.ppi === undefined ? null : { ppi: preset.ppi, paper: preset.paper });
     // A name typed during this visit stays; the opening one starts afresh.
     if (preset.sourceName === documentName && preset.fileName && (!nameTyped || openingSettingsPending)) onFileNameChange(preset.fileName);
     const repeatLongEdge = scope === 'document' && preset.size.kind === 'long-edge' ? preset.size.pixels : undefined;
-    setQueue(seedExportQueue(files.length > 1 ? repeatedExportSizes(files).map((file) => ({ scale: file.scale, suffix: file.suffix,
-      repeatLongEdge: scope === 'document' && file.size.kind === 'long-edge' ? file.size.pixels : undefined }))
+    const sizes = repeatedExportSizes(files);
+    setQueue(seedExportQueue(files.length > 1 ? sizes.map((file) => ({ scale: file.scale, suffix: sizes.length > 1 ? file.suffix : '',
+      repeatLongEdge: scope === 'document' && (file.size.kind === 'long-edge' || file.size.kind === 'square') ? file.size.pixels : undefined }))
       : [{ scale, suffix: '', repeatLongEdge }]));
     setExportScope(scope);
     setScopeFallbackNotice(notice);
@@ -514,11 +525,15 @@ export function ExportDialog({
       : null;
   const sizeLimits = exportSizeLimits(scopedSourceWidth, scopedSourceHeight, deliveryFormats);
   const largestSquare = largestExportSquare(deliveryFormats);
+  const sourceLongEdge = Math.max(scopedSourceWidth ?? 0, scopedSourceHeight ?? 0);
   const switchSquare = (square: boolean) => {
     if (deepColor || !scopedSourceWidth || !scopedSourceHeight) return;
     setSquareNotice(null);
     setLimitNotice(null);
-    if (square) chooseSquare(Math.min(largestSquare, Math.max(1, Math.round(Math.max(scopedSourceWidth, scopedSourceHeight) * activeTarget.scale))));
+    if (square && queue.items.length > 1) {
+      setSquareSize(activeQueueItem.repeatLongEdge ?? sourceLongEdge);
+      setQueue((current) => ({ ...current, items: current.items.map((item) => ({ ...item, repeatLongEdge: item.repeatLongEdge ?? Math.round(sourceLongEdge * item.scale) })) }));
+    } else if (square) chooseSquare(Math.min(largestSquare, Math.max(1, Math.round(Math.max(scopedSourceWidth, scopedSourceHeight) * activeTarget.scale))));
     else {
       setSquareSize(undefined);
       setQueue((current) => editExportQueue(current, { type: 'scale', scale: activeTarget.scale,
@@ -527,7 +542,8 @@ export function ExportDialog({
   };
   const chooseSquare = (edge: number) => {
     setSquareSize(edge);
-    setQueue(seedExportQueue([{ scale: clampExportScale(edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge)), suffix: '' }]));
+    if (queue.items.length > 1) setQueue((current) => editExportQueue(current, { type: 'scale', scale: clampExportScale(edge / sourceLongEdge), repeatLongEdge: edge }));
+    else setQueue(seedExportQueue([{ scale: clampExportScale(edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge)), suffix: '' }]));
   };
   // A saved preset, another format or another area can leave a size that cannot be saved. Settle it here, before
   // anything shows or exports it, and say so; the stored preset stays as it is.
@@ -557,9 +573,9 @@ export function ExportDialog({
       [EXPORT_FLOW_COPY.longEdge]: Math.round(Math.max(scopedSourceWidth ?? 0, scopedSourceHeight ?? 0) * item.scale),
     })).find((text) => text !== null) ?? null;
   const formatSetFor = (fileName: string) => buildExportFormatSetPlan({
-    ...fileChoices, fileName, askedFileName: exportFileName,
+    ...fileChoices, print: carriesPaperSize(exportFormat) ? print : null, fileName, askedFileName: exportFileName,
     formats: deliveryFormats, width: scopedSourceWidth, height: scopedSourceHeight, maxBytes: byteLimit.maxBytes,
-    sizes: deepColor ? DEEP_SIZE_TARGETS.map((target) => ({ ...target, included: true })) : queue.items,
+    sizes: deepColor ? DEEP_SIZE_TARGETS.map((target) => ({ ...target, included: true })) : namedExportSizes(queue.items, sourceLongEdge, squareSize !== undefined),
   });
   // What the name field shows and the files take: `exportFileName`, moved aside when that name was already exported.
   const fileName = nameTyped || scopedSourceWidth === null || scopedSourceHeight === null ? exportFileName
@@ -610,10 +626,11 @@ export function ExportDialog({
   const selectedTargetCount = formatPlan.selectedCount;
   const selectedQuickPreset = quickPresets.find((preset) => preset.id === quickPresetId);
   // A size the format cannot hold is still the size that was asked for, so its preset stays chosen.
-  const limitAskedScale = limitNote !== null && queue.items.length === 1 ? limitNotice?.askedScale : undefined;
+  const limitAskedScale = queue.items.length !== 1 ? undefined : limitNote !== null ? limitNotice?.askedScale
+    : print?.paper && scopedSourceWidth && scopedSourceHeight && activeTarget.scale === clampExportScale(paperScale(scopedSourceWidth, scopedSourceHeight, print.paper)) ? 1 : undefined;
   const quickPresetDiffers = (preset: QuickExportPreset) => {
-    const files = preset.files ?? [preset];
-    return metadataPolicy !== preset.metadataPolicy || exportScope !== (preset.scope ?? 'document')
+    const files = preset.files ? repeatedExportFiles(preset, (value) => quickPresetWorkspaceScale(value, documentWidth ?? 1, documentHeight ?? 1)) : [preset];
+    return metadataPolicy !== preset.metadataPolicy || print?.ppi !== preset.ppi || (preset.paper !== undefined && print?.paper !== preset.paper) || exportScope !== (preset.scope ?? 'document')
       || selectedDownloadTargets.length !== files.length
       || files.some((file, index) => {
         const target = selectedDownloadTargets[index]!;
@@ -658,7 +675,7 @@ export function ExportDialog({
     ? displayedPreview.error ?? (avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : EXPORT_WORKSPACE_COPY.dimensionsPending)
     : null);
   const displayedQueueError = awaitingScopedDimensions || !sourceCurrent ? duplicateConfigurationError : queueError;
-  const retainedRows = projectExportQueue(queue.items, fileName, exportFormat, scopedSourceWidth, scopedSourceHeight);
+  const retainedRows = projectExportQueue(namedExportSizes(queue.items, sourceLongEdge, squareSize !== undefined), fileName, exportFormat, scopedSourceWidth, scopedSourceHeight);
   const effectiveQueueRows = deepColor
     ? projectExportQueue([{ id: 0, scale: 1, suffix: '', included: true }], fileName, exportFormat, scopedSourceWidth, scopedSourceHeight)
     : retainedRows;
@@ -670,7 +687,7 @@ export function ExportDialog({
     : effectiveQueueRows;
   // A square's rows say the size of the square, as every other place does.
   const queueRows = squareSize === undefined || deepColor ? settledQueueRows
-    : settledQueueRows.map((row) => ({ ...row, width: squareSize, height: squareSize }));
+    : settledQueueRows.map((row) => { const side = queue.items.length > 1 ? row.repeatLongEdge ?? squareSize : squareSize; return { ...row, width: side, height: side }; });
   const presetQueueError = retainedRows.find((row) => row.error)?.error ?? null;
   const displayedPresetQueueError = displayedRetainedRows.find((row) => row.error)?.error ?? null;
   const deliveryDraft = {
@@ -762,7 +779,8 @@ export function ExportDialog({
   const choiceOptions = (format: ExportFormat, choices: ExportFileChoices, scale = activeTarget.scale) => exportChoiceOptions(format, choices, scale, documentDpi ?? undefined);
   const presetFileOptions = (preset: QuickExportPreset) => exportPresetOptions(preset, { width: documentWidth, height: documentHeight }, exportMetadata, documentDpi ?? undefined);
   const fitScale = squareSize === undefined ? Math.max(0, ...queue.items.filter((item) => item.included).map((item) => item.scale)) || activeTarget.scale : activeTarget.scale;
-  const fitOptions = (percent: number) => choiceOptions(exportFormat, { ...fileChoices, quality: percent / 100 }, fitScale);
+  const fitOptions = (percent: number) => choiceOptions(exportFormat, { ...fileChoices, quality: percent / 100,
+    squareSize: fileChoices.squareSize === undefined ? undefined : Math.max(fileChoices.squareSize, ...queue.items.map((item) => item.repeatLongEdge ?? 0)) }, fitScale);
   const sizeFit = useExportSizeFit({
     limit: canEncodeChoices && usesQuality && !exporting ? byteLimit.maxBytes ?? null : null,
     group: JSON.stringify([sizeGroup, fitScale]), percent: Math.round(exportQuality * 100),
@@ -968,6 +986,7 @@ export function ExportDialog({
     setNamesTaken(exportedNames());
     setQueue(seedExportQueue());
     setSquareSize(undefined);
+    setPrint(null);
     setExportScope('document');
     setScopeFallbackNotice(null);
     setMetadataPolicy('strip-location');
@@ -1427,9 +1446,9 @@ export function ExportDialog({
     if (!shownQuickPreset || exportAbortRef.current || !sourceIsCurrent(review)
       || activeDimensions.width === null || activeDimensions.height === null) return;
     const updated: QuickExportPreset = {
-      ...shownQuickPreset, format: exportFormat, quality: wantedQuality ?? exportQuality, background: backgroundForFormat, metadataPolicy,
+      ...shownQuickPreset, ppi: print?.ppi, paper: print?.paper, format: exportFormat, quality: wantedQuality ?? exportQuality, background: backgroundForFormat, metadataPolicy,
       size: quickExportSizeForTarget({
-        scale: activeTarget.scale,
+        scale: limitAskedScale ?? activeTarget.scale,
         squareSize: deepColor ? undefined : squareSize,
         repeatLongEdge: !deepColor && exportScope === 'document' ? activeQueueItem.repeatLongEdge : undefined,
       }),
@@ -1480,6 +1499,7 @@ export function ExportDialog({
 
     setSquareSize(undefined);
     setQuickPresetId('');
+    setPrint(null);
     const delivery = exportPresetDelivery(preset);
     if (preset.format !== exportFormat) rememberFormatDraft();
     presetFormatApplyRef.current = preset.format !== exportFormat ? { visit, primary: preset.format } : null;
@@ -1637,7 +1657,8 @@ export function ExportDialog({
         batch = stopped >= 0 && ownsRun() && !controller.signal.aborted && isExportRefusalReason(admitted.files[sending[stopped]!]!.reason)
           ? sending.slice(stopped + 1) : [];
       }
-      rememberExportRun(admitted, review.summary.documentName, review.expectation.replacementEpoch, { askedScale: limitAskedScale, wantedQuality });
+      rememberExportRun(admitted, review.summary.documentName, review.expectation.replacementEpoch, { askedScale: limitAskedScale, wantedQuality, print,
+        repeated: activeQuickPresetId === 'last-used' ? lastPreset?.files : undefined });
       if (!ownsRun()) return;
 
       const storageFullFile = admitted.files.find(
@@ -1827,13 +1848,15 @@ export function ExportDialog({
   const footerReason = sizeGuard.notice ?? (exporting || partialBatch || primaryDisabledReason === sourceReason
     || primaryDisabledReason === displayedQueueError ? null : primaryDisabledReason);
   // A remembered scope that fell back is said in both forms; only the full form shows the scope choice.
-  const scopeNotice = scopeFallbackNotice ? (
+  const shownDocument = review?.expectation.document.deref();
+  const formNotice = scopeFallbackNotice ?? (shownDocument && exportScope === 'document' && everyLayerHidden(shownDocument) ? EXPORT_FLOW_COPY.everyLayerHidden : null);
+  const scopeNotice = formNotice ? (
     <div
       className="flex items-start gap-1.5 rounded bg-accent-surface px-2.5 py-2 text-[11px] leading-4 text-secondary"
       role="status"
     >
       <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-hover" />
-      <span>{scopeFallbackNotice}</span>
+      <span>{formNotice}</span>
     </div>
   ) : null;
   const queuePanel = {
@@ -2148,6 +2171,7 @@ export function ExportDialog({
                       if (preset.files) return countNoun(preset.files.length, 'file');
                       const options = documentWidth && documentHeight ? presetFileOptions(preset) : null;
                       const size = options && exportEncodedSize(documentWidth!, documentHeight!, options);
+                      if (size && preset.id === 'print') return paperSizeText(size.width, size.height, printedPpi(preset, size.width, size.height) ?? PRINT_PPI);
                       return size && dimensionText(size.width, size.height, '');
                     }}
                     fileSize={(id) => choiceSize('preset:' + id)}
@@ -2295,8 +2319,20 @@ export function ExportDialog({
 
                 {/* The size group sits on the surface like its neighbours; the panel's own card chrome is for the queue in Batch. */}
                 <div className="[&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0">
-                  <ExportQueuePanel {...queuePanel} simple />
+                  {queue.items.length > 1 && !deepColor ? <ExportSizeTabs activeId={queue.activeId} disabled={exporting} onEdit={queuePanel.onEdit} rows={queueRows} /> : null}
+                  <ExportQueuePanel {...queuePanel} simple sizeAction={deepColor || queue.items.length >= MAX_EXPORT_QUEUE_ITEMS ? null
+                    : <AddSizeButton count={queue.items.length} busy={exporting || sourceLongEdge === 0} onAdd={() => {
+                      setLimitNotice(null);
+                      setQueue((current) => addSmallerExportSize(squareSize !== undefined && current.items.length === 1
+                        ? { ...current, items: current.items.map((item) => ({ ...item, repeatLongEdge: squareSize })) } : current, sourceLongEdge, squareSize !== undefined));
+                    }} />} />
                 </div>
+                {print && carriesPaperSize(exportFormat) && activeDimensions.width && activeDimensions.height ? <ExportPaperRow print={print} disabled={exporting}
+                  width={squareSize ?? activeDimensions.width} height={squareSize ?? activeDimensions.height}
+                  onPaper={(paper) => {
+                    setPrint({ ppi: PRINT_PPI, paper });
+                    if (squareSize === undefined && !deepColor) queuePanel.onEdit({ type: 'scale', scale: paper ? paperScale(scopedSourceWidth!, scopedSourceHeight!, paper) : 1 });
+                  }} /> : null}
                 <ExportByteLimitPanel bytes={shownSize && sizeKnown ? shownSize.bytes : null} busy={sizeFit.busy} disabled={exporting}
                   others={byteLimitOthers}
                   draft={byteLimitDraft} error={byteLimit.error} fit={sizeFit.fit} maxBytes={byteLimit.maxBytes} onDraftChange={setByteLimitDraft}

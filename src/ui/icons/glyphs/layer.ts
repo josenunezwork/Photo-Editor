@@ -20,6 +20,9 @@ export const BringToFront = glyph('bring-to-front', 'M3.75 1.75H12.25M8 10.25V4.
 export const SendToBack = glyph('send-to-back', 'M3.75 14.25H12.25M8 5.75V11.25M5.25 8.75L8 11.5L10.75 8.75M4.75 6.5L2.25 5.25L8 2.25L13.75 5.25L11.25 6.5');
 export const ReorderLayer = glyph('reorder-layer', sheet(8) + 'M6 2.75L8 1.5L10 2.75M6 13.25L8 14.5L10 13.25');
 
+/** The sheet passes behind what stands in front. */
+export const PutBehind = glyph('put-behind', 'M5.25 11.75H3.75A1.5 1.5 0 0 1 2.25 10.25V3.75A1.5 1.5 0 0 1 3.75 2.25H10.25A1.5 1.5 0 0 1 11.75 3.75V5.25', disc(10.5, 10.5, 3.75));
+
 /** Joining: what is above falls into the solid sheet. */
 export const MergeDown = glyph('merge-down', 'M8 1.75V6.25M5.25 3.75L8 6.5L10.75 3.75', 'M8 8.5L14.5 11.75L8 15L1.5 11.75Z');
 export const MergeVisible = glyph('merge-visible', under(2.25) + under(5.5), 'M8 9.75L2 12L8 15L14 12Z');
@@ -36,6 +39,8 @@ export const RenameLayer = glyph('rename-layer', 'M6.5 4.25H3.75A1.5 1.5 0 0 0 2
 /** Locked is solid, so the two can be told apart without reading the shackle. */
 export const Locked = glyph('locked', 'M5.25 7.5V5a2.75 2.75 0 0 1 5.5 0V7.5', box(2.5, 7, 11, 7.5, 2));
 export const Unlocked = glyph('unlocked', box(3.25, 7.25, 9.5, 6.5, 1.5) + 'M5.25 7.25V4.75a2.75 2.75 0 0 1 5.25-1.1');
+/** The clear squares of a see-through layer, held in a frame. */
+export const TransparencyLocked = glyph('transparency-locked', box(2.25, 2.25, 11.5, 11.5, 1.75) + 'M8 2.25V13.75M2.25 8H13.75', 'M2.75 4a1.25 1.25 0 0 1 1.25-1.25H8V8H2.75ZM8 8H13.25V12a1.25 1.25 0 0 1-1.25 1.25H8Z');
 export const PhotoMerge = glyph('photo-merge', box(2.25, 5.75, 11.5, 8, 1.75) + 'M4 2.75H12M3 12.5L6.25 9.25L10.25 13.25');
 export const LayerStyle = glyph('layer-style', box(2.25, 2.25, 8.5, 8.5, 1.75), 'M12.5 5a2 2 0 0 1 2 2V11.5a3 3 0 0 1-3 3H7a2 2 0 0 1-2-2H10.25A2.25 2.25 0 0 0 12.5 10.25Z');
 export const ContactShadow = glyph('contact-shadow', disc(8, 6, 3.75), 'M2.25 13.5a5.75 1.25 0 1 0 11.5 0a5.75 1.25 0 1 0-11.5 0Z');

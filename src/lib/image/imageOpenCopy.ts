@@ -29,5 +29,5 @@ export const imageOpenProblemCopy = {
   webPage: (name: string): string => `${imageSubject(name)} is a web page saved under an image name. The file is unchanged. Download the image again, then open it.`,
   video: (name: string): string => `${imageSubject(name)} is a video, not an image. The file is unchanged. Save a frame as JPEG or PNG, then open that.`,
   noImage: (name: string): string => `${imageSubject(name)} holds nothing the editor recognizes as an image, whatever its name says. The file is unchanged. Find the original image, then open that.`,
-  damaged: (name: string): string => `${imageSubject(name)} could not be opened. It may be damaged or only partly downloaded. The file is unchanged. Try another copy.`,
+  damaged: (name: string): string => `${imageSubject(name)} is damaged or only partly downloaded, so it could not be opened.`,
 };

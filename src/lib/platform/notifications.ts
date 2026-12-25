@@ -60,6 +60,18 @@ export type ShowNotification = (
   policy?: NotificationLifetime | NotificationPolicy,
 ) => void;
 
+/** Takes a notice into the caller's own report: true keeps its card away, and the list in the panel still has it. */
+type NoticeGatherer = (message: string, tone: NotificationTone, policy: NotificationPolicy) => boolean;
+let gatherer: NoticeGatherer | null = null;
+
+/** One action over many photos says one thing at its end. Ends with the returned function. */
+export function gatherNotices(take: NoticeGatherer): () => void {
+  gatherer = take;
+  return () => { if (gatherer === take) gatherer = null; };
+}
+export const noticesAreGathered = (): boolean => gatherer !== null;
+export const noticeIsGathered: NoticeGatherer = (message, tone, policy) => gatherer?.(message, tone, policy) ?? false;
+
 export interface NoticeKind {
   /** How long its card stays by itself; null when it stays until dismissed. */
   readonly delayMs: number | null;

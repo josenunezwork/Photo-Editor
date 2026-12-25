@@ -13,6 +13,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { createIcon, SOLID } from '@/ui/icons/createIcon';
 import { Contrast } from '@/ui/icons/moreIcons';
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
+import { PutBehind } from '@/ui/icons/glyphs/layer';
 import { Bandage, Magnet, Shapes, TransformBox } from '@/ui/icons/toolIcons';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { MenuCheck, MenuIcon, MenuKeys, MenuPicture, MenuReason, MENU_REASON_LENGTH, MenuReasonTip } from '@/ui/primitives/menuParts';
@@ -32,7 +33,7 @@ const ActualSize = createIcon('actual-size', [['path', { d: 'M2.75 5.25L4.75 4V1
 const LayerMask = createIcon('layer-mask', [['rect', { x: 1.75, y: 3, width: 12.5, height: 10, rx: 1.5 }], ['circle', { cx: 8, cy: 8, r: 2.75, ...SOLID }]]);
 
 const ICONS: Record<CanvasContextIcon, ComponentType<LucideProps>> = {
-  actual: ActualSize, arrange: BringToFront, ask: Sparkles, canvas: Proportions, center: LocateFixed, copy: Copy, crop: Crop, delete: Trash2, deselect: X,
+  actual: ActualSize, arrange: BringToFront, ask: Sparkles, behind: PutBehind, canvas: Proportions, center: LocateFixed, copy: Copy, crop: Crop, delete: Trash2, deselect: X,
   duplicate: CopyPlus, fill: Bandage, fit: Maximize, group: Group, hide: EyeOff, invert: Contrast, layers: Layers, lock: Lock, mask: LayerMask,
   'flip-h': FlipHorizontal, 'flip-v': FlipVertical, 'rotate-left': RotateCcw, 'rotate-right': RotateCw,
   modify: SlidersHorizontal, new: Plus, outline: Spline, paste: ClipboardPaste, position: Scaling, refine: Feather, replace: ImagePlus, reselect: RotateCcw,

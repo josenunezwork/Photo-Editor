@@ -1832,6 +1832,7 @@ describe('LayersPanel accessible names', () => {
       const launcher = screen.getByRole('button', { name: copy.launcher });
       expect(launcher.getAttribute('aria-disabled')).toBe('true');
       expect(launcher.hasAttribute('disabled')).toBe(false);
+      fireEvent.keyDown(document.body, { key: 'Tab' });
       act(() => launcher.focus());
       expect(document.activeElement).toBe(launcher);
       expect((await screen.findByRole('tooltip')).textContent).toContain(copy.unavailable);
@@ -1843,6 +1844,7 @@ describe('LayersPanel accessible names', () => {
     }
     const meta = layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false });
     const grouping = screen.getByRole('button', { name: meta.ariaLabel });
+    fireEvent.keyDown(document.body, { key: 'Tab' });
     act(() => grouping.focus());
     expect((await screen.findByRole('tooltip')).textContent).toBe(meta.tooltip);
     expect(grouping.querySelector('button')?.disabled).toBe(true);

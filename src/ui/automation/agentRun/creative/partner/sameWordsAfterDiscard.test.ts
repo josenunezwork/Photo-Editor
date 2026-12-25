@@ -22,6 +22,7 @@ import { ASK_COPY } from './askCopy';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { CreativePartnerWorkspaceHost } from './host/CreativePartnerWorkspaceHost';
 import { renderStrict } from './testing/renderStrict';
+import '@/test/askLateModules';
 
 // Discard keeps the engine's turn open for ten seconds so it can offer Undo. The box used to refuse every send in that
 // time, so the same words typed again did nothing. Everything here is real except the engine's worker and the photo.

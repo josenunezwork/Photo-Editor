@@ -226,6 +226,9 @@ function reorientedStyleAngle(angle: number, type: Layer['styles'][number]['type
   return normalizedStyleAngle(turned);
 }
 
+/** Shadows, glows and outlines at the size of a picture drawn larger or smaller. */
+export const scaledStyles = (styles: Layer['styles'], scale: number): Layer['styles'] => transformLayerStyles(styles, 'scale-image', scale, 0);
+
 /** Pixel sizes follow the picture's scale; directions follow its turn or flip, `turn` being a free turn in degrees. Never mutates. */
 function transformLayerStyles(styles: Layer['styles'], kind: DocumentGeometryKind, scale: number, turn: number): Layer['styles'] {
   const reorients = isFlip(kind) || isRotation(kind) || turn !== 0;

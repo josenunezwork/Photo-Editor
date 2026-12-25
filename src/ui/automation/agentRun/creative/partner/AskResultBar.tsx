@@ -436,7 +436,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
       {amountOf && hasAmount && !layout.lookBeside ? <p aria-hidden="true" data-ask-strength-look="true" title={amountOf.full}
         className="min-w-0 flex-1 truncate text-[11px] leading-4 text-secondary">{amountOf.full}</p> : null}
     </div>
-    <div ref={setControls} className={`flex shrink-0 items-center gap-1 ${layout.stacked ? 'justify-end justify-self-end' : ''}`} data-ask-draft-controls="true">
+    <div ref={setControls} data-glyphs={glyphOnly || undefined} className={`group/controls flex shrink-0 items-center gap-1 ${layout.stacked ? 'justify-end justify-self-end' : ''}`} data-ask-draft-controls="true">
       {amountOf && hasAmount && layout.lookBeside ? <span aria-hidden="true" data-ask-strength-look="true" title={amountOf.full}
         className="max-w-24 shrink-0 truncate text-[11px] leading-4 text-secondary">{amountOf.short}</span> : null}
       {hasAmount ? <>

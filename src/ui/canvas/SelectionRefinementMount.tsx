@@ -4,7 +4,9 @@ import { BoxSelect, HelpCircle, X } from 'lucide-react';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
 import type { SelectionRefinementPanelProps } from './selection-refinement-lazy/SelectionRefinementPanel';
 import type { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel } from '@/lib/shell/canvasDraftUndo';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
 import {
   clampRefinementPanel,
@@ -218,6 +220,10 @@ function SelectionRefinementVisit({ workflow, token }: { workflow: SelectionRefi
       onKeyDownCapture={(event) => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) event.stopPropagation();
       }} onKeyDown={(event) => {
+        // The hair brush lies on the photo but reports here: Space over it pans, and Undo and Redo step its strokes.
+        if (event.code === 'Space' && !event.currentTarget.contains(event.target as Node)) return;
+        const step = event.target instanceof HTMLInputElement ? null : documentHistoryShortcut(event.nativeEvent);
+        if (step && (step === 'undo' ? canvasDraftUndoLabel() : canvasDraftRedoLabel()) !== null) return;
         event.stopPropagation();
         if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) { event.preventDefault(); workflow.close(token); }
       }}

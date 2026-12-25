@@ -14,6 +14,11 @@ const COMMAND_KEYS: ReadonlyArray<readonly [id: string, keys: string]> = [
   ['editor.image.black-white', 'Alt+Shift+Cmd+B'],
   ['editor.image.content-aware-scale', 'Alt+Shift+Cmd+C'],
   ['editor.layer.stamp-visible', 'Alt+Shift+Cmd+E'],
+  ['editor.layer.stamp-selected', 'Alt+Cmd+E'],
+  ['editor.edit.paste-into', 'Alt+Shift+Cmd+V'],
+  // Shift+Cmd+T opens the last closed tab in a browser, so the page never hears it.
+  ['editor.edit.transform-again', 'Alt+Cmd+T'],
+  ['editor.edit.transform-again-on-copy', 'Alt+Shift+Cmd+T'],
   ['editor.layer.vector-path-to-selection', 'Cmd+Enter'],
   ['editor.view.toggle-snap-to-guides', 'Shift+Cmd+;'],
   ['editor.window.toggle-layers-panel', 'F7'],

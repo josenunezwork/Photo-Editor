@@ -18,6 +18,9 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageLiveCapture, generalImageShownPixels } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+// Loaded with the file: these modules would otherwise load inside a test's own wait.
+import '@/automationRuntime/generalImage/generalImageProgramTask';
+import '@/ui/automation/agentRun/generalImage/EngineDoor';
 
 const drawn = vi.hoisted(() => [] as { source: unknown; capture: unknown }[]);
 vi.mock('./GeneralImageCanvasResult', async load => ({

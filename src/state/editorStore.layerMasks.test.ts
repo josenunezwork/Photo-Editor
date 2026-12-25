@@ -349,6 +349,19 @@ describe('layer mask history', () => {
     state().undo(); expect(state().document).toBe(before); expect(masks.get('b')).toEqual(new Float32Array([0, 0]));
   });
 
+  it('puts a layer behind two things in one group mask that stays put, each press one exact Undo step', () => {
+    state().setActiveLayer('b'); const before = state().document!; const count = state().history.undoStack.length;
+    expect(state().putLayerBehind('b', { width: 2, height: 1, data: new Float32Array([1, 0]) })).toBe(true);
+    const group = state().document!.layers.find(({ type }) => type === 'group')!;
+    expect(layer('b').parentId).toBe(group.id); expect(group).toMatchObject({ hasMask: true, maskLinked: false }); expect(state().document!.activeLayerId).toBe('b');
+    expect(masks.get(group.id)).toEqual(new Float32Array([0, 1])); const once = state().document;
+    expect(state().putLayerBehind('b', { width: 2, height: 1, data: new Float32Array([0, 1]) })).toBe(true);
+    expect(state().document!.layers).toHaveLength(3); expect(masks.get(group.id)).toEqual(new Float32Array([0, 0]));
+    expect(state().history.undoStack).toHaveLength(count + 2);
+    state().undo(); expect(state().document).toBe(once); expect(masks.get(group.id)).toEqual(new Float32Array([0, 1]));
+    state().undo(); expect(state().document).toBe(before); expect(bridge.disposeLayer).toHaveBeenCalledWith(group.id);
+  });
+
   it('leaves an unlinked mask in place during numeric and alignment moves, with exact Undo', () => {
     state().addLayerMask('white'); state().toggleLayerMaskLinked('a');
     const before = state().document;

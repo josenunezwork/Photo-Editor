@@ -17,6 +17,7 @@
  * The result is then generalized by `generalizeRecordedV1`.
  */
 
+import { getPreset } from '@/engine/ops/presets';
 import type { GeneralizeLayerProgramInput } from '@/lib/automation/generalImage/roleProgram';
 import type { RoleLayer } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { AdjustmentNodeValue } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -293,5 +294,6 @@ function historyStepSay(step: AutomationRecipeStep): string {
   }
   if (step.type === 'minted-layer-property') return 'Change the layer';
   if (step.type === 'resize-canvas') return 'Resize the canvas';
+  if (step.type === 'apply-look-preset') return 'Apply ' + (getPreset(step.presetId)?.label ?? 'a Look');
   return 'Recorded step';
 }

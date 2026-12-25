@@ -243,12 +243,13 @@ From the **Layer** menu, with more options:
 - **Layer ▸ Add Text Layer…**
 - **Layer ▸ Add Badge…** puts a price, a discount or a "New" on the photo; see
   [Badges](text-and-vector.md#badges).
-- **Layer ▸ Add Contact Shadow** adds a grounded contact shadow below the active raster layer.
+- **Layer ▸ Add Contact Shadow** lays a soft shadow under the active raster layer, where it touches the ground: under every leg of a
+  chair or table.
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels Adjustment Layer**,
   **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**, and **New White Balance Adjustment Layer**.
 - **Layer ▸ Duplicate Layer** duplicates the whole layer straight away with no dialog and is set-aware;
   **Layer ▸ Layer via Copy** (**Cmd/Ctrl+J**) copies only the selected pixels to a new layer, or duplicates
-  the layer when nothing is selected.
+  the layer when nothing is selected. **Layer ▸ Layer via Cut** (**Shift+Cmd/Ctrl+J**) moves the selected pixels to a new layer.
   **Layer ▸ Duplicate Layer With Options…** opens a naming dialog. **Layer ▸ Selected Layers ▸ Duplicate Selected Layers** duplicates a whole
   selection in one step and is disabled with the reason "Select multiple layers first" when only one
   row is selected.
@@ -659,6 +660,10 @@ shows a count such as `3 styles`.
 
 **Layer Styles are offered for raster layers only.** The disclosure is not rendered for group or
 adjustment layers.
+
+For a group the panel says that it has no styles of its own and offers two ways on: **Style “…”** selects the
+group's bottom visible layer, where a shadow or outline usually looks the same, and **Merge Group** makes one
+layer of it that can carry a style.
 
 The eight style types, with the categories and one-line descriptions shown in the picker:
 
@@ -1141,6 +1146,8 @@ original layers, masks, and effects are not independently editable in it.
 | --- | --- |
 | New Layer… | **Shift+Cmd/Ctrl+N** |
 | Layer via Copy (duplicates the layer when nothing is selected) | **Cmd/Ctrl+J** |
+| Layer via Cut (moves the selected pixels) | **Shift+Cmd/Ctrl+J** |
+| Stamp Visible | **Alt+Shift+Cmd/Ctrl+E** |
 | Group Selected Layers | **Cmd/Ctrl+G** |
 | Ungroup Layer | **Shift+Cmd/Ctrl+G** |
 | Move Layer Down / Up | **Cmd/Ctrl+[** / **Cmd/Ctrl+]** |

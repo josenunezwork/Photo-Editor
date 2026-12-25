@@ -20,4 +20,14 @@ export const REPLACE_CONTENTS_COPY = {
   historyVerifyFailed: 'Replacement history could not verify the layer source.',
   publicationFailed: 'The replacement could not be published.',
   success: (name: string) => `Replaced the contents of “${name}”.`,
+  cuttingOut: 'Cutting out the new photo…',
+  /** By what became of the new picture. */
+  cutOut: {
+    cut: (name: string) => `Replaced “${name}” and cut out the new photo.`,
+    unsure: (name: string) => `Replaced “${name}” and cut out the new photo. Check its edge.`,
+    'not-found': (name: string) => `Replaced “${name}”. Nothing stood out in the new photo, so all of it shows.`,
+    whole: (name: string) => `Replaced “${name}” with the whole photo.`,
+  },
+  showWhole: 'Show Whole Photo',
+  cutOutToo: 'Cut It Out Too',
 } as const;

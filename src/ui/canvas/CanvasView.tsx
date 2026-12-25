@@ -38,11 +38,13 @@ import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasP
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import { redoFromCopy } from './hooks/useDrawableTarget';
 import { installGraphicsRefusalNet } from './graphicsRefusalNet';
+import { paintWithinTransparencyLock } from '@/state/transparencyLock';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
+import { OpenedPhotoBefore } from './overlay/OpenedPhotoBefore';
 import { useAdjustmentBeforePeek, type AdjustmentBeforePeek } from './useAdjustmentBeforePeek';
 import { usesAdjustmentDragPreview, usesGeometryDragPreview } from './adjustmentDragPreview';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
@@ -266,7 +268,8 @@ import {
 import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
-import { holdKeyForNextPhoto, isPasteChord, notePhotoLeaving, pressKeyHeldForNextPhoto } from '@/ui/canvas/keyHeldForNextPhoto';
+import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
+import { holdKeyForNextPhoto, isPasteChord, notePhotoLeaving, pressKeyHeldForNextPhoto, pressRefusedNotice } from '@/ui/canvas/keyHeldForNextPhoto';
 import { useWindowTitle } from '@/ui/canvas/hooks/useWindowTitle';
 import { closePressedMeanwhile, photoPressedMeanwhile } from '@/ui/canvas/photoPressedMeanwhile';
 import { closePhotoWhenFree, goToPhoto } from '@/ui/layout/stepPhoto';
@@ -411,17 +414,6 @@ import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
 import { sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument } from './pixelOps/spatialContentAwareFill';
-// `spatialRegionalGaussianBlur` is reached only once a Regional Blur actually
-// runs — every one of its values is used inside `regionalGaussianBlurReviewedMask`,
-// an awaited canvas action, and `regionalGaussianBlurApprovedMask` already
-// imported it on first use. The eager import here was the last boot-path edge to
-// it and, through it, to `regionalBlurSourceBound`, so both now load on that
-// first blur instead of on every cold boot. The request type is erased at build.
-// `approvedMaskAuthority` is reached only when an approved-mask Regional Blur
-// arrives from the already-lazy Local Region Cleanup workspace, so it loads on
-// that first use instead of boot. It drags spatialMaskStore and
-// localSegmentationAcceptedStore with it; a static import here was the only
-// boot-path edge to all three.
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { NotificationCenterHost } from './overlay/NotificationCenterHost';
@@ -495,7 +487,7 @@ import { InlineTextSeat } from './overlay/InlineTextSeat';
 import { ArchiveImportDialogs, type ProjectRestoreProgress } from './ArchiveImportDialogs';
 import { useTiledSessionRestore } from './hooks/useTiledSessionRestore';
 import { useContentAwareScale } from './hooks/useContentAwareScale';
-import { useReviewedMaskFills } from './hooks/useReviewedMaskFills';
+import { lendSeenPixels } from './pixelOps/seenPixels';
 import { useCompositeSnapshot } from './hooks/useCompositeSnapshot';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -524,7 +516,7 @@ import { useCompositeSnapshot } from './hooks/useCompositeSnapshot';
 // Then regions of the JSX, whose state and refs stay here: overlay/CropActionStripSeat.tsx,
 // overlay/InlineTextSeat.tsx, ArchiveImportDialogs.tsx. Then callbacks, each behind one hook called
 // where they stood: hooks/useTiledSessionRestore.ts, hooks/useContentAwareScale.ts,
-// hooks/useReviewedMaskFills.ts, hooks/useCompositeSnapshot.ts, useCanvasBackdropTheme.ts, useEscapeCancelsPlacement.ts;
+// hooks/useCompositeSnapshot.ts, useCanvasBackdropTheme.ts, useEscapeCancelsPlacement.ts;
 // and runPlaceDocumentCompositeCopy.ts, the body of that action.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1375,7 +1367,7 @@ export function CanvasView() {
     publishDocumentTabsBusyToAppFrame(documentTabsBusy);
     if (!documentTabsBusy && dirtyRef.current) scheduleRenderRef.current();
     if (documentTabsBusy) return undefined;
-    const timer = window.setTimeout(() => { if (!tabOperationBusyRef.current) pressKeyHeldForNextPhoto(); }, 0);
+    const timer = window.setTimeout(() => { if (!tabOperationBusyRef.current && pressKeyHeldForNextPhoto()) contextRestoreNoticeRef.current?.(pressRefusedNotice()); }, 0);
     return () => window.clearTimeout(timer);
   }, [documentTabsBusy, tabOperationBusyRef]);
 
@@ -1406,11 +1398,12 @@ export function CanvasView() {
       if (closedTabId !== null) void closePhotoWhenFree(closedTabId, () => photoOpenerRef.current);
       const pressedTabId = closedTabId === null ? photoPressedMeanwhile(event) : null;
       if (pressedTabId !== null) void goToPhoto(pressedTabId, () => photoOpenerRef.current);
-      holdKeyForNextPhoto(event);
+      const isLost = closedTabId === null && pressedTabId === null && holdKeyForNextPhoto(event);
       if (event.cancelable && !isPasteChord(event)) event.preventDefault();
       event.stopImmediatePropagation();
       // No dim says the window is busy during such a Keep, so a refused press does.
       if (event.type === 'click' && hubKeepRunning() && useEditorStore.getState().hubOpen) contextRestoreNoticeRef.current?.(HUB_KEEP_WAIT);
+      else if (isLost) contextRestoreNoticeRef.current?.(pressRefusedNotice());
     };
     const blockedEvents = [
       'auxclick',
@@ -2637,8 +2630,16 @@ export function CanvasView() {
       } else if (!reopening) {
         setEngineError(engineDegradedState());
       }
-      const applyGpuBrushDabs: LayerResourceBridge['applyGpuBrushDabs'] = (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs);
-      const applyGpuCloneDabs: LayerResourceBridge['applyGpuCloneDabs'] = (...dabs) => compositor.applyGpuCloneDabsToDrawable(...dabs);
+      const { applyGpuBrushDabs, applyGpuCloneDabs, ...paintBridge } = paintWithinTransparencyLock({
+        applyCoverage: (...paint) => compositor.applyCoverageToDrawable(...paint),
+        applyCoverageRegion: (...paint) => compositor.applyCoverageRegionToDrawable(...paint),
+        applySelectionCoverage: (...paint) => compositor.applySelectionCoverageToDrawable(...paint),
+        applyGpuBrushDabs: (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs),
+        applyGpuCloneDabs: (...dabs) => compositor.applyGpuCloneDabsToDrawable(...dabs),
+      }, (paint) => {
+        const { channelTarget: target } = useEditorStore.getState(); compositor.setChannelTarget({ ...target, keepAlpha: true });
+        try { return paint(); } finally { compositor.setChannelTarget(target); }
+      });
       setResourceBridge({
         executeManualDocumentGeometry: (operation) => manualDocumentGeometryRef.current?.(operation),
         createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
@@ -2687,18 +2688,13 @@ export function CanvasView() {
           compositor.readEffectiveMaskPixelsSrgbAsync(layer, signal, () => !sourceDocumentEditIsActive()),
         isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
-        readLayerPixelBounds: (layer) => compositor.readLayerPixelBounds(layer),
+        readLayerPixelBounds: keepPixelBounds(compositor, () => tabOperationBusyRef.current),
         readLayerAlphaNear: (layer, point, reach, maskOnly) => compositor.readLayerAlphaNear(layer, point, reach, maskOnly),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readLayerSelectionPixelsAsync: (layer, alpha, signal) =>
           compositor.readLayerSelectionPixelsAsync(layer, alpha, signal, () => !sourceDocumentEditIsActive()),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId, useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)),
-        applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect) =>
-          compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
-        applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
-          compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect),
-        applySelectionCoverage: (layerId, kind, backupId, width, height, rect, coverage, color, erase, opacity) =>
-          compositor.applySelectionCoverageToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, erase, opacity),
+        ...paintBridge,
         beginSelectionEditDifference: (layerId, kind, backupId, rect) =>
           compositor.beginSelectionEditDifference(layerId, kind, backupId, rect),
         stageCloneMergedSource: (targetDoc) => compositor.stageCloneMergedSource(targetDoc),
@@ -2833,7 +2829,7 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef]);
+  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef, tabOperationBusyRef]);
 
   const applyCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
@@ -4054,6 +4050,8 @@ export function CanvasView() {
                   cursor.y,
                   metrics.outerRadius,
                   contextKey,
+                  // The swatch lies as the stroke will paint it: the layer's own pixels come back square to the layer.
+                  toolOptions.cloneSampleMerged ? 0 : layer.rotation,
                 );
               }
 
@@ -6211,21 +6209,8 @@ export function CanvasView() {
     );
   }, [runSelectionFill]);
 
-  const { contentAwareFillReviewedMask, opaqueCoverReviewedMask, regionalGaussianBlurReviewedMask } = useReviewedMaskFills({
-    activeRasterLayer, activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, canvasInteractionState,
-    commitCompletedResourceCommand, compositorRef, deferHeavyWork, dirtyRef,
-  });
-
-  const regionalGaussianBlurApprovedMask = useCallback(async (
-    request: import('./pixelOps/spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedRequest,
-  ): Promise<CanvasActionOutcome> => {
-    const parsed = (await import('./pixelOps/spatialRegionalGaussianBlur')).parseSpatialRegionalGaussianBlurApprovedRequest(request);
-    if (!parsed) {
-      const revision = useEditorStore.getState().document?.revision ?? null;
-      return canvasActionNoOp('An approved Regional Blur capability is required.', revision);
-    }
-    return regionalGaussianBlurReviewedMask(parsed.request, parsed.approvedMaskAuthority);
-  }, [regionalGaussianBlurReviewedMask]);
+  // Content-Aware Fill on a clear layer reads what the photo shows there.
+  useEffect(() => lendSeenPixels((photo, rect) => compositorRef.current?.readCompositeRegionPixelsSrgb(photo, rect) ?? null), []);
 
   const smoothFill = useCallback(() => {
     return runSelectionFill(
@@ -6272,6 +6257,13 @@ export function CanvasView() {
     if (!original) {
       const reason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable);
       showToast(reason, 'error');
+      return canvasActionNoOp(reason, document.revision);
+    }
+    let clear = true;
+    for (let index = 3; clear && index < original.data.length; index += 4) clear = original.data[index] === 0;
+    if (clear) {
+      const reason = 'This layer is empty. Select the photo’s layer first.';
+      showToast(reason, 'refused');
       return canvasActionNoOp(reason, document.revision);
     }
     const expected = { ...original, data: removeRedEyeRegion(original, plan.coverage) };
@@ -6527,12 +6519,12 @@ export function CanvasView() {
       return canvasActionNoOp(sourceRefusal, revisionBefore);
     }
 
-    // Nearest raster sibling below the active layer is the colour reference.
+    // The nearest photo below is the reference. A contact shadow always lies right below its product, and matched to that the product turns black.
     const activeIndex = currentDocument.layers.findIndex((l) => l.id === layer.id);
     let reference: Layer | null = null;
     for (let i = activeIndex - 1; i >= 0; i -= 1) {
       const cand = currentDocument.layers[i];
-      if (cand.parentId === layer.parentId && cand.type === 'raster') {
+      if (cand.parentId === layer.parentId && cand.type === 'raster' && cand.visible && !cand.vector && !cand.text) {
         reference = cand;
         break;
       }
@@ -6593,7 +6585,7 @@ export function CanvasView() {
       });
   }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, healStrokeRef, liquifyRef, setCancellableBusyWork, showToast, sourceDocumentEditIsActive, strokeRef]);
 
-  const pasteImageFromClipboard = useCallback(async () => {
+  const pasteImageFromClipboard = useCallback(async (into = false) => {
     try {
       const intent = imageImportIntent(useEditorStore.getState());
       const file = await readImageFileFromClipboard();
@@ -6603,7 +6595,7 @@ export function CanvasView() {
         return;
       }
 
-      await openImageInDocumentTab(file, intent, { recordRecent: false, pasted: true });
+      await openImageInDocumentTab(file, intent, { recordRecent: false, pasted: true, ...(into ? { into } : {}) });
     } catch (error) {
       showToast(clipboardPasteErrorMessage(error, typeof navigator.clipboard?.read === 'function'), 'error');
     }
@@ -7813,10 +7805,6 @@ export function CanvasView() {
       scaleImage,
       contentAwareScale,
       contentAwareFill,
-      contentAwareFillReviewedMask,
-      opaqueCoverReviewedMask,
-      regionalGaussianBlurReviewedMask,
-      regionalGaussianBlurApprovedMask,
       smoothFill,
       redEyeRemoval,
       ...wholeLayerFilterActions,
@@ -8546,10 +8534,12 @@ export function CanvasView() {
         select={setSelectedGuideId}
         viewport={viewport}
       /> : null}
+      {document && comparisonGeometry && comparisonSummary.asOpened && !adjustmentBefore
+        ? <OpenedPhotoBefore canvasSize={canvasSize} document={document} geometry={comparisonGeometry} viewport={viewport} /> : null}
       {compareEffectsPeek && comparisonGeometry ? (
         <BeforePill
           className="z-[12] max-w-[calc(100%-24px)] truncate"
-          detail={adjustmentBefore ? ADJUSTMENT_BEFORE_COPY.selectedDetail(adjustmentBefore.label) : undefined}
+          detail={adjustmentBefore ? ADJUSTMENT_BEFORE_COPY.selectedDetail(adjustmentBefore.label) : comparisonSummary.beforeName}
           style={{ left: comparisonGeometry.visibleDocumentRect.left + 8, top: comparisonGeometry.visibleDocumentRect.top + 8 }}
         />
       ) : null}
@@ -8557,9 +8547,11 @@ export function CanvasView() {
         <>
           {comparisonGeometry.beforeRect.width >= 72 ? (
             <BeforePill
-              className="z-[12]"
+              className="z-[12] truncate"
+              detail={comparisonSummary.beforeName}
               style={{
                 left: comparisonGeometry.beforeRect.left + 8,
+                maxWidth: comparisonGeometry.beforeRect.width - 16,
                 top: comparisonGeometry.visibleDocumentRect.top + 8,
               }}
             />

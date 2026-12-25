@@ -3,12 +3,37 @@ import { normalizeExportMetadata, type ExportMetadata } from './metadata';
 import type { ExportFormat } from './exportFormats';
 import type { ExportMetadataPolicy } from './exportFlowSettings';
 import type { ExportBackground } from './summary';
-import { clampExportScale } from './resolution';
+import { clampExportScale, normalizeImageDpi } from './resolution';
 
 export type QuickExportSize =
   | { kind: 'full' }
   | { kind: 'long-edge' | 'square'; pixels: number }
   | { kind: 'scale'; value: number };
+/** What a photo printer is given: enough for a print held in the hand. */
+export const PRINT_PPI = 300;
+/** Inches, short side first. */
+export const EXPORT_PAPERS = {
+  'photo-4-6': { name: '4 × 6 in (10 × 15 cm)', sides: [4, 6] },
+  'photo-5-7': { name: '5 × 7 in (13 × 18 cm)', sides: [5, 7] },
+  'photo-8-10': { name: '8 × 10 in (20 × 25 cm)', sides: [8, 10] },
+  letter: { name: 'Letter', sides: [8.5, 11] },
+  a4: { name: 'A4', sides: [210 / 25.4, 297 / 25.4] },
+  a3: { name: 'A3', sides: [297 / 25.4, 420 / 25.4] },
+} as const;
+export type ExportPaper = keyof typeof EXPORT_PAPERS;
+/** The size on paper written into a file: a fixed resolution, or the one that fills `paper`. */
+export interface ExportPrint { ppi: number; paper?: ExportPaper }
+
+/** The resolution at which a picture just fits the paper, whichever way round. */
+export function paperPpi(width: number, height: number, paper: ExportPaper): number {
+  const [short, long] = EXPORT_PAPERS[paper].sides;
+  return Math.max(Math.max(width, height) / long, Math.min(width, height) / short);
+}
+/** A photo with more pixels than the paper can show is made smaller; one with fewer keeps them. */
+export const paperScale = (width: number, height: number, paper: ExportPaper): number => Math.min(1, PRINT_PPI / paperPpi(width, height, paper));
+export const printedPpi = (print: { ppi?: number; paper?: ExportPaper }, width: number, height: number): number | undefined =>
+  print.ppi === undefined ? undefined : print.paper ? Math.max(1, Math.round(paperPpi(width, height, print.paper))) : print.ppi;
+
 /** One file of an export that wrote several. */
 export interface QuickExportFile {
   background: ExportBackground;
@@ -18,7 +43,7 @@ export interface QuickExportFile {
   size: QuickExportSize;
   suffix: string;
 }
-export interface QuickExportPreset {
+export interface QuickExportPreset extends Partial<ExportPrint> {
   id: string;
   name: string;
   format: ExportFormat;
@@ -41,6 +66,7 @@ export const QUICK_EXPORT_PRESETS: readonly QuickExportPreset[] = [
   { id: 'web', name: 'Web (JPEG, 2048 px long edge, quality 82)', format: 'jpeg', quality: .82, background: 'white', metadataPolicy: 'strip-location', size: { kind: 'long-edge', pixels: 2048 } },
   { id: 'shop', name: 'Shop square (2000×2000, white fill)', format: 'jpeg', quality: .92, background: 'white', metadataPolicy: 'strip-location', size: { kind: 'square', pixels: 2000 } },
   { id: 'jpeg', name: 'Full size JPEG', format: 'jpeg', quality: .92, background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } },
+  { id: 'print', name: 'Print (JPEG, full size, 300 ppi, quality 95)', format: 'jpeg', quality: .95, background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' }, ppi: PRINT_PPI },
   { id: 'png', name: 'PNG with transparency', format: 'png', quality: 1, background: 'transparent', metadataPolicy: 'strip-location', size: { kind: 'full' } },
   { id: 'webp', name: 'WebP', format: 'webp', quality: .82, background: 'transparent', metadataPolicy: 'strip-location', size: { kind: 'full' } },
 ];
@@ -109,7 +135,9 @@ function parsePreset(value: unknown): QuickExportPreset | null {
   if (value.maxBytes !== undefined && (typeof value.maxBytes !== 'number' || !Number.isSafeInteger(value.maxBytes) || value.maxBytes < 1)) return null;
   const files = parseFiles(value.files);
   const { wantedQuality } = value, quality = value.quality as number;
-  return { ...(files ? { files } : {}),
+  const ppi = normalizeImageDpi(value.ppi);
+  const paper = typeof value.paper === 'string' && Object.hasOwn(EXPORT_PAPERS, value.paper) ? value.paper as ExportPaper : undefined;
+  return { ...(files ? { files } : {}), ...(ppi !== null ? { ppi, ...(paper ? { paper } : {}) } : {}),
     ...(typeof wantedQuality === 'number' && wantedQuality > quality && wantedQuality <= 1 ? { wantedQuality } : {}), ...(value.fileName ? { fileName: value.fileName as string } : {}),
     ...(value.sourceName ? { sourceName: value.sourceName as string } : {}),
     ...(value.maxBytes !== undefined ? { maxBytes: value.maxBytes as number } : {}),
@@ -172,10 +200,16 @@ export function saveLastExportPreset(preset: QuickExportPreset, authored?: Autho
 }
 export function quickExportScale(preset: QuickExportPreset, width: number, height: number): number {
   const { size } = preset;
-  if (size.kind === 'full') return 1;
+  if (size.kind === 'full') return preset.paper ? paperScale(width, height, preset.paper) : 1;
   if (size.kind === 'scale') return size.value;
   const scale = size.pixels / Math.max(width, height);
   return size.kind === 'long-edge' ? Math.min(1, scale) : scale;
+}
+
+/** The resolution for one file of a remembered print; undefined for any other export. */
+export function quickExportPpi(preset: QuickExportPreset, width: number, height: number, scale: number): number | undefined {
+  const square = preset.size.kind === 'square' ? preset.size.pixels : undefined;
+  return printedPpi(preset, square ?? width * scale, square ?? height * scale);
 }
 
 export function quickExportSizeForTarget({ scale, squareSize, repeatLongEdge }: {

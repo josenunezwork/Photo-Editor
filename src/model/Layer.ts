@@ -1226,6 +1226,8 @@ export interface Layer {
   type: LayerType;
   visible: boolean;
   locked: boolean;
+  /** Paint changes the color of this layer's pixels and leaves how see-through each one is. Absent means free. */
+  transparencyLocked?: boolean;
   opacity: number;
   blendMode: BlendMode;
   offset: Point;

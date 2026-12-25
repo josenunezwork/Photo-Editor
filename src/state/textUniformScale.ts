@@ -1,4 +1,4 @@
-import { measurePointTextInkV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1 } from '@/lib/text/pointTextSourcePlan';
+import { measureTextPixelsV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1 } from '@/lib/text/pointTextSourcePlan';
 import { layerUnitMap, rebaseAdjustmentAreas } from '@/model/AdjustmentArea';
 import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
@@ -60,13 +60,13 @@ export function planUniformTextScale(
   let nextH: number;
   let nextText: TextContent;
   let nextLayerOffset: Point;
-  const pointTextEligible = pointTextGrowthEligibleV1(layer, scaledText, false);
+  const pointTextEligible = pointTextGrowthEligibleV1(layer, false);
   if (pointTextEligible) {
     const anchorDoc = {
       x: nextOffset.x + layer.text.x * totalScale * ux + layer.text.y * totalScale * vx,
       y: nextOffset.y + layer.text.x * totalScale * uy + layer.text.y * totalScale * vy,
     };
-    const ink = measurePointTextInkV1({ ...scaledText, x: 0, y: 0 });
+    const ink = measureTextPixelsV1({ ...scaledText, x: 0, y: 0 });
     if (ink && [ink.left, ink.top, ink.right, ink.bottom].every(Number.isFinite)
       && ink.right >= ink.left && ink.bottom >= ink.top) {
       const boxLeft = Math.min(0, Math.floor(ink.left));

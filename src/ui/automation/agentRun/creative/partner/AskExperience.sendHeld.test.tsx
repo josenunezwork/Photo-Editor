@@ -11,6 +11,7 @@ import { allowAskAreaFinder, askForAskAreaFinder, declineAskAreaFinder, noteAskA
 import { getAskAreaMenuHandlers } from './area/askAreaMenu';
 import { clearAskMarkedArea, resetAskAreaState, resolveActiveAskArea, setAskMarkedArea } from './area/askAreaState';
 import { renderStrict } from './testing/renderStrict';
+import '@/test/askLateModules';
 
 /*
  * While a clicked object waits on the object finder's download question, the request would go without it. The first

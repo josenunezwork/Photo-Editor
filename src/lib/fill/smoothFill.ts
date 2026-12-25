@@ -5,10 +5,9 @@
  * perfectly smooth patch shows on any photo, however well its colours match.
  */
 import { mulberry32 } from '@/lib/patchMatch';
-import { healMembraneLinearWasm } from '@/lib/pixelOps/healWasm';
-import { solveMirroredHarmonicWasm } from '@/lib/poisson';
 import { solveByteHealMembrane } from '@/tools/paint/healMembraneMultigrid';
 import { FILL_HOLE, FILL_KNOWN, type FillProgress, type TextureFillImage } from './textureFill';
+import type { TextureFillNative } from './textureFillWasm';
 
 const GRAIN_TILE = 16;
 const GRAIN_STEP = GRAIN_TILE / 2;
@@ -16,86 +15,6 @@ const GRAIN_STEP = GRAIN_TILE / 2;
 const GRAIN_LIMIT = 12;
 /** An outline pixel is averaged only with neighbours this close in colour, so an edge reaching the hole stays sharp. */
 const OUTLINE_ALIKE = 24;
-/** Minimum hole pixels before routing the smooth-fill membrane solve through `heal.wasm`. */
-export const SMOOTH_FILL_WASM_MIN_HOLE_PIXELS = 4096;
-/** Live solver counts for `fillSmooth`; tests read these to prove which path executed. */
-export const smoothFillSolverCalls = { wasm: 0, jsMultigrid: 0 };
-
-const SMOOTH_FILL_WASM_RUNTIME = { healMembraneLinearWasm };
-
-function trySolveSmoothSurfaceWasm(
-  state: Uint8Array,
-  width: number,
-  height: number,
-  x0: number,
-  y0: number,
-  w: number,
-  h: number,
-  surface: Float64Array,
-  count: Uint16Array,
-  touchesLeft: boolean,
-  touchesTop: boolean,
-  touchesRight: boolean,
-  touchesBottom: boolean,
-): boolean {
-  if ((touchesLeft && touchesRight) || (touchesTop && touchesBottom)) return false;
-  const dst = new Uint8ClampedArray(w * h * 4);
-  const wasmMask = new Uint8Array(w * h);
-  for (let ly = 0; ly < h; ly += 1) {
-    const gy = y0 + ly;
-    const gRow = gy * width;
-    const lRow = ly * w;
-    for (let lx = 0; lx < w; lx += 1) {
-      const gx = x0 + lx;
-      const p = gRow + gx;
-      const k = lRow + lx;
-      if (state[p] === FILL_HOLE) {
-        // Holes bordering `FILL_IGNORED` (e.g. transparent layer pixels) need a free-floating Neumann
-        // segment along those pixels, which the JS byte-membrane solver handles directly.
-        if (
-          (gx > 0 && state[p - 1] !== FILL_HOLE && state[p - 1] !== FILL_KNOWN)
-          || (gx < width - 1 && state[p + 1] !== FILL_HOLE && state[p + 1] !== FILL_KNOWN)
-          || (gy > 0 && state[p - width] !== FILL_HOLE && state[p - width] !== FILL_KNOWN)
-          || (gy < height - 1 && state[p + width] !== FILL_HOLE && state[p + width] !== FILL_KNOWN)
-        ) {
-          return false;
-        }
-        wasmMask[k] = 1;
-      } else if (count[k]! > 0) {
-        const ko = k * 4;
-        dst[ko] = Math.round(surface[k * 3]!);
-        dst[ko + 1] = Math.round(surface[k * 3 + 1]!);
-        dst[ko + 2] = Math.round(surface[k * 3 + 2]!);
-        dst[ko + 3] = 255;
-      }
-    }
-  }
-  const solved = solveMirroredHarmonicWasm(
-    dst,
-    wasmMask,
-    w,
-    h,
-    touchesLeft,
-    touchesTop,
-    touchesRight,
-    touchesBottom,
-    SMOOTH_FILL_WASM_RUNTIME,
-  );
-  if (!solved) return false;
-  for (let ly = 0; ly < h; ly += 1) {
-    const lRow = ly * w;
-    const hRow = (solved.oy + ly) * solved.width + solved.ox;
-    for (let lx = 0; lx < w; lx += 1) {
-      const k = lRow + lx;
-      if (!wasmMask[k]) continue;
-      const ho = (hRow + lx) * 4;
-      surface[k * 3] = solved.data[ho]!;
-      surface[k * 3 + 1] = solved.data[ho + 1]!;
-      surface[k * 3 + 2] = solved.data[ho + 2]!;
-    }
-  }
-  return true;
-}
 
 function grainTiles(image: TextureFillImage, state: Uint8Array): Float32Array[] {
   const { width, height, data } = image;
@@ -132,19 +51,17 @@ function grainTiles(image: TextureFillImage, state: Uint8Array): Float32Array[] 
 
 /** Fills the `FILL_HOLE` pixels and returns the new bytes, or null when no known pixel touches the hole. */
 export function fillSmooth(
-  image: TextureFillImage, state: Uint8Array, options: { seed?: number; onProgress?: FillProgress } = {},
+  image: TextureFillImage, state: Uint8Array, options: { seed?: number; onProgress?: FillProgress; native?: TextureFillNative | null } = {},
 ): Uint8ClampedArray | null {
   const { width, height, data } = image;
-  let x0 = width, y0 = height, x1 = -1, y1 = -1, holeCount = 0;
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (state[y * width + x] === FILL_HOLE) {
-    holeCount += 1;
     if (x < x0) x0 = x;
     if (x > x1) x1 = x;
     if (y < y0) y0 = y;
     if (y > y1) y1 = y;
   }
   if (x1 < x0) return null;
-  const touchesLeft = x0 === 0, touchesTop = y0 === 0, touchesRight = x1 === width - 1, touchesBottom = y1 === height - 1;
   x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(width - 1, x1 + 1); y1 = Math.min(height - 1, y1 + 1);
   const area = (x1 - x0 + 1) * (y1 - y0 + 1);
   const shrink = area > 8_000_000 ? 4 : area > 2_000_000 ? 2 : 1;
@@ -182,17 +99,7 @@ export function fillSmooth(
     for (let c = 0; c < 3; c += 1) surface[k * 3 + c] = count[k]! > 0 ? surface[k * 3 + c]! / count[k]! : mean[c]! / outline;
   }
   options.onProgress?.(0.2);
-  // Large full-res holes route through `heal.wasm` multigrid; small holes, downscaled holes,
-  // transparent-adjacent holes, and WASM load failures fall back to `solveByteHealMembrane`.
-  const solvedWasm = shrink === 1 && holeCount >= SMOOTH_FILL_WASM_MIN_HOLE_PIXELS && trySolveSmoothSurfaceWasm(
-    state, width, height, x0, y0, w, h, surface, count, touchesLeft, touchesTop, touchesRight, touchesBottom,
-  );
-  if (solvedWasm) {
-    smoothFillSolverCalls.wasm += 1;
-  } else {
-    solveByteHealMembrane(surface, free, w, h);
-    smoothFillSolverCalls.jsMultigrid += 1;
-  }
+  if (!options.native?.solveMembrane(surface, free, w, h)) solveByteHealMembrane(surface, free, w, h);
   options.onProgress?.(0.7);
 
   const out = new Uint8ClampedArray(data);

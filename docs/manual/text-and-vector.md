@@ -32,8 +32,8 @@ model.
 
 Consequences worth knowing before you start:
 
-- **Point text and text boxes are distinct.** Point text has no fixed box and breaks only at typed
-  newlines. Set **Box width** and **Box height** in the Adjust panel to make a bounded text box; its width wraps
+- **Point text and text boxes are distinct.** Point text has no fixed box and breaks at typed
+  newlines; when a line would run off the photo, the text becomes a box that ends at the photo's edge. Set **Box width** and **Box height** in the Adjust panel to make a bounded text box; its width wraps
   words, and **Visible**, **Clip**, or **Auto-fit** controls overflow. **Remove Text Box** removes
   that box.
 - **`y` is the top of the first line**, not a baseline. Each following line sits
@@ -218,7 +218,7 @@ Controls, in order:
 - **Caps** — As typed, All caps, or Small caps. Caps changes only what is painted; the stored text
   keeps its own case, so it can be turned back off without retyping.
 - **Type styles** — a collapsible disclosure; see below.
-- **Developer handoff** — a collapsible disclosure; see below.
+- **Developer handoff** — a collapsible disclosure, in Pro only; see below.
 
 Two behaviors are easy to trip over and are worth stating plainly:
 
@@ -471,7 +471,7 @@ command produces no selection and no History entry.
 
 ## Developer handoff: copying type as code
 
-The Adjust panel's **Developer handoff** disclosure previews and copies the selected text layer
+In Pro, the Adjust panel's **Developer handoff** disclosure previews and copies the selected text layer
 in five formats. Its summary line shows what you are about to get: the literal string
 `literal content` for Text, or the generated CSS selector for the others.
 
@@ -706,7 +706,8 @@ With the stroke on:
 - **Placement** (Center, Inside, Outside) for a shape with an inside, **Corners** (Round, Miter,
   Bevel) for one with corners, and **Ends** (Round, Butt, Square) for an open path or a dashed
   stroke. Each is a small drawing of what it does; only what changes the chosen shape is shown.
-- **Stroke dash** — 0 for a solid stroke, or a dash length in pixels for an even dash/gap pattern.
+- **Stroke dash** — 0 for a solid stroke, or a dash length in pixels. The gap you see is as long as the
+  dash; round and square ends get their room on top of it.
 
 Always:
 
@@ -725,7 +726,8 @@ be aligned against, so it is measured and drawn centered at its authored width i
 silently painting nothing or twice the weight.
 
 The model carries an arbitrary 1–16 entry dash pattern; the panel's single **Dash** field
-reads the first entry and writes an even on/off pair. A richer pattern that arrived through
+reads the first entry and writes one on/off pair, the gap longer by the stroke's width for round
+and square ends. A richer pattern that arrived through
 interchange survives untouched until you edit that field, and the panel says so.
 
 Colors you pick are normalized to `#rrggbb` before they reach the document. This matters:

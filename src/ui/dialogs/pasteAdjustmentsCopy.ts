@@ -18,6 +18,7 @@ export const PASTE_ADJUSTMENTS_COPY = {
   noPhotos: 'Tick at least one photo',
   nothingToCopy: 'There are no adjustments on this photo to copy',
   nothingToCopyOnLayer: 'There are no adjustments on this layer to copy',
+  noProjectPhotos: 'This photo is not in a project with other photos. Add it to one first',
   undoAll: 'Undo All',
   undo: 'Undo',
   waitForTab: 'Wait until the photo has opened, then try again',
@@ -56,6 +57,7 @@ export const pasteActionLabel = (photos: number, onlyThis: boolean): string =>
 export const copiedText = (count: number): string => `Copied ${countNoun(count, 'adjustment')}`;
 export const copiedOpenNextText = (count: number): string => `${copiedText(count)}. Open the photos that should get ${count === 1 ? 'it' : 'them'}, then paste`;
 export const offerOthersLabel = (others: number): string => `Paste to ${countNoun(others, 'Other Photo')}…`;
+export const giveToProjectLabel = (photos: number): string => `Give to ${countNoun(photos, 'Project Photo')}…`;
 export const pastedText = (adjustments: number, photos: number, onlyThis: boolean): string => (onlyThis
   ? `Pasted ${countNoun(adjustments, 'adjustment')}` : `Pasted ${countNoun(adjustments, 'adjustment')} to ${countNoun(photos, 'photo')}`);
 export const takenBackText = (undone: number, kept: number): string => {

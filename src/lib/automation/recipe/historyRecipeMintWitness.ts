@@ -18,6 +18,7 @@ export type HistoryRecipeMintProducerV1 =
   | 'minted-recipe-replay'
   | 'operator-add-adjustment'
   | 'operator-add-effect'
+  | 'operator-apply-look'
   | 'operator-layer-properties'
   // Recorded-only producers: their payloads are context for a recording, never
   // a closed recipe step. `createExactHistoryRecipeMintWitnessV1` refuses them.
@@ -93,6 +94,7 @@ function producerAllowsStep(producer: HistoryRecipeMintProducerV1, step: Automat
     || (producer === 'agent-add-adjustment' || producer === 'minted-recipe-replay') && step.type === 'minted-adjustment-add'
     || (producer === 'agent-layer-properties' || producer === 'minted-recipe-replay') && step.type === 'minted-layer-property'
     || producer === 'operator-add-effect' && step.type === 'minted-effect-add'
+    || producer === 'operator-apply-look' && step.type === 'apply-look-preset' && step.snapshot === undefined
     || producer === 'operator-add-adjustment' && step.type === 'minted-adjustment-add'
     || producer === 'operator-layer-properties' && step.type === 'minted-layer-property'
     || producer === 'agent-add-text' && step.type === 'add-text-layer'

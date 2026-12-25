@@ -139,7 +139,8 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
   }
 
   if (context.findingSpecks) {
-    return 'Click a ring to leave that speck out; Enter cleans the rest, Esc closes.';
+    // Its own bar tells about the rings, once there are any.
+    return 'Find Specks is open, Esc closes it.';
   }
 
   // Quick mask changes what a stroke means, so it outranks every per-tool
@@ -158,11 +159,6 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
   const pressRefusal = context.pressRefusal?.(activeTool);
   if (pressRefusal) {
     return pressRefusal + '.';
-  }
-
-  // Before the tool's own words: an edit that stops at an outline nobody can see reads as a fault.
-  if (context.selectionEdgesHidden && context.hasSelection) {
-    return 'Selection outline hidden, ' + shortcutGlyphLabel(SHORTCUTS.selectionEdges) + ' shows it; the selection is still in force.';
   }
 
   if (toolHasFamily(activeTool, 'basic-paint')) {

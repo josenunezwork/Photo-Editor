@@ -93,7 +93,30 @@ it('lays the shadow under every leg of a chair, and leaves a flat base its thin 
   expect(chair.x + chair.w).toBeGreaterThan(80);
   expect(chair.y).toBeLessThan(68);
   expect(chair.y + chair.h).toBeGreaterThan(90);
+  // The same with a backrest that was cut loose from the seat.
+  const loose = draw([[24, 5, 76, 45], [20, 50, 80, 58], [22, 58, 26, 80], [60, 58, 64, 90], [76, 58, 80, 74]]);
+  expect(loose.y + loose.h).toBeGreaterThan(90);
   const box = draw([[20, 10, 80, 90]]);
   expect(box.h).toBeLessThan(5);
   expect(box.y).toBeGreaterThan(85);
+});
+
+it('lays the shadow where a base seen at an angle stands, and gives a thing on the wall none', () => {
+  const size = { width: 100, height: 100 };
+  const measure = (shows: (x: number, y: number) => boolean) => {
+    const data = new Uint8Array(100 * 100 * 4);
+    for (let y = 0; y < 100; y++) for (let x = 0; x < 100; x++) if (shows(x, y)) data[(y * 100 + x) * 4 + 3] = 255;
+    return measureContactShadow(createRasterLayer({ id: 'p', name: 'P', ...size }), { ...size, data }, null, size);
+  };
+  // A cabinet with its nearest corner at x 35, y 85; the base runs up to 79 at the left and to 75 at the right.
+  const underside = (x: number) => x < 35 ? 85 - (35 - x) * 0.4 : 85 - (x - 35) * 0.2;
+  const { rect } = measure((x, y) => x >= 20 && x < 85 && y > 10 && y <= underside(x))!;
+  const front = (x: number) => rect.y + rect.h / 2 + (rect.h / 2) * Math.sqrt(Math.max(0, 1 - ((x - rect.x - rect.w / 2) / (rect.w / 2)) ** 2));
+  // No bare floor between the base and the pool, nor a pool that lies in front of it.
+  for (const x of [35, 45, 55, 65, 75]) {
+    expect(front(x)).toBeGreaterThan(underside(x) - 1);
+    expect(front(x)).toBeLessThan(underside(x) + 10);
+    expect(rect.y).toBeLessThan(underside(x));
+  }
+  expect(measure((x, y) => x >= 20 && x < 80 && y > 5 && y < 30)).toBeNull();
 });

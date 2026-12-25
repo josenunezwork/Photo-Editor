@@ -3,16 +3,16 @@ import type { LucideIcon } from 'lucide-react';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { Adjustment, AutoColor, AutoContrast, AutoWhiteBalance, FillAndStroke, Hidden, Look, Shown } from '@/ui/icons/glyphs/correct';
 import { Copy, Export, SaveProject } from '@/ui/icons/glyphs/file';
-import { DuplicateLayer, GroupLayers, Locked, MergeDown, NewLayer, NewText, PlaceImage, Rasterize, Unlocked } from '@/ui/icons/glyphs/layer';
+import { ContactShadow, DuplicateLayer, GroupLayers, Locked, MergeDown, NewLayer, NewText, PlaceImage, Rasterize, Unlocked } from '@/ui/icons/glyphs/layer';
 import { MaskFromSelection } from '@/ui/icons/glyphs/mask';
 import { MendAdd } from '@/ui/icons/glyphs/mend';
 import { CenterOnCanvas, FitToCanvas, FitView, ShopReady } from '@/ui/icons/glyphs/place';
 import {
   BorderSelection, CropToSelection, Deselect, Feather, FillFromAround, GrowSelection, InvertSelection, RefineEdge, SelectionToLayer, ShrinkSelection,
-  SmoothSelection, ToSelection, TransformSelection,
+  SelectSubject, SmoothSelection, ToSelection, TransformSelection,
 } from '@/ui/icons/glyphs/selection';
 import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
-import { PaintBucket } from '@/ui/icons/toolIcons';
+import { PaintBucket, TransformBox } from '@/ui/icons/toolIcons';
 
 export const COPY_SELECTED_ID = 'strip.copy-selected-pixels';
 export const MEND_SELECTION_ID = 'strip.mend-selection';
@@ -23,6 +23,8 @@ const STEP_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   [COPY_SELECTED_ID]: Copy,
   [MEND_SELECTION_ID]: MendAdd,
   'editor.edit.content-aware-fill': FillFromAround,
+  'editor.edit.fill': PaintBucket,
+  'editor.edit.free-transform': TransformBox,
   'editor.file.export-as': Export,
   'editor.file.place-as-layer': PlaceImage,
   'editor.file.quick-export-png': Export,
@@ -32,12 +34,14 @@ const STEP_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.image.auto-white-balance': AutoWhiteBalance,
   'editor.image.crop-to-selection': CropToSelection,
   [SHOP_READY_ID]: ShopReady,
+  'editor.layer.add-contact-shadow': ContactShadow,
   'editor.layer.add-mask-from-selection': MaskFromSelection,
   'editor.layer.add-text-layer': NewText,
   'editor.layer.center-layer-in-canvas': CenterOnCanvas,
   'editor.layer.center-text-in-canvas': CenterOnCanvas,
   'editor.layer.copy-text-html-and-css': CopyAsCode,
   'editor.layer.duplicate-layer': DuplicateLayer,
+  'editor.layer.fit-layer-to-canvas': FitToCanvas,
   'editor.layer.fit-text-to-canvas': FitToCanvas,
   'editor.layer.duplicate-selected-layers': DuplicateLayer,
   'editor.layer.group-selected-layers': GroupLayers,
@@ -55,6 +59,7 @@ const STEP_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.select.refine-edge': RefineEdge,
   'editor.select.shrink': ShrinkSelection,
   'editor.select.smooth': SmoothSelection,
+  'editor.select.subject': SelectSubject,
   'editor.select.transform-selection': TransformSelection,
   'editor.view.fit-on-screen': FitView,
   'editor.view.fit-selection': FitView,

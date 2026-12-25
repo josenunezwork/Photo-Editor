@@ -76,6 +76,9 @@ const LIGHT_PRICE = 0.08;
  * matching. Nearly all, because an edge crossing the hole touches only a few percent of its outline.
  */
 const EVEN_SURROUND = 18;
+/** On a surround this much smoother than its steps, a fainter step is an edge as well: a wall and a floor in one tone. */
+const FAINT_EDGE = 8;
+const FAINT_EDGE_OVER_GRAIN = 10;
 /** Colour-and-energy distance from the hole's immediate surround beyond which a source is something else. */
 const SURROUND_REACH = 26;
 
@@ -344,7 +347,9 @@ function surroundLight(level: Level, depth: Uint16Array, native: TextureFillNati
     if (near) off.push(fit(x, y));
   }
   off.sort((a, b) => a - b);
-  if (off.length === 0 || off[Math.floor(off.length * 0.97)]! > EVEN_SURROUND) return null;
+  if (off.length === 0) return null;
+  const grain = off[off.length >> 1]!;
+  if (off[Math.floor(off.length * 0.97)]! > Math.min(EVEN_SURROUND, Math.max(FAINT_EDGE, grain * FAINT_EDGE_OVER_GRAIN))) return null;
   const light = new Float64Array(width * height * 3);
   const free = new Uint8Array(width * height);
   const uneven = new Uint8Array(width * height);

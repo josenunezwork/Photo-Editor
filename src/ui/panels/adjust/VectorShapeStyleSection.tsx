@@ -7,6 +7,8 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { vectorSectionDisabledReason } from '@/lib/shell/adjustPanelNotes';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
 import {
+  isPanelDash,
+  restyleStroke,
   vectorGradientKindOptions,
   vectorStrokeAlignOptions,
   vectorStrokeCapOptions,
@@ -64,9 +66,9 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const gradient = shape?.fill.gradient ?? null;
   const gradientStart = gradient?.stops[0]?.color ?? shape?.fill.color ?? '#3b82f6';
   const gradientEnd = gradient?.stops[gradient.stops.length - 1]?.color ?? '#000000';
-  // The Dash field writes one even dash and gap; anything richer is about to be replaced by it.
+  // Anything richer than the Dash field can write is about to be replaced by it.
   const dash = shape?.stroke.dash;
-  const customDash = dash !== undefined && (dash.offset !== 0 || dash.pattern.some((length) => length !== dash.pattern[0]));
+  const customDash = shape !== null && !isPanelDash(shape.stroke);
   const count = content.shapes.length;
   const buttonClass = 'btn btn-quiet focus-ring mo-press flex min-h-8 min-w-0 items-center justify-center gap-1 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
@@ -317,7 +319,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 label={COPY.strokeWidth}
                 max={512}
                 onSet={(width, gesture) => apply(
-                  (target) => { target.stroke.width = Math.max(0, width); },
+                  (target) => { restyleStroke(target.stroke, { width: Math.max(0, width) }); },
                   COPY.editStrokeWidth,
                   gesture,
                 )}
@@ -377,7 +379,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                     kind="cap"
                     label={COPY.cap}
                     onChange={(value) => apply(
-                      (target) => { target.stroke.cap = value as VectorStrokeCap; },
+                      (target) => { restyleStroke(target.stroke, { cap: value as VectorStrokeCap }); },
                       COPY.editStrokeCap,
                     )}
                     options={vectorStrokeCapOptions()}
@@ -395,7 +397,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 max={512}
                 onSet={(length, gesture) => apply(
                   (target) => {
-                    const next = vectorStrokeDashFor(Math.max(0, length));
+                    const next = vectorStrokeDashFor(Math.max(0, length), target.stroke);
                     if (next) target.stroke.dash = next;
                     else delete target.stroke.dash;
                   },

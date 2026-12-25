@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import { isDefaultBlendIf, type Layer } from '@/model/Layer';
-import { clippingBaseForLayer, layerCanBeClippingBase } from '@/model/LayerClipping';
+import { clippingBaseForLayer, insertionIndexAboveClippingRun, layerCanBeClippingBase } from '@/model/LayerClipping';
 import { effectivelyVisibleLayers } from '@/lib/stampVisible';
 import { layerMergeDownLockReason } from './layerMerge';
 
@@ -195,6 +195,17 @@ export function layersAfterMergeSet(document: Document, plan: LayerMergeSetPlan,
     return base && plan.removedIds.has(base.id) && clippingBaseForLayer(after, layer.id)?.id !== merged.id
       ? { ...layer, clipToBelow: false } : layer;
   });
+}
+
+/** The document as Stamp Selected reads it: it changes none of the layers, so their locks do not matter. */
+export const unlockedCopy = (document: Document): Document => ({ ...document, layers: document.layers.map((layer) => (layer.locked ? { ...layer, locked: false } : layer)) });
+
+/** The stack with the stamped layer above the topmost of the layers it shows, and above what is clipped to that one. */
+export function layersWithStamp(document: Document, rootIds: readonly string[], stamped: Layer): Layer[] {
+  const top = document.layers.filter((layer) => rootIds.includes(layer.id)).at(-1);
+  const after = [...document.layers];
+  after.splice(insertionIndexAboveClippingRun(document.layers, top?.id ?? null, stamped.parentId), 0, stamped);
+  return after;
 }
 
 /** ⌘E merges the selection when it holds several layers or a group, and otherwise merges the active layer down. */

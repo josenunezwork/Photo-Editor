@@ -3,6 +3,10 @@ import { useRef, type RefObject } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { MoreHorizontal, type LucideIcon } from 'lucide-react';
 
+import { activeLayerOf } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { toggleTransparencyLock, transparencyLockRefusal } from '@/state/transparencyLock';
+import { TransparencyLocked } from '@/ui/icons/glyphs/layer';
 import { IconButton, Tooltip } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { MenuReasonTip } from '@/ui/primitives/menuParts';
@@ -45,6 +49,17 @@ export function LayerToolButton({ active, detail, disabled, icon: Icon, label, l
         <Icon aria-hidden="true" className="h-4 w-4" />
       </IconButton>
     </Tooltip>
+  );
+}
+
+/** Lock Transparent Pixels, beside the layer's lock. */
+export function TransparencyLockButton() {
+  const layer = useEditorStore((state) => activeLayerOf(state.document));
+  const refusal = transparencyLockRefusal(layer);
+  const on = layer?.transparencyLocked === true;
+  return (
+    <LayerToolButton active={on} detail={refusal ?? 'Paint changes color and leaves clear areas clear'} disabled={refusal !== undefined}
+      icon={TransparencyLocked} name={on ? 'Unlock transparent pixels' : 'Lock transparent pixels'} onPress={toggleTransparencyLock} shortcut="/" />
   );
 }
 

@@ -24,6 +24,7 @@ export const EXPORT_FLOW_COPY = {
   regionEstimate: 'Estimated from parts of the photo; the final size may differ.',
   presets: 'Presets',
   webpLongEdge: (pixels: number) => 'Long edge set to ' + pixels.toLocaleString('en-US') + ' px, the most WebP can hold.',
+  everyLayerHidden: 'Every layer is hidden, so the file will be empty. Show a layer first.',
   lastUsed: 'Last used',
   lastUsedHint: 'The settings of your last export',
   savePreset: 'Save Preset Changes',
@@ -56,7 +57,7 @@ export function exportFillNote(format: string): string {
 }
 
 const PRESET_CHIPS: Readonly<Record<string, string>> = {
-  web: 'Web', shop: 'Shop', jpeg: 'Full size', png: 'PNG', webp: 'WebP',
+  web: 'Web', shop: 'Shop', jpeg: 'Full size', print: 'Print', png: 'PNG', webp: 'WebP',
 };
 /** The short name on the chip; `exportQuickPresetLabel` says what it holds. */
 export const exportQuickPresetChip = (preset: QuickExportPreset): string => PRESET_CHIPS[preset.id] ?? preset.name;
@@ -66,7 +67,7 @@ export function exportQuickPresetLabel(preset: QuickExportPreset): string {
   const { size } = preset;
   if (original && preset.format === original.format && preset.background === original.background
     && preset.quality === original.quality && preset.metadataPolicy === original.metadataPolicy
-    && size.kind === original.size.kind && (size.kind === 'full'
+    && preset.paper === original.paper && size.kind === original.size.kind && (size.kind === 'full'
       || ('pixels' in size && 'pixels' in original.size && size.pixels === original.size.pixels))) {
     return original.name;
   }

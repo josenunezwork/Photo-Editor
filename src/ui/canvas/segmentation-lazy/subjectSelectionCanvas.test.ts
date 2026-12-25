@@ -2,6 +2,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { beginBrushStroke } from '@/tools/paint/brush';
@@ -354,4 +356,32 @@ it('forwards the AbortSignal to refineSubjectCutoutGpu and skips markDirty when 
   expect(useEditorStore.getState().document).toBe(before);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   service.dispose();
+});
+
+it('reads a placed photo alone, at its own size, and selects where it lies; a plain layer still reads the picture', async () => {
+  const document = createDocument({ name: 'room', width: 600, height: 400, layers: [
+    createRasterLayer({ id: 'room', name: 'room', width: 600, height: 400 }),
+    { ...createRasterLayer({ id: 'placed', name: 'placed', width: 300, height: 200 }), offset: { x: 200, y: 100 } },
+  ] });
+  const read: number[][] = [];
+  let photo = true;
+  const renderer = {
+    getSourceRevision: () => photo ? 1 : 2,
+    resources: { getTexture: () => true, getMaskGeneration: () => 0 },
+    readLayerSampleSrgb: () => ({ pixels: { data: Uint8Array.from({ length: 64 }, (_, i) => i % 4 === 3 ? 255 : photo ? i * 3 : 9) } }),
+    captureCompositeSample: ({ height, layers, width }: { height: number; layers: unknown[]; width: number }) => { read.push([width, height, layers.length]); return { width, height, data: new Uint8Array(width * height * 4).fill(255) }; },
+  } as unknown as Compositor;
+  const service = createCanvasSubjectSelection(() => renderer, () => false, vi.fn(), vi.fn());
+  useEditorStore.getState().setDocument({ ...document, activeLayerId: 'placed' });
+  await service.select('subject', 'replace');
+  expect(new Set(read.map(String))).toEqual(new Set(['300,200,1']));
+  // The finder's answer is rows 33 to 99 of the photo's own 200.
+  const { bounds } = useEditorStore.getState().document!.selection!;
+  expect([bounds!.x, bounds!.w]).toEqual([200, 300]);
+  expect(Math.abs(bounds!.y - 133)).toBeLessThan(4);
+
+  photo = false; read.length = 0;
+  useEditorStore.getState().setDocument({ ...document, id: 'again', activeLayerId: 'placed' });
+  await service.select('subject', 'replace').catch(() => undefined);
+  expect(new Set(read.map(String))).toEqual(new Set(['600,400,2']));
 });

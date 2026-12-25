@@ -1,0 +1,45 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+import type { CutoutDoubt } from '@/tools/paint/cutoutMend';
+
+const DOUBTS: Readonly<Record<CutoutDoubt['kind'], string>> = {
+  parts: 'Several separate parts were found.',
+  several: 'More than one product was found.',
+  nothing: 'No product was found.',
+  all: 'The cut-out kept almost the whole photo.',
+  little: 'The cut-out kept very little.',
+  edge: 'The product runs off the edge of the photo.',
+  unsure: 'The cut-out may be wrong.',
+};
+
+export const PROJECT_SHOP_READY_COPY = {
+  title: 'Make Shop-Ready',
+  step: 'Make Shop-Ready',
+  subtitle: (project: string, photos: number) => `${project} · ${countNoun(photos, 'photo')}`,
+  progress: (finished: number, total: number) => `${finished.toLocaleString()} of ${countNoun(total, 'photo')}`,
+  about: 'Each product goes on white at the same size, with a soft shadow. Photos with a doubtful cut-out stay as they are. All of it happens on this device.',
+  cancel: 'Cancel',
+  cancelling: 'Putting the photos back…',
+  made: (count: number) => (count === 0 ? 'No photo was changed' : `${countNoun(count, 'photo')} made shop-ready`),
+  held: (count: number) => `${countNoun(count, 'photo')} left as ${count === 1 ? 'it was' : 'they were'}`,
+  heldHint: 'Open one and use Image > Make Shop-Ready to mend its cut-out by hand.',
+  before: 'Show Before',
+  undo: 'Undo All',
+  done: 'Done',
+  notAllBack: (count: number) => `${countNoun(count, 'photo')} stayed shop-ready: the original changed or could not be read.`,
+  undoFailed: 'The photos could not be put back. Try again.',
+  unreadable: 'This project has photos from a newer version of GIMPshop. Update the app first.',
+  photo: (title: string, before: boolean) => `${title}, ${before ? 'before' : 'shop-ready'}`,
+  reasons: {
+    layers: 'It already has more than one layer.',
+    locked: 'Its layer is locked.',
+    masked: 'It already has a mask.',
+    open: 'It is open. Use Make Shop-Ready there, or close it first.',
+    file: 'Its file could not be read.',
+    changed: 'It changed meanwhile.',
+    versions: 'It has no room for another version. Remove one in its version list.',
+    ground: 'The product is not on a plain background.',
+    shade: 'The cut-out may still hold the photo’s own shadow.',
+    failed: 'It could not be made shop-ready.',
+  },
+  doubt: ({ kind }: CutoutDoubt) => DOUBTS[kind],
+} as const;

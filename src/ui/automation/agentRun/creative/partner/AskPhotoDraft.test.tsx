@@ -17,6 +17,7 @@ import type { AskBeforeImage, AskExperienceProps, AskMessage, AskPhotoPorts } fr
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
 import { passTime, skippableClock } from '@/test/skippableClock';
+import '@/test/askLateModules';
 
 // The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
 beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));

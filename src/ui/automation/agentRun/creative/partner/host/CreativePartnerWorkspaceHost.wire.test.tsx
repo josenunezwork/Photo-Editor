@@ -23,6 +23,7 @@ import { lookRequestRoute } from '@/ui/projects/catalogue-flow/lookRequestRoute'
 import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import '@/test/askLateModules';
 
 const effects = vi.hoisted(() => ({ createSession: vi.fn(), props: null as null | AskExperienceProps, renders: [] as AskExperienceProps[] }));
 

@@ -7,9 +7,10 @@ import type { Document } from '@/model/Document';
 import { requestPasteAdjustments, useAdjustmentClipboardStore, type CopiedAdjustment } from '@/state/adjustmentClipboardStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
+import { useGiveEditStore } from '@/state/giveEditStore';
 import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { copiedOpenNextText, copiedText, offerOthersLabel, PASTE_ADJUSTMENTS_COPY as COPY, PASTE_REFUSAL_TEXT, pastedText, takenBackText, type PasteRefusal } from './pasteAdjustmentsCopy';
+import { copiedOpenNextText, copiedText, giveToProjectLabel, offerOthersLabel, PASTE_ADJUSTMENTS_COPY as COPY, PASTE_REFUSAL_TEXT, pastedText, takenBackText, type PasteRefusal } from './pasteAdjustmentsCopy';
 
 type NoticeActions = Pick<CanvasActions, 'refreshTabPictures' | 'showToast'>;
 /** Long enough to look through the tabs before deciding; the pointer or focus on the card holds it longer. */
@@ -29,9 +30,22 @@ export function copyAdjustments(document: Document, layerIds: readonly string[] 
   }
   useAdjustmentClipboardStore.setState({ copied });
   const others = useDocumentTabsStore.getState().tabs.filter((tab) => tab.session?.document && tab.session.document.id !== document.id).length;
+  const toOpen = others > 0 ? { label: offerOthersLabel(others), run: () => requestPasteAdjustments({ into: 'others' }) } : undefined;
+  // One layer's adjustments are not the photo's edit, so only a copy of them all is offered to the project.
+  const give = layerIds ? null : useGiveEditStore.getState().offerFor(document.id, copied);
+  if (give) showToast?.(copiedText(copied.items.length), 'success', { label: giveToProjectLabel(give.photos), run: give.open, second: toOpen });
   // A paste reaches open photos only, so with none open the notice says what has to happen first.
-  if (others > 0) showToast?.(copiedText(copied.items.length), 'success', { label: offerOthersLabel(others), run: () => requestPasteAdjustments({ into: 'others' }) });
+  else if (toOpen) showToast?.(copiedText(copied.items.length), 'success', toOpen);
   else showToast?.(copiedOpenNextText(copied.items.length), 'success');
+}
+
+/** Copies the photo's edit and opens Give This Edit with it, in one press. */
+export function giveEditToProject(document: Document, showToast: CanvasActions['showToast'] | undefined): void {
+  const copied = copyAdjustmentsOf(document);
+  const give = copied && useGiveEditStore.getState().offerFor(document.id, copied);
+  if (copied) useAdjustmentClipboardStore.setState({ copied });
+  if (give) give.open();
+  else showToast?.(copied ? COPY.noProjectPhotos : COPY.nothingToCopy, 'refused');
 }
 
 export type PasteOutcome = { readonly ok: true; readonly document: Document } | { readonly ok: false; readonly reason: PasteRefusal };

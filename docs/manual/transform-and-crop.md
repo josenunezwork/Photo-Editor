@@ -50,6 +50,7 @@ adjustment layers cannot carry one.
 | Image Size… | Image ▸ Image Size… | `Cmd/Ctrl+Alt+I` | `Image Size`, or `resize`, `resample`, `dimensions`, `shrink`, `enlarge` |
 | Content-Aware Scale… | Image ▸ Content-Aware Scale… | — | `Content-Aware Scale` |
 | Canvas Size… | Image ▸ Canvas Size… | `Cmd/Ctrl+Alt+C` | `Canvas Size`, or `resize`, `extend`, `border`, `padding` |
+| Same in Another Size… | Image ▸ Same in Another Size… | — | `Same in Another Size`, or `banner`, `story`, `square`, `other size`, `resize for` |
 | Flip Horizontal / Vertical (document) | Image ▸ Flip Image Horizontal / Flip Image Vertical | — | `Flip`, or `mirror`, `reflect` |
 | Rotate 90° Right / Left / 180° (document) | Image ▸ Rotate Image 90° Right / 90° Left / 180° | — | `Rotate 90`, `Rotate 180`, or `turn`, `orientation` |
 | Rotate Image by Angle… | Image ▸ Rotate Image by Angle… | — | `Rotate Image by Angle`, or `arbitrary`, `degrees`, `tilt` |
@@ -126,7 +127,7 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
   selection, a guide — and lists the commands that fit it, such as Free Transform, Duplicate, Select
   Subject, Copy, Paste and Ask About This Area…. When two or more visible raster layers are under the cursor, they follow under
   **Select Layer**, topmost first, so you can pick one directly. While Ask is open, a right-click
-  marks the area for Ask instead. With a brush in hand the menu begins with its **Size** and **Hardness**; in Free
+  marks the area for Ask instead. With a brush in hand the menu begins with its **Size**, **Hardness** and tips; in Free
   Transform it begins with the quarter turns and flips.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
 
@@ -524,7 +525,7 @@ and leaves the dialog open; a second **Escape** closes the dialog.
 - **New space** can be chosen once the canvas grows: **Transparent**, **White**, **Background** (the Background
   color), or **Edge color**, the most typical color along the edges that grow, read on this device. A
   color goes on its own locked layer, **Canvas Fill**, under the photo, so see-through areas of the
-  photo show it too. Hide or delete that layer to take the color away later.
+  photo show it too. Growing the canvas again in the same color stretches that layer. Hide or delete it to take the color away later.
 - A 3×3 **Anchor** pad (Top left, Top, Top right, Left, Center, Right, Bottom left, Bottom, Bottom
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
   frame. The pad is one Tab stop; the arrow keys move the choice.
@@ -542,6 +543,30 @@ no longer match the document.
 
 Growing the canvas never resamples, so shrinking and re-growing is lossless as far as layer pixels are
 concerned.
+
+---
+
+## Same in Another Size
+
+**Menu:** Image ▸ Same in Another Size… Action button: **Make Size**.
+
+Makes the open picture again as a square, a portrait, a story, a banner and more, or in a size of your own.
+Choose one or several; each card shows how it will look. Every size opens as a tab of its own, named after the
+picture and the size, unsaved and with its own History. The picture you started from does not change.
+
+- **The ground** fills the new canvas: a plain or graded one is stretched, a photo covers it. For a photo,
+  **Show All of It** keeps it whole and fills the room beside it with the color of its edges. A photo on its own
+  with even edges starts that way.
+- **Everything else** stays whole and keeps its proportions. A logo stays in its corner. Things that overlap, such
+  as the words on a button, move as one. Parts that stood side by side stand one under another where that makes them
+  clearly larger, and the other way round; otherwise they keep their place as one group.
+- **Text and shapes** are drawn again at their new size, so they stay sharp and can be edited.
+- Guides, notes and the selection do not come along.
+
+In **Canvas Size**, a size that would cut the photo offers **Fit the Photo In…**, which opens this dialog at that size
+with the whole photo in it.
+
+The rules are simple on purpose: open the new tab and move what you want elsewhere.
 
 ---
 

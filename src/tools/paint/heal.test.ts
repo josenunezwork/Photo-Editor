@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { blendHealChannel, blendHealPixelOver, healRegion } from './heal';
 import * as spotHeal from './spotHeal';
-import { findSpotUnderBrush } from './spotUnderBrush';
+import { seekSpotUnderBrush } from './spotUnderBrush';
 import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import {
   applySpotHealPatches,
@@ -290,6 +290,13 @@ describe('spotHeal', () => {
     return { width, height, data };
   }
 
+  const findSpotUnderBrush = (...input: Parameters<typeof seekSpotUnderBrush>) => {
+    const seeking = seekSpotUnderBrush(...input);
+    let step = seeking.next();
+    while (!step.done) step = seeking.next();
+    return step.value;
+  };
+
   it('covers a spot the brush only just holds, and never a larger shape it only touches or lies on', () => {
     const disc = (radius: number, speck = 0) => image(160, 160, (x, y) => {
       const distance = Math.hypot(x + 0.5 - 80, y + 0.5 - 80);
@@ -305,6 +312,22 @@ describe('spotHeal', () => {
     expect([beside.radius, beside.touchesAt(89, 80), beside.coverageAt(80, 80)]).toEqual([8, true, 0]);
     // A speck on the button, well inside the brush: nothing to add.
     expect(findSpotUnderBrush(disc(15, 3), { x: 80, y: 80 }, 9, () => true)).toBeNull();
+  });
+
+  it('takes in the halo of a soft spot on speckled ground, also with a ring that lies inside it', () => {
+    const speckle = (x: number, y: number) => ((x * 7919 + y * 104729 + x * y * 31) % 41) - 20;
+    const soft = (halo: number) => image(240, 240, (x, y) => {
+      const fade = Math.max(0, 1 - Math.hypot(x + 0.5 - 120, y + 0.5 - 120) / 40);
+      const value = 170 + speckle(x, y);
+      return [value, value - halo * fade, value - halo * fade, 255];
+    });
+    for (const ring of [15, 24]) {
+      const spot = findSpotUnderBrush(soft(110), { x: 122, y: 119 }, ring, () => true)!;
+      expect(spot.radius).toBeGreaterThan(32);
+      expect(spot.radius).toBeLessThan(52);
+      expect(spot.coverageAt(120, 90)).toBe(1);
+    }
+    expect(findSpotUnderBrush(soft(0), { x: 122, y: 119 }, 24, () => true)).toBeNull();
   });
 
   describe('healing edge capacity', () => {

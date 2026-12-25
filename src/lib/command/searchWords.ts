@@ -53,7 +53,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
   [['File > Export for Web'], [
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
-  [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos'], ['copy edits', 'copy settings', 'same edits', 'same edit', 'apply to all', 'apply to all photos', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],
+  [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos', 'Edit > Give This Edit to Project Photos'], ['copy edits', 'copy settings', 'same edits', 'same edit', 'apply to all', 'apply to all photos', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],
   [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
   [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original']],
   [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
@@ -89,9 +89,11 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Canvas Size'], ['expand image', 'expand photo', 'extend image', 'extend photo', 'uncrop', 'outpaint', 'outpainting', 'zoom out photo', 'border', 'borders', 'polaroid', 'passe partout', 'letterbox', 'square with white', 'fit square', 'no crop square']],
   [['Edit > Content-Aware Fill', 'Window > Ask'], ['generative fill', 'ai fill', 'generative expand', 'inpaint', 'inpainting', 'generate image', 'ai image', 'fill in']],
   [['Tools > Crop'], ['passport', 'passport photo', 'id photo', 'cut photo', 'cut image', 'crop to circle', 'recrop', 'cut out part', 'composition', 'rule of thirds']],
-  [['Tool Options > Crop: Square (1:1)', 'File > Prepare Image Sizes'], ['square', 'square photo', 'square for instagram', 'instagram square', 'instagram post', 'instagram photo', 'square format', 'profile picture', 'profile photo', 'avatar', '1:1', 'facebook post']],
-  [['Tool Options > Crop: 9:16', 'File > Prepare Image Sizes'], ['instagram story', 'story size', 'instagram reel', 'reels', 'stories', 'tiktok', 'phone wallpaper', 'vertical photo']],
-  [['Tool Options > Crop: 16:9', 'File > Prepare Image Sizes'], ['youtube', 'youtube thumbnail', 'thumbnail', 'widescreen', 'banner', 'desktop wallpaper', 'landscape']],
+  [['Image > Same in Another Size', 'Tool Options > Crop: Square (1:1)', 'File > Prepare Image Sizes'], ['square', 'square photo', 'square for instagram', 'instagram square', 'instagram post', 'instagram photo', 'square format', 'profile picture', 'profile photo', 'avatar', '1:1', 'facebook post']],
+  [['Image > Same in Another Size', 'Tool Options > Crop: 9:16', 'File > Prepare Image Sizes'], ['story', 'instagram story', 'story size', 'instagram reel', 'reels', 'stories', 'tiktok', 'phone wallpaper', 'vertical photo']],
+  [['Image > Same in Another Size', 'Tool Options > Crop: 16:9', 'File > Prepare Image Sizes'], ['youtube', 'youtube thumbnail', 'thumbnail', 'widescreen', 'banner', 'desktop wallpaper', 'landscape']],
+  [['Image > Same in Another Size', 'Image > Image Size', 'File > Prepare Image Sizes'], [
+    'other size', 'other sizes', 'another size', 'different size', 'different sizes', 'resize for', 'resize for instagram', 'resize for story', 'resize for facebook', 'magic resize', 'make banner', 'make story', 'banner size', 'post size', 'same design', 'adapt size']],
   [['Image > Make Shop-Ready', 'File > Make Marketplace-Ready Images', 'File > Prepare Image Sizes', 'Select > Replace Background'], [
     'ready for shop', 'make ready for shop', 'ready', 'make it ready', 'white background', 'for shop', 'for my shop', 'shop', 'shop photo', 'shop photos', 'shop ready', 'for store', 'for my store', 'store', 'webshop', 'web shop', 'online shop', 'online store', 'for amazon', 'for etsy', 'for ebay', 'for shopify',
     'product photo', 'product photos', 'packshot', 'listing', 'sell', 'to sell']],

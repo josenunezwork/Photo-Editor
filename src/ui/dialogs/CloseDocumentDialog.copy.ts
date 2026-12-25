@@ -6,6 +6,7 @@ export const CLOSE_DOCUMENT_DIALOG_COPY = {
   title: 'Close Photo',
   closeWithoutSaving: 'Close Without Saving',
   saveAndClose: 'Save and Close',
+  saveAllAndClose: 'Save All and Close',
   cancel: 'Cancel',
   description: (title: string): string =>
     `“${title}” has unsaved changes. They will be lost if you close without saving.`,

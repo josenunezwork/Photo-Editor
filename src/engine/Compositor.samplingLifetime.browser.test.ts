@@ -103,14 +103,14 @@ describe('composite sampling lifetime on WebGL', () => {
     } finally { await page.close(); }
   }, 60_000);
 
-  const maskCases: { name: string; properties: MaskProperties; regional: boolean; crossesTile: boolean }[] = [
-    { name: 'plain', properties: {}, regional: true, crossesTile: false },
-    { name: 'inverted', properties: { inverted: true, density: 0.8 }, regional: true, crossesTile: false },
-    { name: 'feathered and inverted', properties: { inverted: true, feather: 24 }, regional: true, crossesTile: true },
-    { name: 'displaced', properties: { offset: { x: -60, y: 0 } }, regional: false, crossesTile: true },
+  const maskCases: { name: string; properties: MaskProperties; crossesTile: boolean }[] = [
+    { name: 'plain', properties: {}, crossesTile: false },
+    { name: 'inverted', properties: { inverted: true, density: 0.8 }, crossesTile: false },
+    { name: 'feathered and inverted', properties: { inverted: true, feather: 24 }, crossesTile: true },
+    { name: 'displaced', properties: { offset: { x: -60, y: 0 } }, crossesTile: true },
   ];
 
-  it.each(maskCases)('matches fresh full pixels after regional painting of a $name mask', async ({ properties, regional, crossesTile }) => {
+  it.each(maskCases)('matches fresh full pixels after regional painting of a $name mask', async ({ properties, crossesTile }) => {
     const page = await host.browser.newPage();
     try {
       await page.goto(host.url);
@@ -177,7 +177,7 @@ describe('composite sampling lifetime on WebGL', () => {
       }, properties);
       expect(result).toEqual({
         maskBefore: 1, maskAfter: 0, changed: true, changedAcrossTile: crossesTile, changedFarAway: false,
-        passes: regional ? [1, 0] : [0, 1], matchesFull: true, maskMatchesFull: true, restored: true,
+        passes: [1, 0], matchesFull: true, maskMatchesFull: true, restored: true,
       });
     } finally {
       await page.close();

@@ -26,6 +26,7 @@ import { OPEN_DOCUMENTS_COPY } from './openDocumentsCopy';
 import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './OpenDocumentsLoadBoundary';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { useOpenDocumentsLauncher } from './useOpenDocumentsLauncher';
+import { useRestedTabLoad } from './useRestedTabLoad';
 import { DocumentTabRecovery } from './DocumentTabRecovery';
 import { closePhotoWhenFree } from './stepPhoto';
 import { useDocumentTabDrag } from './useDocumentTabDrag';
@@ -99,6 +100,7 @@ export function DocumentTabStrip() {
   const actions = useCanvasActionsView();
   const recovery = useDocumentTabRecovery();
   const openDocuments = useOpenDocumentsLauncher();
+  const tabLoad = useRestedTabLoad(actions);
   const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;
   const tabUnsaved = useDocumentTabUnsaved();
   const isBeingWritten = useDocumentIsBeingWritten();
@@ -525,6 +527,8 @@ export function DocumentTabStrip() {
                 if (event.button === 1) event.preventDefault();
               }}
               onPointerDown={(event) => { if (!transitionBusy) tabDrag.onPointerDown(tab.id, event); }}
+              onPointerEnter={() => { if (!active) tabLoad.enter(tab.id); }}
+              onPointerLeave={tabLoad.leave}
               role="presentation"
             >
               {chosen ? <TabFeet /> : <span aria-hidden="true" className="pointer-events-none absolute inset-x-0.5 inset-y-1 rounded-inner transition-colors duration-150 ease-pro group-hover:bg-button-fill" />}

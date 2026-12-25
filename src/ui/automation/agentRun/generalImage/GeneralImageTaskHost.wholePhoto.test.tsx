@@ -8,6 +8,9 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageCanvasPort, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+// Loaded with the file, not at the first press: its modules would otherwise load inside the test's own wait.
+import '@/automationRuntime/generalImage/generalImageProgramTask';
+import './EngineDoor';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -59,6 +62,9 @@ function collectProdTsFiles(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
+
+// Read while the file loads, where no limit runs: on a busy machine the disk can take 20 s for all of src/.
+const PRODUCTION_SOURCES = collectProdTsFiles(SRC_ROOT).map(file => ({ rel: relative(REPO_ROOT, file), text: readFileSync(file, 'utf8') }));
 
 const PAIRING_URI = `http://127.0.0.1:48732/#${'b'.repeat(64)}`;
 const SOURCE_RGBA = new Uint8Array([40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255, 130, 140, 150, 255]);
@@ -264,9 +270,7 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
     const routeCallers: string[] = [];
     const askApprovalCallers: string[] = [];
 
-    for (const file of collectProdTsFiles(SRC_ROOT)) {
-      const rel = relative(REPO_ROOT, file);
-      const text = readFileSync(file, 'utf8');
+    for (const { rel, text } of PRODUCTION_SOURCES) {
       if (/\bauthorizeWholePhoto\s*(?:\?\.)?\(/.test(text)) {
         authorizeCallers.push(rel);
       }
@@ -324,9 +328,8 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
     const userClickCreators: string[] = [];
     const localProgramCreators: string[] = [];
 
-    for (const file of collectProdTsFiles(SRC_ROOT)) {
-      const rel = relative(REPO_ROOT, file);
-      const code = stripCommentsAndTypeLines(readFileSync(file, 'utf8'));
+    for (const { rel, text } of PRODUCTION_SOURCES) {
+      const code = stripCommentsAndTypeLines(text);
       if (/\bgrantedBy\s*:\s*['"]user-click['"]/.test(code)) {
         userClickCreators.push(rel);
       }

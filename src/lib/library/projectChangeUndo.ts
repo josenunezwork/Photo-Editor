@@ -3,10 +3,11 @@ import type { LibraryDocumentProductMetadata, LibraryDocumentRef, LibraryProduct
 type ProjectPhotoField = 'rating' | 'flag' | 'title' | 'product' | 'productFamily';
 /**
  * `name` is the project's own name; its one entry carries the project's id. `delivery` is Use the Original or Leave It
- * Out, which is stored beside the project, and `products` is product details and shots, which touch several fields in
- * one step; such changes always have `kept`.
+ * Out, which is stored beside the project, `products` is product details and shots, which touch several fields in one
+ * step, `photos` is one command's new saved version of many photos, and `picture` is which stored version is in front;
+ * such changes always have `kept`.
  */
-export type ProjectChangeField = ProjectPhotoField | 'name' | 'delivery' | 'products';
+export type ProjectChangeField = ProjectPhotoField | 'name' | 'delivery' | 'products' | 'photos' | 'picture';
 export type ProjectChangeValue = number | string | LibraryDocumentProductMetadata | LibraryProductFamilyOverride | null;
 /**
  * One saved change to one field of some photos. `before` is read from the row the write replaced, never from a
@@ -60,7 +61,7 @@ export function undoneProject(project: LibraryProject, change: ProjectChange, no
   if (project.deletedAt !== undefined) return { project: null, outcome: { status: 'deleted', ...none } };
   const { field } = change;
   const updatedAt = Math.max(now, project.updatedAt + 1);
-  if (field === 'delivery' || field === 'products') return { project: null, outcome: { status: 'done', ...none, changedSince: change.changes.length } };
+  if (field === 'delivery' || field === 'products' || field === 'photos' || field === 'picture') return { project: null, outcome: { status: 'done', ...none, changedSince: change.changes.length } };
   if (field === 'name') {
     const [entry] = change.changes;
     if (!entry || typeof entry.before !== 'string' || project.name !== entry.after) return { project: null, outcome: { status: 'done', ...none, changedSince: 1 } };

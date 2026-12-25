@@ -344,11 +344,11 @@ async function main(argv: readonly string[]): Promise<void> {
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
   const base = git('merge-base', option('--base') ?? 'main', 'HEAD').trim();
   const touched = [
-    ...git('diff', '--name-only', '--no-renames', '-z', base, '--', 'src', 'vite.config.ts', 'scripts/chunk-policy.ts').split('\0'),
+    ...git('diff', '--name-only', '--no-renames', '-z', base, '--', 'src', 'vite.config.ts', 'scripts/chunk-policy.ts', 'scripts/image-engine-program-paths.ts').split('\0'),
     ...git('ls-files', '--others', '--exclude-standard', '-z', '--', 'src').split('\0'),
   ];
   const changed = touched.filter(path => COUNTED.test(path) && !NOT_COUNTED.test(path));
-  const pinsMoved = touched.includes('vite.config.ts') || touched.includes('scripts/chunk-policy.ts');
+  const pinsMoved = touched.includes('vite.config.ts') || touched.includes('scripts/chunk-policy.ts') || touched.includes('scripts/image-engine-program-paths.ts');
   if (changed.length === 0 && !pinsMoved) { console.log('OK import weight: no source file changed.'); return; }
 
   const cache = new Map<string, string | null>();

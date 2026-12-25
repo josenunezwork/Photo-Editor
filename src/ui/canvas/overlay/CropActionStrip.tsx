@@ -1,4 +1,4 @@
-import { forwardRef, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react';
+import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
@@ -187,6 +187,12 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const reasonFor = (field: string) => (refusal !== '' && refusedField === field ? statusId : undefined);
 
   const lockedRatio = lockedCropRatioName(useCropSession(), useEditorStore(state => state.toolOptions.cropAspectRatio));
+  // What Auto said is about the angle it left. Turning the photo by hand outside the frame changes that too.
+  const spokenAngle = useRef<number | null>(null);
+  useEffect(() => {
+    if (!autoMessage || spokenAngle.current === null) spokenAngle.current = autoMessage ? angle : null;
+    else if (spokenAngle.current !== angle) clearAutoMessage();
+  }, [angle, autoMessage]);
   const changeAngle = (next: number) => {
     clearAutoMessage();
     onAngleChange?.(next);

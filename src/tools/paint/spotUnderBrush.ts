@@ -37,6 +37,8 @@ const MAX_REACH_PAST = 96;
 /** Less of a shape than this under the brush means the brush only touched its side: a button, a letter. */
 const MIN_SHARE = 0.3;
 const MIN_DIFFERENCE = 6;
+/** How far off the surroundings' tone, on average, the outer part of a soft spot is. */
+const MIN_HALO = 4;
 const MAX_RIM_SAMPLES = 320;
 /** The brush repairs fully up to this share of its radius (`HEAL_HARDNESS_MIN_AUTOMATIC`). */
 const FULL_SHARE = 0.8;
@@ -76,12 +78,99 @@ function median(values: Float32Array, count: number): number {
   return count === 0 ? 0 : values[middle]!;
 }
 
-export function findSpotUnderBrush(
+/**
+ * `image` around the brush with its grain averaged away; see-through pixels stay out of the average. The halo of a
+ * soft spot is fainter than freckles or a weave, pixel for pixel, but it is still there when they are gone.
+ */
+function evened(image: SpotHealImage, center: Readonly<{ x: number; y: number }>, half: number, blur: number): SpotHealImage {
+  const { data, width, height } = image;
+  const x0 = Math.max(0, Math.floor(center.x) - half - blur * 2);
+  const y0 = Math.max(0, Math.floor(center.y) - half - blur * 2);
+  const w = Math.min(width, Math.floor(center.x) + half + blur * 2 + 1) - x0;
+  const h = Math.min(height, Math.floor(center.y) + half + blur * 2 + 1) - y0;
+  const out = new Uint8ClampedArray(data);
+  if (w <= 0 || h <= 0) return image;
+  let from = new Float32Array(w * h * 4);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const at = ((y0 + y) * width + x0 + x) * 4;
+    if (data[at + 3] !== 255) continue;
+    const to = (y * w + x) * 4;
+    for (let c = 0; c < 3; c += 1) from[to + c] = data[at + c]!;
+    from[to + 3] = 1;
+  }
+  // Two rounds of a box each way come close to a round, soft average.
+  for (const [length, lines, step, line] of [[w, h, 4, w * 4], [h, w, w * 4, 4], [w, h, 4, w * 4], [h, w, w * 4, 4]] as const) {
+    const to = new Float32Array(from.length);
+    for (let n = 0; n < lines; n += 1) for (let c = 0; c < 4; c += 1) {
+      const start = n * line + c;
+      let sum = 0;
+      for (let k = 0; k < Math.min(blur, length); k += 1) sum += from[start + k * step]!;
+      for (let k = 0; k < length; k += 1) {
+        if (k + blur < length) sum += from[start + (k + blur) * step]!;
+        if (k - blur - 1 >= 0) sum -= from[start + (k - blur - 1) * step]!;
+        to[start + k * step] = sum;
+      }
+    }
+    from = to;
+  }
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const at = (y * w + x) * 4;
+    const to = ((y0 + y) * width + x0 + x) * 4;
+    if (data[to + 3] !== 255) continue;
+    for (let c = 0; c < 3; c += 1) out[to + c] = from[at + c]! / from[at + 3]!;
+  }
+  return { width, height, data: out };
+}
+
+/** Evening out widens a sharp spot as well. Only where the photo itself is off its surroundings' tone all the way out is there a halo. */
+function isHalo(
+  { data, width, height }: SpotHealImage,
+  center: Readonly<{ x: number; y: number }>,
+  radius: number,
+  soft: SpotUnderBrush,
+  sharp: SpotUnderBrush | null,
+): boolean {
+  const sum = [0, 0, 0];
+  let count = 0;
+  for (let y = Math.max(0, Math.floor(center.y - soft.radius)); y < Math.min(height, center.y + soft.radius); y += 1) {
+    for (let x = Math.max(0, Math.floor(center.x - soft.radius)); x < Math.min(width, center.x + soft.radius); x += 1) {
+      if (soft.coverageAt(x, y) < 1 || (sharp?.coverageAt(x, y) ?? 0) > 0 || Math.hypot(x + 0.5 - center.x, y + 0.5 - center.y) < radius) continue;
+      count += 1;
+      for (let c = 0; c < 3; c += 1) sum[c]! += data[(y * width + x) * 4 + c]! - soft.calmAt(x, y, c);
+    }
+  }
+  return count > 0 && Math.max(...sum.map(Math.abs)) / count > MIN_HALO;
+}
+
+/**
+ * The spot under the brush, with its soft surroundings when they reach further than what stands out by itself.
+ * The two looks are separate steps, so that a large dab need not hold up the page for both.
+ */
+export function* seekSpotUnderBrush(
   image: SpotHealImage,
   center: Readonly<{ x: number; y: number }>,
   radius: number,
   /** Whether a repair of this radius has room here. A spot that would need more is only touched. */
   fits: (radius: number) => boolean,
+): Generator<void, SpotUnderBrush | null> {
+  const sharp = findStandingOut(image, center, radius, fits);
+  const blur = Math.round(Math.min(6, radius * 0.2));
+  if (blur < 1) return sharp;
+  yield;
+  const soft = findStandingOut(evened(image, center, Math.ceil(spotUnderBrushWindow(radius)), blur), center, radius, fits, blur, image);
+  return soft && soft.radius > Math.max(radius, sharp?.radius ?? 0) && isHalo(image, center, radius, soft, sharp) ? soft : sharp;
+}
+
+/** The spot under the brush that stands out by itself: enough for the later dabs of a stroke, which the person steers. */
+export function findStandingOut(
+  image: SpotHealImage,
+  center: Readonly<{ x: number; y: number }>,
+  radius: number,
+  /** Whether a repair of this radius has room here. A spot that would need more is only touched. */
+  fits: (radius: number) => boolean,
+  /** Set when `image` is `photo` evened out by this many pixels. */
+  softness = 0,
+  photo = image,
 ): SpotUnderBrush | null {
   const { data, width, height } = image;
   const band = rimBand(radius);
@@ -130,9 +219,9 @@ export function findSpotUnderBrush(
   };
 
   const planes: [Plane, Plane, Plane] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  const residual = (i: number, c: number): number => {
+  const residual = (i: number, c: number, from = data): number => {
     const plane = planes[c]!;
-    return (data[sourceIndex(i) + c] ?? 0) - plane[0] - plane[1] * ((i % side) - cx) - plane[2] * (Math.floor(i / side) - cy);
+    return (from[sourceIndex(i) + c] ?? 0) - plane[0] - plane[1] * ((i % side) - cx) - plane[2] * (Math.floor(i / side) - cy);
   };
   const difference = (i: number): number => Math.max(Math.abs(residual(i, 0)), Math.abs(residual(i, 1)), Math.abs(residual(i, 2)));
 
@@ -203,6 +292,27 @@ export function findSpotUnderBrush(
   const shapes = new Uint8Array(total);
   const visited = new Uint8Array(total);
   const stack = new Int32Array(total);
+  /**
+   * Around the brush a soft spot grows fainter from the start and all the way out. A button or a letter with a speck
+   * on it keeps its tone up to its rim.
+   */
+  const fadesOutward = (size: number, far: number): boolean => {
+    const quarter = (far - radius) / 4;
+    const sum = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    const count = [0, 0, 0];
+    for (let n = 0; n < size; n += 1) {
+      const d = distance[stack[n]!]!;
+      if (d < radius) continue;
+      const part = Math.min(2, Math.floor((d - radius) / quarter));
+      for (let c = 0; c < 3; c += 1) sum[part]![c]! += residual(stack[n]!, c, photo.data);
+      count[part]! += 1;
+    }
+    // All the way round, not a shape that leaves the brush on one side.
+    const middle = radius + quarter * 2;
+    if (count[0]! + count[1]! < Math.PI * (middle * middle - radius * radius) * 0.85 || count.includes(0)) return false;
+    const [first, second, outer] = sum.map((off, part) => Math.max(...off.map(Math.abs)) / count[part]!);
+    return first! > second! * 1.15 && second! > outer! * 1.4;
+  };
   const step = Math.max(1.5, radius * 0.15);
   let spotSize = 0;
   let spotReach = 0;
@@ -254,7 +364,7 @@ export function findSpotUnderBrush(
       }
       if (!closed) { runsOn = true; continue; }
       if (size < 3 || peak < threshold * 1.4) continue;
-      const shape = under >= size * MIN_SHARE ? Shape.Spot : Shape.Touched;
+      const shape = under >= size * MIN_SHARE || fadesOutward(size, far) ? Shape.Spot : Shape.Touched;
       if (shape === Shape.Spot) {
         spotSize += size;
         spotReach = Math.max(spotReach, far);
@@ -268,7 +378,7 @@ export function findSpotUnderBrush(
   if (!grows && !touched) return null;
 
   // The soft edge of a spot fades below what can be told from its surroundings, so go a little past it.
-  const margin = Math.max(2, Math.min(5, Math.sqrt(spotSize / Math.PI) * 0.15));
+  const margin = Math.max(2, Math.min(softness ? 9 : 5, Math.sqrt(spotSize / Math.PI) * (softness ? 0.25 : 0.15)));
   let aimed = false;
   if (grows && !fits(Math.max(radius, spotReach + margin + 1))) {
     grows = false;

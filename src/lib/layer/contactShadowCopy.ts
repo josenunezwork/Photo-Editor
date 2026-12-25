@@ -4,6 +4,6 @@ export const CONTACT_SHADOW_COPY = {
   history: 'Add contact shadow',
   needsLayer: 'Select an unlocked, unclipped pixel layer',
   hiddenLayer: 'Show this layer before adding a contact shadow',
-  needsCutout: 'Use a cutout with room below the subject to add a contact shadow.',
+  needsCutout: 'A contact shadow needs a cutout that stands on something: not high on the wall, and with room below it.',
   unavailable: 'Could not add a contact shadow.',
 };

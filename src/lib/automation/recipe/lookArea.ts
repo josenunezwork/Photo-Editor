@@ -23,6 +23,7 @@ export const LOOK_AREA_LAYER_RULES: Readonly<Record<keyof Layer, LookAreaLayerRu
   id: 'harmless',
   name: 'harmless',
   locked: 'harmless',
+  transparencyLocked: 'harmless',
   collapsed: 'harmless',
   colorLabel: 'harmless',
   sourceProvenance: 'harmless',

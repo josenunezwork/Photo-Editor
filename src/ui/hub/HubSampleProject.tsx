@@ -75,8 +75,7 @@ export function useSampleProject({ beforeRequest, blocked = false, onBusyChange 
     onBusyChange?.(true);
     try {
       const { createSampleProductFiles } = await import('./hubSampleProducts');
-      // A project shows its newest photo first, so handing them over last to first makes the page match this tile.
-      const files = (await createSampleProductFiles()).reverse();
+      const files = await createSampleProductFiles();
       beforeRequest();
       requestDropProject({
         files,

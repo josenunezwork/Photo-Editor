@@ -2,6 +2,7 @@ import { Fragment, useId, useRef, type RefObject } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus2, FolderOpen, FolderPlus, History, ImagePlus, LayoutGrid, ListChecks, MoreHorizontal, Workflow, Palette, Play, Repeat, ScanSearch, SwatchBook, Terminal, type LucideIcon, Send } from 'lucide-react';
+import { ShopReady } from '@/ui/icons/glyphs/place';
 import { CalendarClock } from '@/ui/icons/moreIcons';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Pencil } from '@/ui/icons/toolIcons';
@@ -58,7 +59,7 @@ const ICON = 'h-3.5 w-3.5 shrink-0';
 const ACTION_ICONS: Record<string, LucideIcon> = {
   'continue-project': ArrowRight, 'archive-project': Archive, 'add-current': ImagePlus, 'add-files': FilePlus2,
   'add-folder': FolderPlus, export: Download, 'export-photos': Download, 'saved-context': History,
-  'match-product-list': ListChecks, 'find-duplicates': Copy, 'check-consistency': ScanSearch, destinations: Send, 'run-recipe': Play, 'run-automation': Workflow, 'recipe-history': Repeat, 'brand-kits': SwatchBook,
+  'match-product-list': ListChecks, 'find-duplicates': Copy, 'check-consistency': ScanSearch, 'shop-ready': ShopReady, destinations: Send, 'run-recipe': Play, 'run-automation': Workflow, 'recipe-history': Repeat, 'brand-kits': SwatchBook,
   // The same glyphs their dialogs lead with.
   'save-template': LayoutGrid, 'duplicate-setup': Copy,
   'command-line-copy': Terminal, 'command-line-results': FolderOpen, 'watch-folder': FolderOpen, 'schedule-run': CalendarClock,

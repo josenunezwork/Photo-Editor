@@ -55,7 +55,10 @@ export function TwoUpPane() {
     if (state.activeTabId === before.activeTabId) return;
     const { changeSides, tabId: shownId } = useTwoUpStore.getState();
     const shown = twoUpTabId(before, shownId);
-    if (shown === null || state.activeTabId !== shown || before.activeTabId === null) return;
+    if (shown === null || state.activeTabId !== shown || before.activeTabId === null) {
+      useTwoUpStore.getState().setApart({ x: 0, y: 0 });
+      return;
+    }
     // The canvas still has the view of the photo being left: the tab list changes first.
     const editor = useEditorStore.getState();
     const copy = actionsRef.current?.copyShownPhoto?.();
@@ -274,7 +277,10 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, onDrawn, second, tabId, ti
   const photo = useMemo(() => ({ width, height }), [height, width]);
   const synced = useTwoUpStore((state) => state.synced);
   const own = useTwoUpStore((state) => state.views[tabId]);
-  const linked = useEditorStore(useShallow((state) => (synced && second ? canvasView(state) : null)));
+  const apart = useTwoUpStore((state) => state.apart);
+  const linked = synced && second;
+  // A fitted canvas has no zoom to share: a portrait beside a landscape is fitted to its own half.
+  const canvasLooks = useEditorStore(useShallow((state) => (linked && !state.viewportFollowsCanvas ? canvasView(state) : null)));
   // The same Fit as the canvas, in the same room, so a fitted photo does not move when the canvas comes over.
   const canvasSize = useEditorStore((state) => state.canvasSize);
 
@@ -291,7 +297,7 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, onDrawn, second, tabId, ti
   }, []);
 
   const measured = box !== null && box.width > 0 && box.height > 0;
-  const view = linked ?? restingView(tabId, own);
+  const view = !linked ? restingView(tabId, own) : canvasLooks && { zoom: canvasLooks.zoom, x: canvasLooks.x + apart.x, y: canvasLooks.y + apart.y };
   const viewport = !measured ? null : view ? viewportFromView(view, photo, box)
     : fitToWindowViewport({ canvasSize: { ...canvasSize, ...box }, document: photo });
 
@@ -305,11 +311,14 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, onDrawn, second, tabId, ti
   }) : undefined), [photo, second, tabId]);
 
   const apply = (view: TwoUpView) => {
-    if (linked) moveCanvas(view);
+    if (linked) moveCanvas({ zoom: view.zoom, x: view.x - apart.x, y: view.y - apart.y });
     else useTwoUpStore.getState().setView(tabId, view);
   };
-  const panTo = (from: Viewport, panX: number, panY: number) => {
-    if (box) apply(viewFromViewport({ ...from, ...panWithinReach(from, { panX, panY }, photo, { ...box, dpr: 1 }) }, photo, box));
+  const panTo = (from: Viewport, panX: number, panY: number, alone = false) => {
+    if (!box) return;
+    const next = viewFromViewport({ ...from, ...panWithinReach(from, { panX, panY }, photo, { ...box, dpr: 1 }) }, photo, box);
+    if (alone && canvasLooks) useTwoUpStore.getState().setApart({ x: next.x - canvasLooks.x, y: next.y - canvasLooks.y });
+    else apply(next);
   };
   const zoomTo = (zoom: number) => {
     if (viewport && box) apply(viewFromViewport(zoomViewportAt(viewport, zoom / viewport.zoom, { x: box.width / 2, y: box.height / 2 }), photo, box));
@@ -324,7 +333,7 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, onDrawn, second, tabId, ti
   };
   const setSynced = (next: boolean) => {
     // Unlinking leaves the pane where it is instead of jumping back to an older view.
-    if (!next && linked) useTwoUpStore.getState().setView(tabId, linked);
+    if (!next && viewport && box) useTwoUpStore.getState().setView(tabId, viewFromViewport(viewport, photo, box));
     useTwoUpStore.getState().setSynced(next);
   };
 
@@ -358,7 +367,7 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, onDrawn, second, tabId, ti
       setDragging(true);
     }
     const held = drag.current;
-    if (held?.pointerId === event.pointerId) panTo(held.start, held.start.panX + event.clientX - held.x, held.start.panY + event.clientY - held.y);
+    if (held?.pointerId === event.pointerId) panTo(held.start, held.start.panX + event.clientX - held.x, held.start.panY + event.clientY - held.y, event.shiftKey);
   };
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (drag.current?.pointerId !== event.pointerId) return;
@@ -394,8 +403,9 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, onDrawn, second, tabId, ti
           <img alt="" className="checkerboard pointer-events-none absolute left-0 top-0 max-w-none select-none" decoding="sync" draggable={false} src={preview}
             style={{ width: width * viewport.zoom, height: height * viewport.zoom, transform: `translate(${viewport.panX.toString()}px, ${viewport.panY.toString()}px)` }} />
         ) : null}
-        {viewport && box && second ? <TwoUpSharpPhoto box={box} onDrawn={onDrawn} tabId={tabId} viewport={viewport} /> : null}
+        {/* The copy is as sharp as the photo was when it was left; zoomed since, the newly drawn part goes over it. */}
         {viewport && second ? <ShownPhotoCopy tabId={tabId} viewport={viewport} /> : null}
+        {viewport && box && second ? <TwoUpSharpPhoto box={box} onDrawn={onDrawn} tabId={tabId} viewport={viewport} /> : null}
       </div>
       {viewport && second ? <TwoUpZoomBar onFit={fit} onStep={step} onSync={setSynced} onZoom={zoomTo} synced={synced} zoom={viewport.zoom} /> : null}
     </div>
@@ -421,7 +431,7 @@ function TwoUpZoomBar({ onFit, onStep, onSync, onZoom, synced, zoom }: {
       <button aria-label={COPY.fitLabel} className={text} onClick={onFit} type="button">{COPY.fit}</button>
       <button aria-label={COPY.actualSizeLabel} className={text} onClick={() => onZoom(1)} type="button">100%</button>
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-      <Tooltip content={COPY.sync} side="top">
+      <Tooltip content={COPY.syncTip} side="top">
         <button aria-label={COPY.sync} aria-pressed={synced} className={BUTTON_ICON_TOGGLE} onClick={() => onSync(!synced)} type="button"><Link2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
       </Tooltip>
     </div>

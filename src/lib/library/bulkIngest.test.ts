@@ -2107,8 +2107,8 @@ describe('pooled snapshot reads', () => {
     expect(normalised(pooled.refs)).toEqual(normalised(serial.refs));
     const titles = pooled.refs.map((ref) => ref.title);
     expect(titles).toEqual(rasterSources(30).map((source) => source.file.name.replace('.jpg', '')).filter((name) => name !== 's004'));
-    // Stamped dates strictly rise in input order, even within one millisecond, so "newest first" is its exact reverse.
-    for (const [index, ref] of pooled.refs.entries()) if (index > 0) expect(ref.addedAt).toBeGreaterThan(pooled.refs[index - 1]!.addedAt);
+    // One import, one date: a stable "newest first" then keeps the order the photos came in.
+    expect(new Set(pooled.refs.map((ref) => ref.addedAt)).size).toBe(1);
   });
 
   it('reports progress in order and writes the original batches', async () => {

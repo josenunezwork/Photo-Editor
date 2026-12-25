@@ -9,6 +9,7 @@ import { addAdjustments } from '@/model/AdjustmentArea';
 import { activeLayerOf } from '@/model/Layer';
 import type { HistogramData } from '@/model/Histogram';
 import { useEditorStore } from '@/state/editorStore';
+import { newNodeForPhoto } from '@/lib/effect/patternSize';
 import { requestProgramWarmup } from './programWarmupRequest';
 import { canvasDraftPresent } from './canvasDraftPresence';
 import type { LookPresetPreviewRequest } from './lookPresetPreview';
@@ -34,7 +35,9 @@ export function menuEffectPreviewPreset(
   label: string,
   captureHistogram: () => HistogramData | null | undefined,
 ): OpPreset | null {
-  const node = createNewAdjustmentNode('type' in source ? source.type : source.auto === 'white-balance' ? 'channel-mixer' : 'levels');
+  const type = 'type' in source ? source.type : source.auto === 'white-balance' ? 'channel-mixer' : 'levels';
+  const photo = useEditorStore.getState().document;
+  const node = photo ? newNodeForPhoto(type, photo) : createNewAdjustmentNode(type);
   if (node.type === '3d-lut') return null;
   if ('auto' in source) {
     const histogram = captureHistogram();

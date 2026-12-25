@@ -104,7 +104,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
       : 'Transparent background';
   const previewDetail = backdrop === 'none'
     ? `${COPY.noFill} · Mask only`
-    : `${(previewColor ?? '#ffffff').toUpperCase()} · ${existingMask ? 'Below masked layer' : 'New layer below mask'}`;
+    : `${(previewColor ?? '#ffffff').toUpperCase()} · ${existingMask ? COPY.underPhoto : 'New layer below mask'}`;
 
   function keepBackdrop() {
     if (keep(backdrop === 'none' ? null : backdrop === 'white' ? '#ffffff' : color)) close();

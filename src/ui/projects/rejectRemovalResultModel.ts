@@ -97,12 +97,12 @@ export async function removeRejectedDocumentsInBatches(
 
 export function rejectRemovalSummary(result: RejectRemovalResult): string {
   if (result.stopped) {
-    const base = `Stopped after removing ${countText(result.removed)} of ${countNoun(result.attempted, 'rejected document')}.`;
+    const base = `Stopped after removing ${countText(result.removed)} of ${countNoun(result.attempted, 'rejected photo')}.`;
     if (result.failed.length === 0) return base;
-    return `${base} ${result.failed.length} ${result.failed.length === 1 ? 'document needs attention' : 'documents need attention'}.`;
+    return `${base} ${result.failed.length} ${result.failed.length === 1 ? 'photo needs attention' : 'photos need attention'}.`;
   }
   if (result.failed.length === 0) {
-    return `Removed ${result.removed} ${result.removed === 1 ? 'rejected document' : 'rejected documents'}.`;
+    return `Removed ${countText(result.removed)} ${result.removed === 1 ? 'rejected photo' : 'rejected photos'}.`;
   }
-  return `Removed ${countText(result.removed)} of ${countNoun(result.attempted, 'rejected document')}. ${result.failed.length} ${result.failed.length === 1 ? 'document needs attention' : 'documents need attention'}.`;
+  return `Removed ${countText(result.removed)} of ${countNoun(result.attempted, 'rejected photo')}. ${result.failed.length} ${result.failed.length === 1 ? 'photo needs attention' : 'photos need attention'}.`;
 }

@@ -57,6 +57,7 @@ export const TrimDialog = retryableSurface(async () => ({ default: (await import
 export const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
 export const NewGuideDialog = retryableSurface(async () => ({ default: (await importRareMenuBarDialogs()).NewGuideDialog }), 'New Guide');
 export const FilterDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterDialog')).FilterDialog }), 'Photo Action', 'dialog', { title: null });
+export const FilterGallery = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterGallery')).FilterGallery }), 'All Filters', 'dialog', { widthClass: 'w-[min(820px,calc(100vw-24px))]', rows: 8 });
 export const FilterPreviewHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterPreviewHost')).FilterPreviewHost }), 'Photo Action Preview', 'inline');
 export const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-24px))]', rows: 6, title: 'Open Recent' });
 // Search Commands and the Shape options ask for it through `badgePanelStore`.

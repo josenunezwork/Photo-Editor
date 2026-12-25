@@ -6,6 +6,7 @@ export const BACKGROUND_REPLACEMENT_COPY = {
   mode: 'Backdrop',
   white: 'White',
   color: 'Custom color',
+  underPhoto: 'Under the cut-out photo',
   noFill: 'No backdrop layer',
   customColor: 'Backdrop color',
   continue: 'Choose Backdrop',

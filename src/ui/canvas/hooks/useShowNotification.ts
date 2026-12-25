@@ -2,7 +2,7 @@ import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import {
-  appendActiveNotification, appendNotificationHistory, conditionNotificationPolicy, endFailuresOf, graphicsMemoryPolicy, NOTICE_KINDS, notificationWasUndone, operationNotificationPolicy,
+  appendActiveNotification, appendNotificationHistory, conditionNotificationPolicy, endFailuresOf, graphicsMemoryPolicy, NOTICE_KINDS, noticeIsGathered, notificationWasUndone, operationNotificationPolicy,
   snapshotNotificationDetails, type EditorNotification, type ShowNotification,
 } from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
@@ -26,6 +26,7 @@ export function useShowNotification(documentId: string | null, setToasts: SetNot
     const notification: EditorNotification = {
       ...(action ? { action } : {}), createdAt: Date.now(), id: lastId.current, message, tone, ...resolvedPolicy,
       ...(details?.length ? { details: snapshotNotificationDetails(details) } : {}),
+      ...(noticeIsGathered(message, tone, resolvedPolicy) ? { quiet: true as const } : {}),
     };
     // An exported bug report counts surfaced failures as well as uncaught throws. Display text can name private files,
     // so only a fixed code enters diagnostics.

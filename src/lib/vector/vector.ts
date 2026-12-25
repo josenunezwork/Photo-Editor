@@ -603,21 +603,19 @@ function applyStrokeState(ctx: CanvasRenderingContext2D, stroke: VectorStroke): 
  *
  * A dash of authored length `d` paints `d + 2w` here and should paint `d + w`,
  * so the pattern is authored down by `w` on every dash and up by `w` on every
- * gap: the period is preserved, the painted lengths are exact, and the cap keeps
- * its authored SHAPE — which shortening the width would not.
- *
- * Returns false when a dash is no longer than the cap extension itself. There is
- * no compensation for that: the caller falls back to a centred stroke, which is
- * the wrong alignment but the right geometry, rather than painting a dash whose
- * length is a quarter wrong.
+ * gap: the period is preserved and the painted lengths are exact. False where that cannot be done, which leaves the
+ * dashes to `strokeDashesBesidePath`.
  */
 function applyAlignedStrokeState(ctx: CanvasRenderingContext2D, stroke: VectorStroke): boolean {
   applyStrokeState(ctx, stroke);
   ctx.lineWidth = stroke.width * 2;
 
   if (!stroke.dash) return true;
+  const cap = stroke.cap ?? VECTOR_STROKE_DEFAULT_CAP;
   // A butt cap adds nothing past the dash end, so there is nothing to correct.
-  if ((stroke.cap ?? VECTOR_STROKE_DEFAULT_CAP) === 'butt') return true;
+  if (cap === 'butt') return true;
+  // Half of a round cap at the doubled width is a quarter circle, not a round end.
+  if (cap === 'round') return false;
 
   // Canvas duplicates an odd-length pattern to make it even; doing the same
   // here keeps dash/gap parity stable across repetitions.
@@ -639,6 +637,76 @@ function applyAlignedStrokeState(ctx: CanvasRenderingContext2D, stroke: VectorSt
   ctx.lineDashOffset = stroke.dash.offset + stroke.width / 2;
 
   return true;
+}
+
+/**
+ * Dashes with round ends, and square ones no longer than their stroke is wide: the doubled width draws neither, because
+ * its caps are quarter circles once masked and alone longer than a short dash. Each is drawn as itself at its own width, half a width to either side of the path; the caller's mask then
+ * keeps the side that was asked for.
+ */
+function strokeDashesBesidePath(ctx: CanvasRenderingContext2D, stroke: VectorStroke, path: VectorPath): void {
+  applyStrokeState(ctx, stroke);
+  ctx.setLineDash([]);
+  ctx.lineWidth = stroke.width;
+  const dashes = new Path2D();
+  for (const subpath of flattenVectorPath(path)) {
+    for (const dash of polylineDashes(subpath, stroke.dash!)) {
+      for (const side of [-stroke.width / 2, stroke.width / 2]) {
+        dash.forEach(({ x, y, nx, ny }, index) => {
+          if (index === 0) dashes.moveTo(x + nx * side, y + ny * side);
+          else dashes.lineTo(x + nx * side, y + ny * side);
+        });
+      }
+    }
+  }
+  ctx.stroke(dashes);
+}
+
+interface DashPoint { x: number; y: number; nx: number; ny: number }
+
+/** More dashes than a person can tell apart; past it the rest of the outline stays plain rather than stopping the page. */
+const MAX_DASHES = 20_000;
+
+/** The dashes of one subpath as canvas lays them out, each as its points on the path with the direction across it. */
+function polylineDashes({ closed, points }: FlattenedSubpath, dash: { pattern: number[]; offset: number }): DashPoint[][] {
+  const pattern = dash.pattern.length % 2 === 1 ? [...dash.pattern, ...dash.pattern] : dash.pattern;
+  const period = pattern.reduce((sum, length) => sum + length, 0);
+  if (!(period > 0)) return [];
+  const ring = closed && points.length > 0 ? [...points, points[0]!] : points;
+  let phase = ((dash.offset % period) + period) % period;
+  let index = 0;
+  while (phase >= pattern[index]! && phase > 0) {
+    phase -= pattern[index]!;
+    index = (index + 1) % pattern.length;
+  }
+  let left = pattern[index]! - phase;
+  const dashes: DashPoint[][] = [];
+  let current: DashPoint[] | null = null;
+  for (let at = 1; at < ring.length; at += 1) {
+    const from = ring[at - 1]!, to = ring[at]!;
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    if (length === 0) continue;
+    const dx = (to.x - from.x) / length, dy = (to.y - from.y) / length;
+    const point = (along: number): DashPoint => ({ x: from.x + dx * along, y: from.y + dy * along, nx: -dy, ny: dx });
+    let along = 0;
+    if (index % 2 === 0) (current ??= []).push(point(0));
+    while (left <= length - along) {
+      along += left;
+      if (index % 2 === 0) {
+        current!.push(point(along));
+        dashes.push(current!);
+        current = null;
+        if (dashes.length >= MAX_DASHES) return dashes;
+      }
+      index = (index + 1) % pattern.length;
+      left = pattern[index]!;
+      if (index % 2 === 0) current = [point(along)];
+    }
+    left -= length - along;
+    current?.push(point(length));
+  }
+  if (current && current.length > 1) dashes.push(current);
+  return dashes;
 }
 
 function createRenderCanvas(width: number, height: number): HTMLCanvasElement | null {
@@ -728,16 +796,18 @@ function paintAlignedStroke(
   path: Path2D,
   align: 'inside' | 'outside',
   scratchFor: StrokeScratchV1,
+  geometry: VectorPath,
 ): boolean {
+  const strokeBothSides = (target: CanvasRenderingContext2D) => {
+    if (applyAlignedStrokeState(target, stroke)) target.stroke(path);
+    else strokeDashesBesidePath(target, stroke, geometry);
+  };
+
   if (align === 'inside') {
     ctx.save();
     ctx.clip(path, 'nonzero');
     ctx.globalAlpha = clamp01(stroke.alpha);
-    if (!applyAlignedStrokeState(ctx, stroke)) {
-      ctx.restore();
-      return false;
-    }
-    ctx.stroke(path);
+    strokeBothSides(ctx);
     ctx.restore();
 
     return true;
@@ -754,8 +824,7 @@ function paintAlignedStroke(
 
   // Full alpha in the scratch buffer so `destination-out` removes the interior
   // cleanly; the stroke's own alpha is applied once, on the way back in.
-  if (!applyAlignedStrokeState(scratch.ctx, stroke)) return false;
-  scratch.ctx.stroke(path);
+  strokeBothSides(scratch.ctx);
   scratch.ctx.globalCompositeOperation = 'destination-out';
   scratch.ctx.fill(path, 'nonzero');
   scratch.ctx.globalCompositeOperation = 'source-over';
@@ -828,7 +897,7 @@ function paintShape(ctx: CanvasRenderingContext2D, shape: VectorShape, scratchFo
   // Alignment needs an interior to be aligned against, so the renderer measures
   // for one rather than guessing from the shape kind. A path that encloses no
   // area strokes centred, which is the only weight that stays correct.
-  if (align !== 'center' && pathEnclosesArea(shape.path) && paintAlignedStroke(ctx, shape.stroke, path, align, scratchFor)) {
+  if (align !== 'center' && pathEnclosesArea(shape.path) && paintAlignedStroke(ctx, shape.stroke, path, align, scratchFor, shape.path)) {
     return;
   }
 

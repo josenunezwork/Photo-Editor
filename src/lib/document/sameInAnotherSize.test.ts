@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { createBlankDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+
+import { documentInAnotherSize, planAnotherSize, type GroundFit } from './sameInAnotherSize';
+
+const part = (name: string, x: number, y: number, width: number, height: number) => createRasterLayer({ id: name, name, width, height, offset: { x, y } });
+
+/** A 1600 × 600 banner: words on the left with a button under them, a product on the right, a logo in a corner. */
+const banner = () => ({
+  ...createBlankDocument(1600, 600, 'Banner'),
+  layers: [
+    part('ground', 0, 0, 1600, 600), part('headline', 120, 190, 640, 120), part('button', 120, 380, 240, 80), part('words', 150, 400, 180, 40),
+    part('product', 960, 90, 420, 420), part('logo', 1440, 30, 120, 50),
+  ],
+});
+
+function inSize(width: number, height: number, ground: GroundFit = 'cover', from = banner()) {
+  const plan = planAnotherSize(from, { width, height }, ground, layerDocumentBounds);
+  const next = documentInAnotherSize(from, { width, height }, plan);
+  return { plan, box: Object.fromEntries(next.layers.map((layer) => [layer.id, layerDocumentBounds(layer)])) };
+}
+
+describe('the same picture in another size', () => {
+  it.each([[1080, 1080], [1080, 1350], [1080, 1920], [1920, 1080], [728, 90]])('keeps everything whole, apart and in proportion at %i × %i', (width, height) => {
+    const { box } = inSize(width, height);
+    const { ground, ...rest } = box;
+    expect(ground!.x <= 0 && ground!.y <= 0 && ground!.x + ground!.w >= width - 0.01 && ground!.y + ground!.h >= height - 0.01).toBe(true);
+    for (const layer of banner().layers.slice(1)) {
+      const { h, w, x, y } = rest[layer.id]!;
+      expect(w / h).toBeCloseTo(layer.size.w / layer.size.h, 3);
+      expect(x >= 0 && y >= 0 && x + w <= width && y + h <= height, layer.id).toBe(true);
+    }
+    const apart = (a: string, b: string) => { const p = rest[a]!, q = rest[b]!; return p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y; };
+    for (const [a, b] of [['headline', 'product'], ['headline', 'logo'], ['product', 'logo'], ['button', 'product'], ['headline', 'button']] as const) expect(apart(a, b), a + ' ' + b).toBe(true);
+    // The words stay on their button, and the logo in its corner.
+    expect(rest.words!.x > rest.button!.x && rest.words!.y > rest.button!.y).toBe(true);
+    expect(width - rest.logo!.x - rest.logo!.w).toBeLessThan(width * 0.1);
+    expect(rest.logo!.y).toBeLessThan(height * 0.1);
+  });
+
+  it('stands a banner’s words over its product in a story, and beside it again in a banner', () => {
+    const story = inSize(1080, 1920).box;
+    expect(story.headline!.y).toBeLessThan(story.product!.y);
+    expect(story.headline!.w).toBeGreaterThan(800);
+    const tall = { ...banner(), width: 1080, height: 1920, layers: [
+      part('ground', 0, 0, 1080, 1920), part('headline', 100, 200, 880, 200), part('product', 140, 560, 800, 800), part('button', 340, 1500, 400, 120)] };
+    const wide = inSize(1600, 600, 'cover', tall).box;
+    expect(wide.headline!.x + wide.headline!.w).toBeLessThan(wide.product!.x);
+    expect(wide.button!.y).toBeGreaterThan(wide.headline!.y + wide.headline!.h);
+  });
+
+  it('shows a photo whole with room to fill, or covering the size', () => {
+    const photo = { ...createBlankDocument(1200, 800, 'Photo'), layers: [part('photo', 0, 0, 1200, 800)] };
+    const whole = inSize(1080, 1080, 'whole', photo);
+    expect([whole.box.photo, whole.plan.needsFill]).toEqual([{ x: 0, y: 180, w: 1080, h: 720 }, true]);
+    expect(inSize(1080, 1080, 'cover', photo).plan.needsFill).toBe(false);
+  });
+});

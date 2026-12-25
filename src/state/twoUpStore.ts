@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { useDocumentTabsStore, type DocumentTabsState } from '@/state/documentTabsStore';
 
+export interface TwoUpShift { readonly x: number; readonly y: number }
 /** Where a pane looks: the photo point at the pane's center, as a fraction of the photo, and the zoom. */
 export interface TwoUpView { readonly zoom: number; readonly x: number; readonly y: number }
 
@@ -23,8 +24,10 @@ interface TwoUpState {
   used: boolean;
   /** The tab a person chose for the pane. `twoUpTabId` says which one shows when that tab closes or becomes the canvas. */
   tabId: string | null;
-  /** The pane and the canvas share one zoom and position. */
+  /** The pane and the canvas share one zoom and position, or each its own Fit: what comparing two shots needs, so it starts on. */
   synced: boolean;
+  /** How far the pane looks from the canvas's place while synced, in fractions of the photo: two shots seldom stand exactly alike. */
+  apart: TwoUpShift;
   /** The right half's share of the stage width; `twoUpColumns` keeps both halves usable. */
   share: number;
   /** A tab without a view is fitted to the pane. */
@@ -36,11 +39,13 @@ interface TwoUpState {
   changeSides: (leftTabId: string, view: TwoUpView | null) => void;
   show: (tabId: string) => void;
   setSynced: (synced: boolean) => void;
+  setApart: (apart: TwoUpShift) => void;
   setShare: (share: number) => void;
   setView: (tabId: string, view: TwoUpView | null) => void;
 }
 
 export const TWO_UP_DEFAULT_SHARE = 0.5;
+const TOGETHER: TwoUpShift = { x: 0, y: 0 };
 /** The second half and its splitter in px, on the root element while it stands right of the canvas. */
 export const TWO_UP_WIDTH_VARIABLE = '--two-up-w';
 /** The same while it stands left of the canvas. */
@@ -53,20 +58,22 @@ export const useTwoUpStore = create<TwoUpState>((set) => ({
   canvasOnRight: false,
   used: false,
   tabId: null,
-  synced: false,
+  synced: true,
+  apart: TOGETHER,
   share: TWO_UP_DEFAULT_SHARE,
   views: {},
-  setOpen: (open) => set((state) => ({ open, used: state.used || open, canvasOnRight: open && state.canvasOnRight })),
+  setOpen: (open) => set((state) => ({ open, used: state.used || open, canvasOnRight: open && state.canvasOnRight, apart: TOGETHER })),
   setOpening: (opening) => set({ opening }),
   setSplit: (split) => set({ split }),
   changeSides: (leftTabId, view) => set((state) => {
     const views = { ...state.views };
     if (view) views[leftTabId] = view;
     else delete views[leftTabId];
-    return { tabId: leftTabId, canvasOnRight: !state.canvasOnRight, views };
+    return { tabId: leftTabId, canvasOnRight: !state.canvasOnRight, views, apart: { x: -state.apart.x, y: -state.apart.y } };
   }),
-  show: (tabId) => set({ tabId }),
-  setSynced: (synced) => set({ synced }),
+  show: (tabId) => set({ tabId, apart: TOGETHER }),
+  setSynced: (synced) => set({ synced, apart: TOGETHER }),
+  setApart: (apart) => set({ apart }),
   setShare: (share) => set({ share: Math.min(1, Math.max(0, share)) }),
   setView: (tabId, view) => set((state) => {
     const views = { ...state.views };

@@ -3296,6 +3296,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           onReviewRestore: draftReplacement.beginRestore, onDiscard: draftReplacement.discard }}
         onComposerCompositionChange={changeComposerComposition} draftFocusHandoff={draftFocusHandoff}
         progressive={progressive}
+        onPlaceImage={actions ? file => actions.openImageFile(file, 'place') : undefined}
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
         canAdmitProjectSet={availableSet.availableCount > 0}
         onMakeConsistent={projectScopeId ? () => {

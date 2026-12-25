@@ -531,8 +531,10 @@ The source follows the stroke at the offset you chose and stays available for th
 **Set source** in Tool Options arms the same source gesture for a pointer with no Alt key.
 
 Choose **Spot Healing** to automatically search surrounding texture for each dab at brush
-sizes up to 96 px. Choose **Sampled** for an explicit source; Alt-click or Set source switches
-to this mode, where **Same spot / Aligned** works as it does for Clone. Larger brushes require an explicit source. Every source footprint and its
+sizes up to 384 px. Where nothing nearby fits a large spot, the photo stays as it is and a notice says *Nothing nearby fits
+here. Try Clone or Content-Aware Fill.* A stroke along a scratch that crosses print or an edge takes the scratch off as one
+piece when you let go. Choose **Sampled** for an explicit source; Alt-click or Set source switches
+to this mode, where **Same spot / Aligned** works as it does for Clone. Every source footprint and its
 Poisson boundary must be opaque. The sample-source control chooses **This layer** or **All layers**;
 All layers still reads the active layer for the destination tone.
 
@@ -541,7 +543,7 @@ its **tone** into the surrounding destination pixels through a harmonic correcti
 The membrane uses signed linear-light corrections while source texture stays at full resolution.
 Use similar surrounding tone; hard edges may need a different source or Clone.
 
-The Size control, status chip and cursor all show the actual repair diameter, up to 192 px.
+The Size control, status chip and cursor all show the actual repair diameter, up to 384 px, or 192 px with **Sampled**.
 The ring need not be larger than the mark: a click that covers a good part of a small spot repairs all of it, a little past the ring if need be. Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced, and has no Hardness slider; spacing is fixed for continuous overlap.
 
 One completed stroke commits one **Healing brush** History entry. Undo restores the exact original

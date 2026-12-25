@@ -1,11 +1,11 @@
 import { freeExportName } from '@/lib/export/exportedNames';
 import { exportTargetFileName } from '@/lib/export/exportSizePresets';
 import {
-  quickExportSizeForTarget, saveLastExportPreset, type QuickExportFile, type QuickExportPreset, type QuickExportSize,
+  quickExportSizeForTarget, saveLastExportPreset, type ExportPrint, type QuickExportFile, type QuickExportPreset, type QuickExportSize,
 } from '@/lib/export/quickPresets';
 import { exportBatchEncodingLabel, exportBatchOutcomeMessage, isExportRefusalReason } from './exportBatchCopy';
 import type { ExportFileDescriptor } from './exportFormatSetModel';
-import type { ExportRunRecord } from './exportWorkspaceModel';
+import { pixelSuffix, type ExportRunRecord } from './exportWorkspaceModel';
 
 /** The size to use again. `askedScale`: what was asked before the format's longest side made it smaller for this one photo. */
 function sizeOf(target: ExportFileDescriptor, scope: ExportRunRecord['scope'], askedScale: number | undefined): QuickExportSize {
@@ -17,7 +17,11 @@ function sizeOf(target: ExportFileDescriptor, scope: ExportRunRecord['scope'], a
 
 /** Remembers a run as Last used with all its files, whichever of them were sent first or again; files left out are not repeated. */
 export function rememberExportRun(run: ExportRunRecord, documentName: string | undefined, replacementEpoch: number,
-  { askedScale, wantedQuality }: { askedScale?: number; wantedQuality?: number }): void {
+  { askedScale, wantedQuality, print, repeated }: {
+    askedScale?: number; wantedQuality?: number; print?: ExportPrint | null;
+    /** The files Last used holds, when this run repeated them: a small photo makes fewer, the next one makes them all again. */
+    repeated?: readonly QuickExportFile[];
+  }): void {
   const targets = run.targets.filter((_, index) => run.files[index]?.decision !== 'omit');
   const first = targets[0];
   if (!first || run.completed === 0) return;
@@ -30,8 +34,8 @@ export function rememberExportRun(run: ExportRunRecord, documentName: string | u
   const metadata = targets.find((target) => target.metadata)?.metadata;
   saveLastExportPreset({
     ...main, id: 'last-used', name: 'Last used', metadataPolicy: first.metadataPolicy ?? 'strip-location',
-    fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes, wantedQuality,
-    scope: run.scope, bitDepth: first.bitDepth, ...(files.length > 1 ? { files } : {}),
+    fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes, wantedQuality, ...print,
+    scope: run.scope, bitDepth: first.bitDepth, ...(repeated && repeated.length > files.length ? { files: [...repeated] } : files.length > 1 ? { files } : {}),
   }, run.documentId !== null && metadata ? { documentId: run.documentId, replacementEpoch, values: metadata } : undefined);
 }
 
@@ -54,9 +58,10 @@ export function repeatedExportSizes(files: readonly RepeatedFile[]): RepeatedFil
 
 /** Quick Export of several files; null when only one is left. No file takes a name already exported. */
 export function planRepeatedExport(
-  preset: QuickExportPreset, scaleOf: (preset: QuickExportPreset) => number, name: string, taken: ReadonlyMap<string, string>,
+  preset: QuickExportPreset, scaleOf: (preset: QuickExportPreset) => number, longEdge: number, name: string, taken: ReadonlyMap<string, string>,
 ): { files: (RepeatedFile & { fileName: string })[]; progress: (tried: number) => string; refused: (reason: string | undefined) => boolean; outcome: (sent: number, reason?: string) => string } | null {
-  const files = repeatedExportFiles(preset, scaleOf);
+  const files = repeatedExportFiles(preset, scaleOf).map((file) => ({ ...file,
+    suffix: pixelSuffix(file.suffix, 'pixels' in file.size && file.size.kind === 'square' ? file.size.pixels : Math.max(1, Math.round(longEdge * file.scale))) }));
   if (files.length < 2) return null;
   const sizes = repeatedExportSizes(files).length;
   const named = (value: string) => files.map((file) => ({ ...file, fileName: exportTargetFileName(value, file.format, file, sizes) }));

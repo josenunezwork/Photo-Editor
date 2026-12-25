@@ -6,17 +6,19 @@ import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
 import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
 import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
 import { createTextSourceHistory } from './textSourceHistory';
 import { createVectorSourceHistory, rasterizedShapeReplay } from './vectorSourceHistory';
+import { createMaskRoom } from './maskRoom';
 import { canGrowVectorLayer } from './vectorTileChange';
 import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
+import { newNodeForPhoto } from '@/lib/effect/patternSize';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { conflictLayerOpacityDraft, layerOpacityWitness, ownsLayerOpacityDraft, type ActiveLayerOpacityDraft, type LayerOpacityDraft, type LayerOpacityBeginResult, type LayerOpacityResult, type LayerOpacityToken } from './layerOpacityDraft';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
@@ -137,7 +139,7 @@ import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, createNewAdjustmentNode, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
+import { createAdjustmentNode, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelColumnId, PanelDockPanelId } from '@/lib/shell/panelDock';
@@ -169,6 +171,7 @@ import type { ReadableText } from '@/lib/text/readableText';
 import type { PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
 import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
+import { cleanCutoutEdges, cutoutEdgeBytes } from './cutoutEdgeWrite';
 import { canReplaceBackground, planNewBackground, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
@@ -2730,6 +2733,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return false;
   };
 
+  const maskRoom = createMaskRoom({
+    getDocument: () => get().document,
+    getBridge: () => get().resourceBridge,
+    admitted: (beforeDocument, afterDocument) => admitDocumentByteGrowth({ beforeDocument, afterDocument, historyBytes: get().history.estimatedMemoryBytes }).admitted,
+  });
+
   const admitSourceHistoryOrWarn = (
     layer: Layer,
     additionalCommandHistoryBytes: number,
@@ -4087,7 +4096,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
   const runPointTextPlacement = (document: Document, layer: Layer, label: string,
     target: Readonly<{ x: number; y: number; w: number; h: number }>, operation: PointTextPlacementOperation): boolean => {
-    if (!layer.text || !get().resourceBridge || !pointTextPlacementEligibleV1(layer, layer.text, pointTextHasClippedDependentsV1(layer, document.layers))) return false;
+    if (!layer.text || !get().resourceBridge || !pointTextPlacementEligibleV1(layer, pointTextHasClippedDependentsV1(layer, document.layers))) return false;
     const source = get();
     const bridge = source.resourceBridge;
     const methods = bridge && { copy: bridge.copyLayerChecked, restore: bridge.restoreLayerChecked,
@@ -4121,6 +4130,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     options?: Pick<DocumentMutationOptions, 'coalesceKey'>,
   ): void => {
     if (after === before) return;
+    after = maskRoom.give(before, after);
     // A keyed run merges into its first entry, which keeps undoing to the document before the run.
     const resolved = resolveGestureUndoOptions<Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>>(options);
     const undoDocument = resolved?.undoDocument ?? before;
@@ -4133,6 +4143,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       do: () => setDocumentFromCommand(after, undefined, afterSelectedLayerIds),
       undo: () => setDocumentFromCommand(undoDocument, undefined, undoSelectedLayerIds),
     };
+    maskRoom.follow(command, undoDocument, after);
     attachOperatorHistoryRecipeMintWitnessV1(command, before, after, mint);
     if (resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
     executeCommand(command, resolved);
@@ -4573,7 +4584,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (
       result.command !== expectedCommand
       || !documentBefore
-      || (publishedCommandsByDocument.get(documentBefore) ?? commandsUnderViewChange.get(documentBefore)) !== expectedCommand
+      // Redo publishes the command's own result, which can be another object than the one first published.
+      || ((publishedCommandsByDocument.get(documentBefore) ?? commandsUnderViewChange.get(documentBefore)) !== expectedCommand
+        && completedDocumentCommandWitnesses.get(expectedCommand)?.after !== documentBefore)
     ) {
       return Object.freeze({ code: 'refused', reason: 'not-top' });
     }
@@ -6974,11 +6987,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const node = createNewAdjustmentNode(type);
+      const node = newNodeForPhoto(type, before);
       const label = opDisplayLabel(type);
       const added = addAdjustments(before, layer.id, [node]);
       if (!added.ok) return tellRefusedEdit(added.message);
-      const after = added.document;
+      const after = maskRoom.give(before, added.document);
       const command: Command = {
         icon: 'adjustment',
         label: 'Add ' + label,
@@ -6991,6 +7004,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           set({ effectSoloTarget: null, selectedEffectId: null });
         },
       };
+      maskRoom.follow(command, before, after);
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, false));
       executeCommand(command);
     },
@@ -7467,7 +7481,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
 
           const sourceSize = layerSourceSize(current);
-          const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h);
+          const room = get().resourceBridge ? textBoxRoomV1(current, document.layers, document) : undefined;
+          const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
           return { ...current, text: 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next };
         }),
       );
@@ -7624,7 +7639,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
               ...(request.layout.caps !== undefined ? { caps: request.layout.caps } : {}),
               } : {}),
-            }, size.w, size.h) : keepTextLinesInPlace(layer.text, replayed.text);
+            }, size.w, size.h, get().resourceBridge ? textBoxRoomV1(layer, document.layers, document) : undefined) : keepTextLinesInPlace(layer.text, replayed.text);
             // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.
             const keptY = request.layout?.y;
             if (request.layout && get().resourceBridge) finalText = pointTextAtDraftOriginV1(layer, document.layers, finalText, request.layout);
@@ -7916,7 +7931,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const beforeSelectedLayerIds = [...get().selectedLayerIds];
       const beforeEditTarget = get().activeEditTarget;
       const beforeSelectedEffectId = get().selectedEffectId;
-      const node = createNewAdjustmentNode(type);
+      const node = newNodeForPhoto(type, before);
       const label = opDisplayLabel(type);
       const layer = createAdjustmentLayer({
         name: label,
@@ -7978,9 +7993,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const current = document ? findLayerEffect(document, layerId, nodeId) : null;
       if (current && adjustmentUnavailable(current)) return;
       runDocumentCommand(effectActionHistoryLabel(current?.enabled ? 'Hide' : 'Show', current), (document) =>
-        updateEffect(document, layerId, nodeId, (node) => (
+        maskRoom.give(document, updateEffect(document, layerId, nodeId, (node) => (
           adjustmentUnavailable(node) ? node : { ...node, enabled: !node.enabled }
-        )),
+        ))),
+        maskRoom.redo, maskRoom.undo,
       );
     },
     setAdjustmentArea: (layerId, nodeId, to) => {
@@ -8022,7 +8038,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     setEffectStackEnabled: (layerId, enabled) => {
       runDocumentCommand(
         enabled ? 'Show adjustments' : 'Hide adjustments',
-        (document) => setEffectStackEnabledValue(document, layerId, enabled),
+        (document) => maskRoom.give(document, setEffectStackEnabledValue(document, layerId, enabled)),
+        maskRoom.redo, maskRoom.undo,
       );
     },
     deleteEffect: (layerId, nodeId) => {
@@ -8138,7 +8155,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!draft) return effectDraftRefusal(token);
       const ownerAdmissionGeneration = effectAdmissionGeneration;
       const after = get().document!;
-      const committed = committedRevisionAfterPreview(after, draft.before);
+      const committed = maskRoom.give(draft.before, committedRevisionAfterPreview(after, draft.before));
       const beforeNode = findLayerEffect(draft.before, draft.layerId, draft.nodeId);
       const afterNode = findLayerEffect(after, draft.layerId, draft.nodeId);
       // Taps that came back to where their run began are not an edit: the run's step goes, as a drag's would.
@@ -8175,6 +8192,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
       };
       const undoDocument = joinStepKeyRun(command, before, selectedLayerIds);
+      maskRoom.follow(command, undoDocument, committed);
+      const narrowMask = maskRoom.redo(before, committed);
       try {
         completedDocumentCommandWitnesses.set(command, {
           before: undoDocument, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
@@ -8184,6 +8203,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         pushCompletedCommand(command, undefined, committed, after, selectedLayerIds, draft);
       } catch { /* Pre-publication failure leaves the exact draft available for recovery. */ }
       if (effectCommitReceipts.has(token)) return { status: 'committed', undoReady: effectCommitIsCurrent(token) };
+      narrowMask();
       if (get().effectDraft === draft && ownsEffectDraft(draft, get())) return { status: 'refused' };
       retainEffectConflict(draft, draft.before.id, draft.replacementEpoch, ownerAdmissionGeneration);
       return effectDraftRefusal(token);
@@ -8230,19 +8250,23 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const after = taken ? { ...replaced, selection: null } : replaced;
       if (!admitDocumentGrowthOrWarn(source, after)) return false;
       const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
+      const { ground } = target ?? {}, edges = target?.edges?.() ?? [], oldGround = backdrop && ground ? createId('replaced-ground') : null;
       const chosen = layer.id === source.activeLayerId;
       const afterTarget: ActiveEditTarget | null = coverage ? { kind: 'mask', layerId: layer.id } : chosen ? state.activeEditTarget : null;
       const afterSelected = chosen ? state.selectedLayerIds : [layer.id];
       const releaseMask = (bridge: LayerResourceBridge) => { if (layer.type === 'raster') bridge.deleteMask(layer.id); else bridge.disposeLayer(layer.id); };
       if (get().document !== source || get().resourceBridge !== expectedBridge) return false;
 
+      let restoreEdges: ((live: LayerResourceBridge) => void) | null = null, groundKept = false;
       executeCommand({
         label,
-        memoryBytes: coverage?.data.byteLength ?? 0,
+        memoryBytes: (coverage?.data.byteLength ?? 0) + cutoutEdgeBytes(edges) + (oldGround && ground ? ground.size.w * ground.size.h * 8 : 0),
+        dispose: disposeBackups(oldGround ? [oldGround] : undefined),
         do: () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The backdrop source is unavailable.');
           let maskAttempted = false;
+          restoreEdges = null;
           try {
             if (backdrop) bridge.createLayer(backdrop, fill);
             if (coverage) {
@@ -8250,8 +8274,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               bridge.createMask(layer, 1);
               (bridge.uploadMaskTopDown ?? bridge.uploadMask)(layer.id, coverage.width, coverage.height, coverage.data);
             }
+            restoreEdges = cleanCutoutEdges(bridge, edges);
+            if (oldGround && ground && !groundKept) bridge.copyLayer(ground.id, oldGround);
+            groundKept = true;
             if (get().resourceBridge !== bridge) throw new Error('The backdrop backing store changed.');
           } catch (error) {
+            restoreEdges?.(bridge);
             if (maskAttempted) {
               try { releaseMask(bridge); } catch { /* Preserve the install failure. */ }
             }
@@ -8260,17 +8288,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             }
             throw error;
           }
+          if (oldGround && ground) bridge.disposeLayer(ground.id);
           setDocumentFromCommand(after, undefined, afterSelected, afterTarget);
           if (taken) set({ droppedSelection: { documentId: source.id, selection: taken } });
         },
         undo: () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The backdrop backing store is unavailable.');
+          restoreEdges?.(bridge);
           if (coverage) releaseMask(bridge);
           if (backdrop) bridge.disposeLayer(backdrop.id);
+          if (oldGround && ground) bridge.replaceLayer(oldGround, ground.id);
           setDocumentFromCommand(source, undefined, state.selectedLayerIds, state.activeEditTarget);
         },
-      });
+      }, taken && !backdrop && layer.type === 'raster' ? { maskOrigin: { layerId: layer.id, before: source, fromSelection: true } } : undefined);
       return get().document === after;
     },
     selectFromActiveLayerMask: (mode, signal, layerId) => selectFromLayer('mask', layerId ?? null, mode, signal),
@@ -8420,13 +8451,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       executeCommand: (command, options) => executeCommand(command, options),
       publishCommandDocument: (document) => setDocumentFromCommand(document),
       admitDocumentGrowthOrWarn,
-      roomForMask: (document, layer) => {
-        const bridge = get().resourceBridge;
-        const { w, h } = layerSourceSize(layer);
-        if (!layer.vector || !bridge?.effectReach || !canGrowVectorLayer(bridge) || (w >= document.width && h >= document.height)) return null;
-        const reach = bridge.effectReach(layer.effects, document);
-        return reach > 0 ? growShapeLayer(layer, layer.vector, document, bridge.maxTextureSize ?? Infinity, reach) : null;
-      },
+      roomForMask: maskRoom.roomForMask,
       maskPropertiesDraft: { ...modelDraft, begin: (layerId) => modelDraft.begin(layerId, null) },
     }), createLayerPropertyDraftSlice({
       get,

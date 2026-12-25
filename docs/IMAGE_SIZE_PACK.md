@@ -1,7 +1,8 @@
 # Prepare Image Sizes
 
 Open **File → Prepare Image Sizes…**, or choose **Prepare Image Sizes…** from
-the Project Hub. You do not need an open document.
+the Project Hub. You do not need an open document. For the picture that is open,
+with its text and layers, use **Image → Same in Another Size…**; the dialog links to it.
 
 Choose your photos once, enter each size's name and exact width and height in
 pixels, and turn on **Standard color (sRGB)** if that describes

@@ -102,13 +102,15 @@ interface ExportQueuePanelProps {
   /** Essentials' simple form: the active size's Scale, Width and Height, without the queue around them. */
   simple?: boolean;
   showDimensions?: boolean;
+  /** Stands at the end of the line under the size field. */
+  sizeAction?: ReactNode;
   /** The file is a square with the whole photo inside; null when it takes the photo's own shape. */
   square?: { size: number; max: number; notice: string | null; onChange: (size: number) => void; onClamp: (typed: number, committed: number) => void } | null;
   /** Switches between the two shapes, keeping the long side. */
   onSquare?: (square: boolean) => void;
 }
 
-export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limitNote = null, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher, simple = false, showDimensions = true, square = null, onSquare }: ExportQueuePanelProps) {
+export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limitNote = null, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher, simple = false, showDimensions = true, sizeAction, square = null, onSquare }: ExportQueuePanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const removalFocusRef = useRef<RemovalFocusIntent | null>(null);
   // Why a typed size was moved into range; shown while that field still holds the number.
@@ -259,7 +261,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
             {dimensionText(square?.size ?? dimensions.width!, square?.size ?? dimensions.height!)}
           </output>
         </div> : null}
-        {dimensionsAvailable ? <ExportOptionsDisclosure title={EXPORT_FLOW_COPY.moreSizes}>
+        {dimensionsAvailable ? <div className="relative"><ExportOptionsDisclosure title={EXPORT_FLOW_COPY.moreSizes}>
           <div className="space-y-1 [&_label>span:first-child]:min-w-[4.5rem]">
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative}
@@ -281,7 +283,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
               onCommit={(value) => { setSizeNotice(null); if (square) square.onChange(Math.round(value)); else if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleForSide(source.height, value, savable) }); }}
             />
           </div>
-        </ExportOptionsDisclosure> : <>
+        </ExportOptionsDisclosure>{sizeAction ? <div className="absolute right-0 top-3.5">{sizeAction}</div> : null}</div> : <>
           {/* No pixel size to show: Scale is the only size that can still be set. */}
           <DraftNumberInput
             disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}

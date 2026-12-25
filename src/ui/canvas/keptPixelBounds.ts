@@ -1,0 +1,26 @@
+import type { Compositor } from '@/engine/Compositor';
+import type { Layer } from '@/model/Layer';
+
+type Box = ReturnType<Compositor['readLayerPixelBounds']>;
+interface Known { readonly box: Box; readonly revision: number; readonly texture: object; readonly generation: number }
+
+/**
+ * The box of a layer's visible pixels. Measuring it makes the page wait until the graphics card has drawn everything asked
+ * for before, and a photo that has just come back has all its pixels on the way: seconds on a busy computer. So the box
+ * measured before the photo was left is kept, and taken over once, while the change of photos still holds off every edit:
+ * the pixels read back from the local page are the ones that were written there.
+ */
+export function keepPixelBounds(compositor: Compositor, photosAreChanging: () => boolean): (layer: Layer) => Box {
+  const known = new Map<string, Known>();
+  return (layer) => {
+    const texture = compositor.resources.getTexture(layer.id);
+    if (!texture) return compositor.readLayerPixelBounds(layer);
+    const revision = compositor.getSourceRevision(layer.id);
+    const generation = texture.storageMutationGeneration;
+    const before = known.get(layer.id);
+    if (before?.revision === revision && before.texture === texture && before.generation === generation) return before.box;
+    const box = before?.revision === revision && before.texture !== texture && photosAreChanging() ? before.box : compositor.readLayerPixelBounds(layer);
+    known.set(layer.id, { box, revision, texture, generation });
+    return box;
+  };
+}

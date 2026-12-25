@@ -1,9 +1,10 @@
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { reserveProjectName } from '@/lib/library/projectNames';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { operationNotificationPolicy, saveFailedPolicy, saveOperation, saveRecoveredPolicy, saveStorageFullPolicy, shownEverywhere, type NotificationAction, type NotificationPolicy } from '@/lib/platform/notifications';
+import { noticesAreGathered, operationNotificationPolicy, saveFailedPolicy, saveOperation, saveRecoveredPolicy, saveStorageFullPolicy, shownEverywhere, type NotificationAction, type NotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
+import { provideSaveAll } from '@/lib/shell/saveAllPort';
 import type { Document } from '@/model/Document';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { createId } from '@/model/Layer';
@@ -21,6 +22,8 @@ import { queuePhotoSave } from './savePhotoQueue';
 import { photoWhileOpen } from './savePhotoWhileOpen';
 
 export { pendingPhotoSave } from './savePhotoQueue';
+
+provideSaveAll(async () => (await import('./saveAllPhotos')).saveAllPhotos());
 
 type SavePorts = Pick<CanvasActions, 'captureLibrarySnapshot' | 'snapshotComposite' | 'showToast'> & {
   /** Takes the photo as it is at this moment; nothing done afterwards changes what it stores. */
@@ -77,7 +80,8 @@ export async function saveCurrentDocument(actions: CurrentSavePorts, editorReady
 function saveBlockedBy(document: Document, editorReady: () => boolean = () => true): 'hub' | 'edit' | null {
   const state = useEditorStore.getState();
   const tabs = useDocumentTabsStore.getState();
-  if (state.hubOpen) return 'hub';
+  // Save All goes through the tabs behind Projects as well: the pixels are there, only not on screen.
+  if (state.hubOpen && !noticesAreGathered()) return 'hub';
   return state.document !== document || state.effectDraft || state.opacityDraft || tabs.transitioning || tabs.automationLease
     || tabs.automationIsolation || !editorReady() ? 'edit' : null;
 }

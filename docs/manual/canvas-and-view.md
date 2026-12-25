@@ -301,7 +301,8 @@ one can be seen.
   Move tool; every other tool passes the pointer straight through to the canvas.
 - The grab zone is 6 screen pixels either side of the line.
 - A guide moves from where you caught it, and lands on a whole pixel. A click alone never moves it.
-- **Double-click** a guide with the Move tool to open **Guides** on its position, ready to type a new one.
+- **Double-click** a guide with the Move tool to open **Guides** on its position, ready to type a new one. `+10` or `*2` counts
+  from where the guide is.
 - A label beside the pointer shows the position, or what letting go would do. Dragging a guide **outside the
   document bounds**, or back onto its ruler, reads *Release to delete* and deletes it.
 - Focus a guide (Tab, or click it with the Move tool) and use the arrow keys: **←/→** for a vertical

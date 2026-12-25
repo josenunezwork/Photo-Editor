@@ -6,12 +6,12 @@ import type { WHATS_NEW_DAY } from '@/ui/layout/menuBar/whatsNewStore';
 
 import type { WhatsNewTry } from './tryWhatsNew';
 import {
-  ArrowPicture, BadgePicture, BrushesPicture, DragOutPicture, HealPicture, LayoutPicture, MendPicture, PanelsPicture, SameEditsPicture, SearchPicture,
-  SharpPicture, SpecksPicture, TextStylesPicture, TwoUpPicture, type WhatsNewPicture,
+  ArrowPicture, BadgePicture, DragOutPicture, HealPicture, KeysPicture, LargestFilePicture, LayoutPicture, MendPicture, SameEditsPicture, SearchPicture,
+  SharpPicture, ShopReadyPicture, SpecksPicture, TextStylesPicture, TwoUpPicture, type WhatsNewPicture,
 } from './whatsNewPictures';
 
 /** What a person wants to do. The page shows the groups in this order. */
-const GROUPS = ['Repair', 'Cut Out', 'Text and Badges', 'Layouts', 'Arrange', 'Paint', 'Export and Share', 'Adjust', 'Find Your Way'] as const;
+const GROUPS = ['Repair', 'Cut Out', 'Text and Badges', 'Layouts', 'Arrange', 'Export and Share', 'Adjust', 'Find Your Way'] as const;
 
 interface WhatsNewRow {
   readonly id: string;
@@ -39,6 +39,21 @@ const MOST_ROWS = 15;
  * it within one press of Try It. A fix, a faster start or a tidier panel is not: it goes in the changelog alone.
  */
 const WHATS_NEW = [
+  {
+    id: 'shop-ready', group: 'Cut Out', title: 'Make Shop-Ready', short: 'shop-ready photos', day: '2026-12-25', picture: ShopReadyPicture,
+    sentence: 'One step puts a product straight, on a white square, with a soft shadow.',
+    tryIt: async (app) => { await app.showPhoto(); await app.run('editor.image.make-shop-ready'); },
+  },
+  {
+    id: 'largest-file', group: 'Export and Share', title: 'Fits the File Size', short: 'exports that fit a file size', day: '2026-12-25', picture: LargestFilePicture,
+    sentence: 'Type the largest file a website takes, and the best quality that fits is found for you.',
+    tryIt: async (app) => { await app.showPhoto(); await app.run('editor.file.export-as'); },
+  },
+  {
+    id: 'photoshop-keys', group: 'Find Your Way', title: 'Keys You Already Know', day: '2026-12-25', picture: KeysPicture,
+    sentence: 'Photoshop’s keys for filling, cutting, blend modes and many more work here too.',
+    tryIt: async (app) => { await app.showPhoto(); await app.run('editor.help.keyboard-shortcuts'); },
+  },
   {
     id: 'new-from-photos', group: 'Layouts', title: 'New from Photos', short: 'layouts', day: '2026-12-24', picture: LayoutPicture,
     sentence: 'Put two, three or four photos into one picture, or show a before and an after.',
@@ -96,21 +111,6 @@ const WHATS_NEW = [
     id: 'two-up', group: 'Arrange', title: 'Two Photos at Once', day: '2026-12-24', picture: TwoUpPicture,
     sentence: 'See two photos side by side, and drag a layer from one to the other.',
     tryIt: async (app) => { await app.showTwoPhotos(); if (!useTwoUpStore.getState().open) await app.run('editor.view.toggle-two-up'); },
-  },
-  {
-    id: 'panels', group: 'Arrange', title: 'Panels Your Way', day: '2026-12-24', picture: PanelsPicture,
-    sentence: 'In Pro, drag a panel by its name to where you want it, or hide the ones you never use.',
-    tryIt: async (app) => {
-      await app.showPhoto();
-      if (useEditorStore.getState().experienceMode !== 'pro') await app.run('editor.view.use-pro-workspace');
-      app.showPanels();
-      await app.run('editor.window.focus-layers-panel');
-    },
-  },
-  {
-    id: 'brushes', group: 'Paint', title: 'Brushes You Can See', day: '2026-12-24', picture: BrushesPicture,
-    sentence: 'See the stroke each brush makes, in your color, before you pick one.',
-    tryIt: async (app) => { await app.showPhoto(); if (await app.run('tool:brush')) await app.openOptionsList('brush-tips'); },
   },
   {
     id: 'drag-out', group: 'Export and Share', title: 'Drag the Photo Out', day: '2026-12-24', picture: DragOutPicture, isHere: canDragFileOut,

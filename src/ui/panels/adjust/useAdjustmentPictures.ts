@@ -35,7 +35,7 @@ function useExamples(): Examples | null {
 }
 
 /** Closes in on a layer that covers only part of the photo, but no nearer than half of it: past that the small copy blurs. */
-function pictureFrame(document: Document): AdjustmentPictureFrame {
+export function pictureFrame(document: Document): AdjustmentPictureFrame {
   const layer = activeLayerOf(document);
   const ratio = TILE.width / TILE.height;
   const widest = Math.min(document.width, document.height * ratio);

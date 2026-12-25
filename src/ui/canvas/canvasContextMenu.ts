@@ -19,7 +19,7 @@ export interface CanvasContextPoint {
 export const CANVAS_ASK_COMMAND_ID = 'editor.window.agent-run';
 
 export type CanvasContextIcon =
-  | 'actual' | 'arrange' | 'ask' | 'canvas' | 'center' | 'copy' | 'crop' | 'delete' | 'deselect' | 'duplicate' | 'fill' | 'fit' | 'group'
+  | 'actual' | 'arrange' | 'ask' | 'behind' | 'canvas' | 'center' | 'copy' | 'crop' | 'delete' | 'deselect' | 'duplicate' | 'fill' | 'fit' | 'group'
   | 'hide' | 'invert' | 'layers' | 'lock' | 'mask' | 'modify' | 'new' | 'outline' | 'paste' | 'position' | 'refine' | 'replace'
   | 'flip-h' | 'flip-v' | 'reselect' | 'rotate-left' | 'rotate-right' | 'rulers' | 'select-all' | 'snap' | 'subject' | 'text' | 'transform';
 
@@ -41,6 +41,7 @@ const ARRANGE: Row = {
     { id: 'editor.layer.move-layer-to-bottom', label: 'Move to Bottom' },
   ],
 };
+const BEHIND: Row = { id: 'editor.layer.put-behind', icon: 'behind', label: 'Put Behind…', when: 'usable' };
 const DUPLICATE: Row = { id: 'editor.layer.duplicate-layer', icon: 'duplicate', label: 'Duplicate' };
 const DELETE: Row = { id: 'editor.layer.delete-layer', icon: 'delete', label: 'Delete Layer', danger: true };
 const CENTER: Row = { id: 'editor.layer.center-layer-in-canvas', icon: 'center', label: 'Center in Canvas' };
@@ -70,16 +71,16 @@ const CANVAS_CONTEXT_ROWS: Record<CanvasThing['kind'], readonly Row[]> = {
     COPY, PASTE, null,
     ASK, PICK,
   ],
-  layer: [TRANSFORM, DUPLICATE, ARRANGE, HIDE, null, SUBJECT, DESELECT, COPY, PASTE, ...LAYER_END],
+  layer: [TRANSFORM, DUPLICATE, ARRANGE, BEHIND, HIDE, null, SUBJECT, DESELECT, COPY, PASTE, ...LAYER_END],
   text: [
-    { action: 'edit-text', icon: 'text', label: 'Edit Text' }, TRANSFORM, DUPLICATE, ARRANGE, HIDE, null,
+    { action: 'edit-text', icon: 'text', label: 'Edit Text' }, TRANSFORM, DUPLICATE, ARRANGE, BEHIND, HIDE, null,
     CENTER, { id: 'editor.layer.copy-text-content', icon: 'copy', label: 'Copy Text' }, DESELECT, ...LAYER_END,
   ],
   shape: [
-    TRANSFORM, DUPLICATE, ARRANGE, HIDE, null,
+    TRANSFORM, DUPLICATE, ARRANGE, BEHIND, HIDE, null,
     CENTER, { id: 'editor.layer.vector-path-to-selection', icon: 'outline', label: 'Select Its Outline', when: 'unselected' }, DESELECT, ...LAYER_END,
   ],
-  group: [TRANSFORM, DUPLICATE, ARRANGE, HIDE, { id: 'editor.layer.ungroup-layer', icon: 'group', label: 'Ungroup' }, null, DESELECT, COPY, PASTE, ...LAYER_END],
+  group: [TRANSFORM, DUPLICATE, ARRANGE, BEHIND, HIDE, { id: 'editor.layer.ungroup-layer', icon: 'group', label: 'Ungroup' }, null, DESELECT, COPY, PASTE, ...LAYER_END],
   adjustment: [DUPLICATE, ARRANGE, HIDE, null, DESELECT, COPY, PASTE, ...LAYER_END],
   layers: [
     TRANSFORM, { id: 'editor.layer.duplicate-selected-layers', icon: 'duplicate', label: 'Duplicate' },

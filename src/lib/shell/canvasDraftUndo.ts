@@ -46,8 +46,8 @@ interface CanvasDragPort {
   readonly drop: () => void;
 }
 
-/** Transform Selection's box and an open cut-out can stand over a path the tools have not finished, so each keeps its own steps. */
-type CanvasDraftOwner = 'tools' | 'transform-selection' | 'cutout-mend';
+/** Transform Selection's box, an open cut-out and Refine Edge's hair brush can stand over a path the tools have not finished, so each keeps its own steps. */
+type CanvasDraftOwner = 'tools' | 'transform-selection' | 'cutout-mend' | 'hair-brush';
 
 interface OwnedDraft {
   port: CanvasDraftPort | null;
@@ -71,6 +71,7 @@ const owned: Record<CanvasDraftOwner, OwnedDraft> = {
   tools: { port: null, draft: null, steps: [] },
   'transform-selection': { port: null, draft: null, steps: [] },
   'cutout-mend': { port: null, draft: null, steps: [] },
+  'hair-brush': { port: null, draft: null, steps: [] },
 };
 let dragPort = null as CanvasDragPort | null;
 /** Points and boxes Undo took, oldest first. A new edit or a new draft step clears them, as it clears Redo. */

@@ -89,7 +89,11 @@ export interface ShapeLayerGrowth {
   readonly rect: RectShape;
 }
 
-/** Room for `next` where it, or its effects `reach` past it, paint past its layer; null when they do not, or when there is no room to give. */
+/**
+ * Room for `next` where it, or its effects `reach` past it, paint past its layer; null when they do not, or when there is no room to give.
+ * A layer of 1024 pixels or more gets an eighth of its length extra on every side where that fits: widening it is the
+ * slowest step of a drag, and a drag that goes on would soon need it again.
+ */
 export function growShapeLayer(layer: Layer, next: VectorContent, document: Pick<Document, 'width' | 'height'>, maxTextureSize: number, reach = 0): ShapeLayerGrowth | null {
   const { w, h } = layerSourceSize(layer);
   const own: RectShape = { x: 0, y: 0, w, h };
@@ -100,7 +104,9 @@ export function growShapeLayer(layer: Layer, next: VectorContent, document: Pick
   const onPhoto = canvas && overlap(paint, canvas);
   // As large as the photo round the layer: what a shape had when every one was as large as the photo.
   const around = overlap(paint, { x: (w - document.width) / 2, y: (h - document.height) / 2, w: document.width, h: document.height });
-  for (const [reach, most] of [[paint, photo], [onPhoto, 2 * photo], [around, 4 * photo]] as const) {
+  const spare = Math.floor(Math.max(w, h) / 8 / STEP) * STEP;
+  const roomy = spare > 0 ? { x: paint.x - spare, y: paint.y - spare, w: paint.w + 2 * spare, h: paint.h + 2 * spare } : null;
+  for (const [reach, most] of [[roomy, photo], [paint, photo], [onPhoto, 2 * photo], [around, 4 * photo]] as const) {
     if (!reach) continue;
     const need = unionRect(own, reach);
     const x = Math.floor(need.x / STEP) * STEP || 0, y = Math.floor(need.y / STEP) * STEP || 0;

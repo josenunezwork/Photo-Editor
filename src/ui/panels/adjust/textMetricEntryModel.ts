@@ -2,7 +2,7 @@ import type { Document } from '@/model/Document';
 import { findLayerById, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import { tryNormalizeTextUpdate } from '@/state/textStateHelpers';
-import { planPointTextLayerV1 } from '@/lib/text/pointTextSourcePlan';
+import { planPointTextLayerV1, textBoxRoomV1 } from '@/lib/text/pointTextSourcePlan';
 
 type Editor = ReturnType<typeof useEditorStore.getState>;
 export type TextMetric = 'boxWidth' | 'boxHeight' | 'x' | 'y' | 'fontSize' | 'lineHeight' | 'letterSpacing'
@@ -127,18 +127,20 @@ export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value
   if (bounded === textMetricValue(layer, field)) return 'unchanged';
   const size = layerSourceSize(layer);
   const patch: Partial<TextContent> = { [field]: bounded };
-  const requested = tryNormalizeTextUpdate(text, patch, size.w, size.h);
+  const room = before.resourceBridge ? textBoxRoomV1(layer, before.document.layers, before.document) : size;
+  const requested = tryNormalizeTextUpdate(text, patch, size.w, size.h, room);
   const baseline = tryNormalizeTextUpdate(text, {}, size.w, size.h);
   if (!requested.ok || !baseline.ok) return 'refused';
   // Compare the effective normalized dimension before a companion can turn point text into a box.
   if ((field === 'boxWidth' && requested.text.boxWidth === (baseline.text.boxWidth ?? size.w))
     || (field === 'boxHeight' && requested.text.boxHeight === (baseline.text.boxHeight ?? size.h))) return 'unchanged';
   if (sameFields(requested.text, baseline.text)) return 'unchanged';
-  const needsCompanion = (field === 'boxWidth' && text.boxHeight === undefined)
+  // Words that only have a width go on having no height of their own.
+  const needsCompanion = (field === 'boxWidth' && text.boxHeight === undefined && text.boxWidth === undefined)
     || (field === 'boxHeight' && text.boxWidth === undefined);
-  if (field === 'boxWidth' && text.boxHeight === undefined) patch.boxHeight = size.h;
+  if (field === 'boxWidth' && needsCompanion) patch.boxHeight = size.h;
   if (field === 'boxHeight' && text.boxWidth === undefined) patch.boxWidth = size.w;
-  const candidate = needsCompanion ? tryNormalizeTextUpdate(text, patch, size.w, size.h) : requested;
+  const candidate = needsCompanion ? tryNormalizeTextUpdate(text, patch, size.w, size.h, room) : requested;
   if (!candidate.ok) return 'refused';
   if (needsCompanion && sameFields(candidate.text, baseline.text)) return 'unchanged';
   const sourcePlan = planPointTextLayerV1(layer, candidate.text, before.document.layers);

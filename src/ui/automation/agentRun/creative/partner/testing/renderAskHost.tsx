@@ -15,6 +15,7 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CreativePartnerWorkspaceHost } from '@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost';
+import '@/test/askLateModules';
 import { renderStrict } from './renderStrict';
 
 type AskHostPresentation = ComponentProps<typeof CreativePartnerWorkspaceHost>['presentation'];

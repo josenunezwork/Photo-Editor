@@ -26,20 +26,30 @@ export async function acquireDocumentResourceVisit(renderer: Compositor): Promis
   return release;
 }
 
+/** Each one read holds a strip of at most 16 MB, and a photo with a few edits has several to read. */
+const PAGES_READ_AT_ONCE = 3;
+
 /** Loads the photo's own layers before the copies History keeps, and returns the copies that did not load. */
 async function loadDocumentPages(renderer: Compositor, document: Document): Promise<readonly string[]> {
   const layerIds = new Set(document.layers.map(layer => layer.id));
   const ids = documentResourceIds(renderer, document);
+  const waiting = [...ids.filter(id => layerIds.has(id)), ...ids.filter(id => !layerIds.has(id))];
   const unloaded: string[] = [];
-  for (const id of [...ids.filter(id => layerIds.has(id)), ...ids.filter(id => !layerIds.has(id))]) {
-    try {
-      await renderer.resources.hydrateLayerResource(id);
-      historyCopyLoaded(renderer, id);
-    } catch (error) {
-      if (!historyCopyMayWait(renderer, document, id, error)) throw error;
-      unloaded.push(id);
+  const failures: unknown[] = [];
+  const loadNext = async (): Promise<void> => {
+    for (let id = waiting.shift(); id !== undefined && failures.length === 0; id = waiting.shift()) {
+      try {
+        await renderer.resources.hydrateLayerResource(id);
+        historyCopyLoaded(renderer, id);
+      } catch (error) {
+        if (historyCopyMayWait(renderer, document, id, error)) unloaded.push(id);
+        else failures.push(error);
+      }
     }
-  }
+  };
+  // Every read has ended before a failure is passed on, so that the caller's clean-up finds nothing still on its way.
+  await Promise.all(Array.from({ length: PAGES_READ_AT_ONCE }, loadNext));
+  if (failures.length > 0) throw failures[0];
   return unloaded;
 }
 

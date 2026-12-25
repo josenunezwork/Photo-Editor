@@ -7,7 +7,7 @@ import { loadProjectDocumentSnapshot, saveProjectDocumentSnapshotAtIdV1 } from '
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { saveStorageFullPolicy, type NotificationAction, type NotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
-import { createDocument, type Document } from '@/model/Document';
+import { createBlankDocument, createDocument, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -305,4 +305,26 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
     expect(await stored(1)).toEqual({ value: 70, picture: 70, revision: back.revision });
     expect(showToast).not.toHaveBeenCalled();
   });
+});
+
+// 2026-12-25: nine edited photos had to be saved tab by tab; one that fails must not be reported as saved.
+it('Save All goes through every unsaved photo, names the one that failed, and comes back', async () => {
+  const tabs = ['A', 'B', 'C'].map((title) => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, title), { dirty: title !== 'B' });
+    return { id: title, kind: 'document' as const, title, dirty: title !== 'B', session: useEditorStore.getState().captureDocumentSession() };
+  });
+  useDocumentTabsStore.setState({ tabs: tabs as never, activeTabId: 'C', busy: false, transitioning: false });
+  const visited: string[] = [];
+  const showToast = vi.fn();
+  const actions = {
+    showToast, saveProject: vi.fn(),
+    switchDocumentTab: vi.fn(async (id: string) => { visited.push(id); useDocumentTabsStore.setState({ activeTabId: id }); }),
+    saveCurrentDocument: vi.fn(async () => useDocumentTabsStore.getState().activeTabId === 'C'),
+  };
+  const { saveAllPhotos } = await import('./saveAllPhotos');
+  const result = await saveAllPhotos(undefined, () => actions);
+  expect(result.saved.map(({ title }) => title)).toEqual(['C']);
+  expect(result.left.map(({ title }) => title)).toEqual(['A']);
+  expect(visited).toEqual(['A', 'C']);
+  expect(showToast.mock.lastCall?.slice(0, 2)).toEqual(['1 photo saved. Not saved, and still open: “A”.', 'error']);
 });

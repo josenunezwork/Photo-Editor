@@ -30,6 +30,8 @@ export interface AskReferencePillProps {
   readonly route?: AskReferenceRoute;
   /** Offers the three uses under the pill; each tap reports its use and the composer writes the sentence. */
   readonly onUse?: (use: AskReferenceUse) => void;
+  /** Which uses to offer; left out, all of them. */
+  readonly uses?: readonly AskReferenceUse[];
   /** The use last chosen, shown pressed. */
   readonly use?: AskReferenceUse | null;
 }
@@ -41,7 +43,7 @@ const TILE = 'relative block h-9 w-9 shrink-0 overflow-hidden rounded bg-input a
  * tile with the file's name while the size is read, then the thumbnail, name and size. Keeping one instance across
  * that change is what stops the pill from arriving twice; the composer must render it in one place for both states.
  */
-export function AskReferencePill({ state, name, previewUrl, width, height, unused, disabled, onRemove, route, onUse, use = null }: AskReferencePillProps) {
+export function AskReferencePill({ state, name, previewUrl, width, height, unused, disabled, onRemove, route, onUse, uses = ASK_REFERENCE_USES, use = null }: AskReferencePillProps) {
   const rowRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLSpanElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
@@ -124,7 +126,7 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
         words into the box; while the box is busy the uses refuse the tap but stay in place. */}
     {showUses ? <div role="group" aria-label={ASK_REFERENCE_DROP_COPY.usesLabel} data-ask-reference-uses="true" className="flex min-w-0 flex-wrap items-center gap-1 px-3 pt-1">
       <span aria-hidden="true" className="shrink-0 text-[11px] leading-4 text-muted">{ASK_REFERENCE_DROP_COPY.usesLead}</span>
-      {ASK_REFERENCE_USES.map(option => <button key={option} type="button" data-ask-reference-use={option} aria-pressed={use === option}
+      {uses.map(option => <button key={option} type="button" data-ask-reference-use={option} aria-pressed={use === option}
         aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onUse?.(option); }}
         className="btn btn-ghost focus-ring ask-focus-ring mo-press inline-flex h-6 shrink-0 items-center rounded-full px-2 text-[12px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary">
         {ASK_REFERENCE_DROP_COPY.uses[option].label}</button>)}

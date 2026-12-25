@@ -7,6 +7,7 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { REFINEMENT_START_RADII } from '@/lib/selection/refinementStartRadii';
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
 import { SelectionRefinementPreview } from './SelectionRefinementPreview';
+import { HairBrush } from './HairBrush';
 import { EdgeRefinementArea } from './EdgeRefinementArea';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
@@ -33,7 +34,9 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
   const previewStatusId = useId();
   const saveReasonId = useId();
   const currentRadius = view.radii[view.kind];
-  const blocked = view.applied ? null : refinementApplyBlockedReason(view.kind, currentRadius);
+  const hair = view.kind === 'edge' ? view.hair : null;
+  const blocked = view.applied ? null : hair ? (hair.some((stroke) => !stroke.take) ? null : COPY.hairEmpty)
+    : refinementApplyBlockedReason(view.kind, currentRadius);
   // aria-disabled, not disabled: a pressed Repeat turns itself off (busy) and must keep focus.
   const applyReasonId = view.applied ? null
     : blocked !== null ? reasonId
@@ -66,7 +69,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
             ))}
           </div>
         </div>
-        <div className="space-y-1.5">
+        {hair ? <HairBrush onSubmit={submit} strokes={hair} view={view} workflow={workflow} /> : <div className="space-y-1.5">
           <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef} onSubmit={submit}
             value={currentRadius} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
           <div onKeyDown={(event) => {
@@ -78,7 +81,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
               onChange={(radius) => workflow.change(view.token, view.kind, radius)}
               value={Number.isFinite(currentRadius) ? Math.min(1024, Math.max(0, currentRadius)) : 0} />
           </div>
-        </div>
+        </div>}
         {view.kind === 'edge' && <EdgeRefinementArea workflow={workflow} view={view} />}
         <div className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center gap-2">
@@ -90,7 +93,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
             options={(Object.keys(COPY.views) as RefinementViewMode[]).map((mode) => ({ value: mode, label: COPY.views[mode] }))} />
         </div>
         {previewFailed ? <p id={previewStatusId} className="text-[11px] text-secondary">{COPY.previewFailed}</p> : null}
-        {view.ready && blocked ? <p id={reasonId} className="text-[11px] text-secondary">{blocked}</p> : null}
+        {view.ready && blocked ? <p id={reasonId} className={hair ? 'sr-only' : 'text-[11px] text-secondary'}>{blocked}</p> : null}
         {saveReason ? <p id={saveReasonId} className={message ? 'sr-only' : 'text-[11px] text-secondary'}>{saveReason}</p> : null}
         <p role="status" aria-live="polite" aria-atomic="true" className="text-[11px] text-secondary empty:hidden">{message ?? ''}</p>
       </div>

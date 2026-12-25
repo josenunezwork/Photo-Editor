@@ -24,6 +24,8 @@
 // Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { SHARED_EDIT_SOURCE_PATHS } from './chunk-policy-shared-edits';
+
 // ── 1. Module Lookup Types ───────────────────────────────────────────────────
 
 export interface ChunkPolicyModuleInfo {
@@ -118,6 +120,7 @@ export const WORK_RECOVERY_SOURCE_PATHS = Object.freeze([
  * `import()`. The search words have their own chunk because Ask reads them and must not load the palette for them.
  */
 export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
+  ...SHARED_EDIT_SOURCE_PATHS,
   'menu-rare-badges': [
     'src/lib/badge/badgeColors.ts',
     'src/lib/badge/badgeDesigns.ts',
@@ -127,6 +130,9 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/badges/BadgePanel.tsx',
     'src/ui/badges/makeBadge.ts',
   ],
+  'menu-rare-back-to-original': ['src/ui/projects/photosBackToOriginal.ts'],
+  'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
+  'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts'],
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
@@ -134,8 +140,15 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/shop-ready-lazy/shopReadyCopy.ts',
     'src/ui/canvas/shop-ready-lazy/shopReadyRun.ts',
   ],
+  'menu-rare-shop-ready-project': [
+    'src/ui/projects/shop-ready-lazy/ProjectShopReadyDialog.tsx',
+    'src/ui/projects/shop-ready-lazy/offscreenShopReady.ts',
+    'src/ui/projects/shop-ready-lazy/projectShopReadyCopy.ts',
+    'src/ui/projects/shop-ready-lazy/projectShopReadyRun.ts',
+  ],
   // The Add adjustment list shows plain names until they are stored.
   'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
+  'menu-rare-filter-gallery': ['src/ui/dialogs/FilterGallery.tsx', 'src/ui/dialogs/filterGalleryPictures.ts'],
   // The font button shows its font without them.
   'menu-rare-fonts': ['src/lib/shell/fontCatalogList.ts', 'src/lib/shell/fontShelf.ts', 'src/ui/panels/FontList.tsx', 'src/ui/panels/adjust/textPreviewFrame.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
@@ -222,13 +235,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
   // The top bar holds the seat; the picture in it arrives after the photo.
-  'menu-rare-paste-adjustments': [
-    'src/lib/effect/copiedAdjustments.ts',
-    'src/ui/canvas/photoVersionPictures.ts',
-    'src/ui/dialogs/PasteAdjustmentsDialog.tsx',
-    'src/ui/dialogs/pasteAdjustments.ts',
-    'src/ui/dialogs/pasteAdjustmentsCopy.ts',
-  ],
   'menu-rare-drag-out': [
     'src/ui/canvas/hooks/dragOutFile.ts',
     'src/ui/layout/PhotoDragOut.tsx',
@@ -309,6 +315,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
+  'menu-rare-another-size': [
+    'src/lib/document/sameInAnotherSize.ts',
+    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
+    'src/ui/canvas/another-size-lazy/anotherSize.ts',
+    'src/ui/canvas/another-size-lazy/copy.ts',
+  ],
   'menu-rare-whats-new': [
     'src/ui/whatsNew/WhatsNewDialog.tsx',
     'src/ui/whatsNew/tryWhatsNew.ts',
@@ -338,7 +350,6 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/lib/platform/imageSizeLimitCopy.ts',
   'src/lib/platform/recoveryResourcePoolSize.ts',
   'src/lib/shell/runProgressTitle.ts',
-  'src/tools/paint/spotHeal.ts',
   'src/ui/automation/shared/EditorCommandRegistry.tsx',
 ] as const;
 
@@ -420,6 +431,8 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/shaders/ops/shadowsHighlights.ts',
   'src/engine/shaders/ops/maskedGaussianBlur.ts',
   'src/engine/backdropReplacementPreview.ts',
+  'src/engine/drawArea.ts',
+  'src/engine/entryPhotoPart.ts',
   'src/engine/gl/displayPyramid.ts',
   'src/engine/gl/draftDownsample.ts',
   'src/engine/gl/separableResample.ts',
@@ -462,7 +475,11 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/pictureRest.ts',
   'src/lib/shell/photoKeyboard.ts',
   'src/lib/shell/toolOptionControls.ts',
+  'src/lib/text/fontPresence.ts',
   'src/model/Histogram.ts',
+  'src/tools/paint/brush.ts',
+  'src/tools/paint/quickMaskStroke.ts',
+  'src/tools/paint/spotHeal.ts',
   'src/ui/projects/projectImportResultCopy.ts',
 ] as const);
 
@@ -627,7 +644,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/toolSizeLimits.ts',
   'src/lib/shell/viewportZoom.ts',
   'src/lib/shell/viewportZoomNavigation.ts',
-  'src/lib/text/fontPresence.ts',
   'src/lib/text/pointTextSourcePlan.ts',
   'src/lib/text/readableText.ts',
   'src/lib/text/text.ts',
@@ -688,7 +704,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/layerStyleSlice.ts',
   'src/state/slices/layerThumbnailSlice.ts',
   'src/state/slices/photoFrameSlice.ts',
-  'src/state/slices/presetSlices.ts',
+  'src/state/slices/presetSlices.ts', 'src/state/slices/putLayerBehind.ts',
   'src/state/slices/quickMaskSlice.ts',
   'src/state/slices/recentFilesSlice.ts',
   'src/state/slices/selectionSlices.ts',
@@ -699,10 +715,11 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/textSourceHistory.ts',
   'src/state/textStateHelpers.ts',
   'src/state/textStyleLayer.ts',
-  'src/tools/paint/brush.ts',
+  'src/state/transformAgain.ts',
+  'src/state/transparencyLock.ts',
   'src/tools/paint/brushTip.ts',
   'src/tools/paint/gradient.ts',
-  'src/tools/paint/quickMaskStroke.ts',
+  'src/tools/paint/strokeSelectionClip.ts',
   'src/tools/select/wandPreviewScheduler.ts',
   'src/ui/canvas/CanvasActionsContext.tsx',
   'src/ui/canvas/overlay/canvasCornerSeats.ts',
@@ -1023,69 +1040,7 @@ export const IMAGE_ENGINE_CORE_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/generalImage/sources/workerRefusalReasons.ts',
 ] as const);
 
-/** Reached only through `import()`: the program task, the canvas host, role methods and recorded batches. */
-export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
-  'src/automationRuntime/generalImage/catalogueFramePlacement.ts',
-  'src/automationRuntime/generalImage/criticClaimCheck.ts',
-  'src/automationRuntime/generalImage/generalImagePaidJournalCopy.ts',
-  'src/automationRuntime/generalImage/generalImageProgramTask.ts',
-  'src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts',
-  'src/automationRuntime/generalImage/generalImageRememberedProgram.ts',
-  'src/automationRuntime/generalImage/graphicPrintDispatch.ts',
-  'src/automationRuntime/generalImage/layerBlameAblation.ts',
-  'src/automationRuntime/generalImage/layerProgramFindings.ts',
-  'src/automationRuntime/generalImage/layerProgramFlow.ts',
-  'src/automationRuntime/generalImage/paidPatchCache.ts',
-  'src/automationRuntime/generalImage/plannerGenerativeAdmission.ts',
-  'src/automationRuntime/generalImage/removalLeftStanding.ts',
-  'src/automationRuntime/generalImage/secondDraftRepeat.ts',
-  'src/lib/automation/generalImage/assetPlacement.ts',
-  'src/lib/automation/generalImage/catalogueLayerRunner.ts',
-  'src/lib/automation/generalImage/colorRegionQuery.ts',
-  'src/lib/automation/generalImage/failureBrief.ts',
-  'src/lib/automation/generalImage/feasibilityClassifier.ts',
-  'src/lib/automation/generalImage/graphicFidelity.ts',
-  'src/lib/automation/generalImage/graphicPrintRoute.ts',
-  'src/lib/automation/generalImage/graphicSubstrate.ts',
-  'src/lib/automation/generalImage/graphicSurfaceReference.ts',
-  'src/lib/automation/generalImage/layerProgramAutomation.ts',
-  'src/lib/automation/generalImage/layerProgramKeep.ts',
-  'src/lib/automation/generalImage/layerProgramOverlay.ts',
-  'src/lib/automation/generalImage/layerProgramRepair.ts',
-  'src/lib/automation/generalImage/layerSourceTiling.ts',
-  'src/lib/automation/generalImage/localRemovalShadow.ts',
-  'src/lib/automation/generalImage/markGroundingConfirmation.ts',
-  'src/lib/automation/generalImage/markResidue.ts',
-  'src/lib/automation/generalImage/markSegmentGrounding.ts',
-  'src/lib/automation/generalImage/objectShadowGrounding.ts',
-  'src/lib/automation/generalImage/operationPlanRunner.ts',
-  'src/lib/automation/generalImage/operationSceneFacts.ts',
-  'src/lib/automation/generalImage/overlayHalo.ts',
-  'src/lib/automation/generalImage/overlayInkCoverage.ts',
-  'src/lib/automation/generalImage/overlayStrokeMatte.ts',
-  'src/lib/automation/generalImage/paidRemovalBrief.ts',
-  'src/lib/automation/generalImage/paidRescueApplicability.ts',
-  'src/lib/automation/generalImage/productReviewRegion.ts',
-  'src/lib/automation/generalImage/projectMethodSynthesis.ts',
-  'src/lib/automation/generalImage/projectRoleBatch.ts',
-  'src/lib/automation/generalImage/projectRoleMethodLibrary.ts',
-  'src/lib/automation/generalImage/projectRoleMethodMemory.ts',
-  'src/lib/automation/generalImage/referenceLookMatch.ts',
-  'src/lib/automation/generalImage/removalProductCover.ts',
-  'src/lib/automation/generalImage/residueMatte.ts',
-  'src/lib/automation/generalImage/roleProgramReplayChecks.ts',
-  'src/lib/automation/generalImage/scatteredSpecks.ts',
-  'src/lib/automation/generalImage/sceneModel.ts',
-  'src/lib/automation/generalImage/sceneModelBuilder.ts',
-  'src/lib/automation/generalImage/sceneModelProtocol.ts',
-  'src/lib/automation/generalImage/verificationDossier.ts',
-  'src/lib/automation/generalImage/wholePhotoScaleWorkerClient.ts',
-  'src/ui/canvas/agent/generalImage/generalImageCanvasHost.ts',
-  'src/ui/canvas/agent/generalImage/generalImageNativeAdjustmentStage.ts',
-  'src/ui/canvas/agent/generalImage/generalImageNativeStage.ts',
-  'src/ui/canvas/agent/generalImage/generalImageNativeStagePlan.ts',
-  'src/ui/canvas/agent/generalImage/generalImageNativeStageResources.ts',
-] as const);
+export { IMAGE_ENGINE_PROGRAM_SOURCE_PATHS } from './image-engine-program-paths';
 
 /** Set-only files outside the collection folders. */
 export const IMAGE_ENGINE_COLLECTION_SOURCE_PATHS = Object.freeze([
@@ -1243,6 +1198,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportSizeFit.ts',
   'src/ui/dialogs/lastExportFiles.ts',
   'src/ui/dialogs/useWhiteEdge.ts',
+  'src/ui/dialogs/ExportPaperRow.tsx',
+  'src/ui/dialogs/ExportSizeTabs.tsx',
   'src/ui/dialogs/useExportSizeFit.ts',
   'src/ui/dialogs/exportChoiceFile.ts',
   'src/ui/dialogs/useExportPreviewDetail.ts',

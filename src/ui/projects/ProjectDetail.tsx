@@ -282,7 +282,7 @@ import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { getProjectVersionInspectionRequest, subscribeProjectVersionInspectionRequest, consumeProjectVersionInspectionRequest } from './projectVersionInspectionRequest';
 import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
-import { removeRejectedDocumentsInBatches, type RejectRemovalResult } from './rejectRemovalResultModel';
+import { rejectRemovalSummary, removeRejectedDocumentsInBatches, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { openProjectPhotoTab } from './openProjectPhotoTab';
@@ -381,6 +381,7 @@ const ProjectContextReturnMount = retryableSurface(async () => (await import('@/
 
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates, 'dialog', { widthClass: 'w-[min(440px,calc(100vw-2rem))]', rows: 4 });
 
+const ProjectShopReadyDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/shop-ready-lazy/ProjectShopReadyDialog')).ProjectShopReadyDialog }), PROJECT_DETAIL_COPY.shopReady, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-2rem))]', rows: 6 });
 const ConsistencyDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/consistency/ConsistencyDialog')).ConsistencyDialog }), PROJECT_DETAIL_COPY.checkConsistencyShort, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-2rem))]', rows: 6 });
 
 const UnreadablePhotosNotice = retryableSurface(async () => ({ default: (await import('@/ui/projects/unreadable-photos/UnreadablePhotosNotice')).UnreadablePhotosNotice }), UNREADABLE_PHOTOS_COPY.tiles, 'inline');
@@ -869,6 +870,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const duplicatesOpen = duplicateReview?.id === project.id;
   const [consistencyCheck, setConsistencyCheck] = useState<{ projectId: string; selectedIds: readonly string[] } | null>(null);
   const consistencyOpen = consistencyCheck?.projectId === project.id;
+  const [shopReady, setShopReady] = useState<{ projectId: string; refIds: readonly string[] } | null>(null);
   const [contextOpenFor, setContextOpenFor] = useState<string | null>(null);
   const [savedContextFor, setSavedContextFor] = useState<string | null>(null);
   const contextOpen = contextOpenFor === project.id;
@@ -1450,6 +1452,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     rename: photoRename.begin,
     rate: rateGridPhoto,
     flag: flagGridPhoto,
+    remove: photos => { selection.requestRemoval(captureProjectDocumentTargets(photos)); },
   });
   const marqueeRef = useProjectGridMarquee({
     // While Ask's drafts are on the grid a tick means Keep All includes the photo, so a box must not appear to change it.
@@ -2288,7 +2291,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       });
       if (request.current()) {
         setRemoveRejectsOpen(false);
-        setRejectRemovalResult(result);
+        if (result.failed.length > 0 || result.stopped || !actions) setRejectRemovalResult(result);
+        else actions.showToast(rejectRemovalSummary(result), 'success');
+        // With no reject left, their filter would show an empty page in place of the photos that stay.
+        if (result.failed.length === 0 && !result.stopped && photoQuery.query.flag === 'reject') photoQueryChangeRef.current({ flag: 'any' });
       }
     } catch {
       if (request.current()) {
@@ -3348,7 +3354,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const editor = useEditorStore.getState();
     const unsaved = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
     // The dialog names photos with unsaved edits and waits for the look ledger; one click never skips either.
-    if (photoLookSnapshot.status !== 'ready' || quickExportDocuments.some(ref => unsaved.has(ref.id))) { openDialog(); return; }
+    if (photoLookSnapshot.status !== 'ready' || project.documents.some(ref => unsaved.has(ref.id) && (ref.flag !== 'reject' || quickExportDocuments.includes(ref)))) { openDialog(); return; }
     const review = quickExportCode.catalogueQuickExport({
       projectId: project.id,
       documents: quickExportDocuments,
@@ -3461,6 +3467,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
       detail: duplicatesRefusal ?? undefined, refused: duplicatesRefusal !== null,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDuplicateReview(project); },
+    },
+    {
+      key: 'shop-ready', label: PROJECT_DETAIL_COPY.shopReady, dataAttribute: 'data-project-shop-ready-open',
+      detail: working || ingestBusy ? PROJECT_BUSY_REFUSAL : hasPhotos ? PROJECT_DETAIL_COPY.shopReadyDetail : PROJECT_DETAIL_COPY.shopReadyNeedsPhotos,
+      refused: working || ingestBusy || !hasPhotos,
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setShopReady({ projectId: project.id, refIds: [] }); },
     },
     {
       key: 'check-consistency', label: PROJECT_DETAIL_COPY.checkConsistency, dataAttribute: 'data-project-check-consistency',
@@ -4085,6 +4097,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {duplicatesOpen && duplicateReview ? <Suspense fallback={null}>
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
+      </Suspense> : null}
+      {shopReady?.projectId === project.id ? <Suspense fallback={null}>
+        <ProjectShopReadyDialog project={project} refIds={shopReady.refIds} notify={actions?.showToast} onClose={() => setShopReady(null)} />
       </Suspense> : null}
       {consistencyOpen && consistencyCheck ? <Suspense fallback={null}>
         <ConsistencyDialog project={project} selectedIds={consistencyCheck.selectedIds} askAvailable={__AGENT_RUNS__}
@@ -4829,6 +4844,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           subset.begin(ids, selection.ids.size - visibleSelectedCount, opener);
         }}
         onRename={() => photoRename.begin(captureSelectedDocuments())}
+        onBackToOriginal={() => {
+          const request = actions && selection.reserveWork();
+          if (request) void import('./photosBackToOriginal').then(m => m.photosBackToOriginal(project, captureSelectedDocuments(), request.current, actions.showToast))
+            .catch(() => actions.showToast(PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed, 'error')).finally(request.finish);
+        }}
         enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount} shown={visibleDocuments.length}
         busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onSelectShown={() => selection.selectShown(visibleDocuments)}
@@ -4851,6 +4871,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
         onClearProductDetails={() => selection.run({ kind: 'clear-product' }, captureSelectedDocuments())}
         onMakeConsistent={openMethods}
+        onShopReady={() => {
+          rememberDialogOpener(selectionTriggerRef.current);
+          setShopReady({ projectId: project.id, refIds: captureSelectedDocuments().map(ref => ref.id) });
+        }}
         onCheckConsistency={() => {
           rememberDialogOpener(selectionTriggerRef.current);
           setConsistencyCheck({ projectId: project.id, selectedIds: captureSelectedDocuments().map(ref => ref.id) });

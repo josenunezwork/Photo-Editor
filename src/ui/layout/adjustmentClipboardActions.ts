@@ -17,6 +17,14 @@ export function copyAdjustmentsOnScreen(showToast: ShowNotification | undefined,
     () => showToast?.('Copy Adjustments did not load. Check your connection, then try again.', 'error'));
 }
 
+/** Opens Give This Edit for the photo on screen. */
+export function giveEditOnScreen(showToast: ShowNotification | undefined): void {
+  const { document } = useEditorStore.getState();
+  if (!document) return;
+  void import('@/ui/dialogs/pasteAdjustments').then(({ giveEditToProject }) => giveEditToProject(document, showToast),
+    () => showToast?.('Give This Edit did not load. Check your connection, then try again.', 'error'));
+}
+
 /** The open photos other than the one the adjustments came from. */
 export function useOtherPhotoCount(copied: CopiedAdjustments | null): number {
   return useDocumentTabsStore((state) => state.tabs.filter(({ session }) => session?.document && session.document.id !== copied?.documentId).length);

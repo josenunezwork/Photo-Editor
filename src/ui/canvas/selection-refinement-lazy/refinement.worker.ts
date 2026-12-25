@@ -1,5 +1,6 @@
 import { refinementMask } from '@/lib/selection/refinementMask';
 import { edgeRefinementMask, edgeRefinementSeed } from '@/lib/selection/edgeRefinementMask';
+import { refineHair, type HairPhoto, type HairStroke } from '@/lib/selection/hairBand';
 import type { RefinementKind } from '@/lib/selection/refinementMask';
 import type { Selection, SelectionBounds } from '@/model/Selection';
 import { ensureSelectionBlockSummary, type SelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -12,6 +13,10 @@ export type RefinementWorkerRequest =
     readonly source?: Selection;
     readonly kind: RefinementKind;
     readonly radius: number;
+    /** The hair brush is in hand: only what these strokes cover is refined. */
+    readonly hair?: readonly HairStroke[] | null;
+    /** What the hair brush reads, sent once for each source. */
+    readonly photo?: HairPhoto;
   }
   | {
     readonly type: 'finish-edge';
@@ -31,10 +36,12 @@ export type RefinementWorkerResponse =
 
 let cachedSourceId: string | null = null;
 let cachedSource: Selection | null = null;
+let cachedPhoto: HairPhoto | null = null;
 self.onmessage = (event: MessageEvent<RefinementWorkerRequest>) => {
   if (event.data.type === 'release') {
     cachedSourceId = null;
     cachedSource = null;
+    cachedPhoto = null;
     return;
   }
   const request = event.data;
@@ -44,7 +51,9 @@ self.onmessage = (event: MessageEvent<RefinementWorkerRequest>) => {
     if (request.type !== 'finish-edge' && request.source) {
       cachedSourceId = sourceId;
       cachedSource = request.source;
+      cachedPhoto = null;
     }
+    if (request.type !== 'finish-edge' && request.photo) cachedPhoto = request.photo;
     if (!cachedSource || cachedSourceId !== sourceId) {
       self.postMessage(failed);
       return;
@@ -53,6 +62,8 @@ self.onmessage = (event: MessageEvent<RefinementWorkerRequest>) => {
     let computed: Selection;
     if (request.type === 'finish-edge') {
       computed = edgeRefinementMask(cachedSource, request.alpha, request.area);
+    } else if (request.kind === 'edge' && request.hair) {
+      computed = cachedPhoto ? refineHair(cachedSource, cachedPhoto, request.hair) : cachedSource;
     } else {
       const { kind, radius } = request;
       computed = refinementMask(cachedSource, kind === 'edge' ? 'feather' : kind, radius);

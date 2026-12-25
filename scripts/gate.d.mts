@@ -25,13 +25,15 @@ export function unitGroups(value?: string): string[];
 
 export interface GateStep { name: string; command: string; args: string[]; env: Record<string, string>; needsBuild?: boolean; overlapGroup?: string; after?: string[]; serialGroup?: string; unitFiles?: string[]; unitReport?: string; browser?: boolean; narrowed?: string; deterministic?: boolean; unitChunks?: string[][]; }
 export const ARTIFACT_STEPS: string[];
-export function artifactReason(options: { full?: boolean }, changed: string[] | null, root?: string): string | null;
+export function artifactImports(root?: string): Set<string>;
+export function artifactReason(options: { full?: boolean }, changed: string[] | null, root?: string, imports?: () => Set<string>): string | null;
 export function staticSteps(options?: { full: boolean; hosted?: boolean; parallel?: boolean; artifact?: boolean }, scripts?: Record<string, string>): GateStep[];
 export const DESKTOP_TRIGGER_PATHS: string[];
 export const DESKTOP_INSTALL_HINT: string;
 export function desktopSteps(options: { full?: boolean; only?: string }, changed: string[] | null, root?: string, env?: Record<string, string | undefined>): { lines: string[]; steps: GateStep[] };
-export function agenticReason(options: { full?: boolean }, changed: string[] | null, root?: string): string | null;
-export function agenticSteps(options: { full?: boolean; only?: string }, changed: string[] | null, root?: string): { lines: string[]; steps: GateStep[] };
+export function agenticImports(root?: string): Set<string>;
+export function agenticReason(options: { full?: boolean }, changed: string[] | null, root?: string, imports?: () => Set<string>): string | null;
+export function agenticSteps(options: { full?: boolean; only?: string }, changed: string[] | null, root?: string, imports?: () => Set<string>): { lines: string[]; steps: GateStep[] };
 export function heavySteps(options: { full?: boolean; only?: string }): GateStep[];
 export function retriesAfterFailure(step: GateStep, code: number, output: string): boolean;
 export function failureReasons(output: string, code: number): string[];

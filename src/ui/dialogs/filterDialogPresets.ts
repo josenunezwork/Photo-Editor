@@ -1,6 +1,8 @@
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 
+import { growMarks } from './filterPatternSize';
+
 export interface FilterDialogPreset {
   readonly label: string;
   /** Laid over the filter's defaults; empty is the default itself. */
@@ -38,10 +40,10 @@ export function filterDialogPresets(method: string): readonly FilterDialogPreset
   return PRESETS[method] ?? [];
 }
 
-/** Every value the preset sets. The seed stays the person's: it is which roll, not how it looks. */
-export function filterDialogPresetValues(method: string, preset: FilterDialogPreset, current: EditorCommandParameters): EditorCommandParameters {
+/** Every value the preset sets, its marks as large as the photo asks for (`markGrowth`). The seed stays the person's: it is which roll, not how it looks. */
+export function filterDialogPresetValues(method: string, preset: FilterDialogPreset, current: EditorCommandParameters, growth = 1): EditorCommandParameters {
   return {
-    ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}), ...preset.values,
+    ...growMarks(method, { ...WHOLE_LAYER_FILTER_PARAMS[method]?.defaults, ...preset.values }, growth),
     ...(current.seed === undefined ? {} : { seed: current.seed }),
   };
 }

@@ -14,6 +14,8 @@ export type AskStarterFit = Readonly<{
   first: readonly string[];
   /** Jobs the project's Look argues against: after every other job. */
   last: readonly string[];
+  /** The photo itself has been read, so the order is final for as long as it is open. */
+  read?: boolean;
 }>;
 
 /** What the project's instructions and saved Look ask for, as far as the starters can serve it. */
@@ -72,7 +74,7 @@ export function fitAskStarters({ photoId, facts, subjectStatus, rules, wants }: 
   }
   if (wants.shadow === 'add') first.push(...(first.length === 0 ? ['clean-up'] : []), 'shadow');
   return {
-    photoId, hide: [...hide], first: first.filter(id => !hide.has(id)),
+    photoId, read: facts !== null, hide: [...hide], first: first.filter(id => !hide.has(id)),
     last: [...(wants.background === 'other' ? ['white-background'] : []), ...(wants.shadow === 'remove' ? ['shadow'] : [])],
   };
 }

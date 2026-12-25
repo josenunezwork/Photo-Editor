@@ -273,6 +273,43 @@ const DUPLICATE: Candidate = {
   rationale: 'Make a second copy to change on its own.',
 };
 
+/** What a pixel layer is to a person: one flat color all over, a flat drawing such as a logo, or a photo put on another picture. */
+export type PixelLayerKind = 'ground' | 'graphic' | 'placed';
+
+const CENTER_LAYER: Candidate = {
+  id: 'editor.layer.center-layer-in-canvas', label: 'Center', preview: { kind: 'place', place: 'center' }, rationale: 'Center the layer on the canvas.',
+};
+const PIXEL_LAYERS: Readonly<Record<PixelLayerKind, readonly Candidate[]>> = {
+  ground: [
+    { id: 'editor.edit.fill', label: 'Change Color…', rationale: 'Give this ground another color.' },
+    { id: 'editor.layer.add-text-layer', label: 'Add Text', seat: 1, rationale: 'Add editable type over the ground.' },
+    { id: 'editor.file.place-as-layer', label: 'Place an Image…', seat: 1, rationale: 'Add an image on top.' },
+  ],
+  graphic: [
+    { id: 'editor.edit.free-transform', label: 'Size', rationale: 'Drag the corners to make it larger or smaller.' },
+    { id: 'editor.layer.fit-layer-to-canvas', label: 'Fit to Canvas', rationale: 'Make it as large as the canvas allows.' },
+    CENTER_LAYER,
+    DUPLICATE,
+  ],
+  placed: [
+    { id: 'editor.edit.free-transform', label: 'Size', rationale: 'Drag the corners to make it larger or smaller.' },
+    { id: 'editor.select.subject', label: 'Select Subject', rationale: 'Find what stands in the photo, to cut it out.' },
+    { id: 'editor.layer.add-contact-shadow', label: 'Add Shadow', rationale: 'Put a soft shadow where it touches the ground.' },
+    { id: 'editor.image.match-color-to-layer-below', label: 'Match Color', rationale: 'Take over the light and color of the picture below.' },
+    CENTER_LAYER,
+    DUPLICATE,
+  ],
+};
+
+/** The steps for a pixel layer once it is known what it is. Empty where none of them can run now. */
+export function pixelLayerSteps(kind: PixelLayerKind, commands: readonly PaletteCommand[], hasMask: boolean): ContextualCommandSuggestion[] {
+  return PIXEL_LAYERS[kind].flatMap((candidate) => {
+    if (hasMask && candidate.id === 'editor.select.subject') return [];
+    const command = commands.find(({ enabled, id }) => enabled && id === candidate.id);
+    return command ? [suggestionFor(candidate, command)] : [];
+  });
+}
+
 const TEXT_LAYER: readonly Candidate[] = [
   {
     id: 'editor.window.focus-properties-panel',
