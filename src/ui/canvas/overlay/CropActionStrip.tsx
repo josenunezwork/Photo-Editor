@@ -109,7 +109,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   };
   // The standing hint is spoken once: a box that ends, or a photo that has just been cropped, does not repeat it.
   const [hintDue, setHintDue] = useState(true);
-  const photoSize = `${documentSize.width}x${documentSize.height}`;
+  const photoSize = [documentSize.width, documentSize.height].join();
   const [hintedSize, setHintedSize] = useState(photoSize);
   if (photoSize !== hintedSize) {
     setHintedSize(photoSize);
