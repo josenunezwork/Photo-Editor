@@ -6252,6 +6252,13 @@ export function CanvasView() {
       showToast(reason, 'error');
       return canvasActionNoOp(reason, document.revision);
     }
+    let clear = true;
+    for (let index = 3; clear && index < original.data.length; index += 4) clear = original.data[index] === 0;
+    if (clear) {
+      const reason = 'This layer is empty here. Select the photo’s layer first.';
+      showToast(reason, 'refused');
+      return canvasActionNoOp(reason, document.revision);
+    }
     const expected = { ...original, data: removeRedEyeRegion(original, plan.coverage) };
     let changed = false;
     for (let index = 0; index < original.data.length; index += 1) {
