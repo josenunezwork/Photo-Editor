@@ -1,6 +1,7 @@
 import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
+import { BRAND_DRAWING } from '@/lib/brandDrawing';
 
-/** A place outside the TypeScript sources that says the app's name: the group in `find` is what the name takes the place of. */
+/** A place outside the TypeScript sources that says the app's name or shows its logo: the group in `find` is what that takes the place of. */
 interface Place { readonly file: string; readonly find: RegExp; readonly say: string }
 
 const place = (file: string, find: RegExp, say: string): Place => ({ file, find, say });
@@ -14,8 +15,9 @@ export const BRAND_PLACES: readonly Place[] = [
   place('public/manifest.webmanifest', /(?<=^ {2}"short_name": ")([^"]*)(?=")/mu, APP_NAME),
   place('public/icon.svg', /(?<=^<svg[^>]*aria-label=")([^"]*)(?=")/u, APP_NAME),
   place('public/og-image.svg', /(?<=^<svg[^>]*aria-label=")([^"]*)(?= social preview")/u, APP_NAME),
-  // The name is the first and largest line of the picture.
-  place('public/og-image.svg', /(?<=<text [^>]*font-size="70"[^>]*>)([^<]*)(?=<\/text>)/u, APP_NAME),
+  // The name is the first and largest line of the picture, and the logo stands above it.
+  place('public/og-image.svg', /(?<=<text [^>]*font-size="55"[^>]*>)([^<]*)(?=<\/text>)/u, APP_NAME),
+  place('public/og-image.svg', /(?<=<g id="card-logo"[^>]*>)(.*)(?=<\/g><!-- logo -->)/u, BRAND_DRAWING),
   place('desktop/src/brand.ts', /(?<=APP_NAME = ')([^']*)(?=')/u, APP_NAME),
   place('desktop/src/brand.ts', /(?<=APP_SHORT_NAME = ')([^']*)(?=')/u, APP_SHORT_NAME),
   place('desktop/package.json', /(?<="productName": ")([^"]*)(?=")/u, APP_SHORT_NAME),

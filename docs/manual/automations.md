@@ -54,4 +54,4 @@ is refused.
 - The input folder is only read.
 - Any path containing "holdout" or "heldout" is refused.
 
-See it: [recording an automation, saving it, running it on a project, and exporting the results](../readme/record-automation.gif).
+See it: [recording an automation, saving it, running it on a project, and exporting the results](../readme/record-automation.webp).

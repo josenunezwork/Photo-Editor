@@ -1,4 +1,4 @@
-// Marketplace-ready batch CLI (MKT1, `.codex/mkt1-marketplace-ready-batch.md`):
+// Marketplace-ready batch CLI:
 //   folder in → segment → matte → defringe → composite on exact RGB 255 → fit/centre/pad →
 //   optional shadow preset → export → re-decode → check → report.json, report.csv, contact sheets.
 //

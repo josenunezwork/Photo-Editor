@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
 import { BatchExportRefusal } from '@/lib/library/batchExportCopy';
+import { operationNotificationPolicy, type NotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import type { ProjectExportReservation } from './useProjectBatchExportWorkflow';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -50,6 +51,9 @@ export function sampleProjectPhotoIds(
   return ids;
 }
 
+/** Undo and Redo answer on one card: the newest answer takes the place of the one before. */
+const UNDO_CARD: NotificationPolicy = { ...operationNotificationPolicy(null, 'info'), replaceKey: 'project-undo' };
+
 interface BatchOwner { projectId: string; active: boolean; }
 interface SelectionWorkPorts {
   /** `quick` work is a single mark or Undo: the page takes it without showing itself busy unless it runs long. */
@@ -59,6 +63,8 @@ interface SelectionWorkPorts {
   families?: RefObject<ProductFamilyUndoPort>;
   /** With nothing on the page to undo: where the change just made is undone, if somewhere else. */
   undoElsewhere?: () => string | null;
+  /** Where an answer to Undo is shown while the page has no status row for it; null when it has one. */
+  noticeCard?: () => ShowNotification | null;
 }
 
 function isLibraryDetail(projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
@@ -139,7 +145,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const [removing, setRemoving] = useState(false);
   const [removal, setRemoval] = useState<{ projectId: string; targets: ProjectDocumentTarget[] } | null>(null);
   // What the shown result changed. Its Undo is offered only while that is the newest change: taking an older one back
-  // first would make a later Cmd+Z restore a value from before the result.
+  // first would make a later Cmd+Z restore a value from before the result. A removal's line has no Undo.
   const [resultChange, showResultChange] = useState<ProjectChange | null>(null);
   // An undo that waited for this result's own write was asked for before the result rendered.
   const latestResultChange = useRef<ProjectChange | null>(null);
@@ -148,10 +154,11 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     showResultChange(change);
   }, []);
   const newestChange = useProjectChanges(projectId)[0];
-  const undoable = resultChange !== null && newestChange === resultChange ? resultChange : null;
+  const latest = resultChange !== null && newestChange === resultChange;
+  const undoable = latest && resultChange.field !== 'removal' ? resultChange : null;
   // A clean result is there for its Undo. Once a later change takes that away the photos already show the rest, so the
   // line goes instead of standing over the grid as old news; taking the later change back brings it back.
-  const outdated = resultChange !== null && undoable === null && result !== null && isCleanMarkResult(result);
+  const outdated = resultChange !== null && !latest && result !== null && isCleanMarkResult(result);
   const markNoticeSeq = useRef(0);
   // `newest` is the change left on top by the undo: the notice goes once another change is saved.
   const [markNotice, setMarkNotice] = useState<{ id: number; projectId: string; message: string; createdAt: number; newest: ProjectChange | null } | null>(null);
@@ -353,6 +360,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
           stopped: () => stopRemovalRef.current,
           progress: done => { if (request.current()) setProgress({ projectId, done, total: targets.length }); },
         });
+        const own = useLibraryStore.getState().projects.find(project => project.id === projectId);
+        const removed = own ? newestProjectChange(projectId, own.createdAt) : null;
+        if (removed?.field === 'removal' && request.current()) setResultChange(removed);
       }
       if (request.current()) {
         const dropped = new Set(completed.outcomes.filter(outcome => outcome.status === 'absent'
@@ -381,6 +391,17 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     }
     return false;
   };
+  const cardUp = useRef(false);
+  /**
+   * What an Undo or Redo did. On a page without a status row, what the photos show (`shown`) is only read aloud; the rest
+   * gets a card, and so does the answer after it, or the card would still tell of the step before.
+   */
+  const tell = (createdAt: number, message: string, shown: boolean) => {
+    const card = shown && !cardUp.current ? null : ports.current.noticeCard?.();
+    cardUp.current = Boolean(card) && !shown;
+    if (card) { card(message, 'info', undefined, undefined, UNDO_CARD); return; }
+    setMarkNotice({ id: ++markNoticeSeq.current, projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
+  };
   /**
    * Every Undo of the page: Cmd+Z takes back the newest change, a button the change it was shown for. It waits for
    * writes already on their way, and a button whose change is no longer the newest by then undoes nothing.
@@ -388,7 +409,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const undoMarks = (asked?: ProjectChange): Promise<boolean> => {
     const createdAt = useLibraryStore.getState().projects.find(project => project.id === projectId)?.createdAt;
     if (createdAt === undefined) return Promise.resolve(false);
-    const say = (message: string) => setMarkNotice({ id: ++markNoticeSeq.current, projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
+    const say = (message: string, shown = false) => tell(createdAt, message, shown);
     if (projectTriageFlagging(projectId)) {
       say(PROJECT_DOCUMENT_SELECTION_COPY.undoWhileFlagging);
       return Promise.resolve(false);
@@ -415,8 +436,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         try {
           const message = await undoProjectGridChange(change);
           if (!request.current()) return false;
-          if (change === latestResultChange.current) setResult(null);
-          say(message);
+          // A step that stays the newest keeps its line: photos were removed and nothing before that can be undone.
+          if (change === latestResultChange.current && newestProjectChange(projectId, createdAt) !== change) setResult(null);
+          say(message, newestTakenBackChange(projectId, createdAt) === change);
           return true;
         } catch (error) {
           if (request.current()) say(projectDocumentFailureMessage(error));
@@ -437,9 +459,8 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       if (!held) await new Promise(resolve => setTimeout(resolve));
       const request = held ?? (pressed === visitRef.current ? reserveTurn() : null);
       if (!request) return false;
-      const say = (message: string) => {
-        if (request.current()) setMarkNotice({ id: ++markNoticeSeq.current, projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
-      };
+      const newest = newestProjectChange(projectId, createdAt);
+      const say = (message: string) => { if (request.current()) tell(createdAt, message, newestProjectChange(projectId, createdAt) !== newest); };
       try {
         const change = request.current() ? newestTakenBackChange(projectId, createdAt) : null;
         if (!change) return false;

@@ -25,7 +25,7 @@ const STORY = [
 ];
 const BRUSH = STORY[0], SHOP = STORY.at(-1);
 const SENTENCE = 'make it blue';
-const PRODUCTS = ['backpack', 'bottle', 'mug', 'runner', 'headphones', 'vase', 'sneaker'];
+const PRODUCTS = ['backpack', 'bottle', 'mug', 'runner', 'headphones', 'candle', 'sneaker'];
 
 // ---- The stage
 const W = 1280, H = 640, MID = W / 2;
@@ -206,7 +206,7 @@ STORY.forEach(({ icon: name }, i) => {
   const pressed = i ? '' : `<g ${move({ opacity: [[0, 0], [0.7, 0, OUT], [0.86, 1], [2.2, 1], [2.3, 0]] })} opacity="0">${tile(CELL.size, '#fff', 0.35)}<g ${move({ visibility: during([0, BRUSH.start + 0.1]) })}>${icon(name, 122, '#2a160e')}</g></g>`;
   const front = isBag ? '' : (() => {
     const product = PRODUCTS[i], before = ['headphones', 'sneaker'].includes(product) ? '' : product, side = CELL.size, h = side / 2, wipe = 15.26 + ((i % 4) + (i > 3 ? 0.5 : 0)) * 0.06;
-    const white = `<rect x="${-h}" y="${-h}" width="${side}" height="${side}" fill="#fff"/>${picture(`${product}-white`, `w${i}`, -h + 9, -h + 9, side - 18, side - 18)}`;
+    const white = `<rect x="${-h}" y="${-h}" width="${side}" height="${side}" fill="#fff"/>${picture(`${product}-white`, `w${i}`, -h, -h, side, side)}`;
     if (!before) return `<g clip-path="url(#tileclip)">${white}</g>`;
     defs.push(`<clipPath id="wipe${i}"><path d="M0 0">${smil('d', wipe, wipe + 0.34, (t) => { const k = easeBoth(span(t, wipe, wipe + 0.34)), e = lerp(-h - 60, h + 60, k); return line([[-h - 90, -h], [e + 50, -h], [e - 50, h], [-h - 90, h]], 'Z'); })}</path></clipPath>`);
     return `<g clip-path="url(#tileclip)">${picture(before, `b${i}`, -h, -h, side, side)}<g clip-path="url(#wipe${i})">${white}</g></g>`;

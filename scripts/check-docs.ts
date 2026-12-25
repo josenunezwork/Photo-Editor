@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { lstat, readFile, readdir, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +7,6 @@ import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { OP_DEFINITIONS, opDefinitionsByCategory } from '@/engine/ops/registry';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { isRecord } from '@/lib/guards';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import {
   DOCUMENTATION_INDEXES,
@@ -169,63 +167,6 @@ export const markdownFiles: readonly string[] = [
 
 type ExpectedEntryType = 'directory' | 'file';
 
-const LIVE_EVIDENCE_RUN = '2026-08-12-evaluation';
-const LIVE_EVIDENCE_SOURCE_COMMIT = '7750bd52b595dd39122dab9e180884cda4578072';
-const LIVE_EVIDENCE_SCENARIOS = [
-  {
-    companionTurnPosts: 1,
-    proof: 'opacity-0.42-revision-1-to-2-history-0-to-1',
-    receiptScore: { clean: true, mutationAuthority: 1, mutationCount: 1, visualCount: 2 },
-    result: 'passed',
-    slug: 'opacity-42',
-    testTitle: 'live Gemini applies the exact active-layer opacity request with a reviewed local mutation',
-    upstreamGeminiDispatches: 1,
-  },
-  {
-    companionTurnPosts: 1,
-    proof: 'row-local-pixel-mirror-revision-1-to-2-history-0-to-1',
-    receiptScore: { clean: true, mutationAuthority: 1, mutationCount: 1, visualCount: 2 },
-    result: 'passed',
-    slug: 'flip-horizontal',
-    testTitle: 'live Gemini flips the active raster layer horizontally with one checked revision',
-    upstreamGeminiDispatches: 1,
-  },
-  {
-    companionTurnPosts: 1,
-    proof: 'gaussian-blur-2x2-revision-1-to-2-history-0-to-1-undo-redo',
-    receiptScore: { clean: true, mutationAuthority: 1, mutationCount: 1, visualCount: 2 },
-    result: 'passed',
-    slug: 'gaussian-blur-2',
-    testTitle: 'live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation',
-    upstreamGeminiDispatches: 2,
-  },
-] as const;
-// The dated manifest embeds these seven historical values byte-for-byte.
-// Current wiring is pinned separately so strengthening today's evaluator does
-// not rewrite the immutable 2026-08-12 evidence record.
-const HISTORICAL_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
-  'playwright.agent-live.config.ts': '8fd2660da27dbf02a1509795d953d8ca86d9acff35ff08d3f2977073c2437c68',
-  'scripts/agent-run-live-admission.ts': 'bfe328901faa726fbfae31efb6ba6d034319280e98da887330dc9d395f94779d',
-  'scripts/agent-run-live-browser-eval.ts': '153dea6aeab48328ea83a70fb66bcca27f5cf2e157401a2a5359e906b314c503',
-  'tests/e2e/agent-run-live-fixtures.ts': '2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae',
-  'tests/e2e/agent-run-live-score.ts': 'a4e7c3f8bf172e0ca549ac7462e860172fffc7a4c7e3d3de79403b043c110fe5',
-  'tests/e2e/agent-run.live-gemini.spec.ts': '65681c84c261767835768c3d6efed2f11f9270d67dcaa7ea9fd3586a1d8df54b',
-  'tests/e2e/live-gemini-evidence-publication.ts': '0a9d0985652a7a1e52081206ab03307e9d74e98e40b2f27b6f12ee53b4341e6d',
-});
-const CURRENT_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
-  'tests/unit/agent-run-live-fixtures.ts': '2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae',
-  'tests/unit/agent-run-live-score.ts': 'd1f645b29eace7edd897315c66d68bfc736f2b87fe4d2d312ce2e5848dda767c',
-  'tests/unit/live-gemini-evidence-publication.ts': 'cecedcb6ba80cc4cc52e412e6b6e987c79e78f88a6a860f183385eff98585eb7',
-});
-const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({
-  'docs/evidence/agent-run-live-gemini-ledger.md': '71efd322604e123f37a4302d6c7c56f8d869f4dc85cc226a5cd818448f03659b',
-  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/README.md`]: 'd70c5a2fe3bc8c5ca9cd1208ab22dee2a4f6648766cad410343cf3c9b9487643',
-  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/evidence.json`]: '687daf860fd091b78b5c1809b5eaf320ac42b39545a4ad381e98c5f72400c87e',
-  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/flip-horizontal/capture.json`]: 'e5e1f660da33b0a2e0b728853dd343f8a9be91ba04cc70ba07e9ada23e451c55',
-  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/gaussian-blur-2/capture.json`]: 'e311d0cb8d02e37ecfbc57c77c4c709f6ce996e0e81b3eace67a2380a9f54565',
-  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/opacity-42/capture.json`]: 'd711055e7ae395d2b9dad30293d424d1c93d0dd326c3a46ab04820bd166b8d13',
-});
-
 interface ImageSize {
   height: number;
   width: number;
@@ -240,7 +181,7 @@ function markdownReferences(markdown: string): LocalReference[] {
   const references: LocalReference[] = [];
   const markdownPattern = /(!?)\[([^\]]*)\]\((?:<([^>]+)>|([^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\)/g;
   const markdownImagePattern = /!\[([^\]]*)\]\((?:<([^>]+)>|([^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\)/g;
-  const htmlPattern = /<(a|img)\b[^>]*?\b(?:href|src)="([^"]+)"[^>]*>/gi;
+  const htmlPattern = /<(a|img|source)\b[^>]*?\b(?:href|src|srcset)="([^"]+)"[^>]*>/gi;
 
   // Parse images independently as well as through the generic reference
   // pattern. In the common `[![alt](image)](image)` thumbnail idiom, the
@@ -376,34 +317,6 @@ async function assertDirectoryShape(
   }
 }
 
-function sha256(bytes: Buffer): string {
-  return createHash('sha256').update(bytes).digest('hex');
-}
-
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((entry) => canonicalJson(entry)).join(',')}]`;
-  }
-  if (isRecord(value)) {
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
-      .join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
-async function assertPinnedSha256(
-  repositoryPath: string,
-  expectedDigest: string,
-): Promise<void> {
-  await assertExactPath(resolve(root, repositoryPath));
-  const actualDigest = sha256(await readFile(resolve(root, repositoryPath)));
-  if (actualDigest !== expectedDigest) {
-    throw new Error(`${repositoryPath} no longer matches its pinned SHA-256 digest.`);
-  }
-}
-
 function jpegSize(bytes: Buffer): ImageSize {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
     throw new Error('Expected JPEG data.');
@@ -535,181 +448,6 @@ for (const { name: screenshot, manual, ...picture } of docsScreenshotManualHomes
 
   if (!referenced) {
     throw new Error(`Documentation screenshot ${screenshot} must be embedded in its manual home: ${manual}`);
-  }
-}
-
-// Historical live-provider evidence is a dated, immutable observation, never
-// a canonical product screenshot. Its metadata and prose are pinned directly
-// so the check works offline and in a depth-1 clone where the 2026-08-12 source
-// commit is intentionally unavailable. The manifest's reviewed evaluator
-// digests remain an attestation; this gate does not pretend to reconstruct
-// those historical source blobs.
-await assertDirectoryShape('docs/evidence', {
-  'agent-cli-batch-proof.md': 'file',
-  'agent-run-live-gemini-evaluation.md': 'file',
-  'agent-run-live-gemini-ledger.md': 'file',
-  'agent-ux-a11y-audit.md': 'file',
-  'live-gemini': 'directory',
-  'notification-lifetimes-audit.md': 'file',
-});
-await assertDirectoryShape('docs/evidence/live-gemini', {
-  [LIVE_EVIDENCE_RUN]: 'directory',
-});
-const liveEvidenceRunPath = `docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}`;
-await assertDirectoryShape(liveEvidenceRunPath, {
-  'README.md': 'file',
-  'evidence.json': 'file',
-  'flip-horizontal': 'directory',
-  'gaussian-blur-2': 'directory',
-  'opacity-42': 'directory',
-});
-for (const [path, digest] of Object.entries(PINNED_HISTORICAL_EVIDENCE_SHA256)) {
-  await assertPinnedSha256(path, digest);
-}
-for (const [path, digest] of Object.entries(CURRENT_LIVE_EVALUATOR_SOURCE_SHA256)) {
-  await assertPinnedSha256(path, digest);
-}
-
-const evidenceValue = JSON.parse(
-  await readFile(resolve(root, liveEvidenceRunPath, 'evidence.json'), 'utf8'),
-) as unknown;
-if (!isRecord(evidenceValue)) {
-  throw new Error(`${liveEvidenceRunPath}/evidence.json must contain one evidence object.`);
-}
-const evidenceKeys = [
-  'browserViewport',
-  'capturedOn',
-  'fixture',
-  'frames',
-  'model',
-  'profile',
-  'reviewerDisposition',
-  'scenarios',
-  'sourceRevision',
-  'version',
-].sort();
-const sourceRevision = evidenceValue.sourceRevision;
-const browserViewport = evidenceValue.browserViewport;
-// The historical model value is covered by the pinned evidence.json digest.
-// Do not duplicate today's provider-registry literal here: importing the
-// current default would also make a dated archive fail after a future rename.
-if (
-  canonicalJson(Object.keys(evidenceValue).sort()) !== canonicalJson(evidenceKeys) ||
-  evidenceValue.version !== 2 ||
-  evidenceValue.capturedOn !== '2026-08-12' ||
-  evidenceValue.profile !== 'agentic-reasoning-v1' ||
-  evidenceValue.fixture !== 'generated-opaque-rgba-64x48' ||
-  evidenceValue.reviewerDisposition !==
-    'retained-after-fresh-recapture-from-fail-loud-contained-committed-harness-and-independent-security-visual-review' ||
-  !isRecord(browserViewport) ||
-  browserViewport.width !== 1_440 ||
-  browserViewport.height !== 900 ||
-  !isRecord(sourceRevision) ||
-  sourceRevision.commit !== LIVE_EVIDENCE_SOURCE_COMMIT ||
-  sourceRevision.state !== 'clean-committed-harness' ||
-  canonicalJson(sourceRevision.evaluatorSourceSha256) !==
-    canonicalJson(HISTORICAL_LIVE_EVALUATOR_SOURCE_SHA256) ||
-  canonicalJson(evidenceValue.scenarios) !== canonicalJson(LIVE_EVIDENCE_SCENARIOS) ||
-  !isRecord(evidenceValue.frames)
-) {
-  throw new Error(
-    `${liveEvidenceRunPath}/evidence.json no longer matches its reviewed date, evaluator attestation, viewport, or scenario policy.`,
-  );
-}
-
-const expectedLiveFramePaths = LIVE_EVIDENCE_SCENARIOS.flatMap(({ slug }) =>
-  [1, 2, 3, 4].map((ordinal) => {
-    const suffix = [
-      'preview-before-consent',
-      'proposal-before-approval',
-      'result-awaiting-decision',
-      'receipt-ledger',
-    ][ordinal - 1];
-    return `${slug}/${slug}-${ordinal.toString().padStart(2, '0')}-${suffix}.jpg`;
-  }),
-).sort();
-if (
-  canonicalJson(Object.keys(evidenceValue.frames).sort()) !==
-  canonicalJson(expectedLiveFramePaths)
-) {
-  throw new Error(`${liveEvidenceRunPath}/evidence.json must list exactly the 12 reviewed frames.`);
-}
-
-const runReadmeImageTargets = markdownImageTargetsByFile.get(`${liveEvidenceRunPath}/README.md`);
-let liveEvidenceFrameCount = 0;
-for (const scenario of LIVE_EVIDENCE_SCENARIOS) {
-  const expectedBasenames = expectedLiveFramePaths
-    .filter((path) => path.startsWith(`${scenario.slug}/`))
-    .map((path) => path.slice(scenario.slug.length + 1));
-  const scenarioPath = `${liveEvidenceRunPath}/${scenario.slug}`;
-  await assertDirectoryShape(
-    scenarioPath,
-    Object.fromEntries([
-      ['capture.json', 'file'],
-      ...expectedBasenames.map((name) => [name, 'file'] as const),
-    ]),
-  );
-
-  const captureValue = JSON.parse(
-    await readFile(resolve(root, scenarioPath, 'capture.json'), 'utf8'),
-  ) as unknown;
-  if (!isRecord(captureValue) || !isRecord(captureValue.frames)) {
-    throw new Error(`${scenarioPath}/capture.json must contain one capture object and frame map.`);
-  }
-  const captureKeys = [
-    'companionTurnPosts',
-    'frames',
-    'proof',
-    'receiptScore',
-    'result',
-    'reviewStatus',
-    'scenario',
-    'testTitle',
-    'upstreamGeminiDispatches',
-    'version',
-  ].sort();
-  if (
-    canonicalJson(Object.keys(captureValue).sort()) !== canonicalJson(captureKeys) ||
-    captureValue.version !== 1 ||
-    captureValue.scenario !== scenario.slug ||
-    captureValue.result !== scenario.result ||
-    captureValue.reviewStatus !== 'captured-awaiting-human-review' ||
-    captureValue.testTitle !== scenario.testTitle ||
-    captureValue.companionTurnPosts !== scenario.companionTurnPosts ||
-    captureValue.upstreamGeminiDispatches !== scenario.upstreamGeminiDispatches ||
-    captureValue.proof !== scenario.proof ||
-    canonicalJson(captureValue.receiptScore) !== canonicalJson(scenario.receiptScore) ||
-    canonicalJson(Object.keys(captureValue.frames).sort()) !==
-      canonicalJson(expectedBasenames.sort())
-  ) {
-    throw new Error(`${scenarioPath}/capture.json no longer matches its reviewed scenario record.`);
-  }
-
-  for (const basename of expectedBasenames) {
-    const relativeFramePath = `${scenario.slug}/${basename}`;
-    const manifestFrame = evidenceValue.frames[relativeFramePath];
-    const captureFrame = captureValue.frames[basename];
-    if (!isRecord(manifestFrame) || !isRecord(captureFrame)) {
-      throw new Error(`${scenarioPath}/${basename} has no complete manifest record.`);
-    }
-    const repositoryFramePath = `${liveEvidenceRunPath}/${relativeFramePath}`;
-    await assertJpeg(repositoryFramePath, { height: 900, width: 1_440 }, 500_000);
-    const bytes = await readFile(resolve(root, repositoryFramePath));
-    const digest = sha256(bytes);
-    if (
-      canonicalJson(Object.keys(manifestFrame).sort()) !== canonicalJson(['bytes', 'sha256']) ||
-      canonicalJson(Object.keys(captureFrame).sort()) !== canonicalJson(['bytes', 'sha256']) ||
-      manifestFrame.bytes !== bytes.length ||
-      manifestFrame.sha256 !== digest ||
-      captureFrame.bytes !== bytes.length ||
-      captureFrame.sha256 !== digest
-    ) {
-      throw new Error(`${repositoryFramePath} no longer matches both reviewed manifests.`);
-    }
-    if (!runReadmeImageTargets?.has(resolve(root, repositoryFramePath))) {
-      throw new Error(`${repositoryFramePath} must be embedded in ${liveEvidenceRunPath}/README.md.`);
-    }
-    liveEvidenceFrameCount += 1;
   }
 }
 
@@ -902,9 +640,7 @@ export function guideOperationCountClaims(
 }
 
 const operationGroupings = registryOperationGroupings(opDefinitionsByCategory());
-const guideFiles = markdownFiles.filter(
-  (file) => file === 'docs/USER_GUIDE.md' || file.startsWith('docs/manual/'),
-);
+const guideFiles = markdownFiles.filter((file) => file.startsWith('docs/manual/'));
 const readGuide = (file: string): string => markdownByFile.get(file) ?? '';
 
 const staleGuideCounts = [
@@ -1025,7 +761,7 @@ if (documentationCompletenessRequired()) {
 // ---------------------------------------------------------------------------
 // Source citations from the specification and decision record into the tree.
 //
-// `.codex/`, `docs/adr/` and `docs/plan/` cite source by `path/file.ts:NNN` as
+// `.codex/` and `docs/adr/` cite source by `path/file.ts:NNN` as
 // a binding written position, and nothing checked either half:
 // `assertSourcePinTargetsExist` verifies DECLARED pin paths only. The TRIM1
 // audit found 123 cited paths that no longer exist at all — a reader following
@@ -1044,7 +780,7 @@ if (documentationCompletenessRequired()) {
 // commit. Repointing a citation is a documentation edit, so the list shrinks
 // by ordinary work rather than by a sweep.
 // ---------------------------------------------------------------------------
-const CITING_DOCUMENT_ROOTS = ['.codex', 'docs/adr', 'docs/plan'] as const;
+const CITING_DOCUMENT_ROOTS = ['.codex', 'docs/adr'] as const;
 
 export const SOURCE_CITATION_PATTERN =
   /\b((?:src|scripts|tests|supabase)\/[\w./-]+\.(?:ts|tsx|mjs|js|sql)):\d+/gu;
@@ -1061,81 +797,7 @@ export function citedSourcePaths(markdown: string): string[] {
  * verified by hand: both cite `AgentRunWorkspace.tsx` at its pre-move path.
  */
 export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> = {
-  '.codex/ax11-decision-surfaces.md': 2,
-  '.codex/ax13-reference-attachments.md': 9,
-  '.codex/ax14-region-briefs.md': 6,
-  '.codex/ax15-standing-project-brief.md': 5,
-  '.codex/ax16-scope-pill.md': 7,
-  '.codex/ax17-project-fanout.md': 4,
-  '.codex/ax18-review-inbox.md': 12,
-  '.codex/ax2-region-seam.md': 1,
-  '.codex/ax20-overnight-shift.md': 1,
-  '.codex/ax21-library-restore-point.md': 1,
-  '.codex/ax22-numeric-verification.md': 1,
-  '.codex/ax23-segment-consent.md': 3,
-  '.codex/ax25-informed-repair.md': 1,
-  '.codex/ax29-ghost-run.md': 1,
-  '.codex/ax30-critic-bench.md': 1,
-  '.codex/ax32-procedure-provenance.md': 2,
-  '.codex/ax33-touch-review.md': 1,
-  '.codex/ax4-authority-round.md': 7,
-  '.codex/ax5-brief-object-and-queue.md': 2,
-  '.codex/ax6-assignment-record.md': 2,
-  '.codex/ax7-trust-track-record.md': 1,
-  '.codex/ax8-cost-disclosure.md': 6,
-  '.codex/ax9-park-and-resume.md': 5,
-  '.codex/fa1a-deadline.md': 3,
-  '.codex/fa7-task-success-benchmark.md': 1,
-  '.codex/fa7a-benchmark.md': 4,
-  '.codex/imp13-a-automation-unpin.md': 2,
-  '.codex/imp13-c-retinex-surround.md': 1,
-  '.codex/imp16-a-tonal-brushes.md': 1,
-  '.codex/imp16-b-brush-engine.md': 1,
-  '.codex/imp16-e-vector-paths.md': 1,
-  '.codex/imp17-a-green-loop.md': 2,
-  '.codex/imp17-e-print-metadata.md': 1,
-  '.codex/imp17-sweep-brief.md': 1,
-  '.codex/imp18-a-parity-gate.md': 3,
-  '.codex/imp18-d-checkpoint-rewind.md': 2,
-  '.codex/imp18-e-structured-params.md': 2,
-  '.codex/imp18-f-agent-policy.md': 4,
-  '.codex/imp18-g-mcp-companion.md': 1,
-  '.codex/imp19-a-incremental-compositing.md': 1,
-  '.codex/imp19-b-color-managed-tiff.md': 3,
-  '.codex/imp19-c-human-byte-admission.md': 5,
-  '.codex/imp19-d-quick-mask.md': 2,
-  '.codex/imp19-e-structure-hygiene.md': 11,
-  '.codex/imp20-f-carried-debt.md': 1,
-  '.codex/imp28-pixel-provenance-inspector.md': 1,
-  '.codex/imp32-photo-action-parameters.md': 1,
-  '.codex/imp33-editable-pen-anchors.md': 5,
-  '.codex/imp48-blend-if.md': 1,
-  '.codex/imp53-tool-registry.md': 2,
-  '.codex/imp55-audit-remainder.md': 1,
-  '.codex/imp57-on-device-cognition-and-autonomy.md': 2,
-  '.codex/imp59-the-remainder.md': 2,
-  '.codex/imp60b-budget.md': 12,
-  '.codex/imp60d-blur.md': 11,
-  '.codex/imp61b-plan-observation-budget.md': 9,
-  '.codex/imp61c-undo-net-scale.md': 6,
-  '.codex/imp61e-provider-cliffs.md': 10,
-  '.codex/imp61f-proposal-identity-and-grammar.md': 10,
-  '.codex/j1-response-plan.md': 8,
-  // SPLIT (2026-09-17): `tests/e2e/editor-canary.spec.ts` became three
-  // `<topic>.editor-canary.spec.ts` shards (see nightly.yml's browser matrix).
-  // Historical specs that cite the old file are not rewritten, so the four
-  // entries below carry one dangling citation each for it (north-star's one
-  // on top of its thirty).
-  '.codex/north-star-ux-agent-improvements.md': 33,
-  '.codex/rh1-consumer-audit/verify-docs-tests.md': 35,
-  '.codex/ux5-20260914-finish-what-you-start.md': 3,
-  '.codex/ux6-20260914-check-the-thing-itself.md': 3,
-  // OAS M2 (ADR 0088): this RH1 audit file pins seven citations to commit
-  // ff15e7f8's tree, where the region rung still lived at
-  // `src/ui/automation/localRegion/`. Historical audit evidence is not
-  // repointed, so it is recorded here rather than rewritten.
-  '.codex/rh1-consumer-audit/baseline-candidates.txt': 35,
-  '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 3,
+  '.codex/cr7-circle-it.md': 15,
   'docs/adr/0056-bounded-transport-retry-on-rate-limit.md': 4,
   'docs/adr/0058-agent-assignment-record.md': 5,
   'docs/adr/0060-per-document-interactive-review.md': 1,
@@ -1144,51 +806,6 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   'docs/adr/0065-durable-trust-graduation.md': 3,
   'docs/adr/0066-centaur-turn-human-step.md': 2,
   'docs/adr/0067-numeric-verification-evidence.md': 2,
-  'docs/plan/08-creative-studio-and-designer-team.md': 2,
-  'docs/plan/17-comment-audit-2026-09-16.md': 2,
-  // Historical citations retain their pre-retirement source revision in the retirement import map.
-  '.codex/ac1-turn-two-consent-fence.md': 1,
-  '.codex/ax10-goal-composition.md': 1,
-  '.codex/cr1-canvas-reply.md': 14,
-  '.codex/cr2-numbers-are-our-job.md': 16,
-  '.codex/cr3-the-handle.md': 26,
-  '.codex/cr4-undo-is-the-consent.md': 17,
-  '.codex/cr5-the-fan.md': 15,
-  '.codex/cr6-marks-on-the-photo.md': 29,
-  '.codex/cr7-circle-it.md': 15,
-  '.codex/cr8-the-critics-speak.md': 16,
-  '.codex/north-star-canvas-reply.md': 1,
-  '.codex/north-star-frontier-agency-plan.md': 1,
-  '.codex/rh1-consumer-audit/REPORT.md': 6,
-  '.codex/rh1-consumer-audit/service-worker.md': 7,
-  '.codex/rh1-consumer-audit/scripts.md': 1,
-  '.codex/rh1-consumer-audit/verify-scripts-sw.md': 3,
-  '.codex/rh1-consumer-audit/tests.md': 10,
-  '.codex/rh1-consumer-audit/verify-package-dotfiles.md': 1,
-  // Historical citations retain their pre-retirement source revision in the retirement import map.
-  '.codex/cc3-continuous-canvas-experience.md': 1,
-  '.codex/cc6-references-and-series-memory.md': 4,
-  // +2 after retiring the dormant AX17 project fan-out substrate (agentProjectFanOutPlan.ts citations).
-  '.codex/imp60c-cassette.md': 8,
-  '.codex/imp61d-workspace-decomposition-scanner-first.md': 1,
-  '.codex/cr9-do-this-to-the-rest.md': 5,
-  '.codex/north-star-creative-continuity.md': 2,
-  '.codex/ux7-20260915-feel-finished.md': 1,
-  '.codex/ux9-20260916-close-the-census.md': 3,
-  // Historical citations retain their pre-retirement source revision in the retirement import map.
-  '.codex/cc0-contracts-and-authority.md': 1,
-  '.codex/cc4-instruments-and-directions.md': 1,
-  '.codex/cc9-integration-and-wave-execution.md': 1,
-  '.codex/ns1-namespaced-process-globals.md': 1,
-  // Earlier reports retain the Playwright and census citations from ADR 0142’s pre-removal tree.
-  '.codex/gia-multitask-assignments.md': 1,
-  '.codex/gia-steerable-assignment.md': 1,
-  '.codex/mkt2-marketplace-editor-ui.md': 7,
-  '.codex/ux166-delayed-review-presentation-ownership.md': 1,
-  '.codex/ux4-20260914-name-the-thing.md': 1,
-  // Specs that cite tests or modules deleted in the 2026-12-22 library test cull.
-  '.codex/cc2-regions-and-preservation.md': 1,
-  '.codex/imp61a-fa7-benchmark-landing.md': 1,
 };
 
 export interface DanglingCitation {
@@ -1267,7 +884,7 @@ const citationFailures = danglingCitationFailures(danglingCitations, citingDocum
 if (citationFailures.length > 0) {
   throw new Error(
     [
-      'Source citations from .codex/, docs/adr/ and docs/plan/ no longer resolve.',
+      'Source citations from .codex/ and docs/adr/ no longer resolve.',
       'A cited path must exist; the line number is not checked.',
       ...citationFailures,
     ].join('\n'),
@@ -1293,7 +910,7 @@ const instructionDocs = runInstructionDocChecks(root, markdownFiles);
 for (const notice of instructionDocs.notices) console.log(notice);
 
 console.log(
-  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, ${indexedEntryCount.toString()} entries across ${DOCUMENTATION_INDEXES.length.toString()} indexes, ${glossaryPathCount.toString()} verified glossary paths, ${citedSourceCount.toString()} checked source citations across ${citingDocuments.length.toString()} specification and decision documents, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, ${indexedEntryCount.toString()} entries across ${DOCUMENTATION_INDEXES.length.toString()} indexes, ${glossaryPathCount.toString()} verified glossary paths, ${citedSourceCount.toString()} checked source citations across ${citingDocuments.length.toString()} specification and decision documents, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
 );
 console.log(
   `Instruction-doc checks passed: ${instructionDocs.referenceFiles.toString()} files checked for stale references (${instructionDocs.staleBacklog.toString()} in the shrink-only backlog), ${instructionDocs.privacyFiles.toString()} tracked text and agent-kit files free of new private paths (${instructionDocs.privacyBacklogLines.toString()} backlog lines), package scripts additive against ${instructionDocs.scriptsBase}, ${instructionDocs.dependencies.toString()} dependencies within policy.`,

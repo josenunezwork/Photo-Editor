@@ -34,6 +34,19 @@ export async function makeIntro(out: string, target: string): Promise<void> {
   node('make.mjs', [kit, small, target]);
 }
 
+/** The opening's first moment as a picture, clear outside its round corners: for people who have moving pictures switched off. */
+export async function stillIntro(svg: string, picture: string): Promise<void> {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 640 }, deviceScaleFactor: 1.5, reducedMotion: 'reduce' });
+    await page.setContent(`<body style="margin:0">${await readFile(svg, 'utf8')}</body>`);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: picture, omitBackground: true });
+  } finally {
+    await browser.close();
+  }
+}
+
 /** Films the opening picture by picture in the video's shape: the ground goes on above and below the stage. */
 export async function filmIntro(out: string, svg: string): Promise<void> {
   const dir = join(out, 'intro', 'frames');

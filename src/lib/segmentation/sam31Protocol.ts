@@ -12,7 +12,7 @@ export const SAM31_MAX_PROMPTS = 16;
 export const SAM31_MAX_CANDIDATES = 4;
 /**
  * Text answers keep up to twelve detections so "all of them" is complete for a shelf of products (six shampoo bottles,
- * eight grocery bags in the cross-check measurement, `.codex/gia-sam-cross-check.md`).
+ * eight grocery bags in the cross-check measurement).
  */
 export const SAM31_MAX_TEXT_CANDIDATES = 12;
 /** Full-set text union cap before lattice/bank filtering: covers dense multi-tier banks (e.g. 12x4 lockers + wall windows) without unbounded IPC growth. */

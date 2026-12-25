@@ -13,7 +13,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 1,
       "route": "ai-treatment",
-      "schemaFingerprint": "1dc68ca7db5390f1",
+      "schemaFingerprint": "a4465b199f66091c",
       "terminalRound": 1,
       "toolNamesByRound": [
         [
@@ -22,7 +22,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        4797
+        4798
       ]
     },
     "ai-invalid-dto-valid": {
@@ -37,7 +37,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 2,
       "route": "ai-treatment",
-      "schemaFingerprint": "2c3ac4bb6379fd60",
+      "schemaFingerprint": "3f7807d4638e5e87",
       "terminalRound": 2,
       "toolNamesByRound": [
         [
@@ -50,8 +50,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        5808,
-        5808
+        5809,
+        5809
       ]
     },
     "ai-no-call-valid": {
@@ -66,7 +66,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 2,
       "route": "ai-treatment",
-      "schemaFingerprint": "2c3ac4bb6379fd60",
+      "schemaFingerprint": "3f7807d4638e5e87",
       "terminalRound": 2,
       "toolNamesByRound": [
         [
@@ -79,8 +79,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        3810,
-        5019
+        3811,
+        5020
       ]
     },
     "ai-no-call-invalid-third-not-consumed": {
@@ -95,7 +95,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 2,
       "route": "ai-treatment",
-      "schemaFingerprint": "2c3ac4bb6379fd60",
+      "schemaFingerprint": "3f7807d4638e5e87",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -108,8 +108,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        3810,
-        5043
+        3811,
+        5044
       ]
     },
     "project-valid": {
@@ -124,7 +124,7 @@
       "promptFingerprint": "eff151a7e04dca19",
       "requests": 1,
       "route": "project-intent",
-      "schemaFingerprint": "185fd6b89395e9d3",
+      "schemaFingerprint": "01ec6479fa3d924a",
       "terminalRound": 1,
       "toolNamesByRound": [
         [
@@ -133,7 +133,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        22488
+        22489
       ]
     },
     "project-describe-valid": {
@@ -148,7 +148,7 @@
       "promptFingerprint": "eff151a7e04dca19",
       "requests": 2,
       "route": "project-intent",
-      "schemaFingerprint": "6f17e14787253f74",
+      "schemaFingerprint": "e6b61ebc8171628c",
       "terminalRound": 2,
       "toolNamesByRound": [
         [
@@ -160,8 +160,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        9468,
-        8527
+        9469,
+        8528
       ]
     },
     "project-invalid-valid": {
@@ -176,7 +176,7 @@
       "promptFingerprint": "eff151a7e04dca19",
       "requests": 2,
       "route": "project-intent",
-      "schemaFingerprint": "6f17e14787253f74",
+      "schemaFingerprint": "e6b61ebc8171628c",
       "terminalRound": 2,
       "toolNamesByRound": [
         [
@@ -188,8 +188,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        9304,
-        8363
+        9305,
+        8364
       ]
     },
     "project-describe-invalid-valid": {
@@ -204,7 +204,7 @@
       "promptFingerprint": "eff151a7e04dca19",
       "requests": 3,
       "route": "project-intent",
-      "schemaFingerprint": "1f323928561b0e38",
+      "schemaFingerprint": "2b9f4a8dcf58282d",
       "terminalRound": 3,
       "toolNamesByRound": [
         [
@@ -219,9 +219,9 @@
         ]
       ],
       "utf8RequestBytes": [
-        10117,
-        9176,
-        9176
+        10118,
+        9177,
+        9177
       ]
     },
     "project-no-call-invalid-third-not-consumed": {
@@ -236,7 +236,7 @@
       "promptFingerprint": "eff151a7e04dca19",
       "requests": 2,
       "route": "project-intent",
-      "schemaFingerprint": "6f17e14787253f74",
+      "schemaFingerprint": "e6b61ebc8171628c",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -248,8 +248,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        22275,
-        7698
+        22276,
+        7699
       ]
     },
     "reject-prose-call": {
@@ -264,7 +264,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 1,
       "route": "ai-treatment",
-      "schemaFingerprint": "1dc68ca7db5390f1",
+      "schemaFingerprint": "a4465b199f66091c",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -273,7 +273,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        3810
+        3811
       ]
     },
     "reject-nested-prose-with-empty-top-level": {
@@ -288,7 +288,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 1,
       "route": "ai-treatment",
-      "schemaFingerprint": "1dc68ca7db5390f1",
+      "schemaFingerprint": "a4465b199f66091c",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -297,7 +297,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        3810
+        3811
       ]
     },
     "reject-multiple-calls": {
@@ -312,7 +312,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 1,
       "route": "ai-treatment",
-      "schemaFingerprint": "1dc68ca7db5390f1",
+      "schemaFingerprint": "a4465b199f66091c",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -321,7 +321,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        3810
+        3811
       ]
     },
     "reject-unsafe-authority": {
@@ -336,7 +336,7 @@
       "promptFingerprint": "eff151a7e04dca19",
       "requests": 1,
       "route": "project-intent",
-      "schemaFingerprint": "185fd6b89395e9d3",
+      "schemaFingerprint": "01ec6479fa3d924a",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -345,7 +345,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        22275
+        22276
       ]
     },
     "reject-oversize": {
@@ -360,7 +360,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 2,
       "route": "ai-treatment",
-      "schemaFingerprint": "2c3ac4bb6379fd60",
+      "schemaFingerprint": "3f7807d4638e5e87",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -373,8 +373,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        21380,
-        21380
+        21381,
+        21381
       ]
     }
   },

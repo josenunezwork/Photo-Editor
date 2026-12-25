@@ -1,6 +1,6 @@
 // Looks and live adjustments on the mountain lake, and the README's first picture.
 import type { Stage } from '../stage';
-import { ASIDE } from './hand';
+import { ASIDE, setField } from './hand';
 import type { Clip, Still, Take } from './types';
 
 /** Turns the wheel over the Adjust panel the way a hand does, in small steps. */
@@ -119,15 +119,7 @@ export const takes: Record<string, Take> = {
   },
 };
 
-/** Types a value into a labelled field and applies it. */
-async function setField(s: Stage, label: string | RegExp, value: number): Promise<void> {
-  await s.page.getByLabel(label, typeof label === 'string' ? { exact: true } : {}).last().click({ clickCount: 3 });
-  await s.type(value.toString(), 0);
-  await s.key('Enter');
-  await s.pause(250);
-}
-
-/** The same in the bar of the tool in hand. */
+/** Types a value into a field in the bar of the tool in hand. */
 async function setNumber(s: Stage, label: string, value: number): Promise<void> {
   await s.click(s.role('spinbutton', label), 0);
   await s.key('Meta+a');
@@ -217,11 +209,11 @@ export const stills: Record<string, Still> = {
       await putBehind(s, await s.photo(0.15, 0.26), await s.photo(0.62, 0.42));
       await s.click(s.role('button', 'Collapse group'), 0);
       await s.click(s.anchor('layers-panel').getByText('Dusk', { exact: true }).first(), 0);
-      // The whole curve in view: the Layers panel has room to spare.
+      // The whole curve in view, from its channels down to its points: the Layers panel has room to spare.
       const divider = await s.point(s.page.getByRole('separator', { name: /^Resize panel groups/ }));
       await s.drag([divider, { x: divider.x, y: divider.y - 22 }], 300);
       await s.hover({ x: divider.x, y: 620 }, 0);
-      await scrollPanel(s, 14);
+      await scrollPanel(s, 5);
       await s.page.getByText('Hints are off').waitFor({ state: 'hidden' });
       await s.idle();
       await s.tidy();

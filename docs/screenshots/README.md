@@ -55,21 +55,12 @@ screen-reader, persistence-failure, cross-browser, or short-phone tests. A capti
 visible in the image or asserted by its capture scenario.
 
 The whole-window composition is intentional: it also exposes collisions, weak hierarchy, misleading copy, and control
-density that a cropped dialog shot would hide. Findings are recorded in the IMP31R deviation log when they require
-product-code work outside this docs-and-scripts lane; this file remains the capture contract and state manifest.
+density that a cropped dialog shot would hide. This file is the capture contract and the list of states.
 
-### Live provider evidence is a different class
+### No pictures of a real provider
 
-Real-provider screenshots never enter this canonical directory. They are dated observations generated only from the
-fixed synthetic Agent Run fixture, after explicit live and remote-content admission, and live under
-[`docs/evidence/live-gemini/`](../evidence/live-gemini/). Their opt-in capture path preserves the default live suite's
-artifact-free posture and adds a visible-text leak scan, exact source selection, proposal-before-approval assertion,
-native mutation witness, and Ledger receipt. See the
-[live Gemini evaluation playbook](../evidence/agent-run-live-gemini-evaluation.md) and
-[evidence ledger](../evidence/agent-run-live-gemini-ledger.md).
-
-Do not replace a deterministic atlas image with a live-provider observation. A model-backed frame can document one
-dated evaluation result; it cannot become a reproducible product-state contract.
+Do not replace a picture of this set with one from a real provider: it shows one result on one day and cannot be
+taken again.
 
 Refresh the set whenever the Project Hub, command center, Preferences, workspace toggle, Focus Dock,
 Pro dock, sample document, adjustment Inspector, canvas action strip, Export for Web, provenance,

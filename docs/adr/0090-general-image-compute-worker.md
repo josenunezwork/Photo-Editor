@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for implementation under the owner’s 2026-10-25 instruction. GIA-A is assigned 0090 by the [General Image Agent program schedule](../../.codex/north-star-general-image-agent.md). Implementation and qualification status are recorded in PLAN.md; this record does not certify runtime availability.
+Accepted for implementation under the owner’s 2026-10-25 instruction. GIA-A is assigned 0090 by the General Image Agent program schedule (`.codex/north-star-general-image-agent.md`). Implementation and qualification status are recorded in PLAN.md; this record does not certify runtime availability.
 
 ## Decision and invariants
 
@@ -22,7 +22,7 @@ Receipts contain task/job outcomes, measured checks and cost reservations, never
 
 The owner authorized the review-follow-up implementation. Protocol V2 distinguishes candidate, observation-only and refused experiment outcomes. Observations spend the same compute allowance and cannot publish. Fixed supervisor diagnostics contain closed categories and optional generated-code lines, never arbitrary exception messages, host paths or raw output. Reports remain untrusted and bounded. V1 pairing requires an update, with no weaker fallback.
 
-Implementation and qualification follow [the feedback milestone](../../.codex/gia-feedback-investigation.md).
+Implementation and qualification follow the feedback milestone (`.codex/gia-feedback-investigation.md`).
 
 
 ## Assignment protocol amendment — 2026-10-25
@@ -32,7 +32,7 @@ The owner authorized Fable-planned multi-task improvements. The browser/worker p
 update-required response. The isolated program result contract and OCI image are unchanged.
 Each explicit continuation has a fresh task id and grant; the previous grant is retired
 before new work. Assignment state does not give the worker additional filesystem, network,
-concurrent-execution or publication authority. See the [assignment contract](../../.codex/gia-multitask-assignments.md).
+concurrent-execution or publication authority. See the assignment contract (`.codex/gia-multitask-assignments.md`).
 
 ## Region protocol amendment — 2026-10-31
 

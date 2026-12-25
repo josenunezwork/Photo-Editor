@@ -11,18 +11,22 @@ if (!work) throw new Error('Give three folders: the takes, the film photos, and 
 const PAGE_WIDTH = 1280;
 const WIDE = { width: 960, height: 640, quality: 0.78 };
 const TILE = { width: 300, height: 300, quality: 0.82 };
-/** `box` is the square cut out of a picture: left edge, top edge and side, as shares of its width and height. */
+/**
+ * `box` is the square cut out of a photo: left edge as a share of its width, top edge of its height, side of its width. A
+ * product's square is the one the app cut out, so it stays in its place when the white comes. Where that square is wider
+ * than the photo, the photo's own edge goes on.
+ */
 const LIST = [
   { name: 'lake', photo: 'alpine-lake', ...WIDE },
   { name: 'dusk', take: 'peak', mark: 'dusk', ...WIDE },
   { name: 'shoe', photo: 'coral-shoe', ...WIDE },
   { name: 'blue', take: 'recolour', mark: 'blue', ...WIDE },
-  { name: 'backpack', photo: 'navy-backpack', box: [0.2, 0.02, 0.63], ...TILE },
-  { name: 'bottle', photo: 'ribbed-vase', box: [0, 0.17, 1], ...TILE },
-  { name: 'mug', photo: 'clay-mug', box: [0.251, 0.218, 0.648], ...TILE },
-  { name: 'runner', photo: 'coral-shoe', box: [0.23, 0.12, 0.536], ...TILE },
-  { name: 'vase', photo: 'cat-vase', box: [0.172, 0.254, 0.81], ...TILE },
-  ...[['backpack', 'Navy backpack'], ['bottle', 'Bottle vase'], ['mug', 'Clay mug'], ['runner', 'Coral runner'], ['vase', 'Ribbed vase'], ['headphones', 'Cream headphones'], ['sneaker', 'White sneaker']]
+  { name: 'backpack', photo: 'navy-backpack', box: [0.183, 0.038, 0.63], ...TILE },
+  { name: 'bottle', photo: 'ribbed-vase', box: [-0.037, 0.172, 1.075], ...TILE },
+  { name: 'mug', photo: 'clay-mug', box: [0.257, 0.199, 0.643], ...TILE },
+  { name: 'runner', photo: 'coral-shoe', box: [0.238, 0.103, 0.529], ...TILE },
+  { name: 'candle', photo: 'blue-candle', box: [0.283, 0.209, 0.435], ...TILE },
+  ...[['backpack', 'Navy backpack'], ['bottle', 'Bottle vase'], ['mug', 'Clay mug'], ['runner', 'Coral runner'], ['candle', 'Blue candle'], ['headphones', 'Cream headphones'], ['sneaker', 'White sneaker']]
     .map(([name, mark]) => ({ name: `${name}-white`, take: 'shop', mark, square: true, ...TILE })),
 ];
 
@@ -51,8 +55,12 @@ async function shrink({ source, at, box, pageWidth, width, height, quality }) {
   const canvas = Object.assign(document.createElement('canvas'), { width, height });
   const context = canvas.getContext('2d');
   context.imageSmoothingQuality = 'high'; context.fillStyle = '#fff'; context.fillRect(0, 0, width, height);
-  if (box) context.drawImage(picture, box[0] * picture.width, box[1] * picture.height, box[2] * picture.width, box[2] * picture.width, 0, 0, width, height);
-  else context.drawImage(picture, 0, 0, width, height);
+  if (box) {
+    const side = box[2] * picture.width, top = box[1] * picture.height, small = width / side, left = -box[0] * picture.width * small, right = left + picture.width * small;
+    if (left > 0) context.drawImage(picture, 0, top, 1, side, 0, 0, left + 1, height);
+    if (right < width) context.drawImage(picture, picture.width - 1, top, 1, side, right - 1, 0, width - right + 1, height);
+    context.drawImage(picture, left, -top * small, picture.width * small, picture.height * small);
+  } else context.drawImage(picture, 0, 0, width, height);
   return canvas.toDataURL('image/webp', quality);
 }
 

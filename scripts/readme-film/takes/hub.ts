@@ -1,6 +1,6 @@
 // The project screens, and one photo's edit given to every other photo of its project.
 import type { Stage } from '../stage';
-import { menu, openTile } from './hand';
+import { menu, openTile, SPRING } from './hand';
 import type { Clip, Still, Take } from './types';
 
 /** Made in this order, so the last one stands first on the Projects screen. */
@@ -14,7 +14,7 @@ const HUB_PROJECTS: readonly Parameters<Stage['photoProject']>[0][] = [
   { name: 'Portraits', colorLabel: 'orange', photos: ['portrait-curls'] },
   { name: 'Cafe menu', colorLabel: 'yellow', photos: ['brunch', 'green-mug', 'clay-mug'] },
   { name: 'Weekend in the mountains', colorLabel: 'blue', photos: ['alpine-lake'] },
-  { name: 'Spring collection', colorLabel: 'green', photos: ['coral-shoe', 'cat-mug', 'cat-lamp', 'cat-bowl', 'cat-vase', 'cat-basket'] },
+  { name: 'Spring collection', colorLabel: 'green', photos: SPRING },
 ];
 
 const TRIP = [
@@ -22,12 +22,7 @@ const TRIP = [
   ['seaside-1960s', 'Promenade'], ['city-rain', 'Rainy night'], ['portrait-curls', 'Portrait'], ['mug-spoon', 'Morning coffee'],
 ] as const;
 
-const SPRING = [
-  ['coral-shoe', 'Coral runner'], ['cat-mug', 'Speckled mug'], ['cat-cushion', 'Linen cushion'], ['cat-lamp', 'Table lamp'], ['navy-backpack', 'Day backpack'],
-  ['cat-bowl', 'Clay bowl'], ['candle-amber', 'Amber candle'], ['cat-basket', 'Woven basket'], ['cream-headphones', 'Headphones'], ['blue-candle', 'Blue candle'],
-] as const;
-
-/** Puts the suggested look away: these photos have no result to show for it. */
+/** Puts the suggested look away. */
 async function quietProject(s: Stage): Promise<void> {
   await s.idle();
   await s.click(s.role('button', 'Not Now'), 0);
@@ -110,6 +105,12 @@ export const stills: Record<string, Still> = {
     prepare: async (s) => {
       await s.photoProject({ name: 'Spring collection', colorLabel: 'green', photos: SPRING });
       await quietProject(s);
+      // Four in a row, so the eight fill two rows.
+      await s.click(s.role('button', 'View'), 0);
+      await s.click(s.role('button', 'Large'), 0);
+      await s.key('Escape');
+      await s.idle();
+      await s.pause(800);
       await s.tidy();
     },
   },

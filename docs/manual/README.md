@@ -10,8 +10,7 @@ hosted project's per-project **Cloud backup**, the separately built `agentic` ar
 operator-selected BYO-key provider source, and the documented development/hosted provider routes;
 each has its own review and consent boundary.
 
-`docs/USER_GUIDE.md` remains a redirect for older links. For an availability or authority decision,
-use the current [capability matrix](../CAPABILITY_MATRIX.md); this manual explains how a visible
+For an availability or authority decision, use the current [capability matrix](../CAPABILITY_MATRIX.md); this manual explains how a visible
 control is used and links to the chapter that supplies its detailed limits.
 
 ---
@@ -100,8 +99,6 @@ matches what you are actually trying to do. Keep
 | [catalogue.md](catalogue.md) | One-command `catalogue:release`, `catalogue:prepare`, `audit-set`, and Method handoff for local shop product catalogs | Catalog operators preparing listing folders |
 | [catalogue-consistency.md](catalogue-consistency.md) | Local consistency measurement (`catalogue:consistency`) and bounded batch correction (`catalogue:fix`), comparable views, and repeated-text removal | Operators normalizing consistency across product folders |
 | [agent-run.md](agent-run.md) | Retired reviewed-run workspace reference | Readers of historical links |
-| [ai-and-automation.md](ai-and-automation.md) | Historical reference for the retired AI & Automation treatment screens and their approval and privacy safeguards | Readers tracing earlier project workflows |
-| [reviewed-procedures.md](reviewed-procedures.md) | Importing, auditing, binding, and stepping through `agent-procedure-v1/v2/v3` JSON, the V3 language, Procedure M schedules, the Skill Library, and recovery | Advanced/technical users running saved procedures |
 | [provenance-inspector.md](provenance-inspector.md) | The read-only Pixel Provenance Inspector: why one pixel is the color it is, stage by stage, with ΔE ranking, collapsed rows, and the 64-stage cap | Debugging "why doesn't this filter look like it did anything?" |
 
 ---
@@ -131,15 +128,12 @@ heading as a current list of omissions.
 `documents-and-files.md` and `saving-and-export.md` both cover export; the first is
 format-oriented ("what is inside a TIFF?"), the second delivery-oriented ("how do I ship this?").
 `adjustments.md` and `filters.md` both cover the 63-operation catalog from different menus.
-`agent-run.md` and `reviewed-procedures.md` retain short retirement references for historical links.
 These are intentional, and their numbers agree.
 
 ---
 
 ## Related documents
 
-- `docs/USER_GUIDE.md` — the retired monolith, now a redirect stub mapping its old sections to
-  these chapters.
 - `docs/CAPABILITY_MATRIX.md` — the project-wide shipped / gated / not-promised boundary, one
   status-led section per capability, reconciled with ADR 0024 on 2026-09-02.
 - [`docs/GLOSSARY.md`](../GLOSSARY.md) — side-by-side definitions and owners for the automation
