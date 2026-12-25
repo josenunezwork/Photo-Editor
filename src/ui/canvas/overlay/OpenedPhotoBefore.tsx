@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useStore } from 'zustand';
 
+import { chosenBefore, chosenBeforeOf } from '@/lib/effect/chosenBefore';
 import type { EffectComparisonGeometry } from '@/lib/effect/effectComparison';
 import { forgetOpenedPhoto, openedPhotoOf, type OpenedPhoto } from '@/lib/effect/openedPhoto';
 import { openedPhotoPlacement } from '@/lib/effect/openedPhotoPlacement';
@@ -51,14 +53,15 @@ function shrunkFor(picture: Picture, scale: number): Picture {
 }
 
 /**
- * The Before side of Before and After, and the held peek: the file as it was opened, laid through every crop, turn and
- * resize since. Display only, and drawn at the size of the screen. Until the file is decoded, the canvas below shows
+ * The Before side of Before and After, and the held peek: the file as it was opened, or the photo at a step of History a
+ * person chose, laid through every crop, turn and resize since. Display only, and drawn at the size of the screen. Until the file is decoded, the canvas below shows
  * the photo without its effects.
  */
 export function OpenedPhotoBefore({ canvasSize: { dpr }, document: photoNow, geometry: { beforeRect, visibleDocumentRect: shown }, viewport }: Readonly<{
   canvasSize: CanvasSize; document: Document; geometry: EffectComparisonGeometry; viewport: Viewport;
 }>) {
-  const opened = openedPhotoOf(photoNow.id);
+  const chosen = useStore(chosenBefore, () => chosenBeforeOf(photoNow.id));
+  const opened = chosen ? null : openedPhotoOf(photoNow.id);
   const applied = useEditorStore((state) => state.history.undoStack);
   const [ready, setReady] = useState<{ photo: OpenedPhoto; picture: Picture } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -82,22 +85,24 @@ export function OpenedPhotoBefore({ canvasSize: { dpr }, document: photoNow, geo
     };
   }, [opened, photoNow.id]);
 
-  const picture = ready && ready.photo === opened ? ready.picture : null;
+  const picture = chosen?.picture ?? (ready && ready.photo === opened ? ready.picture : null);
+  const from = chosen ?? opened;
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
-    if (!canvas || !context || !picture || !opened) return;
+    if (!canvas || !context || !picture || !from) return;
     canvas.width = Math.max(1, Math.round(shown.width * dpr));
     canvas.height = Math.max(1, Math.round(shown.height * dpr));
-    const place = openedPhotoPlacement({ w: opened.width, h: opened.height }, { w: photoNow.width, h: photoNow.height }, applied);
+    const since = chosen ? applied.slice(chosen.step ? applied.indexOf(chosen.step) + 1 || applied.length : 0) : applied;
+    const place = openedPhotoPlacement({ w: from.width, h: from.height }, { w: photoNow.width, h: photoNow.height }, since);
     const onScreen = (x: number, y: number) => {
       const at = place({ x, y });
       return { x: (at.x * viewport.zoom + viewport.panX - shown.left) * dpr, y: (at.y * viewport.zoom + viewport.panY - shown.top) * dpr };
     };
-    const origin = onScreen(0, 0), right = onScreen(opened.width, 0), down = onScreen(0, opened.height);
+    const origin = onScreen(0, 0), right = onScreen(from.width, 0), down = onScreen(0, from.height);
     context.setTransform(
-      (right.x - origin.x) / opened.width, (right.y - origin.y) / opened.width,
-      (down.x - origin.x) / opened.height, (down.y - origin.y) / opened.height, origin.x, origin.y,
+      (right.x - origin.x) / from.width, (right.y - origin.y) / from.width,
+      (down.x - origin.x) / from.height, (down.y - origin.y) / from.height, origin.x, origin.y,
     );
     // The canvas below shows whole pixels from 100 % on; so does this.
     context.imageSmoothingEnabled = viewport.zoom < 1;
@@ -106,8 +111,8 @@ export function OpenedPhotoBefore({ canvasSize: { dpr }, document: photoNow, geo
     if (shrunkRef.current?.from !== picture || shrunkRef.current.halvings !== halvings) {
       shrunkRef.current = { from: picture, halvings, picture: shrunkFor(picture, scale) };
     }
-    context.drawImage(shrunkRef.current.picture, 0, 0, opened.width, opened.height);
-  }, [applied, dpr, opened, photoNow.height, photoNow.width, picture, shown.height, shown.left, shown.top, shown.width, viewport]);
+    context.drawImage(shrunkRef.current.picture, 0, 0, from.width, from.height);
+  }, [applied, chosen, dpr, from, photoNow.height, photoNow.width, picture, shown.height, shown.left, shown.top, shown.width, viewport]);
 
   if (!picture) return null;
   return (
