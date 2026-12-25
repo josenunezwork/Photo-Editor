@@ -20,6 +20,7 @@ import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import type { PreparedProjectMethodKeep, ProjectMethodKeepRefusal, ProjectMethodPreparedPublication, ProjectMethodPublicationAuthority, ProjectMethodPublicationRequest, ProjectMethodStagedSnapshot, ProjectMethodUndoRefusal, ProjectMethodUndoRequest, StartPreparedProjectMethodKeep } from './projectMethodKeep';
 import { applyProjectMethodCandidate, type ProjectMethodResourcePort } from './projectMethodResources';
+import { matchesDrawingBeforeAveraging } from './projectMethodEarlierDrawing';
 import { sameVisibleProjectMethodPixels } from './projectMethodResultResources';
 import { methodJobJson } from './projectMethodPlan';
 import { ProjectMethodNotPublishedError, type ProjectMethodPublicationReceipt, type ProjectMethodRekeepEditorRefusal } from './projectMethodTypes';
@@ -371,7 +372,9 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           const earlier = sameVisibleProjectMethodPixels(pixels.data, storedPixels) ? null : context.renderer.readEarlierCompositePixelsSrgb(before);
           if (await sha256Bytes(pixels.data) !== source.pixelDigest
             && !((sameVisibleProjectMethodPixels(pixels.data, storedPixels)
-              || earlier && sameVisibleProjectMethodPixels(earlier.data, storedPixels))
+              || earlier && (sameVisibleProjectMethodPixels(earlier.data, storedPixels)
+                || await matchesDrawingBeforeAveraging(context.renderer, before, storedPixels,
+                  () => host.database.loadItemWithJob(request.candidate.jobId, request.candidate.ordinal))))
               && await sha256Bytes(storedPixels) === source.pixelDigest)) throw changedSource();
         }
         if (!context.assertActive() || useEditorStore.getState().document !== context.document) throw changedSource();

@@ -7706,7 +7706,7 @@ export function CanvasView() {
           invalidate: () => renderer.invalidate(),
           uploadMaskDataTopDown: (id, width, height, data) => renderer.uploadMaskDataTopDown(id, width, height, data),
           readCompositePixelsSrgb: document => renderer.readCompositePixelsSrgb(document),
-          readEarlierCompositePixelsSrgb: document => renderer.readEarlierCompositePixelsSrgb(document),
+          readEarlierCompositePixelsSrgb: (...args) => renderer.readEarlierCompositePixelsSrgb(...args),
           maxTextureSize: renderer.caps.maxTextureSize,
         } : null;
       },

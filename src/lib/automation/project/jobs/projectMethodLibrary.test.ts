@@ -18,6 +18,7 @@ import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resou
 import { AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE, AutomationJobsDatabase } from './database';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createProjectMethodLibraryPorts, stageProjectMethodSnapshot } from './projectMethodLibrary';
+import { SMALL_LAYERS_AVERAGED_AT } from './projectMethodEarlierDrawing';
 import { keepProjectMethodResults, undoProjectMethodResult, reconcileProjectMethodKeep, reconcileProjectMethodUndo, type ProjectMethodKeepPorts } from './projectMethodKeep';
 import { ProjectMethodEditorConflictError, projectMethodSource } from './projectMethodTypes';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -1174,6 +1175,25 @@ it.each([true, false])('keeps on a photo saved before small layers were averaged
   s.readCompositePixelsSrgb.mockReturnValueOnce({ ...size, data: changed });
   Object.assign(s.renderer, { readEarlierCompositePixelsSrgb: () => ({ ...size, data: matches ? source.rgba.slice() : changed }) });
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([matches ? 'kept' : 'not-kept']);
+});
+
+it.each([
+  ['before averaging', -1, 'kept'], ['before averaging', 0, 'not-kept'], ['one shade off', -1, 'not-kept'],
+] as const)('keeps on a photo with a turned small layer drawn %s for a result made %i ms from the change: %s', async (drawing, age, outcome) => {
+  const s = await setup();
+  const source = s.sources[0]!, size = { width: source.width, height: source.height };
+  const off = source.rgba.slice();
+  off[off.findIndex((alpha, i) => i % 4 === 3 && alpha > 0) - 3]! ^= 1;
+  s.readCompositePixelsSrgb.mockReturnValueOnce({ ...size, data: off });
+  Object.assign(s.renderer, { readEarlierCompositePixelsSrgb: (_document: unknown, beforeAveraging = false) =>
+    ({ ...size, data: beforeAveraging && drawing === 'before averaging' ? source.rgba.slice() : off }) });
+  const load = s.database.loadItemWithJob.bind(s.database);
+  vi.spyOn(s.database, 'loadItemWithJob').mockImplementation(async (...args) => {
+    const { job, item } = await load(...args);
+    return { job, item: item && { ...item, endedAt: SMALL_LAYERS_AVERAGED_AT + age } };
+  });
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([outcome]);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(outcome === 'kept' ? 1 : 0);
 });
 
 it('stages a handle-backed project photo without changing it and restores its exact handle after Keep/Undo', async () => {

@@ -2,6 +2,7 @@ import { Compositor } from '@/engine/Compositor';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { materializeProjectMethodCandidate, validateMethodCandidate } from '@/lib/automation/project/jobs/projectMethodCandidate';
+import { matchesDrawingBeforeAveraging } from '@/lib/automation/project/jobs/projectMethodEarlierDrawing';
 import { methodJobJson, projectMethodTargetHead, sameProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { buildProjectMethodResources, sameVisibleProjectMethodPixels } from '@/lib/automation/project/jobs/projectMethodResultResources';
 import { measureProjectMethodTiming, startProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
@@ -179,6 +180,7 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, sourceFold
       || !sameVisibleProjectMethodPixels(reopened.data, pixels.data)
         // A photo saved before small layers were averaged still matches the way it was drawn then.
         && !sameVisibleProjectMethodPixels(renderer.readEarlierCompositePixelsSrgb(before).data, pixels.data)
+        && !await matchesDrawingBeforeAveraging(renderer, before, pixels.data, () => automationJobsDatabase.loadItemWithJob(jobId, ordinal))
       // readMethodCandidate already checked the source pixels against the receipt digest.
       || !tileId && candidate.receipt.pixelDigest !== projectMethodSource(target).pixelDigest) return null;
     finishSource();
