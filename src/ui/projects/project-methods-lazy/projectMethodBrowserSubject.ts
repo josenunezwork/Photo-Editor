@@ -45,8 +45,8 @@ function typedArrayJson(_key: string, value: unknown): unknown {
 /**
  * Every input `resolveMethodSubject` reads on a call without a segmenter, prepared reader, photo analysis, subject
  * override or capability: the photo's pixels and size, its brand-mark evidence, and from the Look only the frame
- * edge handling, the logo policy and mark, the approved margin marks and the saved subject noun. Size, margin and
- * every other setting are not read, so changing them keeps the key.
+ * edge handling, the logo policy and mark, the approved margin marks, the saved subject noun and the background it fills
+ * in (the outline is checked on it). Size, margin and every other setting are not read, so changing them keeps the key.
  */
 async function evidenceKey(artifact: GeneralImageMethodRecipeArtifact, source: MemoSource): Promise<string> {
   const pixelDigest = await sha256Bytes(source.rgba);
@@ -54,13 +54,14 @@ async function evidenceKey(artifact: GeneralImageMethodRecipeArtifact, source: M
     source.width, source.height, pixelDigest, source.markEvidence ?? null,
     artifact.helpers.find(h => h.op === 'frame-subject')?.edgeClipped ?? null,
     artifact.logos ?? null, artifact.marginText ?? null, artifact.subjectPrompt ?? null,
+    artifact.helpers.some(h => h.op === 'background-fill') ? artifact.targetProfile.background : null,
   ], typedArrayJson));
 }
 
 function evidenceBytes(evidence: Evidence): number {
   let bytes = 1024;
   for (const value of Object.values(evidence)) if (ArrayBuffer.isView(value)) bytes += value.byteLength;
-  return bytes;
+  return bytes + (evidence.outline && evidence.outline.mask !== evidence.alpha ? evidence.outline.mask.byteLength : 0);
 }
 
 /** A model that could not load says nothing about the photo, so an answer reached without it is measured again next time. */
