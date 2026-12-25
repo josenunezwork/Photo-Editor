@@ -52,6 +52,8 @@ const ICC = LAZY_WASM_MODULES.find((module) => module.feature === 'icc-transform
 const iccSize = { rawBytes: 186_016, gzipBytes: 84_401, sha256: ICC.sha256 };
 const MOZJPEG = LAZY_WASM_MODULES.find((module) => module.feature === 'mozjpeg-encode')!;
 const mozjpegSize = { rawBytes: 251_524, gzipBytes: 58_953, sha256: MOZJPEG.sha256 };
+const WEBP = LAZY_WASM_MODULES.find((module) => module.feature === 'webp-encode')!;
+const webpSize = { rawBytes: 345_584, gzipBytes: 125_642, sha256: WEBP.sha256 };
 const RAW = LAZY_WASM_MODULES.find((module) => module.feature === 'raw-decode')!;
 const rawSize = { rawBytes: 1_044_947, gzipBytes: 274_800, sha256: RAW.sha256 };
 const jpegSize = { rawBytes: 52_889, gzipBytes: 19_700, sha256: JPEG.sha256 };
@@ -76,6 +78,7 @@ const mainBuild = (): WasmReport => ({
     'heic-lazy/icc_transform-12345678.wasm': { ...iccSize },
     'heic-lazy/raw_decoder-12345678.wasm': { ...rawSize },
     'assets/mozjpeg_enc-24d4177f.wasm': { ...mozjpegSize },
+    'heic-lazy/webp_enc_simd-39c27926.wasm': { ...webpSize },
   },
 });
 const budget = (lazyModules?: readonly LazyWasmModule[]): WasmBudget => ({
@@ -106,6 +109,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       'heic-lazy/icc_transform-12345678.wasm',
       'heic-lazy/raw_decoder-12345678.wasm',
       'assets/mozjpeg_enc-24d4177f.wasm',
+      'heic-lazy/webp_enc_simd-39c27926.wasm',
     ]);
     expect(gate(report)).toEqual([]);
   });
@@ -121,6 +125,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       ['icc-transform', 'worker-lazy/icc_transform-12345678.wasm', iccSize],
       ['raw-decode', 'worker-lazy/raw_decoder-12345678.wasm', rawSize],
       ['mozjpeg-encode', 'worker-lazy/mozjpeg_enc-24d4177f.wasm', mozjpegSize],
+      ['webp-encode', 'worker-lazy/webp_enc_simd-39c27926.wasm', webpSize],
       ['heic-decode', 'worker-lazy/libheif-BfiPCEgt.wasm', heicSize],
     ];
     for (const [feature, duplicatePath, size] of duplicates) {
@@ -408,6 +413,7 @@ describe('shared lazy WASM single-emission Vite plugins (pf-wasmdedupe)', () => 
     { sourcePath: 'native/png-wasm/png_encoder.wasm', loaderPath: ['src', 'lib', 'export', 'pngWasmEncode.ts'] },
     { sourcePath: 'native/colour-wasm/icc_transform.wasm', loaderPath: ['src', 'lib', 'image', 'iccTransformWasm.ts'] },
     { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', loaderPath: ['src', 'lib', 'export', 'mozjpegEncode.ts'] },
+    { sourcePath: 'node_modules/@jsquash/webp/codec/enc/webp_enc_simd.wasm', loaderPath: ['src', 'lib', 'export', 'webpEncode.ts'] },
     { sourcePath: 'native/raw-wasm/raw_decoder.wasm', loaderPath: ['src', 'lib', 'image', 'rawImageDecode.ts'] },
   ] as const;
 

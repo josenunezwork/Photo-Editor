@@ -466,6 +466,7 @@
     "scripts/run-agent-ladder-cassette-evidence.ts",
     "scripts/run-cassette-replay-canaries.ts",
     "scripts/shared-codec-workers.ts",
+    "scripts/shared-lazy-wasm-sources.ts",
     "scripts/smoke-hosted-deployment.ts",
     "scripts/smoke-hosted-functions.ts",
     "scripts/stats.ts",
