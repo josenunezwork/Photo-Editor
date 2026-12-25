@@ -13,15 +13,19 @@ import { fullscreenVertexShader } from './shaders/common';
 // The pictures of a style hold only the part of the photo it can change, from `uPartOrigin` on, while `vUv` and every
 // offset go on counting over the whole photo: so each number below is, bit for bit, what it is on a photo-sized picture.
 // `sampleAt` rounds as the graphics card's NEAREST does, also for a sample exactly between two pixels, which
-// coordinates counted within the part would round otherwise.
+// coordinates counted within the part would round otherwise. On the whole photo the card itself does it, faster.
 const stylePartGLSL = `
 uniform vec2 uPhotoSize;
 uniform vec2 uPartOrigin;
+uniform int uWholePhoto;
 vec4 sampleAt(sampler2D part, vec2 uv) {
   ivec2 texel = ivec2(floor(uv * uPhotoSize)) - ivec2(uPartOrigin);
   return texelFetch(part, clamp(texel, ivec2(0), textureSize(part, 0) - 1), 0);
 }
 `;
+
+/** A shader body that samples both ways; asking once a pixel, not once a sample, keeps photo-sized layers as fast as they were. */
+const onWholePhotoOrPart = (body: (sample: string) => string) => `if (uWholePhoto == 1) {${body('texture')}} else {${body('sampleAt')}}`;
 
 const styleAlphaFragmentShader = `#version 300 es
 precision highp float;
@@ -69,22 +73,23 @@ void main() {
 const styleStrokeColumnFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
-in vec2 vUv;
 uniform sampler2D uSource;
-uniform vec2 uTexel;
+uniform vec2 uPhotoSize;
+uniform vec2 uPartOrigin;
 uniform int uRadius;
 out vec4 outColor;
-${stylePartGLSL}
 void main() {
+  ivec2 here = ivec2(gl_FragCoord.xy);
+  int last = textureSize(uSource, 0).y - 1;
+  int below = here.y + int(uPartOrigin.y);
+  int above = int(uPhotoSize.y) - 1 - below;
   float nearIn = 255.0;
   float nearOut = 255.0;
   for (int k = 0; k <= 250; k++) {
     if (k > uRadius || (nearIn < 255.0 && nearOut < 255.0)) break;
     float fk = float(k);
-    vec2 upUv = vUv + vec2(0.0, fk * uTexel.y);
-    vec2 downUv = vUv - vec2(0.0, fk * uTexel.y);
-    float aUp = upUv.y < 1.0 ? sampleAt(uSource, upUv).a : -1.0;
-    float aDown = downUv.y > 0.0 ? sampleAt(uSource, downUv).a : -1.0;
+    float aUp = k <= above ? texelFetch(uSource, ivec2(here.x, min(here.y + k, last)), 0).a : -1.0;
+    float aDown = k <= below ? texelFetch(uSource, ivec2(here.x, max(here.y - k, 0)), 0).a : -1.0;
     if (nearIn == 255.0 && (aUp >= 0.5 || aDown >= 0.5)) nearIn = fk;
     if (nearOut == 255.0 && ((aUp >= 0.0 && aUp < 0.5) || (aDown >= 0.0 && aDown < 0.5))) nearOut = fk;
   }
@@ -98,26 +103,25 @@ void main() {
 const styleStrokeFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
-in vec2 vUv;
 uniform sampler2D uSource;
 uniform sampler2D uColumns;
-uniform vec2 uTexel;
+uniform vec2 uPhotoSize;
+uniform vec2 uPartOrigin;
 uniform float uWidth;
 uniform int uPlacement;
 uniform int uRadius;
 out vec4 outColor;
-${stylePartGLSL}
 void main() {
-  float here = sampleAt(uSource, vUv).a;
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  int last = textureSize(uColumns, 0).x - 1;
+  int left = at.x + int(uPartOrigin.x);
+  int right = int(uPhotoSize.x) - 1 - left;
+  float here = texelFetch(uSource, at, 0).a;
   float bestIn = 1e9;
   float bestOut = 1e9;
-  for (int k = -250; k <= 250; k++) {
-    if (k < -uRadius) continue;
-    if (k > uRadius) break;
+  for (int k = -min(uRadius, left); k <= min(uRadius, right); k++) {
     float fk = float(k);
-    vec2 sampleUv = vUv + vec2(fk * uTexel.x, 0.0);
-    if (sampleUv.x < 0.0 || sampleUv.x > 1.0) continue;
-    vec2 column = floor(sampleAt(uColumns, sampleUv).rg * 255.0 + 0.5);
+    vec2 column = floor(texelFetch(uColumns, ivec2(clamp(at.x + k, 0, last), at.y), 0).rg * 255.0 + 0.5);
     if (column.r < 255.0) bestIn = min(bestIn, fk * fk + column.r * column.r);
     if (column.g < 255.0) bestOut = min(bestOut, fk * fk + column.g * column.g);
   }
@@ -159,13 +163,15 @@ uniform float uSize;
 out vec4 outColor;
 ${stylePartGLSL}
 void main() {
-  float a = sampleAt(uSource, vUv).a;
+  float a = texelFetch(uSource, ivec2(gl_FragCoord.xy), 0).a;
   float s = 0.0;
+  ${onWholePhotoOrPart((sample) => `
   for (int i = 0; i < 8; i++) {
     float ang = float(i) / 8.0 * TAU;
     vec2 d = uOffset + vec2(cos(ang), sin(ang)) * uTexel * uSize;
-    s += sampleAt(uSource, vUv + d).a;
+    s += ${sample}(uSource, vUv + d).a;
   }
+  `)}
   s /= 8.0;
   float c = clamp(a - s, 0.0, 1.0);
   outColor = vec4(c, 0.0, 0.0, c);
@@ -184,12 +190,14 @@ uniform float uSize;
 out vec4 outColor;
 ${stylePartGLSL}
 void main() {
-  float a = sampleAt(uSource, vUv).a;
+  float a = texelFetch(uSource, ivec2(gl_FragCoord.xy), 0).a;
   float mn = 1.0;
+  ${onWholePhotoOrPart((sample) => `
   for (int i = 0; i < 12; i++) {
     float ang = float(i) / 12.0 * TAU;
-    mn = min(mn, sampleAt(uSource, vUv + vec2(cos(ang), sin(ang)) * uTexel * uSize).a);
+    mn = min(mn, ${sample}(uSource, vUv + vec2(cos(ang), sin(ang)) * uTexel * uSize).a);
   }
+  `)}
   float c = clamp(a * (1.0 - mn), 0.0, 1.0);
   outColor = vec4(c, 0.0, 0.0, c);
 }
@@ -209,16 +217,16 @@ uniform float uDepth;
 uniform vec2 uLight;
 out vec4 outColor;
 ${stylePartGLSL}
-float alphaAt(vec2 o) {
-  return sampleAt(uSource, vUv + o).a;
-}
 void main() {
-  float a = sampleAt(uSource, vUv).a;
+  float a = texelFetch(uSource, ivec2(gl_FragCoord.xy), 0).a;
   vec2 s = uTexel * max(0.5, uSize);
-  float aL = alphaAt(vec2(-s.x, 0.0));
-  float aR = alphaAt(vec2(s.x, 0.0));
-  float aT = alphaAt(vec2(0.0, -s.y));
-  float aB = alphaAt(vec2(0.0, s.y));
+  float aL, aR, aT, aB;
+  ${onWholePhotoOrPart((sample) => `
+  aL = ${sample}(uSource, vUv + vec2(-s.x, 0.0)).a;
+  aR = ${sample}(uSource, vUv + vec2(s.x, 0.0)).a;
+  aT = ${sample}(uSource, vUv + vec2(0.0, -s.y)).a;
+  aB = ${sample}(uSource, vUv + vec2(0.0, s.y)).a;
+  `)}
   vec2 grad = vec2(aR - aL, aB - aT);
   float mag = length(grad);
   float hi = 0.0;
@@ -470,6 +478,10 @@ function wholePhoto({ width, height }: StylePart['photo']): StylePart {
   return { x: 0, y: 0, width, height, photo: { width, height } };
 }
 
+function isWholePhoto({ width, height, photo }: StylePart): boolean {
+  return width === photo.width && height === photo.height;
+}
+
 type DrawTarget = Pick<Framebuffer, 'bind'>;
 
 interface ResolvedStyleCoverage {
@@ -616,8 +628,9 @@ export class LayerStyleRenderer {
   }
 
   /** `target` for passes whose `vUv` counts over the whole photo, while it keeps only its part of it. */
-  private onPart(target: Framebuffer, { x, y, width, height, photo }: StylePart): DrawTarget {
-    if (width === photo.width && height === photo.height) return target;
+  private onPart(target: Framebuffer, part: StylePart): DrawTarget {
+    if (isWholePhoto(part)) return target;
+    const { x, y, photo } = part;
     return {
       bind: () => {
         target.bind();
@@ -626,8 +639,10 @@ export class LayerStyleRenderer {
     };
   }
 
-  private usePartProgram(program: Program, { x, y, photo }: StylePart): void {
+  private usePartProgram(program: Program, part: StylePart): void {
+    const { x, y, photo } = part;
     program.use();
+    program.setUniform('uWholePhoto', { kind: 'int', value: isWholePhoto(part) ? 1 : 0 });
     program.setUniform('uPhotoSize', [photo.width, photo.height]);
     program.setUniform('uPartOrigin', [x, y]);
   }
@@ -673,7 +688,6 @@ export class LayerStyleRenderer {
         this.usePartProgram(this.styleStrokeColumnProgram, part);
         effected.bind(0);
         this.styleStrokeColumnProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-        this.styleStrokeColumnProgram.setUniform('uTexel', texel);
         this.styleStrokeColumnProgram.setUniform('uRadius', { kind: 'int', value: radius });
         this.quad.drawFullscreen(this.styleStrokeColumnProgram);
         onPart.bind();
@@ -682,7 +696,6 @@ export class LayerStyleRenderer {
         columns.texture.bind(1);
         this.styleStrokeProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
         this.styleStrokeProgram.setUniform('uColumns', { kind: 'sampler2D', value: 1 });
-        this.styleStrokeProgram.setUniform('uTexel', texel);
         this.styleStrokeProgram.setUniform('uWidth', strokeWidth);
         this.styleStrokeProgram.setUniform('uPlacement', { kind: 'int', value: placement === 'inside' ? 0 : placement === 'center' ? 2 : 1 });
         this.styleStrokeProgram.setUniform('uRadius', { kind: 'int', value: radius });
