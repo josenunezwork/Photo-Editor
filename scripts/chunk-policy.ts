@@ -699,6 +699,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/textSourceHistory.ts',
   'src/state/textStateHelpers.ts',
   'src/state/textStyleLayer.ts',
+  'src/state/transformAgain.ts',
   'src/tools/paint/brush.ts',
   'src/tools/paint/brushTip.ts',
   'src/tools/paint/gradient.ts',
