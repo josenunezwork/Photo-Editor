@@ -18,6 +18,8 @@ export interface AreaEditProviderTarget {
   readonly tier?: string | null;
   readonly executionRevision?: string | null;
   readonly candidateCount?: 1 | 3;
+  /** Pixels of the images attached to the request. They share its limit with the photo, which is sent smaller to leave them room. */
+  readonly attachedPixels?: number;
 }
 
 export interface AreaEditResolutionReport {
@@ -140,8 +142,13 @@ export function measureAreaMaskSupport(
   };
 }
 
+/** The most pixels one frame may have when a request holds `frames` of them beside the attached images. */
+export function requestPixelsBeside(attachedPixels: number | undefined, frames: number): number {
+  return Math.max(1, Math.floor((GENERAL_IMAGE_LIMITS.maxTotalPixels - Math.max(0, attachedPixels ?? 0)) / frames));
+}
+
 function maxRequestPixelsForTarget(target?: AreaEditProviderTarget | null): number {
-  return target?.candidateCount === 3 ? MAX_MULTI_CANDIDATE_MASKED_AREA_REQUEST_PIXELS : MAX_MASKED_AREA_REQUEST_PIXELS;
+  return requestPixelsBeside(target?.attachedPixels, target?.candidateCount === 3 ? 5 : 3);
 }
 
 function openaiEditAdmissible(width: number, height: number, maxPixels: number): boolean {

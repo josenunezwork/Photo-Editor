@@ -15,6 +15,7 @@ import {
   sliceAreaMaskRect,
 } from './areaEdit';
 import { imageVariantsFitBounds } from './imageVariantBounds';
+import { planWholePhotoScale } from './wholePhotoScale';
 
 describe('areaEdit', () => {
   it('feathers a binary selection with compact support so pixels beyond the feather stay strictly zero', () => {
@@ -133,6 +134,14 @@ describe('areaEdit', () => {
         availableCandidateSlots: 3,
       })).toBe(true);
     }
+  });
+
+  it('leaves an attached image its room in the request, for a large mark and for a whole photo', () => {
+    const attachedPixels = 1209 * 297, target = { provider: 'python', candidateCount: 1, attachedPixels } as const;
+    const mark = chooseAreaProviderSize(2496, 1308, target), photo = planWholePhotoScale(2496, 1664, { providerTarget: target })!;
+    expect(3 * mark.width * mark.height + attachedPixels).toBeLessThanOrEqual(GENERAL_IMAGE_LIMITS.maxTotalPixels);
+    expect(2 * photo.requestWidth * photo.requestHeight + attachedPixels).toBeLessThanOrEqual(GENERAL_IMAGE_LIMITS.maxTotalPixels);
+    expect(mark.width).toBeGreaterThan(2000);
   });
 
   it('preserves nonzero feather support in downsampled masks and guarantees bit-identity outside the feather on paste-back', () => {

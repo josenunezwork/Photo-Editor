@@ -65,7 +65,7 @@ import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/as
 import { peekAskReference, takeAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, resolveActiveAskArea, setAskAreaToolMode, subscribeAskAreaPendingRequestComplete, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askPointedObjectOutlineV1, askPointerScopeSentenceV1, askRemovalSeedV1, describeAskPointedRemovalV1, isAskPointableRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
-import { approvedReferencesForStart, taskAssetsForCapture } from './generalImageTaskAssets';
+import { approvedReferencesForStart, attachedPixels, captureRoom, taskAssetsForCapture } from './generalImageTaskAssets';
 import { markAtCapture, markPointer, markScope, useKeptMark, useMarkReviewReason } from './useKeptMark';
 import { useLimitOverAnnouncement } from './useLimitOverAnnouncement';
 import { GeneralImageRequestContext } from './GeneralImageRecovery';
@@ -174,7 +174,7 @@ export interface GeneralImageTaskPanelProps {
   readonly paidRoutes?: GeneralImagePaidTurnRoutes;
   readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
-  readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal, localUpscale?: boolean, allowImageServices?: boolean) => Promise<GeneralImageCapture | null>;
+  readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal, localUpscale?: boolean, allowImageServices?: boolean, attachedPixels?: number) => Promise<GeneralImageCapture | null>;
   /** The newest Keep this panel's canvas published, which Keep Again repeats after its Undo. */
   readonly lastKeep?: () => GeneralImageKeepAgain | null;
   readonly createLocalUpscaleController?: () => GeneralImageTaskController;
@@ -1152,9 +1152,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       const outline = pointedMask ? await askPointedObjectOutlineV1(pointedMask, request.signal) : null;
       const seed = outline && liveDocument ? askRemovalSeedV1(outline, liveDocument.width, liveDocument.height) : null;
       const mark = markAtCapture();
-      const capture = allowImageServices
-        ? await captureCurrentPhoto(captureSelection, request.signal, undefined, true)
-        : await captureCurrentPhoto(captureSelection, request.signal);
+      const capture = await captureCurrentPhoto(captureSelection, request.signal, ...captureRoom(allowImageServices, attachedPixels(assets)));
       if (!mounted.current || request.signal.aborted || captureRequest.current !== request) return;
       if (!capture) { setError(COPY.noSource); return; }
       const importedMask = assets.find(asset => asset.role === 'mask');
@@ -1180,7 +1178,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (locked || starting || loadingAsset || sourceSeed || !sourceCapture) {
       return;
     }
-    const workerTarget = askCaptureProviderTarget(state.worker, allowImageServices);
+    const workerTarget = askCaptureProviderTarget(state.worker, allowImageServices, attachedPixels(assets));
     const targetKey = `${workerTarget.provider ?? ''}:${'executionRevision' in workerTarget ? (workerTarget.executionRevision ?? '') : ''}`;
     if (
       recapturedTargetRef.current?.capture === sourceCapture
@@ -1900,11 +1898,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         void start(launchShown.current, { sharePreviewsOverride: launchShare.current ?? undefined, postStartSource: launchSource.current });
         return;
       }
-      // The capture failed or the request cannot start: the form shows why, with nothing sent.
-      launchStep.current = null; launchShare.current = null; launchSource.current = null; setLaunching(false); setCardActive(false); return;
+      // Nothing was sent. The card says why beside its Send; a request that cannot start for want of a setting needs the form.
+      launchStep.current = null; launchShare.current = null; launchSource.current = null; setLaunching(false); if (!state.error) setCardActive(false); return;
     }
     launchStep.current = null; launchShare.current = null; launchSource.current = null; setLaunching(false);
-    if (!currentController.current?.getSnapshot().taskId) setCardActive(false);
+    if (!currentController.current?.getSnapshot().taskId && !state.error) setCardActive(false);
   // `start` and `capturePhoto` read current state; the listed values are what move the launch on. A start can settle
   // within one render (its task id arrives as `starting` clears), so the task id moves it on too.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2150,14 +2148,12 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     setError(null);
     try {
       const mark = markAtCapture();
-      const capture = allowImageServices
-        ? await captureCurrentPhoto('editable', request.signal, undefined, true)
-        : await captureCurrentPhoto('editable', request.signal);
+      const references = questionReferences?.taskId === before.taskId && questionReferences.revision === before.intentRevision ? questionReferences.assets : [];
+      const capture = await captureCurrentPhoto('editable', request.signal, ...captureRoom(allowImageServices, attachedPixels([...assets, ...references])));
       const current = controller.getSnapshot();
       if (request.signal.aborted || currentController.current !== controller
         || current.taskId !== before.taskId || current.intentRevision !== before.intentRevision || current.phase !== 'needs-input') return;
       if (!capture?.selectionMask || !capture.areaEdit) { setError(PIXEL_LOCK_COPY.markedAreaUnavailable); return; }
-      const references = questionReferences?.taskId === before.taskId && questionReferences.revision === before.intentRevision ? questionReferences.assets : [];
       // Set before the answer, which settles only when its run ends and a result can already be kept.
       const askedBefore = keptMark.answered({ ...mark, used: true });
       await controller.answer(PIXEL_LOCK_COPY.markedAreaAnswer, references, { capture, taskId: before.taskId, intentRevision: before.intentRevision });
@@ -2189,7 +2185,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const localUpscaleGoal = createLocalUpscaleController && editorDocument && generalImageUpscaleRequestForSource(goal, editorDocument) !== null;
   const sendCardShown = settingUp && cardActive && !localUpscaleGoal;
   /** The card says why nothing was sent beside its Send buttons; the form says it above itself. */
-  const cardStopNotice = sendCardShown && stoppedExtraHere.length > 0 ? expressNotice : null;
+  const cardStopNotice = !sendCardShown ? null : stoppedExtraHere.length > 0 ? expressNotice : state.error;
   const looksReader = useRef(state.worker);
   looksReader.current = state.worker;
   useEffect(() => {
@@ -2809,7 +2805,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               {settingUp && !cardActive ? <p className="basis-full text-[11px] leading-4 text-secondary">{SEND_COPY.earlierEditsSharing}</p> : null}
             </div>
           ) : null}
-          {taskError && !view?.taskId && !doorSaysLoss ? <p data-general-image-pre-start-problem="true" className={`${PRE_START_PROBLEM_SURFACE_CLASS} flex items-start gap-2 text-[12px] leading-5 text-primary`}><EngineStateMark kind="unknown" size={16} className="mt-0.5 text-secondary" />{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
+          {taskError && !view?.taskId && !doorSaysLoss && !cardStopNotice ? <p data-general-image-pre-start-problem="true" className={`${PRE_START_PROBLEM_SURFACE_CLASS} flex items-start gap-2 text-[12px] leading-5 text-primary`}><EngineStateMark kind="unknown" size={16} className="mt-0.5 text-secondary" />{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
           {hasPreStartSpendDetails ? (
             <details data-general-image-details="true" open className="border-t border-border pt-1">
               <summary className="focus-ring flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{COPY.details}</summary>
