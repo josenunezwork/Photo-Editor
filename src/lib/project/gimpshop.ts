@@ -3,9 +3,8 @@ import { decodeEmbeddedSources, EMBEDDED_SOURCE_PREFIX, encodeEmbeddedSources, p
 import { isEmbeddedSourceId } from '@/model/EmbeddedSource';
 import { isRecord } from '@/lib/guards';
 // The file-kind predicate and the name helpers live outside this module so a
-// shell that only needs to *recognise* a `.gimpshop` file never pulls the
-// archive reader/writer onto the boot path. Re-exported here so every existing
-// `@/lib/project/gimpshop` importer keeps its spelling.
+// shell that only needs to *recognise* a `.gimpshop` file never pulls the archive
+// reader/writer onto the boot path. Re-exported so every importer keeps its spelling.
 export {
   isGimpshopProjectFile,
   projectDownloadName,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { Box, Check, Copy } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 
 import { APP_NAME, APP_SHORT_NAME, APP_TAGLINE } from '@/lib/brand';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -10,6 +10,7 @@ import {
 } from '@/lib/platform/swUpdate';
 import { isDesktopAccountsHost } from '@/ui/dialogs/accounts/settingsEntry';
 import { Dialog } from '@/ui/primitives';
+import { BrandMark } from '@/ui/primitives/BrandMark';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -82,7 +83,7 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
   return (
     <Dialog
       footer={footer}
-      icon={Box}
+      icon={BrandMark}
       initialFocusRef={bodyRef}
       onOpenChange={onOpenChange}
       open={open}

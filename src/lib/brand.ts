@@ -1,6 +1,6 @@
 /**
  * The app's name, for every text a person reads. To rename the app, change this file (and the drawing in
- * `src/ui/icons/brandMark.ts`), then run `npm run brand`, which carries both into the page head, the manifest, the desktop
+ * `src/lib/brandDrawing.ts`), then run `npm run brand`, which carries both into the page head, the manifest, the desktop
  * package, the link picture and the icons.
  *
  * Never taken from here, because it is stored or exchanged and must outlive a name: storage keys and databases (`gimpshop:…`,

@@ -1,11 +1,12 @@
 import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 
-import { Box, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 
 import { APP_NAME } from '@/lib/brand';
 import { commandPaletteLauncherMeta } from '@/lib/command/commandPaletteCore';
 import { EXPERIENCE_MODE_OPTIONS, type ExperienceMode } from '@/lib/shell/experienceMode';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+import { BrandMark } from '@/ui/primitives/BrandMark';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
@@ -20,7 +21,7 @@ function TopBarBrand({ name, hubOpen, onOpenHub }: { name: string; hubOpen: bool
       onClick={() => { if (!hubOpen) onOpenHub(); }}
       type="button"
     >
-      <Box aria-hidden="true" className="h-4 w-4 shrink-0" />
+      <BrandMark className="h-4 w-4 shrink-0" />
       <span className="hidden truncate text-[13px] font-medium xl:inline">{name}</span>
     </button>
   );
