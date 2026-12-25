@@ -879,7 +879,7 @@ const HOSTED_PRIMARY_BUTTON_CLASS =
 const PRO_ACCESS_FACTS = [
   { label: 'Guaranteed access when free seats are full', tone: 'success' as const },
   { label: 'Secure Stripe checkout and self-service billing', tone: 'success' as const },
-  { label: 'The same private, local-only image processing', tone: 'success' as const },
+  { label: 'The same editor: your photos are edited on your device', tone: 'success' as const },
 ] as const;
 
 function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
@@ -1020,7 +1020,7 @@ function HostedLoadingScreen({ checking }: { checking: boolean }) {
           {checking ? 'Finding an available workspace' : 'Securing your workspace'}
         </h1>
         <p className="mt-2 max-w-[330px] text-[12px] leading-5 text-secondary">
-          Your images stay in this browser. We only check sign-in, capacity, and subscription status.
+          We are checking your sign-in, the free seats and your subscription. Your photos are edited in this browser and leave it only if you turn on Cloud backup.
         </p>
       </div>
     </HostedFrame>
@@ -1155,7 +1155,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
       <div className="mt-4 grid grid-cols-2 gap-2 text-[11px] leading-4 text-secondary">
         <div className="flex items-center gap-2 rounded-floating bg-control-fill px-3 py-2.5">
           <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
-          <span>Images stay local</span>
+          <span>Edits run on your device</span>
         </div>
         <div className="flex items-center gap-2 rounded-floating bg-control-fill px-3 py-2.5">
           <Clock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
