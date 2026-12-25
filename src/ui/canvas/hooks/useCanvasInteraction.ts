@@ -5082,10 +5082,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // Paint and Gradient drags may start there and work from where they enter;
     // an Alt press there has no colour to pick.
     // A lasso traced by clicks takes no corner there: a stray click must not close it.
-    // Nor does the Healing Brush set a source or a spot for Ask there.
+    // Nor do Clone and the Healing Brush set a source there, or a spot for Ask.
     const dragsInFromOutside = TOOL_CANVAS[activeTool].startsOffPhoto
       && !(activeTool === 'lasso' && toolOptions.lassoMode === 'polygon')
-      && !(activeTool === 'heal' && (event.altKey || useEditorStore.getState().toolOptions.cloneSourceArmed || ports.askSpotPointActive?.() === true))
+      && !((activeTool === 'clone' || activeTool === 'heal') && (event.altKey || useEditorStore.getState().toolOptions.cloneSourceArmed || ports.askSpotPointActive?.() === true))
       && !(event.altKey && TOOL_CANVAS[activeTool].altPicksColor && !useEditorStore.getState().quickMaskActive);
     if (outsideDocument && !transformHandle && activeTool !== 'zoom' && !dragsInFromOutside) {
       return;
