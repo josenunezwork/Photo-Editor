@@ -15,6 +15,7 @@ import {
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
+  MAX_BATCH_EXPORT_SQUARE_EDGE_PX,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -24,6 +25,7 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { catalogueExportPresets, catalogueExportSettings, catalogueExportSummary, catalogueQuickExport } from './catalogueQuickExport';
 import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
+import { suggestedSecondEdge, twoSizePresets } from './twoSizeExport';
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -224,6 +226,13 @@ describe('export dialog: several presets', () => {
     cleanup();
     show();
     expect(primary().textContent).toBe(COPY.secondSize.confirm(2));
+  });
+
+  it('names each of two sizes after the files it writes, and offers none too small to write', () => {
+    expect(suggestedSecondEdge({ ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'custom', customLongEdgePx: 64 })).toBe(1200);
+    // The number typed for a long edge stays when Square is chosen, whose limit is lower.
+    const [first] = twoSizePresets({ ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'square', customLongEdgePx: 14_000 }, 500);
+    expect(first!.name).toBe(`${MAX_BATCH_EXPORT_SQUARE_EDGE_PX.toString()} px`);
   });
 
   it('does not apply remembered multi-preset IDs to Look-only exports or non-preset resumes', async () => {
