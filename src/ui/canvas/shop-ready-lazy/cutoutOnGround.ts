@@ -28,17 +28,20 @@ const DRIFT = 0.06, DEEPER = 0.1, LIGHTER = 0.09, DARKEST = 0.1;
 const EDGE = 7, PULL = 5, ROUNDS = 400, ROUGH_ROUNDS = 160;
 /** A plain ground has little grain and hardly a line in it; a floor, a sofa or a room has more of both. */
 const MOST_GRAIN = 16, MOST_LINES = 0.12;
-/** The ground is read again from this near the product, as a share of the longer side, once the product is roughly known. */
+/** Steps a channel is sorted into for the product's own colours, and the share of the product that makes a colour common in it. */
 const TONES = 32, COMMON = 0.02;
 /** A step between two cells that a shadow's fade does not make, in levels. */
 const SOFT = 6;
-/** Ground darker than this lies in shade and says nothing about the lit ground; ground this near on one side is compared with. */
 /** What counts as an edge under the outline: this many levels, and this share of what is usual along it. */
 const LEAST_EDGE = 12, OWN_EDGE = 0.2;
-/** Right under a product its shadow keeps less of the ground's light than this; the product's own dark side keeps more, or has a colour of its own. */
+/** Right under a product its shadow keeps less of the ground's light than this; the product's own dark side keeps more, or has a colour of its own.
+ * Beside a line darker by the second share, what stands on that line is product. */
 const BLACK = 0.2, STANDS = 0.7;
+/** Shares of the longer side or of the product: how deep a leftover or a notch goes, how large each may be. Then edge strengths, in levels. */
 const BITE = 0.03, MOST_SCRAP = 0.02, MOST_BITE = 0.12, SHARP = 9, FAINT = 5, LEAP = 3;
+/** Ground darker than `LIT` lies in shade and says nothing about the lit ground. The others are shares of the longer side: ground this near is compared with. */
 const LIT = 0.88, BESIDE = 0.08, AROUND = 0.15;
+/** How often the ground is read again once the product is roughly known, and from how near to it. */
 const LOOKS = 3, NEAR = 0.012;
 
 const linear = Float32Array.from({ length: 256 }, (_, level) => { const c = level / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
