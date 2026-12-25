@@ -1559,6 +1559,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // These native pixel calculations share the installed first-use pixel-operation chunk.
   { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/medianCut.ts' },
   { chunk: 'menu-rare-match-color', match: 'exact', path: 'src/lib/matchColor.ts' },
+  { chunk: 'menu-rare-match-color', match: 'exact', path: 'src/lib/sceneLight.ts' },
   { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/tools/paint/redEye.ts' },
 
   { chunk: 'cull-mode', match: 'exact', path: 'src/ui/projects/CullMode.tsx' },
