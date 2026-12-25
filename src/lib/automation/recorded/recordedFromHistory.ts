@@ -31,6 +31,7 @@ import type { Layer } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedStepProducerV1, type RecordedStepV1 } from './recordedAutomationTypes';
+import { recordedNeedsEditorRendererV1 } from './recordedCompile';
 import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
 
 export interface RecordedFromHistoryOptionsV1 {
@@ -89,6 +90,16 @@ function roleLayerFromMinted(
   // The area is set by `generalizeRecordedV1` from the selection active before this command.
   const layer: RoleLayer = { id, kind: 'adjust', intent: 'Recorded ' + step.op.replace(/-/g, ' '), where: { role: 'full-frame' }, node };
   return layer;
+}
+
+/** A filter the CPU path cannot draw repeats over the whole photo, as the step it was minted from: the editor's renderer draws it. */
+function drawnByEditorV1(step: RecordedStepV1, command: Command | undefined): RecordedStepV1 {
+  if (step.kind !== 'role-layer' || step.status === 'cannot-repeat' || !recordedNeedsEditorRendererV1(step.literal)) return step;
+  const { binding } = step;
+  if (binding.kind !== 'role' || 'kind' in binding.where || !('role' in binding.where) || binding.where.role !== 'full-frame') return step;
+  const literal = command && readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)?.step;
+  if (literal?.type !== 'minted-effect-add' && literal?.type !== 'minted-adjustment-add') return step;
+  return documentStepOk(literal) ? { id: step.id, say: step.say, from: step.from, kind: 'document', literal, binding: { kind: 'literal' }, status: 'decided' } : step;
 }
 
 function textStep(
@@ -277,7 +288,7 @@ export function recordedFromHistoryV1(
   });
 
   const truncated = steps.length > RECORDED_AUTOMATION_LIMITS.maxSteps;
-  const generalized = generalizeRecordedV1(steps.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteps), stepContexts);
+  const generalized = generalizeRecordedV1(steps.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteps), stepContexts).map((step) => drawnByEditorV1(step, commands[step.from.historyIndex - range.startIndex]));
   return {
     steps: generalized,
     contexts: stepContexts,

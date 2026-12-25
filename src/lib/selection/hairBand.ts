@@ -77,6 +77,10 @@ const PLACE = 0.012;
 const FAR = 0.00004;
 /** Shares of hair, 0 to 255, this near to each other are the same strand's. */
 const ALIKE = 80;
+/** Hair shines: this much lighter than its square's mean, 0 to 1, a pixel is hair in the light, a color of its own that costs this much more. */
+const SHINE = 0.05, SHINE_COSTS = 0.0006;
+/** Ground seen between strands comes near its own color somewhere close by. Where the least share of hair around is above the second of these there is no gap, below the first there may be. */
+const GAP = 0.12, NO_GAP = 0.4;
 /** The directions a painted square looks in for the hair on one side and the background on the other. */
 const LOOKS = Array.from({ length: 16 }, (_, at) => [Math.cos(at * Math.PI / 8), Math.sin(at * Math.PI / 8)] as const);
 
@@ -84,8 +88,8 @@ const LOOKS = Array.from({ length: 16 }, (_, at) => [Math.cos(at * Math.PI / 8),
 interface Found { readonly colors: number[]; nearest: number }
 
 /** Mean color of the sure pixels in every square, and how many they are. */
-function squareColors(count: number): { readonly rgb: Float32Array; readonly sure: Float32Array } {
-  return { rgb: new Float32Array(count * 3), sure: new Float32Array(count) };
+function squareColors(count: number): { readonly rgb: Float32Array; readonly sure: Float32Array; readonly shine: Float32Array; readonly shines: Float32Array } {
+  return { rgb: new Float32Array(count * 3), sure: new Float32Array(count), shine: new Float32Array(count * 3), shines: new Float32Array(count) };
 }
 
 /**
@@ -121,8 +125,18 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
     for (const { rgb, sure } of [hair, back]) {
       for (let to = 0; to < sure.length; to += 1) if (sure[to]! > 0) for (let channel = 0; channel < 3; channel += 1) rgb[to * 3 + channel]! /= sure[to]!;
     }
+    for (let y = 0, at = 0; y < height; y += 1) {
+      for (let x = 0, from = ((y + top) * source.width + left) * 4; x < width; x += 1, at += 1, from += 4) {
+        const under = painted[at]! > 0;
+        if (pixels[from + 3] === 0 || (under && pass === 0) || (under ? kept[at]! < 242 : source.data[from / 4]! < 0.95)) continue;
+        const to = Math.floor(y / square) * across + Math.floor(x / square), more = (pixels[from]! + pixels[from + 1]! + pixels[from + 2]!) / 255 - hair.rgb[to * 3]! - hair.rgb[to * 3 + 1]! - hair.rgb[to * 3 + 2]!;
+        if (more < SHINE * 3) continue;
+        hair.shines[to]! += 1;
+        for (let channel = 0; channel < 3; channel += 1) hair.shine[to * 3 + channel]! += pixels[from + channel]! / 255;
+      }
+    }
     const enough = Math.max(1, square * square * (pass === 0 ? 0.25 : 0.6));
-    const look = ({ rgb, sure }: typeof hair, x: number, y: number): Found => {
+    const look = ({ rgb, sure, shine, shines }: typeof hair, x: number, y: number): Found => {
       const found: Found = { colors: [], nearest: Infinity }, seen = new Set<number>();
       for (const [dx, dy] of LOOKS) {
         for (let step = pass === 0 ? 1 : 0; step <= reach; step += 1) {
@@ -131,7 +145,8 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
           const at = ny * across + nx;
           if (sure[at]! < enough) continue;
           found.nearest = Math.min(found.nearest, step);
-          if (!seen.has(at)) { seen.add(at); found.colors.push(rgb[at * 3]!, rgb[at * 3 + 1]!, rgb[at * 3 + 2]!, step * FAR); }
+          if (!seen.has(at)) { seen.add(at); found.colors.push(rgb[at * 3]!, rgb[at * 3 + 1]!, rgb[at * 3 + 2]!, step * FAR);
+            if (shines[at]! >= 3) found.colors.push(shine[at * 3]! / shines[at]!, shine[at * 3 + 1]! / shines[at]!, shine[at * 3 + 2]! / shines[at]!, step * FAR + SHINE_COSTS); }
           break;
         }
       }
@@ -171,6 +186,7 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
     }
     dropSpecks(kept, painted, width, height);
   }
+  if (changed) settleGaps(kept, painted, source, left, top, width, height, square);
   if (!changed) return source;
   const data = source.data.slice();
   for (let y = 0, at = 0; y < height; y += 1) {
@@ -180,6 +196,28 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
     }
   }
   return createSelectionFromNormalizedMask(source.width, source.height, data, source.feather);
+}
+
+/**
+ * A streak of light in dark hair is no gap: where the ground's own color comes through nowhere near, the hair is whole.
+ * And a ground in its own shade is no thin hair: what lies evenly over a place without a strand is taken away.
+ */
+function settleGaps(kept: Uint8Array, painted: Uint8Array, source: Selection, left: number, top: number, width: number, height: number, reach: number): void {
+  let least = new Uint8Array(width * height);
+  for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 1) least[at] = painted[at] ? kept[at]! : Math.round(source.data[(y + top) * source.width + left + x]! * 255);
+  for (const [step, length, next, lines] of [[1, width, width, height], [width, height, 1, width]] as const) {
+    const to = new Uint8Array(least.length);
+    for (let line = 0; line < lines; line += 1) for (let k = 0; k < length; k += 1) {
+      let low = 255;
+      for (let n = Math.max(0, k - reach); n <= Math.min(length - 1, k + reach); n += 1) low = Math.min(low, least[line * next + n * step]!);
+      to[line * next + k * step] = low;
+    }
+    least = to;
+  }
+  for (let at = 0; at < kept.length; at += 1) if (painted[at] && kept[at]! < 255) {
+    const low = least[at]!, whole = Math.max(0, Math.min(1, (low / 255 - GAP) / (NO_GAP - GAP))), bare = Math.max(0, kept[at]! - low) * 255 / Math.max(1, 255 - low);
+    kept[at] = Math.round(bare + (255 - bare) * whole);
+  }
 }
 
 /** A strand runs on from pixel to pixel; one that is like none, or only one, of its neighbors is noise and takes their middle value. */

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { APP_NAME } from '@/lib/brand';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
 
@@ -33,12 +34,12 @@ function clip(text: string, max: number): string {
 export function generalImageNoticeContent(stop: GeneralImageStopNotice | null | undefined): { title: string; body: string; tag: string } {
   if (stop?.kind === 'question') {
     const request = clip(stop.request, MAX_REQUEST_CHARS) || 'Your photo edit';
-    return { title: `${request} needs a quick answer`, body: 'Return to GIMPshop Web to answer before it times out.', tag: 'gimpshop-engine-question' };
+    return { title: `${request} needs a quick answer`, body: `Return to ${APP_NAME} to answer before it times out.`, tag: 'gimpshop-engine-question' };
   }
   if (stop?.kind === 'stopped') {
     const request = clip(stop.request, MAX_REQUEST_CHARS) || 'Your photo edit';
     const reason = clip(stop.reason ?? '', MAX_REASON_CHARS);
-    return { title: reason ? `${request} stopped: ${reason}` : `${request} stopped`, body: 'Return to GIMPshop Web to see what happened.', tag: 'gimpshop-engine-stopped' };
+    return { title: reason ? `${request} stopped: ${reason}` : `${request} stopped`, body: `Return to ${APP_NAME} to see what happened.`, tag: 'gimpshop-engine-stopped' };
   }
   return { title: COPY.notificationTitle, body: COPY.notificationBody, tag: 'gimpshop-engine-ready' };
 }

@@ -13,15 +13,19 @@ function face(light: number) {
   put(50, 80, 50, 12, [60, 40, 32]);
   put(85, 200, 70, 24, [165, 85, 80]);
   put(150, 130, 7, 7, [175, 80, 70]);
+  // A cheek that reddens little by little, in its middle as red as the lips.
+  for (let y = 115; y < 195; y += 1) for (let x = 25; x < 100; x += 1) {
+    const flush = Math.exp(-(((x - 62) / 20) ** 2 + ((y - 155) / 20) ** 2));
+    put(x, y, 1, 1, [205, 160 - 48 * flush, 135 - 36 * flush]);
+  }
   for (let y = 20; y < 260; y += 1) found.fill(255, y * width + 20, y * width + 220);
   const kept = refineSkin({ width, height, data }, found, 200)!;
   return (x: number, y: number) => kept[y * width + x]!;
 }
 
-it.each([1, 0.5])('keeps skin and a pimple, and leaves out brow, lips and wall, in light of %s', (light) => {
+it.each([1, 0.5])('keeps skin, a pimple and a red cheek, and leaves out brow, lips and wall, in light of %s', (light) => {
   const at = face(light);
-  expect(at(120, 60)).toBeGreaterThan(0.95);
-  expect(at(153, 133)).toBeGreaterThan(0.95);
+  for (const [x, y] of [[120, 60], [153, 133], [62, 155]] as const) expect(at(x, y)).toBeGreaterThan(0.95);
   for (const [x, y] of [[75, 86], [120, 212], [8, 140]] as const) expect(at(x, y)).toBeLessThan(0.05);
 });
 

@@ -87,6 +87,7 @@ import {
 } from '@/ui/automation/shared/EditorCommandRegistry';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { projectAutomationSubmission, validateProjectAutomationPlan, type ProjectAutomationJobReceipt } from '@/ui/automation/applyRecordedSteps/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
 /**
@@ -1053,7 +1054,7 @@ const DETACHED_BRIDGE_READINESS: AutomationBridgeReadinessReport = {
   surfaceScope: null,
 };
 
-const DETACHED_BRIDGE_MESSAGE = 'The GIMPshop automation bridge is not installed.';
+const DETACHED_BRIDGE_MESSAGE = `The ${APP_SHORT_NAME} automation bridge is not installed.`;
 
 /**
  * The one object ever assigned to `window.gimpshopAutomation`.

@@ -106,8 +106,9 @@ export function ProjectOptionsMenu({ actions, archive, colorTag, onColor, onRena
         {action.detail ? <span className="sr-only" id={detailIdPrefix + action.key}>{action.detail}</span> : null}
       </DropdownMenu.Item>
     );
-    // The description shows as a tooltip, so every row is one line and the list keeps its rhythm.
-    const row = action.detail ? <Tooltip content={action.detail} key={action.key} side="left">{item}</Tooltip> : item;
+    // The description shows as a tooltip, so every row is one line and the list keeps its rhythm. It sits round the row:
+    // on the row itself it would take the focus event from the menu, which then marks no row under the pointer.
+    const row = action.detail ? <Tooltip content={action.detail} key={action.key} side="left"><div role="none">{item}</div></Tooltip> : item;
     return action.separatorBefore
       ? <Fragment key={action.key}><DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />{row}</Fragment>
       : row;
