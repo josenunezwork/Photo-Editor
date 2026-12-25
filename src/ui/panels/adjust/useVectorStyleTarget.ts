@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { isRecord } from '@/lib/guards';
+import { layerFrameShift, vectorContentShifted } from '@/lib/vector/shapeSourcePlan';
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer } from '@/model/Layer';
 import { cloneVectorContent, validateVectorContent, type VectorContent, type VectorShape } from '@/model/VectorContent';
@@ -62,6 +63,11 @@ function exactFields(left: unknown, right: unknown, ordered = false): boolean {
       && exactFields(Reflect.get(left, key), Reflect.get(right, key), ordered));
 }
 
+/** `asked`, sent for `before`, as the store holds it in `after`: a layer that grew for it counts from another corner. */
+function askedIn(before: Layer | undefined, after: Layer | null | undefined, asked: VectorContent | undefined): VectorContent | undefined {
+  return before && after && asked ? vectorContentShifted(asked, layerFrameShift(before, after)) : undefined;
+}
+
 function captureOwner(state: EditorState, layer: Layer): StyleOwner | null {
   if (!state.document || state.activeLayerId !== layer.id
     || findLayerById(state.document.layers, layer.id) !== layer || !layer.vector) return null;
@@ -114,12 +120,12 @@ export function useVectorStyleTarget(layer: Layer) {
       let matches = inContext(state, target.layerId)
         && findLayerById(state.document?.layers, target.layerId)?.locked === target.locked;
       if (matches && pending) {
-        const current = findLayerById(state.document?.layers, target.layerId)?.vector;
+        const current = findLayerById(state.document?.layers, target.layerId);
         matches = state.documentReplacementEpoch === target.epoch && state.document?.id === target.document.deref()?.id;
         if (pending.document && state.document === target.document.deref()) matches = false;
         if (pending.history && state.history === target.history.deref()) matches = false;
         if (matches && state.document !== target.document.deref()) {
-          matches = Boolean(current && exactFields(current, pending.content.deref()));
+          matches = Boolean(current?.vector && exactFields(current.vector, askedIn(target.layer.deref(), current, pending.content.deref())));
           if (pending.document) matches = matches && state.document === pending.document.deref();
           else if (matches && state.document) pending.document = new WeakRef(state.document);
         }
@@ -250,7 +256,7 @@ export function useVectorStyleTarget(layer: Layer) {
       && after.documentReplacementEpoch === owner.epoch && inContext(after, owner.layerId) && !afterLayer?.locked
       && command !== null && command.label === label && after.history.undoStack.includes(command)
       && !before.history.undoStack.includes(command) && !before.history.redoStack.includes(command)
-      && exactFields(afterLayer?.vector, next);
+      && exactFields(afterLayer?.vector, askedIn(owner.layer.deref(), afterLayer, next));
     owner.pending = null;
     // The store's memory guard has already said why it left the document alone. The shape stays chosen, with its drafts dropped.
     if (!threw && after.document === before.document && after.history === before.history

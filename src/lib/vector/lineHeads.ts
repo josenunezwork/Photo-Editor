@@ -1,5 +1,5 @@
 import type { Point } from '@/model/types';
-import type { VectorLineHeads, VectorStroke } from '@/model/VectorContent';
+import type { VectorStroke } from '@/model/VectorContent';
 
 /** Both in stroke widths: a head is as long as it is wide. */
 const HEAD_LENGTH = 4;
@@ -17,10 +17,6 @@ export interface HeadedLines {
   /** Filled triangles, tip first. */
   readonly heads: [Point, Point, Point][];
 }
-
-export const lineHeadsWith = (start: boolean, end: boolean): VectorLineHeads | undefined => (
-  start ? (end ? 'both' : 'start') : end ? 'end' : undefined
-);
 
 const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
 

@@ -1,5 +1,6 @@
 import { createMovedPixelsPainter, warmMovedPixels, type MovedPixelsPainter } from '@/engine/gl/movedPixels';
 import type { Compositor } from '@/engine/Compositor';
+import { layerOnPixelRect, unionRect } from '@/lib/layer/layerOnPixelRect';
 import { sourceToDocumentPoint, tryDocumentToSourcePoint } from '@/lib/layer/layerTransform';
 import { updateLayer, type Document as EditorDocument } from '@/model/Document';
 import { createId, layerSourceSize, type Layer } from '@/model/Layer';
@@ -15,7 +16,7 @@ import {
 } from '@/ui/canvas/pixelOps/regionTileHistory';
 
 import { keepSelectionOnCanvas, shiftSelectionPastEdges } from './carriedSelection';
-import { layerOnPixelRect, layerRoomForMove, unionRect, widenedLayer } from './layerRoomForMove';
+import { layerRoomForMove, widenedLayer } from './layerRoomForMove';
 import { copyDrawableTarget, copyForRedo, restoreDrawableTarget } from './useDrawableTarget';
 import { widenedMaskForMove } from './widenedMaskForMove';
 
