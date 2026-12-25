@@ -23,6 +23,7 @@ import { useEditorStore, type TextSpliceCommitRequest, type TextSpliceCommitStat
 import type { CanvasActions, InlineTextPreview, InlineTextStyleScope } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { textLayerGoneMessage } from '@/ui/canvas/textEditCopy';
+import { carryReadableInk } from '@/ui/panels/useReadableText';
 
 import type { InlineTextEditState } from './interactionTypes';
 import type { useWordsInShape } from './useWordsInShape';
@@ -53,11 +54,12 @@ function newTextColor(document: Document, box: RectShape, readUnder: Ports['read
 
 /** New text in the ready-made style chosen last, where it was pressed. A size or color picked by hand since then stays. */
 function newTextInStyle(text: TextContent, style: TextStylePreset, document: Document, words: string, readUnder: Ports['readUnder']): TextInStyle {
-  const judge: PhotoForTextStyle['judge'] = (box, light, dark) => {
-    try { return readUnder ? judgeTextInk(box, rect => readUnder(document, rect), light, dark) : null; } catch { return null; }
+  const judge: PhotoForTextStyle['judge'] = (box, light, dark, gap) => {
+    try { return readUnder ? judgeTextInk(box, rect => readUnder(document, rect), light, dark, gap) : null; } catch { return null; }
   };
   const worn = textInStyle({ ...text, content: words }, style, { height: document.height, judge, width: document.width }, null, null);
-  const inked = textInStyle({ ...text, content: words }, style, { height: document.height, judge, width: document.width }, { x: 0, y: 0 }, null);
+  // Which words will fall where is not known yet, so they get one ink and the shadow it needs.
+  const inked = textInStyle({ ...text, content: words }, style, { height: document.height, judge, width: document.width }, { x: 0, y: 0 }, null, true);
   const chosen = [style.patch.color, style.ready?.darkColor].includes(text.color) ? inked.text.color : text.color;
   return { readable: inked.readable, text: { ...worn.text, color: chosen, content: '', fontSize: text.fontSize, runs: undefined } };
 }
@@ -133,7 +135,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     // A box or a turned layer keeps its place; text not placed yet, and click-made text, can also move in from the photo's edge.
     const layer = editRef.current?.newLayer ?? findLayerById(useEditorStore.getState().document?.layers, editRef.current?.layerId ?? '');
     const plain = layer && layer.rotation === 0 && !layer.quad && layer.size.w === layer.sourceSize.w;
-    const worn = textInStyle(currentText.content ? currentText : { ...currentText, content: useEditorStore.getState().toolOptions.textContent }, preset, photo, plain ? layer.offset : null, readable);
+    const worn = textInStyle(currentText.content ? currentText : { ...currentText, content: useEditorStore.getState().toolOptions.textContent }, preset, photo, plain ? layer.offset : null, readable, !currentText.content);
     const text = currentText.content ? worn.text : { ...worn.text, content: '', runs: undefined };
     return { ...worn, text: textBoxGrownToWords(currentText, text, roomBelow(editRef.current)) };
   }, [editRef]);
@@ -357,7 +359,7 @@ export function useInlineTextHistoryPublication({ edit, sessionRef, showToast, s
 export function useInlineTextFocus({ active, inputRef, onEscape, onHistoryIntent }: {
   active: boolean;
   inputRef: MutableRefObject<HTMLTextAreaElement | null>;
-  /** Escape on a control beside the photo (a color just picked) does what it does in the words. */
+  /** Escape and Cmd/Ctrl+Enter on a control beside the photo (a color just picked) keep the words, as they do in them. */
   onEscape?: () => void;
   onHistoryIntent: (intent: 'undo' | 'redo') => void;
 }) {
@@ -384,7 +386,7 @@ export function useInlineTextFocus({ active, inputRef, onEscape, onHistoryIntent
         event.stopImmediatePropagation();
         input.focus({ preventScroll: true });
         onHistoryIntent(history);
-      } else if (event.key === 'Escape' && onEscape) {
+      } else if ((event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey))) && onEscape) {
         event.preventDefault();
         event.stopImmediatePropagation();
         onEscape();
@@ -485,6 +487,7 @@ export function commitInlineTextPlacement(edit: InlineTextEditState, text: TextC
   catch { return 'publication-unconfirmed'; }
   const after = useEditorStore.getState();
   const layer = after.document?.layers.find(candidate => candidate.id === after.activeLayerId);
+  if (layer) carryReadableInk(edit.layerId, layer.id);
   return layer?.text?.content === text.content && !before.document?.layers.some(candidate => candidate.id === layer.id)
     && after.history.undoStack.at(-1) !== before.history.undoStack.at(-1)
     ? 'committed' : 'publication-unconfirmed';

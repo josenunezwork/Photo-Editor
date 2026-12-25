@@ -6,6 +6,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { InlineTextInput } from '@/ui/canvas/overlay/InlineTextInput';
 import { applyTextDraftMutation, createTextDraftSession, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import { createTextContent } from '@/model/Layer';
+import { textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
+import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 
 import type { InlineTextEditState } from './interactionTypes';
 import { commitInlineTextPlacement, rebasedInlineText, useInlineTextBox, useInlineTextFocus, useInlineTextStylePublication, useSettledInlineText } from './useInlineTextBox';
@@ -470,6 +472,24 @@ describe('the color new text starts with', () => {
     expect(place(page(250))).toBe('#000000');
     expect(place(page(12), true)).toBe('#ffffff');
     expect(useEditorStore.getState().foregroundColor).toBe('#000000');
+  });
+
+  it('comes with a shadow in a style whose words would fall on both a dark and a light part', () => {
+    const hero = TEXT_STYLE_PRESETS.find(({ id }) => id === 'text-hero')!;
+    const { toolOptions } = useEditorStore.getState();
+    useEditorStore.getState().newDocument(1500, 1000, 'transparent');
+    useEditorStore.getState().updateToolOptions({ ...textStylePatchToToolOptions(hero.patch), textContent: 'Summer sale' });
+    useEditorStore.setState({ foregroundColor: hero.patch.color });
+    const shades = new Set<number>();
+    for (let edge = 700; edge <= 1000; edge += 25) {
+      const editRef = { current: null as InlineTextEditState | null };
+      const readUnder = (_: unknown, { x, w, h }: { x: number; w: number; h: number }) => ({ data: new Uint8Array(w * h * 4).map((_v, i) => (i % 4 === 3 ? 255 : x + (i >> 2) % w < edge ? 20 : 240)) });
+      const { result } = renderHook(() => useInlineTextBox({ editRef, sessionRef: { current: null }, readUnder: readUnder as never, setEdit: edit => { editRef.current = edit; } }));
+      result.current.beginPlacement({ x: 500, y: 400, w: 0, h: 0 }, false);
+      shades.add(editRef.current!.readable?.strength ?? 0);
+    }
+    useEditorStore.setState({ toolOptions });
+    expect(Math.min(...shades)).toBeGreaterThan(0);
   });
 
   it('asks only for pixels inside the photo, even at its corner', () => {
