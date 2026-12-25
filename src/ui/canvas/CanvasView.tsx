@@ -254,6 +254,7 @@ import {
 } from '@/lib/shell/guides';
 import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
+import { holdKeyForNextPhoto, isPasteChord, notePhotoLeaving, pressKeyHeldForNextPhoto } from '@/ui/canvas/keyHeldForNextPhoto';
 import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import {
   conditionNotificationPolicy,
@@ -1352,29 +1353,36 @@ export function CanvasView() {
   // Opening/restoring a tab can await image decoding before document isolation
   // exists. Fence the entire editor chrome during that window so an already
   // open menu or keyboard command cannot mutate the captured source session.
+  useLayoutEffect(() => { if (documentTabsBusy) notePhotoLeaving(); }, [documentTabsBusy]);
   useEffect(() => {
     publishDocumentTabsBusyToAppFrame(documentTabsBusy);
     if (!documentTabsBusy && dirtyRef.current) scheduleRenderRef.current();
-  }, [documentTabsBusy]);
+    if (documentTabsBusy) return undefined;
+    const timer = window.setTimeout(() => { if (!tabOperationBusyRef.current) pressKeyHeldForNextPhoto(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [documentTabsBusy, tabOperationBusyRef]);
 
   useEffect(() => {
     const blockUserInputDuringTabTransition = (event: Event) => {
+      // A paste is aimed at the text nearest the last click, not at the keyboard (`useCanvasKeyboardInteraction`).
+      const target = event.type === 'paste' ? globalThis.document.activeElement : event.target;
       if (
         !tabOperationBusyRef.current
-        || isAutomationWorkspaceTarget(event.target)
+        || isAutomationWorkspaceTarget(target)
         // R116: a modal confirmation opened by automation portals to document.body, a
         // sibling of the automation boundary. Its keys and clicks cannot reach the
         // isolated document (the dialog is modal and the editor keymap already yields
         // to it), so cancelling them only left a keyboard user unable to answer
         // Cancel Batch while a batch ran.
-        || isLocalShortcutBoundary(event.target)
+        || isLocalShortcutBoundary(target)
         || isLocalBlobDownloadActivation(event)
         // Ask is keeping photos behind the project page, where Stop, scrolling and looking around stay in use.
         || hubKeepLetsThrough(event)
       ) {
         return;
       }
-      if (event.cancelable) event.preventDefault();
+      holdKeyForNextPhoto(event);
+      if (event.cancelable && !isPasteChord(event)) event.preventDefault();
       event.stopImmediatePropagation();
       // No dim says the window is busy during such a Keep, so a refused press does.
       if (event.type === 'click' && hubKeepRunning() && useEditorStore.getState().hubOpen) contextRestoreNoticeRef.current?.(HUB_KEEP_WAIT);
