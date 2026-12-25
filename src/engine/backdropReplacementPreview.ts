@@ -1,9 +1,9 @@
 import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import { documentSelectionToSource } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
-import { createRasterLayer, type Layer } from '@/model/Layer';
+import type { Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
-import { layersWithPhotoMask, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
+import { layersWithPhotoMask, newGround, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 
 /** Synthetic draft-only layer id for live Background Replacement preview. */
 export const BACKDROP_PREVIEW_LAYER_ID = '__gimpshop_backdrop_preview__';
@@ -87,17 +87,11 @@ export function buildBackdropReplacementPreview(
 
   const backdropLayer: Layer | null = color === null
     ? null
-    : {
-        ...createRasterLayer({
-          name: 'Backdrop preview',
-          width: document.width,
-          height: document.height,
-          parentId: layer.parentId,
-        }),
-        id: BACKDROP_PREVIEW_LAYER_ID,
-      };
+    : { ...newGround(document, layer, 'Backdrop preview', spec.target), id: BACKDROP_PREVIEW_LAYER_ID };
   const backdropFill = color === null ? null : rgbaToLinearTuple(hexToRgba(color));
-  const layers = layersWithPhotoMask(document.layers, layer, color === null ? spec.target?.copiesBelow : undefined);
+  // The ground whose place the new color takes is gone once that is kept, wherever it lies.
+  const { copiesBelow, ground } = spec.target ?? {};
+  const layers = layersWithPhotoMask(document.layers, layer, color === null ? copiesBelow : ground && [ground.id]);
   const targetLayer = layers[layerIndex]!;
   if (backdropLayer) {
     layers.splice(layerIndex, 0, backdropLayer);
