@@ -14,6 +14,27 @@ const CANVAS_DRAFT_MAX_WIDTH = 640;
 /** Narrower than this, a gap beside the bottom-row controls cannot hold the bar on one row. */
 const CANVAS_DRAFT_MIN_ROW_WIDTH = 520;
 
+/**
+ * The engine's result bar over a photo: its distance from the canvas edge and from the photo, the one line that hangs
+ * under it, the least room at each side for its drafts and corrections, and the height of all that where they hang too.
+ */
+export const RESULT_BAR_SEAT = { edge: 8, gap: 6, line: 34, side: 200, stack: 148 } as const;
+/** Pixels free on each side of that bar, or null where the canvas is too narrow for anything to stand there. */
+export function resultBarSideRoom(canvasWidth: number, barWidth: number): number | null {
+  const { edge, gap, side } = RESULT_BAR_SEAT;
+  const free = Math.floor(Math.max(edge, (canvasWidth - barWidth) / 2) - edge - gap);
+  return free >= side ? free : null;
+}
+/**
+ * What Fit keeps clear over the photo for that bar: always the bar and its line (a third of a short canvas at most).
+ * Drafts that hang under it as well get the height the photo leaves free: it can start at `lowest` and be no smaller.
+ */
+export function resultBarRoom(bar: { width: number; height: number }, canvas: { width: number; height: number }, lowest: number): number {
+  const { edge, gap, line, stack } = RESULT_BAR_SEAT;
+  const least = Math.min(edge + bar.height + line + gap, Math.round(canvas.height / 3));
+  return resultBarSideRoom(canvas.width, bar.width) === null ? Math.max(least, Math.min(least + stack - line, lowest)) : least;
+}
+
 /** Reserve only visible chrome that crosses this canvas, including portals outside its DOM tree. */
 export function canvasFitInsets(canvas: CanvasSeatRect, top: readonly CanvasSeatRect[], bottom: readonly CanvasSeatRect[]): CanvasFitInsets {
   const crosses = (box: CanvasSeatRect) => box.right > canvas.left && box.left < canvas.right

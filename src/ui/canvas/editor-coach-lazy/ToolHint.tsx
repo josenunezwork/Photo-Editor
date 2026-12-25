@@ -15,11 +15,13 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { GestureDrawing } from './GestureDrawing';
 import { toolLesson } from './toolHintLessons';
 import { useToolHintMemory } from './toolHintMemory';
+import { useToolHintPlace } from './toolHintPlace';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 const DRAG_PX = 6;
 const DONE_MS = MOTION_MS.reveal;
 const FAREWELL_MS = 4000;
+const OVER_PHOTO_CLASS = 'pointer-events-none shadow-floating transition-opacity duration-[var(--mo-exit)] [:active>&:not(:active)]:opacity-0 [&_button]:pointer-events-auto';
 
 function KeyCap({ children }: { readonly children: string }) {
   return <kbd className="inline-flex h-5 shrink-0 items-center rounded-mark bg-control-fill px-1.5 font-sans text-[11px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)]">{children}</kbd>;
@@ -32,25 +34,28 @@ function useGestureMade(onMade: (tool: ToolId) => void): void {
   useEffect(() => {
     const workspace = document.getElementById('canvas-workspace');
     if (!workspace) return undefined;
-    let press: { id: number; x: number; y: number; alt: boolean; tool: ToolId } | null = null;
+    let press: { id: number; x: number; y: number; far: number; alt: boolean; tool: ToolId } | null = null;
     let space = false;
     const onKey = (event: KeyboardEvent) => { if (event.code === 'Space') space = event.type === 'keydown'; };
     const onDown = (event: PointerEvent) => {
       const onPhoto = event.target === workspace || (event.target instanceof Element && event.target.hasAttribute('data-canvas-tool-surface'));
       // Space-drag pans whatever tool is in hand, so it teaches nothing about that tool.
       press = onPhoto && event.button === 0 && !space
-        ? { id: event.pointerId, x: event.clientX, y: event.clientY, alt: event.altKey, tool: useEditorStore.getState().activeTool } : null;
+        ? { id: event.pointerId, x: event.clientX, y: event.clientY, far: 0, alt: event.altKey, tool: useEditorStore.getState().activeTool } : null;
     };
+    // A loop ends where it began, so a drag is measured at its farthest.
+    const reach = (event: PointerEvent) => { if (press && press.id === event.pointerId) press.far = Math.max(press.far, Math.hypot(event.clientX - press.x, event.clientY - press.y)); };
     const onEnd = (event: PointerEvent) => {
+      reach(event);
       if (!press || press.id !== event.pointerId) return;
-      const { x, y, alt, tool } = press;
+      const { far, alt, tool } = press;
       press = null;
       if (event.type === 'pointercancel') return;
       const { made: need } = toolLesson(tool, useEditorStore.getState().toolOptions);
-      const dragged = Math.hypot(event.clientX - x, event.clientY - y) >= DRAG_PX;
-      if (need === 'press' || (need === 'drag' && dragged) || (need === 'alt-press' && alt)) made.current(tool);
+      if (need === 'press' || (need === 'drag' && far >= DRAG_PX) || (need === 'alt-press' && alt)) made.current(tool);
     };
     workspace.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('pointermove', reach, true);
     window.addEventListener('pointerup', onEnd, true);
     window.addEventListener('pointercancel', onEnd, true);
     const spaceBehindHub = 'remembers whether Space is held, so a pan is not taken for the tool’s gesture; changes nothing';
@@ -58,6 +63,7 @@ function useGestureMade(onMade: (tool: ToolId) => void): void {
     const removeKeyUp = addCanvasKeyListener(window, 'keyup', onKey, { capture: true, runsBehindHub: spaceBehindHub });
     return () => {
       workspace.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointermove', reach, true);
       window.removeEventListener('pointerup', onEnd, true);
       window.removeEventListener('pointercancel', onEnd, true);
       removeKeyDown();
@@ -81,7 +87,9 @@ function useMovesSelection(asked: boolean): boolean {
 
 /**
  * The picked tool's one gesture, drawn beside the photo until the hand has made it once. It stands in the empty
- * strip above the photo, clear of the selection bar, and steps aside while a notice, a mask view or a Look's name stands there;
+ * strip above the photo, clear of the selection bar, and steps aside while a notice, a mask view or a Look's name stands there.
+ * A photo zoomed in reaches under it: then it takes the end of the strip away from the selection and the hand, lets
+ * presses through, and is gone while the hand draws;
  * Crop's own bar is up there, so Crop's hint stands below, where the next-steps strip makes room during a crop;
  * in the narrow half of Two Up the view bar reaches that corner, so the hint stands above it, where its buttons can be seen.
  * It steps aside for the Less and More card of a fresh adjustment, which takes the same strip.
@@ -119,10 +127,12 @@ export function ToolHint() {
   }, [farewell]);
 
   const free = !askOpen && !draftOnPhoto && !typing && !quickMask && !seatTaken;
-  const teaching = free && !off && (!learned.includes(tool) || done === tool);
-  const { mounted, leaving } = usePresence(teaching || farewell, MOTION_MS.exit);
   // What it said stays readable while it leaves, even when the next tool is already in hand.
   const [said, setSaid] = useState({ tool, farewell });
+  const [card, setCard] = useState<HTMLElement | null>(null);
+  const { end, overPhoto } = useToolHintPlace(card, said.tool);
+  const teaching = free && !off && (!learned.includes(tool) || (done === tool && !overPhoto));
+  const { mounted, leaving } = usePresence(teaching || farewell, MOTION_MS.exit);
   if (!leaving && mounted && (said.tool !== tool || said.farewell !== farewell)) setSaid({ tool, farewell });
   const movesSelection = useMovesSelection(mounted && said.tool === 'move');
   if (!mounted) return null;
@@ -132,8 +142,10 @@ export function ToolHint() {
   return (
     <div
       aria-label={said.farewell ? 'Hints' : `${TOOL_LABELS[said.tool]} hint`}
-      className={`absolute z-[19] flex h-10 max-w-[calc(100%-24px)] items-center gap-2.5 whitespace-nowrap rounded-floating border border-border floating-material p-1 pr-1.5 text-[12px] shadow-xl ${rulers ? 'left-10' : 'left-3'} ${said.tool === 'crop' ? 'bottom-3 [body:has([data-two-up-pane])_&]:bottom-16 [body:has([data-instant-effect-pill])_&]:invisible' : rulers ? 'top-9' : 'top-2'} ${leaving ? 'pointer-events-none opacity-0 transition-opacity duration-[var(--mo-exit)] ease-in' : 'mo-reveal'} [:active>&:not(:active)]:pointer-events-none [body:has([data-notification-tone],[data-editor-notice-seat]_.editor-notice)_&]:invisible`}
+      className={`absolute z-[19] flex h-10 max-w-[calc(100%-24px)] items-center gap-2.5 whitespace-nowrap rounded-floating border border-border floating-material p-1 pr-1.5 text-[12px] ${end === 'right' ? 'right-3' : rulers ? 'left-10' : 'left-3'} ${said.tool === 'crop' ? 'bottom-3 [body:has([data-two-up-pane])_&]:bottom-16 [body:has([data-instant-effect-pill])_&]:invisible' : rulers ? 'top-9' : 'top-2'} ${leaving ? 'pointer-events-none opacity-0 transition-opacity duration-[var(--mo-exit)] ease-in' : 'mo-reveal'} ${overPhoto ? OVER_PHOTO_CLASS : 'shadow-raised [:active>&:not(:active)]:pointer-events-none'} [body:has([data-notification-tone],[data-editor-notice-seat]_.editor-notice)_&]:invisible`}
       data-tool-hint={said.farewell ? 'off' : said.tool}
+      key={end}
+      ref={setCard}
       onPointerEnter={() => { setReplay((count) => count + 1); }}
       role="note"
     >

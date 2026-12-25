@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for implementation under the owner’s 2026-10-25 instruction. GIA-B is assigned 0091 by the [General Image Agent program schedule](../../.codex/north-star-general-image-agent.md). Implementation and qualification status are recorded in PLAN.md; this record does not certify runtime availability.
+Accepted for implementation under the owner’s 2026-10-25 instruction. GIA-B is assigned 0091 by the General Image Agent program schedule (`.codex/north-star-general-image-agent.md`). Implementation and qualification status are recorded in PLAN.md; this record does not certify runtime availability.
 
 ## Decision and invariants
 
@@ -18,7 +18,7 @@ A forged worker result, model finish action or persisted JSON cannot call the ca
 
 The owner authorized the review-follow-up implementation. Native hard checks and critic opinion are separate. Without shared visual evidence a candidate is unreviewed. An explicit human-review Keep action may select a hard-valid unreviewed or model-disfavored candidate. It never overrides mask, source-currentness, resource, cancellation, deadline or uncertainty checks. The actual review basis remains visible; human selection is not model verification.
 
-Implementation and qualification follow [the feedback milestone](../../.codex/gia-feedback-investigation.md).
+Implementation and qualification follow the feedback milestone (`.codex/gia-feedback-investigation.md`).
 
 
 ## Assignment steps amendment — 2026-10-25
@@ -38,14 +38,14 @@ revision arithmetic alone. Re-capture invalidates current requirement satisfacti
 that evidence changes; historical kept-step receipts remain factual. A retained mask on
 changed/unverifiable source continuity requires a fresh task. Proven commits remain recorded
 even if cancellation follows; uncertain publication prevents any continuation/retry.
-See the [assignment contract](../../.codex/gia-multitask-assignments.md) for acceptance.
+See the assignment contract (`.codex/gia-multitask-assignments.md`) for acceptance.
 
 
 ## Held candidate review amendment — 2026-10-25
 
 As amended by [ADR 0107](0107-engine-result-is-keepable-on-arrival.md), a browser-valid candidate is keepable on arrival through one explicit Keep gesture. Model review is advice; queued directions must first be resolved, and every
 existing native publication guard remains authoritative. See the
-[steerable assignment contract](../../.codex/gia-steerable-assignment.md).
+steerable assignment contract (`.codex/gia-steerable-assignment.md`).
 
 
 ## Retained accepted candidate amendment — 2026-10-25
@@ -53,4 +53,4 @@ existing native publication guard remains authoritative. See the
 Keeping a retained accepted candidate uses the existing accepted-at-current-intent rule
 and all native publication gates. The working reference never replaces the original source
 binding or preservation basis. Retention and same-task continuation grant no publication
-authority; see the [continuation contract](../../.codex/gia-requirement-continuation.md).
+authority; see the continuation contract (`.codex/gia-requirement-continuation.md`).

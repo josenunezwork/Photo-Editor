@@ -2,7 +2,7 @@ type FieldRanges = Readonly<Record<string, readonly (readonly [string, number, n
 
 // Registries read these bounds while loading; keep this module free of runtime imports.
 /**
- * `.codex/cp2-runtime-and-capabilities.md` § 2: the deliberately conservative values a MODEL-backed
+ * The deliberately conservative values a MODEL-backed
  * route may propose. ADR 0099 leaves them exactly as CP2 set them; `providerResponse.ts` admits a
  * model proposal only inside them and the coordinator refuses a model-origin graph that moves a value
  * outside them (`creativeAssignmentGraphWithinCp2BoundsV1`).

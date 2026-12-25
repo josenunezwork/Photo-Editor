@@ -155,6 +155,7 @@ import { keepWordsForSearch } from '@/lib/shell/searchFromMenu';
 import { usePaletteHeadStart } from './menuBar/usePaletteHeadStart';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerSetFixedReason } from '@/lib/shell/layerSetFixedReason';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
@@ -425,7 +426,8 @@ export function MenuBar() {
   const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
   const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
   const projectSteps = useProjectSteps(projectUndoMenu?.projectId ?? null, projectUndoMenu?.createdAt ?? null);
-  const projectUndoName = projectSteps.undo && projectChangeName(projectSteps.undo);
+  const projectUndoLabel = projectSteps.undo && (projectSteps.undo.field === 'removal' ? 'Can’t Undo ' : 'Undo ') + projectChangeName(projectSteps.undo);
+  const projectUndoStuck = projectSteps.undo === null || projectSteps.stuck;
   const projectRedoName = projectSteps.redo && projectChangeName(projectSteps.redo);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
@@ -709,7 +711,9 @@ export function MenuBar() {
   // Same sentence the store refuses with: only pixel and text layers can show layer styles.
   const layerStylePresetRefusal = activeLayer ? layerStyleTargetRefusal(activeLayer) : null;
   const canApplyLayerStylePreset = activeLayer !== null && layerStylePresetRefusal === null;
-  const canApplyTextStylePreset = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
+  // A lock on a group holds the layers in it.
+  const activeLayerHeld = Boolean(document && activeLayer && layerHasLockedAncestry(document, activeLayer));
+  const canApplyTextStylePreset = Boolean(activeLayer?.text) && !activeLayerHeld;
   const mergeDownMeta = useMemo(() => layerMergeDownActionMeta(document, activeLayer), [activeLayer, document]);
   const canMergeDown = !mergeDownMeta.disabled;
   const stampVisibleMeta = useMemo(() => stampVisibleActionMeta(document), [document]);
@@ -739,13 +743,13 @@ export function MenuBar() {
   const canSetGroupNormal = activeGroup !== null && activeGroup.blendMode !== 'normal';
   const collapseAllGroupsMeta = useMemo(() => groupCollapseActionMeta(document, 'collapse'), [document]);
   const expandAllGroupsMeta = useMemo(() => groupCollapseActionMeta(document, 'expand'), [document]);
-  const canRasterizeText = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
+  const canRasterizeText = Boolean(activeLayer?.text) && !activeLayerHeld;
   const canCopyText = Boolean(activeLayer?.text);
   const canTextToSelection = Boolean(activeLayer?.text);
   const canRasterizeVector = rasterizeVectorLayerDisabledReason(activeLayer) === null;
   const canVectorPathToSelection = vectorPathToSelectionDisabledReason(activeLayer) === null;
   const canLayerBoundsToSelection = activeLayer !== null && activeLayer.type !== 'group';
-  const canCenterText = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
+  const canCenterText = Boolean(activeLayer?.text) && !activeLayerHeld;
   const canFitText = canCenterText;
   const hasRasterBelow =
     activeLayer !== null && document !== null
@@ -764,8 +768,8 @@ export function MenuBar() {
   const turnSet = turnTarget !== null;
   const turnSetReason = turnTarget && layerSetFixedReason(turnTarget);
   const hasSavedSelection = useEditorStore((state) => (state.document ? (state.savedSelections[state.document.id]?.length ?? 0) > 0 : false));
-  const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
-  const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
+  const canAlignLayer = activeLayer?.type === 'raster' && !activeLayerHeld;
+  const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && !activeLayerHeld;
   const canCropPixelLayer = canFitPixelLayer && !activeLayer.vector;
   const layerBlocks = useMemo(() => {
     const crop = (target: LayerAlignTarget) => document && activeLayer && canCropPixelLayer
@@ -1807,8 +1811,8 @@ export function MenuBar() {
           // The open project page's Undo and Redo, built only while it shows. `menuOnly`: the palette and agents keep the
           // document's own Undo under its command id, and these rows never stand in for it.
           ...(hubOpen && projectUndoMenu ? [
-            { label: projectUndoName ? 'Undo ' + projectUndoName : 'Undo', commandTitle: 'Undo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.undo,
-              disabled: projectUndoMenu.busy || !projectUndoName, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToUndoInProject, onSelect: projectUndoMenu.undo },
+            { label: projectUndoLabel ?? 'Undo', commandTitle: 'Undo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.undo,
+              disabled: projectUndoMenu.busy || projectUndoStuck, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToUndoInProject, onSelect: projectUndoMenu.undo },
             { label: projectRedoName ? 'Redo ' + projectRedoName : 'Redo', commandTitle: 'Redo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.redo,
               disabled: projectUndoMenu.busy || !projectRedoName, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToRedoInProject, onSelect: projectUndoMenu.redo },
           ] satisfies DropdownItem[] : []),
@@ -2145,7 +2149,7 @@ export function MenuBar() {
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanels, togglePerfHud, togglePixelGrid,
     toggleRulers, twoUpOpen, twoUpPossible, undoLabel, undoNewest, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
-    hubOpen, hubFileCommands, projectUndoMenu, projectUndoName, projectRedoName,
+    hubOpen, hubFileCommands, projectUndoMenu, projectUndoLabel, projectUndoStuck, projectRedoName,
   ]);
 
   // Use the same Hub menu allowlist for rendering and command availability so

@@ -10,7 +10,7 @@ export type GeneralImageRegionPrompt = Readonly<{
   box: readonly [readonly [number, number], readonly [number, number]] | null;
   /**
    * The object's name, only with a box on a segment request: data for SAM's text prompt, never an operation. The worker
-   * also asks by this name and compares (`.codex/gia-sam-cross-check.md`).
+   * also asks by this name and compares (`scripts/generalImageWorker/samRegionCheck.ts`).
    */
   label?: string;
 }> | Readonly<{ kind: 'text'; text: string; exemplarBox: readonly [readonly [number, number], readonly [number, number]] | null }>;

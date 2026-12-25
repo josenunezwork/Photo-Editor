@@ -196,7 +196,7 @@ import { fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsC
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
-import { documentSelectionToSource, layerDocumentCorners, layerRotationCenter, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
+import { documentSelectionToSource, layerDocumentCorners, layerHasLockedAncestry, layerRotationCenter, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
   croppedLayerRefusal,
@@ -4287,9 +4287,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const applyTextStylePresetDefinition = (preset: TextStylePreset, options?: DocumentMutationOptions, photo?: PhotoForTextStyle) => {
     const targetId = get().document?.activeLayerId;
     if (!targetId) return;
-    const target = findLayerById(get().document?.layers, targetId);
-    if (target?.text && target.locked) {
-      tellRefusedEdit('Unlock the text layer to change its style.'); // textPlacementCopy.unlockToStyle (a UI module)
+    const held = get().document;
+    const target = findLayerById(held?.layers, targetId);
+    if (held && target?.text && layerHasLockedAncestry(held, target)) {
+      tellRefusedEdit('Unlock the text layer or its group to change its style.'); // textPlacementCopy.unlockToStyle (a UI module)
       return;
     }
     runTextDocumentCommand('Apply ' + preset.label + ' text style', targetId, (document) => {
@@ -6486,7 +6487,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
       const layer = findLayerById(document?.layers, targetId) ?? null;
 
-      if (!document || !layer || layer.type !== 'raster' || layer.locked) {
+      if (!document || !layer || layer.type !== 'raster' || layerHasLockedAncestry(document, layer)) {
         return;
       }
 
@@ -6600,7 +6601,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const layer = findLayerById(document?.layers, targetId) ?? null;
       const bounds = document ? layerAlignTargetBounds(document, target) : null;
 
-      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.text || layer.vector || layer.locked || !bounds) {
+      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.text || layer.vector || layerHasLockedAncestry(document, layer) || !bounds) {
         return;
       }
 
@@ -6876,7 +6877,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const targetId = layerId ?? document.activeLayerId;
         const layer = findLayerById(document.layers, targetId) ?? null;
 
-        if (!layer || layer.type !== 'raster' || layer.locked || layer.smartObject) {
+        if (!layer || layer.type !== 'raster' || layerHasLockedAncestry(document, layer) || layer.smartObject) {
           return document;
         }
 
@@ -6897,7 +6898,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const targetId = layerId ?? document.activeLayerId;
         const layer = findLayerById(document.layers, targetId) ?? null;
 
-        if (!layer || !layer.smartObject || layer.locked) {
+        if (!layer || !layer.smartObject || layerHasLockedAncestry(document, layer)) {
           return document;
         }
 
@@ -7303,7 +7304,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const targetId = layerId ?? document?.activeLayerId ?? null;
       const layer = findLayerById(document?.layers, targetId) ?? null;
 
-      if (!document || !targetId || !layer?.text || layer.locked) {
+      if (!document || !targetId || !layer?.text || layerHasLockedAncestry(document, layer)) {
         return;
       }
 

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 import { extractImageDensityFromBytes } from '@/lib/image/density';
 
+import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
 import {
   blobMatchesExportFormat,
   canonicalExportFileName,
@@ -719,5 +720,21 @@ describe('encodePixelsToBlob square export and codec truth', () => {
     await expect(encodePixelsToBlob(opaqueFourByTwo(), { format: 'avif' }))
       .rejects.toThrow('This browser cannot save as AVIF. Choose PNG or JPEG.');
     expect(convertCalls).toEqual([{ quality: 0.92, type: 'image/avif' }]);
+  });
+
+  it('writes a real WebP where the canvas hands back a PNG, once its encoder can be fetched', async () => {
+    installCanvasMocks(new Uint8ClampedArray(), TEST_PNG);
+    const { setWebpEncoder } = await import('./exportEncoders');
+    const { encodeWebp } = await import('./webpEncode');
+    const { readFile } = await import('node:fs/promises');
+    vi.stubGlobal('fetch', vi.fn(async (url: URL) => new Response(await readFile(url))).mockRejectedValueOnce(new TypeError('Load failed')));
+    setWebpEncoder(encodeWebp);
+    try {
+      const save = () => encodePixelsToBlob(opaqueFourByTwo(), { format: 'webp', quality: 0.82 });
+      await expect(save()).rejects.toThrow(EXPORT_DELIVERY_COPY.webpNotLoaded);
+      await expect(blobMatchesExportFormat(await save(), 'webp')).resolves.toBe(true);
+    } finally {
+      setWebpEncoder(null);
+    }
   });
 });

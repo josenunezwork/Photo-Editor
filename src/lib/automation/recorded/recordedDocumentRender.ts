@@ -130,7 +130,7 @@ async function buildPagePainter(): Promise<RecordedTextPainterV1> {
 
 /** `editorStore.addTextLayer`'s font-size clamp. */
 const MIN_FONT_SIZE = 6;
-const MAX_FONT_SIZE = 400;
+const MAX_FONT_SIZE = 2_000;
 
 /** The text layer `editorStore.addTextLayer` would make for this step (its defaults and clamps). */
 function textContentOf(step: AutomationTextLayerStep, width: number, height: number): TextContent {

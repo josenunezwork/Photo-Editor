@@ -175,7 +175,7 @@ exists to clean up, by decision 3.
 >
 > Source: `.codex/cr4-undo-is-the-consent.md` § 2; program: `.codex/north-star-canvas-reply.md` § 5, § 11.9.
 
-> **Reading — how the count and the revocation clause fit together (2026-09-04; Canvas Reply cr4-restore, under [north-star](../../.codex/north-star-canvas-reply.md) § 11.25).**
+> **Reading — how the count and the revocation clause fit together (2026-09-04; Canvas Reply cr4-restore, under north-star (`.codex/north-star-canvas-reply.md`) § 11.25).**
 >
 > The 2026-09-03 amendment above says both "count it to one child window and at most four mutations" and "revoke it on any fresh visual-preview requirement". Every one of those four mutations prepares a fresh post-commit exact preview, so on a literal reading of the second clause the count is dead text and the window is one edit — which is the defect north-star § 11.23 exists to fix. **The count governs.** A "fresh visual-preview requirement" means one the window did not itself arm: a requirement raised by anything other than the window's own next admitted step revokes the consent, and the window preparing the preview for its own next step does not. The consent is still bounded by the window's remaining slots and still dies with the window — exit, revocation, teardown, or exhaustion — and every provider, hosted-proxy, BYO-key, companion and Ask path keeps its checkbox and its sentence byte-for-byte.
 >

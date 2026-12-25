@@ -4,10 +4,10 @@
 
 Accepted for implementation under the owner's 2026-10-31 instruction to implement
 the reviewed SAM use-case and integration plan fully. GIA-G is assigned 0096 by
-the [General Image Agent program schedule](../../.codex/north-star-general-image-agent.md).
+the General Image Agent program schedule (`.codex/north-star-general-image-agent.md`).
 The root extended that schedule and checked sibling claims before minting this
 record. Implementation and qualification are recorded in
-[the bounded spec](../../.codex/gia-autonomous-regions.md) and PLAN.md.
+the bounded spec (`.codex/gia-autonomous-regions.md`) and PLAN.md.
 
 ## Decision
 
@@ -88,7 +88,7 @@ gate; model and live-provider evidence remain separately attributed.
 
 ## Reusable native method amendment — 2026-10-31
 
-The owner-authorized [method lifecycle](../../.codex/gia-model-skills.md) permits
+The owner-authorized method lifecycle (`.codex/gia-model-skills.md`) permits
 a reusable artifact containing one of this ADR's existing closed native
 composition plans. The stored region is a fixed placeholder; execution requires
 a freshly admitted current-task region and preserves its source/intent/mask
@@ -125,7 +125,7 @@ legibility from pixels. Native Keep and current-source fences remain mandatory.
 
 ## Bounded planning shortcuts
 
-The owner-authorized [V9 specification](../../.codex/gia-generative-methods.md)
+The owner-authorized V9 specification (`.codex/gia-generative-methods.md`)
 permits one region action after a typed plan is admitted and one explicitly
 proposed geometric fallback after a valid empty text segmentation. The fallback
 inherits the exact source, requires an advertised geometric capability and spends
@@ -136,7 +136,7 @@ allowed area; they never widen original protection or native publication rights.
 
 ## Individual repair source boundary — 2026-11-01
 
-The owner-authorized [efficient repair continuation](../../.codex/gia-efficient-repair.md)
+The owner-authorized efficient repair continuation (`.codex/gia-efficient-repair.md`)
 allows the explicit failed-set handoff in ADR 0093 to create a new source document.
 Its capture must retain the exact host-issued document identity from publication,
 never infer the target from matching pixels or whichever tab later becomes active.
@@ -149,7 +149,7 @@ untouched. No file-path, cross-document mutation or automatic retry is admitted.
 
 ## Reusable localization amendment — implementation pending
 
-The owner-authorized [implementation scope](../../.codex/gia-implementation-8h.md)
+The owner-authorized implementation scope (`.codex/gia-implementation-8h.md`)
 admits a method V3 artifact containing one bounded SAM text preparation recipe.
 The recipe binds the ready model/checkpoint/execution identity and literal or
 declared scalar query parts. It permits one complete segmentation with an
@@ -169,7 +169,7 @@ Qualification remains pending under the owner's deferred testing cadence.
 
 ## Same-task support reuse — implementation pending
 
-The [bounded support reuse scope](../../.codex/gia-sam-support-reuse.md) permits
+The bounded support reuse scope (`.codex/gia-sam-support-reuse.md`) permits
 worker-private metadata to reference successful complete support within the same
 task, source, intent, protection and exact method/query/model identity. A different
 appearance invocation may avoid duplicate native computation, but receives fresh
@@ -183,7 +183,7 @@ This amendment establishes no native speed or visual-quality qualification.
 
 ## Editable Color Balance amendment — implementation pending
 
-The [bounded native color scope](../../.codex/gia-native-color-balance.md) extends
+The bounded native color scope (`.codex/gia-native-color-balance.md`) extends
 the existing masked-adjustment allowlist with Color Balance. It reuses the
 existing native engine operation, with three finite bounded values per color
 axis and luminosity preservation fixed on. No generated math, arbitrary effect
@@ -195,7 +195,7 @@ excluded. This adds a local recoloring option and makes no visual-quality claim.
 
 ## Checked collection learning source — implementation pending
 
-The [collection learning handoff](../../.codex/gia-collection-method-learning.md)
+The collection learning handoff (`.codex/gia-collection-method-learning.md`)
 may open one explicitly chosen draft source as a new editable document and issue
 a capture only from its exact publication owner/revision and verified source
 pixels. This is a typed user-gesture handoff, not model-requested file authority.
@@ -206,13 +206,13 @@ was issued. Source/protection/history and ordinary Start/Keep boundaries remain.
 
 ## Prepared reference proof amendment
 
-The [bounded V4 scope](../../.codex/gia-prepared-reference-methods.md) governs this
+The bounded V4 scope (`.codex/gia-prepared-reference-methods.md`) governs this
 implementation. A distinct V4 preparation branch binds one exact reference witness alongside existing source, task, invocation, model and effective-mask identities. SAM still receives source pixels only. V4 performs fresh preparation without extending the V3 memo. Execution verifies the reference against issued proof before consuming it; protection and alpha invariants remain unchanged.
 
 
 ## Bounded source support-set recipes — implementation pending
 
-The owner-authorized [V5 support-set contract](../../.codex/gia-multi-object-support-methods.md)
+The owner-authorized V5 support-set contract (`.codex/gia-multi-object-support-methods.md`)
 adds a distinct immutable source-only method/preparation form, preserving V3/V4
 bytes and proof meaning. One pinned model and inside/outside target govern one to
 three named query groups. Each requires a complete nonempty census with the
@@ -248,7 +248,7 @@ sources/tasks compute fresh support and persisted records remain capability-iner
 
 ## Bounded native adjustment continuation — implementation pending
 
-The owner-approved [native continuation contract](../../.codex/gia-native-adjustment-continuation.md)
+The owner-approved native continuation contract (`.codex/gia-native-adjustment-continuation.md`)
 adds one closed step: ORIGINAL or accepted CURRENT base plus one to four ordered
 existing masked brightness-contrast, blur, hue-saturation or Color Balance
 adjustments. ORIGINAL uses real source-bound regions. CURRENT forbids region IDs;
@@ -286,7 +286,7 @@ qualification and actual visual/editability evidence remain separate future work
 
 ## Accepted working-image region provenance — implementation pending
 
-The owner-authorized [CURRENT region contract](../../.codex/gia-current-region-input.md)
+The owner-authorized CURRENT region contract (`.codex/gia-current-region-input.md`)
 extends existing fixed SAM operations to an exact privately verified accepted
 working raster. Region metadata identifies that actual segmentation source;
 the original admitted permission remains immutable and intersects every region.
@@ -303,7 +303,7 @@ filesystem, recipient, publication or mask-widening authority is granted.
 
 ## Private auxiliary synthesis support amendment — research implementation
 
-**Withdrawn 2026-11-12.** The private-intermediate feature this amendment authorized was removed; see [the harness reduction spec](../../.codex/gia-harness-reduction.md). The text below is kept as the record of what was authorized; its specifications were deleted with the feature.
+**Withdrawn 2026-11-12.** The private-intermediate feature this amendment authorized was removed; see the harness reduction spec (`.codex/gia-harness-reduction.md`). The text below is kept as the record of what was authorized; its specifications were deleted with the feature.
 
 The owner-authorized private intermediate scope
 permits an explicitly admitted auxiliary-purpose consumer to resolve source-bound

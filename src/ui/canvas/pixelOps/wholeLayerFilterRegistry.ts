@@ -7,12 +7,15 @@ import { medianCut } from '@/lib/medianCut';
 import { floydSteinbergDither } from '@/lib/pixelOps/floydSteinberg';
 import { slicMosaic } from '@/lib/pixelOps/slic';
 import { lowPoly } from '@/lib/pixelOps/lowPoly';
+import { lowPolyDetail } from '@/lib/pixelOps/lowPolyDetail';
 import { xdog } from '@/lib/pixelOps/xdog';
 import { nonLocalMeans } from '@/lib/pixelOps/nlm';
 import { photoDenoise } from '@/lib/pixelOps/photoDenoise';
+import { evenLighting } from '@/lib/pixelOps/evenLighting';
 import { multiScaleRetinex } from '@/lib/pixelOps/retinex';
 import { anisotropicDiffusion } from '@/lib/pixelOps/anisotropic';
 import { stipple } from '@/lib/pixelOps/stipple';
+import { stippleDots } from '@/lib/pixelOps/stippleDots';
 import { anisotropicKuwahara } from '@/lib/pixelOps/kuwahara';
 import { halftoneCmyk } from '@/lib/pixelOps/halftoneCmyk';
 import { canny } from '@/lib/pixelOps/canny';
@@ -24,10 +27,7 @@ import { pixelArt } from '@/lib/pixelOps/pixelArt';
 import { equalize } from '@/lib/pixelOps/equalize';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { booleanParam, enumParam, numberParam } from './wholeLayerFilterParamReaders';
-import { PHOTO_NOISE_METHOD, RETINEX_PREVIEW_METHOD } from './wholeLayerFilterWorkerProtocol';
-
-/** Even Out Lighting's surrounds, in pixels of the full photo. */
-const RETINEX_SCALES = [15, 80, 250];
+import { NEWER_KERNELS } from './wholeLayerFilterWorkerProtocol';
 
 /**
  * The pure pixel kernels for the 22 whole-layer photo actions. **This module runs inside the
@@ -162,7 +162,8 @@ export const WHOLE_LAYER_FILTERS = {
   },
   denoiseImage: {
     // Saved recipes only; the menu and Ask reach `PHOTO_NOISE_FILTER` below (the host decides, see
-    // `wholeLayerFilterWorkerHost.ts`). Changing this changes what a recipe saved earlier produces.
+    // `wholeLayerFilterWorkerHost.ts`). Changing this changes what a recipe saved earlier produces. Low Poly, Even Out
+    // Lighting and Stipple have such a pair too: here is what recipes and commands get, in `NEWER` what the window does.
     // The worst offender in the set: 120 search displacements × 3 full-image
     // passes = 360 units/px, over image-proportional scratch. ~2.5e8 at the cap.
     workingEdge: 1024,
@@ -174,7 +175,7 @@ export const WHOLE_LAYER_FILTERS = {
   },
   retinexImage: {
     process: (img, p) => multiScaleRetinex(img, {
-      scales: RETINEX_SCALES,
+      scales: [15, 80, 250],
       alpha: numberParam(p, 'alpha'),
       beta: numberParam(p, 'beta'),
       clip: numberParam(p, 'clip'),
@@ -275,19 +276,37 @@ export const PHOTO_NOISE_FILTER: WholeLayerFilterSpec = {
   }),
 };
 
-/** Even Out Lighting for a dialog's preview: in a reduced photo the same surround is fewer pixels. */
-const RETINEX_PREVIEW_FILTER: WholeLayerFilterSpec = {
-  process: (img, p) => multiScaleRetinex(img, {
-    scales: RETINEX_SCALES.map((sigma) => sigma * numberParam(p, 'previewShare')),
-    alpha: numberParam(p, 'alpha'),
-    beta: numberParam(p, 'beta'),
-    clip: numberParam(p, 'clip'),
-  }),
+/** The kernels under the names of `NEWER_KERNELS`. */
+const NEWER: Readonly<Record<string, WholeLayerFilterSpec>> = {
+  [NEWER_KERNELS.denoiseImage!]: PHOTO_NOISE_FILTER,
+  [NEWER_KERNELS.lowPolyImage!]: {
+    process: (img, p) => lowPolyDetail(img, {
+      cellSize: numberParam(p, 'cellSize'),
+      jitter: numberParam(p, 'jitter'),
+      edgePoints: numberParam(p, 'edgePoints'),
+      seed: numberParam(p, 'seed'),
+    }),
+  },
+  [NEWER_KERNELS.retinexImage!]: {
+    // The names and ranges are those of the retinex. Its defaults, 125, 46 and 1, keep the photo's color, even most of
+    // the light out, and give back a fifth of the contrast that takes away.
+    process: (img, p) => evenLighting(img, {
+      strength: 1 - 0.2 ** (numberParam(p, 'beta') / 46),
+      saturation: 0.5 + numberParam(p, 'alpha') / 250,
+      contrast: numberParam(p, 'clip') / 5,
+    }),
+  },
+  [NEWER_KERNELS.stippleImage!]: {
+    process: (img, p) => stippleDots(img, {
+      density: numberParam(p, 'density'),
+      iterations: numberParam(p, 'iterations'),
+      dotRadius: numberParam(p, 'dotRadius'),
+      seed: numberParam(p, 'seed'),
+    }),
+  },
 };
 
 /** The kernel behind a worker request, or undefined for a name this worker does not know. */
 export function workerFilterSpec(method: string): WholeLayerFilterSpec | undefined {
-  if (method === PHOTO_NOISE_METHOD) return PHOTO_NOISE_FILTER;
-  if (method === RETINEX_PREVIEW_METHOD) return RETINEX_PREVIEW_FILTER;
-  return (WHOLE_LAYER_FILTERS as Record<string, WholeLayerFilterSpec | undefined>)[method];
+  return NEWER[method] ?? (WHOLE_LAYER_FILTERS as Record<string, WholeLayerFilterSpec | undefined>)[method];
 }

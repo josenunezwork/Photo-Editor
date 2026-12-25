@@ -156,7 +156,8 @@ it('publishes through ordinary selection History and restores the exact document
   const service = fixture(), before = useEditorStore.getState().document;
   await expect(service.select('subject', 'replace')).resolves.toEqual({ status: 'applied' });
   expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-  expect(useEditorStore.getState().document?.selection?.data[10_000]).toBe(1);
+  // Well inside the band: its first pixel lies on the edge, which is softened.
+  expect(useEditorStore.getState().document?.selection?.data[20_000]).toBe(1);
   useEditorStore.getState().undo();
   expect(useEditorStore.getState().document).toBe(before);
   service.dispose();

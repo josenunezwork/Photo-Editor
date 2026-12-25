@@ -407,7 +407,7 @@ function encodedSpill(source: RgbaImage, image: RgbaImage, protect: Uint8Array) 
   return pixels;
 }
 
-// Orthogonal mark-replace gate thresholds defined in docs/engine-loop/feasibility-classes.md.
+// Orthogonal mark-replace gate thresholds.
 export const MARK_REPLACE_GATE_THRESHOLDS = {
   subjectDeltaE00P95Max: 2.0,
   placementCornerPxErrorMax: 1.5,
@@ -605,7 +605,7 @@ export const SHADOW_SHAPE_SUPPORT_THRESHOLD = 2;
 
 /**
  * Shape of the shadow, beside MAE: luminance drop maps (input minus render, input minus truth,
- * clamped at 0) inside `region`. Definitions are pre-registered in docs/engine-loop/blend-truth.md.
+ * clamped at 0) inside `region`. The definitions were fixed before the bank ran; a change makes old scores incomparable.
  */
 export function shadowShape(source: RgbaImage, image: RgbaImage, truth: RgbaImage, region: Uint8Array) {
   const { width, height } = truth;

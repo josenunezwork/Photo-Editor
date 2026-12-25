@@ -4,8 +4,7 @@ export const CREATIVE_MAX_SOURCE_PIXELS_V1 = SUBJECT_WORKING_MAX_PIXELS;
 export const CREATIVE_MAX_PROOF_BYTES_V1 = 512 * 1024 * 1024;
 
 /**
- * `.codex/cp2-runtime-and-capabilities.md` § 10 S1, tier one: the streamed
- * whole-photo path alone is admitted above
+ * The streamed whole-photo path alone is admitted above
  * `CREATIVE_MAX_SOURCE_PIXELS_V1`, because it is the only measured path whose retention does not
  * scale with the source at all — the CP10 carrier census recorded 0 B/px retained and charges the
  * pool ceiling instead (see `CREATIVE_PROOF_PATH_TERMS_V1` below). Every other path still holds
@@ -52,9 +51,9 @@ export type CreativePreservationProofPathV1 = 'region-registry-proof' | 'region-
  * independent working reservation.
  *
  * Every measured term comes from the CP10 carrier census
- * (`experiments/cp10/nativeProductAccounting.ts` + `measureCreativeProofPathV1`, receipts under
- * `experiments/cp10/receipts/`), which walks each path with the real
- * adapter, Compositor and compiler and reports the peak simultaneously reachable carrier bytes.
+ * (`experiments/cp10/nativeProductAccounting.ts` + `measureCreativeProofPathV1`), which walks each
+ * path with the real adapter, Compositor and compiler and reports the peak simultaneously reachable
+ * carrier bytes.
  * The carrier slope was identical on both backends, so each shape is structural rather than one run's
  * artifact. Charged terms take the measured carrier count and round the measured plane bytes up to
  * the next multiple of four; callers add their own fixed safety margin on top.

@@ -17,7 +17,7 @@ import { eslintPlugin as display } from './scripts/gate/roundedPercent.mjs';
  * program build per run and none of the rules below need type information. If a future rule does,
  * that is its own decision with its own measured cost.
  *
- * A full Prettier reflow is deliberately not adopted — see `.codex/imp56-convention-becomes-enforcement.md`.
+ * A full Prettier reflow is deliberately not adopted.
  * Reformatting ~311k lines would destroy `git blame` repo-wide and risk the byte-exact surface pins
  * for zero behavioural gain. The drift that actually happened is quote style, and `quotes` closes it.
  */

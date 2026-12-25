@@ -8,5 +8,6 @@ export const QUICK_EXPORT_COPY = {
   cancel: 'Cancel',
   canceled: 'Export canceled.',
   openSettings: 'Open Export',
+  saveAs: { png: 'Save as PNG', jpeg: 'Save as JPEG' },
   failed: 'The export could not finish. Your photo is unchanged. Check your downloads, then try again or open Export to review the settings.',
 };

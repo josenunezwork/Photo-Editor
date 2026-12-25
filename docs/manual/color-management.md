@@ -579,11 +579,11 @@ workspace surfaces.
 - **Auto Color** — the same stretch plus a per-channel gamma that neutralizes the
   midtone.
 - **Auto Contrast** — a stretch of the luminance channel only.
-- **Auto White Balance** — gray-world channel gains, clamped to 0.4–2.5.
+- **Auto White Balance** — finds what is gray in the photo (a wall, a plate, paper) and sets channel gains that turn it
+  gray, clamped to 0.4–2.5. Under a strong yellow lamp some of the warmth stays; with no gray to go by, nothing changes.
 
 The first three clip 0.4% of the samples off each end before measuring; Auto
-White Balance does not clip at all — it reads each channel's mean over the whole
-histogram. All four **append an editable Levels or Channel Mixer node** to the layer's effect stack
+White Balance does not clip at all. All four **append an editable Levels or Channel Mixer node** to the layer's effect stack
 rather than baking anything into pixels. You can retune or delete them
 afterwards. Palette searches: `auto color`, `auto contrast`, `enhance automatic
 correct white balance cast`.

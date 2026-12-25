@@ -6,6 +6,7 @@ import {
   createAdjustmentLayer,
   createGroupLayer,
   createRasterLayer,
+  createTextContent,
   findLayerById,
   OPEN_BLEND_IF_RANGE,
   type BlendIf,
@@ -27,12 +28,13 @@ import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { registerPendingFullResolutionUpgrade, awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { layerContentBounds, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
-import { photoMaskTarget } from '@/lib/selection/photoLayers';
+import { layerShowsInSelection, photoMaskTarget } from '@/lib/selection/photoLayers';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import type { LayerResourceBridge as LayerResourceBridge2 } from './layerResourceBridge';
 import {
   expandAncestorGroups,
   insertLayer,
+  insertionIndexAboveActive,
   isolateLayerVisibilityInDocument,
   moveLayerSetOneStep,
   moveLayerSetToSiblingBoundary,
@@ -1136,6 +1138,23 @@ describe('editorStore.backgroundReplacement', () => {
     }
   });
 
+  it('finds a thin frame in a selection it runs through, though it hugs the edge of its own paint', () => {
+    const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: 1600, height: 1000 });
+    const document = createDocument({ name: 'Framed', width: 1600, height: 1000, layers: [photo, { ...photo, id: 'frame', name: 'Frame' }] });
+    const box = (left: number, top: number, right: number, bottom: number) => createSelectionFromMask(1600, 1000, Float32Array.from({ length: 1_600_000 },
+      (_, at) => Number(at % 1600 >= left && at % 1600 < right && at / 1600 >= top && at / 1600 < bottom)));
+    setLayerAlphaReader((layer, { x, y }, reach) => Number(layer.id === 'photo' || Math.min(x, y, 1600 - x, 1000 - y) - reach < 6));
+    setLayerPixelBoundsReader(() => ({ x: 0, y: 0, w: 1600, h: 1000 }));
+    try {
+      expect(layerShowsInSelection(document, 'frame', box(0, 0, 700, 500))).toBe(true);
+      expect(layerShowsInSelection(document, 'frame', box(4, 4, 700, 500))).toBe(true);
+      expect(layerShowsInSelection(document, 'frame', box(100, 100, 1500, 900))).toBe(false);
+    } finally {
+      setLayerAlphaReader(null);
+      setLayerPixelBoundsReader(null);
+    }
+  });
+
   it('removes both provisional resources if the mask upload throws', () => {
     const { before, source, subject, bridge, resource } = fixture();
     bridge.uploadMask.mockImplementationOnce(() => { throw new Error('Mask upload failed'); });
@@ -1487,6 +1506,25 @@ describe('layerStateHelpers', () => {
       expect(findLayerById(next.layers, 'inner')?.collapsed).toBe(false);
       expect(findLayerById(next.layers, 'outer')?.collapsed).toBe(false);
     });
+  });
+
+  it('puts a new layer above a badge whichever part of it is active, and into any other group', () => {
+    const size = { height: 40, width: 40 };
+    const photo = createRasterLayer({ ...size, id: 'photo', name: 'Photo' });
+    const badge = createGroupLayer({ ...size, id: 'badge', name: 'Badge 1' });
+    const shape: Layer = { ...createRasterLayer({ ...size, id: 'shape', name: 'Circle', parentId: 'badge' }), vector: { shapes: [] } };
+    const words: Layer = { ...createRasterLayer({ ...size, id: 'words', name: '1', parentId: 'badge' }), text: createTextContent(40, 40) };
+    const top = createRasterLayer({ ...size, id: 'top', name: 'Top' });
+    const withNewLayer = (activeLayerId: string, layers: Layer[]) => {
+      const document = createDocument({ ...size, activeLayerId, layers, name: 'Marks' });
+      const parentId = parentForNewLayer(document);
+      return rowIds(insertLayer(document, createRasterLayer({ ...size, id: 'new', name: 'New', parentId }), insertionIndexAboveActive(document, parentId)));
+    };
+
+    for (const active of ['badge', 'shape', 'words']) {
+      expect(withNewLayer(active, [photo, badge, shape, words, top])).toEqual(['top', 'new', 'badge', 'words', 'shape', 'photo']);
+    }
+    expect(withNewLayer('badge', [photo, badge, shape, top])).toEqual(['top', 'badge', 'new', 'shape', 'photo']);
   });
 
   describe('reorderLayerSet into a collapsed group', () => {

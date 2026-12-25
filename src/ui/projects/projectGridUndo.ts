@@ -1,7 +1,7 @@
 import { projectChangeName } from '@/lib/library/projectChangeNames';
 import { invertedChange, type ProjectChange, type ProjectChangeField, type ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { newestProjectChange, retireProjectChange, settleProjectRedo, takeBackProjectChange } from '@/state/projectUndoStack';
+import { newestProjectChange, passProjectRemoval, retireProjectChange, settleProjectRedo, takeBackProjectChange } from '@/state/projectUndoStack';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 
 const MARKS = { done: COPY.marksUndone, again: COPY.marksNothingToUndo };
@@ -16,6 +16,7 @@ const MESSAGES: Readonly<Record<ProjectChangeField, { readonly done: string; rea
   picture: { done: COPY.picturesUndone, again: COPY.picturesNothingToUndo },
   photos: { done: COPY.photosUndone, again: COPY.photosNothingToUndo },
   delivery: { done: COPY.deliveryUndone, again: COPY.deliveryNothingToUndo },
+  removal: { done: COPY.removalNotUndone, again: COPY.removalNotUndone },
 };
 
 export function projectUndoMessage(field: ProjectChangeField, { status, restored, changedSince, missing }: ProjectChangeUndo): string {
@@ -32,8 +33,13 @@ export function projectUndoMessage(field: ProjectChangeField, { status, restored
  * stays in the order, to be undone later, when the write fails (this throws), when the project is in Recently deleted,
  * or when it met the values of a write too slow for its turn, which is the newest change by now. Only a change taken
  * back whole goes to Redo: after a partial one, Redo could not tell the photos it restored from those it left alone.
+ * Removed photos stay removed: this says so, changes nothing, and leaves the step before it to the next Undo.
  */
 export async function undoProjectGridChange(change: ProjectChange): Promise<string> {
+  if (change.field === 'removal') {
+    const before = passProjectRemoval(change);
+    return before ? COPY.removalNotUndoneThen(projectChangeName(before)) : COPY.removalNotUndone;
+  }
   const outcome = change.kept ? await change.kept.undo() : await useLibraryStore.getState().undoProjectChange(change);
   if (outcome.status === 'done' && outcome.restored === 0 && newestProjectChange(change.projectId, change.createdAt) !== change) return COPY.undoNewerFirst;
   if (outcome.restored > 0 && outcome.changedSince + outcome.missing === 0) takeBackProjectChange(change);

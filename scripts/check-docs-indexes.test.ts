@@ -47,22 +47,22 @@ describe('documentation indexes', () => {
     ).toThrow(/y\.md[\s\S]*z\.md/);
   });
 
-  it('accepts PLAN.md links to plan archives with their full repository prefix', () => {
-    const spec = DOCUMENTATION_INDEXES.find((entry) => entry.index === 'PLAN.md')!;
-    const archive = '01-foundation-m0-m7.md';
-    const target = indexEntryTarget(spec, archive);
+  it('accepts links with the full repository prefix from an index outside its directory', () => {
+    const spec = { index: 'GUIDE.md', directory: 'docs/pages', include: (name: string) => name.endsWith('.md') };
+    const page = '01-first.md';
+    const target = indexEntryTarget(spec, page);
 
-    expect(target).toBe('docs/plan/01-foundation-m0-m7.md');
-    expect(() => assertIndexComplete(spec, `[Foundation](${target})`, [archive])).not.toThrow();
+    expect(target).toBe('docs/pages/01-first.md');
+    expect(() => assertIndexComplete(spec, `[First](${target})`, [page])).not.toThrow();
   });
 
-  it('rejects an archive omitted from the PLAN.md index', () => {
-    const spec = DOCUMENTATION_INDEXES.find((entry) => entry.index === 'PLAN.md')!;
+  it('rejects a page omitted from an index outside its directory', () => {
+    const spec = { index: 'GUIDE.md', directory: 'docs/pages', include: (name: string) => name.endsWith('.md') };
 
-    expect(() => assertIndexComplete(spec, '[Foundation](docs/plan/01-foundation-m0-m7.md)', [
-      '01-foundation-m0-m7.md',
-      '02-improvement-i1-i30.md',
-    ])).toThrow(/02-improvement-i1-i30\.md/);
+    expect(() => assertIndexComplete(spec, '[First](docs/pages/01-first.md)', [
+      '01-first.md',
+      '02-second.md',
+    ])).toThrow(/02-second\.md/);
   });
 
   it('scripts index excludes colocated tests and itself', () => {
@@ -113,30 +113,6 @@ describe('documentation indexes', () => {
     expect(entries).not.toContain('screenshots/project-hub.jpg');
   });
 
-  it('benchmarks index includes nested Markdown paths but not its index or data files', async () => {
-    const spec = DOCUMENTATION_INDEXES.find(
-      (entry) => entry.index === 'docs/benchmarks/README.md',
-    )!;
-    const entries = await indexedDirectoryEntries(repoRoot, spec);
-
-    expect(spec.recursive).toBe(true);
-    expect(entries).toContain('agent-task-success/README.md');
-    expect(entries).toContain('agent-task-success/schema.md');
-    expect(entries).not.toContain('README.md');
-    expect(entries).not.toContain('agent-task-success/scoreboard.v1.json');
-  });
-
-  it('recursive indexes descend through more than one child directory', async () => {
-    const entries = await indexedDirectoryEntries(repoRoot, {
-      index: 'fixture.md',
-      directory: 'docs',
-      include: (name) => name.endsWith('.md'),
-      recursive: true,
-    });
-
-    expect(entries).toContain('benchmarks/agent-task-success/schema.md');
-  });
-
   it('extracts unique source and manual paths only from glossary table rows', () => {
     const glossary = [
       '| Term | Source | Manual |',
@@ -156,7 +132,7 @@ describe('documentation indexes', () => {
 
   it('reports and names glossary paths that do not exist', async () => {
     const missing = await missingGlossaryPaths(repoRoot, [
-      'docs/manual/agent-run.md',
+      'docs/manual/ask.md',
       'src/lib/automation/recipe/',
       'src/lib/automation/not-a-real-area/',
       'docs/manual/not-a-real-chapter.md',

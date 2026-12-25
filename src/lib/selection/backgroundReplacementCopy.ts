@@ -23,6 +23,7 @@ export const BACKGROUND_REPLACEMENT_COPY = {
   noPhoto: 'No visible layer holds this subject. Show the photo’s layer, then try again.',
   locked: (name: string) => `Unlock “${name}” first. It is part of the photo.`,
   unavailable: 'The background could not be replaced. The photo has not changed.',
+  sameColor: 'This color is already there, so nothing would change.',
   maskInfo: 'The subject stays editable with a layer mask.',
   groupInfo: 'The photo’s layers go into one group with a mask.',
   existingMaskInfo: 'The backdrop goes under the cut-out photo.',

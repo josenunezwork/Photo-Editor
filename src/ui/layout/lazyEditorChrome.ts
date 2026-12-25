@@ -13,7 +13,7 @@
  * `CanvasView` is deliberately NOT behind this boundary: it hosts the hub
  * itself (`ProjectHub` renders inside it as a sibling of the always-mounted
  * canvas) and owns the WebGL2 compositor lifecycle, so its mount timing is
- * load-bearing. See `.codex/imp13-b-editor-behind-hub.md`.
+ * load-bearing.
  */
 export { SelectionBar } from '@/ui/canvas/SelectionBar';
 export { CanvasGuideStrips } from '@/ui/canvas/overlay/CanvasGuideStrips';

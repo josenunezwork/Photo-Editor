@@ -6,7 +6,7 @@ import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
  * The editable PSD subset keeps the raster preview and translates only plain
  * point text with known PostScript font faces. Unsupported text remains raster
  * rather than acquiring metadata that promises a different editable appearance.
- * See `.codex/gia-plain-psd-text.md` for the interoperability boundary.
+ * Another application may substitute the font and lay the line out differently.
  */
 const FONT_FACES = [
   { family: 'Arial', faces: ['ArialMT', 'Arial-BoldMT', 'Arial-ItalicMT', 'Arial-BoldItalicMT'] },

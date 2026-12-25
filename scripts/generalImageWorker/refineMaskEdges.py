@@ -14,7 +14,7 @@ from scipy import ndimage as _rme_ndi
 REFINE_MASK_EDGES_REVISION = "refine-mask-edges-v1"
 _rme_MAX_PIXELS = 4_194_304
 # Regularisation of the fit and the edge-evidence gate, in squared luma units (0-1 sRGB luma); both are measured on
-# product and street photos in .codex/gia-rough-edges.md (Evidence). A larger gate keeps more thin low-contrast parts
+# product and street photos. A larger gate keeps more thin low-contrast parts
 # and follows fewer photo edges.
 _rme_EPS = 1e-3
 _rme_GATE = 3e-4

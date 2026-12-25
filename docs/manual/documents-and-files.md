@@ -390,6 +390,10 @@ Transient documents also refuse to start while other work owns the canvas, with 
 **File ▸ Save** (Cmd/Ctrl+S) saves a photo opened from a project as a version in that project.
 Choose **Save a Copy as File…** to download an editable `.gimpshop` copy of that photo.
 
+You can press Save at any moment. A number typed in a field and words typed on the photo are taken over first.
+A filter, a fill, a resize, or another photo still coming to the front is waited for: the status bar shows
+**Saving…**, and the save runs by itself once the change is done.
+
 For documents opened outside a Library project, use these file commands.
 
 - **File ▸ Save to Projects** (Cmd/Ctrl+S) saves a standalone image into your local Projects library,
@@ -737,6 +741,11 @@ this document has no active selection. Using the whole image instead."* and the 
 encode it — the option is probed rather than assumed, because canvases silently fall back to PNG for
 unsupported types. File extensions are canonical: JPEG writes `.jpg`, TIFF writes `.tif`, everything
 else uses its own name.
+
+WebP works in every browser. Safari cannot write one itself, so there the app fetches an encoder of its own the first
+time a WebP is needed, and keeps it for use without a connection. If it cannot be fetched, Export says so and
+offers **Try Again**, **Use PNG** and **Use JPEG**, and Quick Export offers **Save as PNG** or **Save as JPEG**.
+WebP at 100% quality is lossless and never needs it.
 
 **Background.** **Transparent** keeps transparency where the format supports it; **White** and **Black** fill transparent areas. JPEG and BMP always flatten.
 

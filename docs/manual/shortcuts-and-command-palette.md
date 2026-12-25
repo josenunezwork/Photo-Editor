@@ -374,9 +374,7 @@ temporary Eyedropper to sample the foreground color without changing tools, muta
 writing History.
 
 Brush, Pencil, Eraser, Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen and Smudge also support **Shift-click** with a mouse or pen to connect from the last
-confirmed stroke endpoint. Hold Shift to see the guide; Space-pan hides it. It does not supply keyboard-only segment placement. See
-[Connecting straight strokes](painting.md#connecting-straight-strokes) for scope and current
-acceptance limits.
+confirmed stroke endpoint. Hold Shift to see the guide. See [Painting](painting.md#the-brush-in-your-hand).
 
 ### Project Hub
 

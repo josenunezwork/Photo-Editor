@@ -31,8 +31,7 @@
  * exits with the child's code. An accepted lost acknowledgement is never
  * silent: it prints a `::warning::` naming the run's file count.
  *
- * Pointer: `.codex/fix1-20260916-ci-fences-tooling.md` states the round; the
- * fixtures that pin each case are `ci-unit-gate.test.ts` and the two trimmed CI
+ * The fixtures that pin each case are `ci-unit-gate.test.ts` and the two trimmed CI
  * logs under `scripts/fixtures/ci-unit-gate/`.
  */
 import { spawn } from 'node:child_process';
