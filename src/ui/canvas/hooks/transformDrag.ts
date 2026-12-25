@@ -106,6 +106,17 @@ function moveStep(draft: TransformInteraction, raw: LocalPoint, shiftKey: boolea
   };
 }
 
+/** A pull along the frame's own top, or across it, whichever it goes further: a turned layer has its sides elsewhere than the canvas. */
+function alongFrame(start: TransformCorners, raw: LocalPoint): { readonly delta: LocalPoint; readonly alongTop: boolean } {
+  // Read from top and bottom together, so a frame that already narrows upward still counts as straight.
+  const x = start[1].x - start[0].x + start[2].x - start[3].x, y = start[1].y - start[0].y + start[2].y - start[3].y;
+  const length = Math.hypot(x, y) || 1;
+  const top = { x: Math.abs(x / length) < SLACK ? 0 : x / length, y: Math.abs(y / length) < SLACK ? 0 : y / length };
+  const along = raw.x * top.x + raw.y * top.y, across = raw.y * top.x - raw.x * top.y;
+  return Math.abs(along) >= Math.abs(across) ? { delta: { x: top.x * along, y: top.y * along }, alongTop: true }
+    : { delta: { x: -top.y * across, y: top.x * across }, alongTop: false };
+}
+
 /** A corner pulled anywhere, or a side slid without turning: both bend or lean the layer. */
 function distortStep(draft: TransformInteraction, raw: LocalPoint, { altKey, shiftKey }: TransformDragKeys, scene: TransformSnapScene | null, reach: number) {
   const start = draft.startCorners, index = draft.handleIndex;
@@ -117,17 +128,18 @@ function distortStep(draft: TransformInteraction, raw: LocalPoint, { altKey, shi
     const slid = cornersWithMovedCorner(start, index, { x: from.x + delta.x, y: from.y + delta.y });
     return { corners: cornersWithMovedCorner(slid, (index + 1) % 4, { x: to.x + delta.x, y: to.y + delta.y }), lines: [] };
   }
-  const both = draft.perspective || (altKey && shiftKey);
-  const delta = shiftKey || both ? oneAxis(raw) : raw;
+  const both = draft.perspective || (altKey && shiftKey) ? alongFrame(start, raw) : null;
+  const delta = both?.delta ?? (shiftKey ? oneAxis(raw) : raw);
   const at = { x: start[index]!.x + delta.x, y: start[index]!.y + delta.y, w: 0, h: 0 };
-  if (scene) {
+  // A line would pull a corner of a turned frame off its side.
+  if (scene && !(both && delta.x !== 0 && delta.y !== 0)) {
     if (delta.x !== 0) at.x += nearestSnapShift(at, scene.lines, 'x', reach) ?? 0;
     if (delta.y !== 0) at.y += nearestSnapShift(at, scene.lines, 'y', reach) ?? 0;
   }
   const corners = cornersWithMovedCorner(start, index, at), lines = scene ? heldSnapLines(at, scene.lines) : [];
   if (!both) return { corners, lines };
   // Photoshop's Perspective: the corner at the other end of that side goes the opposite way, so leaning walls stand up in one drag.
-  const partner = delta.x !== 0 ? [1, 0, 3, 2][index]! : 3 - index, other = start[partner]!;
+  const partner = both.alongTop ? [1, 0, 3, 2][index]! : 3 - index, other = start[partner]!;
   return { corners: cornersWithMovedCorner(corners, partner, { x: other.x + start[index]!.x - at.x, y: other.y + start[index]!.y - at.y }), lines };
 }
 
