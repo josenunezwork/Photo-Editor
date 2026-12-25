@@ -35,7 +35,7 @@ import {
 } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { LayerProgram, NormRect, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { AutomationRecipe, AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
-import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedStepType, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
+import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedStepType, MAX_AUTOMATION_TEXT_FONT_SIZE, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
 import type {
   RecordedAutomationV1,
@@ -535,7 +535,7 @@ function boxTooThinV1(binding: BoxBinding, frameOutput: Readonly<{ width: number
 /** Smallest legible text height after binding (decision 9). */
 export const RECORDED_MIN_TEXT_PX = 8;
 /** The editor's largest font size (`editorStore.addTextLayer`, the recipe's `fontSize` range). */
-export const RECORDED_MAX_TEXT_PX = 400;
+export const RECORDED_MAX_TEXT_PX = MAX_AUTOMATION_TEXT_FONT_SIZE;
 export const RECORDED_GLYPH_WIDTH = 0.6;
 
 /**

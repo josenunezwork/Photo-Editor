@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-fixproj",
+  "files": [
+    "src/lib/automation/recipe/recipeValidation.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the upper limit of a text step's size moved, from 400 to 2000 px, and its refusal sentence now names the two limits from their constants. The check returns no value into a recipe: one that was accepted before is accepted with the same steps, and a text step over 400 px was refused, so no saved Look can hold one. Every saved Look reads and renders the same."
+}
