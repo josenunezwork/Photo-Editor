@@ -294,7 +294,7 @@ async function main() {
         console.log('Approved PDF and report bytes verified; no barcode scanner was run.');
         return;
     }
-    throw Error('Use prepare, review, run, or verify; see docs/RETAIL_TICKETS.md');
+    throw Error('Use prepare, review, run, or verify; see docs/BATCH_TOOLS.md');
 }
 const timeout = setTimeout(() => { console.error('Job exceeded 10 minutes'); process.exit(1); }, 600000);
 timeout.unref();

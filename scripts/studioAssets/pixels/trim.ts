@@ -8,7 +8,7 @@ export type TrimResult = {
   discardedHiddenRgbPixels: number;
 };
 
-/** Alpha defines the extent; all four bytes inside that rectangle survive. See STUDIO_PIXEL_RULES.md. */
+/** Alpha defines the extent; all four bytes inside that rectangle survive. */
 export function trimAsset(source: Raster, options: TrimOptions): TrimResult {
   trimOptions(options);
   raster(source);

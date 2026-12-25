@@ -32,7 +32,7 @@ review-subset --prepared DIR --scope-pin SHA256 --ids ID,ID --out NEW_DIR
 publish --review DIR --scope-pin SHA256 --review-pin SHA256 --decisions FILE --out NEW_DIR
 verify --delivery DIR --delivery-pin SHA256
 
-Read docs/WEB_DELIVERY.md. Input pin authorizes only the exact listed source scope.
+Read docs/BATCH_TOOLS.md. Input pin authorizes only the exact listed source scope.
 Retain pins separately. Technical pass is not visual acceptance or client approval.
 PNG retention or opaque photo JPEG 4:4:4 only. All caps preserve native dimensions.
 Prepare defaults to first-passing: evaluate every higher rank, stop after the first complete pass.

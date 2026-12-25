@@ -5,7 +5,7 @@ directory. Status words, revisions and limits describe the dated checkout each e
 
 ## Retail shelf tickets (2026-11-06)
 
-**Retail shelf tickets (2026-11-06).** The [retail ticket workflow](../RETAIL_TICKETS.md)
+**Retail shelf tickets (2026-11-06).** The [retail ticket workflow](../BATCH_TOOLS.md)
 produces US Letter sheets with 15 cut cards per page. It preserves each product,
 price and internal SKU literally and encodes the SKU as ordinary Code 128.
 A 69-row price list yielded 60 tickets and nine explicit holds. A separate
@@ -13,7 +13,7 @@ A 69-row price list yielded 60 tickets and nine explicit holds. A separate
 reader decoded all 76 tickets at both 300 and 600 dpi after rasterizing the
 published PDFs. Physical printer, scanner and point-of-sale testing remains open.
 
-The [replacement ticket workflow](../RETAIL_REPRINTS.md) compared 60 previously
+The [replacement ticket workflow](../BATCH_TOOLS.md) compared 60 previously
 approved cards with a revised 61-card assortment. Four cards fit on one sheet,
 compared with five sheets for the full revised assortment. Two old cards went on
 the separate withdrawal list. A conflicting SKU required manual review. A pure
@@ -22,26 +22,26 @@ zero cards or withdrawals and explicitly requested a manager’s review.
 
 ## Protected photo crops (2026-11-06)
 
-**Protected photo crops.** The local crop workflow uses marked areas, an optional focal point and an explicit margin to produce requested image sizes. Native-coordinate corrections apply together. Each finished crop receives a separate visual decision. [Operator guide](../PHOTO_CROPS.md).
+**Protected photo crops.** The local crop workflow uses marked areas, an optional focal point and an explicit margin to produce requested image sizes. Native-coordinate corrections apply together. Each finished crop receives a separate visual decision. [Operator guide](../BATCH_TOOLS.md).
 
 ## Reviewing a revised campaign (2026-11-06)
 
-**Reviewing a revised campaign.** The offline comparison shows new or changed images, price changes, holds and buyer-sheet moves before the operator approves the new edition. [Campaign Review Changes](../CAMPAIGN_REVIEW_CHANGES.md).
+**Reviewing a revised campaign.** The offline comparison shows new or changed images, price changes, holds and buyer-sheet moves before the operator approves the new edition. [Campaign Review Changes](../BATCH_TOOLS.md).
 
 ## Campaign editions and client revisions (2026-11-06)
 
-**Campaign editions and client revisions (2026-11-06).** The [campaign edition workflow](../CAMPAIGN_EDITIONS.md)
+**Campaign editions and client revisions (2026-11-06).** The [campaign edition workflow](../BATCH_TOOLS.md)
 produced 180 square, story and banner graphics and a ten-page buyer line sheet from
 60 eligible promotions in a 64-row catalog. A revision produced 183 graphics and
 eleven pages from 61 eligible rows. Each edition took about 178 seconds of local
 command time before operator review time. Independently checked images matched the
 approved photos and their reviewed output bytes across both deliveries. The
-[revision delivery](../CAMPAIGN_CHANGES.md) included 13 artifacts and listed three
+[revision delivery](../BATCH_TOOLS.md) included 13 artifacts and listed three
 withdrawals. It omitted 171 identical images and reduced a 59.22 MB ZIP to 4.88 MB.
 In the isolated 180-image render, verified photo reuse reduced wall time from
 77.0 to 42.7 seconds with identical PNG bytes.
 
-The [store packet workflow](../CAMPAIGN_LOCATIONS.md) routed 180 approved PNG assignments
+The [store packet workflow](../BATCH_TOOLS.md) routed 180 approved PNG assignments
 to six sample outlets in about 37 seconds across prepare, review, publish and verify,
 excluding operator time. The six ZIPs contained 165 distinct images across stores.
 Nine held channel assignments stayed in the private review. A second routing exercise
@@ -50,23 +50,23 @@ compared every delivered PNG, price and proof link across both exercises.
 
 ## Studio batch production (2026-11-06)
 
-**Studio batch production (2026-11-06).** [Studio Assets](../STUDIO_ASSETS.md)
+**Studio batch production (2026-11-06).** [Studio Assets](../BATCH_TOOLS.md)
 trimmed and padded 15 transparent originals while preserving faint alpha and hidden
 RGB inside retained crops. A second job applied supplied artwork to 24 photos.
-With the [regional visibility option](../STUDIO_MARK_VISIBILITY.md), the operator
+With the [regional visibility option](../BATCH_TOOLS.md), the operator
 supplied both logo variants and identified the symbol and lettering once. The
 engine kept the dark mark on 23 photos and chose the light mark on the dark
 product. On that photo, the lower regional contrast score rose from 1.68 to
 10.99 at the same size, position and opacity. All 24 saved images matched an
 independent pixel calculation. In separate controls a disappearing wordmark
 changed the choice, and weak or effectively tied options were held for review. The
-[client selects workflow](../CLIENT_SELECTS.md) let a reviewer return six
+[client selects workflow](../BATCH_TOOLS.md) let a reviewer return six
 approvals, six revisions, six rejections and six undecided photos from a 24-photo
 offline proof. The collector copied the six approved originals byte-for-byte and
 preserved the notes. Its standalone share file is 12.49 MB, down from 21.85 MB
 of shareable files with the same lossless photo previews.
 
-The optional [retouch proof](../CLIENT_RETOUCH.md) returned eight photos for
+The optional [retouch proof](../BATCH_TOOLS.md) returned eight photos for
 revision from a 24-photo trial. The client marked 12 specific regions and wrote
 eight whole-photo notes. The private worklist ties each instruction to its source
 photo and maps the marked regions to original pixels. The collector also returned
@@ -75,7 +75,7 @@ desktop and at a phone viewport with touch emulation.
 
 ## Local camera intake (2026-11-06)
 
-**Local camera intake (2026-11-06).** The [camera workflow](../CAMERA_INTAKE.md)
+**Local camera intake (2026-11-06).** The [camera workflow](../BATCH_TOOLS.md)
 normalizes supported JPEGs and offers selective native-resolution appearance
 review. Of 132 catalog and studio sources, 54 passed, including two previously
 held originals. Seven of nine additional photographs also passed. Across these
@@ -87,7 +87,7 @@ from 22 files totaling 53.95 MB. Opening a photo fetched its two native views.
 
 ## Bulk product catalogs (2026-11-06)
 
-**Bulk product catalogs (2026-11-06).** The [catalog workflow](../CATALOG_CARDS.md)
+**Bulk product catalogs (2026-11-06).** The [catalog workflow](../BATCH_TOOLS.md)
 places an approved SKU photo into each promotion’s audited master. Operators see a
 contact sheet of all eligible cards and the reasons for any holds before approval.
 The 35-promotion qualification produced 28 cards using 24 licensed photos, two
@@ -99,7 +99,7 @@ white rectangle and exact SKU binding to operator-approved originals.
 
 ## Bulk campaign production (2026-11-06)
 
-**Bulk campaign production (2026-11-06).** The [local operator workflow](../BULK_GRAPHICS.md)
+**Bulk campaign production (2026-11-06).** The [local operator workflow](../BATCH_TOOLS.md)
 turns approved designs and CSV rows into named deliveries. The combined run produced 92
 retail cards from 100 rows, withheld the eight planned exceptions and exported all 276
 size variants. Independent OCR read all 552 prices and offer codes exactly at delivery
@@ -111,37 +111,37 @@ dispatch, subject-aware cropping and transparent delivery canvases remain open.
 
 ### Product feature graphics (2026-11-06)
 
-[Product Feature Graphics](../PRODUCT_FEATURES.md) turns eight real catalog photos and sixteen designer-marked details into sixteen secondary listing cards. The designer can approve an exact-white margin crop and protect original packaging text from callouts. In the bottle trial, both layouts preserved every one of the 82,228 sampled pixels in the two protected regions. The fourteen other card files matched the previous framed edition byte for byte. Each delivery includes only the selected full-size PNGs.
+[Product Feature Graphics](../BATCH_TOOLS.md) turns eight real catalog photos and sixteen designer-marked details into sixteen secondary listing cards. The designer can approve an exact-white margin crop and protect original packaging text from callouts. In the bottle trial, both layouts preserved every one of the 82,228 sampled pixels in the two protected regions. The fourteen other card files matched the previous framed edition byte for byte. Each delivery includes only the selected full-size PNGs.
 
 ### Reuse approved artwork in campaign revisions (2026-11-06)
 
-A 64-row catalog revision took 117.3 seconds to prepare with a full render and 89.4 seconds with the approved previous edition on the qualified local installation. The engine reused 171 PNGs and rendered 12. Independent comparison found identical bytes for all 183 PNGs and identical text and rendered pixels on all eleven buyer-sheet pages. Nine channel outputs remained held. These timings cover preparation on this machine. Review and publication take additional time. [Workflow and runtime requirements](../CAMPAIGN_EDITIONS.md#optional-exact-png-reuse).
+A 64-row catalog revision took 117.3 seconds to prepare with a full render and 89.4 seconds with the approved previous edition on the qualified local installation. The engine reused 171 PNGs and rendered 12. Independent comparison found identical bytes for all 183 PNGs and identical text and rendered pixels on all eleven buyer-sheet pages. Nine channel outputs remained held. These timings cover preparation on this machine. Review and publication take additional time. [Workflow and runtime requirements](../BATCH_TOOLS.md).
 
 ### Mark product details directly on source photos (2026-11-06)
 
-[Feature Annotation](../FEATURE_ANNOTATION.md) lets a designer mark two visible details on each photo, save a partial draft and collect the finished job. An eight-photo trial used mouse, touch and keyboard input, with all 96 native coordinate values matching independent calculations from the recorded inputs. The finished job produced sixteen listing cards. On desktop and phone the entire source photo and shoe reflection were visible on entry.
+[Feature Annotation](../BATCH_TOOLS.md) lets a designer mark two visible details on each photo, save a partial draft and collect the finished job. An eight-photo trial used mouse, touch and keyboard input, with all 96 native coordinate values matching independent calculations from the recorded inputs. The finished job produced sixteen listing cards. On desktop and phone the entire source photo and shoe reflection were visible on entry.
 
 ### Native-size web delivery (2026-11-06)
 
-[Local Web Delivery](../WEB_DELIVERY.md) prepares bounded JPEG trials for designated photos and retains eligible PNG artwork exactly. It checks actual file size, full-image and local detail measures, protected regions and native dimensions before individual visual decisions. A 24-photo marked batch produced sixteen ready choices and eight explicit holds. The owner accepted the designated shoe, sandal and toaster comparisons. Their selected files total 955,204 bytes against 2,102,579 source bytes. Local QA inspection records retain their original examiner.
+[Local Web Delivery](../BATCH_TOOLS.md) prepares bounded JPEG trials for designated photos and retains eligible PNG artwork exactly. It checks actual file size, full-image and local detail measures, protected regions and native dimensions before individual visual decisions. A 24-photo marked batch produced sixteen ready choices and eight explicit holds. The owner accepted the designated shoe, sandal and toaster comparisons. Their selected files total 955,204 bytes against 2,102,579 source bytes. Local QA inspection records retain their original examiner.
 
 Stopping after the highest passing quality avoided 29 lower-ranked encodes and 7,508,355 diagnostic bytes. Reusing input admission within a single preparation operation reduced one matched local run from 90.74 to 71.80 seconds. Independent comparison found all 155 generated files byte-identical, including every selected output and quality measurement. Standalone verification performs fresh admission. These timings cover one fixed-order pair on the qualified local runtime. The experiment records memory separately. Human labor savings remain unmeasured.
 
 ### Protect packaging and adjust the hero frame during marking (2026-11-06)
 
-[Feature Annotation](../FEATURE_ANNOTATION.md) now includes an optional hero frame and protected packaging areas in the same offline marking workflow. Saved partial drafts retain pending corrections. The source-bound return carries reviewed native geometry into Product Feature Graphics.
+[Feature Annotation](../BATCH_TOOLS.md) now includes an optional hero frame and protected packaging areas in the same offline marking workflow. Saved partial drafts retain pending corrections. The source-bound return carries reviewed native geometry into Product Feature Graphics.
 
 The eight-photo trial produced sixteen cards. Independent checks found all sixteen PNGs and thirty-two detail assets equal to the canonical outputs, with zero changes across 82,228 protected packaging pixels. A delayed disclosure event exposed a keyboard targeting defect during qualification. The corrected handler passed sixteen independent trusted-input repetitions across desktop and phone, including seven occurrences of the original event ordering. Closing the disclosure also cancelled an active pointer gesture safely. The integrated focused suites passed 201 tests.
 
 ### Reuse protected framing for new crop sizes (2026-11-06)
 
-[Protected Photo Crops](../PHOTO_CROPS.md) can seed a new job from validated historical framing when source hashes, native dimensions and orientation match uniquely. Imported marks begin as drafts. Fresh source grants and output decisions bind the new sizes. Reordered photos retain their matching marks, while new, changed or ambiguous photos stay unseeded. Historical version-1 jobs are the supported starting point.
+[Protected Photo Crops](../BATCH_TOOLS.md) can seed a new job from validated historical framing when source hashes, native dimensions and orientation match uniquely. Imported marks begin as drafts. Fresh source grants and output decisions bind the new sizes. Reordered photos retain their matching marks, while new, changed or ambiguous photos stay unseeded. Historical version-1 jobs are the supported starting point.
 
 The independent camera trial held all twelve outputs before fresh grants. It then delivered nine selected crops and retained three impossible banner holds. Every finished crop matched an independent full-pixel reference exactly. The comparison images had one channel differing by one code value within the fixed tolerance. Missing or changed history, changed sources and stale selections were refused. The integrated focused suites passed 48 tests. Reuse removed eleven drawing or field-edit actions and five tool-mode clicks in the recorded cold-versus-reuse sequence, retaining three fresh source grants and each finished output review. These are automation action counts.
 
 ### Editable native feature-card working sets (2026-11-06)
 
-[Editable Feature Projects](../FEATURE_PROJECTS.md) prepares one to four exact selected feature cards as native working files through `npm run studio:working-files`. A single supervised command verifies the upstream job once and owns its renderer, browser and isolated per-file contexts. The qualified pair contains15layers in C01 landscape and14 in C08 square, including separately editable text, photo plates and vector markers. Each output carries `native-review-required` for the designer's final inspection.
+[Editable Feature Projects](../BATCH_TOOLS.md) prepares one to four exact selected feature cards as native working files through `npm run studio:working-files`. A single supervised command verifies the upstream job once and owns its renderer, browser and isolated per-file contexts. The qualified pair contains15layers in C01 landscape and14 in C08 square, including separately editable text, photo plates and vector markers. Each output carries `native-review-required` for the designer's final inspection.
 
 Independent ordinary-editor tests covered text and detail edits, selected vector movement, coalesced keyboard input, Undo/Redo, Save As and normal reopen. All29 native floating-point and sRGB layer resource records returned exactly. Complete exported images had zero changed pixels after Undo/reopen. The corrected working-set package preserves every archive image member and logical model from that independent pair, apart from saved timestamps. Native text and marker rendering retain the explicitly measured differences from the approved flat cards.
 
@@ -151,7 +151,7 @@ The earlier same-runtime comparison prepared the pair in39.162seconds versus70.0
 
 ### Browser image-size production and combined qualification (2026-11-06)
 
-[Prepare Image Sizes](../IMAGE_SIZE_PACK.md) brings local named-size production into File and the Project Hub. Supported baseline JPEG and opaque RGB/RGBA PNG files become white-padded PNGs with full source framing. Full HD landscape and portrait are supported. The operator can select all current ready results, remove individual files, inspect Fit or Native views when needed and download the exact selection.
+[Prepare Image Sizes](../BATCH_TOOLS.md) brings local named-size production into File and the Project Hub. Supported baseline JPEG and opaque RGB/RGBA PNG files become white-padded PNGs with full source framing. Full HD landscape and portrait are supported. The operator can select all current ready results, remove individual files, inspect Fit or Native views when needed and download the exact selection.
 
 The final frozen combined source is `31228344f085541867d3b98a49b4905bb4e3e969`. The retained 43-photo cohort yielded 129 exact small-size matches to the ordinary CLI. Independent full-size qualification compared six real photographs at five sizes and found all 30 PNGs byte-identical, totaling 14,580,015 bytes. All six above-cap controls were held. Its nine-file selected ZIP reopened exactly. These checks use local image processing with no model request.
 

@@ -11,7 +11,7 @@ const usage = `Data Merge — local CSV production
   npm run data:merge -- audit --out /run
 Inspect design/proof.png and proof.json before approving the printed digest.
 Exit 0: complete; 2: held rows; 3: unfinished/interrupted; 1: refused/error.
-See docs/DATA_MERGE.md. No network or provider calls.`;
+See docs/BATCH_TOOLS.md. No network or provider calls.`;
 const controller = new AbortController();
 process.once('SIGINT', () => controller.abort()); process.once('SIGTERM', () => controller.abort());
 try {

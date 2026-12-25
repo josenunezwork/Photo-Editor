@@ -6,7 +6,7 @@ npm run studio:features -- verify --work WORK
 npm run studio:features -- review --work WORK --digest EXACT_REVIEW_SHA256 --select C01:landscape,C01:square --out NEW_APPROVAL [--ack-holds]
 npm run studio:features -- publish --work WORK --approval APPROVAL/approval.json --digest EXACT_APPROVAL_SHA256 --out NEW_STAGE
 npm run studio:features -- verify --work WORK --approval APPROVAL/approval.json --digest EXACT_APPROVAL_SHA256 --published STAGE
-All paths are local. All destination directories must be new with existing parents. No in-place resume: prepare again into a new directory. SIGINT/SIGTERM stop before completion. See docs/PRODUCT_FEATURES.md.`;
+All paths are local. All destination directories must be new with existing parents. No in-place resume: prepare again into a new directory. SIGINT/SIGTERM stop before completion. See docs/BATCH_TOOLS.md.`;
 async function main(args: string[]) {
   if (!args.length || args[0] === '--help') { console.log(HELP); return; }
   const command = args.shift(), options = new Map<string, string>();

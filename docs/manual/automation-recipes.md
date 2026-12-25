@@ -903,7 +903,7 @@ drift, or criteria drift shows **Batch Treatment Scope · Unavailable** with no 
 jobs that never stored a scope show nothing. For a scope-bearing job, **Technical Details** also
 hides the dedupe key, plan fingerprint, and unverified planner fingerprint, and the visible name is
 a plain recipe name. This display-only check never changes the frozen attachments, reviewed recipe,
-or any execution authority; see [AI & Automation](ai-and-automation.md#batch-treatment-the-guided-path).
+or any execution authority.
 
 ### Cross-tab coordination is required
 
