@@ -19,7 +19,7 @@ import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
-import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
@@ -680,7 +680,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
       if (sourceDocumentEditIsActive()) {
-        throw new FileOpenRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
+        throw new OpenEditRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
       }
       const documentWitness = {
         document: currentDocument,
