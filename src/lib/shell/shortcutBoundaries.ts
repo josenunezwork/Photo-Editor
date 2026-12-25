@@ -1,5 +1,6 @@
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
+import { keyWhileTyping } from './commandKeys';
 import { hasOpenModalLayer } from './focusLayer';
 import { closeMenuAt } from './searchFromMenu';
 
@@ -59,7 +60,7 @@ function editorControlShortcutTarget(target: EventTarget | null): Element | null
 }
 
 type HistoryShortcutEvent = Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'> & Partial<Pick<KeyboardEvent, 'code'>>;
-type EditorKeymapEvent = HistoryShortcutEvent & Pick<KeyboardEvent, 'defaultPrevented' | 'isComposing' | 'keyCode' | 'target'>;
+type EditorKeymapEvent = HistoryShortcutEvent & Pick<KeyboardEvent, 'code' | 'defaultPrevented' | 'isComposing' | 'keyCode' | 'target'>;
 
 export function documentHistoryShortcut(event: HistoryShortcutEvent): 'undo' | 'redo' | null {
   if (!(event.metaKey || event.ctrlKey)) return null;
@@ -79,14 +80,17 @@ function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
 
   // An inner automation surface owns its keys even when it is displayed inside Ask.
   const host = target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}]`);
+  // Files, windows and the view: from Ask's own box too, and whatever Ask is showing, as they leave words and photo alone.
+  const whileTyping = keyWhileTyping(event) !== null;
   if (!host
     || target.closest(`[${CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE}]`)
-    || isEditableTarget(target) || target.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR + ', [role="textbox"]')) return false;
+    || target.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR)
+    || !whileTyping && (isEditableTarget(target) || target.closest('[role="textbox"]'))) return false;
 
   // Read-only shortcut help (? / F1) stays reachable across Ask states (drafts, set review, engine tasks);
   // document-mutating chords below still require `data-ask-document-shortcuts`.
   if (helpShortcut) return true;
-  if (!host.hasAttribute('data-ask-document-shortcuts')) return false;
+  if (!whileTyping && !host.hasAttribute('data-ask-document-shortcuts')) return false;
 
   // A selection in an Ask reply still has the browser's text selection shortcuts.
   const key = event.key.toLowerCase();
@@ -95,7 +99,7 @@ function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
 
   const editor = useEditorStore.getState();
   const tabs = useDocumentTabsStore.getState();
-  return editor.document !== null && !editor.hubOpen && !editor.automationDocumentIsolationActive
+  return (whileTyping || editor.document !== null && !editor.hubOpen) && !editor.automationDocumentIsolationActive
     && editor.automationIsolationQuarantine === null && editor.studioPublicationTransitionQuarantine === null
     && !tabs.busy && !tabs.transitioning && tabs.automationLease === null && tabs.automationIsolation === null;
 }
@@ -267,14 +271,18 @@ export function isSaveChord(event: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'k
 }
 
 /**
- * Save means the photo, wherever the keyboard is. A number just typed is taken over first, as when its field is left, and a
- * menu closes, also one whose row was chosen a moment ago. Words being typed on the photo are applied by the save itself.
+ * Whether a key goes on to the editor from where the person types or chooses: Save from everywhere, the other keys of
+ * `keyWhileTyping` from a text field. Before a key that takes the photo as it stands, a number just typed is taken over,
+ * as when its field is left, and a menu closes, also one whose row was chosen a moment ago. The cursor stays in Ask's
+ * box, and in words being typed on the photo: what the key starts applies those.
  */
-export function leaveFieldForSave(event: Parameters<typeof isSaveChord>[0] & Pick<KeyboardEvent, 'target'>): boolean {
+export function leaveFieldForKey(event: Parameters<typeof keyWhileTyping>[0] & Pick<KeyboardEvent, 'target'>): boolean {
   const { target } = event;
-  if (!isSaveChord(event) || !(target instanceof HTMLElement)) return false;
+  if (!(target instanceof HTMLElement)) return false;
+  const key = isSaveChord(event) ? 'photo' : isTextEntryTarget(target) && !isNonTextInput(target) ? keyWhileTyping(event) : null;
+  if (key !== 'photo') return key !== null;
   if (target.closest('[role="menu"], [role="listbox"]')) closeMenuAt(target);
-  else if (isTextEntryTarget(target) && !target.dataset.inlineTextInput) target.blur();
+  else if (isTextEntryTarget(target) && !target.dataset.inlineTextInput && !isAutomationWorkspaceTarget(target)) target.blur();
   return true;
 }
 

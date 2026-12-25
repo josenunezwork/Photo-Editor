@@ -129,7 +129,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         onSelect: openExportDialog,
       },
       { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
-      { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
+      { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => { if (actions?.finishInlineText?.() !== false) void actions?.quickExportPng(); } },
       {
         label: 'Export Layered File',
         children: [
@@ -167,7 +167,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
       // Not "Close All": the Mac app keeps those words for the system's own rows and would refuse the whole menu.
       { commandId: 'editor.file.close-all', humanOnly: true, label: 'Close All Photos', sideEffect: 'destructive', disabled: !hasDocument, onSelect: () => { void closeAllPhotos(peekPublishedCanvasActions); } },
     ],
-    // Copy Composite (Edit) is the same action under another name.
+    // Copy Merged (Edit) is the same action under another name.
     paletteOnly: [
       { label: '-' },
       {

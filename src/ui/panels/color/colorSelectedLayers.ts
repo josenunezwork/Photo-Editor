@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from 'react';
 
-import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
 import { partialTextRange, wholeTextStyle } from '@/lib/text/textRunFormatting';
@@ -9,7 +8,7 @@ import type { Document } from '@/model/Document';
 import type { Layer, TextContent } from '@/model/Layer';
 import { cloneVectorContent } from '@/model/VectorContent';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
-import { maskPaintActive } from '@/state/slices/workspaceSlice';
+import { canColor, layersASwatchColors } from '@/state/swatchLayers';
 import { layerWithReadableRefit } from '@/state/textStyleLayer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { layersAtDocumentPoint } from '@/ui/canvas/hooks/gestureGeometry';
@@ -17,19 +16,9 @@ import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
 import { recolorTogether } from './recolorTogether';
 
-type EditorState = ReturnType<typeof useEditorStore.getState>;
 type TextActions = Pick<CanvasActions, 'focusInlineText' | 'hasInlineTextDraft' | 'showToast' | 'updateInlineTextStyle'> | null;
 
 const HISTORY = 'Change color';
-const canColor = (document: Document, layer: Layer) => Boolean(layer.text ?? layer.vector) && !layerHasLockedAncestry(document, layer);
-
-/** The selected text and shape layers a swatch colors; none while the paint goes into a mask. */
-export function layersASwatchColors(state: Pick<EditorState, 'activeEditTarget' | 'document' | 'quickMaskActive' | 'selectedLayerIds'>): readonly Layer[] {
-  const { document, selectedLayerIds } = state;
-  if (!document || maskPaintActive(state)) return [];
-  const picked = new Set([...selectedLayerIds, document.activeLayerId]);
-  return document.layers.filter(layer => picked.has(layer.id) && canColor(document, layer));
-}
 
 /** What pressing a swatch does, for its tooltip. */
 export function swatchHint(layers: readonly Layer[], target: 'foreground' | 'background', marked: boolean): string {

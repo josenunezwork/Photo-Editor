@@ -5,7 +5,7 @@ import { cutoutEdge, cutoutEdgeTiles, type CutoutEdgeJob } from '@/lib/selection
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 
-import { findCutOutPhoto } from './photoMask';
+import { findCutOutPhoto, mendInFrame } from './photoMask';
 
 vi.mock('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient', () => ({ runCutoutEdgeWorker: async (job: CutoutEdgeJob) => cutoutEdge(job) }));
 
@@ -60,4 +60,20 @@ it('leaves the pixels of a locked layer, a Smart Object and a copy over its own 
   const smartObject = { sourceWidth: SIDE, sourceHeight: SIDE } as unknown as Layer['smartObject'];
   const photo = inGroup(1), layers = [group, photo, inGroup(1), inGroup(2, { locked: true }), inGroup(3, { smartObject })];
   for (const edges of await cleaned(layers)) expect(edges.map(({ layerId }) => layerId)).toEqual([photo.id]);
+});
+
+it('shows the new color only in the frame of a photo on another picture while its cut-out is mended', () => {
+  const placed = createRasterLayer({ name: 'Placed', width: 20, height: 20, offset: { x: 10, y: 10 } });
+  const alone = { ...createDocument({ name: 'Open', ...size }), layers: [placed], activeLayerId: placed.id };
+  const stroke = { x: 0, y: 12, w: SIDE, h: 1 }, takeDirty = vi.fn(() => stroke), mask = { ...size, data: new Float32Array(SIDE * SIDE), takeDirty };
+  const view = { mask, backdrop: [1, 1, 1] as const };
+  expect(mendInFrame(view, alone, null)).toBe(view);
+
+  const shown = mendInFrame(view, { ...alone, layers: [GROUND, placed] }, null).mask;
+  // As the screen's bytes: 255 is the picture as it is, 0 the color.
+  const byte = (x: number, y: number) => Math.round(shown.data[y * SIDE + x]! * 255);
+  expect([byte(5, 12), byte(15, 12), byte(15, 13)]).toEqual([255, 0, 0]);
+  mask.data.fill(0.2, stroke.y * SIDE, (stroke.y + 1) * SIDE);
+  expect(shown.takeDirty()).toBe(stroke);
+  expect([byte(5, 12), byte(15, 12), byte(15, 13)]).toEqual([255, 51, 0]);
 });

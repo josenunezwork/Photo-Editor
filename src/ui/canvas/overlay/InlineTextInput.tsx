@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRe
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useTextInputSplices, type TextInputCompositionChange, type TextInputMutationOutcome, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation, TextInputSelection } from '@/lib/text/textInputSplice';
+import { textStepOfKey, type TextStep } from '@/lib/text/textSteps';
 
 interface InputPresentation {
   readonly onArrowKey: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
@@ -39,13 +40,15 @@ interface Props {
   readonly onInputRejected?: (rejection: TextInputRejected) => void;
   /** Applied once per object, after the restored text is in the input. */
   readonly restoreSelection?: TextInputSelection;
+  /** Photoshop's keys for the size of the letters and the room between letters and lines. */
+  readonly onStepText?: (step: TextStep) => void;
   /** Cmd/Ctrl+B and Cmd/Ctrl+I, as in any text editor. */
   readonly onToggleStyle?: (style: 'bold' | 'italic') => void;
   readonly value: string;
 }
 
 /** The draft keeps its native input while the projected preview is loading. */
-export function InlineTextInput({ ariaLabel, children, initialSelection, inputRef, origin, onEscape, onCommit, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, onToggleStyle, restoreSelection, value }: Props) {
+export function InlineTextInput({ ariaLabel, children, initialSelection, inputRef, origin, onEscape, onCommit, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, onStepText, onToggleStyle, restoreSelection, value }: Props) {
   const composing = useRef(false);
   const presentation = useRef<InputPresentation | null>(null);
   const context = useMemo(() => ({ composing, inputRef, presentation }), [inputRef]);
@@ -94,6 +97,13 @@ export function InlineTextInput({ ariaLabel, children, initialSelection, inputRe
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) onToggleStyle(event.key.toLowerCase() === 'b' ? 'bold' : 'italic');
+      return;
+    }
+    const step = onStepText ? textStepOfKey(event, event.currentTarget.selectionStart !== event.currentTarget.selectionEnd) : null;
+    if (step) {
+      event.preventDefault();
+      event.stopPropagation();
+      onStepText?.(step);
       return;
     }
     // The controlled value write clears the browser's own undo stack, so after one step it stops

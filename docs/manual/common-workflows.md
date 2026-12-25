@@ -17,7 +17,8 @@ More: [Adjustments](adjustments.md), [Looks](presets-and-looks.md).
 - **A spot or a scratch:** `J`, then click the spot, or drag along the scratch.
 - **A thing:** draw around it with the Lasso (`L`), a little wider than the thing itself. Then **Edit ▸ Content-Aware Fill**.
 - **Something large, or in front of a busy background:** Clone (`S`), piece by piece: ⌥-click where to copy from, then paint.
-  In versions with the [image engine](general-image-editing.md), Ask can do it for you.
+  In versions with the [image engine](general-image-editing.md), Ask can do it for you; that uses an online service and can
+  cost money.
 
 More: [Take something away](painting.md#take-something-away).
 

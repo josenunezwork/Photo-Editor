@@ -6,13 +6,17 @@ import { useEditorStore, type LayerResourceBridge } from './editorStore';
 type Painter = Pick<LayerResourceBridge, 'applyCoverage' | 'applyCoverageRegion'>
   & Required<Pick<LayerResourceBridge, 'applySelectionCoverage' | 'applyGpuBrushDabs' | 'applyGpuCloneDabs'>>;
 
-let past = false;
-/** For a fill that works out the transparency it leaves by itself. */
-export function paintPastTransparencyLock<T>(paint: () => T): T {
-  const outer = past;
-  past = true;
-  try { return paint(); } finally { past = outer; }
+/** Whether a paint is held whatever the document says; null asks the layer it goes to. */
+let held: boolean | null = null;
+function paintHeld<T>(hold: boolean, paint: () => T): T {
+  const outer = held;
+  held = hold;
+  try { return paint(); } finally { held = outer; }
 }
+/** For a fill that works out the transparency it leaves by itself. */
+export const paintPastTransparencyLock = <T>(paint: () => T): T => paintHeld(false, paint);
+/** For a picture of `layer` under an id the document does not hold: it takes paint as the layer would. */
+export const paintAsOnLayer = <T>(layer: Layer, paint: () => T): T => paintHeld(layer.transparencyLocked === true, paint);
 
 /**
  * Lock Transparent Pixels, held in the one place every paint of a layer goes through: color changes, transparency does
@@ -21,7 +25,7 @@ export function paintPastTransparencyLock<T>(paint: () => T): T {
 export function paintWithinTransparencyLock(paint: Painter, keep: <T>(run: () => T) => T): Painter {
   const locked = (id: string, kind: string) => {
     const { document } = useEditorStore.getState();
-    return !past && kind === 'layer' && document !== null && findLayerById(document.layers, id)?.transparencyLocked === true;
+    return kind === 'layer' && (held ?? (document !== null && findLayerById(document.layers, id)?.transparencyLocked === true));
   };
   const instead = () => rgbaToLinearTuple(hexToRgba(useEditorStore.getState().backgroundColor));
   return {

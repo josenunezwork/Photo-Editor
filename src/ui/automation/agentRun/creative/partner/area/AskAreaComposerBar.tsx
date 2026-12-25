@@ -24,12 +24,15 @@ import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { askKeyTitle } from '@/lib/shell/askKeys';
 import { ASK_AREA_TOOL_CHORDS } from '@/lib/shell/askShortcutHints';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
+import { OBJECT_FINDER_STARTS } from '@/lib/shell/statusHintText';
 import { askAreaMarkCoversMostOfPhoto } from './askAreaClickedPart';
 import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
 
 // The mark's own menu on the photo (Remove object · More) draws once something is marked; it loads as
 // agent-ask-surfaces, fetched when this bar first mounts, so it is there before the first click on the photo.
 const AskAreaPhotoTag = retryableSurface(async () => ({ default: (await import('./AskAreaPhotoTag')).AskAreaPhotoTag }), 'Mark menu', 'inline');
+// The photo's things to tap come a moment after the photo, when the finder on this device has looked.
+const AskAreaThingsRow = retryableSurface(async () => ({ default: (await import('./AskAreaThingsRow')).AskAreaThingsRow }), 'Things in this photo', 'inline');
 // The download question is met once per device, so the line and the project screens' button styles load with it.
 const AskAreaFinderAsk = retryableSurface(async () => ({ default: (await import('./AskAreaFinderAsk')).AskAreaFinderAsk }), 'Object finder', 'inline');
 /** Fetches the mark menu ahead of the first mark; Ask's box calls it as it mounts. */
@@ -166,7 +169,7 @@ export function AskAreaComposerBar({
   // Live hints (a download, a pending find or drag, keyboard marking) say what is happening now; the standing Point
   // and Brush hints are instructions that a warning about the mark may cover.
   const liveHint = download
-    ? ASK_AREA_COPY.selectorDownload(percent)
+    ? download.arriving ? ASK_AREA_COPY.selectorDownload(percent) : OBJECT_FINDER_STARTS
     : area.finding && finderQuestion !== 'ask'
     ? ASK_AREA_COPY.findingObject
     : area.pendingRequest !== null && area.toolMode !== 'idle'
@@ -196,14 +199,13 @@ export function AskAreaComposerBar({
     : area.toolMode === 'brush' ? ASK_AREA_COPY.markCoversMostWhileBrushing : ASK_AREA_COPY.markCoversMostOfPhoto);
   const shownHint = pickLine ?? liveHint ?? warningLine ?? standingHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
-  // With nothing to show the bar still mounts the mark menu: it owns the photo's right-click, which marks.
-  if (!includeTools && !area.hasArea && shownHint === null && finderQuestion === 'none' && !sendHeld) {
-    return <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>;
-  }
+  // With nothing to show the bar still mounts the mark menu: it owns the photo's right-click, which marks. The menu and
+  // the photo's things keep their place when the bar comes and goes, so a tap on a thing never draws the row anew.
+  const quiet = !includeTools && !area.hasArea && shownHint === null && finderQuestion === 'none' && !sendHeld;
 
-  return (
-    <div className="grid gap-1" data-ask-area-bar="true">
-      <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>
+  return <>
+    <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>
+    {quiet ? null : <div className="grid gap-1" data-ask-area-bar="true">
       {area.hasArea || includeTools ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {area.hasArea ? (
@@ -257,17 +259,17 @@ export function AskAreaComposerBar({
             />
           ) : null}
           {download ? (
-            // The hairline under the hint fills with the download; the sheen shows it is alive before the first byte is counted.
+            // The hairline under the hint fills with the download; the sheen shows it is alive while no byte is counted.
             <span aria-hidden="true" data-ask-area-selector-hairline="true" className="relative order-last -mt-1 block h-0.5 w-full basis-full overflow-hidden rounded-full bg-border">
               <span data-ask-area-selector-hairline-fill="true" className="block h-full w-full origin-left bg-[var(--ask)]" style={{ transform: `scaleX(${String(Math.min(100, Math.max(0, percent)) / 100)})`, transition: 'transform var(--motion-base) var(--ease-out)' }} />
-              {percent === 0 ? <SkeletonSheen /> : null}
+              {percent === 0 || !download.arriving ? <SkeletonSheen /> : null}
             </span>
           ) : null}
           {download ? (
             <button
               type="button"
               data-ask-area-selector-cancel="true"
-              title={ASK_AREA_COPY.selectorCancelTooltip}
+              title={download.arriving ? ASK_AREA_COPY.selectorCancelTooltip : undefined}
               className="btn btn-ghost focus-ring ask-focus-ring mo-press inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary"
               onClick={() => download.cancel()}
             >
@@ -285,8 +287,10 @@ export function AskAreaComposerBar({
           ) : null}
         </div>
       ) : null}
-    </div>
-  );
+    </div>}
+    {/* Last, right above the words: the box grows upwards, so a tap that brings the chip leaves the row where it is. */}
+    <Suspense fallback={null}><AskAreaThingsRow disabled={disabled} /></Suspense>
+  </>;
 }
 
 /**

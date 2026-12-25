@@ -45,3 +45,52 @@ it('refuses Search Commands, New, Open and Save from the hub while Ask keeps pho
   fireEvent.keyDown(tile, { key: 'k', metaKey: true });
   expect(calls.toggleCommandPalette).toHaveBeenCalledOnce();
 });
+
+it('saves, exports and searches while the cursor is in a text field, and leaves the writing keys to it', () => {
+  const save = vi.fn(), openExport = vi.fn(), toggleCommandPalette = vi.fn();
+  const documentUndo = vi.fn();
+  useEditorStore.setState({ undo: documentUndo, hubOpen: false });
+  function Host() {
+    useGlobalKeymap({ saveCurrentDocument: save } as unknown as CanvasActions, {
+      toggleCommandPalette, openExport, toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), openMergeDown: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    return <><input aria-label="Layer name" /><div data-automation-workspace-host="true"><textarea aria-label="Ask" /></div></>;
+  }
+  render(<Host />);
+  const press = (name: string, key: string, shiftKey = false) => {
+    const field = screen.getByRole('textbox', { name });
+    field.focus();
+    return { taken: !fireEvent.keyDown(field, { key, ctrlKey: true, shiftKey }), stays: document.activeElement === field };
+  };
+  for (const name of ['Layer name', 'Ask']) {
+    // A name just typed is taken over by leaving its field; the cursor stays among Ask's words.
+    expect(press(name, 's')).toEqual({ taken: true, stays: name === 'Ask' });
+    expect(press(name, 'E', true)).toEqual({ taken: true, stays: name === 'Ask' });
+    expect(press(name, 'k')).toEqual({ taken: true, stays: true });
+    for (const key of ['z', 'a', 'j']) expect(press(name, key), key).toEqual({ taken: false, stays: true });
+  }
+  expect([save, openExport, toggleCommandPalette].map(call => call.mock.calls.length)).toEqual([2, 2, 2]);
+  expect(documentUndo).not.toHaveBeenCalled();
+});
+
+it('keeps Photoshop’s key for Export As from the browser, which would close all its windows, also where it does nothing', () => {
+  const runCommand = vi.fn();
+  function Host({ dialog = false }: { dialog?: boolean }) {
+    useGlobalKeymap(null, {
+      runCommand, toggleCommandPalette: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), openExport: vi.fn(), openMergeDown: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    const button = <button type="button">Here</button>;
+    return dialog ? <div role="dialog">{button}</div> : button;
+  }
+  const isTaken = () => !fireEvent.keyDown(screen.getByRole('button', { name: 'Here' }), { key: 'W', code: 'KeyW', altKey: true, ctrlKey: true, shiftKey: true });
+  useEditorStore.setState({ hubOpen: false });
+  const { rerender } = render(<Host dialog />);
+  expect(isTaken()).toBe(true);
+  rerender(<Host />);
+  useEditorStore.setState({ hubOpen: true });
+  expect(isTaken()).toBe(true);
+  expect(runCommand).not.toHaveBeenCalled();
+  useEditorStore.setState({ hubOpen: false });
+  expect(isTaken()).toBe(true);
+  expect(runCommand.mock.calls).toEqual([['editor.file.export-as']]);
+});

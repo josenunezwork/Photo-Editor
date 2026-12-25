@@ -58,6 +58,7 @@ export let traceLivewirePath: CanvasEditing['traceLivewirePath'];
 export let contextReopenAvailable: CanvasEditing['contextReopenAvailable'];
 export let reopenContextFromSources: CanvasEditing['reopenContextFromSources'];
 export let restoreContextFromCheckpoint: CanvasEditing['restoreContextFromCheckpoint'];
+export let keepHistoryBrushPixels: CanvasEditing['keepHistoryBrushPixels'];
 export let brushOptionsForRasterEffect: CanvasEditing['brushOptionsForRasterEffect'];
 export let cloneSessionMachine: CanvasEditing['cloneSessionMachine'];
 export let coalescedDocSamples: CanvasEditing['coalescedDocSamples'];
@@ -135,7 +136,7 @@ export function loadCanvasEditing(): Promise<void> {
       spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceFits, spotHealSourceRegionIsOpaque, calmHealRim, keepToSeenTones,
       DEFAULT_DECIMATION_TOLERANCE, LivewireWorkerHost, buildCostMap, computeLivewireLinkField, decimatePath,
       livewireRegion, regionContainsPoint, regionExceedsBudget, traceLivewirePath, contextReopenAvailable,
-      reopenContextFromSources, restoreContextFromCheckpoint, brushOptionsForRasterEffect, cloneSessionMachine,
+      reopenContextFromSources, restoreContextFromCheckpoint, keepHistoryBrushPixels, brushOptionsForRasterEffect, cloneSessionMachine,
       coalescedDocSamples, convolveSessionMachine, discardUnchangedFullDrawable, liquifySessionMachine,
       populateCoalescedDocSamples, smudgeSessionMachine, strokeAxisLocker, tileRectsNearCoverage,
       tryScheduleAsyncLayerTileCommit, rasterizeQuickMaskTint, refreshQuickMaskTintRegion, drawLassoDragOverlay,

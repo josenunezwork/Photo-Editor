@@ -487,6 +487,20 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 });
 
 describe('layer operations edge cases (empty/one/many, odd names, idempotency, failure rollback, Undo/Redo)', () => {
+  it('goes on to the layer below the deleted one, inside its group, and to the one above at the bottom', () => {
+    const raster = (id: string, parentId: string | null = null) => createRasterLayer({ id, name: id, width: 8, height: 8, parentId });
+    const layers = [raster('photo'), createGroupLayer({ id: 'group', name: 'group', width: 8, height: 8 }), raster('low', 'group'), raster('high', 'group'), raster('top')];
+    state().setResourceBridge(makeBridge());
+    state().setDocument(createDocument({ name: 'Next in hand', width: 8, height: 8, layers, activeLayerId: 'top' }));
+    const next: (string | null)[] = [];
+    for (const id of ['top', 'high', 'low', 'photo']) {
+      state().setActiveLayer(id);
+      state().deleteActiveLayer();
+      next.push(state().activeLayerId);
+    }
+    expect(next).toEqual(['group', 'low', 'group', 'group']);
+  });
+
   it('deletes down to 0 layers, adds back onto an empty stack, and round-trips Undo/Redo cleanly', () => {
     const bridge = makeBridge();
     const only = createRasterLayer({ id: 'only', name: 'Only', width: 8, height: 8 });
