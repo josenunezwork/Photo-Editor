@@ -959,6 +959,11 @@
   display: none;
 }
 
+/* A window that shows its result on the photo needs the photo as it is: Ask's mark, which dims all the rest, waits until it closes. */
+:root:has(.photo-sheet-backdrop) :is([data-ask-area-overlay], [data-ask-area-tag]) {
+  visibility: hidden;
+}
+
 /* With photos selected, the Activity button is its icon alone, so it does not cover the selection bar's buttons. */
 :root:has([data-project-selection-bar]) [data-automation-jobs-launcher='true'] > span {
   position: absolute;
