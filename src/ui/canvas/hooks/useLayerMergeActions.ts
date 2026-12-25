@@ -39,6 +39,7 @@ import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { MultiLayerMergeWorkerHost } from '@/ui/canvas/pixelOps/multiLayerMergeWorkerHost';
+import { countAsWork } from './saveAfterWork';
 
 const ASYNC_LAYER_MERGE_MIN_PIXELS = 4_000_000;
 
@@ -673,10 +674,9 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     }
 
     try {
-      const { executeMultiLayerMerge } = await import('./layerMergeRun');
-      await executeMultiLayerMerge({ compositor, currentDocument, kind, summary },
+      await countAsWork(import('./layerMergeRun').then(({ executeMultiLayerMerge }) => executeMultiLayerMerge({ compositor, currentDocument, kind, summary },
         { commitCompletedDocumentResourceCommand, compositorRef, deferHeavyWork, showToast },
-        { workerHostRef, injectedWorkerHostRef, closedRef, mergeActiveRef });
+        { workerHostRef, injectedWorkerHostRef, closedRef, mergeActiveRef })));
     } catch {
       if (!closedRef.current) {
         showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');

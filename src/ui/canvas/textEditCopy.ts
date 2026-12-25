@@ -41,7 +41,7 @@ export const textPlacementCopy = {
   canvasPosition: 'Canvas position',
   finishCurrentEdit: 'Finish the current edit before opening another text edit.',
   finishCanvasDraft: 'Finish or cancel the text you’re editing on the canvas first.',
-  unlockToStyle: 'Unlock the text layer to change its style.',
+  unlockToStyle: 'Unlock the text layer or its group to change its style.',
 } as const;
 
 /** Leaving by the keyboard always keeps the words; only the strip's Cancel drops them. */
@@ -50,22 +50,6 @@ export function inlineTextEditorKeyHintFor(platform = currentPlatformLabel()): s
 }
 
 export const inlineTextEditorKeyHint = inlineTextEditorKeyHintFor();
-
-/**
- * Why a canvas press on a text layer opened nothing. The second sentence is the
- * one the Layers context menu already gives for the same refusal, so the canvas
- * and the panel name the same remedy.
- */
-export function lockedTextLayerEditRefusalMessage(layerName: string, lockedByGroup = false): string {
-  return '“' + layerName + (lockedByGroup ? '” is in a locked group. Unlock the group first.' : '” is locked. Unlock the text layer first.');
-}
-
-/** The same refusal for a Move press on anything locked. */
-export function lockedLayerMoveRefusalMessage(layer: { readonly name: string; readonly locked: boolean; readonly text?: unknown }): string {
-  return layer.text || !layer.locked
-    ? lockedTextLayerEditRefusalMessage(layer.name, !layer.locked)
-    : '“' + layer.name + '” is locked. Unlock the layer first.';
-}
 
 export function hiddenTextLayerEditRefusalMessage(layerName: string): string {
   return '“' + layerName + '” is hidden. Show it first: check the eye and opacity of the layer and its groups in Layers.';

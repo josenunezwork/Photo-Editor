@@ -63,7 +63,8 @@ dimmed one says why it cannot be used on this layer.
 
 ## Smooth the skin in a portrait
 
-**Filter ▸ Blur ▸ Smooth Skin** evens out blotches, redness and shine and keeps the pores.
+**Filter ▸ Blur ▸ Smooth Skin** evens out blotches, redness and shine and keeps the pores. Red
+cheeks, a red nose or chin move towards the skin's own tone. Freckles stay, and dark skin keeps its depth and warmth.
 
 1. Select the photo layer and choose **Smooth Skin**. It finds the skin on this device and leaves out eyes, brows, lips and hair.
 2. In **Adjust**, set **Smoothing** and **Spot size**. **Strength**, under **More settings**, fades the whole effect.
@@ -517,12 +518,12 @@ These are the app's real messages and what they mean.
 
 **Before the action starts**
 
-- *Select an unlocked pixel layer to denoise.* (and the equivalent wording for each action —
+- *Select a pixel layer to denoise.* (and the equivalent wording for each action —
   *…to equalize*, *…to dehaze*, *…to blur*, *…to sort*, *…to quantize*, *…to dither*, *…to abstract*,
   *…for low poly*, *…to ink*, *…for Retinex*, *…to smooth*, *…to stipple*, *…to paint*,
   *…to halftone*, *…for edge detection*, *…for the normal map*, *…to sketch*, *…to filter*,
-  *…for pixel art*). The selected layer is missing, is not a raster layer, or is locked. Select a
-  raster layer and unlock it.
+  *…for pixel art*). The selected layer is missing or is not a raster layer. A locked one is named
+  instead, with a button that unlocks it.
 - *No photo layer below to match color from.* **Match Color to Layer Below** found no photo
   underneath the active layer inside the same group.
 - *Already matched to `<layer name>`.* The layer has this adjustment already; a second one would darken it twice.

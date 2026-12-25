@@ -178,7 +178,7 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     }
 
     const stroke = activeTool === 'eraser'
-      ? 'Drag to erase to transparent, Shift-click for a line'
+      ? 'Drag to ' + (context.activeLayer?.transparencyLocked ? 'paint the background color' : 'erase to transparent') + ', Shift-click for a line'
       : 'Drag to paint pixels, Shift-click for a line';
     return stroke + '; Esc resets it; ' + sizes;
   }

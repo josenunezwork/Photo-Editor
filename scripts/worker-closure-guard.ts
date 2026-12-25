@@ -139,7 +139,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/livewire.worker': 6 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
   'worker-lazy/multiLayerMerge.worker': 9 * KB,
-  'worker-lazy/projectMethodBatch.worker': 390 * KB,
+  // 2026-12-25: raised from 390 kB; a product's outline is mended from the photo itself here (390.88 kB measured).
+  'worker-lazy/projectMethodBatch.worker': 406 * KB,
   'worker-lazy/projectMethodBrandMarks.worker': 38 * KB,
   // 2026-12-20: raised from 435 kB; engine shader correctness fixes add about 1 kB each.
   'worker-lazy/projectMethodKeep.worker': 450 * KB,

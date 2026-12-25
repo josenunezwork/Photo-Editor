@@ -202,6 +202,15 @@ describe('the last look at a found subject', () => {
     expect(await finishFoundSubject({ alpha: mug, unsure: false }, w, h, ports(table))).toMatchObject({ alpha: mug, unsure: false });
   });
 
+  it('finds a black ring whole on dark teal cloth in folds, by its hue', async () => {
+    const w = 360, h = 300, ring = (x: number, y: number) => { const r = Math.hypot(x - 180, y - 150); return r >= 62 && r < 96; };
+    // Folds take the cloth from nearly black to a middle tone, so the ring is darker than some of it and lighter than the rest.
+    const photo = scene(w, h, (x, y) => { const fold = 26 + 20 * Math.sin(x / 11 + y / 29); return ring(x, y) ? [fold * 0.4 + 14, fold * 0.4 + 14, fold * 0.4 + 14] : [fold * 0.35, fold, fold * 1.05]; });
+    const piece = plane(w, h, (x, y) => ring(x, y) && y < 110);
+    const { alpha } = (await finishFoundSubject({ alpha: piece, unsure: false, person: true }, w, h, ports(photo)))!;
+    expect(alpha.reduce((sum, v, i) => sum + Number(v > 127 !== ring(i % w, Math.floor(i / w))), 0)).toBeLessThan(Math.PI * (96 ** 2 - 62 ** 2) * 0.05);
+  });
+
   it('takes in the middle of a white sole on a pale ground, and leaves the ground in a handle open', async () => {
     const w = 360, h = 240, upper = (x: number, y: number) => x >= 80 && x < 280 && y >= 80 && y < 150, sole = (x: number, y: number) => x >= 80 && x < 280 && y >= 150 && y < 185;
     const loop = (x: number, y: number) => x >= 100 && x < 150 && y >= 45 && y < 80, open = (x: number, y: number) => x >= 110 && x < 140 && y >= 55 && y < 80;

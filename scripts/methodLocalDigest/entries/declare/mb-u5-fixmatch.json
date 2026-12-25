@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-fixmatch",
-  "files": [
-    "src/lib/pixelOps/filtersWasm.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Only the Match Color wrapper and its export match_color_rgba are gone; no Look calls them. filters.wasm was rebuilt from the same source without that function. Median, retinex, resize, NLM, Kuwahara, TV, anisotropic, XDoG, bilateral, SLIC, CLAHE, Catmull-Rom, detail-transfer composite and harmonic SOR gave the same bytes with the old and the new file on a smooth and a noisy picture, and inpaintSource.wasm.test.ts proves the patch search against JS bit for bit."
-}

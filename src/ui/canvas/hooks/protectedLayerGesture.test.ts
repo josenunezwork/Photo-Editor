@@ -41,10 +41,9 @@ describe('protected layer gesture refusal', () => {
       'refuseSmartObjectGesture(protectedTarget.layer.smartObject.name)',
       'protectedTarget.layer.text || protectedTarget.layer.vector',
       'refuseLiveContentGesture(document, protectedTarget.layer, activeTool)',
-      'transparencyLockRefuses(activeTool, protectedTarget.layer)',
     ]);
-    expect(guard.match(/event\.preventDefault\(\)/g) ?? []).toHaveLength(4);
-    expect(guard.match(/\breturn;/g) ?? []).toHaveLength(4);
+    expect(guard.match(/event\.preventDefault\(\)/g) ?? []).toHaveLength(3);
+    expect(guard.match(/\breturn;/g) ?? []).toHaveLength(3);
     const protectedGuardIndex = source.indexOf('if (isProtectedLayerRasterMutationTool(activeTool))');
     const paintDispatchIndex = source.indexOf(
       "if (activeTool === 'brush' || activeTool === 'pencil'",

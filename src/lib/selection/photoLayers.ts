@@ -18,6 +18,8 @@ export type PhotoMaskTargetResult = { readonly status: 'ready'; readonly target:
 const GRID = 6;
 /** For one layer's own paint, which may be a thin line. */
 const FINE_GRID = 16;
+/** A read finds paint up to four pixels away, so points this far apart leave no gap. */
+const GAPLESS = 8;
 /** Weaker than this, a layer is a tint over what is under it. */
 const SEEN = 0.25;
 /** The layer a person selected counts from here: a soft shadow or a faint tint is what they mean to mask. */
@@ -97,12 +99,25 @@ export function maskedPhotoLayer(document: Document): Layer | null {
   return owner && (owner.type === 'group' || chosen.clear) ? owner : null;
 }
 
-/** Selected points where the layer's own paint may be: a line or a thin shadow slips between the points spread over the selection. */
-function paintPoints(layer: Layer, { bounds, data, width }: Selection): Point[] {
+/**
+ * Selected points where the layer's own paint may be. A thin frame runs along the edge of its paint, outside even the
+ * outermost point of the grid, so first come points from the middle of each side inwards, wherever the paint ends there.
+ * Then the grid: a line or a thin shadow slips between the points spread over the selection.
+ */
+function paintPoints(layer: Layer, { bounds, data, width }: Selection): Point[][] {
   const paint = layerContentBounds(layer);
-  const x = Math.max(bounds!.x, Math.floor(paint.x)), y = Math.max(bounds!.y, Math.floor(paint.y));
-  const w = Math.min(bounds!.x + bounds!.w, Math.ceil(paint.x + paint.w)) - x, h = Math.min(bounds!.y + bounds!.h, Math.ceil(paint.y + paint.h)) - y;
-  return w > 0 && h > 0 ? gridPoints(x, y, w, h, FINE_GRID).filter((point) => data[point.y * width + point.x]! >= 0.5) : [];
+  const left = Math.floor(paint.x), top = Math.floor(paint.y), right = Math.ceil(paint.x + paint.w), bottom = Math.ceil(paint.y + paint.h);
+  const x = Math.max(bounds!.x, left), y = Math.max(bounds!.y, top);
+  const w = Math.min(bounds!.x + bounds!.w, right) - x, h = Math.min(bounds!.y + bounds!.h, bottom) - y;
+  if (w <= 0 || h <= 0) return [];
+  // `before` and `after`: how far the paint goes on past the two sides.
+  const inwards = (length: number, before: number, after: number, place: (at: number) => Point): Point[] => {
+    const gap = length / FINE_GRID / 2, steps = Array.from({ length: Math.ceil(gap / GAPLESS) }, (_, index) => Math.min(length - 1, (index + 0.5) * GAPLESS));
+    return [...(before <= gap ? steps : []), ...(after <= gap ? steps.map((at) => length - 1 - at) : [])].map(place);
+  };
+  const sides = [...inwards(w, x - left, right - x - w, (at) => ({ x: x + at, y: y + Math.floor(h / 2) })),
+    ...inwards(h, y - top, bottom - y - h, (at) => ({ x: x + Math.floor(w / 2), y: y + at }))];
+  return [sides, gridPoints(x, y, w, h, FINE_GRID)].map((points) => points.filter((point) => data[point.y * width + point.x]! >= 0.5));
 }
 
 /** Whether a person sees any of this layer inside the selection. */
@@ -112,7 +127,7 @@ export function layerShowsInSelection(document: Document, layerId: string, selec
   const layer = findLayerById(document.layers, layerId);
   if (!layer || !selection.bounds || (isPicture(layer) && !layerHasPaint(layer))) return false;
   // Every point is a read from the graphics card for every layer above, so only those with something on them are asked about.
-  return showsAt(paintPoints(layer, selection).filter((point) => layerStrengthAt(document.layers, layer, point) >= FAINT));
+  return paintPoints(layer, selection).some((points) => showsAt(points.filter((point) => layerStrengthAt(document.layers, layer, point) >= FAINT)));
 }
 
 /**

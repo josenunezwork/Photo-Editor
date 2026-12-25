@@ -10,4 +10,5 @@ export const MENU_BAR_COPY = {
 export const LAYER_TRANSFORM_COPY = {
   needsLayer: 'Select a raster or text layer first',
   unlockLayer: 'Unlock the active layer first',
+  unlockGroup: 'Unlock the group this layer is in first',
 } as const;

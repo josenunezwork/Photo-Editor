@@ -238,8 +238,8 @@ the draft; refocus the field to start from its current value. Content settlement
 a numeric edit can begin. Other changed text controls retain their native Edit text commands.
 
 The lock is enforced on the canvas too, and it says so. A Text-tool click or a double-click inside a
-locked text layer refuses instead of editing, and names the layer: *“Poster title” is locked. Unlock
-the text layer first.* The click is consumed, so it will not drop a new text layer on top of the
+locked text layer refuses instead of editing, and names the layer: *“Poster title” is locked*, with an
+**Unlock** button. The click is consumed, so it will not drop a new text layer on top of the
 locked one; unlock the layer to edit its text in place. A click outside the locked layer's text box
 still creates a new text layer as usual, and where a locked text layer overlaps an unlocked one the
 unlocked layer's editor still opens. Text inside a locked group is locked in the same way: unlock the group.

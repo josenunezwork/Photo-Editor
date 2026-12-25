@@ -21,7 +21,8 @@ Every paint gesture writes to exactly one **drawable**: either the active raster
 that layer's mask when a mask edit target is active. The rules are:
 
 - The active layer must be a **raster** layer and it must be **unlocked**. A group layer, an
-  adjustment layer, a locked layer, or no layer at all means nothing happens on pointer-down.
+  adjustment layer, or no layer at all means nothing happens on pointer-down. A locked layer is named,
+  with a button that unlocks it.
 - If the active layer has a mask and you have selected the mask as the edit target, Brush, Pencil,
   Eraser, Bucket Fill, and Gradient write into the **mask** instead of the pixels.
 - **Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and Liquify only write layer
