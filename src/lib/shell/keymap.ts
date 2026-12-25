@@ -16,6 +16,7 @@ import { isSelectionTool } from '@/lib/selection/selectionInteraction';
 import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
+import { listenForHeldToolKey, pickToolByKey } from './heldToolKey';
 import { repeatLastFilter } from './repeatLastFilter';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
@@ -191,7 +192,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           && isDocumentNavigationBoundary(event.target, '[role="treegrid"]')) {
           const tool = toolForKey(event.key.toLowerCase(), event.shiftKey, store.activeTool);
           if (tool) {
-            store.setActiveTool(tool);
+            pickToolByKey(event, tool);
             event.preventDefault();
           }
         }
@@ -770,7 +771,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       const tool = toolForKey(key, event.shiftKey, store.activeTool);
 
       if (tool) {
-        store.setActiveTool(tool);
+        pickToolByKey(event, tool);
         event.preventDefault();
       }
     };
@@ -793,11 +794,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       }
     };
 
+    const stopHeldToolKey = listenForHeldToolKey();
     window.addEventListener('blur', clearBeforeEffectsPeek);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      stopHeldToolKey();
       window.removeEventListener('blur', clearBeforeEffectsPeek);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);

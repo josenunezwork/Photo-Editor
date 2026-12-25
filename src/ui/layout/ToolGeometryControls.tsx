@@ -26,10 +26,10 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
   const document = useEditorStore((state) => (tool === 'transform' && several ? state.document : null));
   const set = document ? layerSetTarget(document, layer?.id, selectedLayerIds) : null;
   if (tool === 'move' && several) return <MoveSetPosition />;
-  return set ? <LayerSetTransformFields inline target={set} /> : <LayerGeometryControls layer={layer} tool={tool} />;
+  return set ? <LayerSetTransformFields inline target={set} /> : <LayerGeometryControls key={tool} layer={layer} tool={tool} />;
 }
 
-/** Numeric geometry shares one draft owner; native placement remains the only mutation path. */
+/** Numeric geometry shares one draft owner; native placement remains the only mutation path. Keyed by tool: a refusal goes with its field. */
 function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'move' | 'transform' }) {
   const mode = useEditorStore((state) => state.toolOptions.transformMode ?? 'scale');
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);

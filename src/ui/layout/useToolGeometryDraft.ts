@@ -408,7 +408,8 @@ export function useToolGeometryDraft() {
       const input = event.currentTarget;
       finish(null);
       leaveField(input);
-    } else settle(event.currentTarget);
+    // Leaving the field settles it, and hands the keyboard back as the W and H fields do.
+    } else event.currentTarget.blur();
   };
 
   const field = (name: Field, value: number) => ({

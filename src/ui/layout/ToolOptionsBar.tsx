@@ -7,14 +7,13 @@ import { createContext, Fragment, Suspense, useCallback, useContext, useEffect, 
 
 import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeftRight, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Upload } from 'lucide-react';
-import { SetSource } from '@/ui/icons/glyphs/extra-slim-options';
 import { NewLayer } from '@/ui/icons/glyphs/layer';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
-import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
+import { clonePaintLayerIsEligible, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { CropOverlaySelect, CropSessionOptions } from './CropSessionOptions';
 import { MARQUEE_RATIO_PRESETS } from '@/tools/cropPresets';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
@@ -49,6 +48,7 @@ import { DirectSelectOptions } from './DirectSelectOptions';
 import { ViewOptions } from './ViewOptions';
 import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
 import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
+import { CloneSourceArmToggle, CloneSourceStatus } from './CloneSourceControls';
 import { CropFrameActions, GlyphAction, GlyphSegment, MoveAutoSelectControl, OptionSwitchButton, SubjectSelectActions } from './OptionGlyphControls';
 import {
   BLUR_SHARPEN_GLYPHS, COMBINE_ICONS, CONNECTIVITY_GLYPHS, DODGE_BURN_GLYPHS, HEAL_GLYPHS, LASSO_GLYPHS, LIQUIFY_GLYPHS, MARQUEE_GLYPHS,
@@ -129,7 +129,6 @@ import { MoveSetSize } from './MoveSetPosition';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
-import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
@@ -454,11 +453,11 @@ export function ToolOptionsBar() {
       {quickMaskReroutesTool || quickMaskPausesTool ? (
         <>
           <QuickMaskStatePill paused={quickMaskPausesTool} />
-          {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle black={foregroundColor === '#000000'} /> : null}
+          {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle color={foregroundColor} /> : null}
         </>
       ) : null}
       {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
-        <MaskPaintToggle black={foregroundColor === '#000000'} />
+        <MaskPaintToggle color={foregroundColor} />
       ) : null}
     </>
   );
@@ -2621,112 +2620,6 @@ function startRetouchLayer() {
   if (useEditorStore.getState().document !== before.document) before.updateToolOptions({ cloneSampleMerged: true });
 }
 
-/**
- * The pointer route to a clone or healing source point.
- *
- * Arming makes the next canvas press set the source, so a pointer without an
- * Alt key can use the same sampling gesture. That press clears the toggle.
- *
- * `h-10` on a coarse pointer is this repository's shipped touch floor and the
- * tallest control `--optionsbar-h` (40 px) can hold without clipping.
- */
-function CloneSourceArmToggle({
-  armed,
-  descriptionId,
-  disabled,
-  onToggle,
-  tool,
-}: {
-  armed: boolean;
-  descriptionId?: string;
-  disabled: boolean;
-  onToggle: () => void;
-  tool: 'clone' | 'heal';
-}) {
-  // Escape backs out of an armed Set source, unless something already handled
-  // the key (a canvas gesture, a draft field) or focus is in an editable control.
-  useEffect(() => {
-    if (!armed) {
-      return undefined;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || isEditableTarget(event.target)) {
-        return;
-      }
-      event.preventDefault();
-      onToggle();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [armed, onToggle]);
-  const button = (
-    <button
-      aria-describedby={descriptionId}
-      aria-pressed={armed}
-      className={clsx(
-        'btn btn-ghost focus-ring mo-press flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-[12px] font-medium [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 transition-colors duration-150 ease-pro',
-        armed ? 'bg-accent-surface-strong text-primary hover:bg-accent-surface-strong' : 'text-secondary hover:bg-button-fill hover:text-primary',
-      )}
-      disabled={disabled}
-      onClick={onToggle}
-      type="button"
-    >
-      <SetSource aria-hidden="true" size={16} />
-      {toolOptionsBarCopy.cloneSourceArm}
-    </button>
-  );
-  return disabled ? button : (
-    <Tooltip content={tool === 'heal' ? toolOptionsBarCopy.healSourceArmTooltip : toolOptionsBarCopy.cloneSourceArmTooltip}>
-      {button}
-    </Tooltip>
-  );
-}
-
-function CloneSourceStatus({
-  armed,
-  editingMask,
-  id,
-  sampleMerged,
-  tool,
-}: {
-  armed: boolean;
-  editingMask: boolean;
-  id: string;
-  sampleMerged: boolean;
-  tool: 'clone' | 'heal';
-}) {
-  // Never shows effect values: holds the pre-drag document through a Properties slider drag.
-  const document = useDocumentExceptEffectPreview();
-  const source = useEditorStore((state) => state.cloneSource);
-  const point = cloneSourcePoint(source, document?.id);
-  const layer = activeLayerOf(document);
-  let text: string = tool === 'heal' ? toolOptionsBarCopy.healSourceNeeded : toolOptionsBarCopy.cloneSourceNeeded;
-  if (!clonePaintLayerIsEligible(layer, editingMask)) {
-    text = editingMask ? toolOptionsBarCopy.cloneMaskTarget : toolOptionsBarCopy.cloneTargetNeeded;
-  } else if (armed) {
-    text = toolOptionsBarCopy.cloneSourcePicking;
-  } else if (point && document) {
-    text = cloneSourceBufferPoint(point, document, layer, sampleMerged)
-      ? (tool === 'heal' ? toolOptionsBarCopy.healSourceReady : toolOptionsBarCopy.cloneSourceReady)
-      : toolOptionsBarCopy.cloneSourceInvalid;
-  }
-  // Always as wide as the longest thing it says while a source is set, so the controls after it never move.
-  const statusLine = (
-    <span
-      className="inline-grid shrink-0 whitespace-nowrap text-[11px] text-secondary after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]"
-      data-reserve={toolOptionsBarCopy.cloneSourcePicking}
-      id={id}
-      role="status"
-    >
-      {text}
-    </span>
-  );
-  // Healing's key hint rides the "needed" line as a tooltip; the line itself reads the same as Clone's.
-  return tool === 'heal' && text === toolOptionsBarCopy.healSourceNeeded
-    ? <Tooltip content={toolOptionsBarCopy.healSourceHint()} side="bottom">{statusLine}</Tooltip>
-    : statusLine;
-}
-
 function ToolGuidePill({ content, text }: { content: string; text: string }) {
   return (
     <Tooltip content={content} side="bottom">
@@ -2745,7 +2638,7 @@ const maskPaintSwatch = (isBlack: boolean) => (
 );
 
 /** White paints the selection in and black paints it out, whatever the painting colors are. */
-function QuickMaskPaintToggle({ black }: { black: boolean }) {
+function QuickMaskPaintToggle({ color }: { color: string }) {
   return (
     <div className="shrink-0">
       <ToggleGroup
@@ -2754,15 +2647,15 @@ function QuickMaskPaintToggle({ black }: { black: boolean }) {
           { icon: maskPaintSwatch(true), label: toolOptionsBarCopy.quickMaskRemove, tooltip: toolOptionsBarCopy.quickMaskPaintTooltip('Remove', true), value: 'remove' },
         ]}
         label={toolOptionsBarCopy.quickMaskPaint}
-        onValueChange={() => useEditorStore.getState().swapColors()}
-        value={black ? 'remove' : 'select'}
+        onValueChange={(value) => useEditorStore.getState().setForegroundColor(value === 'remove' ? '#000000' : '#ffffff', false)}
+        value={color === '#000000' ? 'remove' : color === '#ffffff' ? 'select' : ''}
       />
     </div>
   );
 }
 
-/** Black hides and white reveals, inverted mask or not. */
-function MaskPaintToggle({ black }: { black: boolean }) {
+/** Black hides and white reveals, inverted mask or not; with a grey picked, neither is on. */
+function MaskPaintToggle({ color }: { color: string }) {
   const swatch = maskPaintSwatch;
   return (
     <div className="shrink-0">
@@ -2772,8 +2665,8 @@ function MaskPaintToggle({ black }: { black: boolean }) {
           { icon: swatch(false), label: toolOptionsBarCopy.maskReveal, tooltip: toolOptionsBarCopy.maskPaintTooltip('Reveal', false), value: 'reveal' },
         ]}
         label={toolOptionsBarCopy.maskPaint}
-        onValueChange={() => useEditorStore.getState().swapColors()}
-        value={black ? 'hide' : 'reveal'}
+        onValueChange={(value) => useEditorStore.getState().setForegroundColor(value === 'hide' ? '#000000' : '#ffffff', false)}
+        value={color === '#000000' ? 'hide' : color === '#ffffff' ? 'reveal' : ''}
       />
     </div>
   );

@@ -228,6 +228,12 @@ export function askCardStandsOnCanvasCorner(
 export const SELECTION_BAR_BOTTOM_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
 
 /**
+ * One bar on the photo at a time: while Ask's own small menu stands on the marked area, the selection's bar steps aside.
+ * The two are siblings in the canvas workspace, so this needs nothing from Ask but the attribute its menu carries.
+ */
+export const YIELDS_TO_ASK_TAG_CLASS = '[:has(>[data-ask-area-tag])>&]:hidden';
+
+/**
  * A wrapped Pro selection bar stays left of the Jobs launcher's stage-right
  * seat, including its count badge. The reserved width includes both edge gaps;
  * the HUD keeps its natural width on a wide canvas.

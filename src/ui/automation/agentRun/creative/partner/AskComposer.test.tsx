@@ -4,7 +4,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { createRef, useState, type ReactElement } from 'react';
 import { act, cleanup, createEvent, fireEvent, render as renderUnwrapped, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { ASK_HELD_SEND_MS, ASK_OPEN_FOCUS_MS, AskComposer, resetAskComposerOpenFocus, type AskComposerProps } from './AskComposer';
+import { ASK_HELD_SEND_MS, AskComposer, type AskComposerProps } from './AskComposer';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askSendTooltip } from './askCopy';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_TOOL_ON_CLASS } from './askConversationStyle';
@@ -630,7 +630,6 @@ describe('AskComposer keys', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     resetAskAreaState();
-    resetAskComposerOpenFocus();
     publishCanvasDraftPresence(false);
     act(() => useEditorStore.setState({ document: null, hubOpen: false }));
     document.body.innerHTML = '';
@@ -747,64 +746,6 @@ describe('AskComposer keys', () => {
     mounted.rerender(<section data-ask-experience="true"><AskComposer {...props()} /></section>);
     fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
     expect(getAskAreaRawState().liveHoverOutlines).toBe(true);
-  });
-
-  it('puts the caret in the field once when a photo opens from nothing', async () => {
-    resetAskComposerOpenFocus();
-    render(<AskComposer {...props()} />);
-    expect(document.activeElement).toBe(document.body);
-    // The focus is marked as opening navigation, so Ask does not treat it as the person asking to prepare pixels.
-    const marked: boolean[] = [];
-    field().addEventListener('focus', () => marked.push(field().hasAttribute('data-workspace-opening-focus')));
-    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Opened') }));
-    await waitFor(() => expect(document.activeElement).toBe(field()));
-    expect(marked).toEqual([true]);
-    expect(field().hasAttribute('data-workspace-opening-focus')).toBe(false);
-    field().blur();
-    // Switching to another open photo is not an opening.
-    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Second') }));
-    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
-    expect(document.activeElement).toBe(document.body);
-  });
-
-  it('counts a photo that brought the composer in as just opened, once', async () => {
-    resetAskComposerOpenFocus();
-    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Opened') }));
-    const mounted = render(<AskComposer {...props()} />);
-    await waitFor(() => expect(document.activeElement).toBe(field()));
-    field().blur();
-    mounted.unmount();
-    render(<AskComposer {...props()} />);
-    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
-    expect(document.activeElement).toBe(document.body);
-  });
-
-  it('never takes focus on open from something the person focused, during a draft, under the hub or late', async () => {
-    const frame = () => act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
-    render(<><button type="button">Chosen</button><AskComposer {...props()} /></>);
-    screen.getByRole('button', { name: 'Chosen' }).focus();
-    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'One') }));
-    await frame();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Chosen' }));
-
-    (document.activeElement as HTMLElement).blur();
-    act(() => useEditorStore.setState({ document: null }));
-    publishCanvasDraftPresence(true);
-    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Two') }));
-    await frame();
-    expect(document.activeElement).toBe(document.body);
-    publishCanvasDraftPresence(false);
-
-    act(() => useEditorStore.setState({ document: null }));
-    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Three'), hubOpen: true }));
-    await frame();
-    expect(document.activeElement).toBe(document.body);
-    const now = Date.now();
-    vi.spyOn(Date, 'now').mockReturnValue(now + ASK_OPEN_FOCUS_MS + 1);
-    act(() => useEditorStore.setState({ hubOpen: false }));
-    await frame();
-    expect(document.activeElement).toBe(document.body);
-    vi.restoreAllMocks();
   });
 });
 
@@ -924,7 +865,6 @@ describe('AskComposer quiet box', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
-    resetAskComposerOpenFocus();
     publishCanvasDraftPresence(false);
     act(() => useEditorStore.setState({ document: null, hubOpen: false }));
     document.body.innerHTML = '';

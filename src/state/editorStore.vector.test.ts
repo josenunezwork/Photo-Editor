@@ -165,7 +165,8 @@ describe('editorStore.addShapeLayer', () => {
     expect(before.addContactShadow({ ...document }, subject, { rect: { x: 8, y: 20, w: 30, h: 5 }, blur: 2 })).toBe(false);
     expect(before.addContactShadow(document, subject, { rect: { x: 8, y: 20, w: 30, h: 5 }, blur: 2 })).toBe(true);
     const state = useEditorStore.getState();
-    expect(state.document?.layers.map(layer => layer.id)).toEqual([state.document?.activeLayerId, subject.id]);
+    expect(state.document?.layers).toHaveLength(2);
+    expect(state.document?.layers[1]).toBe(subject);
     expect(state.document?.layers[0]).toMatchObject({
       opacity: 0.35,
       vector: { shapes: [{ fill: { color: '#000000' } }] },

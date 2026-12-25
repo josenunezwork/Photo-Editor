@@ -343,6 +343,7 @@ Project Hub's under **Project Hub**.
 | Action | Shortcut |
 | --- | --- |
 | Hold to pan the canvas | Space+drag |
+| Use a tool once: the tool before comes back when you let go | Hold its key, use it on the photo |
 | Constrain move to axis | Shift+drag |
 | Nudge the layer, crop, selection or focused gradient handle | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |

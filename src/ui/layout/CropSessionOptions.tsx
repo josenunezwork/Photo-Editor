@@ -58,7 +58,11 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
       // The canvas applies the crop on a window-level Enter; this field's Enter only commits the field.
       event.preventDefault();
       event.stopPropagation();
-      commit(event.currentTarget);
+      const input = event.currentTarget;
+      const typed = input.valueAsNumber;
+      // Leaving commits, and the next Enter is the crop's. A refused figure keeps the caret beside its reason.
+      if (draft === null || (typed >= MIN_ASPECT && typed <= MAX_ASPECT)) input.blur();
+      else commit(input);
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();

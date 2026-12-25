@@ -192,8 +192,8 @@ export async function captureDocumentTabPreview(renderer: Compositor, document: 
   const cached = previews.get(document);
   if (cached) return cached;
   const sample = typeof renderer.captureCompositeSampleAsync === 'function'
-    ? await renderer.captureCompositeSampleAsync(document, 1024, undefined, stillCurrent)
-    : renderer.captureCompositeSample(document, 1024);
+    ? await renderer.captureCompositeSampleAsync(document, 1024, undefined, stillCurrent, true)
+    : renderer.captureCompositeSample(document, 1024, true);
   if (!sample) throw new Error('The tab preview was not read.');
   const preview = await encodePreviewPng(sample);
   previews.set(document, preview);
