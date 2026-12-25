@@ -1,6 +1,6 @@
 import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
-import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { renderTextToPixels } from '@/lib/text/text';
+import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
@@ -21,14 +21,14 @@ export function recolorTogether(label: string, before: Document, colored: Readon
   const { history, resourceBridge } = store.getState();
   const after: Document = { ...before, layers: before.layers.map(layer => colored.get(layer.id) ?? layer) };
   if (!resourceBridge) return store.getState().commitDocumentChange(label, before, after) !== null;
+  // What the layers done so far keep; History counts it only once all of them are.
   let kept = 0;
   const admit = (keptBytes: number, workingBytes: number) => {
-    const state = store.getState();
-    if (!state.document) return false;
-    const { admitted } = admitDocumentByteGrowth({ beforeDocument: state.document, afterDocument: state.document,
-      historyBytes: state.history.estimatedMemoryBytes + kept + keptBytes + workingBytes, history: state.history });
-    if (admitted) kept += keptBytes;
-    return admitted;
+    const { document, history: now } = store.getState();
+    return document !== null && admitPredictedDocumentByteGrowth({
+      beforeDocument: document, predictedAfterRetainedBytes: estimateDocumentRetainedBytes(document) + workingBytes,
+      historyBytes: now.estimatedMemoryBytes, additionalCommandHistoryBytes: kept + keptBytes, history: now, afterKeepsLiveSelection: true,
+    }).admitted;
   };
   const shapes = createVectorSourceHistory({
     drawing: { render: (...region) => renderVectorToPixels(...region), paintBounds: vectorPaintBounds, tileRects: tileRectsForDirtyRect },
@@ -45,14 +45,14 @@ export function recolorTogether(label: string, before: Document, colored: Readon
     }
     const beforeId = createId('text-before');
     const source = createTextSourceHistory({
-      layer, beforeId, getState: store.getState, onCleanupFailure: () => undefined,
-      render: (drawn, width, height) => renderTextToPixels(drawn.text!, width, height),
+      layer, plannedLayer: next, beforeId, getState: store.getState, onCleanupFailure: () => undefined,
       // Only a store without a canvas draws this way, and that one has left above.
       renderCurrent: () => undefined,
-      admit: (keptBytes, _perPixel, workingBytes = 0) => admit(keptBytes, workingBytes),
+      admit,
     });
-    return { redo: () => source.redo(before, after), undo: () => source.undo(before, after), retire: source.retire,
-      bytes: source.memoryBytes ?? 0, backupIds: [beforeId] };
+    // Taken back before the new colors are in, a text is still found by its old ones.
+    return { redo: () => source.redo(before, after), undo: () => source.undo(before, store.getState().document === before ? before : after), retire: source.retire,
+      bytes: source.memoryBytes ?? 0, backupIds: source.usesGpuBackup ? [beforeId] : [] };
   };
 
   const done: LayerPixels[] = [];
@@ -72,6 +72,7 @@ export function recolorTogether(label: string, before: Document, colored: Readon
       if (!pixels) { takeBack(); return false; }
       pixels.redo();
       done.push(pixels);
+      kept += pixels.bytes;
     }
     if (store.getState().document !== before || store.getState().history !== history) { takeBack(); return false; }
     const steps = [...done];
