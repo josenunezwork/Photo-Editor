@@ -13,7 +13,7 @@ export interface WhiteBalancePhotoPickerProps {
 }
 
 /**
- * Full-workspace click-to-neutralize overlay for Color Temperature.
+ * Full-workspace click-to-neutralize overlay for White Balance.
  * Reads from the pre-node input sample (`useCurveInput`) so repeated picks
  * never compound a previous white-balance correction.
  */
