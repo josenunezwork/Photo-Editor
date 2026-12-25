@@ -259,8 +259,11 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     const boxWidth = Math.max(1, Math.min(Math.round(rect.w) - (x - Math.round(rect.x)), document.width - x));
     const boxHeight = Math.max(1, Math.min(Math.round(rect.h) - (y - Math.round(rect.y)), document.height - y));
     const fontSize = state.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : options.textFontSize;
-    // A click has no box yet, and a drawn one can be far larger than its caption: judge a short first line or two.
-    const color = newTextColor(document, { x, y, w: Math.min(bounded ? boxWidth : Infinity, Math.ceil(fontSize * 8), document.width - x),
+    // A click has no box yet, and a drawn one can be far larger than its caption: judge a short first line or two,
+    // where the words will be: round the point when they are centred, and back from an edge they will step away from.
+    const w = Math.min(bounded ? boxWidth : Infinity, Math.ceil(fontSize * 8), document.width);
+    const lead = bounded || options.textAlign === 'left' || options.textAlign === 'justify' ? 0 : options.textAlign === 'right' ? w : Math.round(w / 2);
+    const color = newTextColor(document, { x: Math.max(0, Math.min(x - lead, document.width - w)), y, w,
       h: Math.min(bounded ? boxHeight : Infinity, Math.ceil(fontSize * options.textLineHeight * (bounded ? 2 : 1)), document.height - y) }, readUnder);
     const layer = createRasterLayer({ name: 'Text', width: document.width, height: document.height });
     const text: TextContent = {
@@ -279,8 +282,9 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     if (styled) Object.assign(text, styled.text);
     const readable = styled?.readable ?? null;
     layer.text = text;
+    const edge = Math.round(Math.min(document.width, document.height) * TEXT_EDGE_SHARE);
     sessionRef.current = { ...createTextDraftSession(text, { start: 0, end: text.content.length, direction: 'forward' }, readable, style),
-      pasteWidth: document.width - text.x - Math.round(Math.min(document.width, document.height) * TEXT_EDGE_SHARE) };
+      edges: { left: edge, right: document.width - edge } };
     setEdit({ bounds: { x: text.x, y: text.y, w: text.boxWidth ?? 160, h: text.boxHeight ?? text.fontSize * text.lineHeight },
       baseContent: text.content, baseRevision: document.revision, currentText: text, documentId: document.id,
       expectedDocument: document, draft: text.content, layerId: layer.id, original: text.content, readable, splices: [], newLayer: layer });
