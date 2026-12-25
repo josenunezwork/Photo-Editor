@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-ownselect",
+  "files": [
+    "src/tools/select/fuzzy.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only an addition at the end of the file: the new function selectByColorSamples and its type, called by the Color Range dialog and the selection worker's color-range job alone. No existing line changed, so every function a saved Look, prepared photo or hold uses gives the same result from the same inputs."
+}
