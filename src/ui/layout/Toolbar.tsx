@@ -270,7 +270,7 @@ export function Toolbar() {
   const hintContext = {
     transformMode,
     transformsSet: layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null,
-    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
+    activeLayer: activeLayer ? { locked: activeLayer.locked, transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument: document !== null,

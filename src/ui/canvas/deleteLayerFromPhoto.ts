@@ -1,5 +1,5 @@
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { layerHasLockedAncestry, layerMoveCarriesLock } from '@/lib/layer/layerTransform';
+import { layerMoveCarriesLock } from '@/lib/layer/layerTransform';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { layersDeletedText } from '@/lib/shell/layersDeletedText';
 import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
@@ -7,13 +7,12 @@ import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { expandedLayerTreeIds, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
 
 import { showDocumentEditSuccess } from './documentEditNotifications';
-import { lockedLayerMoveRefusalMessage } from './textEditCopy';
+import { moveLockRefusal } from './lockRefusal';
 
 const COPY = {
   noLayer: 'Select a layer first.',
   mask: 'You are editing the mask. Click the layer’s picture in Layers first.',
   directSelect: 'Click a point of the shape first, or delete the shape from its row in Layers.',
-  lockedInside: (name: string) => '“' + name + '” holds a locked layer. Unlock that layer first.',
   last: 'This would empty the photo. Delete it from Layers if you mean to.',
 } as const;
 
@@ -34,7 +33,8 @@ export function deleteLayerFromPhoto(notify: ShowNotification): void {
   if (activeTool === 'directSelect' && layer.vector) return notify(COPY.directSelect, 'refused');
   const picked = operationLayerIdsForRequestedLayer(document, selectedLayerIds, layer.id, 'structural');
   const locked = document.layers.find((other) => picked.includes(other.id) && layerMoveCarriesLock(document, other));
-  if (locked) return notify(layerHasLockedAncestry(document, locked) ? lockedLayerMoveRefusalMessage(locked) : COPY.lockedInside(locked.name), 'refused');
+  const lock = locked && moveLockRefusal(document, locked);
+  if (lock) return notify(lock.message, 'refused', lock.action);
   const total = expandedLayerTreeIds(document, picked).size;
   if (total === document.layers.length) return notify(COPY.last, 'refused');
   before.deleteActiveLayer();
