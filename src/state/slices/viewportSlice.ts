@@ -46,11 +46,14 @@ export function fitViewport(document: PhotoSize | null, canvasSize: InsetCanvasS
   };
 }
 
-/** The top inset that keeps the engine's result bar off a photo at Fit; 0 where an ordinary Fit already leaves it that room. */
-export function fitTopForResultBar(document: PhotoSize, canvasSize: InsetCanvasSize, bottom: number, bar: PhotoSize): number {
+/**
+ * The top inset that keeps the engine's result bar off a photo at Fit; 0 where an ordinary Fit already leaves it that room.
+ * `shrinks`: the photo may get smaller for the drafts under the bar.
+ */
+export function fitTopForResultBar(document: PhotoSize, canvasSize: InsetCanvasSize, bottom: number, bar: PhotoSize, shrinks = true): number {
   const { zoom, panY } = fitViewport(document, { ...canvasSize, fitInsets: { top: 0, bottom } });
   const lowest = Math.floor(canvasSize.height - Math.max(FIT_MARGIN, bottom) - document.height * zoom);
-  const room = resultBarRoom(bar, canvasSize, lowest);
+  const room = resultBarRoom(bar, canvasSize, lowest, shrinks);
   return panY < room ? room : 0;
 }
 
