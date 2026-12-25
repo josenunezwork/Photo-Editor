@@ -165,7 +165,7 @@ node editor; the value in parentheses is the default.
 | Color Balance | Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes. | Cyan/Red, Magenta/Green, Yellow/Blue (three tonal bands each), Preserve luminosity (on) |
 | Selective Color | Shift CMYK ink balance within individual color and tonal ranges, Photoshop-style. | Cyan, Magenta, Yellow, Black across Reds, Yellows, Greens, Cyans, Blues, Magentas, Whites, Neutrals, Blacks; Method (Relative / Absolute) |
 | Vibrance | Boost muted colors while protecting already saturated areas. | Vibrance (0), Saturation (0) |
-| White Balance | Warm, cool, or tint the image for white-balance correction. | Temperature (0), Tint (0) |
+| White Balance | Warm, cool, or tint the image for white-balance correction. (Formerly Color Temperature; both names find it.) | Temperature (0), Tint (0) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds (0.4), Yellows (0.6), Greens (0.4), Cyans (0.6), Blues (0.2), Magentas (0.8) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | A 3×3 grid of Red/Green/Blue ← Red/Green/Blue, Monochrome (off) |
 | Gradient Map | Map shadows and highlights through custom colors for duotone grading. | Gradient ramp with 2–32 ordered color, position, and opacity stops; the initial ramp runs #1b1b3a → #f3d9a4. Stop opacity multiplies source alpha; the node's Fade control is the overall input/output mix. |
