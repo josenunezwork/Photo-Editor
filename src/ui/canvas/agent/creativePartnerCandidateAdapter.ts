@@ -20,6 +20,7 @@ import { expandLightBackgroundMask } from '@/lib/automation/agent/creativePartne
 import { creativeAssignmentGraphsLookAlikeV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
+import { noteAskAreaFill } from '@/ui/automation/agentRun/creative/partner/area/askAreaFill';
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
@@ -1125,16 +1126,27 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (sample.width < 32 || sample.height < 32) return 'unavailable';
       // The marked area must cover the exact pixels the patch is built from.
       if (markedArea && markedArea.length !== sample.width * sample.height) return 'unavailable';
-      const patch = await askPreparationWorkerClient.prepareMarkRemoval(
+      // The worker keeps the pixels and the area it is handed; a fill needs the area once more.
+      const areaToFill = target.red || target.corner ? null : markedArea?.slice() ?? null;
+      let patch = await askPreparationWorkerClient.prepareMarkRemoval(
         { width: sample.width, height: sample.height, rgba: sample.data }, target, signal, markedArea,
       );
       if (patch === undefined || signal.aborted || !anchorCurrent() || source !== expectedSource) return 'unavailable';
+      // A thing in the marked area that cannot be told from its ground: fill the area. Words that name a red mark or a
+      // corner say what should be there, and it is not.
+      const fills = patch === null && areaToFill !== null;
+      if (fills) {
+        const photo = await renderer.readCompositePixelsSrgbAsync(expectedDocument, signal);
+        patch = photo && !signal.aborted ? await (await import('./creativePartnerAreaFill')).fillMarkedAreaV1(photo, areaToFill, signal) : null;
+        if (signal.aborted || !anchorCurrent() || source !== expectedSource) return 'unavailable';
+      }
       if (patch === null) return 'not-isolated';
       // Only the graph instance minted for this observation may use the patch. New observations
       // cannot replace the bytes owned by a displayed or retained draft.
       const instanceId = `owned-${attempt.intentRevision}-0`;
       if (markPatches.has(instanceId)) return 'unavailable';
       markPatches.set(instanceId, { source, patch });
+      if (fills) noteAskAreaFill(attempt.assignmentId, instanceId);
       for (const [id] of markPatches) {
         if (id !== instanceId && ![...candidates.values()].some(candidate => candidate.split.markRemoval?.instanceId === id)) markPatches.delete(id);
       }

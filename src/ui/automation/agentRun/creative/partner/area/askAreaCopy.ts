@@ -58,6 +58,8 @@ export const ASK_AREA_COPY = Object.freeze({
   menuLabel: 'Change this area',
   /** Names what goes, because the × beside it clears only the area. */
   menuRemove: 'Remove object',
+  /** Said for a removal that could not tell the thing from its ground and filled the marked area instead. */
+  filled: 'Filled the area from what’s around it.',
   menuMore: 'More',
   menuMoreLabel: 'More changes for this area',
   menuMarkLess: 'Mark less',
