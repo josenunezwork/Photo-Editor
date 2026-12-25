@@ -199,6 +199,7 @@ import {
   historyBookmarkRevealTooltip,
   historyStaleSnapshotNotice,
 } from './historyPanelCopy';
+import { HistoryStepMenu } from './HistoryStepMenu';
 import { HistoryHoverCard, type HistoryHoverStep } from './HistoryHoverCard';
 import { HistoryRow, historyRowPropsAreEqual, HistoryRunToggle, iconComponentForHistoryIcon, type HistoryRowAnnotationV1 } from './HistoryRow';
 import { groupHistoryRuns, historyRunText, historyTimelineRows, type HistoryRun } from './historyRuns';
@@ -1683,6 +1684,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         )}
       </div>
       {undoneShown ? <p className="px-0.5 text-[11px] leading-4 text-muted" data-history-undone-note="">{historyUndoneNote(stats.redoCount)}</p> : null}
+      {hasDocument ? <HistoryStepMenu nameAt={(index) => hoverStepAt(index)?.name ?? null} timelineRef={historyTimelineRef} /> : null}
       {hasDocument ? <HistoryHoverCard active={active} currentIndex={currentIndex} stepAt={hoverStepAt} timelineRef={historyTimelineRef} /> : null}
       {hasDocument && !filtering && entries.length === 1 ? <div data-history-first-edit="true">
         {dockHeight !== undefined && dockHeight < FIRST_EDIT_PICTURE_PX ? <DockPanelEmpty body={HISTORY_NO_EDITS_SHORT_BODY} compact title={HISTORY_NO_EDITS_TITLE} /> : <DockPanelEmpty

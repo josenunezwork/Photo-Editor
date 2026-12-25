@@ -3,6 +3,15 @@ import type { Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 
+import type { CutoutEdgeTile } from './cutoutEdgeColor';
+
+/** What changes in one layer when the old background's color is taken out of a cut-out's edge. */
+export interface CutoutEdge {
+  readonly layerId: string;
+  readonly size: { readonly w: number; readonly h: number };
+  readonly tiles: readonly CutoutEdgeTile[];
+}
+
 /** What a mask made from a subject goes on. */
 export interface PhotoMaskTarget {
   /** The photo's own layer, or the group that puts its layers together. */
@@ -11,6 +20,16 @@ export interface PhotoMaskTarget {
   readonly document: Document;
   /** Copies of the photo right behind it: they would show the old background through a clear one. */
   readonly copiesBelow: readonly string[];
+  /** The plain layer already under the photo, whose place a new color takes. */
+  readonly ground?: Layer;
+  /** The old background's color out of the edge, worked out on the first call: a big photo takes a moment. */
+  readonly edges?: () => readonly CutoutEdge[];
+}
+
+/** The cut-out photo or group standing right on a pixel layer, or null. Whether that layer is a plain ground its pixels tell. */
+export function cutOutOn(layers: readonly Layer[], layer: Layer | null | undefined): Layer | null {
+  const next = layer?.type === 'raster' && !layer.text && !layer.vector && !layer.hasMask ? layers[layers.indexOf(layer) + 1] : undefined;
+  return next?.hasMask && next.maskEnabled && next.type !== 'adjustment' && next.parentId === layer?.parentId ? next : null;
 }
 
 /** The stack with `layer` masked, shared by the preview and the kept change so both show the same photo. */
@@ -31,9 +50,9 @@ export function canReplaceBackground(source: Document, layer: Layer, subject: Se
 /** The stack with the photo masked and, for a colour, a filled layer right under it. */
 export function planNewBackground(source: Document, layer: Layer, color: string | null, name: string, target?: PhotoMaskTarget) {
   const base = (target?.document ?? source).layers;
-  const layers = layersWithPhotoMask(base, layer, color === null ? target?.copiesBelow : undefined);
+  const layers = layersWithPhotoMask(base, layer, color === null ? target?.copiesBelow : undefined).filter((kept) => color === null || kept !== target?.ground);
   if (color === null) return { backdrop: null, fill: undefined, layers };
-  const backdrop = createRasterLayer({ name, width: source.width, height: source.height, parentId: layer.parentId });
-  layers.splice(base.indexOf(layer), 0, backdrop);
+  const backdrop = createRasterLayer({ name: target?.ground?.name ?? name, width: source.width, height: source.height, parentId: layer.parentId });
+  layers.splice(layers.findIndex(({ id }) => id === layer.id), 0, backdrop);
   return { backdrop, fill: rgbaToLinearTuple(hexToRgba(color)), layers };
 }
