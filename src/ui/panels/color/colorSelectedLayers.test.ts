@@ -5,8 +5,9 @@ import { createBlankDocument } from '@/model/Document';
 import type { Layer, TextContent } from '@/model/Layer';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { layersASwatchColors } from '@/state/swatchLayers';
 
-import { colorSelected, layersASwatchColors, swatchHint } from './colorSelectedLayers';
+import { colorSelected, swatchHint } from './colorSelectedLayers';
 
 // Text drawn here is the name of its color, so the stand-in canvas below can tell which one a layer shows.
 vi.mock('@/lib/text/text', async (importOriginal) => ({

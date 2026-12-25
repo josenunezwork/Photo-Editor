@@ -167,7 +167,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
       // Not "Close All": the Mac app keeps those words for the system's own rows and would refuse the whole menu.
       { commandId: 'editor.file.close-all', humanOnly: true, label: 'Close All Photos', sideEffect: 'destructive', disabled: !hasDocument, onSelect: () => { void closeAllPhotos(peekPublishedCanvasActions); } },
     ],
-    // Copy Composite (Edit) is the same action under another name.
+    // Copy Merged (Edit) is the same action under another name.
     paletteOnly: [
       { label: '-' },
       {
