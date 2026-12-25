@@ -930,8 +930,8 @@ in another application first.
 **"“`<name>`” holds nothing the editor recognizes as an image, whatever its name says. …"** — The name ends like an image but the
 contents are something else. A saved web page and a video are named as such.
 
-**"“`<name>`” could not be opened. It may be damaged or only partly downloaded. …"** — The file is an image,
-but it could not be decoded.
+**"“`<name>`” is damaged or only partly downloaded, so it could not be opened."** — The file is an image,
+but it could not be decoded. The file is unchanged; try another copy.
 
 **"“`<name>`” is too large to open, even in part. The file is unchanged."** — No layer fits, or the file breaks
 a limit that a copy cannot get around.
