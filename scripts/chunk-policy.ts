@@ -127,9 +127,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-palette': [
     'src/lib/command/commandPaletteRequestProbe.ts',
     'src/lib/command/commandPaletteSearch.ts',
+    'src/lib/command/searchWishes.ts',
+    'src/lib/command/searchWords.ts',
     'src/lib/shell/favoriteCommands.ts',
     'src/ui/layout/CommandPalette.tsx',
+    'src/ui/icons/glyphs/commandGlyphs.ts',
     'src/ui/layout/commandPaletteAgentOffer.ts',
+    'src/ui/layout/commandPaletteGlyph.ts',
     'src/ui/layout/commandPaletteNavigation.ts',
   ],
   // What only the planner's tool catalogue reads.
