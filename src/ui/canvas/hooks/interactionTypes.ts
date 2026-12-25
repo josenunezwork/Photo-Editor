@@ -601,6 +601,8 @@ export interface MagneticLivewireSession {
 export interface MagneticPathRequest extends WandPreviewRequest {
   /** Anchor the live path is traced from; part of the scheduler dedupe key. */
   readonly anchor: LocalPoint;
+  /** The pointer is following an edge, so the settled part of the path takes anchors by itself. */
+  readonly dropsAnchors: boolean;
 }
 
 export interface MagneticPathResult {
