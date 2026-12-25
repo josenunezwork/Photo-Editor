@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { clsx } from 'clsx';
 import { X, type LucideIcon } from 'lucide-react';
 
-import { wantExportPreset } from '@/lib/export/quickPresets';
+import { requestExportPreset } from '@/lib/export/quickPresets';
 import type { ShopReadyStep } from '@/lib/layer/shopReadyPlan';
 import { publishShopReadyOpen, useShopReadyRequests } from '@/lib/shell/shopReadyState';
 import { useEditorStore } from '@/state/editorStore';
@@ -82,7 +82,8 @@ export function ShopReadyCard() {
   };
   const mend = () => { if (session) void work(() => mendShopReady(session, show)); };
   const exportForShop = () => {
-    wantExportPreset('shop');
+    const document = useEditorStore.getState().document;
+    if (document) requestExportPreset(document.id, 'shop');
     void personCommands.get().find(({ id }) => id === 'editor.file.export-as')?.run();
   };
   const doubted = session !== null && (session.doubt !== null || session.concern !== null);

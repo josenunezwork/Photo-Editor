@@ -138,10 +138,6 @@ function samePixels(current: EditorDocument | null, captured: EditorDocument): b
     && current.lutAssets === captured.lutAssets && current.width === captured.width && current.height === captured.height;
 }
 
-function withLayerChosen(document: EditorDocument, layerId: string): EditorDocument {
-  return { ...document, activeLayerId: layerId, layers: document.layers.map((layer) => layer.id === layerId && !layer.visible ? { ...layer, visible: true } : layer) };
-}
-
 type LoadedCompositeExportActions = Omit<CompositeExportActions, 'copyCompositeToClipboard' | 'deepColorExportAvailable' | 'discardPreparedExport' | 'readExportPreviewPixels' | 'exportComposite' | 'quickExportPng'> & {
   readonly prepareClipboardCopy: (openedId: string, requestedScale?: ClipboardImageScale, requestedScope?: ClipboardCopyScope) => Promise<PreparedImageCopy & { readonly message: string }>;
   readonly clipboardCopyFailure: (openedId: string, error: unknown) => string;
@@ -266,7 +262,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         }
         captureStarted = true;
         const capturedRevision = currentDocument.revision;
-        const pixels = await scopedExportPixelsAsync(compositor, layerId ? withLayerChosen(currentDocument, layerId) : currentDocument, scope, () => {
+        const pixels = await scopedExportPixelsAsync(compositor, layerId ? { ...currentDocument, activeLayerId: layerId } : currentDocument, scope, () => {
           const current = useEditorStore.getState();
           // A file made ahead of a drag outlives the choice of a layer, which replaces the document and changes no pixel.
           return !signal?.aborted && (current.document === currentDocument || (takeFile !== undefined && samePixels(current.document, currentDocument)))

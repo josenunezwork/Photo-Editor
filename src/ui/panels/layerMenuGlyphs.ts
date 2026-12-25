@@ -19,7 +19,7 @@ import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
  */
 const GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   rename: RenameLayer, duplicate: DuplicateLayer, 'copy-pixels': Copy, 'merge-down': MergeDown, 'merge-layers': MergeDown,
-  'merge-visible': MergeVisible, 'stamp-visible': StampVisible, delete: Trash2, solo: ShowOnlyThis, 'show-all': AllLayers, group: GroupLayers,
+  'merge-visible': MergeVisible, 'stamp-visible': StampVisible, 'flatten-image': MergeVisible, delete: Trash2, solo: ShowOnlyThis, 'show-all': AllLayers, group: GroupLayers,
   'fit-layer-view': FitView, 'fit-layer-canvas': FitToCanvas, 'fit-layer-selection': FitToSelection,
   'fill-layer-canvas': FillCanvas, 'fill-layer-selection': FillSelection, 'crop-layer-canvas': CropToCanvas, 'crop-layer-selection': CropToSelection,
   'reset-layer-transform': Reset, 'rotate-layer-90-ccw': RotateLeft, 'rotate-layer-90-cw': RotateRight,

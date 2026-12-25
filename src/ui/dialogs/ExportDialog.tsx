@@ -24,7 +24,7 @@ import {
 import { EXPORT_SCALE_LIMITS, exportSizeLimits, largestExportSquare } from '@/lib/export/exportSizeLimits';
 import { exportEncodedSize, exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
 import { exportedNames, freeExportName } from '@/lib/export/exportedNames';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ExportBackground } from '@/lib/export/summary';
 import {
   clampExportScale,
@@ -76,7 +76,7 @@ import { ExportByteLimitPanel } from './ExportByteLimitPanel';
 import { ExportFormatSetPanel } from './ExportFormatSetPanel';
 import {
   buildExportFormatSetPlan, exportDeliveryFormats, exportFileSettings, exportFormatUsesQuality, freezeExportFileDescriptor,
-  supportsExportFormatSet, type ExportFileChoices, type ExportFormatSetChoice,
+  supportsExportFormatSet, type ExportCompanionFormat, type ExportFileChoices, type ExportFormatSetChoice,
 } from './exportFormatSetModel';
 import { EXPORT_FORMAT_SET_COPY, exportDeliveryFormatLabel } from './exportFormatSetCopy';
 import { exportByteLimitDraftFor, INITIAL_EXPORT_BYTE_LIMIT_DRAFT, parseExportByteLimit } from './exportByteLimitModel';
@@ -105,9 +105,11 @@ import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from './exportDeliveryReceiptOwner
 import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSummary } from './exportCompletionCopy';
 import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions, saveExportMoreOptions } from './exportMoreOptions';
 import { encodeExportChoice, EXPORT_PREVIEW_DETAIL_THRESHOLD, exportChoiceOptions, exportPresetOptions, quickPresetWorkspaceScale, type HeldPixels, type HeldSample } from './exportChoiceFile';
+import { rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
+import { useWhiteEdge } from './useWhiteEdge';
 import { useEditorStore } from '@/state/editorStore';
 import {
-  loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, takeWantedExportPreset,
+  clearRequestedExportPreset, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, requestedExportPreset,
   quickExportSizeForTarget, quickExportSizeMatches, saveQuickExportPreset, type QuickExportPreset,
 } from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
@@ -236,7 +238,7 @@ export function ExportDialog({
   const [namesTaken, setNamesTaken] = useState(exportedNames);
   const [squareSize, setSquareSize] = useState<number | undefined>();
   const [squareNotice, setSquareNotice] = useState<HeldClampNotice | null>(null);
-  const [limitNotice, setLimitNotice] = useState<HeldClampNotice | null>(null);
+  const [limitNotice, setLimitNotice] = useState<(HeldClampNotice & { askedScale?: number }) | null>(null);
   const sizeGuard = useDraftSubmitGuard();
   const [samplePreview, setSamplePreview] = useState<string | null>(null);
   const [deepRegion, setDeepRegion] = useState<string | null>(null);
@@ -371,7 +373,9 @@ export function ExportDialog({
   const backgroundForFormat: ExportBackground = opaqueMatteRequired && exportBackground === 'transparent' ? 'white' : exportBackground;
   const losslessWebp = exportFormat === 'webp' && exportQuality === 1;
   const lossyWebp = exportFormat === 'webp' && !losslessWebp;
-  const offerExactWhite = deliveryFormats.length === 1 && backgroundForFormat === 'white'
+  // Bars beside a photo that is not square are white by themselves.
+  const pictureEdgeWhite = useWhiteEdge(open ? preview.dataUrl : null);
+  const offerExactWhite = deliveryFormats.length === 1 && backgroundForFormat === 'white' && (pictureEdgeWhite === true || (pictureEdgeWhite !== null && squareSize !== undefined && documentWidth !== documentHeight))
     && (exportFormat === 'jpeg' || lossyWebp);
   const offerLosslessWebp = deliveryFormats.length === 1 && lossyWebp && !offerExactWhite;
   const metadataSupported = formatCarriesExportMetadata(exportFormat);
@@ -401,16 +405,20 @@ export function ExportDialog({
     const scopedScale = scope === 'document' ? undefined : preset.scopedScale;
     const { documentWidth: width, documentHeight: height } = review.summary;
     const scale = scopedScale === undefined ? quickPresetWorkspaceScale(preset, width, height) : clampExportScale(scopedScale);
-    if (preset.id !== 'last-used') setFormatSet({ primary: preset.format, companions: [] });
+    const files = repeatedExportFiles(preset, (value) => quickPresetWorkspaceScale(value, width, height));
+    setFormatSet({ primary: preset.format, companions: files.map((file) => file.format)
+      .filter((format, index, all): format is ExportCompanionFormat => supportsExportFormatSet(format) && format !== preset.format && all.indexOf(format) === index) });
     onFormatChange(preset.format);
-    onQualityChange(preset.quality);
+    onQualityChange(preset.wantedQuality ?? preset.quality);
     onBackgroundChange(preset.background);
     setMetadataPolicy(preset.metadataPolicy);
     setSquareSize(preset.size.kind === 'square' ? preset.size.pixels : undefined);
     // A name typed during this visit stays; the opening one starts afresh.
     if (preset.sourceName === documentName && preset.fileName && (!nameTyped || openingSettingsPending)) onFileNameChange(preset.fileName);
     const repeatLongEdge = scope === 'document' && preset.size.kind === 'long-edge' ? preset.size.pixels : undefined;
-    setQueue(seedExportQueue([{ scale, suffix: '', repeatLongEdge }]));
+    setQueue(seedExportQueue(files.length > 1 ? repeatedExportSizes(files).map((file) => ({ scale: file.scale, suffix: file.suffix,
+      repeatLongEdge: scope === 'document' && file.size.kind === 'long-edge' ? file.size.pixels : undefined }))
+      : [{ scale, suffix: '', repeatLongEdge }]));
     setExportScope(scope);
     setScopeFallbackNotice(notice);
     if (preset.id === 'last-used') {
@@ -535,7 +543,10 @@ export function ExportDialog({
       const asked = past ? Math.round(longEdge * past.scale) : kept;
       const merged = queue.items.length - fitted.items.length;
       if (asked !== kept || merged > 0) {
-        const notice = heldClampNotice(EXPORT_FLOW_COPY.longEdge, Math.max(asked, kept + 1), kept, 'px');
+        const notice = { ...heldClampNotice(EXPORT_FLOW_COPY.longEdge, Math.max(asked, kept + 1), kept, 'px'), askedScale: past?.scale };
+        // Every other format would hold the size: say that it is WebP.
+        if (deliveryFormats.includes('webp') && past
+          && past.scale <= exportSizeLimits(scopedSourceWidth, scopedSourceHeight, [])!.maxScale) notice.text = EXPORT_FLOW_COPY.webpLongEdge(kept);
         setLimitNotice(merged > 0 ? { ...notice, text: notice.text + ' ' + exportSizesMerged(merged + 1) } : notice);
       }
       setQueue(fitted);
@@ -598,15 +609,22 @@ export function ExportDialog({
   const selectedDownloadTargets = formatPlan.selected;
   const selectedTargetCount = formatPlan.selectedCount;
   const selectedQuickPreset = quickPresets.find((preset) => preset.id === quickPresetId);
-  const singleQuickTarget = selectedDownloadTargets.length === 1 ? selectedDownloadTargets[0] : undefined;
-  const quickPresetDiffers = (preset: QuickExportPreset) => (
-    !singleQuickTarget || singleQuickTarget.format !== preset.format
-    || singleQuickTarget.background !== preset.background
-    || (singleQuickTarget.quality !== undefined && singleQuickTarget.quality !== preset.quality)
-    || metadataPolicy !== preset.metadataPolicy
-    || exportScope !== (preset.scope ?? 'document')
-    || !quickExportSizeMatches(preset.size, singleQuickTarget)
-  );
+  // A size the format cannot hold is still the size that was asked for, so its preset stays chosen.
+  const limitAskedScale = limitNote !== null && queue.items.length === 1 ? limitNotice?.askedScale : undefined;
+  const quickPresetDiffers = (preset: QuickExportPreset) => {
+    const files = preset.files ?? [preset];
+    return metadataPolicy !== preset.metadataPolicy || exportScope !== (preset.scope ?? 'document')
+      || selectedDownloadTargets.length !== files.length
+      || files.some((file, index) => {
+        const target = selectedDownloadTargets[index]!;
+        return target.format !== file.format || target.background !== file.background
+          // Lowered to fit a largest file: each photo has its own figure under the same wish.
+          || (target.quality !== undefined && target.quality !== file.quality
+            && !(preset.wantedQuality !== undefined && target.quality <= preset.wantedQuality && byteLimit.maxBytes === preset.maxBytes))
+          || !(quickExportSizeMatches(file.size, target)
+            || (limitAskedScale !== undefined && quickExportSizeMatches(file.size, { ...target, scale: limitAskedScale })));
+      });
+  };
   // Settings that drift from the chosen preset but equal another one exactly name that preset, not "Modified
   // settings" (a fresh dialog in the 2026-12-13 real-app pass showed Modified over PNG at full size).
   const driftedFromQuickPreset = selectedQuickPreset !== undefined && quickPresetDiffers(selectedQuickPreset);
@@ -752,6 +770,7 @@ export function ExportDialog({
     measureWhole: async (percent, signal) => (await encodeChoice(fitOptions(percent), signal, true, true))?.size.bytes ?? null,
     onFit: (percent) => onQualityChange(percent / 100),
   });
+  const wantedQuality = sizeFit.wanted === null ? undefined : sizeFit.wanted / 100;
   const choiceSize = useExportChoiceSizes({
     source: [review?.generation ?? null, exportScope].join(':'),
     idle: open && canEncodeChoices && !exporting && runRecord === null && displayedPreview.status === 'ready' && !displayedPreview.overviewPending,
@@ -764,12 +783,18 @@ export function ExportDialog({
           ...(draft ? { background: draft.background, metadataPolicy: draft.metadataPolicy, metadata } : {}),
         }, draft && queue.items.length === 1 && squareSize === undefined ? draft.scale : activeTarget.scale) };
       }),
-      // The presets write the whole photo; measured only while that is what the preview has read.
-      ...(exportScope === 'document' ? [...quickPresets, ...(lastPreset ? [{ ...lastPreset, id: 'last-used' }] : [])] : [])
+      // The presets write the whole photo; measured only while that is what the preview has read. Last used has no one size
+      // when it was several files, or when its quality is found anew for each photo.
+      ...(exportScope === 'document' ? [...quickPresets, ...(lastPreset && !lastPreset.files && lastPreset.wantedQuality === undefined ? [{ ...lastPreset, id: 'last-used' }] : [])] : [])
         .map((preset) => ({ id: 'preset:' + preset.id, options: presetFileOptions(preset) })),
     ],
     measure: async (options, signal) => (await encodeChoice(options, signal, false))?.size ?? null,
   });
+  // The other formats of the set: the quality is found for the chosen one alone.
+  const byteLimitOthers = deliveryFormats.length > 1 ? { chosen: exportDeliveryFormatLabel(exportFormat), over: deliveryFormats.filter((format) => {
+    const other = format === exportFormat || (format !== 'png' && startQuality(format) !== exportQuality) ? null : choiceSize(format);
+    return byteLimit.maxBytes !== undefined && other !== null && !other.stale && other.size.bytes > byteLimit.maxBytes;
+  }).map((format) => exportDeliveryFormatLabel(format)) } : null;
   // This very file may have been measured before, as one of the choices.
   const measuredChoice = choiceSize(exportFormat);
   const updatingSize = displayedPreview.status !== 'loading' ? null : (measuredChoice?.stale === false ? measuredChoice.size : null) ?? liveSize
@@ -957,10 +982,11 @@ export function ExportDialog({
     setExportErrorStorageFull(false);
     previewView.fit(false);
     // Open ready: the last-used settings, else the photo at its own size — never an empty "Choose a preset".
+    const requestedId = requestedExportPreset(review.summary.documentId);
+    const requested = quickPresets.find((preset) => preset.id === requestedId);
     const last = loadLastExportPreset();
     const opening = quickPresets.find((preset) => preset.id === EXPORT_OPENING_PRESET_ID);
-    const wanted = takeWantedExportPreset();
-    if (wanted) applyQuickPreset(wanted);
+    if (requested) applyQuickPreset(requested);
     else if (last) applyQuickPreset({ ...last, id: 'last-used' });
     // The default opening must not change the document's matte: PNG/WebP chosen later export what main did.
     else if (opening) applyQuickPreset({ ...opening, background: exportBackground });
@@ -970,6 +996,7 @@ export function ExportDialog({
 
   useEffect(() => {
     if (!open) {
+      clearRequestedExportPreset();
       previewRequestRef.current += 1;
       snapshotCacheRef.current = null;
       snapshotInFlightRef.current = null;
@@ -1400,7 +1427,7 @@ export function ExportDialog({
     if (!shownQuickPreset || exportAbortRef.current || !sourceIsCurrent(review)
       || activeDimensions.width === null || activeDimensions.height === null) return;
     const updated: QuickExportPreset = {
-      ...shownQuickPreset, format: exportFormat, quality: exportQuality, background: backgroundForFormat, metadataPolicy,
+      ...shownQuickPreset, format: exportFormat, quality: wantedQuality ?? exportQuality, background: backgroundForFormat, metadataPolicy,
       size: quickExportSizeForTarget({
         scale: activeTarget.scale,
         squareSize: deepColor ? undefined : squareSize,
@@ -1525,12 +1552,11 @@ export function ExportDialog({
       sourceGeneration: review.generation,
     };
     const runIndices = exportRemainingIndices(admitted);
-    const runTargets = runIndices.map((index) => admitted.targets[index]!);
     const completedBeforeRun = admitted.completed;
     const total = admitted.total;
     const singleFileName = total === 1 ? (admitted.targets[0]?.fileName ?? null) : null;
 
-    if (runTargets.length === 0) return;
+    if (runIndices.length === 0) return;
     const controller = new AbortController();
     exportAbortRef.current = controller;
     const ownsRun = () => mountedRef.current && visit.active && exportAbortRef.current === controller;
@@ -1570,40 +1596,48 @@ export function ExportDialog({
     setRunRecord(admitted);
 
     try {
-      await onSubmit({
-        background: admitted.background,
-        bitDepth: admitted.bitDepth,
-        format: admitted.format,
-        ...(admitted.maxBytes !== undefined ? { maxBytes: admitted.maxBytes } : {}),
-        metadata: admitted.metadata ? { ...admitted.metadata } : undefined,
-        quality: admitted.quality,
-        scope: admitted.scope,
-        sourceExpectation: review.expectation,
-        targets: runTargets,
-      }, {
-        onProgress: (_completed, _total, currentIndex) => {
-          if (!ownsRun()) {
-            controller.abort();
-            return;
-          }
-          admitted = { ...admitted, activeIndex: currentIndex === null ? admitted.activeIndex : runIndices[currentIndex] ?? null };
-          setExportProgress({ completed: admitted.completed, total, activeIndex: admitted.activeIndex, singleFileName, stopRequested: controller.signal.aborted });
-          setRunRecord(admitted);
-        },
-        onDelivery: (index, delivery) => {
-          // Capture evidence before any React publication can reenter the host.
-          const targetIndex = runIndices[index];
-          if (targetIndex === undefined) return;
-          admitted = recordExportDelivery(admitted, targetIndex, delivery);
-          if (!ownsRun()) {
-            controller.abort();
-            return;
-          }
-          setExportProgress({ completed: admitted.completed, total, activeIndex: admitted.activeIndex, singleFileName, stopRequested: controller.signal.aborted });
-          setRunRecord(admitted);
-        },
-        signal: controller.signal,
-      });
+      // A file over the largest size, or too long for its format, does not keep back the ones after it.
+      for (let batch: readonly number[] = runIndices; batch.length > 0;) {
+        const sending = batch;
+        await onSubmit({
+          background: admitted.background,
+          bitDepth: admitted.bitDepth,
+          format: admitted.format,
+          ...(admitted.maxBytes !== undefined ? { maxBytes: admitted.maxBytes } : {}),
+          metadata: admitted.metadata ? { ...admitted.metadata } : undefined,
+          quality: admitted.quality,
+          scope: admitted.scope,
+          sourceExpectation: review.expectation,
+          targets: sending.map((index) => admitted.targets[index]!),
+        }, {
+          onProgress: (_completed, _total, currentIndex) => {
+            if (!ownsRun()) {
+              controller.abort();
+              return;
+            }
+            admitted = { ...admitted, activeIndex: currentIndex === null ? admitted.activeIndex : sending[currentIndex] ?? null };
+            setExportProgress({ completed: admitted.completed, total, activeIndex: admitted.activeIndex, singleFileName, stopRequested: controller.signal.aborted });
+            setRunRecord(admitted);
+          },
+          onDelivery: (index, delivery) => {
+            // Capture evidence before any React publication can reenter the host.
+            const targetIndex = sending[index];
+            if (targetIndex === undefined) return;
+            admitted = recordExportDelivery(admitted, targetIndex, delivery);
+            if (!ownsRun()) {
+              controller.abort();
+              return;
+            }
+            setExportProgress({ completed: admitted.completed, total, activeIndex: admitted.activeIndex, singleFileName, stopRequested: controller.signal.aborted });
+            setRunRecord(admitted);
+          },
+          signal: controller.signal,
+        });
+        const stopped = sending.findIndex((index) => admitted.files[index]!.status !== 'download-requested');
+        batch = stopped >= 0 && ownsRun() && !controller.signal.aborted && isExportRefusalReason(admitted.files[sending[stopped]!]!.reason)
+          ? sending.slice(stopped + 1) : [];
+      }
+      rememberExportRun(admitted, review.summary.documentName, review.expectation.replacementEpoch, { askedScale: limitAskedScale, wantedQuality });
       if (!ownsRun()) return;
 
       const storageFullFile = admitted.files.find(
@@ -1620,11 +1654,12 @@ export function ExportDialog({
                 : EXPORT_WORKSPACE_COPY.retainedHint;
         // A plain failure leads with what happened; a stop, a recovery choice or a source change keeps its own reason.
         const plainFailure = reason === EXPORT_WORKSPACE_COPY.retainedHint && !controller.signal.aborted;
+        const refused = admitted.files.find((file) => file.status !== 'download-requested' && file.decision !== 'omit' && isExportRefusalReason(file.reason));
         const message = plainFailure
           ? exportBatchFailureMessage(
-            Math.max(1, total - admitted.completed), total, admitted.completed, singleFileName,
+            Math.max(1, total - admitted.completed), total, admitted.completed, singleFileName ?? refused?.fileName ?? null,
             admitted.files.some((file) => file.reason === EXPORT_DELIVERY_COPY.stalled),
-            admitted.files.map((file) => file.reason).find(isExportRefusalReason))
+            refused?.reason)
           : exportBatchOutcomeMessage(admitted.completed, total, reason);
         setExportError(message);
         setExportErrorStorageFull(!sourceChanged && storageFullFile !== undefined);
@@ -2110,6 +2145,7 @@ export function ExportDialog({
                   <ExportQuickPresetChips
                     active={activeQuickPresetId} disabled={exporting || !sourceCurrent} last={lastPreset}
                     dimensions={(preset) => {
+                      if (preset.files) return countNoun(preset.files.length, 'file');
                       const options = documentWidth && documentHeight ? presetFileOptions(preset) : null;
                       const size = options && exportEncodedSize(documentWidth!, documentHeight!, options);
                       return size && dimensionText(size.width, size.height, '');
@@ -2262,6 +2298,7 @@ export function ExportDialog({
                   <ExportQueuePanel {...queuePanel} simple />
                 </div>
                 <ExportByteLimitPanel bytes={shownSize && sizeKnown ? shownSize.bytes : null} busy={sizeFit.busy} disabled={exporting}
+                  others={byteLimitOthers}
                   draft={byteLimitDraft} error={byteLimit.error} fit={sizeFit.fit} maxBytes={byteLimit.maxBytes} onDraftChange={setByteLimitDraft}
                   onFit={sizeFit.follow} percent={usesQuality ? Math.round(exportQuality * 100) : null} />
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-hairline pt-2">

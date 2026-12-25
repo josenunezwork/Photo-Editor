@@ -46,6 +46,6 @@ describe('a mending stroke that follows edges', () => {
   it('ends, and takes the whole ring, where the photo has no edge', () => {
     // A slow ramp gives every way nearly the same cost, which once kept the search going for ever.
     const mend = mendWith((x) => [100 + x / 4, 100 + x / 5, 100 + x / 6]);
-    expect([at(mend, 26), at(mend, 36), at(mend, 46), at(mend, 80)]).toEqual([0, 0, 0, 1]);
+    expect([at(mend, 20), at(mend, 36), at(mend, 52), at(mend, 80)]).toEqual([0, 0, 0, 1]);
   });
 });
