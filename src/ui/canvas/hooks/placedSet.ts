@@ -35,13 +35,15 @@ export function settlePlacedSet({ cells, layerIds, ...set }: PlacedSet): void {
   const { document, history } = store;
   if (document?.id !== set.start.id || layerIds.length === 0 || !layerIds.every((id) => document.layers.some((layer) => layer.id === id))) return;
   // An edit made while the files loaded has closed the step: the photos stay where they are.
-  if (layerIds.length < cells.length && history.undoStack.at(-1)?.coalesceKey === set.coalesceKey) {
-    const closed = placementCells(document, layerIds.length);
+  if (cells.length > 1 && history.undoStack.at(-1)?.coalesceKey === set.coalesceKey) {
+    const closed = layerIds.length < cells.length ? placementCells(document, layerIds.length) : [];
     const layers = document.layers.map((layer) => {
       const cell = closed[layerIds.indexOf(layer.id)];
       return cell ? { ...layer, ...sizeAndOffset(cellPlacement(layerSourceSize(layer), cell)) } : layer;
     });
-    store.commitDocumentChange(setLabel(layerIds.length), document, replaceLayers(document, layers, document.activeLayerId), setHistory({ ...set, cells, layerIds }));
+    // Also with no gap to close: this last part of the step is what tells Redo to select them all.
+    store.commitDocumentChange(setLabel(layerIds.length), document, replaceLayers(document, layers, layerIds.at(-1)!),
+      { ...setHistory({ ...set, cells, layerIds }), selectedLayerIdsAfter: layerIds });
   }
   if (layerIds.length > 1) useEditorStore.getState().setLayerSelection(layerIds, layerIds.at(-1));
 }

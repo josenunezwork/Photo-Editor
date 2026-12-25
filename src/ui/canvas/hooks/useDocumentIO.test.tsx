@@ -630,6 +630,7 @@ describe('useDocumentIO', () => {
     expect(count()).toBe(0);
     useEditorStore.getState().redo();
     expect(count()).toBe(2);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(set.layerIds);
     useEditorStore.getState().setDocument(null);
   });
 

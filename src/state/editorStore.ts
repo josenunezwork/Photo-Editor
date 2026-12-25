@@ -573,6 +573,8 @@ export interface DocumentMutationOptions {
   readonly recipeMintWitness?: HistoryRecipeMintWitnessV1;
   /** Trusted local origin for the one mask this command creates from an area. */
   readonly maskOrigin?: MaskOrigin;
+  /** Exact layer selection published with the completed document and restored by Redo. */
+  readonly selectedLayerIdsAfter?: readonly string[];
 }
 
 /**
@@ -590,8 +592,6 @@ export interface CompletedDocumentResourceCommandOptions extends DocumentMutatio
   readonly disposeRetainedSnapshots?: () => void;
   /** Compatibility alias for a retained-command retirement hook. */
   readonly onRetire?: () => void;
-  /** Exact layer selection published with the completed document and restored by Redo. */
-  readonly selectedLayerIdsAfter?: readonly string[];
   /**
    * Checked restoration for this exact active History command, independently
    * of its initial isolation grant. Compensation restores and verifies the
@@ -5602,9 +5602,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const undoSelectedLayerIds = undoDocument === before ? beforeSelectedLayerIds : normalizeSelectedLayerIds(undoDocument, beforeSelectedLayerIds);
       const afterSelectedLayerIds = normalizeSelectedLayerIds(
         committedAfter,
-        committedAfter.activeLayerId === before.activeLayerId
-          ? beforeSelectedLayerIds
-          : committedAfter.activeLayerId ? [committedAfter.activeLayerId] : [],
+        options?.selectedLayerIdsAfter
+          ?? (committedAfter.activeLayerId === before.activeLayerId
+            ? beforeSelectedLayerIds
+            : committedAfter.activeLayerId ? [committedAfter.activeLayerId] : []),
       );
       const command: Command = {
         label,
