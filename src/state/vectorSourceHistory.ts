@@ -1,6 +1,7 @@
 import { createId, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import type { VectorContent } from '@/model/VectorContent';
+import { drawnOnPhoto, type RasterizedShape, type ShapeLayerGrowth } from '@/lib/vector/shapeSourcePlan';
 
 import type { LayerResourceBridge } from './layerResourceBridge';
 import { canChangeVectorTiles, prepareVectorTileChange, writeVectorTiles, type VectorDrawing, type VectorTileChange } from './vectorTileChange';
@@ -20,6 +21,8 @@ interface VectorEdit {
   /** The layer Undo returns to: `layer` itself, or the layer as it was when the drag began. */
   previousLayer: Layer;
   next: VectorContent;
+  /** The layer widened to `rect` of its present pixels, where `next` needs more room; `next` is counted from its corner. */
+  growth?: ShapeLayerGrowth | null;
   /** The document of `previousLayer` when that is an earlier one than the current document. */
   undoDocument?: Document;
 }
@@ -34,6 +37,16 @@ interface VectorSource {
   ownStep?: boolean;
 }
 
+/** The pixels' half of Rasterize; the shape's own are the drawn ones already. */
+export function rasterizedShapeReplay(bridge: () => LayerResourceBridge | null, before: Layer, { layer, rect }: RasterizedShape) {
+  if (!rect) return undefined;
+  const { w, h } = layerSourceSize(before);
+  return {
+    redo: () => { bridge()?.regridLayer?.(before, rect); },
+    undo: () => { bridge()?.regridLayer?.(layer, { x: -rect.x, y: -rect.y, w, h }); },
+  };
+}
+
 /**
  * Pixels for one shape edit and its Undo. With tile access only the changed tiles are drawn, kept and counted; a host
  * without it (none in the app itself) keeps a whole copy of the layer and is counted for one.
@@ -45,32 +58,61 @@ export function createVectorSourceHistory(ports: VectorSourceHistoryPorts) {
 
   const prepareTiles = (bridge: LayerResourceBridge, edit: VectorEdit): VectorSource | 'refused' | null => {
     if (!canChangeVectorTiles(bridge)) return null;
-    const { layer, next, undoDocument } = edit;
+    const { layer, next, growth, undoDocument } = edit;
     const rebased = undoDocument !== undefined && edit.previousLayer.vector !== layer.vector;
     const held = rebased ? tileChanges.get(edit.previousLayer) : undefined;
     const base = held && held.content === layer.vector ? held : null;
     const ownStep = rebased && !base;
     const previousLayer = ownStep ? layer : edit.previousLayer;
-    let change = prepareVectorTileChange({ bridge, drawing: ports.drawing, layer, next, base, stageId: createId('vector-stage'),
+    const drawnLayer = growth?.layer ?? layer;
+    const drawing = { ...ports.drawing, render: drawnOnPhoto(ports.drawing.render, drawnLayer) };
+    let change = prepareVectorTileChange({ bridge, drawing, layer, next, base, rect: growth?.rect, stageId: createId('vector-stage'),
       admit: (kept, working) => ports.admit(layer, kept, working, ownStep ? undefined : undoDocument) });
     if (!change) return 'refused';
     let applied = false;
+    const { w, h } = layerSourceSize(drawnLayer);
     // Replay holds one block at a time whatever the photo's size, so Undo is never refused for memory.
-    const write = (to: 'before' | 'after') => {
-      const live = ports.getBridge();
-      if (!live) return;
+    const current = () => {
       if (!change) throw new Error('Vector history pixels have been retired.');
-      writeVectorTiles(live, layer.id, applied ? change.steps : change.firstSteps, to);
+      return change;
+    };
+    const widen = (live: LayerResourceBridge, from: Layer, start: VectorTileChange['start'] | undefined) => {
+      if (start) live.regridLayer!(from, { x: -start.x, y: -start.y, w, h });
+    };
+    const narrow = (live: LayerResourceBridge, start: VectorTileChange['start'] | undefined) => {
+      if (start) live.regridLayer!(drawnLayer, start);
     };
     return {
       redo: () => {
-        write('after');
+        const live = ports.getBridge();
+        if (!live) return;
+        const { steps, firstSteps, start } = current();
+        // The first run starts from what the layer shows now, every later one from what Undo went back to.
+        const from = applied ? start : growth && { x: -growth.rect.x, y: -growth.rect.y, ...layerSourceSize(layer) };
+        widen(live, applied ? previousLayer : layer, from);
+        try {
+          writeVectorTiles(live, layer.id, applied ? steps : firstSteps, 'after');
+        } catch (error) {
+          narrow(live, from);
+          throw error;
+        }
         if (applied || !change) return;
         applied = true;
         change = { ...change, firstSteps: [] };
         tileChanges.set(previousLayer, change);
       },
-      undo: () => { write('before'); },
+      undo: () => {
+        const live = ports.getBridge();
+        if (!live) return;
+        const { steps, start } = current();
+        writeVectorTiles(live, layer.id, steps, 'before');
+        try {
+          narrow(live, start);
+        } catch (error) {
+          writeVectorTiles(live, layer.id, steps, 'after');
+          throw error;
+        }
+      },
       retire: () => {
         if (change && tileChanges.get(previousLayer) === change) tileChanges.delete(previousLayer);
         change = null;
@@ -136,7 +178,7 @@ export function createVectorSourceHistory(ports: VectorSourceHistoryPorts) {
         }
         try {
           if (bridge.copyLayerChecked(sourceId, beforeId) !== true) throw new Error('Vector source could not be retained exactly.');
-          const rendered = ports.drawing.render(nextLayer.vector, w, h);
+          const rendered = drawnOnPhoto(ports.drawing.render, nextLayer)(nextLayer.vector, w, h);
           const pixels = new Uint8Array(rendered.buffer, rendered.byteOffset, rendered.byteLength);
           afterPixels = pixels.byteLength === pixels.buffer.byteLength ? pixels : pixels.slice();
           installAfter(bridge, nextLayer, afterPixels);
