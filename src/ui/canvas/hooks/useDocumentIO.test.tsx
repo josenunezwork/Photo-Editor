@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { imageResizeWarning } from '@/lib/image/imageOpenCopy';
 import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
@@ -1918,6 +1919,37 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useEditorStore.getState().document).toBe(target);
     expect(dispose).toHaveBeenCalledWith(sourceSession);
     expect(showToast).toHaveBeenCalledWith(IO_COPY.closedCleanup, 'error');
+  });
+
+  it.each([true, false])('makes room for the next photo with the one being closed, or keeps that one whole (room without it: %s)', async (roomWithoutIt) => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const target = createBlankDocument(8, 8, 'Target');
+    useEditorStore.getState().setDocument(target, { dirty: false });
+    const targetSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), sessionTab('target', targetSession)], 'source');
+    vi.spyOn(sessionRecovery, 'cleanupRecoveryCheckpoint').mockResolvedValue({ outcome: 'cleared', witness: null });
+    const closing = source.layers[0]!.id;
+    const next = target.layers[0]!.id;
+    const stored = new Set([next]);
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = { invalidate: vi.fn(), resources: {
+      pageLayerResource: vi.fn(async (id: string) => { stored.add(id); return true; }),
+      hydrateLayerResource: vi.fn(async (id: string) => {
+        if (id === next && !(roomWithoutIt && stored.has(closing))) throw new TextureRefusedError('The graphics card has room for one photo.');
+        stored.delete(id);
+      }),
+      isLayerResourcePaged: (id: string) => stored.has(id),
+    } } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await result.current.closeDocumentTab('source');
+
+    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(roomWithoutIt ? ['target'] : ['source', 'target']);
+    expect(useEditorStore.getState().document?.id).toBe(roomWithoutIt ? target.id : source.id);
+    expect(stored.has(roomWithoutIt ? next : closing)).toBe(false);
+    expect(ports.showToast).toHaveBeenCalledTimes(roomWithoutIt ? 0 : 1);
   });
 
   it.each(['red', 'green', 'blue'] as const)('retains a %s-only paint target across tab switches', async (channel) => {
