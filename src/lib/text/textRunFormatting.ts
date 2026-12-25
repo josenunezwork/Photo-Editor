@@ -38,16 +38,16 @@ export function textFormatRangeFailure(content: string, range: TextFormatRange):
   return boundaries.has(range.start) && boundaries.has(range.end) ? null : 'non-grapheme-boundary';
 }
 
+export const TEXT_FORMAT_LIMITS = { fontSize: [6, 2000], fontStretch: [50, 200], fontWeight: [1, 1000], letterSpacing: [-20, 80] } as const;
+
 function validPatch(style: TextFormatPatch): boolean {
   return Object.entries(style).every(([key, value]) => {
     switch (key) {
       case 'color': return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
       case 'fontFamily': return typeof value === 'string' && value.trim().length > 0;
       case 'bold': case 'italic': return typeof value === 'boolean';
-      case 'fontSize': return typeof value === 'number' && Number.isFinite(value) && value >= 6 && value <= 2000;
-      case 'fontWeight': return typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 1000;
-      case 'fontStretch': return typeof value === 'number' && Number.isFinite(value) && value >= 50 && value <= 200;
-      case 'letterSpacing': return typeof value === 'number' && Number.isFinite(value) && value >= -20 && value <= 80;
+      case 'fontSize': case 'fontWeight': case 'fontStretch': case 'letterSpacing':
+        return typeof value === 'number' && Number.isFinite(value) && value >= TEXT_FORMAT_LIMITS[key][0] && value <= TEXT_FORMAT_LIMITS[key][1];
       default: return false;
     }
   });
@@ -102,6 +102,24 @@ export function formatTextRuns(text: TextContent, range: TextFormatRange, change
     return !previous || run.start !== previous.start || run.end !== previous.end || !stylesEqual(run.style, previous.style);
   });
   return { ok: true, changed, text: changed ? { ...text, runs: result.length ? result : undefined } : text };
+}
+
+/**
+ * Each letter's style made from the one it has now, so large and small letters change side by side. Without a range that
+ * is the layer's own style, and the same fields wherever letters have their own.
+ */
+export function formatEachTextRun(text: TextContent, range: TextFormatRange | null, each: (style: ResolvedRunStyle) => TextFormatPatch): TextRunFormatResult {
+  let result: TextRunFormatResult = { ok: true, changed: false, text };
+  for (const span of partition(text, range ?? { start: 0, end: text.content.length })) {
+    if (range && (span.start < range.start || span.end > range.end)) continue;
+    const style = Object.fromEntries(Object.entries(each(resolveRunStyle(text, span.style)))
+      .filter(([key]) => range || span.style[key as TextFormatField] !== undefined)) as TextFormatPatch;
+    if (Object.keys(style).length === 0) continue;
+    const next = formatTextRuns(result.text, span, { kind: 'patch', style });
+    if (!next.ok) return next;
+    result = { ...next, changed: result.changed || next.changed };
+  }
+  return range ? result : { ok: true, changed: true, text: { ...result.text, ...each(resolveRunStyle(text, undefined)) } };
 }
 
 export function summarizeTextFormat(text: TextContent, range: TextFormatRange): TextFormatSummary {

@@ -16,7 +16,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['document-info', 'show-in-finder', 'duplicate-document', 'review-recovery-checkpoints', 'close-document', 'close-all'],
   ],
   Edit: [
-    ['Cut Pixels at Scale', 'Copy Composite at Scale'],
+    ['copy-merged', 'Cut Pixels at Scale', 'Copy Merged at Scale'],
     ['free-transform', 'Fill & Retouch'],
     ['Color Palette', 'Share Details'],
     ['clear-history'],

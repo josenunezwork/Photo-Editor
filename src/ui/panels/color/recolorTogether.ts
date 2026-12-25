@@ -8,9 +8,35 @@ import { useEditorStore } from '@/state/editorStore';
 import { createTextSourceHistory } from '@/state/textSourceHistory';
 import { createVectorSourceHistory } from '@/state/vectorSourceHistory';
 
-interface LayerPixels { readonly redo: () => void; readonly undo: () => void; readonly retire: () => void; readonly bytes: number; readonly backupIds: readonly string[] }
+/** One layer's pixels in both colors. A text looks itself up in the document on the canvas, so each run is told which that is. */
+interface LayerPixels {
+  readonly redo: (shown: Document) => void;
+  readonly undo: (shown: Document) => void;
+  readonly retire: () => void;
+  readonly bytes: number;
+  readonly backupIds: readonly string[];
+}
 
-const inTurn = (steps: readonly (() => void)[]) => () => { for (const step of steps) step(); };
+/** One that cannot go back must not keep the others in the wrong color. */
+function putBack(steps: readonly LayerPixels[], way: 'redo' | 'undo', shown: Document): void {
+  for (const step of steps) {
+    try { step[way](shown); } catch { continue; }
+  }
+}
+
+/** Every layer or none: when one is refused the document stays as it was, so the pixels already changed go back to it. */
+function runAll(steps: readonly LayerPixels[], way: 'redo' | 'undo', shown: Document): void {
+  const done: LayerPixels[] = [];
+  try {
+    for (const step of steps) {
+      step[way](shown);
+      done.unshift(step);
+    }
+  } catch (error) {
+    putBack(done, way === 'redo' ? 'undo' : 'redo', shown);
+    throw error;
+  }
+}
 
 /**
  * Several texts and shapes changed in one History step, with the pixels of each. The store's own text and shape edits
@@ -51,17 +77,17 @@ export function recolorTogether(label: string, before: Document, colored: Readon
       renderCurrent: () => undefined,
       admit: (keptBytes, _perPixel, workingBytes = 0) => admit(keptBytes, workingBytes),
     });
-    return { redo: () => source.redo(before, after), undo: () => source.undo(before, after), retire: source.retire,
+    return { redo: shown => source.redo(shown, after), undo: shown => source.undo(before, shown), retire: source.retire,
       bytes: source.memoryBytes ?? 0, backupIds: [beforeId] };
   };
 
   const done: LayerPixels[] = [];
   const takeBack = () => {
-    for (const pixels of done.splice(0).reverse()) {
-      try { pixels.undo(); } finally {
-        pixels.retire();
-        for (const id of pixels.backupIds) resourceBridge.disposeBackup(id);
-      }
+    const changed = done.splice(0).reverse();
+    putBack(changed, 'undo', before);
+    for (const { backupIds, retire } of changed) {
+      retire();
+      for (const id of backupIds) resourceBridge.disposeBackup(id);
     }
   };
   try {
@@ -70,15 +96,16 @@ export function recolorTogether(label: string, before: Document, colored: Readon
       if (!next) continue;
       const pixels = pixelsOf(layer, next);
       if (!pixels) { takeBack(); return false; }
-      pixels.redo();
+      pixels.redo(before);
       done.push(pixels);
     }
     if (store.getState().document !== before || store.getState().history !== history) { takeBack(); return false; }
     const steps = [...done];
+    const lastFirst = [...done].reverse();
     const witness = store.getState().commitCompletedDocumentResourceCommand(label, before, after,
-      inTurn(steps.map(step => step.redo)), inTurn(steps.map(step => step.undo).reverse()),
+      () => runAll(steps, 'redo', before), () => runAll(lastFirst, 'undo', after),
       steps.flatMap(step => step.backupIds), steps.reduce((sum, step) => sum + step.bytes, 0),
-      { onRetire: inTurn(steps.map(step => step.retire)) });
+      { onRetire: () => { for (const { retire } of steps) retire(); } });
     if (!witness) takeBack();
     return witness !== null;
   } catch {

@@ -1,6 +1,5 @@
 import { useId, useRef } from 'react';
 import { Sparkles } from '@/ui/icons/startupIcons';
-import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -75,7 +74,7 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
       <ol className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill" aria-describedby={`${id}-capture-state`}>
         {review.rows.map(row => <li key={row.id} className="px-3 py-1.5">
           <Checkbox checked={review.included.has(row.id)} className="w-full" disabled={!row.node || Boolean(review.candidate) || writing}
-            label={<span className="block min-w-0 break-words">{hasOp(row.type) ? opDisplayLabel(row.type) : row.type}
+            label={<span className="block min-w-0 break-words">{row.name}
               {lookCaptureState(row.enabled, row.strength) ? <span className="ml-2 text-[11px] text-secondary">{lookCaptureState(row.enabled, row.strength)}</span> : null}
               {row.exclusion ? <span className="block text-[11px] text-secondary">{LOOK_EXCLUSION_COPY[row.exclusion]}</span> : null}
             </span>}

@@ -1,4 +1,4 @@
-import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
+import { effectName } from '@/lib/effect/effectName';
 import { blendModeOptionGroupsForLayerType } from '@/lib/shell/blendModeOptions';
 import { countNoun, percentText } from '@/lib/shell/copyFormat';
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
@@ -29,7 +29,7 @@ function belongings(document: Document, group: Layer, inside: ReadonlySet<string
     .find((entry) => entry.value === group.blendMode)?.label ?? group.blendMode;
   return [
     ...(group.hasMask ? [off('mask', group.maskEnabled)] : []),
-    ...group.effects.map((effect) => off(hasOp(effect.type) ? opDisplayLabel(effect.type) : effect.type, effect.enabled)),
+    ...group.effects.map((effect) => off(effectName(effect), effect.enabled)),
     ...group.styles.map((style) => off(LAYER_STYLE_LABELS[style.type] ?? style.type, style.enabled)),
     ...(group.opacity !== 1 ? [percentText(group.opacity) + ' opacity'] : []),
     ...(group.blendMode !== 'pass-through' && (group.blendMode !== 'normal' || mixesOnItsOwn(document, group, inside))

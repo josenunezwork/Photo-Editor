@@ -52,7 +52,7 @@ export function filterTitle(label: string): string {
 const ESSENTIALS_PALETTE_ONLY_LABELS = new Set([
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
   'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Try Sample', 'Samples',
-  'Cut Pixels at Scale', 'Copy Composite at Scale', 'Share Details', 'Color Palette',
+  'Cut Pixels at Scale', 'Copy Merged at Scale', 'Share Details', 'Color Palette',
 ]);
 
 function essentialsPaletteOnlyRow(label: string): boolean {

@@ -10,7 +10,10 @@ import {
 } from '@/state/editorStore';
 
 import { beginAsyncRawTextureTilePairCapture } from '@/engine/gl/rawTextureTileSnapshot';
+import { paintWithinTransparencyLock } from '@/state/transparencyLock';
 import { createFakeReadbackGl } from '@/test/fakeReadbackGl';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { commitFill, openFillPreview } from '@/ui/dialogs/fillPaint';
 
 import { fullLayerHistoryBytes } from './regionTileHistory';
 import { applySelectionEdit } from './selectionEdit';
@@ -61,7 +64,7 @@ function setup() {
     keepUnchanged,
     onApplied: vi.fn(),
   });
-  return { apply, capture, commit, compare, dispose, draw, restore, start, syncCapture };
+  return { apply, bridge, capture, commit, compare, dispose, draw, restore, start, syncCapture };
 }
 
 afterEach(() => {
@@ -347,5 +350,29 @@ describe('selection edit history', () => {
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(compare).not.toHaveBeenCalled();
     expect(commit).not.toHaveBeenCalled();
+  });
+});
+
+describe('Fill on a layer with locked transparent pixels', () => {
+  it('leaves clear areas clear on the photo and in the step, also after Preserve transparency was on for a while', () => {
+    const { bridge } = setup();
+    let kept = 0;
+    const keep = <T>(run: () => T): T => { kept += 1; return run(); };
+    const draw = () => true;
+    const blank = createBlankDocument(8, 8);
+    useEditorStore.setState({
+      document: { ...blank, layers: blank.layers.map((layer) => ({ ...layer, transparencyLocked: true })) },
+      resourceBridge: {
+        ...bridge, duplicateLayer: vi.fn(),
+        ...paintWithinTransparencyLock({ applyCoverage: draw, applyCoverageRegion: draw, applyGpuBrushDabs: draw, applyGpuCloneDabs: draw, applySelectionCoverage: draw }, keep),
+      } as LayerResourceBridge,
+    });
+    const fill = { blend: 'multiply', color: '#808080', opacity: 100, preserveTransparency: false } as const;
+    // The dialog read this for the switch, and still hands it over with the switch off.
+    const alpha = new Float32Array(64);
+    const preview = openFillPreview(() => ({ code: 'shown', leaseToken: 'lease' }) as ReturnType<CanvasActions['previewTransientDocument']>)!;
+    expect([preview.show(fill, alpha), kept]).toEqual([true, 1]);
+    commitFill(fill, alpha, 'Fill with color', () => undefined);
+    expect(kept).toBe(2);
   });
 });

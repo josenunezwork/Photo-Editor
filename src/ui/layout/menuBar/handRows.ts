@@ -21,6 +21,14 @@ export function transformAgainRows(actions: Actions): DropdownItem[] {
   ];
 }
 
+/** Copy brings the chosen layers along; this one is the way to a flat picture of them all. */
+export function copyMergedRow(actions: Actions, hasDocument: boolean): DropdownItem {
+  return {
+    commandId: 'editor.edit.copy-merged', label: 'Copy Merged', sideEffect: 'external', disabled: !hasDocument,
+    disabledReason: 'Open or create a document first', onSelect: () => actions?.copyCompositeToClipboard(),
+  };
+}
+
 export function pasteIntoRow(actions: Actions, hasDocument: boolean, hasSelection: boolean): DropdownItem {
   return {
     commandId: 'editor.edit.paste-into', label: 'Paste Into Selection', sideEffect: 'external', disabled: !hasSelection,

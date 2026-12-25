@@ -80,7 +80,6 @@ import {
   effectSettingsReuseOnDemandChunkRoot,
   exportDeliveryReviewOnDemandChunkRoot,
   historyReturnOnDemandChunkRoot,
-  layerAlignmentOnDemandChunkRoot,
   channelMixerReviewOnDemandChunkRoot,
   libraryVersionReviewOnDemandChunkRoot,
   savedSelectionManagementOnDemandChunkRoot,
@@ -384,7 +383,6 @@ function hostedArtifactPostBuild() {
         effectSettingsReuse: emittedFiles(resolve(dist, 'effect-settings-reuse-lazy')),
         exportDeliveryReview: emittedFiles(resolve(dist, 'export-delivery-review-lazy')),
         historyReturn: emittedFiles(resolve(dist, 'history-return-lazy')),
-        layerAlignment: emittedFiles(resolve(dist, 'layer-alignment-lazy')),
         channelMixerReview: emittedFiles(resolve(dist, 'channel-mixer-review-lazy')),
         libraryVersionReview: emittedFiles(resolve(dist, 'library-version-review-lazy')),
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
@@ -1429,7 +1427,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'effect-settings-reuse', match: 'prefix', path: 'src/ui/panels/effect-settings-reuse-lazy/' },
   { chunk: 'export-delivery-review', match: 'prefix', path: 'src/ui/dialogs/export-delivery-review-lazy/' },
   { chunk: 'history-return', match: 'prefix', path: 'src/ui/panels/history-return-lazy/' },
-  { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
@@ -1658,6 +1655,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'menu-rare-layer-carry', match: 'exact', path: 'src/ui/canvas/layerCarrySession.ts' },
   { chunk: 'menu-rare-layer-carry', match: 'exact', path: 'src/ui/canvas/layerCarryCopy.ts' },
   { chunk: 'menu-rare-layer-carry', match: 'exact', path: 'src/ui/canvas/hooks/copyLayersBetweenPhotos.ts' },
+  { chunk: 'menu-rare-layer-carry', match: 'exact', path: 'src/ui/canvas/hooks/pasteCopiedLayers.ts' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/GradientLineOverlay.tsx' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/gradientLineCopy.ts' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/geometry/gradientLine.ts' },
@@ -2530,8 +2528,6 @@ export function emittedChunkFileName(chunkName: string): string {
   if (historyReturnRoot) return `${historyReturnRoot}/[name]-[hash].js`;
   const paletteExtractionRoot = paletteExtractionOnDemandChunkRoot(chunkName);
   if (paletteExtractionRoot) return `${paletteExtractionRoot}/[name]-[hash].js`;
-  const layerAlignmentRoot = layerAlignmentOnDemandChunkRoot(chunkName);
-  if (layerAlignmentRoot) return `${layerAlignmentRoot}/[name]-[hash].js`;
   const channelMixerReviewRoot = channelMixerReviewOnDemandChunkRoot(chunkName);
   if (channelMixerReviewRoot) return `${channelMixerReviewRoot}/[name]-[hash].js`;
   const effectColorReviewRoot = effectColorReviewOnDemandChunkRoot(chunkName);

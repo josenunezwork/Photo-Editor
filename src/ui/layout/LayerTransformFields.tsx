@@ -252,7 +252,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           value={size.w / original.w * 100} // eslint-disable-line display/rounded-percent -- the field rounds what it shows
         />
       </div>
-      {layer.quad || mode === 'distort' ? inline ? <Popover.Root>
+      {layer.quad || mode !== 'scale' ? inline ? <Popover.Root>
         <Popover.Trigger className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover">{copy.cornerDisclosure}</Popover.Trigger>
         <Popover.Portal>
           <Popover.Content aria-label={copy.cornerDisclosure} collisionPadding={8} className="z-dialog w-[270px] rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in" sideOffset={6}>

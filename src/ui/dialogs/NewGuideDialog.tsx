@@ -7,6 +7,7 @@ import { GUIDE_LAYOUT_MAX_PARTS, guideLayoutLines, type GuideLayout, type GuideL
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { DialogButtons, Dialog, DraftNumberInput, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { Margins } from '@/ui/icons/glyphs/place';
 import type { GuideOrientation } from '@/model/Guide';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -80,6 +81,10 @@ const LAYOUT_FIELDS = [
   { key: 'margin', label: 'Margin', max: 16_384, min: 0, unit: 'px' },
   { key: 'gutter', label: 'Gutter', max: 16_384, min: 0, unit: 'px' },
 ] as const;
+const MARGIN_FIELD = LAYOUT_FIELDS.filter(({ key }) => key === 'margin');
+/** One line along each side of the page; until a figure is typed they stand a twentieth of the shorter side in. */
+const marginsOf = (margin: number): GuideLayout => ({ columns: 1, gutter: 0, margin, rows: 1 });
+const STARTING_MARGIN = 1 / 20;
 
 /** The guides being set, on the photo itself, where and as the canvas will draw them once added. */
 function GuidesOnPhoto({ documentHeight, documentWidth, lines }: { documentHeight: number; documentWidth: number; lines: readonly GuideLine[] }) {
@@ -120,13 +125,15 @@ function readGuidePosition(text: string, current: number, length: number | null)
   return share === null ? null : (share / 100) * length;
 }
 
-function GuideLayoutFields({ layout, onChange }: { layout: GuideLayout; onChange: (layout: GuideLayout) => void }) {
+function GuideLayoutFields({ fields = LAYOUT_FIELDS, layout, onChange }: {
+  fields?: readonly (typeof LAYOUT_FIELDS)[number][]; layout: GuideLayout; onChange: (layout: GuideLayout) => void;
+}) {
   /** The field being typed in keeps its committed figure; the picture already shows the new one. */
   const [held, setHeld] = useState<{ key: keyof GuideLayout; value: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-      {LAYOUT_FIELDS.map(({ key, label, max, min, ...rest }) => (
+      {fields.map(({ key, label, max, min, ...rest }) => (
         <DraftNumberInput
           aria-label={label}
           key={key}
@@ -169,7 +176,7 @@ export function NewGuideDialog({
   onOrientationChange: (orientation: GuideOrientation) => void;
   onPositionChange: (position: number) => void;
   onSubmit: (position: number) => string | void;
-  /** Adds a whole grid of guides. Without it the dialog offers one guide only. */
+  /** Adds the four margins or a whole grid of guides. Without it the dialog offers one guide only. */
   onSubmitLayout?: (lines: readonly GuideLine[]) => string | void;
   open: boolean;
   orientation: GuideOrientation;
@@ -185,15 +192,19 @@ export function NewGuideDialog({
   const [notice, setNotice] = useState<string | null>(null);
   /** The position as typed so far, so the picture and its line move before Enter. */
   const [typed, setTyped] = useState<number | null>(null);
-  const [layoutOpen, setLayoutOpen] = useState(false);
-  const [layout, setLayout] = useState<GuideLayout>(STARTING_LAYOUT);
+  const [several, setSeveral] = useState<'margins' | 'layout' | null>(null);
+  const [grid, setGrid] = useState<GuideLayout>(STARTING_LAYOUT);
+  const [margin, setMargin] = useState<number | null>(null);
+  const layoutOpen = several !== null;
+  const layout = several === 'margins' ? marginsOf(margin ?? Math.round(Math.min(documentWidth ?? 0, documentHeight ?? 0) * STARTING_MARGIN)) : grid;
 
   useEffect(() => {
     if (!open) {
       setError(null);
       setNotice(null);
       setTyped(null);
-      setLayoutOpen(false);
+      setSeveral(null);
+      setMargin(null);
     }
   }, [open]);
 
@@ -250,16 +261,24 @@ export function NewGuideDialog({
               items={[
                 {
                   icon: <SeparatorVertical aria-hidden="true" className="h-3.5 w-3.5" />,
+                  iconOnly: true,
                   label: 'Vertical',
                   value: 'vertical',
                 },
                 {
                   icon: <SeparatorHorizontal aria-hidden="true" className="h-3.5 w-3.5" />,
+                  iconOnly: true,
                   label: 'Horizontal',
                   value: 'horizontal',
                 },
                 ...(onSubmitLayout ? [{
+                  icon: <Margins aria-hidden="true" className="h-3.5 w-3.5" />,
+                  iconOnly: true,
+                  label: 'Margins',
+                  value: 'margins',
+                }, {
                   icon: <Grid3x3 aria-hidden="true" className="h-3.5 w-3.5" />,
+                  iconOnly: true,
                   label: 'Grid',
                   value: 'layout',
                 }] : []),
@@ -268,33 +287,39 @@ export function NewGuideDialog({
               onValueChange={(value) => {
                 setError(null);
                 setTyped(null);
-                setLayoutOpen(value === 'layout');
-                if (value === 'layout') {
+                const next = value === 'layout' || value === 'margins' ? value : null;
+                setSeveral(next);
+                if (next) {
                   setNotice(null);
                   return;
                 }
-                const next = value === 'horizontal' ? 'horizontal' : 'vertical';
-                const nextMaximum = next === 'vertical' ? documentWidth : documentHeight;
+                const axis = value === 'horizontal' ? 'horizontal' : 'vertical';
+                const nextMaximum = axis === 'vertical' ? documentWidth : documentHeight;
                 // A tall document switched to the short axis used to strand a
                 // position the dialog would then refuse to submit.
                 // The clamp says why, like a typed value that clamps.
                 if (nextMaximum !== null && position > nextMaximum) {
                   onPositionChange(nextMaximum);
                   setNotice(axisClampedNoticeText(
-                    next === 'vertical' ? 'X position' : 'Y position',
+                    axis === 'vertical' ? 'X position' : 'Y position',
                     position,
                     nextMaximum,
-                    next === 'vertical' ? 'width' : 'height',
+                    axis === 'vertical' ? 'width' : 'height',
                   ));
                 } else {
                   setNotice(null);
                 }
-                onOrientationChange(next);
+                onOrientationChange(axis);
               }}
-              value={layoutOpen ? 'layout' : orientation}
+              value={several ?? orientation}
             />
         </div>
-        {layoutOpen ? <GuideLayoutFields layout={layout} onChange={(next) => { setError(null); setLayout(next); }} /> : (
+        {several ? (
+          <GuideLayoutFields
+            fields={several === 'margins' ? MARGIN_FIELD : LAYOUT_FIELDS} key={several} layout={layout}
+            onChange={(next) => { setError(null); if (several === 'margins') setMargin(next.margin); else setGrid(next); }}
+          />
+        ) : (
         <div className="space-y-1.5">
           <div className="grid grid-cols-[84px_1fr] items-center gap-2" data-new-guide-row="position">
             <label className="text-[12px] text-secondary" htmlFor={positionId}>{axisLabel}</label>
