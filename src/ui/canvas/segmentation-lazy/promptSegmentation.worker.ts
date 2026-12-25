@@ -1,4 +1,5 @@
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';
+import { lookForPhotoThings } from './photoThingsLook';
 import { PromptSegmentationRuntime, promptUnavailableReason } from './promptSegmentationRuntime';
 import type { PromptFrame, PromptSegmentationReply, PromptSegmentationRequest } from './promptSegmentationProtocol';
 
@@ -60,7 +61,6 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
     }
     case 'things': {
       if (!runtime) { post({ id, kind: 'unavailable', reason: 'not-encoded' }); return; }
-      const { lookForPhotoThings } = await import('./photoThingsLook');
       const found = await lookForPhotoThings(runtime, people ??= new LocalSegmentationRuntime({ wasmUrl: request.wasmUrl }), request.sampleKey, signal);
       post({ id, kind: 'things', found }, found.things.flatMap(thing => [thing.alpha.buffer as ArrayBuffer, thing.picture.rgba.buffer as ArrayBuffer]));
       return;
