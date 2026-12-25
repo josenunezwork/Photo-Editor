@@ -3,6 +3,7 @@ import type { Document as PhotoDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { expandedLayerTreeIds } from '@/state/layerStateHelpers';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { setLayerCarryOpensPhoto, type LayerCarry, type LayerCarryActions, type LayerCarryDrag } from './layerCarry';
 import { LAYER_CARRY_COPY as COPY } from './layerCarryCopy';
 
@@ -235,12 +236,12 @@ export function openLayerCarry(drag: LayerCarryDrag, readActions: () => LayerCar
     window.removeEventListener('pointerup', onPointerUp, true);
     window.removeEventListener('pointercancel', giveUp, true);
     window.removeEventListener('blur', onBlur);
-    window.removeEventListener('keydown', onKeyDown, true);
+    removeKey();
   }
   const onBlur = (event: Event) => { if (event.target === window) giveUp(); };
 
   picture.hide();
-  window.addEventListener('keydown', onKeyDown, true);
+  const removeKey = addCanvasKeyListener(window, 'keydown', onKeyDown, { capture: true });
   if (drag.by === 'panel') {
     window.addEventListener('dragover', onDragOver, true);
     window.addEventListener('drop', onDrop, true);
