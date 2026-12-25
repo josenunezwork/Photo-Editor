@@ -205,7 +205,7 @@ describe('saved-Look digest coverage', () => {
       // An asset patch reaches only its check for a whole-photo operation, which it is not.
       [gi('sources/opSource')]: [gi('methodLocalOperations'), gi('operationDeviceSkill'), gi('operationRaster'), gi('compressionRepair'), gi('glareRepair'),
         gi('harmonizeAppearance'), gi('localFrameRunner'), gi('sources/fillSource'), 'src/lib/selection/subjectBackgroundColours.ts'],
-      [gi('layerProgramAdjustments')]: ['src/engine/ops/registry.ts', 'src/engine/ops/edgeSafeDetail.ts', 'src/engine/ops/curveMath.ts', 'src/engine/ops/studioLightField.ts', 'src/engine/ops/gaussianPyramid.ts'],
+      [gi('layerProgramAdjustments')]: ['src/engine/ops/registry.ts', 'src/engine/ops/areaLevels.ts', 'src/engine/ops/areaLightness.ts', 'src/engine/ops/edgeSafeDetail.ts', 'src/engine/ops/curveMath.ts', 'src/engine/ops/studioLightField.ts', 'src/engine/ops/gaussianPyramid.ts'],
       // For measuring a scene, which a Look's own masks replace.
       [gi('sceneModelAnalysis')]: ['src/tools/autoStraighten.ts', gi('recolorMaterial')],
     };

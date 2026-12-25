@@ -1,8 +1,11 @@
 {
   "lane": "mb-u5-roomlight",
   "files": [
-    "src/engine/ops/registry.ts"
+    "src/engine/ops/areaLevels.ts",
+    "src/engine/ops/areaLightness.ts",
+    "src/engine/ops/registry.ts",
+    "src/lib/automation/generalImage/layerProgramAdjustments.ts"
   ],
   "kind": "equivalent",
-  "reason": "Shadows-Highlights gained the hidden setting `stopsAtEdges`, and a reader for it. A saved Look holds no such setting, `createAdjustmentNode` does not add it, and the processor renderer does not read it, so every saved Look keeps its pixels."
+  "reason": "Shadows-Highlights gained the hidden setting `stopsAtEdges`, and only a node that carries it takes the new rule of the two added files. No saved Look carries it yet, and `createAdjustmentNode` does not add it. The older rule drew the same bytes before and after on parts of three photos, one of them cut out, at two radii each."
 }

@@ -1,4 +1,6 @@
-import { usesEdgeSafeDetail } from '@/engine/ops/registry';
+import { usesAreaStoppingAtEdges, usesEdgeSafeDetail } from '@/engine/ops/registry';
+import { type AreaLevels, areaLevels, areaLuminanceAt } from '@/engine/ops/areaLevels';
+import { areaGrid, areaReach } from '@/engine/ops/areaLightness';
 import { CLARITY_EPS, clarityGuideSigma, edgeSafeDetailLinear, linearLightness } from '@/engine/ops/edgeSafeDetail';
 import { buildCurveLut, colorParam, curveParam, gaussianHalfUnbounded, levelsParam } from '@/engine/ops/curveMath';
 import { exactGaussianDirectFits, gaussianPyramidPlan } from '@/engine/ops/gaussianPyramid';
@@ -1236,6 +1238,23 @@ function correctRegion(lab: Float64Array, mask: number, strength: number, weight
   }
 }
 
+/** The levels of lightness round `roi` that a shadows-highlights node with `stopsAtEdges: 1` goes by; null where the plain blur serves. */
+function areaLevelsRound(source: StepSource, roi: PixelRect, sigma: number): { readonly rect: PixelRect; readonly levels: AreaLevels } | null {
+  const whole = areaGrid(sigma, source.width, source.height);
+  if (!whole) return null;
+  const rect = padPixelRect(roi, source, areaReach(whole));
+  const grid = areaGrid(sigma, rect.width, rect.height, { x: rect.x, y: rect.y, fullWidth: source.width, fullHeight: source.height })!;
+  const { codes, values: { exactLinear: LIN, coverage: covers } } = source;
+  const levels = areaLevels(grid, rect.width, rect.height, (y, luminance, coverage) => {
+    let p = ((rect.y + y) * source.width + rect.x) * 4;
+    for (let i = 0; i < rect.width; i += 1, p += 4) {
+      luminance[i] = 0.22248840332 * LIN[codes[p]!]! + 0.71690368652 * LIN[codes[p + 1]!]! + 0.06060791016 * LIN[codes[p + 2]!]!;
+      coverage[i] = covers[codes[p + 3]!]!;
+    }
+  });
+  return { rect, levels };
+}
+
 /**
  * The editor's shadows-highlights shader: a Lab correction steered by the lightness of a blurred copy. Only the
  * blurred luminance is needed, so one blurred plane (and coverage, for a cut-out) stands in for the blurred photo.
@@ -1249,7 +1268,8 @@ function shadowsHighlightsKernel(node: AdjustmentNodeValue, source: StepSource, 
   const sigma = Math.max(0.1, Math.min(1500, radius <= 0 ? Math.min(source.width, source.height) * 0.05 : radius * spatialScale));
   const covered = !isOpaque(source);
   const planes = covered ? 2 : 1;
-  const blurred = editorBlurPlanes(source, roi, sigma, sigma, planes, (y, x, width, plane, coverage) => {
+  const area = usesAreaStoppingAtEdges(node.params) ? areaLevelsRound(source, roi, sigma) : null;
+  const blurred = area ? null : editorBlurPlanes(source, roi, sigma, sigma, planes, (y, x, width, plane, coverage) => {
     let p = (y * source.width + x) * 4;
     for (let i = 0; i < width; i += 1, p += 4) {
       const luminance = 0.22248840332 * LIN[codes[p]!]! + 0.71690368652 * LIN[codes[p + 1]!]! + 0.06060791016 * LIN[codes[p + 2]!]!;
@@ -1258,18 +1278,24 @@ function shadowsHighlightsKernel(node: AdjustmentNodeValue, source: StepSource, 
       if (coverage) coverage[i] = a;
     }
   });
+  let line = 0;
+  const areaY = (r: number, g: number, b: number, rx: number): number => {
+    if (area) {
+      const own = 0.22248840332 * LIN[r]! + 0.71690368652 * LIN[g]! + 0.06060791016 * LIN[b]!;
+      return areaLuminanceAt(area.levels, roi.x + rx - area.rect.x, line - area.rect.y, own);
+    }
+    const at = ((line - roi.y) * roi.width + rx) * planes;
+    const coverage = covered ? blurred![at + 1]! : 1;
+    return coverage > 1e-6 ? blurred![at]! / coverage : blurred![at]!;
+  };
   const lab = new Float64Array(3);
-  let row = 0;
   return {
     srgb: false,
     beginRow: docY => {
-      row = (docY - roi.y) * roi.width;
+      line = docY;
     },
     run: (r, g, b, rx, t) => {
-      const at = (row + rx) * planes;
-      const coverage = covered ? blurred[at + 1]! : 1;
-      const y = coverage > 1e-6 ? blurred[at]! / coverage : blurred[at]!;
-      const mask = 1 - (116 * labF(y) - 16) / 100;
+      const mask = 1 - (116 * labF(areaY(r, g, b, rx)) - 16) / 100;
       const doHighlights = highlights !== 0 && mask < 0.5;
       const doShadows = shadows !== 0 && mask > 0.5;
       if (!doHighlights && !doShadows) return false;
