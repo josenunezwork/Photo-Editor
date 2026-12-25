@@ -69,7 +69,8 @@ export function useMenuFilter({ active, home, onNone, rows, surface }: MenuFilte
     const node = active ? reads.current.surface() : null;
     if (!node) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      // Fading out after Escape it still has focus, but the next key is no longer for it.
+      if (event.isComposing || node.closest('[data-state="closed"]')) return;
       const typed = queryRef.current;
       const { offsetHeight: height, offsetWidth: width } = node;
       if (event.key === 'Backspace' && typed) change(event.metaKey || event.altKey || event.ctrlKey ? '' : typed.slice(0, -1));
