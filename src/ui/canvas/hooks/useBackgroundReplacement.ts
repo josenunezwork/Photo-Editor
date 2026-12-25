@@ -7,7 +7,7 @@ import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
-import type { PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
+import { cutOutOn, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import { registerShopReadyPort, type ShopReadyCutout } from '@/lib/shell/shopReadyState';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
@@ -15,11 +15,13 @@ import { hasPendingRasterCommit, useEditorStore, type LayerResourceBridge } from
 import type { CutoutDoubt, CutoutMend } from '@/tools/paint/cutoutMend';
 import type { ReviewedSubjectReceiver } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
 
+import { layersAtDocumentPoint } from './gestureGeometry';
 import type { useSubjectSelectionCommand } from './useSubjectSelectionCommand';
 
 type SubjectSelectionCommand = ReturnType<typeof useSubjectSelectionCommand>;
 
 const WHITE = '#ffffff';
+const WORKSPACE_ID = 'canvas-workspace';
 
 interface BackdropReview {
   readonly source: EditorDocument;
@@ -117,13 +119,31 @@ export function useBackgroundReplacement({
       const cutOut = findCutOutPhoto(source, compositorRef.current, showToast);
       if (cutOut) {
         const ground = groundUnder(source, cutOut.layer, compositorRef.current);
-        reviewBackdrop(source, ground && !ground.layer.locked ? { ...cutOut, ground: ground.layer } : cutOut, null, { color: ground?.color ?? WHITE, ground: ground?.color ?? null });
+        reviewBackdrop(source, ground && !ground.layer.locked ? { ...cutOut, ground: ground.layer } : cutOut, null, { color: ground?.color ?? WHITE, ground: ground?.fills ? ground.color : null });
       }
       if (cutOut !== undefined) return;
       if (source.selection?.bounds) accept(source, source.selection, null, null);
       else await selectSubject('subject', 'replace', true, { accept, action: BACKGROUND_REPLACEMENT_COPY.continue, backdrop: WHITE });
     } catch { showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'); }
   }, [compositorRef, editIsActive, receive, reviewBackdrop, selectSubject, showToast]);
+
+  // With the Move tool, a double-click on the plain ground under a cut-out opens its color.
+  useEffect(() => {
+    const press = (event: MouseEvent) => {
+      const { activeTool, document: source, hubOpen, viewport } = useEditorStore.getState();
+      const area = event.target instanceof HTMLCanvasElement || (event.target instanceof Element && event.target.id === WORKSPACE_ID)
+        ? event.target.closest(`#${WORKSPACE_ID}`)?.getBoundingClientRect() : undefined;
+      if (!area || !source || hubOpen || activeTool !== 'move' || event.defaultPrevented) return;
+      const point = { x: (event.clientX - area.left - viewport.panX) / viewport.zoom, y: (event.clientY - area.top - viewport.panY) / viewport.zoom };
+      const pressed = layersAtDocumentPoint(source, point, viewport.zoom)[0], cutOut = cutOutOn(source.layers, pressed);
+      if (!cutOut) return;
+      void import('../photoMask').then(({ groundUnder }) => {
+        if (useEditorStore.getState().document === source && groundUnder(source, cutOut, compositorRef.current)) void openBackgroundReplacement();
+      }).catch(() => showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'));
+    };
+    window.addEventListener('dblclick', press);
+    return () => window.removeEventListener('dblclick', press);
+  }, [compositorRef, openBackgroundReplacement, showToast]);
 
   /** From the backdrop back to the photo, with the color still behind it; the panel leads here again. */
   const mendBackdropCutout = useCallback(async () => {

@@ -26,6 +26,12 @@ export interface PhotoMaskTarget {
   readonly edges?: () => readonly CutoutEdge[];
 }
 
+/** The cut-out photo or group standing right on a pixel layer, or null. Whether that layer is a plain ground its pixels tell. */
+export function cutOutOn(layers: readonly Layer[], layer: Layer | null | undefined): Layer | null {
+  const next = layer?.type === 'raster' && !layer.text && !layer.vector && !layer.hasMask ? layers[layers.indexOf(layer) + 1] : undefined;
+  return next?.hasMask && next.maskEnabled && next.type !== 'adjustment' && next.parentId === layer?.parentId ? next : null;
+}
+
 /** The stack with `layer` masked, shared by the preview and the kept change so both show the same photo. */
 export function layersWithPhotoMask(layers: readonly Layer[], layer: Layer, hidden: readonly string[] = []): Layer[] {
   return layers.map((candidate) => (candidate === layer && !layer.hasMask

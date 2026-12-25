@@ -1,12 +1,12 @@
 import type { Compositor } from '@/engine/Compositor';
 import { byteRgbaToHex } from '@/lib/color/color';
-import { documentSelectionToSource } from '@/lib/layer/layerTransform';
+import { documentSelectionToSource, layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { layerHasPaint } from '@/lib/layer/layerContentBounds';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { layerShowsInSelection, maskedPhotoLayer, photoLayerSeen, photoMaskTarget } from '@/lib/selection/photoLayers';
 import { cutoutEdgeTiles, type CutoutEdgeTile } from '@/lib/selection/cutoutEdgeColor';
-import type { CutoutEdge, PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
+import { cutOutOn, type CutoutEdge, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { Document } from '@/model/Document';
 import type { MaskFill } from '@/model/EditorValueTypes';
 import { activeLayerOf, findLayerById, type Layer } from '@/model/Layer';
@@ -93,21 +93,25 @@ export function findPhotoMaskTarget(document: Document, subject: Selection, rend
 
 /** The photo when it is already cut out: `undefined` when it is not, null after saying that its lock is in the way. */
 export function findCutOutPhoto(document: Document, renderer: Compositor | null, refuse: Refuse): PhotoMaskTarget | null | undefined {
-  const layer = maskedPhotoLayer(document);
+  // The ground a person has picked stands for the cut-out on it.
+  const picked = cutOutOn(document.layers, activeLayerOf(document));
+  const layer = picked && groundUnder(document, picked, renderer) ? picked : maskedPhotoLayer(document);
   if (!layer) return undefined;
   if (!layerMaskEditLockedReason(document, layer)) return { layer, document, copiesBelow: [], edges: edgesOf(document, layer, null, renderer) };
   refuse(COPY.locked(layer.name), 'refused');
   return null;
 }
 
-/** The plain layer right under a cut-out and its one color, or null when something else lies there. */
-export function groundUnder({ layers }: Document, cutOut: Layer, renderer: Compositor | null): { layer: Layer; color: string } | null {
+/** The plain layer right under a cut-out, its one color and whether that fills the picture, or null when something else lies there. */
+export function groundUnder({ height, layers, width }: Document, cutOut: Layer, renderer: Compositor | null): { layer: Layer; color: string; fills: boolean } | null {
   const ground = layers[layers.indexOf(cutOut) - 1];
   if (!ground || ground.type !== 'raster' || ground.parentId !== cutOut.parentId || !ground.visible || ground.opacity !== 1
-    || ground.hasMask || ground.effects.length > 0) return null;
+    || ground.hasMask || ground.effects.length > 0 || ground.styles.length > 0 || ground.blendMode !== 'normal') return null;
   const data = renderer?.readLayerSampleSrgb(ground, 64)?.pixels.data;
   if (!data || data.length < 4 || data[3] !== 255 || data.some((value, at) => Math.abs(value - data[at % 4]!) > 1)) return null;
-  return { layer: ground, color: byteRgbaToHex(data, 0) };
+  const { x, y, w, h } = layerDocumentBounds(ground);
+  const fills = !ground.rotation && !ground.quad && x <= 0 && y <= 0 && x + w >= width && y + h >= height;
+  return { layer: ground, color: byteRgbaToHex(data, 0), fills };
 }
 
 /** Whether other pictures lie under a layer, and none of them is the same one: a masked copy blends into its own photo and keeps its edge. */
