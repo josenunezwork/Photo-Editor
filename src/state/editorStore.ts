@@ -56,7 +56,6 @@ import { createAnnotationSlice, type AnnotationSlice } from './slices/annotation
 import { createLayerPropertyDraftSlice, type LayerPropertyDraftSlice } from './slices/layerPropertyDraftSlice';
 import { createLayerStyleSlice, layerStyleTargetRefusal, type LayerStyleSlice } from './slices/layerStyleSlice';
 import { createLayerPlacementSlice, type LayerPlacementSlice } from './slices/layerPlacementSlice';
-import { createLayerAlignmentSlice, type LayerAlignmentSlice } from './slices/layerAlignmentSlice';
 import {
   createLayerMaskSlice,
   type LayerMaskSlice,
@@ -822,7 +821,7 @@ const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract alpha from selection',
 };
 
-export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -8426,9 +8425,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         options?.coalesceKey ? { coalesceKey: options.coalesceKey, undoDocument: options.undoDocument } : undefined,
       ),
     }), createLayerPlacementSlice({
-      get,
-      commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
-    }), createLayerAlignmentSlice({
       get,
       commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
     }), createLayerStyleSelectionSlice({

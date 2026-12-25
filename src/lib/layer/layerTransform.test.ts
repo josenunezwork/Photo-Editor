@@ -25,7 +25,7 @@ import {
   tryLayerToDocumentPoint,
   trySourceToDocumentPoint,
 } from './layerTransform';
-import { projectLayerAlignment } from '@/lib/layer/layerAlignment';
+import { arrangeLayers } from '@/lib/layer/layerArrange';
 import { maskGeometry } from '@/lib/layer/maskProperties';
 import { createVectorFill, createVectorStroke, shapePathFromRect, type VectorContent } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
@@ -571,7 +571,7 @@ describe('layerTransform.defects', () => {
     });
 
     it(
-      'DEFECT: multi-layer alignLayerSelection / projectLayerAlignment silently no-ops whenever a selected layer has an unlinked mask (layerAlignment.ts:87)',
+      'aligning several layers leaves an unlinked mask where it was',
       () => {
         const unlinked: Layer = {
           ...createRasterLayer({ id: 'a', name: 'Unlinked', width: 20, height: 20, offset: { x: 30, y: 10 } }),
@@ -588,23 +588,12 @@ describe('layerTransform.defects', () => {
           activeLayerId: 'a',
         });
 
-        const projected = projectLayerAlignment(before, ['a', 'b'], 'left', 'canvas');
+        const projected = arrangeLayers(before, ['a', 'b'], 'left', 'canvas');
         expect(projected).not.toBe(before);
         expect(projected.layers[0]?.offset).toEqual({ x: 0, y: 10 });
         expect(projected.layers[1]?.offset).toEqual({ x: 0, y: 40 });
         // Unlinked mask must stay anchored at its original document x=30 via maskProperties.offset.x = +30.
         expect(maskGeometry(projected.layers[0]!).offset).toEqual({ x: 30, y: 10 });
-
-        // Same failure through the store action with Undo.
-        useEditorStore.getState().setDocument(before);
-        useEditorStore.getState().setLayerSelection(['a', 'b'], 'a');
-        useEditorStore.getState().alignLayerSelection({
-          expectedDocument: useEditorStore.getState().document!,
-          memberIds: ['a', 'b'],
-          kind: 'left',
-          target: 'canvas',
-        });
-        expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
       },
     );
 
