@@ -10,6 +10,7 @@ import { LAYER_DUPLICATE_COPY } from '@/ui/dialogs/layerDuplicateCopy';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
+import { badgeCopies, chosenBadges, loadBadgeCopies } from '@/state/copiedBadges';
 import { commandPublishedForDocument, documentsSharePublishedLineage, useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import type { LayerDuplicateOutcome, LayerDuplicateSettlementInspector } from '@/ui/dialogs/layerDuplicateReviewModel';
@@ -359,8 +360,15 @@ export function useLayerDuplicateWorkflow() {
     const includeSelection = options.includeSelection ?? false;
     // The copy lands above the source's whole clipping stack, so no other layer changes its base: nothing to ask, Undo takes it back.
     if (!options.options) {
-      before.duplicateActiveLayer({}, includeSelection);
-      announceCopy(before, useEditorStore.getState());
+      const copy = () => {
+        const now = useEditorStore.getState();
+        if (now.document?.id !== document.id || now.hubOpen) return;
+        const badges = chosenBadges(now, includeSelection), code = badgeCopies();
+        if (badges && code) code.duplicateBadges(badges); else now.duplicateActiveLayer({}, includeSelection);
+        announceCopy(now, useEditorStore.getState());
+      };
+      // A second press while this loads waits behind the first, and copies the copy.
+      if (chosenBadges(before, includeSelection) && !badgeCopies()) void loadBadgeCopies().then(copy); else copy();
       return;
     }
     const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]');

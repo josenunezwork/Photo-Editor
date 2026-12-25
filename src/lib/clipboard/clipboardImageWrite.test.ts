@@ -64,6 +64,19 @@ it('reports why a picture was not prepared, copies nothing, and pastes the copy 
   expect(await (await pasted)!.text()).toBe('first');
 });
 
+it('keeps what goes with a copy until the next one, and drops it when the clipboard refuses', async () => {
+  const seen: string[] = [];
+  const keeping = (text: string): Promise<PreparedImageCopy> => Promise.resolve({
+    ...copyOf(text), kept: { taken: () => { seen.push(`${text} taken`); }, dropped: () => { seen.push(`${text} dropped`); } },
+  });
+  await writeImageToClipboard(keeping('layers'));
+  write.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
+  await expect(writeImageToClipboard(keeping('refused'))).rejects.toThrow('blocked');
+  expect(seen).toEqual(['layers taken', 'refused dropped']);
+  await writeImageToClipboard(Promise.resolve(copyOf('merged')));
+  expect(seen).toEqual(['layers taken', 'refused dropped', 'layers dropped']);
+});
+
 it('stops holding pastes and later copies when the browser never answers', async () => {
   vi.useFakeTimers();
   try {

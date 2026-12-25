@@ -21,7 +21,7 @@ import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
-import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { forgetFullResolutionUpgrade, fullResolutionBlockReason, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
 import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
@@ -210,7 +210,7 @@ vi.mock('@/lib/platform/sessionRecovery', async (importOriginal) => ({
 vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
   useEditorCommandRegistry: () => ({
     clearCommands: vi.fn(),
-    getCommands: () => [],
+    getCommands: () => [...registeredCommands.current].reverse(),
     getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
     registerCommands: vi.fn((commands: readonly PaletteCommand[]) => {
       registeredCommands.current.push(...commands);
@@ -394,12 +394,12 @@ describe('image clipboard scale commands', () => {
     const user = userEvent.setup();
     render(<MenuBar />);
 
-    // File's copy rows are palette-only: Edit ▸ Copy Composite is the same action in the menus.
+    // File's copy rows are palette-only: Edit ▸ Copy Merged is the same action in the menus.
     expect(capturedMenu('File').some((item) => item.label.startsWith('Copy to Clipboard'))).toBe(false);
     const paletteRun = (id: string) => act(() => { void registeredCommands.current.find((command) => command.id === id)?.run(); });
     paletteRun('editor.file.copy-to-clipboard');
     paletteRun('editor.file.copy-to-clipboard-at-75-percent');
-    await user.click(screen.getByRole('button', { name: 'Copy Composite at 50%' }));
+    await user.click(screen.getByRole('button', { name: 'Copy Merged at 50%' }));
     await user.click(screen.getByRole('button', { name: 'Cut Pixels' }));
     await user.click(screen.getByRole('button', { name: 'Cut Pixels at 25%' }));
 
@@ -2129,7 +2129,7 @@ describe('the Paste row names a key the device actually has', () => {
     });
     render(<MenuBar />);
 
-    return capturedMenu('Edit').find((item) => item.label === 'Paste Photo')?.shortcut;
+    return capturedMenu('Edit').find((item) => item.label === 'Paste')?.shortcut;
   }
 
   afterEach(() => {
@@ -2516,6 +2516,28 @@ describe('menu clicks populate recent commands', () => {
     } finally {
       forgetFullResolutionUpgrade(doc.id);
     }
+  });
+
+  it('a key that runs a command waits for the full photo as its menu row does', () => {
+    const doc = createBlankDocument(32, 32, 'Key test');
+    const showToast = vi.fn();
+    canvasActionsMock.current = { showToast };
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, showPanels: true, zenMode: false });
+    render(<MenuBar />);
+    const press = () => fireEvent.keyDown(window, { key: '/', code: 'Slash' });
+    const locked = () => useEditorStore.getState().document?.layers[0]?.transparencyLocked === true;
+
+    registerPendingFullResolutionUpgrade(doc.id, new Promise<void>(() => {}));
+    try {
+      press();
+      expect(showToast).toHaveBeenCalledWith(fullResolutionBlockReason(doc.id), 'info');
+      expect(locked()).toBe(false);
+    } finally {
+      forgetFullResolutionUpgrade(doc.id);
+    }
+    press();
+    expect(locked()).toBe(true);
   });
 });
 

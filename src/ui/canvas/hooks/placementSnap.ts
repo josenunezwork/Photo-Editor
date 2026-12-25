@@ -7,14 +7,18 @@ import type { VectorShapeKind } from '@/model/VectorContent';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { moveSnapLines } from './gestureGeometry';
 
+/** An edge of the page also says which way is off the page. */
+type PlacementSnapLine = SnapLine & { readonly off?: -1 | 1 };
+
 /** Read once, at the press: nothing else moves while the box is being drawn. */
 export function placementSnapLines(
   document: EditorDocument, { showGuides, snapToGuides }: { readonly showGuides: boolean; readonly snapToGuides: boolean },
-): readonly SnapLine[] {
+): readonly PlacementSnapLine[] {
   if (!snapToGuides) return [];
   const guides = showGuides ? document.guides : [];
   return [
-    ...moveSnapLines(document, {}),
+    ...moveSnapLines(document, {}).map((line): PlacementSnapLine => (line.position === 0 ? { ...line, off: -1 }
+      : line.position === (line.axis === 'x' ? document.width : document.height) ? { ...line, off: 1 } : line)),
     ...guides.map((guide): SnapLine => (guide.orientation === 'vertical'
       ? { axis: 'x', position: guide.position, from: 0, to: document.height }
       : { axis: 'y', position: guide.position, from: 0, to: document.width })),
@@ -22,13 +26,15 @@ export function placementSnapLines(
 }
 
 /** The document point a corner takes for the pointer at `point`. Whole pixels keep straight edges sharp. */
-export function snapPlacementPoint(point: LocalPoint, lines: readonly SnapLine[], zoom: number): LocalPoint {
+export function snapPlacementPoint(point: LocalPoint, lines: readonly PlacementSnapLine[], zoom: number): LocalPoint {
   const reach = DEFAULT_GUIDE_SNAP_THRESHOLD_PX / Math.max(zoom, 0.001);
   const along = (axis: 'x' | 'y') => {
     let best: number | null = null;
     for (const line of lines) {
       const shift = line.position - point[axis];
-      if (line.axis === axis && Math.abs(shift) <= reach && (best === null || Math.abs(shift) < Math.abs(best))) best = shift;
+      // Off the page nothing drawn is seen, so there the page's own edge is meant from twice as far.
+      const far = line.off && shift * line.off < 0 ? reach * 2 : reach;
+      if (line.axis === axis && Math.abs(shift) <= far && (best === null || Math.abs(shift) < Math.abs(best))) best = shift;
     }
     return Math.round(point[axis] + (best ?? 0));
   };

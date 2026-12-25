@@ -9,6 +9,7 @@ import {
 } from '@/state/editorStore';
 import { useCanvasPointer } from '@/state/canvasPointerStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { useHistoryBrushRefusal } from '@/state/historyBrushStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentSaveStatusMeta } from '@/lib/document/documentStatusCopy';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
@@ -343,7 +344,9 @@ export function StatusBar() {
   const [imageSizeAsked, setImageSizeAsked] = useState(false);
   const [imageSizeOpen, setImageSizeOpen] = useState(false);
   const openImageSize = () => { setImageSizeAsked(true); setImageSizeOpen(true); };
-  const pressRefusal = toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed), selectedLayerIds });
+  const pressRefusal = toolPressRefusal({
+    document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed), selectedLayerIds, historyRefusal: useHistoryBrushRefusal(),
+  });
   const hintMeta = statusHintMeta(activeTool, {
     transformMode,
     transformsSet: layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null,
@@ -411,7 +414,7 @@ export function StatusBar() {
           {askAreaArmed ? null : <>
             <span className={statusBarFieldClass('hint') + ' min-w-0 items-center'}><StatusValue className="truncate text-secondary" meta={hint} /></span>
             <ToolGesturesButton tool={activeTool} context={{
-              hasSelection, lassoMode: toolOptions.lassoMode, distorting: transformMode === 'distort', healSampled: toolOptions.healAutomatic === false,
+              hasSelection, lassoMode: toolOptions.lassoMode, transformMode, healSampled: toolOptions.healAutomatic === false,
             }} />
           </>}
         </div>

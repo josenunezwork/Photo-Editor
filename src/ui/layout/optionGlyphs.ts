@@ -5,7 +5,7 @@ import type { SelectionCombineMode } from '@/model/Selection';
 import { SOLID, createIcon } from '@/ui/icons/createIcon';
 import { Desaturate, Saturate } from '@/ui/icons/glyphs/correct';
 import {
-  AlignedSource, Blur, DistortFrame, GrowPixels, HealSampled, HealSpot, PushPixels, SameSpotSource, ScaleFrame, ShrinkPixels, ToBackground, ToForeground, TwirlPixels,
+  AlignedSource, Blur, DistortFrame, GrowPixels, HealSampled, HealSpot, PerspectiveFrame, PushPixels, SameSpotSource, ScaleFrame, ShrinkPixels, ToBackground, ToForeground, TwirlPixels,
 } from '@/ui/icons/glyphs/extra-slim-options';
 import { AllLayers, ThisLayer } from '@/ui/icons/glyphs/layer';
 import {
@@ -73,5 +73,5 @@ export const LIQUIFY_GLYPHS = { push: PushPixels, grow: GrowPixels, shrink: Shri
 export const HEAL_GLYPHS = { automatic: HealSpot, sampled: HealSampled };
 export const SOURCE_GLYPHS = { fixed: SameSpotSource, aligned: AlignedSource };
 export const PICK_TARGET_GLYPHS = { foreground: ToForeground, background: ToBackground };
-export const TRANSFORM_GLYPHS = { scale: ScaleFrame, distort: DistortFrame };
+export const TRANSFORM_GLYPHS = { scale: ScaleFrame, distort: DistortFrame, perspective: PerspectiveFrame };
 export const ANCHOR_GLYPHS = { corner: CornerPoint, smooth: SmoothPoint };

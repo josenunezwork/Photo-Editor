@@ -20,6 +20,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CORNER_RADIUS_LABEL, focusToolOption } from '@/ui/layout/focusToolOption';
 import { arrangePaletteCommands } from '@/ui/layout/menuBar/arrangePaletteCommands';
+import { darkenPaletteCommands } from '@/ui/layout/menuBar/darkenPaletteCommands';
 import { menuCommandTitle, menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
 import { plainRowOriginalLabel, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
@@ -225,7 +226,7 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     },
   });
 
-  paletteCommands.push(...arrangePaletteCommands(actions));
+  paletteCommands.push(...arrangePaletteCommands(actions), ...darkenPaletteCommands(actions));
 
   paletteCommands.push(...cropPresetCommands(actions?.startCropPreview, hasDocument, commandAliasKeywords ?? undefined));
 

@@ -17,10 +17,11 @@ import {
   Waves,
   ZoomIn,
 } from 'lucide-react';
-import { Bandage, Brush, DefaultColors, DodgeBurn, Droplet, Eraser, GradientSwatch, Magnet, PaintBucket, PenTool, Pencil, Pipette, QuickSelect, Shapes, Smudge, Sponge, Stamp, SwapColors, TransformBox, WandSparkles } from '@/ui/icons/toolIcons';
+import { Bandage, Brush, DefaultColors, DodgeBurn, Droplet, Eraser, GradientSwatch, HistoryBrush, Magnet, PaintBucket, PenTool, Pencil, Pipette, QuickSelect, Shapes, Smudge, Sponge, Stamp, SwapColors, TransformBox, WandSparkles } from '@/ui/icons/toolIcons';
 
 import { useEditorStore } from '@/state/editorStore';
 import { sameDocumentWhileDrafting, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { useHistoryBrushRefusal } from '@/state/historyBrushStore';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, toolDefinition, toolHasFamily, toolRailSlots, type ToolRailFamily } from '@/model/toolRegistry';
@@ -80,6 +81,7 @@ export const toolIcons: Record<ToolId, LucideIcon> = {
   gradient: GradientSwatch,
   clone: Stamp,
   heal: Bandage,
+  historyBrush: HistoryBrush,
   dodgeBurn: DodgeBurn,
   sponge: Sponge,
   blurSharpen: Droplet,
@@ -277,7 +279,9 @@ export function Toolbar() {
     hasDocument: document !== null,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
-    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: cloneSourceArmed === true, selectedLayerIds }),
+    pressRefusal: toolPressRefusal({
+      document, activeEditTarget, quickMaskActive, cloneSourceArmed: cloneSourceArmed === true, selectedLayerIds, historyRefusal: useHistoryBrushRefusal(),
+    }),
   };
   // An armed Ask Point or Brush takes the canvas's clicks from the active tool, so
   // that tool's tooltip says what Ask will do; the others still describe the tool
@@ -619,7 +623,8 @@ export function Toolbar() {
           ref={activeMarkRef}
         />
         {slots.map((slot, index) => {
-          const shown = slot.tools.includes(activeTool) ? activeTool : lastInSlot.get(slot.key) ?? slot.key;
+          // The last tool of a Pro slot can have a seat of its own in Essentials.
+          const shown = [activeTool, lastInSlot.get(slot.key)].find((tool) => tool !== undefined && slot.tools.includes(tool)) ?? slot.key;
           const meta = metaFor(shown);
 
           return (
