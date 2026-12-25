@@ -2,6 +2,7 @@ import { layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/l
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import { SHORTCUTS } from '@/lib/shell/keymap';
+import { putBehindRefusal, requestPutBehind } from '@/lib/shell/putBehindRequest';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { Document } from '@/model/Document';
 import type { MaskFill } from '@/model/EditorValueTypes';
@@ -164,13 +165,17 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
       ...(activeLayer?.hasMask && maskLockedReason ? { disabledReason: maskLockedReason } : {}), onSelect: openDeleteLayerMaskDialog },
   ];
   const rule: DropdownItem = { label: '-' };
+  const behindRefusal = putBehindRefusal(document, activeLayer);
+  const putBehindItem: DropdownItem = { commandId: 'editor.layer.put-behind', label: 'Put Behind…', sideEffect: 'reversible-edit', managesFocusOnClose: true,
+    disabled: behindRefusal !== undefined, disabledReason: hasDocument ? behindRefusal : noDocumentReason,
+    onSelect: () => document && activeLayer && requestPutBehind({ documentId: document.id, layerId: activeLayer.id }) };
   const layerHasMask = activeLayer?.hasMask === true;
   const maskRows: DropdownItem[] = layerHasMask
     ? [
-        ...maskStateRows, rule, ...maskSelectionRows, rule, copyMaskItem, pasteMaskItem, copyMaskToLayerItem, rule,
+        putBehindItem, rule, ...maskStateRows, rule, ...maskSelectionRows, rule, copyMaskItem, pasteMaskItem, copyMaskToLayerItem, rule,
         ...maskEdgeRows, featherSelectionItem, ...maskViewRows, rule, ...maskFinishRows,
       ]
-    : [...maskCreateRows, rule, pasteMaskItem, featherSelectionItem];
+    : [...maskCreateRows, rule, putBehindItem, rule, pasteMaskItem, featherSelectionItem];
   const hiddenMaskRows: DropdownItem[] = layerHasMask
     ? maskCreateRows
     : [...maskStateRows, ...maskSelectionRows, copyMaskItem, copyMaskToLayerItem, ...maskEdgeRows, ...maskViewRows, ...maskFinishRows];

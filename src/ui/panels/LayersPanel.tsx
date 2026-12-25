@@ -68,6 +68,7 @@ import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
 import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { requestPutBehind } from '@/lib/shell/putBehindRequest';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, hasOpenModalLayer } from '@/lib/shell/focusLayer';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
@@ -1575,6 +1576,7 @@ export function LayersPanel() {
       showAllLayers();
       announceVisibilityResult('All layers shown.');
     }
+    if (action === 'put-behind' && document) requestPutBehind({ documentId: document.id, layerId: layer.id });
     if (action === 'clipping-toggle') setLayerClipToBelow(layer.id, !layer.clipToBelow);
     if (action === 'adjustment-scope-backdrop') setAdjustmentScope(layer.id, 'backdrop');
     if (action === 'adjustment-scope-group') setAdjustmentScope(layer.id, 'group');

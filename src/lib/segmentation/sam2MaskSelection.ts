@@ -704,12 +704,12 @@ export const PROMPT_BACKGROUND_MARK_SHARE = 0.5;
  * the wall; a lamp cord's c0 is the backdrop, measured), so the mark is kept and Ask says, before Send, that it
  * picked up the background (a spoon handle's click outlined the whole tabletop, 2026-12-13).
  */
-export function promptMaskTouchesBackground(alpha: ArrayLike<number>, width: number, height: number, threshold = 0.5): boolean {
+export function promptMaskTouchesBackground(alpha: ArrayLike<number>, width: number, height: number, threshold = 0.5, edges = PROMPT_MASK_BACKGROUND_EDGES): boolean {
   if (alpha.length !== width * height || width < 1 || height < 1) return false;
   let top = false, bottom = false, left = false, right = false;
   for (let x = 0; x < width; x++) { top ||= alpha[x]! >= threshold; bottom ||= alpha[(height - 1) * width + x]! >= threshold; }
   for (let y = 0; y < height; y++) { left ||= alpha[y * width]! >= threshold; right ||= alpha[y * width + width - 1]! >= threshold; }
-  return Number(top) + Number(bottom) + Number(left) + Number(right) >= PROMPT_MASK_BACKGROUND_EDGES;
+  return Number(top) + Number(bottom) + Number(left) + Number(right) >= edges;
 }
 
 /**

@@ -314,6 +314,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Layer', id: 'editor.layer.new-layer', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'New Layer' },
   { group: 'Layer', id: 'editor.layer.new-levels-adjustment-layer', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'New Levels Adjustment Layer' },
   { group: 'Layer', id: 'editor.layer.new-white-balance-adjustment-layer', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'New White Balance Adjustment Layer' },
+  { group: 'Layer', id: 'editor.layer.put-behind', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Put Behind' },
   { group: 'Layer', id: 'editor.layer.rasterize-smart-object', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rasterize Smart Object' },
   { group: 'Layer', id: 'editor.layer.rasterize-text-layer', requiresConfirmation: true, requiresInput: false, sideEffect: 'destructive', title: 'Rasterize Text Layer' },
   { group: 'Layer', id: 'editor.layer.rasterize-vector-layer', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rasterize Vector Layer' },

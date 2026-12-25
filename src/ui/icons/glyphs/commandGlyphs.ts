@@ -96,6 +96,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.layer.add-white-layer-mask': g.AddMask,
   'editor.layer.add-mask-from-selection': g.MaskFromSelection,
   'editor.layer.invert-mask': g.InvertMask,
+  'editor.layer.put-behind': g.PutBehind,
   'editor.layer.toggle-layer-mask': g.MaskOff,
   'editor.layer.toggle-mask-link': g.MaskLinked,
   'editor.layer.apply-layer-mask': g.ApplyMask,

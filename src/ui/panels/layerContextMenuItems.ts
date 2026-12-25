@@ -19,6 +19,7 @@ import { normalizeLayerOperationIds, type LayerAnchor } from '@/state/editorStor
 import { countNoun } from '@/lib/shell/copyFormat';
 import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import { putBehindRefusal } from '@/lib/shell/putBehindRequest';
 import { layerAdjustmentRows } from './layerAdjustmentRows';
 
 export const LAYER_MASK_MENU_LABEL = 'Masks';
@@ -658,6 +659,7 @@ export function layerContextMenuItems(
       disabled: maskEditDisabled,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : maskLockedReason,
     },
+    { label: 'Put Behind…', action: 'put-behind', disabled: putBehindRefusal(document, layer) !== undefined, disabledReason: putBehindRefusal(document, layer) },
     // One layer at a time: Style Selected Layers… adds to several.
     ...(batchSelection ? [] : [
       { label: 'Add Soft Shadow', action: 'style-add-soft-shadow' },
@@ -786,6 +788,7 @@ export function layerContextMenuItems(
     { label: '-' },
     ...layerState,
     ...submenu('Adjustment Scope', clippingAndScope),
+    ...(batchSelection || layer.type === 'adjustment' ? [] : take('put-behind')),
     { label: '-' },
     ...submenu('Transform', transform),
     ...submenu('Align & Snap', alignAndSnap),
