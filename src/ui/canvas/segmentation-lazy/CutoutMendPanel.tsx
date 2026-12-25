@@ -107,6 +107,9 @@ function useMendPhoto(wanted: boolean): () => MendPhoto | null {
   };
 }
 
+/** Said in the panel all the time: three small drawings alone do not tell anybody what the first stroke will do. */
+const WHAT_TO_DO: Record<Way, string> = { click: COPY.clickDetail, add: COPY.addDetail, 'take-away': COPY.takeAwayDetail };
+
 /** Mending a found cut-out on the photo itself, before anything is kept: click the parts to keep, add with a brush, take away with a brush. */
 export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedRef }: CutoutMendPanelProps) {
   const { mend, doubt } = review;
@@ -392,7 +395,7 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
     };
   }, []);
 
-  const line = notice ?? (doubt && !looked ? cutoutDoubtLine(doubt) : !keepsSomething ? COPY.nothingKept : null);
+  const line = notice ?? (doubt && !looked ? cutoutDoubtLine(doubt) : !keepsSomething ? COPY.nothingKept : WHAT_TO_DO[way]);
   const { action } = review;
 
   return (
@@ -434,7 +437,7 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
         ref={panel}
       >
         <h2 className="text-[13px] font-semibold" id="cutout-mend-title">{COPY.title}</h2>
-        <p className={clsx('leading-4', line ? 'mt-1' : 'sr-only', doubt && !looked ? 'text-primary' : 'text-secondary')} role="status">
+        <p className={clsx('mt-1 leading-4', doubt && !looked ? 'text-primary' : 'text-secondary')} role="status">
           {looking ? <span className="sr-only">{COPY.looking}</span> : line}
         </p>
         <div className="mt-3 flex items-center justify-between gap-2">
@@ -468,7 +471,7 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
           ) : doubt?.kind === 'parts' ? (
             <button className="btn btn-quiet focus-ring mo-press h-7 rounded bg-button-fill px-2.5 font-medium text-primary hover:bg-button-fill-hover"
               onClick={() => { mend.keepAllFound(); changed(); }} type="button">{COPY.keepAll}</button>
-          ) : <span className="text-secondary">{COPY.clickDetail}</span>}
+          ) : null}
         </div>
         <div className="mt-3 flex justify-end gap-2">
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={cancel} type="button">{COPY.cancel}</button>
