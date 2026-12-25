@@ -253,7 +253,7 @@ function SelectionRefinementVisit({ workflow, token }: { workflow: SelectionRefi
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <Tooltip content={`${COPY.viewHint} ${COPY.retained}`} side="bottom">
+          <Tooltip content={`${view.kind === 'edge' ? `${COPY.hairHint} ` : ''}${COPY.viewHint} ${COPY.retained}`} side="bottom">
             <IconButton label="Selection refinement help" size="sm">
               <HelpCircle aria-hidden="true" className="h-4 w-4" />
             </IconButton>

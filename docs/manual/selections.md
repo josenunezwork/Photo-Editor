@@ -317,6 +317,10 @@ What each one does to the mask:
   edge-locked Gaussian at that radius. The result is a soft band roughly `2 × radius` wide
   straddling the old edge, and the band carries that radius as its feather value.
 
+For hair or fur, use **Refine Edge**: select so that the edge runs halfway through the strands, then set **Radius** to
+about the length of a strand, in pixels of the photo. An edge drawn inside the dense part leaves a gap between the
+body and the strands.
+
 Grow, Shrink, and Border round the radius to a whole number of pixels. **Apply to Selection** needs a radius above 0; at 0 the panel says
 *Enter a radius above 0 px.*
 

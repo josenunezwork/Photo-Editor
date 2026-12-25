@@ -130,6 +130,8 @@ export interface HealSourcePlace {
   readonly rect: PixelRegionRect;
   /** How far the source lies from the brush, in document pixels. Set for All layers only. */
   readonly documentShift?: Point;
+  /** How unlike the spot's surroundings a source found by itself is. */
+  readonly score?: number;
 }
 
 /** {@link healDabGeometry} for a layer that is not plain. `sourcePoint` is a document point, like `docPoint`. */
