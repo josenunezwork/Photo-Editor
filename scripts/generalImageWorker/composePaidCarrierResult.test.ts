@@ -367,6 +367,33 @@ describe('paid removals never invent or delete product hardware', () => {
   });
 });
 
+describe('a paid removal over a knob that shows beside the mark', () => {
+  type Extra = (x: number, y: number) => number | null;
+  /** The reply, or the photo itself: a knob of radius `r` at (92, 128), with whatever `extra` draws beside it. */
+  const scene = (r: number, extra: Extra = () => null) => raster((x, y) => {
+    const d = Math.hypot(x - 92, y - 128) / r, n = ((x * 7 + y * 13) % 7) - 3;
+    const tone = d > 1 ? extra(x, y) ?? 184 + n : d > 0.82 ? 34 : 78;
+    return [tone, tone, tone, 255];
+  });
+  const answer = (r: number, left: number, frame: Uint8Array, markKnown: boolean) => {
+    const source = scene(r), core = new Uint8Array(width * height);
+    for (let y = 100; y < 156; y++) for (let x = left; x < 156; x++) {
+      source.set([206, 40, 44, 255], (y * width + x) * 4);
+      core[y * width + x] = 255;
+    }
+    return composePaidCarrierResult({ source, frame, mask, width, height, target: { source, mask, width, height }, focus: null, fullFrame: true, gateMode: 'off',
+      targetRects: null, regionalPatch: true, patchKind: 'remove', prompt: 'Remove the mark.', ...(markKnown ? { softZone: { core, protectedPixels: null } } : {}) });
+  };
+  const box = (x1: number, half: number, tone: number): Extra => (x, y) => (x > 92 && x < x1 && Math.abs(y - 128) < half ? tone : null);
+
+  it.each<[string, Extra]>([
+    ['a lever', box(132, 6, 120)], ['a longer lever', box(145, 6, 120)], ['a dark plate', box(122, 25, 125)], ['a pale plate', box(122, 23, 235)],
+  ])('refuses the true knob with %s added beside it', (_name, extra) => {
+    expect(() => answer(26, 110, scene(26, extra), true)).toThrow();
+    expect(() => answer(18, 104, scene(18, extra), false)).toThrow();
+  });
+});
+
 describe('composePaidCarrierResult.collateralDraft', () => {
 // The composer's object-level collateral check (removalCollateralDraft.ts) on synthetic scenes: the round-1 and round-2
 // reviewer scenes of lane q5-collateral, written as ordinary passing tests. A removal zone (x 100..399, y 180..339 unless

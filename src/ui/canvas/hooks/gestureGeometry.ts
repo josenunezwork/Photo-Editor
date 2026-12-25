@@ -10,7 +10,7 @@
  * module must never import `useCanvasInteraction.ts`: a leaf that imports its
  * coordinator is a boot-time cycle.
  */
-import { layerClearlyVisibleAt, layerContentBounds, layerContentCorners, paintContainsDocumentPoint, shapeContainsDocumentPoint, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
+import { layerClearlyVisibleAt, layerContentBounds, layerContentCorners, layerHasPaint, layerShowsAt, paintContainsDocumentPoint, shapeContainsDocumentPoint, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import { layerWithMappedAreas, translationMap } from '@/lib/layer/layerSetTransform';
 import { layerSnapLines, type SnapLine } from '@/lib/layer/layerSnapLines';
@@ -131,25 +131,39 @@ function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolea
     && localPoint.y <= bounds.y + bounds.h + padding,
   );
 }
-export function layersAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer[] {
-  const matches: Layer[] = [];
+/** Screen px a press may miss a thin line of paint by. */
+const PAINT_GRAB_PX = 4;
+/**
+ * The layers that show something under the point, topmost first. Each is found only when asked for: telling clear
+ * pixels from paint reads them, and a hover needs no more than the first few.
+ */
+function* layersUnderPoint(document: EditorDocument, point: LocalPoint, zoom: number, wanted?: (layer: Layer) => boolean): Generator<Layer> {
+  const grab = PAINT_GRAB_PX / Math.max(0.01, zoom);
   for (let index = document.layers.length - 1; index >= 0; index -= 1) {
     const layer = document.layers[index];
     if (
       !layer
       || layer.type !== 'raster'
+      || (wanted && !wanted(layer))
       || !layerHasVisibleAncestry(document, layer)
       || !layerContainsDocumentPoint(layer, point)
       || (layer.text && !textLayerContainsDocumentPoint(layer, point))
       || (layer.vector && !shapeContainsDocumentPoint(layer, point))
-      || (!layer.text && !layer.vector && !paintContainsDocumentPoint(layer, point))
+      || (!layer.text && !layer.vector && !paintContainsDocumentPoint(layer, point, grab))
+      || !layerShowsAt(document.layers, layer, point, grab)
     ) continue;
-    matches.push(layer);
+    yield layer;
   }
-  return matches;
+}
+export function layersAtDocumentPoint(document: EditorDocument, point: LocalPoint, zoom = 1): Layer[] {
+  return [...layersUnderPoint(document, point, zoom)];
+}
+function firstLayerAt(document: EditorDocument, point: LocalPoint, wanted: (layer: Layer) => boolean): Layer | null {
+  for (const layer of layersUnderPoint(document, point, 1, wanted)) return layer;
+  return null;
 }
 export function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
-  return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layerHasLockedAncestry(document, layer)) ?? null;
+  return firstLayerAt(document, point, (layer) => Boolean(layer.text) && !layerHasLockedAncestry(document, layer));
 }
 /**
  * The mirror of `textLayerAtDocumentPoint`: the text layer a press landed on
@@ -158,12 +172,14 @@ export function textLayerAtDocumentPoint(document: EditorDocument, point: LocalP
  * caption exactly as before.
  */
 export function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
-  return layersAtDocumentPoint(document, point).find((layer) => layer.text && layerHasLockedAncestry(document, layer)) ?? null;
+  return firstLayerAt(document, point, (layer) => Boolean(layer.text) && layerHasLockedAncestry(document, layer));
 }
-/** The unlocked layer Auto-select picks up. One inside a locked group is as locked as the group. */
-function autoSelectTarget(document: EditorDocument, hits: readonly Layer[], mode: 'layer' | 'group'): Layer | null {
-  const hit = hits.find((layer) => !layerHasLockedAncestry(document, layer)) ?? null;
-  return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
+/** Over nothing at all the picked layer stays picked, and a drag there moves it, as long as there is something to see move. */
+function pickedLayerOverNothing(document: EditorDocument, point: LocalPoint): Layer | null {
+  const picked = activeLayerOf(document);
+  const onCanvas = point.x >= 0 && point.y >= 0 && point.x < document.width && point.y < document.height;
+  return onCanvas && picked && picked.type !== 'adjustment' && layerHasVisibleAncestry(document, picked) && !layerMoveCarriesLock(document, picked)
+    && (picked.type === 'group' || picked.text || picked.vector || layerHasPaint(picked)) ? picked : null;
 }
 /**
  * What a Move press lands on. A locked layer on top stops the press where it is clearly visible, so a drag on locked
@@ -175,19 +191,23 @@ export function movePressAt(
   point: LocalPoint,
   mode: 'off' | 'layer' | 'group',
   selectedLayerIds: readonly string[],
+  zoom = 1,
 ): { readonly target: Layer | null; readonly lockedOnTop: Layer | null } {
   if (mode === 'off') return { target: activeLayerOf(document), lockedOnTop: null };
-  // A hover asks this on every move, so the layers are hit-tested once.
-  const hits = layersAtDocumentPoint(document, point);
-  const target = autoSelectTarget(document, hits, mode);
-  if (!hits[0] || !layerHasLockedAncestry(document, hits[0])) return { target, lockedOnTop: null };
-  const reached = hits.find((layer) => !layerHasLockedAncestry(document, layer));
+  // A hover asks this on every move, so nothing under the first unlocked layer is looked at.
+  const locked: Layer[] = [];
+  let reached: Layer | null = null;
+  for (const layer of layersUnderPoint(document, point, zoom)) {
+    // One inside a locked group is as locked as the group.
+    if (!layerHasLockedAncestry(document, layer)) { reached = layer; break; }
+    locked.push(layer);
+  }
+  const target = reached && mode === 'group' ? nearestLayerGroup(document, reached) ?? reached : reached;
+  if (locked.length === 0) return { target: target ?? pickedLayerOverNothing(document, point), lockedOnTop: null };
   const picked = (layer: Layer | null | undefined) => Boolean(layer)
     && (layer!.id === document.activeLayerId || selectedLayerIds.includes(layer!.id));
   if (picked(target) || picked(reached)) return { target, lockedOnTop: null };
-  // Last, because it reads pixels.
-  const lockedOnTop = hits.slice(0, reached ? hits.indexOf(reached) : undefined)
-    .find((layer) => layerClearlyVisibleAt(document.layers, layer, point)) ?? null;
+  const lockedOnTop = locked.find((layer) => layerClearlyVisibleAt(document.layers, layer, point)) ?? null;
   return { target: lockedOnTop ? null : target, lockedOnTop };
 }
 /**
@@ -199,13 +219,17 @@ export function movePressAt(
 export function moveSelectionIds(target: Layer, selectedLayerIds: readonly string[] | undefined): readonly string[] | undefined {
   return selectedLayerIds && selectedLayerIds.length > 1 && selectedLayerIds.includes(target.id) ? selectedLayerIds : undefined;
 }
+/** Whether a move carries only this layer's mask: the mask is being edited, and is not linked to its layer. */
+function movesMaskAlone(target: Layer, maskTargetId: string | undefined): boolean {
+  return target.id === maskTargetId && target.hasMask && !target.maskLinked;
+}
 export function moveTargetOffsets(
   document: EditorDocument,
   target: Layer,
   maskTargetId?: string,
   selectedLayerIds?: readonly string[],
 ): Record<string, LocalPoint> {
-  if (target.id === maskTargetId && target.hasMask && !target.maskLinked) {
+  if (movesMaskAlone(target, maskTargetId)) {
     return layerHasLockedAncestry(document, target) ? {} : { [target.id]: { ...target.offset } };
   }
   const roots = moveSelectionIds(target, selectedLayerIds) ?? [target.id];
@@ -228,14 +252,16 @@ export function moveTargetOffsets(
   }
   return offsets;
 }
-/** The History label for a Move drag or nudge: several layers, a group or one layer. */
+/** The History label for a Move drag or nudge: a mask by itself, several layers, a group or one layer. */
 export function moveHistoryLabel(
   document: EditorDocument,
   target: Layer | null | undefined,
   offsets: Record<string, LocalPoint>,
   verb: 'Move' | 'Nudge',
+  maskTargetId?: string,
 ): string {
   if (!target) return verb + ' layer';
+  if (movesMaskAlone(target, maskTargetId)) return verb + ' mask';
   const own = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
   if (Object.keys(offsets).some((id) => !own.has(id))) return verb + ' layers';
   return target.type === 'group' ? verb + ' group' : verb + ' layer';

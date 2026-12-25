@@ -437,3 +437,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2112 | [Draft ADR — The Blur and Sharpen brushes follow the photo's size, not GIMP's 3×3 kernel](2112-draft-adr-the-blur-and-sharpen-brushes-follow-the-photo-s.md) |
 | 2113 | [Draft ADR — A masked layer widens with the pixels moved out of it](2113-draft-adr-a-masked-layer-widens-with-the-pixels-moved-out-of.md) |
 | 2114 | [Draft ADR — An arrow is a line whose stroke carries heads](2114-draft-adr-an-arrow-is-a-line-whose-stroke-carries-heads.md) |
+| 2115 | [Draft ADR: a knob uncovered from under an opaque mark stays refused](2115-draft-adr-a-knob-uncovered-from-under-an-opaque-mark-stays.md) |
+| 2116 | [Draft ADR — A shape's layer is as large as the shape](2116-draft-adr-a-shape-s-layer-is-as-large-as-the-shape.md) |

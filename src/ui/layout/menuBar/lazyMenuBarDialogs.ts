@@ -31,10 +31,13 @@ export const OpenDocumentsHost = retryableSurface(async () => ({ default: (await
 // dialogs are store-driven, so the render gate unions the mount latch with
 // every open request rather than trusting callbacks alone.
 const importMenuBarDialogs = () => import('@/ui/dialogs/menuBarDialogs');
+// These two are stored in the background, not at install, so each has a file of its own. They are warmed with the group.
+const importSavedSelectionDialog = () => import('@/ui/dialogs/SavedSelectionDialog');
+const importShortcutsDialog = () => import('@/ui/dialogs/ShortcutsDialog');
 // Warm the dialog chunk once the browser is idle so the first open resolves
 // from cache (AppShell's `warmEditorChrome` precedent).
 export const prefetchMenuBarDialogs = (): void => {
-  const warm = () => void importMenuBarDialogs().catch(() => undefined);
+  const warm = () => void Promise.allSettled([importMenuBarDialogs(), importSavedSelectionDialog(), importShortcutsDialog()]);
   if (typeof window.requestIdleCallback === 'function') {
     window.requestIdleCallback(warm, { timeout: 2000 });
   } else {
@@ -56,13 +59,13 @@ export const FilterDialog = retryableSurface(async () => ({ default: (await impo
 export const FilterPreviewHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterPreviewHost')).FilterPreviewHost }), 'Photo Action Preview', 'inline');
 export const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-24px))]', rows: 6, title: 'Open Recent' });
 export const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range', 'dialog', { rows: 6 });
-export const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }), 'Saved Selection', 'dialog', { title: null });
+export const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importSavedSelectionDialog()).SavedSelectionDialog }), 'Saved Selection', 'dialog', { title: null });
 // First-use (`menu-rare-lazy/`, not precached, not idle-warmed): no offline path needs these three, so they load
 // on their own first open, under their own Suspense and mount latch, never with the group above.
 export const EditorHandoffFallbackDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/EditorHandoffFallbackDialog')).EditorHandoffFallbackDialog }), 'Editor Handoff Fallback', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5, title: 'Full Editor Report' });
 export const SaveProjectAsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SaveProjectAsDialog }), 'Save Project As');
 export const PreferencesDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PreferencesDialog')).PreferencesDialog }), 'Preferences', 'dialog', { widthClass: 'w-[min(680px,calc(100vw-32px))]', rows: 8 });
-export const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts', 'dialog', { widthClass: 'w-[min(720px,calc(100vw-24px))]', rows: 10, title: 'Keyboard Shortcuts' });
+export const ShortcutsDialog = retryableSurface(async () => ({ default: (await importShortcutsDialog()).ShortcutsDialog }), 'Shortcuts', 'dialog', { widthClass: 'w-[min(720px,calc(100vw-24px))]', rows: 10, title: 'Keyboard Shortcuts' });
 export const AboutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/AboutDialog')).AboutDialog }), 'About', 'dialog', { title: null });
 export const DocumentInfoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/info/DocumentInfoDialog')).DocumentInfoDialog }), 'Document Info', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 });
 export const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });

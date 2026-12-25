@@ -15,7 +15,8 @@ import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/l
 import { create } from 'zustand';
 import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
 import { createTextSourceHistory } from './textSourceHistory';
-import { createVectorSourceHistory } from './vectorSourceHistory';
+import { createVectorSourceHistory, rasterizedShapeReplay } from './vectorSourceHistory';
+import { canGrowVectorLayer } from './vectorTileChange';
 import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
@@ -33,7 +34,7 @@ import {
   recordedSelectionPayloadV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
-import { createWorkspaceSlice, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
+import { createWorkspaceSlice, type MaskGrays, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
@@ -105,14 +106,13 @@ import {
   MIN_TEXT_LETTER_SPACING,
   MIN_TEXT_LINE_HEIGHT,
   TEXT_BOX_FIT_LABELS,
-  TEXT_CENTER_LABELS,
   TEXT_FIT_LABELS,
-  TEXT_SELECTION_LABELS,
   clampFiniteNumber,
   normalizeTextUpdate,
   textLayerRequest,
   type TextFitTarget,
 } from './textStateHelpers';
+import { centerTextLayerOnCanvas, selectTextLayerInk } from './textLayerInk';
 import { planUniformTextScale } from './textUniformScale';
 import {
   committedRevisionAfterPreview,
@@ -169,6 +169,7 @@ import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplaceme
 import { canReplaceBackground, planNewBackground, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
+import { drawnOnPhoto, growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
@@ -182,11 +183,11 @@ import {
   type VectorShapeKind,
   type VectorStroke,
 } from '@/model/VectorContent';
-import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
+import { fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
-import { documentSelectionToSource, layerDocumentCorners, layerRotationCenter, sourceSelectionToDocument, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { documentSelectionToSource, layerDocumentCorners, layerRotationCenter, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
   croppedLayerRefusal,
@@ -820,6 +821,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   appearance: AppearanceState;
   experienceMode: ExperienceMode;
   maskForegroundWhite: boolean;
+  maskGrays: MaskGrays;
   foregroundColor: string;
   backgroundColor: string;
   recentColors: string[];
@@ -2026,9 +2028,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     phase: 'running' | 'quarantined' | 'recovering';
     quarantine: StudioPublicationTransitionQuarantine | null;
   } | null = null;
-  const createHistoryThumbnailCache = (): HistoryThumbnailCache => new HistoryThumbnailCache(() => {
+  const createHistoryThumbnailCache = (history?: HistoryState): HistoryThumbnailCache => new HistoryThumbnailCache(() => {
     set((state) => ({ historyThumbnailVersion: state.historyThumbnailVersion + 1 }));
-  });
+  }, history);
+  /** The cache for the next photo in front; the pictures of the one leaving wait with its history. */
+  const nextHistoryThumbnailCache = (history?: HistoryState): HistoryThumbnailCache => {
+    const { historyThumbnailCache: leaving, history: left } = get();
+    leaving.keepFor(left);
+    leaving.clear();
+    return createHistoryThumbnailCache(history);
+  };
   let historyThumbnailTargetGeneration = 0;
   const historyThumbnailTarget = (
     document: Document | null,
@@ -2417,8 +2426,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         transition.rollbackSavedSelectionEntries, savedSelectionRetentionSources(), undefined, false) : null;
     if (restoreMetadata && !savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.capacity);
     documentReplacementEpoch += 1;
-    get().historyThumbnailCache.clear();
-    const historyThumbnailCache = createHistoryThumbnailCache();
+    const historyThumbnailCache = nextHistoryThumbnailCache(session.history);
     const document = documentWithActiveLayerInvariant(session.document);
     const normalizedLayerState = document
       ? setDocumentForLayerMutation(document, session, session.selectedLayerIds)
@@ -2568,7 +2576,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const sourceSize = layerSourceSize(layer);
-    const rendered = renderVectorToPixels(layer.vector, sourceSize.w, sourceSize.h);
+    const rendered = drawnOnPhoto(renderVectorToPixels, layer)(layer.vector, sourceSize.w, sourceSize.h);
     const pixels = new Uint8Array(rendered.buffer, rendered.byteOffset, rendered.byteLength);
     // Vector rasterization supplies straight sRGB bytes. Checked installation
     // converts them into source storage before replacing the live, masked layer.
@@ -4148,8 +4156,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   /**
-   * Shared body for addShapeLayer/addPathLayer: a document-sized raster layer
-   * carrying a vector sidecar, rasterized once inside the same history
+   * Shared body for addShapeLayer/addPathLayer: a raster layer carrying a
+   * vector sidecar, rasterized once inside the same history
    * transaction (mirrors addTextLayer's two-stage allocation guard).
    */
   const insertVectorLayer = (content: VectorContent, baseName: string, label: string,
@@ -4160,24 +4168,27 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return false;
     }
 
-    const layer = createRasterLayer({
+    const whole = createRasterLayer({
       name: layerName(before, baseName),
       width: before.width,
       height: before.height,
       parentId: placement ? placement.below.parentId : parentForNewLayer(before),
     });
-    layer.vector = content;
     if (placement) {
-      layer.opacity = placement.opacity;
-      layer.effects = placement.effects;
+      whole.opacity = placement.opacity;
+      whole.effects = placement.effects;
     }
-    const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, layer.parentId);
-    // Every shape, path or shadow is a layer as large as the photo.
-    if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
+    const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, whole.parentId);
+    // A layer as large as its shape; a shadow lives on its blur, so it has the photo's area.
+    const layer = placement ? { ...whole, vector: content } : planNewShapeLayer(whole, content, get().resourceBridge?.maxTextureSize ?? Infinity);
+    // A layer placed under another belongs to it, so that one stays chosen and the next step works on it.
+    const insert = (document: Document) => placement
+      ? { ...insertLayer(document, layer, index), activeLayerId: placement.below.id } : insertLayer(document, layer, index);
+    if (!admitDocumentGrowthOrWarn(before, insert(before))) return false;
 
     runDocumentCommand(
       label,
-      (document) => insertLayer(document, layer, index),
+      insert,
       () => {
         const bridge = get().resourceBridge;
 
@@ -4196,7 +4207,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       undefined,
       undefined,
       { consumesFreshCanvas: true },
+      placement && (() => [placement.below.id]),
     );
+    if (placement) return true;
 
     set({
       activeLayerId: layer.id,
@@ -5523,8 +5536,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       documentReplacementEpoch += 1;
-      get().historyThumbnailCache.clear();
-      const historyThumbnailCache = createHistoryThumbnailCache();
+      const historyThumbnailCache = nextHistoryThumbnailCache();
       publishCanvasPointer(null);
       set((state) => {
         const canFit = installedDocument !== null && hasMeasuredCanvas(state.canvasSize);
@@ -5931,8 +5943,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       assertDocumentReplacementAllowed();
       documentReplacementEpoch += 1;
       const document = createBlankDocument(width, height);
-      get().historyThumbnailCache.clear();
-      const historyThumbnailCache = createHistoryThumbnailCache();
+      const historyThumbnailCache = nextHistoryThumbnailCache();
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       publishCanvasPointer(null);
@@ -7355,25 +7366,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         )),
       );
     },
-    textLayerToSelection: (layerId, mode = 'replace') => {
-      const document = get().document;
-      const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = findLayerById(document?.layers, targetId) ?? null;
-
-      if (!document || !targetId || !layer?.text) {
-        return;
-      }
-
-      const sourceSize = layerSourceSize(layer);
-      const localSelection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
-      const selection = sourceSelectionToDocument(localSelection, layer, document);
-
-      if (!selection.bounds) {
-        return;
-      }
-
-      get().applySelection(selection, mode, TEXT_SELECTION_LABELS[mode]);
-    },
+    textLayerToSelection: (layerId, mode = 'replace') => selectTextLayerInk(get, layerId, mode),
     layerBoundsToSelection: (layerId, mode = 'replace') => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
@@ -7394,69 +7387,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       get().applySelection(selection, mode, LAYER_BOUNDS_SELECTION_LABELS[mode]);
     },
-    centerTextLayer: (layerId, axis = 'both') => {
-      const document = get().document;
-      const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = findLayerById(document?.layers, targetId) ?? null;
-
-      if (!document || !targetId || !layer?.text || layer.locked) {
-        return;
-      }
-
-      if (runPointTextPlacement(document, layer, TEXT_CENTER_LABELS[axis],
-        { x: 0, y: 0, w: document.width, h: document.height },
-        axis === 'horizontal' ? 'center-horizontal' : axis === 'vertical' ? 'center-vertical' : 'center-both')) return;
-      const sourceSize = layerSourceSize(layer);
-      // Tightly-sized unmasked unrotated text layers (such as styled point text) would lose their
-      // glyphs if text.x/y moved past sourceSize; center them by translating layer.offset instead.
-      if (!layer.hasMask && layer.rotation === 0 && (sourceSize.w < document.width || sourceSize.h < document.height)) {
-        const localSelection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
-        if (!localSelection.bounds) {
-          return;
-        }
-        const { x, y, w, h } = localSelection.bounds;
-        const corners = [
-          sourceToDocumentPoint(layer, { x, y }),
-          sourceToDocumentPoint(layer, { x: x + w, y }),
-          sourceToDocumentPoint(layer, { x: x + w, y: y + h }),
-          sourceToDocumentPoint(layer, { x, y: y + h }),
-        ];
-        const xs = corners.map((corner) => corner.x);
-        const ys = corners.map((corner) => corner.y);
-        const inkCenterX = (Math.min(...xs) + Math.max(...xs)) / 2;
-        const inkCenterY = (Math.min(...ys) + Math.max(...ys)) / 2;
-        const dx = axis === 'vertical' ? 0 : document.width / 2 - inkCenterX;
-        const dy = axis === 'horizontal' ? 0 : document.height / 2 - inkCenterY;
-        if (dx === 0 && dy === 0) {
-          return;
-        }
-        const nextOffset = { x: layer.offset.x + dx, y: layer.offset.y + dy };
-        runDocumentCommand(
-          TEXT_CENTER_LABELS[axis],
-          (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-            current.text && !current.locked ? layerMovedToOffset(current, nextOffset) : current
-          )),
-        );
-        return;
-      }
-      const selection = textToSelection(layer.text, document.width, document.height);
-
-      if (!selection.bounds) {
-        return;
-      }
-
-      const patch = centeredTextPosition(layer.text, document.width, document.height, selection.bounds, axis);
-
-      runTextDocumentCommand(
-        TEXT_CENTER_LABELS[axis], targetId,
-        (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-          current.text && !current.locked
-            ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
-            : current
-        )),
-        { preserveTextSourceSize: true },
-      );
-    },
+    centerTextLayer: (layerId, axis = 'both') => centerTextLayerOnCanvas({
+      get,
+      runDocumentCommand,
+      runTextDocumentCommand,
+      runPointTextPlacement,
+    }, layerId, axis),
     fitTextLayerToWidth: (layerId, target = 'canvas') => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
@@ -7870,14 +7806,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const previousLayer = findLayerById((options?.undoDocument ?? document).layers, layerId);
       if (!previousLayer?.vector) return;
-      const source = vectorSourceHistory.prepare({ layer, previousLayer, next,
+      const bridge = get().resourceBridge;
+      const growth = !bridge || canGrowVectorLayer(bridge) ? growShapeLayer(layer, next, document, bridge?.maxTextureSize ?? Infinity) : null;
+      const drawn = growth?.layer.vector ?? next;
+      const source = vectorSourceHistory.prepare({ layer, previousLayer, next: drawn, growth,
         undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
       if (source === 'refused') return;
       const historyOptions = { ...options, ...(source?.ownStep ? { coalesceKey: undefined, undoDocument: undefined } : {}), onRetire: source?.retire };
       runDocumentCommand(
         label.trim() || 'Edit vector shape',
         (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
-          current.vector && !current.locked ? { ...current, vector: next } : current
+          current.vector && !current.locked ? growth?.layer ?? { ...current, vector: next } : current
         )),
         source?.redo,
         source?.undo,
@@ -7890,7 +7829,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // the selection against the committed content rather than letting the
       // next gesture edit a different anchor than the one highlighted.
       set((state) => {
-        const reconciled = reconcileAnchorRef(next, state.vectorSelection);
+        const reconciled = reconcileAnchorRef(drawn, state.vectorSelection);
         return reconciled === state.vectorSelection ? {} : { vectorSelection: reconciled };
       });
     },
@@ -7903,14 +7842,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      // Detach the geometry only. The pixels already on the texture are the
-      // rasterization of that geometry, so undo restoring the sidecar needs no
-      // re-render — which is why this is a 'reversible-edit', not destructive.
+      // The pixels already on the texture are the rasterization of the geometry,
+      // so undo restoring the sidecar needs no re-render — which is why this is
+      // a 'reversible-edit', not destructive.
+      const bridge = get().resourceBridge;
+      const after = (wide: Layer) => updateLayer(document, targetId, () => wide);
+      const plain = planRasterizedShape(document, layer, !bridge || bridge.regridLayer ? bridge?.maxTextureSize ?? Infinity : 0,
+        (wide) => admitDocumentByteGrowth({ beforeDocument: document, afterDocument: after(wide), historyBytes: 0 }).admitted);
+      if (plain.refused && !admitDocumentGrowthOrWarn(document, after(plain.layer))) return;
+      const replay = rasterizedShapeReplay(() => get().resourceBridge, layer, plain);
       runDocumentCommand(
         'Rasterize vector layer',
         (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-          current.vector && !current.locked ? { ...current, vector: undefined } : current
+          current.vector && !current.locked ? plain.layer : current
         )),
+        replay?.redo,
+        replay?.undo,
       );
     },
     vectorLayerToSelection: (layerId) => {

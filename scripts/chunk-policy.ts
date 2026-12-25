@@ -127,9 +127,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-palette': [
     'src/lib/command/commandPaletteRequestProbe.ts',
     'src/lib/command/commandPaletteSearch.ts',
+    'src/lib/command/searchWishes.ts',
+    'src/lib/command/searchWords.ts',
     'src/lib/shell/favoriteCommands.ts',
     'src/ui/layout/CommandPalette.tsx',
+    'src/ui/icons/glyphs/commandGlyphs.ts',
     'src/ui/layout/commandPaletteAgentOffer.ts',
+    'src/ui/layout/commandPaletteGlyph.ts',
     'src/ui/layout/commandPaletteNavigation.ts',
   ],
   // What only the planner's tool catalogue reads.
@@ -189,6 +193,36 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/layeredExportReportReference.ts',
     'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
+  // The top bar holds the seat; the picture in it arrives after the photo.
+  'menu-rare-drag-out': [
+    'src/ui/canvas/hooks/dragOutFile.ts',
+    'src/ui/layout/PhotoDragOut.tsx',
+    'src/ui/layout/photoDragOutCopy.ts',
+  ],
+  'menu-rare-openraster': ['src/lib/project/openRaster.ts'],
+  // Opens what fits of a document that is too large to open whole.
+  'menu-rare-oversized-open': [
+    'src/lib/project/oversizedArchive.ts',
+    'src/lib/project/oversizedDocument.ts',
+    'src/lib/project/oversizedPng.ts',
+    'src/ui/canvas/hooks/oversizedOpen.ts',
+    'src/ui/dialogs/OversizedFileDialogHost.tsx',
+    'src/ui/dialogs/oversizedFileCopy.ts',
+  ],
+  'menu-rare-saved-selection': [
+    'src/ui/dialogs/SavedSelectionDialog.tsx',
+    'src/ui/dialogs/SavedSelectionLoadWorkflowHost.tsx',
+    'src/ui/dialogs/SavedSelectionManagementHost.tsx',
+    'src/ui/dialogs/savedSelectionDialogCopy.ts',
+    'src/ui/dialogs/savedSelectionLoadWorkflowCopy.ts',
+    'src/ui/dialogs/savedSelectionReturn.ts',
+  ],
+  'menu-rare-shortcuts': ['src/ui/dialogs/ShortcutsDialog.tsx'],
+  'menu-rare-match-color': [
+    'src/ui/canvas/overlay/MatchColorDialog.tsx',
+    'src/ui/canvas/pixelOps/matchColorRun.ts',
+  ],
+  'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
 } as const);
 
 /** Small files that start-up reads, and the bridge reads some of: unpinned, Rollup splits them into one more start-up chunk. */
@@ -228,6 +262,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/CompositorReadback.ts',
   'src/engine/LayerStyleRenderer.ts',
   'src/engine/ResourceManager.ts',
+  'src/engine/backdropKeys.ts',
   'src/engine/compositeDirtyRegion.ts',
   'src/engine/gl/context.ts',
   'src/engine/gl/fboPool.ts',
@@ -448,8 +483,10 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/focusLayer.ts',
   'src/lib/shell/guides.ts',
   'src/lib/shell/healReadout.ts',
+  'src/lib/shell/heldToolKey.ts',
   'src/lib/shell/keymap.ts',
   'src/lib/shell/panelDock.ts',
+  'src/lib/shell/photoKeyboard.ts',
   'src/lib/shell/projectHub.ts',
   'src/lib/shell/adjustPanelState.ts',
   'src/lib/shell/savedColors.ts',
@@ -515,6 +552,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/selectionSlices.ts',
   'src/state/slices/viewportSlice.ts',
   'src/state/slices/workspaceSlice.ts',
+  'src/state/textLayerInk.ts',
   'src/state/textSourceHistory.ts',
   'src/state/textStateHelpers.ts',
   'src/tools/paint/brush.ts',
@@ -534,6 +572,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/ui/primitives/Dialog.tsx',
   'src/ui/primitives/IconButton.tsx',
   'src/ui/primitives/Tooltip.tsx',
+  'src/ui/primitives/dialogChoiceEnter.ts',
   'src/ui/primitives/dialogLayout.tsx',
   'src/ui/primitives/draftInput.ts',
   'src/ui/primitives/dropdownMeta.ts',

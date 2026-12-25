@@ -35,6 +35,9 @@ export const readRecoveryInventory: SessionRecovery['readRecoveryInventory'] = (
 export const saveTiledRecoverySession: SessionRecovery['saveTiledRecoverySession'] = (options) =>
   withRecovery((recovery) => recovery.saveTiledRecoverySession(options));
 
+export const keepRecoveryPicture: SessionRecovery['keepRecoveryPicture'] = (tabId, document, picture) =>
+  withRecovery((recovery) => recovery.keepRecoveryPicture(tabId, document, picture), () => undefined);
+
 export const confirmUnchangedRecoveryCheckpoint: SessionRecovery['confirmUnchangedRecoveryCheckpoint'] = (identity) =>
   withRecovery((recovery) => recovery.confirmUnchangedRecoveryCheckpoint(identity), () => null);
 

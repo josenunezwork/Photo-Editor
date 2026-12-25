@@ -249,6 +249,7 @@ async function captureSmallerLibraryThumbnail(bitmap: ImageBitmap): Promise<stri
       if (!context) {
         continue;
       }
+      context.imageSmoothingQuality = 'high';
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const candidate = encodeFittedThumbnailCanvas(canvas);
       if (candidate) {

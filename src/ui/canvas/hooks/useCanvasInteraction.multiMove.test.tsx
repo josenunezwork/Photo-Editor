@@ -234,7 +234,7 @@ describe('Move press on something locked, with Auto-select on', () => {
     const locked = (extra: Partial<Layer> = {}): Layer => ({ ...createRasterLayer({ id: 'logo', name: 'logo', width: 300, height: 300, locked: true }), ...extra });
     const readPixels = (alpha: (x: number, y: number) => number) => act(() => useEditorStore.getState().setResourceBridge({
       readLayerPixelBounds: (layer) => (layer.id === 'logo' ? { x: 0, y: 0, w: 300, h: 300 } : null),
-      readLayerAlphaNear: (_layer, { x, y }, reach) => Math.max(alpha(x, y), alpha(x - reach, y), alpha(x + reach, y)),
+      readLayerAlphaNear: (layer, { x, y }, reach) => layer.id !== 'logo' ? 1 : Math.max(alpha(x, y), alpha(x - reach, y), alpha(x + reach, y)),
     } satisfies Partial<LayerResourceBridge> as unknown as LayerResourceBridge));
     afterEach(() => act(() => useEditorStore.getState().setResourceBridge(null)));
 

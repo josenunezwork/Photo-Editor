@@ -598,3 +598,75 @@ describe('hardware is never invented or deleted: bounded audit, lattice, opaque 
     });
   });
 });
+
+describe('a knob uncovered from under an opaque mark', () => {
+  const w = 300, h = 220;
+  type Part = Readonly<{ x: number; y: number; r: number; length?: number; tone?: readonly [number, number, number]; rimless?: boolean; from?: number; cut?: number }>;
+  const knob: Part = { x: 120, y: 110, r: 26 };
+  const steel = [78, 80, 84] as const;
+  /** Parts are discs with a dark rim; `length` draws a bar with round ends, `from` paints right of that x only, `cut` ends the part there. */
+  const scene = (parts: readonly Part[]): Raster => {
+    const image = makePanel(w, h, (x, y) => { const n = ((x * 37 + y * 53) % 7) - 3; return [186 + n, 184 + n, 180 + n]; });
+    for (const { x: cx, y: cy, r, length = 0, tone = steel, rimless, from = 0, cut = w } of parts) {
+      for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.max(from, Math.floor(cx - r)); x <= Math.min(cut, cx + length + r); x++) {
+        const d = Math.hypot(x - Math.max(cx, Math.min(cx + length, x)), y - cy) / r;
+        if (d <= 1) image.data.set([...(!rimless && d > 0.82 ? [34, 36, 40] : tone), 255], (y * w + x) * 4);
+      }
+    }
+    return image;
+  };
+  const plane = (x0: number, y0: number, x1: number, y1: number) => {
+    const m = new Uint8Array(w * h);
+    for (let y = y0; y < y1; y++) m.fill(255, y * w + x0, y * w + x1);
+    return m;
+  };
+  /** Pastes `reply` over a photo of `parts` with an opaque sticker from `left` rightward, 6 px beyond the sticker. */
+  const audit = (parts: readonly Part[], reply: Raster, left: number, markKnown = true) => {
+    const mark = plane(left, 60, 240, 160), auth = plane(left - 6, 54, 246, 166);
+    const source = compositeTranslucentInk(scene(parts), mark, [206, 40, 44], 1.0);
+    const draft: Raster = { width: w, height: h, data: source.data.slice() };
+    for (let p = 0; p < w * h; p++) if (auth[p]) draft.data.set(reply.data.subarray(p * 4, p * 4 + 4), p * 4);
+    return auditHardwareInventory({
+      source, draft, authorizedWriteMask: auth, overlayMask: auth, markCore: markKnown ? mark : new Uint8Array(w * h),
+    });
+  };
+  const LEFT = 138;
+
+  // A known limit (ADR): the reply is right and is still refused. Every rule tried that admits it admits wrong ones or saves almost none.
+  it.each([[true, LEFT], [false, LEFT + 6]] as const)('counts even the true knob as invented (mark known: %s)', (known, left) => {
+    const result = audit([knob], scene([knob]), left, known);
+    expect(result.stats.opaqueInvented).toBeGreaterThanOrEqual(1);
+    expect(result.admitted).toBe(false);
+  });
+
+  it.each<[string, readonly Part[]]>([
+    ['moved', [{ ...knob, x: 126 }]],
+    ['larger', [{ ...knob, r: 32 }]],
+    ['smaller', [{ ...knob, r: 20 }]],
+    ['joined by a second knob', [knob, { x: 172, y: 110, r: 12 }]],
+    ['joined by a second knob touching it', [knob, { x: 156, y: 110, r: 11 }]],
+    ['given a lever', [{ x: 146, y: 110, r: 7, length: 30, tone: [120, 120, 120], rimless: true }, knob]],
+    ['given a pale plate', [{ x: 120, y: 110, r: 38, tone: [235, 235, 235], rimless: true, from: 121 }, knob]],
+    ['finished in copper at the same brightness', [knob, { ...knob, tone: [138, 66, 44], from: LEFT }]],
+    ['given a slightly lighter button', [knob, { x: 139, y: 110, r: 4, tone: [104, 106, 110], rimless: true }]],
+    ['given a dark hole', [knob, { x: 138, y: 110, r: 3, tone: [12, 12, 12], rimless: true }]],
+  ])('refuses the knob when it is %s', (_name, reply) => {
+    expect(audit([knob], scene(reply), LEFT).admitted).toBe(false);
+  });
+
+  it('sees one photo, and so gives one verdict, whether the mark hides a knob or nothing', () => {
+    const hiding = (parts: readonly Part[]) => compositeTranslucentInk(scene(parts), plane(90, 60, 240, 160), [206, 40, 44], 1.0);
+    const neighbour: Part = { x: 40, y: 110, r: 26 }; // a matching knob beside the mark is in both photos too
+    expect(hiding([knob]).data).toEqual(hiding([]).data);
+    expect(hiding([neighbour, knob]).data).toEqual(hiding([neighbour]).data);
+    expect(audit([], scene([knob]), 90).admitted).toBe(false);
+    expect(audit([knob], scene([knob]), 90).admitted).toBe(false);
+  });
+
+  it('refuses a knob where half a rim is also what a bar pull or a half-moon plate shows', () => {
+    const photo = (part: Part) => compositeTranslucentInk(scene([part]), plane(knob.x, 60, 240, 160), [206, 40, 44], 1.0);
+    expect(photo({ ...knob, length: 70 }).data).toEqual(photo(knob).data);
+    expect(photo({ ...knob, cut: knob.x }).data).toEqual(photo(knob).data);
+    expect(audit([knob], scene([knob]), knob.x).admitted).toBe(false);
+  });
+});

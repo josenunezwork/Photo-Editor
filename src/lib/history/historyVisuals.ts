@@ -21,6 +21,8 @@ export interface HistoryThumbnailCapture {
 
 type ChangeListener = () => void;
 
+const keptPictures = new WeakMap<object, ReadonlyMap<string, HistoryThumbnail>>();
+
 /**
  * A document-scoped LRU. It never captures synchronously from a history push:
  * callers schedule exact-current-state readback after the canvas has rendered.
@@ -39,8 +41,15 @@ export class HistoryThumbnailCache {
   private byteCeiling = HISTORY_THUMBNAIL_CACHE_MAX_BYTES;
   private readonly onChange: ChangeListener;
 
-  constructor(onChange: ChangeListener = () => undefined) {
+  /** `history` brings back the pictures kept for it: a state gone by cannot be photographed a second time. */
+  constructor(onChange: ChangeListener = () => undefined, history: object | null = null) {
     this.onChange = onChange;
+    for (const [key, entry] of (history && keptPictures.get(history)) ?? []) this.entries.set(key, entry);
+  }
+
+  /** Keeps the pictures while another photo is in front. They live as long as the history they show. */
+  keepFor(history: object): void {
+    if (this.entries.size > 0) keptPictures.set(history, new Map(this.entries));
   }
 
   get memoryBytes(): number {

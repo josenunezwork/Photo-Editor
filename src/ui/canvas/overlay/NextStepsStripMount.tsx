@@ -23,7 +23,6 @@ import { useCutoutMending } from '@/ui/canvas/cutoutMendState';
 
 import { NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
 import { NextStepsStrip } from './NextStepsStrip';
-import { maskStepOnPhoto } from './maskStepOnPhoto';
 import { COPY_SELECTED_ID, MEND_SELECTION_ID } from './stepGlyphs';
 import { auditionPlace } from './useStepPreview';
 
@@ -94,8 +93,7 @@ export function NextStepsStripMount({
     if (!hasSelection) return suggestions;
     // After Add Mask, or after whatever leads where a mask cannot be added: the first step is the one with words.
     const at = Math.max(1, suggestions.findIndex(({ command }) => command.id === 'editor.layer.add-mask-from-selection') + 1);
-    const onPhoto = (step: ContextualCommandSuggestion) => maskStepOnPhoto(step, () => canvasActionsRef.current);
-    return [...suggestions.slice(0, at).map(onPhoto), {
+    return [...suggestions.slice(0, at), {
       command: { id: MEND_SELECTION_ID, title: SUBJECT_SELECTION_COPY.mend, group: 'Select', enabled: true, run: () => canvasActionsRef.current?.mendSelection() },
       label: SUBJECT_SELECTION_COPY.mend,
       rationale: SUBJECT_SELECTION_COPY.mendHint,

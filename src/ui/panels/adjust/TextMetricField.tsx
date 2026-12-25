@@ -61,6 +61,8 @@ export function TextMetricField({ caption, field, glyph, label, value, min, max,
           }
           if (event.key === 'Enter') {
             event.preventDefault(); controller.settle(event.currentTarget, false);
+            // Set, the keyboard goes back to the photo; a refused entry keeps the caret beside its reason.
+            if (parseTextMetricEntry(event.currentTarget.value) !== null) event.currentTarget.blur();
           } else if (event.key === 'Escape') {
             event.preventDefault(); event.stopPropagation(); controller.cancel(event.currentTarget);
           } else if (!event.ctrlKey && !event.metaKey && !event.altKey
