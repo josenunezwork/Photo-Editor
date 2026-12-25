@@ -241,7 +241,8 @@ export type RecordedTextStyleV1 = Readonly<Pick<AutomationTextLayerStep, 'bold' 
 
 export type RecordedWitnessPayloadV1 =
   | Readonly<{ kind: 'selection'; selectionKind: RecordedSelectionKindV1; mode: SelectionCombineMode; bbox: RecordedFractionBoxV1 | null; subjectKind: 'subject' | 'background' | null }>
-  | Readonly<{ kind: 'resize-canvas'; width: number; height: number; anchor: CanvasAnchor }>
+  /** `of`: the canvas before it. */
+  | Readonly<{ kind: 'resize-canvas'; width: number; height: number; anchor: CanvasAnchor; of: Readonly<{ width: number; height: number }> }>
   /** The box the person kept, in the pixels of a photo of size `of` once it was turned by `angle` radians. */
   | Readonly<{ kind: 'crop'; x: number; y: number; width: number; height: number; angle?: number; of: Readonly<{ width: number; height: number }> }>
   | Readonly<{ kind: 'add-text'; content: string; style: RecordedTextStyleV1; position: RecordedFractionPointV1 | null }>

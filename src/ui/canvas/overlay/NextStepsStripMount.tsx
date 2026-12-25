@@ -15,7 +15,7 @@ import {
   persistNextStepsStripCollapsed,
   toolQuietsNextStepsStrip,
 } from '@/lib/shell/nextStepsStrip';
-import { pixelLayerSteps, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import { badgeSteps, pixelLayerSteps, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { requestShopReady, useShopReadyOpen } from '@/lib/shell/shopReadyState';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -23,11 +23,13 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useCutoutMending } from '@/ui/canvas/cutoutMendState';
 import { personCommands } from '@/ui/layout/menuBar/personCommands';
 
+import { BadgeColorSwatch } from './BadgeColorSwatch';
 import { NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
 import { NextStepsStrip } from './NextStepsStrip';
-import { COPY_SELECTED_ID, MEND_SELECTION_ID, SHOP_READY_ID } from './stepGlyphs';
+import { BADGE_WORDS_ID, COPY_SELECTED_ID, MEND_SELECTION_ID, SHOP_READY_ID } from './stepGlyphs';
 import { usePixelLayerKind } from './usePixelLayerKind';
 import { auditionPlace } from './useStepPreview';
+import { badgeWordsStep, isNumbered, useWholeBadge } from './useWholeBadge';
 
 /** The open photo's id while nothing has been done to it and it looks like one product on a plain backdrop. */
 function useUntouchedProductPhoto(wanted: boolean): boolean {
@@ -109,6 +111,7 @@ export function NextStepsStripMount({
   // Every suggestion would act on the document under text that is still being typed.
   const typingOnCanvas = useCanvasDraftHistoryStore((state) => state.draft !== null);
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
+  const badge = useWholeBadge(visible && !hasSelection);
   const brushInHand = useEditorStore((state) => toolQuietsNextStepsStrip(state.activeTool));
   // Offered only where it opens something: not while a live run holds the
   // workspace, and not while Ask is already open beside the photo.
@@ -122,6 +125,7 @@ export function NextStepsStripMount({
 
   // Copying only the selected area and mending its edge by brush have no menu command, so the strip is where they are offered.
   const steps = useMemo((): readonly ContextualCommandSuggestion[] => {
+    if (badge) return [badgeWordsStep(badge, () => canvasActionsRef.current), ...badgeSteps(commands, isNumbered(badge))];
     if (!hasSelection) {
       const own = layerKind ? pixelLayerSteps(layerKind.kind, commands, layerKind.hasMask) : [];
       if (own.length > 0) return own;
@@ -145,7 +149,7 @@ export function NextStepsStripMount({
       label: CLIPBOARD_SELECTION_COPY.action,
       rationale: 'Copy what the photo shows inside the selection.',
     }, ...suggestions.slice(at)];
-  }, [commands, hasSelection, layerKind, productPhoto, suggestions]);
+  }, [badge, commands, hasSelection, layerKind, productPhoto, suggestions]);
 
   useEffect(() => {
     setPortal(globalThis.document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID));
@@ -203,6 +207,7 @@ export function NextStepsStripMount({
       ask={askAvailable ? nextStepsStripAskMeta(hasSelection) : null}
       collapsed={collapsed}
       commandCount={commandCount}
+      lead={badge ? <BadgeColorSwatch group={badge.group} key={badge.group.id} shape={badge.shape} /> : null}
       onCollapsedChange={(next) => {
         setCollapsed(next);
         persistNextStepsStripCollapsed(next);
@@ -213,7 +218,7 @@ export function NextStepsStripMount({
       onMoreActions={onMoreActions}
       onPreview={previewSuggestion}
       onRun={(suggestion) => {
-        if ([COPY_SELECTED_ID, MEND_SELECTION_ID, SHOP_READY_ID].includes(suggestion.command.id)) void suggestion.command.run();
+        if ([BADGE_WORDS_ID, COPY_SELECTED_ID, MEND_SELECTION_ID, SHOP_READY_ID].includes(suggestion.command.id)) void suggestion.command.run();
         else onRun(suggestion);
       }}
       quiet={brushInHand && !hasSelection}
