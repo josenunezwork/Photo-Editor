@@ -3,8 +3,10 @@
 
 import { fileURLToPath } from 'node:url';
 
-import { PASTED_IMAGE_NAME } from '../../src/lib/layer/layerNames';
 import { hasOpenableExtension } from './openableFiles';
+
+/** What the editor calls a pasted picture too (`PASTED_IMAGE_NAME` in src/lib/layer/layerNames.ts). */
+const PICTURE_NAME = 'Pasted Image.png';
 
 export interface ClipboardLike {
   read(): Promise<readonly { readonly types: readonly string[]; getType(type: string): Promise<unknown> }[]>;
@@ -30,5 +32,5 @@ export async function readClipboardPicture(clipboard: ClipboardLike): Promise<Cl
     return paths.length > 0 ? { paths } : null;
   }
   const picture = await blobOf('image/png');
-  return picture === null ? null : { name: `${PASTED_IMAGE_NAME}.png`, bytes: new Uint8Array(await picture.arrayBuffer()) };
+  return picture === null ? null : { name: PICTURE_NAME, bytes: new Uint8Array(await picture.arrayBuffer()) };
 }
