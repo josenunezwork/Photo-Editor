@@ -7,11 +7,13 @@ import type { RectShape } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { lockedCropRatioName, useCropSession } from '@/tools/cropSession';
 import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
-import { BUTTON_GHOST, BUTTON_ICON, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { BUTTON_CHIP, BUTTON_GHOST, BUTTON_ICON, BUTTON_ICON_TOGGLE, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { leaveGhost } from '@/ui/primitives/motion';
 import { CropGeometryInput } from './CropGeometryInput';
 import { rotationAngleText } from '@/ui/canvas/photoReadoutText';
+import { DrawHorizon } from '@/ui/icons/glyphs';
+import { CropAngleInput } from './CropAngleInput';
 import { cropActionStripCopy } from './cropActionStripCopy';
 
 export interface CropPreviewCompletion {
@@ -36,7 +38,8 @@ interface CropActionStripProps {
   /** The straighten slider was picked up or let go. */
   onTurning?: (turning: boolean) => void;
   onDrawHorizon?: () => void;
-  onAuto?: () => Promise<boolean | null>;
+  /** `unsure`: the photo's lines do not settle it, and the angle was left alone. Null: the crop changed meanwhile. */
+  onAuto?: () => Promise<'turned' | 'level' | 'unsure' | null>;
   /** The tool is picked and there is no box yet: nothing shows, and the completion handle refuses. */
   idle?: boolean;
 }
@@ -87,12 +90,15 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const statusId = useId();
   const [analysing, setAnalysing] = useState(false);
   const [autoMessage, setAutoMessage] = useState('');
+  // Auto left the angle alone, so its line ends in the surer way.
+  const [offerHorizon, setOfferHorizon] = useState(false);
   // The Auto line describes one proposal for one crop: anything that replaces
   // the angle or ends the crop drops it, and a result still in flight then lands nowhere.
   const autoRunRef = useRef(0);
   const clearAutoMessage = () => {
     autoRunRef.current += 1;
     setAutoMessage('');
+    setOfferHorizon(false);
   };
   /** The next step replaces what the strip last said, or an old maximum would hide the horizon hint and Auto's answer. */
   const startStep = () => {
@@ -171,12 +177,16 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const reasonFor = (field: string) => (refusal !== '' && refusedField === field ? statusId : undefined);
 
   const lockedRatio = lockedCropRatioName(useCropSession(), useEditorStore(state => state.toolOptions.cropAspectRatio));
-  const angleText = rotationAngleText(angle);
-  const straightened = angleText !== rotationAngleText(0);
-  const resetAngle = () => {
-    if (!straightened) return;
+  const changeAngle = (next: number) => {
     clearAutoMessage();
-    onAngleChange?.(0);
+    onAngleChange?.(next);
+  };
+  const resetAngle = () => {
+    if (angle !== 0) changeAngle(0);
+  };
+  const drawHorizon = () => {
+    startStep();
+    onDrawHorizon?.();
   };
 
   // Applying the whole, unturned photo would change nothing.
@@ -185,8 +195,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const problem = finishFields ? cropActionStripCopy.finishFields : refusal;
   // What happened, or the step under way, shows beside the bar. The standing hint is only spoken: the status bar shows one.
   const note = idle ? '' : problem || clampNote || (drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing : autoMessage || (frameSet ? cropActionStripCopy.frameSet : ''));
+  const offering = offerHorizon && note !== '' && note === autoMessage;
   const status = idle ? cropActionStripCopy.idle
-    : note || (lockedRatio ? cropActionStripCopy.locked(lockedRatio) + ' · ' : '') + cropActionStripCopy.liveHint;
+    : note + (offering ? ' ' + cropActionStripCopy.autoOffer : '') || (lockedRatio ? cropActionStripCopy.locked(lockedRatio) + ' · ' : '') + cropActionStripCopy.liveHint;
   const noteTone = problem ? 'text-ai-error-raised' : 'text-secondary';
 
   return (
@@ -269,20 +280,22 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             </div>
             {DIVIDER}
             {onAngleChange ? <div className="flex shrink-0 items-center gap-2">
-              <span className="text-secondary">{cropActionStripCopy.straighten}</span>
+              <CropAngleInput
+                angle={angle}
+                onAngle={changeAngle}
+                onClamp={(typed, kept) => setClampNote(clampNoticeText(cropActionStripCopy.straighten, typed, kept, '°'))}
+                onEnter={(settled) => { if (settled) applyPreview(true); else setFrameSet(true); }}
+                onReset={resetAngle}
+              />
               <div
-                className="w-[140px]"
+                className="w-[120px]"
                 onLostPointerCapture={() => onTurning?.(false)}
                 onPointerCancelCapture={() => onTurning?.(false)}
                 onPointerDownCapture={() => { startStep(); onTurning?.(true); }}
                 onPointerUpCapture={() => onTurning?.(false)}
               >
-                <Slider label={cropActionStripCopy.straighten} max={45} min={-45} onChange={value => { clearAutoMessage(); onAngleChange(value * Math.PI / 180); }} onThumbDoubleClick={resetAngle} origin={0} step={0.1} value={angle * 180 / Math.PI} valueText={angleText} />
+                <Slider label={cropActionStripCopy.straighten} max={45} min={-45} onChange={value => changeAngle(value * Math.PI / 180)} onThumbDoubleClick={resetAngle} origin={0} step={0.1} value={angle * 180 / Math.PI} valueText={rotationAngleText(angle)} />
               </div>
-              <Tooltip content={straightened ? cropActionStripCopy.resetAngle : cropActionStripCopy.resetAngleIdle} side="bottom">
-                {/* One button in both states, so resetting with the keyboard keeps focus here. */}
-                <button aria-disabled={!straightened || undefined} aria-label={cropActionStripCopy.resetAngleLabel(angleText)} className="btn btn-ghost focus-ring mo-press h-7 w-12 shrink-0 rounded px-1 text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-button-fill" onClick={resetAngle} type="button">{angleText}</button>
-              </Tooltip>
               <Tooltip content={cropActionStripCopy.autoHint} side="bottom">
                 {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
                 <button aria-busy={analysing || undefined} aria-disabled={analysing || undefined} className={BUTTON_SECONDARY} onClick={() => {
@@ -290,9 +303,21 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                   startStep();
                   setAnalysing(true);
                   const run = ++autoRunRef.current;
-                  const report = (message: string) => { if (run === autoRunRef.current) setAutoMessage(message); };
-                  void onAuto().then(result => report(result === null ? '' : result ? cropActionStripCopy.autoProposed : cropActionStripCopy.autoNone)).catch(() => report(cropActionStripCopy.autoFailed)).finally(() => setAnalysing(false));
+                  const report = (message: string, unsettled = false) => {
+                    if (run !== autoRunRef.current) return;
+                    setAutoMessage(message);
+                    setOfferHorizon(unsettled);
+                  };
+                  void onAuto().then(result => {
+                    if (result === 'unsure') report(cropActionStripCopy.autoUnsure, true);
+                    else report(result === 'turned' ? cropActionStripCopy.autoProposed : result === 'level' ? cropActionStripCopy.autoLevel : '');
+                  }).catch(() => report(cropActionStripCopy.autoFailed, true)).finally(() => setAnalysing(false));
                 }} type="button">{cropActionStripCopy.auto}</button>
+              </Tooltip>
+              <Tooltip content={cropActionStripCopy.drawHint} side="bottom">
+                <button aria-label={cropActionStripCopy.draw} aria-pressed={drawing} className={BUTTON_ICON_TOGGLE} onClick={drawHorizon} type="button">
+                  <DrawHorizon size={16} />
+                </button>
               </Tooltip>
             </div> : null}
             <div className="flex shrink-0 items-center gap-1">
@@ -316,7 +341,10 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               </Tooltip>
             </div>
           </div>
-          {note && !moreOpen ? <p aria-hidden="true" className={'floating-material max-w-[min(100%,440px)] animate-slide-up-fade px-2.5 py-1.5 text-[11px] leading-4 ring-1 ring-inset ring-border motion-reduce:animate-none ' + noteTone} data-crop-bar="note">{note}</p> : null}
+          {note && !moreOpen ? <div className={'floating-material flex max-w-[min(100%,440px)] animate-slide-up-fade items-center gap-2 px-2.5 py-1.5 text-[11px] leading-4 ring-1 ring-inset ring-border motion-reduce:animate-none ' + (offering ? 'pointer-events-auto !py-1 !pr-1 ' : '') + noteTone} data-crop-bar="note">
+            <p aria-hidden="true">{note}</p>
+            {offering ? <button className={BUTTON_CHIP} onClick={drawHorizon} type="button"><DrawHorizon size={14} />{cropActionStripCopy.draw}</button> : null}
+          </div> : null}
         </div>
         {/* Not portalled: Crop's Enter and Escape, and the rules that keep the box open, look for the strip around the focus. */}
         <Popover.Content
@@ -349,14 +377,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             />
             <span aria-hidden="true" className="text-[11px] text-secondary">{cropActionStripCopy.unit}</span>
           </div>
-          {onAngleChange ? <>
-            <button aria-pressed={drawing} className={`${BUTTON_SECONDARY} aria-pressed:bg-accent-surface-strong`} onClick={() => {
-              startStep();
-              setMoreOpen(false);
-              onDrawHorizon?.();
-            }} type="button">{cropActionStripCopy.draw}</button>
+          {onAngleChange ? (
             <Checkbox checked={constrain} label={cropActionStripCopy.constrain} onChange={event => onConstrainChange?.(event.target.checked)} rowClassName="min-h-6" />
-          </> : null}
+          ) : null}
           {/* Only what a field here just did; Auto's answer and the horizon hint belong beside the bar. */}
           {problem || clampNote ? <p aria-hidden="true" className={'text-[11px] leading-4 ' + noteTone}>{problem || clampNote}</p> : null}
         </Popover.Content>

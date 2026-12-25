@@ -383,9 +383,11 @@ photo turns, a finer grid is always drawn to level it against.
 Picking another tool puts the open box away, so that tool never works under it; **Hand** and **Zoom** leave it up. Come
 back to Crop and the box is there as you left it, unless the photo has changed.
 
-**Straighten** in the crop strip turns the crop up to 45° either way. Dragging anywhere outside the box turns it by hand (**Shift** stops every 15°). Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
-strong verticals on this device. Under **More crop settings** (`…`), **Draw horizon** lets you draw along one (the photo turns when you let go), and **Avoid empty corners**
-keeps the turned box inside the photo. The mask of a look or group is cut to the new frame where it
+**Straighten** in the crop strip turns the crop up to 45° either way. Dragging anywhere outside the box turns it by hand (**Shift** stops every 15°). Type the angle in its field, with sums such as `+1` or `*2` if you
+like; the arrow keys step it by 0.1°, and a double-click on **Straighten** goes back to 0°. **Auto** levels the photo by a
+horizon, a table edge or upright lines, on this device. When the lines do not settle it, Auto says so, leaves the angle
+alone and offers **Draw Horizon**, the button beside it: draw along a line that should be level or upright, and the photo
+turns when you let go. Under **More crop settings** (`…`), **Avoid empty corners** keeps the turned box inside the photo. The mask of a look or group is cut to the new frame where it
 shows, even after you moved it, so Straighten works with masked looks and groups too.
 
 Under **Frame**, **Reset the crop frame** goes back to the whole photo, straight, and **Start from selection**
