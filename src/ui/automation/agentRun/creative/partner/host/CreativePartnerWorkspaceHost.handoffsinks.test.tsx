@@ -34,7 +34,7 @@ import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/p
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
-import '@/ui/automation/agentRun/creative/partner/testing/askLateModules';
+import '@/test/askLateModules';
 
 type CanvasEngine = NonNullable<CanvasActions['generalImage']>;
 const effects = vi.hoisted(() => ({

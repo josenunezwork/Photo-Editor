@@ -15,7 +15,7 @@ import { createCreativePartnerProviderHostV1 } from '@/ui/canvas/agent/partner/c
 import { AskExperience } from './AskExperience';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
-import '@/ui/automation/agentRun/creative/partner/testing/askLateModules';
+import '@/test/askLateModules';
 
 /*
  * Over the real coordinator, allowance and sharing review; only the photo work and the provider's answer are stand-ins.
