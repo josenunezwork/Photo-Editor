@@ -45,7 +45,6 @@ import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
-import { OpenedPhotoBefore } from './overlay/OpenedPhotoBefore';
 import { useAdjustmentBeforePeek, type AdjustmentBeforePeek } from './useAdjustmentBeforePeek';
 import { usesAdjustmentDragPreview, usesGeometryDragPreview } from './adjustmentDragPreview';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
@@ -545,6 +544,7 @@ const MatchColorDialog = retryableSurface(async () => ({ default: (await import(
 const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (await import('./overlay/BackgroundReplacementDialog')).BackgroundReplacementDialog }), BACKGROUND_REPLACEMENT_COPY.title, 'dialog', { widthClass: 'w-[min(400px,calc(100vw-24px))]', rows: 5 });
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CullMode = retryableSurface(async () => ({ default: (await import('@/ui/projects/CullMode')).CullMode }), 'Cull', 'page');
+const OpenedPhotoBefore = retryableSurface(async () => ({ default: (await import('./overlay/OpenedPhotoBefore')).OpenedPhotoBefore }), 'Before', 'corner');
 const MaskViewNotice = retryableSurface(async () => ({ default: (await import('./overlay/MaskViewNotice')).MaskViewNotice }), 'Mask View', 'corner');
 const InstantEffectPill = retryableSurface(async () => ({ default: (await import('./overlay/InstantEffectPill')).InstantEffectPill }), 'Last Change', 'corner');
 const GeometryProgressDialog = retryableSurface(async () => ({ default: (await import('./GeometryProgressDialog')).GeometryProgressDialog }), 'Progress', 'corner');
@@ -7430,7 +7430,8 @@ export function CanvasView() {
   const projectSaveReady = useCallback(() => !sourceDocumentEditIsActive() && !tabOperationBusyRef.current && deferHeavyWorkRef.current.size === 0,
     [sourceDocumentEditIsActive, tabOperationBusyRef]);
   saveLinkedProjectRef.current = (doc, link) => saveLinkedProjectDocument(doc, link, projectSavePorts, projectSaveReady);
-  const requestDocumentSave = useSaveAfterWork({ canvasIsAtWork: () => deferHeavyWorkRef.current.size > 0, showSaving: recordDocumentWriting,
+  const applyOpenText = useCallback(() => { if (inlineTextEditRef.current) commitInlineTextEdit(); }, [commitInlineTextEdit]);
+  const requestDocumentSave = useSaveAfterWork({ applyOpenText, canvasIsAtWork: () => deferHeavyWorkRef.current.size > 0, showSaving: recordDocumentWriting,
     fileToWrite: () => canSaveCurrentDocumentInHub() ? undefined : documentFileHandlesRef.current.get(activeDocumentTabIdRef.current),
     save: () => saveCurrentDocument(projectSavePorts, projectSaveReady), say: (message) => contextRestoreNoticeRef.current?.(message, PRESS_REFUSED_POLICY) });
   saveCurrentDocumentRef.current = requestDocumentSave;
@@ -7607,7 +7608,7 @@ export function CanvasView() {
       releaseCreativeStudioReview,
       prepareAskSetPaging,
       loadDocumentTabAhead,
-      applyOpenText: () => { if (inlineTextEditRef.current) commitInlineTextEdit(); },
+      applyOpenText,
       copyShownPhoto: () => (compositorRef.current?.isContextLost() === false ? copyShownPhoto(canvasRef, dirtyRef, renderNowRef.current) : null),
       drawPhotoPart: async (document, asked, scale, isWanted) => (await import('./photoVersionPictures')).drawPhotoPart(otherPhotoPorts, document, asked, scale, () => isWanted() && !sourceDocumentEditIsActive()),
       drawPhotoVersions: async (versions, longEdge) => (await import('./photoVersionPictures')).drawPhotoVersions(otherPhotoPorts, versions, longEdge),
@@ -8495,7 +8496,7 @@ export function CanvasView() {
         viewport={viewport}
       /> : null}
       {document && comparisonGeometry && comparisonSummary.asOpened && !adjustmentBefore
-        ? <OpenedPhotoBefore canvasSize={canvasSize} document={document} geometry={comparisonGeometry} viewport={viewport} /> : null}
+        ? <Suspense fallback={null}><OpenedPhotoBefore canvasSize={canvasSize} document={document} geometry={comparisonGeometry} viewport={viewport} /></Suspense> : null}
       {compareEffectsPeek && comparisonGeometry ? (
         <BeforePill
           className="z-[12] max-w-[calc(100%-24px)] truncate"

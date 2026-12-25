@@ -10,7 +10,7 @@ const project = (): LibraryProject => ({ id: 'p', name: 'Doors', createdAt: 1, u
   documents: [photo('a', { rating: 3, flag: 'pick', product: { sku: 'A-1' }, productFamily: door }), photo('b')] });
 
 /** Writes a field the way the store does: null clears it. */
-function write(from: LibraryProject, field: Exclude<ProjectChangeField, 'name' | 'delivery' | 'products' | 'photos' | 'picture'>, after: Record<string, ProjectChangeValue>): { project: LibraryProject; change: ProjectChange } {
+function write(from: LibraryProject, field: Exclude<ProjectChangeField, 'name' | 'delivery' | 'products' | 'photos' | 'picture' | 'removal'>, after: Record<string, ProjectChangeValue>): { project: LibraryProject; change: ProjectChange } {
   const documents = from.documents.map(ref => {
     if (!(ref.id in after)) return ref;
     const next = { ...ref, [field]: after[ref.id] } as LibraryDocumentRef;

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import type { LibraryProject } from '@/lib/library/types';
 
 const MAX_CHANGES_PER_PROJECT = 100;
 /** Photo values held across all projects, about 9 MB: 20 changes of a whole 5,000-photo project. */
@@ -12,9 +13,9 @@ const LONGEST_TURN_MS = 5_000;
 /**
  * Every saved change to a photo's rating, flag, name, product details or grouping, to the project's name, and every
  * Use the Original or Leave Out pressed on the project page or in Full Review, newest first, for all projects. `recordedWrite` is the only way in. Kept in memory
- * for this tab, until the person leaves the project (`clearProjectChanges`). Keep, archive, delete, removing a photo,
- * export and anything a run does never go in: each has its own way back, or none. Make Shop-Ready on many photos does: it
- * is one press, and one Undo takes all of it back.
+ * for this tab, until the person leaves the project (`clearProjectChanges`). Keep, archive, delete, export and anything a
+ * run does never go in: each has its own way back, or none. Make Shop-Ready on many photos does: it is one press, and one
+ * Undo takes all of it back. Removing photos goes in through `recordProjectRemoval`, as a step nothing takes back.
  */
 const useOrder = create<readonly ProjectChange[]>(() => []);
 /** Changes taken back whole, the last one first, until the project's next new change. */
@@ -60,6 +61,31 @@ export function recordedWrite<R, C extends ProjectChange>(
     if (change) record(change);
     return { result, change };
   });
+}
+
+/**
+ * Puts photos just taken out of the project on top of the order, whatever took them out. Nothing brings them back, and
+ * Undo says so instead of taking the step before for the newest. Removals in a row are one step. A step whose photos are
+ * all gone leaves the order: no Undo can be offered for it any more.
+ */
+export function recordProjectRemoval({ id: projectId, createdAt, documents }: LibraryProject, removedIds: readonly string[]): void {
+  if (removedIds.length === 0) return;
+  const here = new Set(documents.map(ref => ref.id));
+  useOrder.setState(order => order.filter(({ projectId: owner, field, changes }) => owner !== projectId || field === 'name' || field === 'removal'
+    || changes.some(({ id }) => here.has(id))), true);
+  const newest = newestProjectChange(projectId, createdAt);
+  const before = newest?.field === 'removal' ? newest.changes : [];
+  if (before.length > 0) useOrder.setState(order => order.filter(entry => entry !== newest), true);
+  record({ projectId, createdAt, field: 'removal', changes: [...before, ...removedIds.map(id => ({ id, before: null, after: null }))] });
+}
+
+/** Lets go of a removal on top of the order and returns the step under it. With none under it, it stays: null. */
+export function passProjectRemoval(removal: ProjectChange): ProjectChange | null {
+  const own = useOrder.getState().filter(entry => entry.projectId === removal.projectId && entry.createdAt === removal.createdAt);
+  const under = own.findIndex(entry => entry.field !== 'removal');
+  if (under < 0) return null;
+  own.slice(0, under).forEach(retireProjectChange);
+  return own[under]!;
 }
 
 function record(change: ProjectChange): void {
@@ -135,10 +161,12 @@ export function newestTakenBackChange(projectId: string, createdAt: number): Pro
   return useTakenBack.getState().find(change => change.projectId === projectId && change.createdAt === createdAt) ?? null;
 }
 
-/** What Undo and Redo would act on, for a control that names it. */
-export function useProjectSteps(projectId: string | null, createdAt: number | null): { undo: ProjectChange | null; redo: ProjectChange | null } {
+/** What Undo and Redo would act on, for a control that names it. `stuck`: photos were removed and nothing under that can be undone. */
+export function useProjectSteps(projectId: string | null, createdAt: number | null): { undo: ProjectChange | null; redo: ProjectChange | null; stuck: boolean } {
   const own = (change: ProjectChange) => change.projectId === projectId && change.createdAt === createdAt;
-  return { undo: useOrder(order => order.find(own)) ?? null, redo: useTakenBack(order => order.find(own)) ?? null };
+  const undo = useOrder(order => order.find(own)) ?? null;
+  return { undo, redo: useTakenBack(order => order.find(own)) ?? null,
+    stuck: useOrder(order => undo?.field === 'removal' && order.every(change => !own(change) || change.field === 'removal')) };
 }
 
 /** A project's changes, newest first. Every Undo control is offered only for the first one. */

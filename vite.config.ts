@@ -103,6 +103,7 @@ import { parseHeaderRules } from './scripts/check-isolation-headers';
 import { buildCache } from './scripts/build-cache';
 import { minifyLiteRtRuntime, withoutIsolation } from './scripts/minify-litert-runtime';
 import { stripShaderComments } from './scripts/strip-shader-comments';
+import { isSharedLazyWasmSource, JSQUASH_IMPORT_META_URL_POLYFILL } from './scripts/shared-lazy-wasm-sources';
 import { workerBuildGate } from './scripts/worker-build-gate';
 import { compositorPageOnlyInWorkerPass } from './scripts/compositor-page-only';
 
@@ -847,6 +848,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // requested. It lives in the background `heic-lazy/` root beside its WASM, so it is never install-precached.
   { chunk: 'export-mozjpeg', match: 'exact', path: 'src/lib/export/mozjpegEncode.ts' },
   { chunk: 'export-mozjpeg', match: 'exact', path: 'src/lib/export/mozjpegRegister.ts' },
+  // WebP for a browser whose canvas cannot write it (Safari): the same root, but fetched only when it is needed there.
+  { chunk: 'export-webp', match: 'exact', path: 'src/lib/export/webpEncode.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/exportOptions.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pngWriter.ts' },
   { chunk: 'export-webp-lossless', match: 'exact', path: 'src/lib/export/webpLossless.ts' },
@@ -2505,7 +2508,7 @@ export function emittedChunkFileName(chunkName: string): string {
   const cullPreviewRoot = cullPreviewOnDemandChunkRoot(chunkName);
   if (cullPreviewRoot) return `${cullPreviewRoot}/[name]-[hash].js`;
   if (chunkName === 'native-selection') return 'native-selection-lazy/[name]-[hash].js';
-  if (chunkName === 'export-mozjpeg') return `${HEIC_DECODER_ROOT}/[name]-[hash].js`;
+  if (chunkName === 'export-mozjpeg' || chunkName === 'export-webp') return `${HEIC_DECODER_ROOT}/[name]-[hash].js`;
   if (chunkName === 'photo-action-preview') return 'photo-action-preview-lazy/[name]-[hash].js';
   if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder' || chunkName === 'export-webp-lossless') {
     return 'image-codecs-lazy/[name]-[hash].js';
@@ -2695,6 +2698,7 @@ export const SHARED_LAZY_WASM_SPECS: readonly SharedLazyWasmSpec[] = [
   { sourcePath: 'native/png-wasm/png_encoder.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/colour-wasm/icc_transform.wasm', outputRoot: HEIC_DECODER_ROOT },
   { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', outputRoot: HEIC_DECODER_ROOT },
+  { sourcePath: 'node_modules/@jsquash/webp/codec/enc/webp_enc_simd.wasm', outputRoot: HEIC_DECODER_ROOT },
   { sourcePath: 'native/raw-wasm/raw_decoder.wasm', outputRoot: HEIC_DECODER_ROOT },
 ];
 
@@ -2727,26 +2731,6 @@ function findSharedLazyWasmSpec(id: string, specifier: string, rootDir: string):
   return spec ? { spec, absolute } : null;
 }
 
-const MOZJPEG_GLUE_RELATIVE_PATH = 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.js';
-/**
- * Emscripten/jSquash's CJS/CF-Worker fallback writes to `import.meta.url`, which Rollup turns into an invalid
- * assignment target when bundling an IIFE worker. Our loader passes `instantiateWasm` and never uses it.
- */
-const MOZJPEG_IMPORT_META_URL_POLYFILL = 'if(import.meta.url===undefined){import.meta.url="https://localhost"}';
-
-function isSrcModule(id: string, rootDir: string): boolean {
-  const cleanRoot = rootDir.replace(/\\/g, '/').replace(/\/$/, '');
-  const cleanId = id.split('?', 1)[0]!.replace(/\\/g, '/');
-  return cleanId.startsWith(`${cleanRoot}/src/`);
-}
-
-function isSharedLazyWasmSource(id: string, rootDir: string): boolean {
-  if (isSrcModule(id, rootDir)) return true;
-  const cleanRoot = rootDir.replace(/\\/g, '/').replace(/\/$/, '');
-  const cleanId = id.split('?', 1)[0]!.replace(/\\/g, '/');
-  return cleanId === `${cleanRoot}/${MOZJPEG_GLUE_RELATIVE_PATH}`;
-}
-
 /**
  * Page-build plugin that emits each registered lazy WASM module once at its deterministic
  * content-hashed path and rewrites `new URL('.../*.wasm', import.meta.url)` to Rollup's
@@ -2769,8 +2753,8 @@ export function sharedLazyWasmPagePlugin(
       if (!isSharedLazyWasmSource(id, rootDir) || !source.includes('.wasm') || !source.includes('import.meta.url')) return null;
       let changed = false;
       let nextSource = source;
-      if (nextSource.includes(MOZJPEG_IMPORT_META_URL_POLYFILL)) {
-        nextSource = nextSource.replace(MOZJPEG_IMPORT_META_URL_POLYFILL, '');
+      if (nextSource.includes(JSQUASH_IMPORT_META_URL_POLYFILL)) {
+        nextSource = nextSource.replace(JSQUASH_IMPORT_META_URL_POLYFILL, '');
         changed = true;
       }
       const code = nextSource.replace(WASM_IMPORT_META_URL_PATTERN, (match, _quote: string, specifier: string) => {
@@ -2824,8 +2808,8 @@ export function sharedLazyWasmWorkerPlugin(
       if (!isSharedLazyWasmSource(id, rootDir) || !source.includes('.wasm') || !source.includes('import.meta.url')) return null;
       let changed = false;
       let nextSource = source;
-      if (nextSource.includes(MOZJPEG_IMPORT_META_URL_POLYFILL)) {
-        nextSource = nextSource.replace(MOZJPEG_IMPORT_META_URL_POLYFILL, '');
+      if (nextSource.includes(JSQUASH_IMPORT_META_URL_POLYFILL)) {
+        nextSource = nextSource.replace(JSQUASH_IMPORT_META_URL_POLYFILL, '');
         changed = true;
       }
       const code = nextSource.replace(WASM_IMPORT_META_URL_PATTERN, (match, _quote: string, specifier: string) => {
@@ -2912,7 +2896,7 @@ export default defineConfig(({ command }) => {
   return {
   base: './',
   // Export and size-pack workers share this decoder; first use must not trigger a dev-page reload.
-  optimizeDeps: { include: ['jpeg-js/lib/decoder.js'], exclude: [exportJpegEncoderSpecifier, LIBHEIF_GLUE_SPECIFIER] },
+  optimizeDeps: { include: ['jpeg-js/lib/decoder.js'], exclude: [exportJpegEncoderSpecifier, LIBHEIF_GLUE_SPECIFIER, '@jsquash/webp'] },
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __BUILD_SHA__: JSON.stringify(buildSha),
@@ -3005,6 +2989,7 @@ export default defineConfig(({ command }) => {
           // only on a mozjpeg encode and is never part of the install precache or the eagerly loaded image-codecs chunk.
           if (id.includes('node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.js')) return 'export-mozjpeg';
           if (id.includes('node_modules/@jsquash/jpeg/')) return undefined;
+          if (id.includes('node_modules/@jsquash/webp/')) return 'export-webp';
           // Icons drawn in the app travel with the library's: start-up ones preloaded, the rest not.
           if (id.includes('/src/ui/icons/')) {
             return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'icons' : 'icons-lazy';

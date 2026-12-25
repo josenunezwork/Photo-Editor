@@ -1,7 +1,7 @@
 /** Export progress counts browser download requests, which the browser may still cancel. */
 
 import { countNoun } from '@/lib/shell/copyFormat';
-import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
+import { EXPORT_DELIVERY_COPY, WEBP_REFUSALS } from '@/lib/export/exportDeliveryCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 
 /** Progress and cancellation for the current encoder and its remaining queue. */
@@ -57,7 +57,7 @@ export function exportBatchOutcomeMessage(saved: number, total: number, reason?:
 }
 
 const REFUSALS: readonly string[] = [EXPORT_DELIVERY_COPY.activeTextEdit, EXPORT_DELIVERY_COPY.deepUnavailable,
-  EXPORT_DELIVERY_COPY.deepNative, EXPORT_DELIVERY_COPY.webpTooLarge];
+  EXPORT_DELIVERY_COPY.deepNative, ...WEBP_REFUSALS];
 /** The sentence says what to change; any other reason only says that it failed. */
 export const isExportRefusalReason = (reason: string | undefined): boolean => reason !== undefined
   && (REFUSALS.includes(reason) || /^This file is .+, over the .+ limit/u.test(reason));

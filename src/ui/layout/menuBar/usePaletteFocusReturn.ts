@@ -6,7 +6,7 @@ import { canvasPathIsOpen } from '@/lib/shell/canvasDraftUndo';
  * The focus is for the keyboard, not a request to explain the control: its tooltip stays shut until the person moves
  * the pointer onto it or focus leaves it, so it is not left hanging over the bar after a command runs.
  */
-function focusQuietly(control: HTMLElement): void {
+function focusQuietly(control: HTMLElement | SVGElement): void {
   control.dataset.tooltipQuiet = 'true';
   control.focus({ preventScroll: true });
 }
@@ -20,7 +20,8 @@ export function usePaletteFocusReturn(open: boolean, launcherRef: RefObject<HTML
   // Read while the search is about to appear, before anything in it can take the focus.
   const opener = useMemo(() => {
     const active = open ? globalThis.document.activeElement : null;
-    return active instanceof HTMLElement && active !== globalThis.document.body && !active.closest('[role="menu"], [role="dialog"]') ? active : null;
+    // A point of a curve is drawing, not HTML.
+    return (active instanceof HTMLElement || active instanceof SVGElement) && active !== globalThis.document.body && !active.closest('[role="menu"], [role="dialog"]') ? active : null;
   }, [open]);
 
   return useCallback((ran = false) => {
