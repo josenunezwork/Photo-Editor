@@ -1,5 +1,5 @@
 /**
- * ADR 0087's durable, counts-only terminal projection.
+ * The durable, counts-only terminal projection of an Autopilot task.
  *
  * This is deliberately a receipt projection, never a grant or recovery
  * mechanism. It contains no goal, provider reply, key, preview, pixel, or

@@ -75,7 +75,11 @@ Blur, sharpening, grain, distortion and drawn styles work the same way; they are
 ### White balance
 
 Drag the ring in the colored field: left is cooler, right is warmer, up is more magenta and down more green. Faster: press
-the picker beside the numbers and click something in the photo that should be plain gray or white.
+the picker beside the numbers and click something in the photo that should be plain gray or white, such as paper, a
+plate or a wall.
+
+**Image ▸ Auto White Balance** looks for something gray by itself. Under a strong yellow lamp it leaves some of the warmth,
+and when there is nothing gray to go by, it changes nothing.
 
 ### Levels
 

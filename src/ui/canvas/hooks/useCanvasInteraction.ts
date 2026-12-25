@@ -203,7 +203,7 @@ import {
   type DrawableTarget,
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickableColor } from '@/ui/canvas/pixelOps/pickerSample';
-import { lockRefusal, moveLockRefusal, paintLockRefusal, refuseWithoutPixelLayer } from '@/ui/canvas/lockRefusal';
+import { lockRefusal, lockRefusalCopy, moveLockRefusal, paintLockRefusal, refuseWithoutPixelLayer } from '@/ui/canvas/lockRefusal';
 // The clone/heal source sentences are shared with the Tool Options control that
 // arms the gesture, so they live in that surface's copy module — a leaf with no
 // runtime of its own — rather than being written twice.
@@ -213,6 +213,7 @@ import {
   aspectRatioPresetValue,
   cancelledCropDragRect,
   isZoomClick,
+  clickedOneOfSeveral,
   lassoPressIsClick,
   pressMovesSelection,
   selectionMoveDelta,
@@ -234,6 +235,7 @@ import {
   moveTargetOffsets,
   moveTargetVisibleBounds,
   nearestGuideAtPoint,
+  photoUnderTheRest,
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
 } from './gestureGeometry';
@@ -1950,6 +1952,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const capacity = healCapacity(diameter, geometryAt);
       // Without a source to place, a dab has no geometry only where the brush lies off the layer altogether.
       const offLayer = !geometry && !healDabGeometry(target, currentDocument, docPoint, null, sampleMerged, Math.min(diameter, HEAL_AUTOMATIC_MAX_DIAMETER));
+      // A stroke over the photo's edge starts or ends beside it, where there is nothing to heal and nothing to say.
+      if (offLayer && (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= currentDocument.width || docPoint.y >= currentDocument.height)) return 'refused';
       if (capacity === 0) {
         queueHealRefusal(geometry ? paintStrokeCopy.healNoSourceRoom
           : sourcePoint && !offLayer ? paintStrokeCopy.healEdgeSampledNoRoom : paintStrokeCopy.healEdgeNoRoom, undefined, offLayer);
@@ -5064,8 +5068,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // Paint and Gradient drags may start there and work from where they enter;
     // an Alt press there has no colour to pick.
     // A lasso traced by clicks takes no corner there: a stray click must not close it.
+    // Nor does the Healing Brush set a source or a spot for Ask there.
     const dragsInFromOutside = TOOL_CANVAS[activeTool].startsOffPhoto
       && !(activeTool === 'lasso' && toolOptions.lassoMode === 'polygon')
+      && !(activeTool === 'heal' && (event.altKey || useEditorStore.getState().toolOptions.cloneSourceArmed || ports.askSpotPointActive?.() === true))
       && !(event.altKey && TOOL_CANVAS[activeTool].altPicksColor && !useEditorStore.getState().quickMaskActive);
     if (outsideDocument && !transformHandle && activeTool !== 'zoom' && !dragsInFromOutside) {
       return;
@@ -5535,7 +5541,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       let before = currentDocument ?? document;
-      if (document.activeLayerId !== layer.id) {
+      const staysPut = document.activeLayerId !== layer.id && !selection && !event.altKey && photoUnderTheRest(document, layer);
+      if (document.activeLayerId !== layer.id && !staysPut) {
         if (selection) useEditorStore.getState().setLayerSelection(selection, layer.id);
         else useEditorStore.getState().setActiveLayer(layer.id);
         // Activating the layer publishes a new document; the drag preview may
@@ -5554,6 +5561,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         offsets: moveTargetOffsets(document, layer, editTarget?.kind === 'mask' ? layer.id : undefined, selection),
         copies: event.altKey && editTarget?.kind !== 'mask',
         commandPressed: event.metaKey || event.ctrlKey,
+        staysPut,
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -6092,7 +6100,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
-      if (carryMoveToOtherPhoto(move, event, docPoint, { guideSnapMarksRef, moveRef, restoreDragStartDocument, schedulePreviewDocument })) {
+      if (carryMoveToOtherPhoto(move, event, docPoint, { guideSnapMarksRef, moveRef, restoreDragStartDocument, schedulePreviewDocument }) || move.staysPut) {
         event.preventDefault();
         return;
       }
@@ -6750,6 +6758,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         restoreDragStartDocument(move.before);
         if (cancelled) move.carry?.end();
         else move.carry?.drop(event.clientX, event.clientY);
+      } else if (move.staysPut) {
+        const released = screenToDocument(getLocalPoint(event.clientX, event.clientY));
+        if (moveDragStarted(move.start, released, viewport.zoom)) showToast(lockRefusalCopy.photoStays, 'info');
+        else useEditorStore.getState().setActiveLayer(move.layerId);
       } else if (move.copy) {
         if (restoreDragStartDocument(move.before)) keepMoveCopy(move);
       } else if (after && after !== move.before) {
@@ -6765,6 +6777,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           else commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move', editTarget?.kind === 'mask' ? editTarget.layerId : undefined), move.before,
             withCarriedSelection(move.before, ownedAfter, move.offsets, move.marks?.delta ?? { x: 0, y: 0 }));
         }
+      } else if (!move.marks && !move.copies && !event.shiftKey && !event.ctrlKey) {
+        const { activeEditTarget: edited, selectedLayerIds: several, setActiveLayer } = useEditorStore.getState();
+        const one = edited?.kind === 'mask' ? null
+          : clickedOneOfSeveral(move.before, move.start, autoSelectAtPress(toolOptions.moveAutoSelect, event), several, viewport.zoom);
+        if (one) setActiveLayer(one.id);
       }
     }
 

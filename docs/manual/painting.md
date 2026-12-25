@@ -55,7 +55,7 @@ are not part of the photo’s file. Brush and Eraser each remember their tip.
 ## Take something away
 
 **A spot or a scratch.** Take the Healing Brush, make it a little bigger than the spot, and click; for a scratch, drag
-along it. **Spot Healing** finds good surroundings by itself. If it takes the wrong ones, choose **Sampled** and
+along it, starting beside the photo where it runs over the edge. **Spot Healing** finds good surroundings by itself. If it takes the wrong ones, choose **Sampled** and
 ⌥-click the place it should copy from.
 
 **Dust all over.** **Edit ▸ Find Specks…** rings what it finds. The slider goes from few to many; click a ring to leave

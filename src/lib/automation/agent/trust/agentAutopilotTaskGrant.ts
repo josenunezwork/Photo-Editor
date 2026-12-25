@@ -1,5 +1,5 @@
 /**
- * ADR 0087's short-lived, process-local Autopilot authority.
+ * The short-lived, process-local Autopilot authority.
  *
  * These values deliberately have no parser or serializer.  A caller can hold
  * a grant/proof reference, but copied JSON and structurally similar objects
@@ -19,7 +19,7 @@ import {
 export { AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1, AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_PER_TURN_V1, AGENT_AUTOPILOT_MAX_TURNS_V1, AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1 } from '@/lib/automation/agent/run/agentAutopilotLimits';
 
 /**
- * ADR 0088's declared consent rung, fixed at the mint and never widened after it.
+ * The declared consent rung, fixed at the mint and never widened after it.
  *
  * `task` alone admits the per-call exact-call proof. `each-mutation`,
  * `marked-region` and `checked-local` refuse it outright, because under those
@@ -33,8 +33,7 @@ export const AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1 = 'proof-rule-forbids-model-p
 export type AgentAutopilotProofRuleRefusalV1 = typeof AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1;
 
 /*
- * OAS M4 decision 10 (ADR 0088 § Closed grammar, amended 2026-09-16): the
- * model's exact-call proof is refused under `each-mutation` too, not only
+ * The model's exact-call proof is refused under `each-mutation` too, not only
  * under `marked-region` and `checked-local`.
  *
  * The reason is the same one that removed the other two: under `each-mutation`
@@ -203,7 +202,7 @@ export function revokeAgentAutopilotTaskGrantV1(grant: unknown): void {
 }
 
 /**
- * ADR 0088 invariant 1: under `each-mutation`, `marked-region` and
+ * Under `each-mutation`, `marked-region` and
  * `checked-local` the authority to mutate is minted by a human gesture on an
  * exact preview, so the model's exact-call proof is refused outright rather
  * than narrowed. Returns null only for a live grant whose rung admits a
@@ -269,7 +268,7 @@ export function advanceAgentAutopilotCommittedSuccessorV1(grant: unknown, input:
 }
 
 /*
- * OAS M4 item 8a (ADR 0088 invariant 2) — the turn a run spends on a model is
+ * The turn a run spends on a model is
  * reserved HERE, so this is where the rung is checked.
  *
  * M3 fenced the same property one caller up, at the site that arms the initial
@@ -280,8 +279,8 @@ export function advanceAgentAutopilotCommittedSuccessorV1(grant: unknown, input:
  * whose declared rung is not `task` cannot reserve a provider request or a
  * provider turn at all, whatever path reached the reservation, and the refusal
  * is taken before either function writes anything back into the grant's state —
- * so nothing is spent and nothing is refunded (invariant 2: "a pause consumes
- * no turn, request, observation or mutation attempt").
+ * so nothing is spent and nothing is refunded: a pause consumes
+ * no turn, request, observation or mutation attempt.
  *
  * It is the same fact `AGENT_AUTOPILOT_MODEL_PROVABLE_RULES_V1` states one
  * screen up and deliberately a second, independent expression of it: that set
@@ -301,7 +300,7 @@ function providerTurnAdmittedByRungV1(state: Readonly<{ input: Readonly<{ proofR
  *
  *   • the grant is `task` and one of its ceilings is spent, or its identity no
  *     longer matches the run asking — the run reached its fixed task limit, and
- *     `'budget'` is the honest ADR 0087 terminal for it;
+ *     `'budget'` is the honest terminal for it;
  *   • the grant's declared rung is not `task`, so `providerTurnAdmittedByRungV1`
  *     refused it before anything was spent. Nothing was exhausted: this run has
  *     NO model turn at all, by construction, and reporting a budget would tell

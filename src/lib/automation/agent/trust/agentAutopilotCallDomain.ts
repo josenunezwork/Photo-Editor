@@ -1,5 +1,5 @@
 /**
- * ADR 0087's deliberately closed Autopilot call vocabulary.
+ * The deliberately closed Autopilot call vocabulary.
  *
  * This is a second, narrower fence over the ordinary Agent Run parsers.  It
  * is intentionally literal: adding a tool or registry entry elsewhere does
@@ -188,7 +188,7 @@ function classify(name: string, args: Record<string, unknown>): Omit<AgentAutopi
 
 /**
  * Parses an untrusted provider call, aliases only a manifest-declared name,
- * and intersects it with ADR 0087's frozen literal domain. The ordinary
+ * and intersects it with the literal lists above. The ordinary
  * executor must still re-parse and apply all currentness/resource checks.
  */
 export function classifyAgentAutopilotCallDomainV1(value: unknown): AgentAutopilotCallDomainV1 | null {
