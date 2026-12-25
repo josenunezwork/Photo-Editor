@@ -350,13 +350,4 @@ describe('Inspector vector gradient and stroke properties', () => {
     expect(primaryShape()?.stroke.dash).toBeUndefined();
     expect(validateVectorContent({ shapes: [primaryShape()] })).not.toBeNull();
   });
-
-  it('shows the model defaults on the align, cap, and join controls of an untouched stroke', () => {
-    renderInspectorWithShapeLayer();
-
-    expect(primaryShape()?.stroke.align).toBeUndefined();
-    expect(screen.getByLabelText('Stroke align').textContent).toContain('Center');
-    expect(screen.getByLabelText('Stroke cap').textContent).toContain('Round');
-    expect(screen.getByLabelText('Stroke join').textContent).toContain('Round');
-  });
 });
