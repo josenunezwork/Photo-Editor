@@ -178,13 +178,14 @@ A logo you use often can live in a [brand kit](project-hub.md#brand-kits): **Fil
 ### Replace Contents
 
 **File ▸ Replace Contents…** swaps the pixels behind the selected raster layer while keeping
-everything that makes it *that* layer: its displayed size and position, rotation, perspective
+everything that makes it *that* layer: its place in the photo, rotation, perspective
 corners, mask, layer styles, adjustment nodes, blend mode, opacity, clipping, and place in the
 stack. Use it to drop a new photo into a mockup you have already positioned and masked.
 
-The replacement is dropped into the existing box, so a new image of a different shape is displayed
-at the size the layer already had. If the layer has a mask and the new image is a different size,
-the mask is resampled to match rather than being discarded.
+A new image of a different shape keeps its own proportions, centered where the old one was: it still
+fills the photo if the old one did, and otherwise stays inside the old one's place. A layer with a mask
+or a perspective, or one you stretched, keeps its exact box, so the new image takes that shape; the
+mask is resampled to match rather than being discarded.
 
 It is one undo step, and it refuses a locked layer, a text layer, or a shape layer — those two
 redraw themselves from their own text or geometry, so replaced pixels would be overwritten by the
