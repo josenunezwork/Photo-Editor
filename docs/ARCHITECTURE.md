@@ -16,18 +16,18 @@ GIMPshop Web is a single-page, offline-capable image editor. Its main constraint
 
 ## Runtime Surfaces
 
-[![Pro workspace showing the WebGL canvas, layer stack, and selected-layer inspector](./screenshots/pro-workspace.jpg)](./screenshots/pro-workspace.jpg)
+![The editor in Pro: a photo with text on the WebGL canvas, the layer stack beside it, and below that the controls of the selected layer](./screenshots/layers-put-behind.webp)
 
-<sub>One runtime frame: WebGL canvas, model-backed stack, history, and Inspector · click for full resolution</sub>
+<sub>One runtime frame: WebGL canvas, model-backed layer stack, and Inspector</sub>
 
 The Pro workspace makes the major runtime boundaries visible in one frame: the WebGL canvas owns presentation in
-the center, the model-backed layer stack and history occupy the upper dock, and selected-layer controls feed
+the center, the model-backed layer stack occupies the upper dock, and selected-layer controls feed
 non-destructive state into the Inspector. Essentials uses the same model, commands, and renderer with a focused
-single-panel dock, as shown in the manual's [Essentials and Pro workspaces](./manual/overview.md#essentials-and-pro-workspaces) section.
+single-panel dock; see [Essentials and Pro workspaces](./manual/overview.md#essentials-and-pro-workspaces) in the manual.
 
-[![Export for Web dialog showing a compositor-backed active-layer preview](./screenshots/export-for-web.jpg)](./screenshots/export-for-web.jpg)
+![Export Image: the preview at the left, the format and size at the right, and a button with the size of the encoded file](./screenshots/export.webp)
 
-<sub>Readback boundary: active-layer compositor preview, measured encoding, and size queue · click for full resolution</sub>
+<sub>Readback boundary: compositor preview and measured encoding</sub>
 
 Export is intentionally a separate readback path. The dialog previews compositor output for the requested scope,
 measures the encoded result, and derives queued dimensions without mutating document geometry or history.

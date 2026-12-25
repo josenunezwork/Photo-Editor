@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { loadProject, saveProject } from '@/lib/library/libraryDb';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
@@ -287,6 +288,10 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
     expect(manifest.documents.map(entry => entry.id)).toEqual(['ref-snap']);
     expect(manifest.excluded).toHaveLength(2);
     expect(manifest.excluded[0]?.title).toBe('Newer.png');
+    // The reason names the app, and one written under another name is still known.
+    for (const reason of [manifest.excluded[0]!.reason, manifest.excluded[0]!.reason.replace(APP_SHORT_NAME, 'Another Editor')]) {
+      expect(projectArchiveExcludedReason(reason)).toBe(PROJECT_ARCHIVE_RECEIPT_COPY.excludedUnreadable);
+    }
   });
 
   it('returns a valid all-excluded archive and reports every exclusion', async () => {

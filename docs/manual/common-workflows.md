@@ -35,6 +35,8 @@ More: [Selections](selections.md), [Masks](layers.md#masks).
 
 Straight, on a white square, with a soft shadow, in one step.
 
+![A blue candle on a white square with a soft shadow, and beside it the card Shop-Ready with a switch for each thing the app did](../screenshots/shop-ready-one.webp)
+
 1. Open one product photo. A plain, light background works best.
 2. **Image ▸ Make Shop-Ready**. The app finds the product on your computer; nothing is uploaded.
 3. A small card shows what it did: **Straighten**, **Background**, **Shadow**, **Light**, **Square**. Switch off what you do not want. Gray

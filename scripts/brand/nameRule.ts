@@ -12,9 +12,6 @@ const NAME_KEPT_DIRECTORIES: readonly string[] = [
 
 /** Stored or matched text, by file: how many lines hold the name of the day it was written. */
 export const NAME_KEPT: Readonly<Record<string, number>> = {
-  // Written into project backups, and read back out of old ones.
-  'src/lib/project/projectArchive.ts': 1,
-  'src/ui/projects/projectArchiveReceiptCopy.ts': 1,
   // Compared with the sentence the renderer throws.
   'src/ui/canvas/engineErrorCopy.ts': 1,
   // The desktop app's data folder.

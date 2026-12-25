@@ -70,6 +70,8 @@ stay sharp at any size.
 3. Pull the corners, or drag inside the photo to draw a new frame. What goes away turns dark.
 4. Press **Apply** or Enter. **Esc** starts over.
 
+![A 4:5 frame with lines at the thirds around a dog on a beach; the rest of the photo is dark, and the bar has Straighten, Auto and Apply](../screenshots/crop.webp)
+
 What you cut off is still there: enlarge the canvas later, or use **Image ▸ Reveal All**, and it comes back. Flattening the
 photo ends that.
 
@@ -102,6 +104,8 @@ its own layer under the photo, so you can remove it later.
 size out of the open picture. Choose one or several. Each opens in its own tab and yours stays as it is. The background
 fills the new shape; words, logos and products keep their proportions and are placed again. Look through each one: the
 app follows simple rules, and you may want to move a line.
+
+![Same in Another Size with a poster shown as a square, a story, a banner and more; three of them are ticked](../screenshots/sizes.webp)
 
 **Show All of It** keeps a photo whole and fills the sides with its edge color. **Fill the Size** cuts what does not fit.
 

@@ -70,6 +70,7 @@
     "docs:source-pins": "vite-node --script scripts/list-source-pins.ts",
     "docs:check:architecture": "vite-node --script scripts/check-architecture-map.ts",
     "docs:check:section-maps": "vite-node --script scripts/check-section-maps.ts",
+    "docs:pictures": "vite-node scripts/docs-pictures/take.ts",
     "edges:check": "node scripts/gate/edges/edges.mjs",
     "lint:imports": "vite-node scripts/codemod-parent-imports.ts --check",
     "design:eval": "vite-node scripts/design-eval.ts",

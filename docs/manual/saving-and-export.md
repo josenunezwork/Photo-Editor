@@ -37,7 +37,7 @@ steps you can undo.
 
 ## Export a picture
 
-[![Delivery preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
+![Export Image: the photo at the left as it will be saved, at the right the presets, the format, the size, and a button that names the size of the file](../screenshots/export.webp)
 
 1. Press ⇧⌘E, or click the small photo at the top right.
 2. Pick a preset: **Web**, **Shop** (a square with your photo in the middle), **Full size**, **Print**, **PNG** or **WebP**.
