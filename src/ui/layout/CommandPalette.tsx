@@ -75,7 +75,8 @@ export interface CommandPaletteProps {
   isFreshBlankCanvas: boolean;
   beforeRun?: (command: PaletteCommand) => boolean;
   onOpenChange: (open: boolean) => void;
-  onReturnFocus?: () => void;
+  /** `ran` is true when a command was chosen, false when the search was only closed. */
+  onReturnFocus?: (ran: boolean) => void;
   previousSearch?: CommandPaletteSearchSnapshot | null;
   onSearchSnapshotChange?: (snapshot: CommandPaletteSearchSnapshot | null) => void;
   /** What was typed while this surface was still loading. Stable, so it never restarts a search. */
@@ -213,6 +214,7 @@ export function CommandPalette({
   const listRef = useRef<HTMLUListElement>(null);
   const composingRef = useRef(false);
   const managedFocusOnCloseRef = useRef(false);
+  const ranRef = useRef(false);
   const searchIntentRef = useRef(false);
   const snapshotOnCloseRef = useRef<(() => CommandPaletteSearchSnapshot | null) | undefined>(undefined);
   const capturedOnCloseRef = useRef(false);
@@ -498,6 +500,7 @@ export function CommandPalette({
       persistRecentCommands(nextRecentCommandIds);
     }
 
+    ranRef.current = true;
     managedFocusOnCloseRef.current = Boolean(command.managesFocusOnClose);
     captureBeforeClose(command.id);
     onOpenChange(false);
@@ -679,7 +682,7 @@ export function CommandPalette({
             }
 
             event.preventDefault();
-            onReturnFocus();
+            onReturnFocus(ranRef.current);
           }}
           onKeyDown={handleKeyDown}
           onOpenAutoFocus={(event) => {
