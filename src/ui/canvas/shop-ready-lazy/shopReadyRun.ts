@@ -12,6 +12,7 @@ import { hasPendingRasterCommit, useEditorStore, type LayerResourceBridge } from
 import { createSourceLayerPixels } from '@/state/sourceLayerPixels';
 import type { CutoutDoubt, CutoutMend } from '@/tools/paint/cutoutMend';
 
+import { cutCanvasMask, readCanvasMask, restoreCanvasMask, type MaskBefore, type MaskBridge } from './canvasMasks';
 import { judgeShopReady, shopReadyPhoto } from './measureShopReady';
 import { lookAgain, type CutoutConcern, type FoundCutout } from './secondLook';
 import { SHOP_READY_COPY as COPY } from './shopReadyCopy';
@@ -49,13 +50,19 @@ function photoOf(document: Document): Layer | string {
     : photo === 'locked' ? COPY.locked(document.layers.find((layer) => layer.visible)?.name ?? '') : photo;
 }
 
-type InstallBridge = Pick<LayerResourceBridge, 'createLayer' | 'createMask' | 'deleteMask' | 'disposeLayer' | 'installLayerPixelsChecked'
-  | 'replaceLayerPixelsChecked' | 'uploadMask' | 'uploadMaskTopDown'>;
+type InstallBridge = MaskBridge & Pick<LayerResourceBridge, 'createLayer' | 'deleteMask' | 'disposeLayer' | 'installLayerPixelsChecked'
+  | 'replaceLayerPixelsChecked'>;
 
-/** Puts the pixels a plan needs beside the photo's own. All of them, or none and the error. */
-export function installShopReady(plan: ShopReadyPlan, coverage: Selection | null, photo: Layer | undefined, bridge: InstallBridge): void {
+/** Puts the pixels a plan needs beside the photo's own, and gives the masks it cut as they were. All of it, or none and the error. */
+export function installShopReady(plan: ShopReadyPlan, coverage: Selection | null, photo: Layer | undefined, bridge: InstallBridge): MaskBefore[] {
   const made: (() => void)[] = [];
   try {
+    const masks = plan.maskCuts.map((cut) => {
+      const mask = readCanvasMask(cut.before, bridge);
+      made.push(() => restoreCanvasMask(mask, bridge));
+      cutCanvasMask(mask, cut, bridge);
+      return mask;
+    });
     if (plan.backdrop) {
       made.push(() => bridge.disposeLayer(plan.backdrop!.id));
       bridge.createLayer(plan.backdrop, rgbaToLinearTuple(hexToRgba('#ffffff')));
@@ -70,21 +77,23 @@ export function installShopReady(plan: ShopReadyPlan, coverage: Selection | null
       bridge.createMask(photo, 1);
       (bridge.uploadMaskTopDown ?? bridge.uploadMask)(photo.id, coverage.width, coverage.height, coverage.data);
     }
+    return masks;
   } catch (error) {
     for (const undo of made) { try { undo(); } catch { /* The first failure is the one to say. */ } }
     throw error;
   }
 }
 
-function install(plan: ShopReadyPlan, coverage: Selection | null, layerId: string): void {
+function install(plan: ShopReadyPlan, coverage: Selection | null, layerId: string): MaskBefore[] {
   const { document, resourceBridge: bridge } = useEditorStore.getState();
   if (!bridge) throw new Error('The photo is not ready to be changed.');
-  installShopReady(plan, coverage, document?.layers.find((layer) => layer.id === layerId), bridge);
+  return installShopReady(plan, coverage, document?.layers.find((layer) => layer.id === layerId), bridge);
 }
 
-function remove(plan: ShopReadyPlan, layerId: string): void {
+function remove(plan: ShopReadyPlan, layerId: string, masks: readonly MaskBefore[]): void {
   const { resourceBridge: bridge } = useEditorStore.getState();
   if (!bridge) throw new Error('The photo is not ready to be changed.');
+  for (const mask of masks) restoreCanvasMask(mask, bridge);
   if (plan.masked) bridge.deleteMask(layerId);
   if (plan.backdrop) bridge.disposeLayer(plan.backdrop.id);
   if (plan.shadow) bridge.disposeLayer(plan.shadow.id);
@@ -108,12 +117,13 @@ function commitPlan(facts: ShopReadyFacts, switches: ShopReadySwitches): { comma
   if (!plan) return { command: null, shadowFits };
   if (!admitDocumentByteGrowth({ beforeDocument: before, afterDocument: plan.after, historyBytes: history.estimatedMemoryBytes, history }).admitted) return null;
   const coverage = facts.cutout?.coverage ?? null;
-  install(plan, coverage, facts.layerId);
+  const masks = install(plan, coverage, facts.layerId);
+  const keptBytes = masks.reduce((bytes, mask) => bytes + mask.bytes.byteLength, plan.masked ? coverage?.data.byteLength ?? 0 : 0);
   const witness = commitCompletedDocumentResourceCommand(COPY.history, before, plan.after,
-    () => install(plan, coverage, facts.layerId), () => remove(plan, facts.layerId), [],
-    plan.masked ? coverage?.data.byteLength ?? 0 : 0, { fitViewportOnSizeChange: true, selectedLayerIdsAfter: [facts.layerId] });
+    () => { install(plan, coverage, facts.layerId); }, () => remove(plan, facts.layerId, masks), [],
+    keptBytes, { fitViewportOnSizeChange: true, selectedLayerIdsAfter: [facts.layerId] });
   if (!witness) {
-    remove(plan, facts.layerId);
+    remove(plan, facts.layerId, masks);
     return null;
   }
   shopReadyPort()?.markDirty();

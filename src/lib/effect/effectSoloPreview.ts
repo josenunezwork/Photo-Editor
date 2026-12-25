@@ -1,4 +1,5 @@
-import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
+import { hasOp } from '@/engine/ops/registry';
+import { effectName } from '@/lib/effect/effectName';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
@@ -91,7 +92,7 @@ export function createEffectSoloPreview(
     ...target,
     baseRevision: document.revision,
     bypassedEnabledCount: candidate.bypassedEnabledCount,
-    nodeLabel: opDisplayLabel(candidate.node.type),
+    nodeLabel: effectName(candidate.node),
     renderRevision,
     targetWasEnabled: candidate.node.enabled,
     totalNodeCount: candidate.layer.effects.length,
