@@ -2283,7 +2283,7 @@ describe('editorStore.resetEffectParams', () => {
       useEditorStore.getState().resetEffectParams(layerId, node.id);
       const reset = activeLayer().effects[0]!;
       expect(reset.params.seed).toBe(7777);
-      expect(reset.params.red).toBe(getOpDefinition('noise-rgb').params.find((spec) => spec.name === 'red')!.defaultValue);
+      expect(reset.params.red).toBe(node.params.red);
 
       const undoBefore = useEditorStore.getState().history.undoStack.length;
       useEditorStore.getState().resetEffectParams(layerId, node.id);
@@ -5449,8 +5449,8 @@ describe('editorStore.addTextLayer', () => {
     expect(activeLayer().text?.letterSpacing).toBe(-20);
     expect(activeLayer().text?.lineHeight).toBe(0.5);
 
-    useEditorStore.getState().addTextLayer({ content: 'Huge', fontSize: 999, letterSpacing: 999, lineHeight: 9 });
-    expect(activeLayer().text?.fontSize).toBe(400);
+    useEditorStore.getState().addTextLayer({ content: 'Huge', fontSize: 9999, letterSpacing: 999, lineHeight: 9 });
+    expect(activeLayer().text?.fontSize).toBe(2000);
     expect(activeLayer().text?.letterSpacing).toBe(80);
     expect(activeLayer().text?.lineHeight).toBe(3);
   });
@@ -5505,9 +5505,9 @@ describe('editorStore.setTextContent', () => {
     useEditorStore.getState().addTextLayer({ content: 'Editable', fontSize: 48 });
 
     const layerId = activeLayer().id;
-    useEditorStore.getState().setTextContent(layerId, { fontSize: 999, letterSpacing: 999, lineHeight: 9, x: -42, y: 99 });
+    useEditorStore.getState().setTextContent(layerId, { fontSize: 9999, letterSpacing: 999, lineHeight: 9, x: -42, y: 99 });
 
-    expect(activeLayer().text?.fontSize).toBe(400);
+    expect(activeLayer().text?.fontSize).toBe(2000);
     expect(activeLayer().text?.letterSpacing).toBe(80);
     expect(activeLayer().text?.lineHeight).toBe(3);
     expect(activeLayer().text?.x).toBe(0);

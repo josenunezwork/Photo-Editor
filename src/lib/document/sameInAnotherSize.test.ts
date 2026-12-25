@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { createBlankDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createRasterLayer, createTextContent } from '@/model/Layer';
 
 import { documentInAnotherSize, planAnotherSize, type GroundFit } from './sameInAnotherSize';
 
@@ -50,6 +50,36 @@ describe('the same picture in another size', () => {
     const wide = inSize(1600, 600, 'cover', tall).box;
     expect(wide.headline!.x + wide.headline!.w).toBeLessThan(wide.product!.x);
     expect(wide.button!.y).toBeGreaterThan(wide.headline!.y + wide.headline!.h);
+  });
+
+  it.each([[1080, 1350], [2550, 3300], [2480, 3508]])('keeps a tall poster with a logo in its order, and large, at %i × %i', (width, height) => {
+    const poster = { ...createBlankDocument(1080, 1920, 'Poster'), layers: [
+      part('ground', 0, 0, 1080, 1920), part('logo', 70, 70, 300, 74), part('headline', 80, 250, 900, 340), part('product', 220, 760, 640, 800), part('button', 280, 1700, 520, 130)] };
+    const { headline, product, button } = inSize(width, height, 'cover', poster).box;
+    expect(headline!.y + headline!.h).toBeLessThan(product!.y);
+    expect(product!.y + product!.h).toBeLessThan(button!.y);
+    expect(button!.y + button!.h - headline!.y).toBeGreaterThan(0.7 * height);
+  });
+
+  it('changes nothing but the size in a canvas of the same shape', () => {
+    const { box } = inSize(3200, 1200);
+    for (const layer of banner().layers) {
+      expect(box[layer.id]!.x).toBeCloseTo(layer.offset.x * 2, 1);
+      expect(box[layer.id]!.w).toBeCloseTo(layer.size.w * 2, 1);
+    }
+  });
+
+  it.each([[1080, 1080], [1080, 1920], [1600, 600]])('keeps words off the thing in a photo, and the thing in it, at %i × %i', (width, height) => {
+    const words = { ...part('words', 100, 420, 560, 300), text: createTextContent(1500, 1000) };
+    const photo = { ...createBlankDocument(1500, 1000, 'Photo'), layers: [part('photo', 0, 0, 1500, 1000), words] };
+    // A dark plate on a light table, right of the middle and with table over it.
+    const data = Uint8Array.from({ length: 60 * 40 * 4 }, (_, at) => (at % 4 === 3 ? 255 : Math.hypot((at >> 2) % 60 - 40, Math.floor((at >> 2) / 60) - 24) < 11 ? 40 : 210));
+    const plan = planAnotherSize(photo, { width, height }, 'cover', layerDocumentBounds, { width: 60, height: 40, data, front: null, edge: null });
+    const { a, e, f } = plan.maps.get('photo')!, box = layerDocumentBounds(documentInAnotherSize(photo, { width, height }, plan).layers[1]!);
+    const x = 1000 * a + e, y = 600 * a + f;
+    expect(Math.hypot(Math.max(0, box.x - x, x - box.x - box.w), Math.max(0, box.y - y, y - box.y - box.h))).toBeGreaterThan(235 * a);
+    expect(x > 0.25 * width && x < 0.85 * width).toBe(true);
+    expect(box.x >= 0 && box.y >= 0 && box.x + box.w <= width && box.y + box.h <= height).toBe(true);
   });
 
   it('shows a photo whole with room to fill, or covering the size', () => {

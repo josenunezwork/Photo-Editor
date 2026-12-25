@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_AUTOMATION_SCOPE_COPY = {
@@ -49,7 +50,7 @@ export const PROJECT_AUTOMATION_LOCAL_COPY = {
   queueing: 'Starting…',
   queueingStatus: 'One moment. This window can close once the run is added.',
   queued: 'Run Added',
-  submitted: 'You can close this window. The run continues while GIMPshop Web stays open.',
+  submitted: `You can close this window. The run continues while ${APP_NAME} stays open.`,
   queuedDescription: 'See progress and results in Activity.',
   queuedAnnouncement: 'Run added.',
   viewActivity: 'View Activity',

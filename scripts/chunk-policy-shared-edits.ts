@@ -8,7 +8,8 @@ export const SHARED_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/pasteAdjustmentsCopy.ts',
   ],
   // Uses the paste group's code, so it is stored for offline use at the same time as that group.
-  'menu-rare-give-edit': ['src/ui/projects/give-edit-lazy/GiveEditDialog.tsx', 'src/ui/projects/give-edit-lazy/giveEdit.ts'],
+  'menu-rare-give-edit': ['src/ui/projects/give-edit-lazy/GiveEditDialog.tsx', 'src/ui/projects/give-edit-lazy/giveEdit.ts',
+    'src/ui/projects/give-edit-lazy/offscreenGiveEdit.ts'],
   // The way back of a given edit and of a set Ask kept.
   'menu-rare-head-revert': ['src/lib/library/projectHeadRevert.ts'],
   // By itself: a start of the app reads it as soon as any project was given an edit.

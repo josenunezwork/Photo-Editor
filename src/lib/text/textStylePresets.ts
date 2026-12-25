@@ -44,7 +44,7 @@ export interface TextStylePresetButtonMeta {
 
 /** The sizes a text can have; the store holds typed ones to the same range. */
 export const MIN_STYLED_TEXT_SIZE = 6;
-export const MAX_STYLED_TEXT_SIZE = 400;
+export const MAX_STYLED_TEXT_SIZE = 2000;
 
 const fontNamed = (label: string) => TEXT_FONT_OPTIONS.find((option) => option.label === label)?.value ?? DEFAULT_TEXT_FONT_FAMILY;
 const SERIF_FONT = fontNamed('Serif');

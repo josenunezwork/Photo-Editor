@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { APP_NAME } from '@/lib/brand';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { windowTitle } from '@/lib/shell/windowTitle';
 import type { Document } from '@/model/Document';
@@ -25,7 +26,7 @@ export function useWindowTitle(firstTabId: string, documentShowsUnsaved: ShowsUn
   const hubSection = useLibraryStore((state) => state.hubSection);
   const libraryProjects = useLibraryStore((state) => state.projects);
   useEffect(() => {
-    const titleName = labeledDocumentTabs(tabs).find(tab => tab.id === frontTabId)?.title ?? document?.name ?? 'GIMPshop Web';
+    const titleName = labeledDocumentTabs(tabs).find(tab => tab.id === frontTabId)?.title ?? document?.name ?? APP_NAME;
     const arriving = frontTabId === openTabId ? undefined : tabs.find(tab => tab.id === frontTabId);
     const showsUnsaved = documentShowsUnsaved(arriving?.dirty ?? dirty, arriving?.session?.document ?? document,
       useDocumentTabsStore.getState().savedDocumentByTabId.has(frontTabId), libraryProjects);

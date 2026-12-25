@@ -831,7 +831,7 @@ describe('textStateHelpers', () => {
       const withLargeRun = {
         ...base,
         fontSize: 36,
-        runs: [{ start: 0, end: 5, style: { fontSize: 220 } }],
+        runs: [{ start: 0, end: 5, style: { fontSize: MAX_TEXT_FONT_SIZE / 2 + 1 } }],
       };
       expect(scaleTextContentUniformly(withLargeRun, 2)).toBeNull();
     });

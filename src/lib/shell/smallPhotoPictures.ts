@@ -1,5 +1,6 @@
 import type { DraftThumbnailSampler, ReadbackPixels } from '@/engine/Compositor';
 import type { LookPhotoAdaptation, OpPreset, OpPresetNode } from '@/engine/ops/presets';
+import { createAdjustmentNode, opFindsItsArea } from '@/engine/ops/registry';
 import {
   createLayerBlendPreview,
   documentForLayerBlendPreview,
@@ -8,6 +9,7 @@ import {
 } from '@/lib/layer/layerBlendPreview';
 // Not from subjectPhotoKey: that file loads with the subject selection tool, which is not stored for offline use.
 import { photoLayerRevisions, subjectPhotoModelKey, type SubjectPhotoRenderer } from '@/lib/selection/photoModelKey';
+import { addAdjustments } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
@@ -44,6 +46,8 @@ export interface SmallPhotoRequest {
   /** The active layer the variants change. */
   readonly layerId: string;
   readonly variants: readonly SmallPhotoVariant[];
+  /** How many of `variants`, from the front, are on screen: all of those are drawn before any other. */
+  readonly inView?: number;
   /** Longest side in device pixels, at most 256. */
   readonly longEdge: number;
   /** Abort it when the document, layer or tiles change: nothing is published after that. */
@@ -127,6 +131,12 @@ function variantDocument(
     if (document.layers.every((layer) => !ids.includes(layer.id) || layer.blendMode === variant.mode)) return document;
     const preview = createLayerBlendPreview(document, variant.layerIds ?? layerId, variant.mode, revision);
     return preview && documentForLayerBlendPreview(document, preview);
+  }
+  // A Look leaves out a step fitted to one photo. This picture is of that photo, so it shows the step, over all of it.
+  if (variant.kind === 'adjustment' && opFindsItsArea(variant.type)) {
+    const node = createAdjustmentNode(variant.type);
+    const added = addAdjustments(document, layerId, [{ ...node, params: { ...node.params, ...variant.params } }]);
+    return added.ok ? { ...added.document, revision } : null;
   }
   const preset: OpPreset = variant.kind === 'look'
     ? variant.preset
@@ -255,13 +265,16 @@ async function drawBatch(request: SmallPhotoRequest, waiting: Map<string, SmallP
     }
   };
 
+  const seen = new Set(request.variants.slice(0, request.inView).map(({ key: name }) => name));
   const tiles = [...waiting.values()];
-  const larger = tiles.filter(needsLargerCopy);
-  if (larger.length < tiles.length) {
-    const drawn = await drawOn(longEdge, tiles.filter((variant) => !needsLargerCopy(variant)));
-    if (drawn !== 'done') return drawn;
+  for (const part of [tiles.filter((variant) => seen.has(variant.key)), tiles.filter((variant) => !seen.has(variant.key))]) {
+    for (const larger of [false, true]) {
+      const group = part.filter((variant) => needsLargerCopy(variant) === larger);
+      const drawn = group.length > 0 ? await drawOn(larger ? NEIGHBOUR_LONG_EDGE : longEdge, group) : 'done';
+      if (drawn !== 'done') return drawn;
+    }
   }
-  return larger.length > 0 ? drawOn(NEIGHBOUR_LONG_EDGE, larger) : 'done';
+  return 'done';
 }
 
 async function drawInTurn(request: SmallPhotoRequest, waiting: Map<string, SmallPhotoVariant>): Promise<SmallPhotoOutcome> {

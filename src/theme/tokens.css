@@ -178,6 +178,8 @@
   --skeleton-band: rgba(255, 255, 255, 0.6);
   /* Checkerboard transparency tint — light-on-dark on the dark theme. */
   --checker-tint: rgba(255, 255, 255, 0.045);
+  /* Behind an attached image's thumbnail: a mid grey in both themes, so a dark or a white logo without a background shows. */
+  --reference-ground: #a4a8af;
   /* Dialog language (docs/design/dialog-language.md): one lifted surface, hairlines divide, fields are filled.
      --field-fill is the spec's "--control-fill"; that name already belongs to the older opaque control fill, so the
      Tailwind colour `control-fill` maps to --field-fill instead. */

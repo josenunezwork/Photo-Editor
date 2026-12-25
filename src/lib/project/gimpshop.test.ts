@@ -1866,7 +1866,7 @@ describe('rich text runs in .gimpshop archives', () => {
     });
 
     await expect(parseGimpshopProject(projectFile(archive)))
-      .rejects.toThrow(/newer build of GIMPshop Web.*reload/is);
+      .rejects.toThrow(/newer build of .*reload/is);
   });
 
   it('tells a corrupt or foreign manifest a different story than a forward-version one', async () => {
@@ -1879,7 +1879,7 @@ describe('rich text runs in .gimpshop archives', () => {
       // readable version in the first place; it sends the user to fix the wrong
       // thing.
       await expect(parseGimpshopProject(projectFile(archive)))
-        .rejects.toThrow(/may be corrupt or not a GIMPshop project/i);
+        .rejects.toThrow(/may be corrupt or not an? .* project/i);
     }
   });
 
