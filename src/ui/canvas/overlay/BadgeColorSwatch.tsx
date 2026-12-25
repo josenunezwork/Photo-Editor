@@ -20,17 +20,19 @@ export function BadgeColorSwatch({ group, shape }: Pick<ShapeWithWords, 'group' 
   // The code that colors stays out of start-up. A color picked before it is here is put on when it comes.
   useEffect(() => {
     let gone = false;
-    void import('@/ui/panels/color/colorSelectedLayers').then(({ colorBadge }) => {
+    const refuse = () => { actionsRef.current?.showToast(COPY.refused, 'error'); };
+    const use = (put: (color: string) => void) => {
       if (gone) return;
-      colorRef.current = (color) => edit.group(group.id, () => {
-        const colored = colorBadge(group.id, color);
-        if (!colored) actionsRef.current?.showToast(COPY.refused, 'error');
-        return colored;
-      });
+      colorRef.current = put;
       if (earlyRef.current === null) return;
-      colorRef.current(earlyRef.current);
+      put(earlyRef.current);
       edit.end();
-    }, () => undefined);
+    };
+    void import('@/ui/panels/color/colorSelectedLayers').then(({ colorBadge }) => use((color) => edit.group(group.id, () => {
+      const colored = colorBadge(group.id, color);
+      if (!colored) refuse();
+      return colored;
+    })), () => use(refuse));
     return () => { gone = true; };
   }, [edit, group.id]);
 

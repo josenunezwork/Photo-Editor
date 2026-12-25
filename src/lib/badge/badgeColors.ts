@@ -1,5 +1,6 @@
 import { hexToRgba } from '@/lib/color/color';
-import { colorContrastRatio, inkThatReadsOn } from '@/lib/color/colorContrast';
+import { colorContrastRatio } from '@/lib/color/colorContrast';
+import { inkThatReadsOn } from '@/lib/color/inkThatReads';
 
 /** A badge's two colors: what it is filled with, and the words on it. */
 export interface BadgeColors { readonly fill: string; readonly ink: string }
