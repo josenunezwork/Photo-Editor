@@ -128,6 +128,8 @@ export function sampleAllLayersAction(document: EditorDocument): ToastAction | u
  */
 const LARGE_HEAL_RADIUS = 40;
 const LARGE_HEAL_WORST_SCORE = 10_000;
+/** The widest dabs look less far, or reading their surroundings alone would take longer than a click may. */
+const WIDEST_HEAL_REACH = 3.2;
 
 export function healDabGeometry(
   target: DrawableTarget,
@@ -153,7 +155,7 @@ export function healDabGeometry(
   }
   // Above the scored radius the source is chosen on a reduced copy; a dab enlarged to hold a spot may need one step more.
   const reduction = Math.max(1, Math.ceil(Math.round(diameter / 2) / SPOT_HEAL_AUTOMATIC_MAX_RADIUS));
-  const plan = reduction <= SPOT_HEAL_MAX_REDUCTION + 1 ? spotHealAutomaticSearchPlan(diameter / 2 / reduction) : null;
+  const plan = reduction <= SPOT_HEAL_MAX_REDUCTION + 1 ? spotHealAutomaticSearchPlan(diameter / 2 / reduction, reduction > 2 ? WIDEST_HEAL_REACH : undefined) : null;
   const scored = plan && spotHealSearchRect({
     center: { x: center.x / reduction, y: center.y / reduction },
     width: Math.floor(width / reduction),

@@ -110,13 +110,13 @@ export interface SpotHealSearchPlan {
   searchPad: number;
 }
 
-/** Shared caller/helper geometry. `null` means use an explicit Alt-click source. */
-export function spotHealAutomaticSearchPlan(radiusInput: number): SpotHealSearchPlan | null {
+/** Shared caller/helper geometry; `reach` is how many radii away a source may lie. `null` means use an explicit Alt-click source. */
+export function spotHealAutomaticSearchPlan(radiusInput: number, reach = 6): SpotHealSearchPlan | null {
   const radius = Math.max(1, Math.round(radiusInput));
   if (radius > SPOT_HEAL_AUTOMATIC_MAX_RADIUS * SPOT_HEAL_MAX_REDUCTION) return null;
   const boundary = spotHealBoundary(radius);
   const exclusion = radius * 2 + 1;
-  const maxSearchRadius = Math.max(exclusion, Math.min(SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS, radius * 6));
+  const maxSearchRadius = Math.max(exclusion, Math.min(SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS, Math.round(radius * reach)));
   return { radius, boundary, exclusion, maxSearchRadius, searchPad: maxSearchRadius + radius + boundary };
 }
 
