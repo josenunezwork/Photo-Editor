@@ -55,7 +55,7 @@ interface ScrubValueProps {
   createGesture?: () => ScrubTransaction | null;
 }
 
-/** A second click this soon after the one that opened the field is a double-click: reset, not typing. */
+/** A second click this soon after the one that opened the field is a double-click: the default comes back, ready to type over. */
 const DOUBLE_CLICK_MS = 500;
 /** How long the reason for a clamped number stays under the figure. */
 const CLAMP_NOTICE_MS = 4000;
@@ -306,8 +306,9 @@ export function ScrubValue({
         className={clsx('relative inline-flex h-6 items-center', className)}
         onDoubleClick={(event) => {
           if (event.timeStamp - typingSince.current > DOUBLE_CLICK_MS) return;
-          setTyping(false);
           resetToDefault();
+          // Many double-click a number to type over it. Closed here, the field would hand their digits to the layer's opacity.
+          queueMicrotask(() => fieldRef.current?.select());
         }}
       >
         {/* Hung out by the field's extra side padding, so the figure does not move when it becomes a field. */}
