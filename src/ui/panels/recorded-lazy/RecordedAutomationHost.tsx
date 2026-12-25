@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
+import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import { recordedPixelDigestV1, type RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
 import { currentHistoryIndex } from '@/state/history';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { recordedFromHistoryV1, type RecordedFromHistoryResultV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
@@ -12,7 +13,10 @@ import type { Command } from '@/state/history';
 import { endHistoryRecording, historyRecordingStart, keepHistoryRecording, useHistoryRecordingStore, type HistoryRecordingSession } from '@/state/historyRecordingStore';
 
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
-import { observeRecordedTransitionV1, recordedContextsOfV1, setRecordedStepAtlasV1, startRecordedContextCaptureV1 } from './recordedContextCapture';
+import {
+  isRecordedTextV1, observeRecordedTransitionV1, recordedBarePhotoV1, recordedContextsOfV1, recordedTextPhotosV1, setRecordedStepAtlasV1,
+  startRecordedContextCaptureV1, type RecordedContextCaptureV1,
+} from './recordedContextCapture';
 import { RECORDED_SHEET_COPY } from './recordedSheetModel';
 import { forgetEndedRecordingV1, readEndedRecordingV1, writeEndedRecordingV1 } from './endedRecording';
 
@@ -53,6 +57,50 @@ async function pixelsOfDataUrl(dataUrl: string): Promise<RecordedRasterV1 | null
 
 /** How long the recording's tab may show another photo before that photo counts as opened in its place. */
 const REPLACED_AFTER_MS = 800;
+/** The product is found on a picture this large where a run finds it on the photo itself. */
+const PRODUCT_LONG_EDGE = 1024;
+/** Stop waits no longer than this for it; the words then keep their place in the frame. */
+const PRODUCT_WAIT_MS = 4000;
+
+/** A recording as it stood at one moment. */
+interface StandingRecording {
+  readonly capture: RecordedContextCaptureV1;
+  readonly entries: readonly Command[];
+  readonly steps: () => RecordedFromHistoryResultV1;
+}
+
+/**
+ * Finds the product on the photo that each recorded text was put on, as a run finds it: a look moves or hides it, and
+ * words pass for a part of it, so on the bare photo. That is drawn when the text is added, because the photo may be
+ * cropped or closed by the time the recording stops, and searched when it does.
+ */
+function useTextProducts() {
+  const [pictures] = useState(() => new Map<string, Promise<RecordedRasterV1 | null>>());
+  const draw = useCallback((document: Document, drawPhotoVersions: NonNullable<CanvasActions['drawPhotoVersions']>) => {
+    const bare = recordedBarePhotoV1(document);
+    if (bare.document.layers.length === 0 || pictures.has(bare.key)) return;
+    pictures.set(bare.key, drawPhotoVersions([document, bare.document], PRODUCT_LONG_EDGE).then((drawn) => drawn?.[1] ?? null, () => null));
+  }, [pictures]);
+  const find = useCallback(async ({ capture, entries, steps }: StandingRecording) => {
+    const texts = recordedTextPhotosV1(capture, entries);
+    if (texts.length === 0) return;
+    const [{ recordedRoleAtlasV1 }, { recordedAdmitSubjectV1, recordedAdmittedAtlasV1 }] = await Promise.all([
+      import('@/lib/automation/recorded/recordedBackdrop'), import('@/lib/automation/recorded/recordedRoleAtlas')]);
+    for (const key of new Set(texts.map((text) => text.key))) {
+      const picture = await pictures.get(key);
+      if (!picture) continue;
+      const here = texts.filter((text) => text.key === key);
+      const set = (atlas: PartAtlas) => { for (const { revision } of here) setRecordedStepAtlasV1(capture, capture.documentId, revision, atlas); };
+      const atlas = await recordedRoleAtlasV1(picture);
+      set(atlas);
+      const isBesideProduct = steps().steps.some(({ binding, from }) => binding.kind === 'anchor' && binding.of !== 'canvas'
+        && here.some(({ index }) => index === from.historyIndex));
+      // A run leaves out a product whose outline it does not trust, so words are not left to that one either.
+      if (isBesideProduct) set(recordedAdmittedAtlasV1(atlas, await recordedAdmitSubjectV1(picture, await recordedPixelDigestV1(picture.width, picture.height, picture.data))));
+    }
+  }, [pictures]);
+  return { draw, find };
+}
 
 /** The steps a reload left behind. */
 function EndedRecording({ onEndedShown }: Pick<RecordedAutomationHostProps, 'onEndedShown'>) {
@@ -82,6 +130,7 @@ function LiveRecording({ session }: { session: Session }) {
   // The recorded photo as last seen: Stop works from another photo, and a closed one still gives its steps.
   const last = useRef<{ document: Document; undoStack: readonly Command[] } | null>(null);
   const isDone = sheet !== null;
+  const { draw: drawBarePhoto, find: findTextProducts } = useTextProducts();
 
   // Each state the recording passes through is the before-document of the next step: read its pixels once, on
   // device, into that step's role atlas. The first one is also the picture the ask card may mark up.
@@ -92,10 +141,14 @@ function LiveRecording({ session }: { session: Session }) {
     if (!document || document.id !== session.documentId) return undefined;
     const controller = new AbortController();
     const revision = document.revision;
+    const isText = isRecordedTextV1(state.history.undoStack.at(-1));
+    if (isText && actions.drawPhotoVersions) drawBarePhoto(document, actions.drawPhotoVersions);
     void actions.captureHistoryThumbnail({ entryIndex: currentHistoryIndex(state.history), signal: controller.signal })
       .then((shot) => (shot ? pixelsOfDataUrl(shot.dataUrl) : null))
       .then(async (pixels) => {
         if (!pixels || controller.signal.aborted) return;
+        firstRaster.current ??= pixels;
+        if (isText) return;
         // The detector Try on and the run use (rec-bgrecord): a light-grey or beige backdrop is the background to a
         // recorded step too, so Select Background there records "the background", not the whole canvas.
         const { recordedRoleAtlasV1 } = await import('@/lib/automation/recorded/recordedBackdrop');
@@ -104,11 +157,10 @@ function LiveRecording({ session }: { session: Session }) {
         // The plain detector is async and heavier: a recording that moved on meanwhile keeps no stale atlas.
         if (controller.signal.aborted) return;
         setRecordedStepAtlasV1(capture, document.id, revision, atlas);
-        if (!firstRaster.current) firstRaster.current = pixels;
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [actions, capture, isDone, session.documentId, undoStack]);
+  }, [actions, capture, drawBarePhoto, isDone, session.documentId, undoStack]);
 
   useEffect(() => {
     // Only this photo's own states are compared: a visit to another photo is no change to the recording.
@@ -127,19 +179,29 @@ function LiveRecording({ session }: { session: Session }) {
     return useEditorStore.subscribe(see);
   }, [capture, session.documentId]);
 
-  /** The steps so far; null when there are none. */
-  const made = useCallback(() => {
+  /** The recording as it stands now, whatever is done to the photo next; null when it has no steps. */
+  const standing = useCallback((): StandingRecording | null => {
     if (!last.current) return null;
-    const { document, undoStack: stack } = last.current;
-    const startIndex = historyRecordingStart(session, stack);
-    return startIndex === stack.length ? null
-      : recordedFromHistoryV1(stack, { startIndex, endIndex: stack.length - 1 }, recordedContextsOfV1(capture), { document });
+    const { document, undoStack: entries } = last.current;
+    const range = { startIndex: historyRecordingStart(session, entries), endIndex: entries.length - 1 };
+    if (range.startIndex === entries.length) return null;
+    const kept = { ...capture, atlases: new Map(capture.atlases), contexts: new Map(capture.contexts) };
+    return { capture: kept, entries, steps: () => recordedFromHistoryV1(entries, range, recordedContextsOfV1(kept), { document }) };
   }, [capture, session]);
+  const isEnding = useRef(false);
+  /** Shows the steps, once the products beside their texts are found. False when there are none. */
   const show = useCallback((notice: string | null) => {
-    const recorded = made();
-    if (recorded) setSheet({ documentId: session.documentId, recorded, contexts: recorded.contexts, raster: firstRaster.current, notice });
-    return recorded !== null;
-  }, [made, session.documentId]);
+    if (isEnding.current) return true;
+    const recording = standing();
+    if (!recording) return false;
+    isEnding.current = true;
+    const waited = new Promise<void>((resolve) => { setTimeout(resolve, PRODUCT_WAIT_MS); });
+    void Promise.race([findTextProducts(recording), waited]).catch(() => undefined).then(() => {
+      const recorded = recording.steps();
+      setSheet({ documentId: session.documentId, recorded, contexts: recorded.contexts, raster: firstRaster.current, notice });
+    });
+    return true;
+  }, [findTextProducts, session.documentId, standing]);
 
   useEffect(() => {
     if (!stopAsked || isDone || show(null)) return;
@@ -158,13 +220,13 @@ function LiveRecording({ session }: { session: Session }) {
 
   useEffect(() => {
     if (isDone) return undefined;
-    const keep = () => { const recorded = made(); if (recorded) writeEndedRecordingV1(session.documentId, recorded); };
+    const keep = () => { const recorded = standing()?.steps(); if (recorded) writeEndedRecordingV1(session.documentId, recorded); };
     // A page the browser kept whole goes on recording.
     const forget = (event: PageTransitionEvent) => { if (event.persisted) forgetEndedRecordingV1(); };
     window.addEventListener('pagehide', keep);
     window.addEventListener('pageshow', forget);
     return () => { window.removeEventListener('pagehide', keep); window.removeEventListener('pageshow', forget); };
-  }, [isDone, made, session.documentId]);
+  }, [isDone, session.documentId, standing]);
 
   return sheet ? (
     <RecordedAutomationSheet contexts={sheet.contexts} documentId={sheet.documentId} initialSteps={sheet.recorded.steps} notice={sheet.notice}

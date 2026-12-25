@@ -13,6 +13,7 @@ export const GIVE_EDIT_COPY = {
   rejected: 'Rejected',
   unsaved: 'Has unsaved changes in the editor',
   placeholder: 'Is not on this device',
+  layered: 'Is a layered file. Open it in a tab first',
   unavailable: 'The editor is not ready. Try again in a moment.',
   failed: 'The edit could not be given. Photos already done keep it.',
   alreadyUndone: 'The edit was already taken back.',
@@ -20,7 +21,8 @@ export const GIVE_EDIT_COPY = {
   running: (done: number, all: number): string => `${done.toString()} of ${countNoun(all, 'photo')} done`,
   stop: 'Stop',
   stopping: 'Stopping…',
-  given: (photos: number): string => `Gave the edit to ${countNoun(photos, 'photo')}`,
+  given: (photos: number, left: number): string => `Gave the edit to ${countNoun(photos, 'photo')}${
+    left === 0 ? '' : `. ${countNoun(left, 'photo')} left as ${left === 1 ? 'it was' : 'they were'}`}`,
   givenNone: 'No photo got the edit',
   undo: 'Undo',
   /** The step's name in Edit > Undo and in each photo's History. */

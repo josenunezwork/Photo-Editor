@@ -245,8 +245,8 @@ export function prefetchAskAreaSelector(pressed = false): Promise<boolean> {
   })();
 }
 
-/** The download as the composer shows it from the press on Download until the worker counts its first bytes. */
-const DOWNLOAD_ASKED = { loaded: 0, total: PROMPT_OBJECT_MODEL_BYTES } as const;
+/** From the press on Download until the worker counts its first bytes, or finds them on this device: nothing arrives yet. */
+const DOWNLOAD_ASKED = { loaded: 0, total: PROMPT_OBJECT_MODEL_BYTES, arriving: false } as const;
 
 /**
  * The person's press on Download or Try Again: the only thing that records the yes. A mark waiting on the question goes
