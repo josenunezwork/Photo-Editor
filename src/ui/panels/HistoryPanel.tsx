@@ -2164,6 +2164,7 @@ function HistoryBookmarkNameDialog({
             onChange={(event) => onNameChange(event.currentTarget.value)}
             onCompositionStart={() => { composingRef.current = true; }}
             onCompositionEnd={() => { composingRef.current = false; }}
+            onFocus={(event) => event.currentTarget.select()}
             value={name}
           />
         </div>
