@@ -13,7 +13,7 @@ import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
-import { EXPORT_DELIVERY_COPY, exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
+import { EXPORT_DELIVERY_COPY, exportDeliveryReason, isWebpRefusal } from '@/lib/export/exportDeliveryOutcome';
 import { exportPresetDelivery, parseExportDeliveryPreset, sameExportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 import { decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type EncodeOptions, type ExportFormat } from '@/lib/export/exportFormats';
 import {
@@ -108,6 +108,7 @@ import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions,
 import { encodeExportChoice, EXPORT_PREVIEW_DETAIL_THRESHOLD, exportChoiceOptions, exportPresetOptions, quickPresetWorkspaceScale, type HeldPixels, type HeldSample } from './exportChoiceFile';
 import { rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
 import { AddSizeButton, ExportSizeTabs } from './ExportSizeTabs';
+import { ExportWebpRefusal } from './ExportWebpRefusal';
 import { useWhiteEdge } from './useWhiteEdge';
 import { carriesPaperSize, ExportPaperRow, paperSizeText } from './ExportPaperRow';
 import { everyLayerHidden } from './quickExportCopy';
@@ -1341,9 +1342,9 @@ export function ExportDialog({
                 byteSize = encoded.size;
                 encodedPreviewBlob = encoded;
               }
-            } catch {
-              measurementError = EXPORT_WORKSPACE_COPY.measurementFailed;
-              measurementNote = EXPORT_WORKSPACE_COPY.measurementFailed;
+            } catch (error) {
+              measurementError = isWebpRefusal(error) ? error.message : EXPORT_WORKSPACE_COPY.measurementFailed;
+              measurementNote = measurementError;
             }
           }
 
@@ -1386,14 +1387,15 @@ export function ExportDialog({
             setRegionEstimate(nextRegionEstimate);
             settledPreviewSourceRef.current = previewSource;
           }
-        } catch {
+        } catch (error) {
           if (!canceled && requestId === previewRequestRef.current && sourceIsCurrent(review)) {
             clearShownPreview();
+            const reason = isWebpRefusal(error) ? error.message : EXPORT_WORKSPACE_COPY.previewFailed;
             setPreview({
               ...INITIAL_EXPORT_PREVIEW_STATE,
               ...readSize,
-              error: EXPORT_WORKSPACE_COPY.previewFailed,
-              measurementNote: EXPORT_WORKSPACE_COPY.previewFailed,
+              error: reason,
+              measurementNote: reason,
               status: 'error',
             });
           }
@@ -1827,6 +1829,17 @@ export function ExportDialog({
       && !target.closest('[hidden], [inert], [aria-hidden="true"], [data-state="closed"]')
       && target.getClientRects().length > 0) target.focus();
   };
+  // A refused WebP goes on as PNG or JPEG. A run that sent nothing is over with it, so one press of Export saves the file.
+  const leaveWebp = (format: ExportFormat) => {
+    if (exportAbortRef.current) return;
+    flushSync(() => {
+      chooseFormat(format);
+      if (partialBatch?.files.some((file) => file.status === 'download-requested' || file.hadUnconfirmedRequest)) return;
+      setRunRecord(null);
+      setExportError(null);
+    });
+    primaryActionRef.current?.focus();
+  };
   // ── 7. Dialog Surface ────────────────────────────────────────────────────────
 
   useDialogFocusRestore(open);
@@ -2132,7 +2145,10 @@ export function ExportDialog({
                   viewControls={previewViewControls} visit={visit}
                 >{previewImage}</ExportEncodingComparisonOwner>
 
-                {displayedPreview.error ? <button className={clsx(BUTTON_SECONDARY, 'self-start')} onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
+                {displayedPreview.error ? <div className="flex gap-2">
+                  <button className={BUTTON_SECONDARY} onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button>
+                  <ExportWebpRefusal format={exportFormat} onChoose={leaveWebp} reason={displayedPreview.error} />
+                </div> : null}
                 <span aria-live="polite" className="sr-only">{previewStatusText}</span>
               </section>
 
@@ -2472,6 +2488,7 @@ export function ExportDialog({
                 {exportError ? (
                   <div className="mt-0.5 max-h-28 overflow-y-auto break-words rounded bg-danger-surface px-2.5 py-1 text-[11px] leading-4 text-primary" role="alert">
                     {exportError}
+                    {displayedPreview.error ? null : <span className="mt-1.5 flex gap-2 empty:hidden"><ExportWebpRefusal format={exportFormat} onChoose={leaveWebp} reason={exportError} /></span>}
                     {exportErrorStorageFull ? (
                       <div className="mt-1.5">
                         <button

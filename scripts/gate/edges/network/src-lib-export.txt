@@ -1,3 +1,4 @@
 src/lib/export/jpegWasmEncode.ts | fetch | own-files | Loads this app's JPEG encoder.
 src/lib/export/mozjpegEncode.ts | fetch | own-files | Loads this app's small-file JPEG encoder.
 src/lib/export/pngWasmEncode.ts | fetch | own-files | Loads this app's PNG encoder.
+src/lib/export/webpEncode.ts | fetch | own-files | Loads this app's WebP encoder.

@@ -21,6 +21,7 @@ import {
   batchExportFirstFailureDetail,
   PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY,
 } from './batchExportCopy';
+import { isWebpRefusal } from '@/lib/export/exportDeliveryCopy';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 
@@ -256,7 +257,7 @@ export async function runControlledProjectExport(
   const failureDetail = (error: unknown) => ({
     reason: error instanceof Error ? error.message : DELIVERY_COPY.failed,
     ...(error instanceof StorageFullError ? { storageFull: true as const } : {}),
-    ...(error instanceof BatchExportRefusal ? { authored: true as const } : {}),
+    ...(error instanceof BatchExportRefusal || isWebpRefusal(error) ? { authored: true as const } : {}),
   });
   const skip = (entry: BatchExportPlanEntry, reason: string, extra?: { storageFull?: true; authored?: true }) => {
     skipped.push({ id: entry.id, title: entry.title, reason, ...extra });
