@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEditorStore } from '@/state/editorStore';
 import { InlineTextInput } from '@/ui/canvas/overlay/InlineTextInput';
 import { applyTextDraftMutation, createTextDraftSession, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
+import { createTextContent } from '@/model/Layer';
+import { textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
+import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 
 import type { InlineTextEditState } from './interactionTypes';
 import { commitInlineTextPlacement, rebasedInlineText, useInlineTextBox, useInlineTextFocus, useInlineTextStylePublication, useSettledInlineText } from './useInlineTextBox';
@@ -471,6 +474,24 @@ describe('the color new text starts with', () => {
     expect(useEditorStore.getState().foregroundColor).toBe('#000000');
   });
 
+  it('comes with a shadow in a style whose words would fall on both a dark and a light part', () => {
+    const hero = TEXT_STYLE_PRESETS.find(({ id }) => id === 'text-hero')!;
+    const { toolOptions } = useEditorStore.getState();
+    useEditorStore.getState().newDocument(1500, 1000, 'transparent');
+    useEditorStore.getState().updateToolOptions({ ...textStylePatchToToolOptions(hero.patch), textContent: 'Summer sale' });
+    useEditorStore.setState({ foregroundColor: hero.patch.color });
+    const shades = new Set<number>();
+    for (let edge = 700; edge <= 1000; edge += 25) {
+      const editRef = { current: null as InlineTextEditState | null };
+      const readUnder = (_: unknown, { x, w, h }: { x: number; w: number; h: number }) => ({ data: new Uint8Array(w * h * 4).map((_v, i) => (i % 4 === 3 ? 255 : x + (i >> 2) % w < edge ? 20 : 240)) });
+      const { result } = renderHook(() => useInlineTextBox({ editRef, sessionRef: { current: null }, readUnder: readUnder as never, setEdit: edit => { editRef.current = edit; } }));
+      result.current.beginPlacement({ x: 500, y: 400, w: 0, h: 0 }, false);
+      shades.add(editRef.current!.readable?.strength ?? 0);
+    }
+    useEditorStore.setState({ toolOptions });
+    expect(Math.min(...shades)).toBeGreaterThan(0);
+  });
+
   it('asks only for pixels inside the photo, even at its corner', () => {
     const read = page(250);
     place(read);
@@ -492,4 +513,19 @@ describe('the color new text starts with', () => {
   it('keeps the default when the photo cannot be read', () => {
     expect(place(vi.fn(() => { throw new Error('The display was reset.'); }) as never)).toBe('#000000');
   });
+});
+
+it('wraps a typed line where it would pass the photo\'s edge, and leaves a box a person pulled alone', () => {
+  const words = 'words '.repeat(5);
+  const typed = (text: Partial<ReturnType<typeof createTextContent>>) => {
+    const from = { ...createTextContent(400, 400), content: '', fontSize: 10, x: 100, ...text };
+    const next = applyTextDraftMutation({ ...createTextDraftSession(from, { direction: 'none', end: 0, start: 0 }), edges: { left: 10, right: 200 } },
+      { afterValue: words, inputType: 'insertText', isComposing: false, selectionBefore: { direction: 'none', end: 0, start: 0 }, selectionAfter: { direction: 'none', end: words.length, start: words.length }, splice: { end: 0, insert: words, start: 0 } });
+    return next.ok ? next.session.current.currentText : null;
+  };
+  expect(typed({})).toMatchObject({ boxWidth: 100, x: 100 });
+  expect(typed({ align: 'center', x: 90 })).toMatchObject({ boxWidth: 160, x: 10 });
+  expect(typed({ boxWidth: 390 })).toMatchObject({ boxWidth: 390, x: 100 });
+  // Too close to the edge for a paragraph, the line steps back from it.
+  expect(typed({ x: 190 })).toMatchObject({ x: 20 });
 });
