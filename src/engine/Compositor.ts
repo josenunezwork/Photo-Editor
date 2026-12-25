@@ -58,7 +58,8 @@ import { PlacedLayerCopies } from './placedLayerCopies';
 import { regridLayer } from './regridLayer';
 import { maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
-import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
+import { passThroughGroupEligible } from './groupCompositing';
+import { buildParentById, describeLayerTreeForBackdrop, describeSequenceEntry, isGroupDescendant, type BackdropKeySources } from './backdropKeys';
 import { IncrementalResourceCheckpoint, type IncrementalCheckpointStats } from './incrementalResourceCheckpoint';
 import { histogramFromPixels, selectionSampleWeights } from './histogram';
 import {
@@ -2012,7 +2013,7 @@ export class Compositor {
       return false;
     }
     const children = document.layers.filter((layer) => layer.parentId === entry.layer.id);
-    return children.length > 0 && this.passThroughGroupEligible(entry.layer, variant, children);
+    return children.length > 0 && passThroughGroupEligible(entry.layer, variant, children);
   }
 
   /**
@@ -2671,7 +2672,7 @@ export class Compositor {
       const layer = entry.kind === 'layer' ? entry.layer : entry.base;
       return layer.visible && layer.opacity > 0;
     });
-    const entryKeys = visibleEntries.map((entry) => this.describeSequenceEntry(entry, document, parentById));
+    const entryKeys = visibleEntries.map((entry) => describeSequenceEntry(entry, document, parentById, this.backdropKeySources));
     const canUsePrefixCache = document.width * document.height <= Compositor.PREFIX_COMPOSITE_MAX_PIXELS;
     if (!canUsePrefixCache && this.prefixComposite) {
       this.destroyPrefixComposite();
@@ -7135,71 +7136,7 @@ export class Compositor {
     });
   }
 
-  private buildParentById(document: Document): Map<string, string | null> {
-    const parentById = new Map<string, string | null>();
-    for (const layer of document.layers) {
-      parentById.set(layer.id, layer.parentId ?? null);
-    }
-    return parentById;
-  }
-
-  private describeSingleLayerForBackdrop(layer: Layer): string {
-    const corners = quadCorners(layer);
-    const tex = this.resources.getTexture(layer.id);
-    const mask = layer.hasMask ? this.resources.getMask(layer.id) : null;
-    return [
-      layer.id,
-      layer.parentId ?? '',
-      layer.type,
-      layer.visible ? 1 : 0,
-      layer.opacity,
-      layer.blendMode,
-      layer.clipToBelow ? 1 : 0,
-      layer.adjustmentScope ?? '',
-      layer.adjustmentSelection ?? '',
-      layer.hasMask ? 1 : 0,
-      layer.maskEnabled ? 1 : 0,
-      JSON.stringify(layer.maskProperties ?? null),
-      layer.offset.x,
-      layer.offset.y,
-      layer.size.w,
-      layer.size.h,
-      layer.rotation,
-      corners ? corners.flatMap((corner) => [corner.x, corner.y]).join(',') : '',
-      this.sourceRevisions.get(layer.id) ?? 0,
-      tex ? `${tex.width}x${tex.height}@${tex.storageMutationGeneration}` : 'notex',
-      mask ? `${mask.width}x${mask.height}@${mask.storageMutationGeneration}` : 'nomask',
-      effectsHash(layer.effects.filter((effect) => effect.enabled)),
-      layer.styles.length > 0 ? JSON.stringify(layer.styles) : '',
-      layer.blendIf ? JSON.stringify(layer.blendIf) : '',
-    ].join(':');
-  }
-
-  private describeLayerTreeForBackdrop(
-    layer: Layer,
-    document: Document,
-    parentById: ReadonlyMap<string, string | null>,
-  ): string {
-    if (layer.type !== 'group') {
-      return this.describeSingleLayerForBackdrop(layer);
-    }
-    const descendants = document.layers
-      .filter((candidate) => candidate.id === layer.id || this.isGroupDescendant(candidate, layer.id, parentById))
-      .map((candidate) => this.describeSingleLayerForBackdrop(candidate));
-    return `group(${descendants.join(';')})`;
-  }
-
-  private describeSequenceEntry(
-    entry: LayerSequenceEntry,
-    document: Document,
-    parentById: ReadonlyMap<string, string | null>,
-  ): string {
-    if (entry.kind === 'layer') {
-      return this.describeLayerTreeForBackdrop(entry.layer, document, parentById);
-    }
-    const clippedKeys = entry.clipped.map((clipped) => this.describeLayerTreeForBackdrop(clipped, document, parentById));
-    return `clip(${this.describeLayerTreeForBackdrop(entry.base, document, parentById)}=>[${clippedKeys.join(',')}])`;
-  }
+  private get backdropKeySources(): BackdropKeySources { return { resources: this.resources, sourceRevisions: this.sourceRevisions }; }
 
   private renderLayerSequence(
     layers: Layer[],
@@ -7234,7 +7171,7 @@ export class Compositor {
     let write = initialWrite;
     let drawCount = 0;
     let backdropKey = this.regionReplayActive ? null : initialBackdropKey;
-    const parentById = backdropKey !== null ? (existingParentById ?? this.buildParentById(document)) : undefined;
+    const parentById = backdropKey !== null ? (existingParentById ?? buildParentById(document)) : undefined;
 
     for (const entry of buildLayerSequence(layers)) {
       const layer = entry.kind === 'layer' ? entry.layer : entry.base;
@@ -7255,7 +7192,7 @@ export class Compositor {
         read = nextRead;
         drawCount += step.drawCount;
         if (backdropKey !== null && parentById) {
-          backdropKey += '|' + this.describeSequenceEntry(entry, document, parentById);
+          backdropKey += '|' + describeSequenceEntry(entry, document, parentById, this.backdropKeySources);
         }
       }
     }
@@ -7327,7 +7264,7 @@ export class Compositor {
       };
       let read = runA;
       let write = runB;
-      const parentById = !this.regionReplayActive ? (existingParentById ?? this.buildParentById(document)) : undefined;
+      const parentById = !this.regionReplayActive ? (existingParentById ?? buildParentById(document)) : undefined;
       let runBackdropKey: string | null = !this.regionReplayActive
         ? `clip:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
         : null;
@@ -7342,7 +7279,7 @@ export class Compositor {
       }
       this.copyTexture(read.texture, clipBase.texture);
       if (runBackdropKey !== null && parentById) {
-        runBackdropKey += '|base:' + this.describeLayerTreeForBackdrop(isolatedBase, document, parentById);
+        runBackdropKey += '|base:' + describeLayerTreeForBackdrop(isolatedBase, document, parentById, this.backdropKeySources);
       }
 
       for (const clipped of clippedLayers) {
@@ -7355,7 +7292,7 @@ export class Compositor {
           [read, write] = [write, read];
         }
         if (runBackdropKey !== null && parentById) {
-          runBackdropKey += '|clipped:' + this.describeLayerTreeForBackdrop(clipped, document, parentById);
+          runBackdropKey += '|clipped:' + describeLayerTreeForBackdrop(clipped, document, parentById, this.backdropKeySources);
         }
       }
 
@@ -7404,9 +7341,9 @@ export class Compositor {
       return { framebuffer: base, drawCount: 0 };
     }
 
-    const parentById = !this.regionReplayActive ? (existingParentById ?? this.buildParentById(document)) : undefined;
+    const parentById = !this.regionReplayActive ? (existingParentById ?? buildParentById(document)) : undefined;
 
-    if (!clipBase && this.passThroughGroupEligible(group, variant, children)) {
+    if (!clipBase && passThroughGroupEligible(group, variant, children)) {
       const ptKey = !this.regionReplayActive && backdropKey !== null ? `${backdropKey}>pt:${group.id}` : null;
       return this.renderLayerSequenceWithDrawCount(children, document, base, target, variant, ptKey, parentById);
     }
@@ -7456,7 +7393,7 @@ export class Compositor {
     }
 
     const descendants = document.layers
-      .filter((layer) => layer.id === group.id || this.isGroupDescendant(layer, group.id, parentById))
+      .filter((layer) => layer.id === group.id || isGroupDescendant(layer, group.id, parentById))
       .map((layer) => {
         const corners = quadCorners(layer);
         return [
@@ -7476,42 +7413,6 @@ export class Compositor {
         ].join(':');
       });
     return `${document.id}:${document.revision}:${descendants.join('|')}`;
-  }
-
-  private isGroupDescendant(layer: Layer, groupId: string, parentById: ReadonlyMap<string, string | null>): boolean {
-    let parentId = layer.parentId;
-    // A cyclic parentId from an untrusted project file would otherwise spin
-    // here exactly as it would have with the previous `find` walk.
-    const seen = new Set<string>([layer.id]);
-    while (parentId !== null) {
-      if (parentId === groupId) return true;
-      if (seen.has(parentId)) return false;
-      seen.add(parentId);
-      parentId = parentById.get(parentId) ?? null;
-    }
-    return false;
-  }
-
-  private passThroughGroupEligible(group: Layer, variant: CompositeVariant, children: readonly Layer[]): boolean {
-    if (variant === 'full') {
-      const activeGroupScopedAdjustment = children.some((layer) => (
-        layer.type === 'adjustment'
-        && layer.adjustmentScope === 'group'
-        && layer.visible
-        && layer.opacity > 0
-        && layer.effects.some((effect) => effect.enabled)
-      ));
-
-      return !activeGroupScopedAdjustment && passThroughGroupEligibility(group).eligible;
-    }
-
-    if (group.type !== 'group' || group.blendMode !== 'pass-through') {
-      return false;
-    }
-
-    return passThroughGroupIsolationReasons(group).every(
-      (reason) => reason === 'has-effects' || reason === 'has-styles',
-    );
   }
 
   private drawAdjustmentLayer(
