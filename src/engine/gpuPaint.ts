@@ -11,6 +11,7 @@ import { Program } from './gl/program';
 import type { FullscreenQuad } from './gl/quad';
 import { GPU_COVERAGE_BLEED_PX } from './gl/rawTextureTileSnapshot';
 import { Texture } from './gl/texture';
+import { makeWholeTexture } from './gl/wholeTexture';
 import { paintBlendModeIndex } from './blendModes';
 import { colorManagementGLSL, fullscreenVertexShader } from './shaders/common';
 
@@ -568,7 +569,7 @@ export class GpuPaintEvaluator {
 
   private createGpuCoverageTexture(width: number, height: number, scale: number): Texture {
     const useFloat = Boolean(this.caps?.colorBufferFloat);
-    return new Texture(this.gl, {
+    return makeWholeTexture(this.gl, (keep) => keep(new Texture(this.gl, {
       width,
       height,
       internalFormat: useFloat ? this.gl.R16F : this.gl.RGBA8,
@@ -576,7 +577,7 @@ export class GpuPaintEvaluator {
       type: useFloat ? this.gl.HALF_FLOAT : this.gl.UNSIGNED_BYTE,
       filter: scale === 1 ? this.gl.NEAREST : this.gl.LINEAR,
       wrap: this.gl.CLAMP_TO_EDGE,
-    });
+    })));
   }
 
   private stampGpuDabsIntoCoverage(
@@ -640,6 +641,8 @@ export class GpuPaintEvaluator {
         const allocW = Math.max(tex?.width ?? 0, usedW);
         const allocH = Math.max(tex?.height ?? 0, usedH);
         tex?.destroy();
+        // Let go of first: a refused texture kept here would spoil the next stroke, made when there is room again.
+        this.gpuCoverageTexture = null;
         tex = this.createGpuCoverageTexture(allocW, allocH, scale);
         this.gpuCoverageTexture = tex;
       } else {
@@ -829,6 +832,7 @@ export class GpuPaintEvaluator {
                 const sw = Math.max(scratch?.width ?? 0, (lw + 255) & ~255);
                 const sh = Math.max(scratch?.height ?? 0, (lh + 255) & ~255);
                 scratch?.destroy();
+                this.gpuCoverageScratchTexture = null;
                 scratch = this.createGpuCoverageTexture(sw, sh, 1);
                 this.gpuCoverageScratchTexture = scratch;
               }

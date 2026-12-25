@@ -4,6 +4,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import { type Compositor } from '@/engine/Compositor';
 import { type AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
+import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { publishPointMove } from '@/lib/document/canvasPointMoves';
@@ -79,7 +80,7 @@ export async function executeCheckedGeometry({
   });
   const admission = !durableAdmission.admitted ? durableAdmission : transientAdmission;
   if (!admission.admitted) {
-    showToast(admission.refusal.message, 'error');
+    showMemoryLimit(showToast, admission.refusal);
     return;
   }
   try {

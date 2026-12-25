@@ -1,4 +1,5 @@
 import { useCallback, type MutableRefObject } from 'react';
+import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
@@ -77,7 +78,7 @@ export function useContentAwareScale({
       });
 
       if (!admission.admitted) {
-        showToast(admission.refusal.message, 'error');
+        showMemoryLimit(showToast, admission.refusal);
         return;
       }
 

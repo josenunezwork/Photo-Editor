@@ -21,6 +21,7 @@ import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { showDocumentEditSuccess } from './documentEditNotifications';
+import { showMemoryLimit } from './memoryLimitToast';
 import { canvasFillCompanion, type GeometryCompanion } from './geometryCompanion';
 import { TRIM_COPY } from './trimCopy';
 import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
@@ -30,7 +31,9 @@ import { useTransformSelectionOpen } from './transformSelectionState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
-import { copyForRedo } from './hooks/useDrawableTarget';
+import { redoFromCopy } from './hooks/useDrawableTarget';
+import { installGraphicsRefusalNet } from './graphicsRefusalNet';
+import { graphicsNoticeIsNew } from '@/state/graphicsMemoryNotice';
 import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
@@ -4349,9 +4352,11 @@ export function CanvasView() {
       return;
     }
 
-    showToast(historyMemoryWarning.message, 'info');
+    if (graphicsNoticeIsNew(historyMemoryWarning.id)) showToast(historyMemoryWarning.message, 'info');
     dismissHistoryMemoryWarning();
   }, [dismissHistoryMemoryWarning, historyMemoryWarning, showToast]);
+
+  useEffect(() => installGraphicsRefusalNet(() => compositorRef.current?.isContextLost() ?? false), []);
 
   // Sibling channel for the byte-admission seam: a store-shaped geometry/creation gesture that was
   // refused surfaces here as a one-time error toast (the gesture performed no work), keyed and
@@ -4361,7 +4366,7 @@ export function CanvasView() {
       return;
     }
 
-    showToast(documentByteAdmissionWarning.message, 'error');
+    showMemoryLimit(showToast, { message: documentByteAdmissionWarning.message, room: documentByteAdmissionWarning.room ?? null });
     dismissDocumentByteAdmissionWarning();
   }, [dismissDocumentByteAdmissionWarning, documentByteAdmissionWarning, showToast]);
 
@@ -6219,10 +6224,12 @@ export function CanvasView() {
           // A byte-identical result keeps the existing full-layer command so the
           // action still publishes exactly one history state and commit witness.
           const finalId = createId('fill-final');
-          copyForRedo(() => resourceBridge.copyLayer(layer.id, finalId));
           witness = commitCompletedResourceCommand(
             label,
-            () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+            redoFromCopy(
+              () => resourceBridge.copyLayer(layer.id, finalId),
+              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+            ),
             () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
             [finalId, backupId],
             fullLayerHistoryBytes(layerSize.w, layerSize.h),

@@ -105,11 +105,38 @@ describe('editorStore byte admission on geometry/creation actions', () => {
     expect(useEditorStore.getState().history.undoStack.length).toBe(historyDepth);
     expect(useEditorStore.getState().document).toBe(before);
     const warning = currentWarning();
-    expect(warning?.message).toContain('in-session safety limit');
+    expect(warning?.message).toContain('1.0 GB memory limit');
 
     // A second refused press publishes a fresh warning id — one per gesture.
     useEditorStore.getState().addLayer();
     expect(currentWarning()?.id).toBe((warning?.id ?? 0) + 1);
+  });
+
+  it('clears only the oldest steps the refused edit needs, and the edit then works', () => {
+    const createLayer = vi.fn();
+    const disposeBackup = vi.fn();
+    const undone = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ createLayer, disposeBackup }));
+    installDocument(smallDocument());
+    const step = (label: string, bytes: number) => useEditorStore.getState()
+      .commitCompletedResourceCommand(label, () => {}, () => undone(label), [label], bytes);
+    step('old', DOCUMENT_BYTE_ADMISSION_CEILING_BYTES / 2);
+    step('new', DOCUMENT_BYTE_ADMISSION_CEILING_BYTES / 2);
+    const labels = () => useEditorStore.getState().history.undoStack.map((command) => command.label);
+
+    useEditorStore.getState().addLayer();
+    expect(createLayer).not.toHaveBeenCalled();
+    expect(labels()).toEqual(['old', 'new']);
+    expect(disposeBackup).not.toHaveBeenCalled();
+
+    expect(useEditorStore.getState().clearHistoryRoom(currentWarning()!.room!)).toBe(1);
+    expect(labels()).toEqual(['new']);
+    expect(disposeBackup.mock.calls).toEqual([['old']]);
+    useEditorStore.getState().addLayer();
+    expect(createLayer).toHaveBeenCalledTimes(1);
+    useEditorStore.getState().undo();
+    useEditorStore.getState().undo();
+    expect(undone.mock.calls).toEqual([['new']]);
   });
 
   it('admits Add Layer below the ceiling and proceeds through the bridge', () => {

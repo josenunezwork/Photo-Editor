@@ -53,9 +53,8 @@ export async function copyLayerPixelsForCut({ compositor, document, layer, reque
         ? compositor.readLayerRegionPixelsSrgbAsync(layer, readRect)
         : compositor.readLayerPixelsSrgbAsync(layer));
       if (!stillCurrent()) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.changedBefore);
-      const pixels = sourcePixels
-        ? selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, selection, { x, y })
-        : null;
+      if (!sourcePixels) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.notCopied);
+      const pixels = selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, selection, { x, y });
       if (!pixels || !hasVisiblePixels(pixels.data)) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.empty);
 
       const { scale } = checkedClipboardImageTargetDimensions(pixels.width, pixels.height, requestedScale);

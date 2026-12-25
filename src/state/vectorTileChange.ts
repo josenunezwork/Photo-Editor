@@ -1,4 +1,5 @@
 import type { RawTextureTileSnapshot } from '@/engine/gl/rasterTileRects';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 
@@ -155,7 +156,7 @@ const MAX_STORED_COLOURS = 65_536;
 function convertPixels(bridge: TileBridge, layer: Layer, stageId: string, bytes: Uint8Array, w: number, h: number, rects: readonly Rect[]) {
   try {
     if (!bridge.installLayerPixelsChecked({ ...layer, id: stageId, size: { w, h }, sourceSize: { w, h } }, w, h, bytes)) {
-      throw new Error('Vector pixels could not be drawn beside their layer.');
+      throw new TextureRefusedError('Vector pixels could not be drawn beside their layer.');
     }
     return bridge.captureDrawableTiles(stageId, 'layer', stageId, rects, { preferHalfFloat: true });
   } finally {

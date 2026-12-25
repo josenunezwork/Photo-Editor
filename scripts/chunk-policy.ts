@@ -519,6 +519,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/layerOpacityDraft.ts',
   'src/state/layerStateHelpers.ts',
   'src/state/libraryStore.ts',
+  'src/state/memoryLimitNotice.ts',
   'src/state/savedSelectionHistory.ts',
   'src/state/selectionMemoryBilling.ts',
   'src/state/slices/annotationSlice.ts',
