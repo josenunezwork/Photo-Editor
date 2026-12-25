@@ -1,5 +1,6 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { PhotoOnItsWay } from './PhotoOnItsWay';
 import { revealEffectEditor, revealProPanelDockTarget } from './proPanelDockReveal';
 import { FullResolutionEditControls } from './FullResolutionEditControls';
 import * as ScrollArea from '@radix-ui/react-scroll-area';
@@ -823,7 +824,7 @@ export function PanelDock({
   return (
     <aside
       aria-label="Pro workspace panel dock"
-      className="flex min-h-0 min-w-0 w-full flex-col overflow-hidden transition-none graphite-dock border-l border-strong bg-panel"
+      className="relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden transition-none graphite-dock border-l border-strong bg-panel"
       data-experience-mode={experienceMode}
       data-pro-panel-dock="split"
       data-pro-dock-custom-split={customProSplit}
@@ -831,6 +832,7 @@ export function PanelDock({
       ref={proDockRef}
       tabIndex={-1}
     >
+      <PhotoOnItsWay place="panels" />
       <div className={clsx('relative isolate flex min-h-0 flex-1 flex-col overscroll-contain bg-app', fits ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden', drag && 'cursor-grabbing [&>*]:pointer-events-none')} data-dock-column="true" ref={columnRef}>
         {column}
         <DockFoldMotion change={`${arrangement}:${shownIds.join()}:${room}`} of={columnRef} open={shownIds} />
@@ -917,7 +919,7 @@ function EssentialsFocusDock({
   return (
     <aside
       aria-label="Essentials workspace panel dock"
-      className="min-h-0 graphite-dock border-l border-strong bg-panel"
+      className="relative min-h-0 graphite-dock border-l border-strong bg-panel"
       data-essential-focus-dock="true"
       data-essential-panel={activePanel}
       data-experience-mode="essentials"
@@ -927,6 +929,7 @@ function EssentialsFocusDock({
       id="editor-panel-dock"
       tabIndex={-1}
     >
+      <PhotoOnItsWay place="panels" />
       <Tabs.Root
         className="flex h-full min-h-0 flex-col"
         onValueChange={(value) => {
