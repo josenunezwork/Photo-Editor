@@ -3920,6 +3920,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     releaseMagneticSession();
   }, [applySelection, finishLassoTrace, releaseMagneticSession, toolOptions.featherRadius, toolOptions.selectionMode]);
 
+  const closeOpenLassoTrace = () => {
+    const live = interactionRef.current;
+    if (live?.type === 'lasso' && live.mode === 'polygon') commitPolygonLasso(live.points);
+    else if (live?.type === 'magneticLasso') commitMagneticLasso(live);
+  };
+
   const onCanvasClick = (event: ReactMouseEvent<HTMLElement>) => {
     const press = lassoTracePressRef.current;
     const priorClick = lassoTraceClickRef.current;
@@ -5566,7 +5572,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const editTarget = useEditorStore.getState().activeEditTarget;
       const { target: layer, lockedOnTop } = editTarget?.kind === 'mask' ? { target: activeLayerOf(document), lockedOnTop: null }
         : selectedPixels.holds(document, docPoint) ? { target: activeLayerOf(document), lockedOnTop: null }
-          : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds);
+          : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds, viewport.zoom);
 
       if (!layer) {
         if (lockedOnTop) {
@@ -5975,7 +5981,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     updateCursor(point);
     moveHoverRef.current = activeTool === 'move' && document && event.buttons === 0 && !spacePressedRef.current
       && !quickMaskActive && activeEditTarget?.kind !== 'mask' && toolOptions.moveAutoSelect !== 'off' && !selectedPixels.holds(document, docPoint)
-      ? movePressAt(document, docPoint, toolOptions.moveAutoSelect, selectedLayerIds).target?.id ?? null : null;
+      ? movePressAt(document, docPoint, toolOptions.moveAutoSelect, selectedLayerIds, viewport.zoom).target?.id ?? null : null;
     if (selectedPixels.move(event, docPoint, viewport.zoom)) return;
     const selectionMove = selectionMoveRef.current;
     if (selectionMove?.pointerId === event.pointerId) {
@@ -6805,7 +6811,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // so no same-document History or automation edit can be overwritten
           // while rebasing the drag-start predecessor for the commit.
           const movedLayer = findLayerById(move.before.layers, move.layerId);
-          commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move'), move.before,
+          const editTarget = useEditorStore.getState().activeEditTarget;
+          commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move', editTarget?.kind === 'mask' ? editTarget.layerId : undefined), move.before,
             withCarriedSelection(move.before, ownedAfter, move.offsets, move.marks?.delta ?? { x: 0, y: 0 }));
         }
       }
@@ -7626,7 +7633,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
 
         commitDocumentChange(
-          moveHistoryLabel(currentDocument, layer, offsets, 'Nudge'),
+          moveHistoryLabel(currentDocument, layer, offsets, 'Nudge', editKind === 'mask' ? layer.id : undefined),
           currentDocument,
           after,
           { coalesceKey: run.key, undoDocument: run.undoDocument },
@@ -7802,6 +7809,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     cancelPaintGesture,
     clearHealEdgeReadout,
     clearPointerCursor,
+    closeOpenLassoTrace,
     commitActiveTransform,
     commitCrop,
     cursorClass,

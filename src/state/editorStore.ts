@@ -2028,9 +2028,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     phase: 'running' | 'quarantined' | 'recovering';
     quarantine: StudioPublicationTransitionQuarantine | null;
   } | null = null;
-  const createHistoryThumbnailCache = (): HistoryThumbnailCache => new HistoryThumbnailCache(() => {
+  const createHistoryThumbnailCache = (history?: HistoryState): HistoryThumbnailCache => new HistoryThumbnailCache(() => {
     set((state) => ({ historyThumbnailVersion: state.historyThumbnailVersion + 1 }));
-  });
+  }, history);
+  /** The cache for the next photo in front; the pictures of the one leaving wait with its history. */
+  const nextHistoryThumbnailCache = (history?: HistoryState): HistoryThumbnailCache => {
+    const { historyThumbnailCache: leaving, history: left } = get();
+    leaving.keepFor(left);
+    leaving.clear();
+    return createHistoryThumbnailCache(history);
+  };
   let historyThumbnailTargetGeneration = 0;
   const historyThumbnailTarget = (
     document: Document | null,
@@ -2419,8 +2426,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         transition.rollbackSavedSelectionEntries, savedSelectionRetentionSources(), undefined, false) : null;
     if (restoreMetadata && !savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.capacity);
     documentReplacementEpoch += 1;
-    get().historyThumbnailCache.clear();
-    const historyThumbnailCache = createHistoryThumbnailCache();
+    const historyThumbnailCache = nextHistoryThumbnailCache(session.history);
     const document = documentWithActiveLayerInvariant(session.document);
     const normalizedLayerState = document
       ? setDocumentForLayerMutation(document, session, session.selectedLayerIds)
@@ -5530,8 +5536,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       documentReplacementEpoch += 1;
-      get().historyThumbnailCache.clear();
-      const historyThumbnailCache = createHistoryThumbnailCache();
+      const historyThumbnailCache = nextHistoryThumbnailCache();
       publishCanvasPointer(null);
       set((state) => {
         const canFit = installedDocument !== null && hasMeasuredCanvas(state.canvasSize);
@@ -5938,8 +5943,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       assertDocumentReplacementAllowed();
       documentReplacementEpoch += 1;
       const document = createBlankDocument(width, height);
-      get().historyThumbnailCache.clear();
-      const historyThumbnailCache = createHistoryThumbnailCache();
+      const historyThumbnailCache = nextHistoryThumbnailCache();
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       publishCanvasPointer(null);

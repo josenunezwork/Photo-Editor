@@ -93,6 +93,7 @@ import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore
 import { useDocumentExceptEffectPreview, useLiveLayerOpacity } from '@/state/effectPreviewDocument';
 import { isolateLayerVisibilityInDocument, parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
+import { addMaskWhereItShows } from '@/ui/canvas/addMaskWhereItShows';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
@@ -1124,7 +1125,6 @@ export function LayersPanel() {
   const setAdjustmentScope = useEditorStore((state) => state.setAdjustmentScope);
   const toggleGroupCollapsed = useEditorStore((state) => state.toggleGroupCollapsed);
   const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
-  const addLayerMask = useEditorStore((state) => state.addLayerMask);
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
   const rasterizeTextLayer = useEditorStore((state) => state.rasterizeTextLayer);
   const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
@@ -2519,10 +2519,10 @@ export function LayersPanel() {
     if (action === 'copy-text-svg') copyTextLayer(layer, 'svg');
     const colorLabel = layerColorFromAction(action);
     if (colorLabel) setLayerColorLabel(layer.id, colorLabel);
-    if (action === 'mask-white') addLayerMask('white');
-    if (action === 'mask-black') addLayerMask('black');
-    if (action === 'mask-selection') addLayerMask('selection');
-    if (action === 'mask-selection-inverted') addLayerMask('selection-inverted');
+    if (action === 'mask-white') void addMaskWhereItShows('white', actions);
+    if (action === 'mask-black') void addMaskWhereItShows('black', actions);
+    if (action === 'mask-selection') void addMaskWhereItShows('selection', actions);
+    if (action === 'mask-selection-inverted') void addMaskWhereItShows('selection-inverted', actions);
     const maskState = useEditorStore.getState();
     const reportMaskSelectionResult = (result: Awaited<ReturnType<typeof maskState.selectFromActiveLayerMask>>) => {
       if (result === 'empty') {
@@ -3095,8 +3095,10 @@ export function LayersPanel() {
               onClick={() => {
                 const state = useEditorStore.getState();
                 if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
-                addLayerMask('selection');
-                if (useEditorStore.getState().activeEditTarget?.kind === 'mask') focusLayerRow(activeLayer.id);
+                void addMaskWhereItShows('selection', actions).then(() => {
+                  const target = useEditorStore.getState().activeEditTarget;
+                  if (target?.kind === 'mask') focusLayerRow(target.layerId);
+                });
               }}
               type="button"
             >
@@ -3353,7 +3355,7 @@ export function LayersPanel() {
               disabledReason: option.disabledReason,
               icon: MASK_FILL_ICONS[option.fill],
               label: option.label,
-              onSelect: () => addLayerMask(option.fill),
+              onSelect: () => addMaskWhereItShows(option.fill, actions),
             }))}
             trigger={(
               <IconButton className="disabled:pointer-events-none" disabled={!canCreateMask} label={addMaskMeta.ariaLabel} size="sm">

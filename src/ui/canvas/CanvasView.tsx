@@ -233,7 +233,7 @@ import { historyTimelineEntries } from '@/state/history';
 import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
-import { isCompositeChannelView } from '@/model/EditorValueTypes';
+import { isCompositeChannelView, type MaskFill } from '@/model/EditorValueTypes';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import { documentShowsUnsaved, documentTabHasUnsavedWork, noteSaveLeftMaskOut, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
@@ -296,6 +296,8 @@ import { PICKER_LOUPE_CANVAS_SIZE } from './hooks/pickerLoupe';
 import { usePhotoColorSource } from './hooks/usePhotoColorSource';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntry';
+import { draftWaitsForItsPhoto } from './hooks/draftWaitsForItsPhoto';
+import { useFinishEditsOnLeaving } from './hooks/useFinishEditsOnLeaving';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
@@ -1465,7 +1467,7 @@ export function CanvasView() {
       effectDraft: state.effectDraft !== null,
     });
   }, [interactionRef, moveRef]);
-  const sourceDocumentEditIsActive = useCallback((): boolean => (
+  const photoEditIsActive = useCallback((goingToAnotherPhoto: boolean): boolean => (
     sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)
     || healStrokeRef.current !== null
     || convolveRef.current !== null
@@ -1476,10 +1478,12 @@ export function CanvasView() {
     // deferred commit until their pointerup/cancel path settles. Saving or a
     // document transition here could serialize a pre-commit model after its
     // pixels have already changed.
-    || (interactionRef.current !== null && !cropFrameAtRest(interactionRef.current))
+    || (interactionRef.current !== null && !cropFrameAtRest(interactionRef.current)
+      && !(goingToAnotherPhoto && draftWaitsForItsPhoto(interactionRef.current)))
     || moveRef.current !== null
     || sourceDocumentDraftIsActive()
   ), [healStrokeRef, cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
+  const sourceDocumentEditIsActive = useCallback((): boolean => photoEditIsActive(false), [photoEditIsActive]);
 
   const guideWorkflowEditIsActive = useCallback((): boolean => (
     sourceDocumentEditIsActive()
@@ -2659,7 +2663,7 @@ export function CanvasView() {
         isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixelBounds: (layer) => compositor.readLayerPixelBounds(layer),
-        readLayerAlphaNear: (layer, point, reach) => compositor.readLayerAlphaNear(layer, point, reach),
+        readLayerAlphaNear: (layer, point, reach, maskOnly) => compositor.readLayerAlphaNear(layer, point, reach, maskOnly),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readLayerSelectionPixelsAsync: (layer, alpha, signal) =>
           compositor.readLayerSelectionPixelsAsync(layer, alpha, signal, () => !sourceDocumentEditIsActive()),
@@ -4564,9 +4568,7 @@ export function CanvasView() {
     return true;
   }, [beginInlineTextEdit, guideWorkflowEditIsActive]);
 
-  const commitInlineTextEdit = useCallback((): InlineTextEditSettlement => {
-    // Composition can queue a commit before the Hub takes over the stage.
-    if (useEditorStore.getState().hubOpen) return { kind: 'retained', status: 'hub-open' };
+  const finishInlineTextEdit = useCallback((): InlineTextEditSettlement => {
     if (inlineTextComposingRef.current) {
       inlineTextCommitQueuedRef.current = true;
       return { kind: 'queued-for-composition' };
@@ -4614,6 +4616,11 @@ export function CanvasView() {
     if (status === 'committed') noticeEmptied(edit.documentId, edit.layerId);
     return { kind: 'settled', status };
   }, [leaveInlineText, noticeEmptied, setInlineTextEdit, settleInlineTextOnDocument, showInlineTextToast]);
+  const commitInlineTextEdit = useCallback((): InlineTextEditSettlement => (
+    // Composition can queue a commit before the Hub takes over the stage.
+    useEditorStore.getState().hubOpen ? { kind: 'retained', status: 'hub-open' } : finishInlineTextEdit()
+  ), [finishInlineTextEdit]);
+  const { finishEditsToLeavePhoto, finishLassoTraceRef } = useFinishEditsOnLeaving({ finishInlineTextEdit, hubOpen, inlineTextEditRef, photoEditIsActive });
   // Choosing another tool is moving on: the text is applied, as a click away does. A refused edit stays open and says why.
   useEffect(() => {
     if (activeTool !== 'text' && inlineTextEditRef.current && useEditorStore.getState().activeTool !== 'text') commitInlineTextEdit();
@@ -4762,6 +4769,7 @@ export function CanvasView() {
     fileInputRef,
     onSampleLayersHydrated: () => setThumbnailRefreshNonce((n) => n + 1),
     filePickerModeRef,
+    finishEditsToLeavePhoto,
     inlineTextEditRef,
     interactionRef,
     isPhotoshop: isPhotoshopFileCandidate,
@@ -7082,12 +7090,12 @@ export function CanvasView() {
       else await selectSubject('subject', 'replace', true, { accept, label: BACKGROUND_REPLACEMENT_COPY.continue });
     } catch { showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'); }
   }, [guideWorkflowEditIsActive, reviewBackdrop, selectSubject, showToast]);
-  const maskPhotoToSelection = useCallback(async () => {
+  const maskPhotoInstead = useCallback(async (fill: MaskFill) => {
     const { document } = useEditorStore.getState();
     if (guideWorkflowEditIsActive() || hasPendingRasterCommit()) return false;
     const photo = await import('./photoMask');
     if (useEditorStore.getState().document !== document) return true;
-    return photo.maskPhotoToSelection(compositorRef.current, showToast);
+    return photo.maskPhotoInstead(fill, compositorRef.current, showToast);
   }, [guideWorkflowEditIsActive, showToast]);
   const keepBackdrop = useCallback((color: string | null) => {
     if (!backdropReview || guideWorkflowEditIsActive()) return false;
@@ -8014,7 +8022,7 @@ export function CanvasView() {
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
       openBackgroundReplacement: () => void openBackgroundReplacement(),
-      maskPhotoToSelection,
+      maskPhotoInstead,
       addContactShadow,
       openSamSelection,
       requestLocalSelectionCandidatePreview,
@@ -8112,6 +8120,7 @@ export function CanvasView() {
     viewport,
     zoomAtPoint,
   });
+  finishLassoTraceRef.current = canvasInteractionHandlers.closeOpenLassoTrace;
   const {
     cancelPaintGesture,
     clearHealEdgeReadout,
