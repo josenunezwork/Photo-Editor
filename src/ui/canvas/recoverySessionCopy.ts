@@ -138,7 +138,7 @@ export const RECOVERY_REVIEW_COPY = {
   refresh: 'Refresh List',
   inventoryRead: 'Recovery copy list loaded.',
   inventoryUnavailable: 'Recovery storage is unavailable, so the recovery copy list cannot be shown. Your recovery copies may still be there. Choose Try Again later.',
-  inventoryUnconfirmed: 'Could not read the recovery copy list. Your recovery copies may still be there. Choose Try Again to read it again.',
+  inventoryUnconfirmed: 'Could not read the recovery copy list. Your recovery copies may still be there. Choose Try Again. If that fails too, quit your browser and open it again.',
   previousResults: 'This list may be out of date. Restore and Delete are off until it loads again.',
 } as const;
 
@@ -168,6 +168,7 @@ export const RECOVERY_STARTUP_NOTICE_COPY = {
   unconfirmed: 'Recovery copies from an earlier session could not be read. Unsaved work may still be on this device.',
   unavailable: 'Recovery storage is unavailable, so unsaved work from an earlier session cannot be checked.',
   restore: 'Restore',
+  restoreAll: 'Restore All',
   review: 'Review…',
   reviewCopy: 'Review…',
   /** The banner's icon-only close: the same words as the dialog's button. Hides the notice for this session; deletes nothing. */
