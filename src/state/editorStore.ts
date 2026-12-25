@@ -225,6 +225,7 @@ import type { DrawableKind } from '@/engine/Compositor';
 import type { ColorSamplerDocumentContext } from '@/lib/color/colorSamplers';
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import { layingPixelsAnew } from '@/lib/document/layerPixelRecord';
 
 import {
   clearHistory as clearHistoryState,
@@ -6546,6 +6547,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const unitMirror: Homography = horizontal
         ? [-1, 0, (2 * box.x + box.w) / layer.sourceSize.w, 0, 1, 0, 0, 0, 1]
         : [1, 0, 0, 0, -1, (2 * box.y + box.h) / layer.sourceSize.h, 0, 0, 1];
+      const mirror = new Map([[layer.id, { kind: 'mirror' as const, horizontal, vertical, within }]]);
       const runFlip = () => {
         const live = get().resourceBridge;
         if (within) live?.flipLayer(layer.id, horizontal, vertical, within);
@@ -6573,7 +6575,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       if (nextRotation !== layer.rotation || nextQuad !== layer.quad || nextOffset !== layer.offset || flipMovesMask || flipMovesAreas) {
-        runDocumentCommand(
+        layingPixelsAnew(mirror, runDocumentCommand)(
           label,
           (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
             current.type === 'raster' && !current.locked
@@ -6594,7 +6596,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       runFlip();
-      get().commitCompletedResourceCommand(label, runFlip, runFlip);
+      layingPixelsAnew(mirror, get().commitCompletedResourceCommand)(label, runFlip, runFlip);
     },
     cropLayerToBounds: (layerId, target = 'canvas') => {
       settleRasterEditsBeforeHistoryMoves();
@@ -6651,7 +6653,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
 
       let cropMade = false;
-      executeCommand({
+      layingPixelsAnew(new Map([[layer.id, { kind: 'cut', rect: cropped.sourceRect, to: cropped.sourceSize }]]), executeCommand)({
         label: LAYER_CROP_LABELS[target],
         do: () => {
           try {

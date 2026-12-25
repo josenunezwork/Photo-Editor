@@ -8,7 +8,7 @@ import { shortcutPlatform } from './shortcutLabels';
 /** Tools where Command (Ctrl off the Mac) with a press means Move, as in Photoshop. The others use the key themselves, or need no Move. */
 const LENDS_TO_MOVE: ReadonlySet<ToolId> = new Set<ToolId>([
   'marquee', 'lasso', 'magneticLasso', 'wand', 'quickSelect', 'brush', 'pencil', 'eraser', 'bucket', 'gradient',
-  'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify',
+  'clone', 'heal', 'historyBrush', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify',
 ]);
 
 /**

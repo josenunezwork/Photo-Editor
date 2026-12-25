@@ -3339,6 +3339,7 @@ export function CanvasView() {
                 || tool === 'smudge'
                 || tool === 'blurSharpen'
                 || tool === 'heal'
+                || tool === 'historyBrush'
               )
             ) {
               const targetKind = liveState.activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';

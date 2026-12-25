@@ -41,6 +41,7 @@ export function toolLesson(tool: ToolId, options: ToolOptionsState, movesSelecti
     case 'heal': return options.healAutomatic === false
       ? { picture: 'clone', hold: alt, does: 'click clean texture, then paint', made: 'alt-press' }
       : { picture: 'heal', does: 'Paint over a blemish', also: SIZE, made: 'press' };
+    case 'historyBrush': return { picture: 'erase', does: 'Paint over a place to bring it back', also: SIZE, made: 'press' };
     case 'dodgeBurn': return { picture: 'paint', does: options.dodgeBurnMode === 'burn' ? 'Drag to darken' : 'Drag to lighten', also: SIZE, made: 'press' };
     case 'sponge': return { picture: 'paint', does: options.spongeMode === 'desaturate' ? 'Drag to mute color' : 'Drag to boost color', also: SIZE, made: 'press' };
     case 'blurSharpen': return { picture: 'paint', does: options.blurSharpenMode === 'sharpen' ? 'Drag to sharpen' : 'Drag to blur', also: [alt, 'does the opposite'], made: 'press' };
