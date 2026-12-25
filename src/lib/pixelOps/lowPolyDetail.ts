@@ -22,7 +22,7 @@ export interface LowPolyDetailOptions {
   readonly seed: number;
 }
 
-/** Long edge of the copy the points and colors are read from. */
+/** Longest edge of the copy the points and colors are read from; whole pixels of the photo go into each of its own. */
 const COPY_EDGE = 1000;
 /** Distance between points on a plain wall and in the busiest places (at 1 edge point), as shares of the cell size. */
 const PLAIN = 1.5, BUSY = 0.42;
@@ -34,18 +34,18 @@ const MIDDLE = 0.65;
 interface Copy {
   readonly w: number;
   readonly h: number;
-  /** Mean color of each pixel, three values from 0 to 255; negative where nothing is seen. */
-  readonly rgb: Float32Array;
+  /** Mean color of each pixel, and a fourth byte that is 0 where nothing is seen. */
+  readonly color: Uint8Array;
 }
 
 function shrink({ width, height, data }: RgbaImage): Copy {
-  const scale = Math.min(1, COPY_EDGE / Math.max(width, height));
-  const w = Math.max(2, Math.round(width * scale)), h = Math.max(2, Math.round(height * scale));
-  const rgb = new Float32Array(w * h * 3);
+  const scale = Math.ceil(Math.max(width, height) / COPY_EDGE);
+  const w = Math.max(2, Math.round(width / scale)), h = Math.max(2, Math.round(height / scale));
+  const color = new Uint8Array(w * h * 4);
   const across = Math.max(1, Math.round(width / w)), down = Math.max(1, Math.round(height / h));
   for (let y = 0, c = 0; y < h; y += 1) {
     const top = Math.min(height - down, Math.floor((y * height) / h));
-    for (let x = 0; x < w; x += 1, c += 3) {
+    for (let x = 0; x < w; x += 1, c += 4) {
       const from = Math.min(width - across, Math.floor((x * width) / w));
       let r = 0, g = 0, b = 0, n = 0;
       for (let v = 0; v < down; v += 1) {
@@ -54,33 +54,50 @@ function shrink({ width, height, data }: RgbaImage): Copy {
           r += data[i]!; g += data[i + 1]!; b += data[i + 2]!; n += 1;
         }
       }
-      rgb[c] = n > 0 ? r / n : -1; rgb[c + 1] = n > 0 ? g / n : -1; rgb[c + 2] = n > 0 ? b / n : -1;
+      if (n > 0) { color[c] = r / n + 0.5; color[c + 1] = g / n + 0.5; color[c + 2] = b / n + 0.5; color[c + 3] = 1; }
     }
   }
-  return { w, h, rgb };
+  return { w, h, color };
 }
 
-/** How steep the copy is at each pixel; the rim of what is seen counts as an outline. */
-function steepness({ w, h, rgb }: Copy): Float32Array {
-  const tone = new Float32Array(w * h), out = new Float32Array(w * h);
+/** How steep the copy is at each pixel, from 0 to 255; the rim of what is seen counts as an outline. */
+function steepness({ w, h, color }: Copy): Uint8ClampedArray {
+  const tone = new Int16Array(w * h), out = new Uint8ClampedArray(w * h);
   // Red and blue weigh more than they do for the eye, so that a red shoe on a green sweep has an outline too.
-  for (let c = 0, i = 0; c < tone.length; c += 1, i += 3) tone[c] = rgb[i]! < 0 ? -120 : rgb[i]! * 0.35 + rgb[i + 1]! * 0.5 + rgb[i + 2]! * 0.15;
+  for (let c = 0, i = 0; c < tone.length; c += 1, i += 4) tone[c] = color[i + 3] === 0 ? -2400 : color[i]! * 7 + color[i + 1]! * 10 + color[i + 2]! * 3;
   for (let y = 1; y < h - 1; y += 1) {
-    for (let c = y * w + 1, end = (y + 1) * w - 1; c < end; c += 1) out[c] = Math.abs(tone[c + 1]! - tone[c - 1]!) + Math.abs(tone[c + w]! - tone[c - w]!);
+    for (let c = y * w + 1, end = (y + 1) * w - 1; c < end; c += 1) out[c] = (Math.abs(tone[c + 1]! - tone[c - 1]!) + Math.abs(tone[c + w]! - tone[c - w]!)) / 20;
   }
   return out;
 }
 
-/** Calls `row` with the first and the end offset of the pixels in each row whose centers lie in the triangle. */
-function forEachRow(a: Point, b: Point, c: Point, width: number, height: number, row: (from: number, end: number) => void): void {
-  const [p, q, r] = [a, b, c].sort((m, n) => m.y - n.y) as [Point, Point, Point];
+/** Writes the first and the end offset of the pixels in each row whose centers lie in the triangle; returns how many numbers. */
+function rowsOf(a: Point, b: Point, c: Point, width: number, height: number, rows: Int32Array): number {
+  let p = a, q = b, r = c;
+  if (q.y < p.y) [p, q] = [q, p];
+  if (r.y < q.y) [q, r] = [r, q];
+  if (q.y < p.y) [p, q] = [q, p];
   const end = Math.min(height, Math.ceil(r.y - 0.5));
+  let count = 0;
   for (let y = Math.max(0, Math.ceil(p.y - 0.5)); y < end; y += 1) {
     const at = y + 0.5, long = p.x + ((r.x - p.x) * (at - p.y)) / (r.y - p.y);
     const short = at < q.y ? p.x + ((q.x - p.x) * (at - p.y)) / (q.y - p.y) : q.x + ((r.x - q.x) * (at - q.y)) / (r.y - q.y || 1);
     const from = Math.max(0, Math.ceil(Math.min(long, short) - 0.5)), to = Math.min(width, Math.ceil(Math.max(long, short) - 0.5));
-    if (from < to) row(y * width + from, y * width + to);
+    if (from < to) { rows[count] = y * width + from; rows[count + 1] = y * width + to; count += 2; }
   }
+  return count;
+}
+
+/** Mean color of the copy in these rows, as the low three bytes of a pixel; -1 where nothing is seen. */
+function meanColor(color: Uint8Array, rows: Int32Array, count: number): number {
+  let red = 0, green = 0, blue = 0, n = 0;
+  for (let row = 0; row < count; row += 2) {
+    for (let at = rows[row]! * 4, end = rows[row + 1]! * 4; at < end; at += 4) {
+      if (color[at + 3] === 0) continue;
+      red += color[at]!; green += color[at + 1]!; blue += color[at + 2]!; n += 1;
+    }
+  }
+  return n === 0 ? -1 : Math.round(red / n) | (Math.round(green / n) << 8) | (Math.round(blue / n) << 16);
 }
 
 function strewPoints(copy: Copy, { cellSize, jitter, edgePoints, seed }: LowPolyDetailOptions): Point[] {
@@ -95,9 +112,10 @@ function strewPoints(copy: Copy, { cellSize, jitter, edgePoints, seed }: LowPoly
   const steep = steepness(copy);
   const cols = Math.max(1, Math.round(w / busy)), rows = Math.max(1, Math.round(h / busy));
   const detail = new Float32Array(cols * rows);
+  const columnOf = Uint16Array.from({ length: w }, (_, x) => Math.min(cols - 1, Math.floor((x * cols) / w)));
   for (let y = 0, c = 0; y < h; y += 1) {
     const row = Math.min(rows - 1, Math.floor((y * rows) / h)) * cols;
-    for (let x = 0; x < w; x += 1, c += 1) detail[row + Math.min(cols - 1, Math.floor((x * cols) / w))]! += Math.min(80, steep[c]!);
+    for (let x = 0; x < w; x += 1, c += 1) detail[row + columnOf[x]!]! += Math.min(80, steep[c]!);
   }
   const area = (w / cols) * (h / rows);
   const spread = boxBlurSeparable(detail, cols, rows, Math.max(1, Math.round(cellSize / busy / 1.5)));
@@ -135,30 +153,31 @@ export function lowPolyDetail(img: RgbaImage, options: LowPolyDetailOptions): Rg
   const { width, height, data } = img;
   const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 4 || height < 4) return out;
-  const copy = shrink(img), { w, h, rgb } = copy;
+  const copy = shrink(img), { w, h } = copy;
   const cellSize = (options.cellSize * Math.max(w, h)) / Math.min(LOW_POLY_WORKING_EDGE, Math.max(width, height));
   const points = strewPoints(copy, { ...options, cellSize });
   const large = points.map(({ x, y }) => ({ x: (x * width) / w, y: (y * height) / h }));
-  const pixels = new Uint32Array(out.data.buffer);
+  const pixels = new Uint32Array(out.data.buffer), rows = new Int32Array(2 * Math.max(height, h));
+  let opaque = true;
+  for (let at = 0; opaque && at < pixels.length; at += 1) opaque = pixels[at]! >= 0xff000000;
 
   for (const [i, j, k] of delaunay(points)) {
     const a = points[i]!, b = points[j]!, c = points[k]!, x = (a.x + b.x + c.x) / 3, y = (a.y + b.y + c.y) / 3;
-    let red = 0, green = 0, blue = 0, n = 0;
-    const add = (from: number, end: number): void => {
-      for (let at = from * 3; at < end * 3; at += 3) {
-        if (rgb[at]! < 0) continue;
-        red += rgb[at]!; green += rgb[at + 1]!; blue += rgb[at + 2]!; n += 1;
-      }
-    };
     const inner = ({ x: px, y: py }: Point): Point => ({ x: x + (px - x) * MIDDLE, y: y + (py - y) * MIDDLE });
-    forEachRow(inner(a), inner(b), inner(c), w, h, add);
-    if (n === 0) forEachRow(a, b, c, w, h, add);
-    if (n === 0) { const at = Math.min(h - 1, Math.floor(y)) * w + Math.min(w - 1, Math.floor(x)); add(at, at + 1); }
-    if (n === 0) continue;
-    const color = Math.round(red / n) | (Math.round(green / n) << 8) | (Math.round(blue / n) << 16);
-    forEachRow(large[i]!, large[j]!, large[k]!, width, height, (from, end) => {
-      for (let at = from; at < end; at += 1) if (pixels[at]! >>> 24 !== 0) pixels[at] = (pixels[at]! & 0xff000000) | color;
-    });
+    let color = meanColor(copy.color, rows, rowsOf(inner(a), inner(b), inner(c), w, h, rows));
+    if (color < 0) color = meanColor(copy.color, rows, rowsOf(a, b, c, w, h, rows));
+    if (color < 0) {
+      rows[0] = Math.min(h - 1, Math.floor(y)) * w + Math.min(w - 1, Math.floor(x));
+      rows[1] = rows[0] + 1;
+      color = meanColor(copy.color, rows, 2);
+    }
+    if (color < 0) continue;
+    const count = rowsOf(large[i]!, large[j]!, large[k]!, width, height, rows);
+    for (let row = 0; row < count; row += 2) {
+      const end = rows[row + 1]!;
+      if (opaque) for (let at = rows[row]!; at < end; at += 1) pixels[at] = 0xff000000 | color;
+      else for (let at = rows[row]!; at < end; at += 1) if (pixels[at]! >>> 24 !== 0) pixels[at] = (pixels[at]! & 0xff000000) | color;
+    }
   }
   return out;
 }
