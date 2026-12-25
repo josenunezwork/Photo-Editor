@@ -115,6 +115,15 @@ import { DockPanelEmpty } from './DockPanelEmpty';
 import { REORDER_UNDER_FILTER_REFUSAL, layerColorFilterOptions, layerColorFromAction, layerAnchorFromAction } from './layerContextMenuItems';
 import { DROP_WORDS_CLASS, type LayerRowMenuContextValue, LayerRowMenuContext, LayerRow } from './LayerRow';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Drop Admission and Rename Focus — What a dropped file or a finished rename may do, before the panel itself.
+//   2. Layers Panel Closure            — Selection, clipping, drag/drop, stack controls, and list JSX share store state.
+// The row and its menu are in LayerRow.tsx; the menu's commands and refusals in layerContextMenuItems.ts.
+// Search for "── N." to jump.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Drop Admission and Rename Focus ────────────────────────────────────────
+
 // A second press within this window and slop of a press on a layer name is
 // the same double-click (see `namePressRef`); 500 ms is the common OS default.
 const NAME_DOUBLE_PRESS_MS = 500;
@@ -168,6 +177,8 @@ function dataTransferHasFiles(dataTransfer: DataTransfer | null): boolean {
 function opacityPercent(layer: Layer | null): number {
   return layer ? Math.round(layer.opacity * 100) : 0;
 }
+
+// ── 2. Layers Panel Closure ───────────────────────────────────────────────────
 
 const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
   'rasterize-text', 'text-to-selection', 'text-to-selection-add', 'text-to-selection-subtract',
