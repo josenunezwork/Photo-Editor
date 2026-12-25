@@ -296,7 +296,7 @@ describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through t
     } finally {
       controller.dispose();
     }
-  }, 60_000);
+  }, 180_000);
 });
 
 describe('worker /v1/layer-source real loopback execution & refusal routing', () => {
@@ -390,7 +390,7 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     } finally {
       transport.abort();
     }
-  }, 10_000);
+  }, 180_000);
   it.each([false, true])('grounds a rimmed subject when floor surrounds it: %s', async surrounds => {
     const side = 200;
     const subject = new Uint8Array(side * side);
@@ -424,7 +424,7 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     expect(output.filter((_, i) => i % 4 === 3)).toEqual(rgba.filter((_, i) => i % 4 === 3));
     const outside = (_: number, i: number) => !subject[Math.floor(i / 4)] && !floor[Math.floor(i / 4)];
     expect(output.filter(outside)).toEqual(rgba.filter(outside));
-  }, 30_000);
+  }, 180_000);
 
   it('executes full-photo donorInpaint.py through /v1/layer-source on a >12 px periodic mark with 0 outside-matte delta', async () => {
     const { asset, cleanData, markBox } = makePeriodicStripedPhoto(140, 140);

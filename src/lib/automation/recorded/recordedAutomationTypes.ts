@@ -58,6 +58,7 @@ export const RECORDED_STEP_PRODUCERS = Object.freeze([
   'operator-layer-properties',
   'operator-selection',
   'operator-resize-canvas',
+  'operator-crop',
   'operator-add-text',
   'operator-paint-trace',
   'operator-move-layer',
@@ -102,7 +103,19 @@ export type RecordedBindingV1 =
 
 export type RecordedBindingKindV1 = RecordedBindingV1['kind'];
 
-export type RecordedStepKindV1 = 'role-layer' | 'reframe' | 'document';
+export type RecordedStepKindV1 = 'role-layer' | 'reframe' | 'document' | 'crop';
+
+/** A crop as the person made it, in the recorded photo's own pixels. `recordedCropOnV1` says where it goes on another photo. */
+export interface RecordedCropV1 {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** Radians the photo was turned about its middle first; absent when it was not. */
+  readonly angle?: number;
+  /** The size of the photo it was made on. */
+  readonly of: Readonly<{ width: number; height: number }>;
+}
 
 export type RecordedStepStatusV1 = 'decided' | 'needs-decision' | 'cannot-repeat';
 
@@ -120,7 +133,8 @@ interface RecordedStepBaseV1 {
 export type RecordedStepV1 =
   | (RecordedStepBaseV1 & Readonly<{ kind: 'role-layer'; literal: RoleLayer }>)
   | (RecordedStepBaseV1 & Readonly<{ kind: 'reframe'; literal: RoleReframeSpec }>)
-  | (RecordedStepBaseV1 & Readonly<{ kind: 'document'; literal: AutomationRecipeStep }>);
+  | (RecordedStepBaseV1 & Readonly<{ kind: 'document'; literal: AutomationRecipeStep }>)
+  | (RecordedStepBaseV1 & Readonly<{ kind: 'crop'; literal: RecordedCropV1 }>);
 
 /**
  * Typed steering constraints (decision 14). The person's words map to these;

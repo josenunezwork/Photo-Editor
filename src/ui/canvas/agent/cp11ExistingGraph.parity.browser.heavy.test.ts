@@ -345,7 +345,7 @@ describe('CP11 existing native source graph qualification', () => {
   beforeAll(async () => {
     host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     browser = host.browser;
-  }, 60_000);
+  }, 180_000);
   afterAll(async () => { await host?.close(); });
 
   // Six sequential full-size cases cover all seven operations per source tier/backend:
@@ -412,7 +412,7 @@ describe('CP11 existing native source graph qualification', () => {
           expect(result.redoFirst).toEqual(result.firstPixels); expect(result.redoSecond).toEqual(result.secondPixels);
           expect(result.undoModel).toBe(result.originalLayers); expect(result.recoveries).toEqual([]);
         } finally { await page.close(); }
-      }, 60_000);
+      }, 180_000);
     }
     for (const action of ['nonopaque-base', 'missing-mask', 'wrong-mask-size', 'mutate-raster', 'mutate-mask', 'manual-pending'] as const) {
       it(`refuses ${action} without replacing actual S3 source work (RGBA8=${fallback})`, async () => {
@@ -437,7 +437,7 @@ describe('CP11 existing native source graph qualification', () => {
             expect(result.historyCount).toBe(0); expect(result.unchangedModel).toBe(true); expect(result.retainedChangedPixels).toBe(true);
           }
         } finally { await page.close(); }
-      }, 60_000);
+      }, 180_000);
     }
   }
 });

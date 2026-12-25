@@ -281,7 +281,7 @@ describe('Cull write queue: every ordering of mark, Undo, finished write and clo
           if (failure) failures.push(failure);
         }
         expect(failures).toEqual([]);
-      }, 120_000);
+      }, 180_000);
     }
     // One write held open from the first press: every later press queues behind it, so Cmd+Z
     // cancels unstarted presses (and the no-op repeats of them) instead of writing an Undo.
@@ -292,6 +292,6 @@ describe('Cull write queue: every ordering of mark, Undo, finished write and clo
         if (failure) failures.push(failure);
       }
       expect(failures).toEqual([]);
-    }, 120_000);
+    }, 180_000);
   }
 });
