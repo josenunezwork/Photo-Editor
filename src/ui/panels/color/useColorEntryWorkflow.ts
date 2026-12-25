@@ -185,7 +185,10 @@ export function useColorEntryWorkflow(intent: MutableRefObject<number>, selected
       expose(owner);
       const value = owner.composing ? null : parseColorEntry(owner.text, channel);
       if (value === null) return;
-      const candidate = colorEntryCandidate(owner.expectedHex, hsvFor(owner.target, owner.expectedHex), channel, value);
+      // A mask's color is one grey, so R, G or B names it whole; mixed into the other two it would drift with every digit.
+      const candidate = (channel === 'r' || channel === 'g' || channel === 'b') && maskPaintActive(useEditorStore.getState())
+        ? { hex: rgbaToHex({ r: value / 255, g: value / 255, b: value / 255, a: 1 }), hsv: null }
+        : colorEntryCandidate(owner.expectedHex, hsvFor(owner.target, owner.expectedHex), channel, value);
       if (preview(owner, candidate.hex, candidate.hsv)) owner.previewed = true;
     };
     const settle = (input: HTMLInputElement, blur: boolean): boolean => {
