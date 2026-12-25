@@ -44,70 +44,84 @@ function meanNorm(bins: Uint32Array, total: number): number {
   return sum / total;
 }
 
-function channelStretch(bins: Uint32Array, total: number, clip: number, neutralizeMid: boolean): LevelsChannelState {
-  const n = bins.length;
-  if (total <= 0) {
-    return defaultLevelsChannel();
-  }
-  const clipLowBin = clipPoint(bins, total, clip, false);
-  const clipHighBin = clipPoint(bins, total, clip, true);
-  // A flat (or clip-collapsed) channel has no tonal span to stretch; returning identity leaves solid
-  // photos unchanged instead of mapping non-black values (such as near-white 250) toward black.
-  if (clipHighBin <= clipLowBin) {
-    return defaultLevelsChannel();
-  }
-  const clipLow = clipLowBin / (n - 1);
-  const clipHigh = clipHighBin / (n - 1);
-  // Keep highInput inside [0, 1]: pulling lowInput down when the 0.01 minimum span would overshoot 1
-  // prevents narrow near-white histograms from producing highInput > 1.
-  const rawHigh = Math.max(clipLow + 0.01, clipHigh);
-  const highInput = Math.min(1, rawHigh);
-  const lowInput = rawHigh > 1 ? Math.max(0, highInput - 0.01) : clipLow;
-  let gamma = 1;
+/** Whites below this are left as they are: a night photo is no flat photo. */
+const LOWEST_WHITE = 0.3;
 
-  if (neutralizeMid && total > 0) {
-    const mean = meanNorm(bins, total);
-    const norm = Math.min(0.95, Math.max(0.05, (mean - lowInput) / Math.max(1e-4, highInput - lowInput)));
-    // Levels outputs norm^(1/gamma); GIMP's gray-point pick solves that for 0.5: gamma = log(norm) / log(0.5).
-    gamma = Math.min(4, Math.max(0.25, Math.log(norm) / Math.log(0.5)));
-  }
+/** How far up black may be taken. A photo that reaches white is no flat photo: with nothing black in it, a brass key on white must not turn black. */
+function highestBlack(high: number): number {
+  return Math.min(0.35, 0.12 + 0.6 * (1 - high));
+}
 
-  return { lowInput, highInput, gamma, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true };
+/** A flat (or clip-collapsed) range has no tonal span to stretch: null leaves a solid photo as it is. */
+function toneRange(bins: Uint32Array, total: number, clip: number): { low: number; high: number } | null {
+  if (total <= 0) return null;
+  const low = clipPoint(bins, total, clip, false), high = clipPoint(bins, total, clip, true);
+  return high <= low ? null : { low: low / (bins.length - 1), high: high / (bins.length - 1) };
+}
+
+function stretched(low: number, high: number, gamma = 1): LevelsChannelState {
+  const highInput = Math.min(1, Math.max(LOWEST_WHITE, high));
+  return { lowInput: Math.min(Math.max(0, low), highestBlack(highInput), highInput - 0.01), highInput, gamma, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true };
+}
+
+/** What each channel is multiplied by so that a gray thing comes out gray and as light as before. */
+function neutralGains(histogram: HistogramData): [number, number, number] {
+  const [red, green, blue] = histogram.neutral ?? [1, 1, 1];
+  const light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  const gain = (value: number) => Math.min(2.5, Math.max(0.4, light / value));
+  return [gain(red), gain(green), gain(blue)];
+}
+
+/** One black and one white point for all three channels, moved per channel only by the color of the light: grays stay gray. */
+function balancedStretch(histogram: HistogramData, clip: number, gamma: (low: number, high: number) => number): LevelsMap {
+  const map = defaultLevelsMap();
+  const gains = neutralGains(histogram);
+  const ranges = [histogram.red, histogram.green, histogram.blue].map((bins, index) => {
+    const range = toneRange(bins, histogram.sampleCount, clip);
+    return range && { low: range.low * gains[index]!, high: range.high * gains[index]! };
+  });
+  const spans = ranges.filter((range) => range !== null);
+  if (!spans.length) return map;
+  // A channel cannot be read past 1, so white is no higher than the first channel to end: beyond it a white would take a tint.
+  const high = Math.min(Math.max(LOWEST_WHITE, ...spans.map((range) => range.high)), ...gains);
+  const low = Math.min(highestBlack(high), high - 0.01, ...spans.map((range) => range.low));
+  const midtone = gamma(low, high);
+  for (const [index, channel] of (['red', 'green', 'blue'] as const).entries()) {
+    map[channel] = { ...defaultLevelsChannel(), lowInput: Math.max(0, low / gains[index]!), highInput: Math.min(1, high / gains[index]!), gamma: midtone };
+  }
+  return map;
 }
 
 export function autoLevelsMap(histogram: HistogramData, clip = 0.004): LevelsMap {
-  const map = defaultLevelsMap();
-  map.red = channelStretch(histogram.red, histogram.sampleCount, clip, false);
-  map.green = channelStretch(histogram.green, histogram.sampleCount, clip, false);
-  map.blue = channelStretch(histogram.blue, histogram.sampleCount, clip, false);
-  return map;
+  return balancedStretch(histogram, clip, () => 1);
 }
 
+/** Auto Levels, and a photo that is still dark after it is lifted toward a normal midtone. */
 export function autoColorMap(histogram: HistogramData, clip = 0.004): LevelsMap {
-  const map = defaultLevelsMap();
-  map.red = channelStretch(histogram.red, histogram.sampleCount, clip, true);
-  map.green = channelStretch(histogram.green, histogram.sampleCount, clip, true);
-  map.blue = channelStretch(histogram.blue, histogram.sampleCount, clip, true);
-  return map;
+  return balancedStretch(histogram, clip, (low, high) => {
+    const mean = Math.min(0.95, Math.max(0.05, (meanNorm(histogram.luminance, histogram.sampleCount) - low) / (high - low)));
+    // Levels gives mean^(1/gamma).
+    return mean >= DARK_MEAN ? 1 : Math.min(1.8, Math.log(mean) / Math.log(DARK_MEAN));
+  });
+}
+
+/** Mean tone below which a photo reads as underexposed. */
+const DARK_MEAN = 0.4;
+
+/** One channel stretched over its own range, for the Auto button on a single channel. */
+export function autoChannelLevels(histogram: HistogramData, channel: 'red' | 'green' | 'blue', clip = 0.004): LevelsChannelState {
+  const range = toneRange(histogram[channel], histogram.sampleCount, clip);
+  return range ? stretched(range.low, range.high) : defaultLevelsChannel();
 }
 
 export function autoContrastMap(histogram: HistogramData, clip = 0.004): LevelsMap {
   const map = defaultLevelsMap();
-  map.value = channelStretch(histogram.luminance, histogram.sampleCount, clip, false);
+  const range = toneRange(histogram.luminance, histogram.sampleCount, clip);
+  if (range) map.value = stretched(range.low, range.high);
   return map;
 }
 
 export function autoWhiteBalanceGains(histogram: HistogramData): { rr: number; gg: number; bb: number } {
-  const total = histogram.sampleCount;
-  const mr = meanNorm(histogram.red, total);
-  const mg = meanNorm(histogram.green, total);
-  const mb = meanNorm(histogram.blue, total);
-  const gray = (mr + mg + mb) / 3;
-  const clampGain = (gain: number) => Math.min(2.5, Math.max(0.4, gain));
-
-  return {
-    rr: clampGain(mr > 1e-4 ? gray / mr : 1),
-    gg: clampGain(mg > 1e-4 ? gray / mg : 1),
-    bb: clampGain(mb > 1e-4 ? gray / mb : 1),
-  };
+  const [rr, gg, bb] = neutralGains(histogram);
+  return { rr, gg, bb };
 }

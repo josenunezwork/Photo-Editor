@@ -2686,7 +2686,6 @@ function TextEditorSection({
           <div className="grid grid-cols-2 gap-1.5">{fineMetrics}</div>
           {fineSettings}
         </div>
-        {handoff}
       </>, restSeat) : null}
       <div ref={textSectionRef} className={restFolded ? undefined : 'border-b border-border'} data-inspector-primary="text">
       <div className="space-y-2 p-3 pt-2">
