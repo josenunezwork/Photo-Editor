@@ -9,6 +9,7 @@
   "scripts": {
     "photos:judge": "vite-node scripts/photoJudge/cli.ts",
     "app:drive": "vite-node scripts/drive/cli.ts",
+    "app:walk": "nice -n 10 vite-node scripts/drive/walk/cli.ts",
     "readme:film": "vite-node scripts/readme-film/film.ts",
     "catalogue:consistency": "vite-node scripts/catalogue/consistencyCli.ts",
     "catalogue:fix": "vite-node scripts/catalogue/consistencyCli.ts",
