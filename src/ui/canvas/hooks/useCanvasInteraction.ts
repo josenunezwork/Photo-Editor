@@ -203,7 +203,7 @@ import {
   type DrawableTarget,
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickableColor } from '@/ui/canvas/pixelOps/pickerSample';
-import { lockedLayerMoveRefusalMessage, lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
+import { lockRefusal, moveLockRefusal, paintLockRefusal, refuseWithoutPixelLayer } from '@/ui/canvas/lockRefusal';
 // The clone/heal source sentences are shared with the Tool Options control that
 // arms the gesture, so they live in that surface's copy module — a leaf with no
 // runtime of its own — rather than being written twice.
@@ -277,7 +277,7 @@ import { keepMoveCopy, showMoveCopy, shownMoveCopy } from './moveCopy';
 import { layerCarriedTo, transformSnapScene, transformStep, type TransformSnapScene } from './transformDrag';
 import { paintPickerLoupe, patchCovers, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
-import { moveRefusedByLock, toolPressBlock, transparencyLockRefuses } from './toolPressBlock';
+import { toolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
   CanvasInteraction,
@@ -1595,18 +1595,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const selectionLimit = useSelectionLimitNotice(showToast);
 
-  // The locked-text refusal names the layer under the POINTER, not the active
-  // layer, and a refused press changes neither — so this guard remembers the
-  // layer it last named instead of sharing the flag above, which nothing in a
-  // refused gesture could re-arm.
-  const lockedTextToastLayerIdRef = useRef<string | null>(null);
-  const refuseLockedTextGesture = useCallback((layer: Layer) => {
-    if (lockedTextToastLayerIdRef.current === layer.id) {
-      return;
-    }
-
-    lockedTextToastLayerIdRef.current = layer.id;
-    showToast(lockedTextLayerEditRefusalMessage(layer.name, !layer.locked), 'info');
+  /** True when the layer or a group it is in is locked. Says so, with the button that unlocks it. */
+  const refuseLocked = useCallback((layer: Layer): boolean => {
+    const current = useEditorStore.getState().document;
+    const lock = current && lockRefusal(current, layer);
+    if (lock) showToast(lock.message, 'refused', lock.action);
+    return lock !== null;
   }, [showToast]);
 
   const quickMaskPaintOptions = useCallback(
@@ -4400,7 +4394,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const words = textLayerAtDocumentPoint(live, point) ?? madeTextAt(live, useEditorStore.getState().selectedLayerIds, point, viewport.zoom);
     const locked = words ? null : lockedTextLayerAtDocumentPoint(live, point);
     if (words) beginInlineTextEdit(words, undefined, { clientX, clientY, pointerType, timeStamp });
-    else if (locked) refuseLockedTextGesture(locked);
+    else if (locked) refuseLocked(locked);
     else beginInlineTextPlacement?.({ ...point, w: 0, h: 0 }, false);
   };
 
@@ -4735,7 +4729,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const lockedTextLayer = lockedTextLayerAtDocumentPoint(document, docPoint);
 
     if (lockedTextLayer) {
-      refuseLockedTextGesture(lockedTextLayer);
+      refuseLocked(lockedTextLayer);
     }
   };
 
@@ -5138,6 +5132,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      const lock = settingSource || (activeTool === 'heal' && ports.askSpotPointActive?.() === true) ? null
+        : paintLockRefusal(document, activeTool, activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === document.activeLayerId);
+      if (lock) {
+        straightPaintGesture?.retire();
+        showToast(lock.message, 'refused', lock.action);
+        event.preventDefault();
+        return;
+      }
+
       const protectedTarget = getDrawableTarget();
 
       if (protectedTarget?.kind === 'mask' && toolHasFamily(activeTool, 'layer-pixels-only') && !settingSource
@@ -5158,13 +5161,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (protectedTarget.layer.text || protectedTarget.layer.vector) {
           refuseLiveContentGesture(document, protectedTarget.layer, activeTool);
-          event.preventDefault();
-          return;
-        }
-
-        if (!settingSource && !(activeTool === 'heal' && ports.askSpotPointActive?.() === true) && transparencyLockRefuses(activeTool, protectedTarget.layer)) {
-          straightPaintGesture?.retire();
-          showToast(toolPressBlockCopy['transparency-locked'], 'info');
           event.preventDefault();
           return;
         }
@@ -5337,7 +5333,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // A locked text layer is still an existing text target: the press
         // belongs to it, so it may not mint a second layer over the headline
         // the user was aiming at. Nothing can open, so say why instead.
-        refuseLockedTextGesture(lockedTextLayer);
+        refuseLocked(lockedTextLayer);
         event.preventDefault();
         return;
       }
@@ -5436,7 +5432,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (grip) {
         event.preventDefault();
         const pressed = tryDocumentToSourcePoint(layer, docPoint);
-        if (layer.locked || !pressed) return;
+        if (refuseLocked(layer) || !pressed) return;
         setInteraction({
           type: 'vectorEdit', pointerId: event.pointerId, layerId: layer.id, ref: grip.ref, kind: 'radius',
           startContent: content, grabOffset: { x: -pressed.x, y: -pressed.y }, breakTangent: false, currentDocument: docPoint, previewContent: content,
@@ -5465,7 +5461,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       // A locked layer still shows and selects; the DRAG is what it refuses,
       // matching the commit door (`updateVectorContent` refuses locked layers).
-      if (layer.locked) {
+      if (refuseLocked(layer)) {
         return;
       }
 
@@ -5519,8 +5515,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           : movePressAt(document, docPoint, autoSelectAtPress(toolOptions.moveAutoSelect, event), useEditorStore.getState().selectedLayerIds, viewport.zoom);
 
       if (!layer) {
-        if (lockedOnTop) {
-          showToast(lockedLayerMoveRefusalMessage(lockedOnTop), 'info');
+        const lock = lockedOnTop && lockRefusal(document, lockedOnTop);
+        if (lock) {
+          showToast(lock.message, 'refused', lock.action);
           event.preventDefault();
         }
         return;
@@ -5528,8 +5525,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       // Several selected layers move together when the press is on one of them.
       const selection = editTarget?.kind === 'mask' ? undefined : moveSelectionIds(layer, useEditorStore.getState().selectedLayerIds);
-      if (moveRefusedByLock(document, layer, editTarget?.kind === 'mask' ? layer.id : undefined, selection)) {
-        showToast(toolPressBlockCopy['move-locked'], 'info');
+      const lock = moveLockRefusal(document, layer, editTarget?.kind === 'mask' ? layer.id : undefined, selection);
+      if (lock) {
+        showToast(lock.message, 'refused', lock.action);
         event.preventDefault();
         return;
       }
@@ -5713,6 +5711,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const corners = transformStartCorners;
 
       event.preventDefault();
+      const target = activeLayerOf(document), lock = corners || !target ? null : moveLockRefusal(document, target, undefined, selectedLayerIds);
+      if (lock) showToast(lock.message, 'refused', lock.action);
       if (!corners || !transformHandle || (!layer && !transformSet)) return;
       const angle = transformSet ? frameAngle(corners) : layer!.rotation;
       layerSetCornersRef.current = null;
@@ -7395,7 +7395,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const store = useEditorStore.getState();
           const layer = activeLayerOf(store.document);
           const ref = store.vectorSelection;
-          if (!layer?.vector || !ref || layer.locked) return;
+          if (!layer?.vector || !ref || refuseLocked(layer)) return;
           const next = deleteVectorAnchor(layer.vector, ref);
           if (next) store.updateVectorContent(layer.id, next, 'Delete anchor');
           else showToast(DELETE_VECTOR_ANCHOR_BLOCKED, 'info');
@@ -7446,7 +7446,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           }
 
           const target = getDrawableTarget();
-          if (target && !target.layer.locked) {
+          if (!target) {
+            refuseWithoutPixelLayer(showToast, 'Select a pixel layer first.');
+            event.preventDefault();
+            return;
+          }
+          if (!target.layer.locked) {
             const coverage = eraseCoverageForTarget(target, currentDocument.selection);
             if (coverage) {
               const label = isClear
@@ -7495,7 +7500,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const layer = activeLayerOf(currentDocument);
         const ref = store.vectorSelection;
 
-        if (!currentDocument || !layer?.vector || layer.locked || !ref) {
+        if (!currentDocument || !layer?.vector || !ref || refuseLocked(layer)) {
           return;
         }
 
@@ -7549,15 +7554,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const editKind = activeTool === 'move' && store.activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
         const selection = editKind === 'mask' ? undefined : moveSelectionIds(layer, store.selectedLayerIds);
         const frame = frameSet && layerSetFrame(frameSet);
+        const lock = frameSet && frame ? null : moveLockRefusal(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, frameSet ? store.selectedLayerIds : selection);
+        if (lock) {
+          event.preventDefault();
+          showToast(lock.message, 'refused', lock.action);
+          return;
+        }
         if (frameSet && !frame) {
           event.preventDefault();
           showToast(toolPressBlockCopy[frameSet.locked + frameSet.hidden > 0 ? 'transform-set-fixed' : 'transform-set-empty'], 'info');
-          return;
-        }
-        if (!frameSet && moveRefusedByLock(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, selection)) {
-          // The same reason the pointer readout gives a locked layer's drag.
-          event.preventDefault();
-          showToast(toolPressBlockCopy['move-locked'], 'info');
           return;
         }
 
@@ -7608,7 +7613,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // pattern here (`blockInteractiveShortcut` in AppShell, and CullMode), so
     // this is a realistic edit, not a hypothetical.
     return addCanvasKeyListener(window, 'keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, inlineTextEdit, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, retireSteppedDraft, selectedGuideId, selectedPixels, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, toolOptions.lassoMode, zoomRegionGesture, quickSelect]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, inlineTextEdit, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, refuseLocked, releaseMagneticSession, restoreDragStartDocument, retireSteppedDraft, selectedGuideId, selectedPixels, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, toolOptions.lassoMode, zoomRegionGesture, quickSelect]);
 
   useEffect(() => () => {
     dragViewRef.current?.drop();

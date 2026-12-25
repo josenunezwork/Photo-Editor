@@ -4,6 +4,7 @@ import { createBlankDocument, replaceLayers } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
+import { paintLockRefusal } from '@/ui/canvas/lockRefusal';
 import { liveContentRefusal, maskSelectedRefusal, showLayerAction } from './paintRefusal';
 
 const state = () => useEditorStore.getState();
@@ -41,6 +42,22 @@ describe('paint refusals offer the step that makes the next press work', () => {
     state().setActiveEditTarget({ kind: 'mask', layerId: layer.id });
     maskSelectedRefusal(document, layer).action.run();
     expect(state().activeEditTarget?.kind).toBe('layer');
+  });
+
+  it('a lock offers Unlock, which frees the layer from every locked group it is in, in one Undo step', () => {
+    const outer = createGroupLayer({ name: 'Page', width: 64, height: 64, locked: true });
+    const inner = createGroupLayer({ name: 'Set', width: 64, height: 64, locked: true, parentId: outer.id });
+    const photo = { ...createRasterLayer({ name: 'Photo', width: 64, height: 64, parentId: inner.id }), transparencyLocked: true };
+    state().setDocument(replaceLayers(createBlankDocument(64, 64, 'a'), [outer, inner, photo], photo.id));
+    const refusal = () => paintLockRefusal(state().document!, 'gradient', false);
+    expect(refusal()?.message).toBe('“Photo” is in a locked group, “Set”.');
+    refusal()!.action.run();
+    expect(state().history.undoStack).toHaveLength(1);
+    // Then the lock on its own transparent pixels, which holds Gradient but not Brush.
+    expect(refusal()?.message).toBe('The transparent pixels of “Photo” are locked.');
+    expect(paintLockRefusal(state().document!, 'brush', false)).toBeNull();
+    refusal()!.action.run();
+    expect(refusal()).toBeNull();
   });
 
   it('offers Show Layer only when the layer’s own eye hides it', () => {

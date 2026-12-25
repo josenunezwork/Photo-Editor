@@ -35,6 +35,7 @@ import { useTransformSelectionOpen } from './transformSelectionState';
 import { closeFindSpecks, useFindSpecksOpen } from './findSpecksState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
+import { refuseWithoutPixelLayer } from './lockRefusal';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import { redoFromCopy } from './hooks/useDrawableTarget';
 import { installGraphicsRefusalNet } from './graphicsRefusalNet';
@@ -5771,7 +5772,7 @@ export function CanvasView() {
     const layer = activeRasterLayer(currentDocument);
 
     if (!compositor || !currentDocument || !resourceBridge || !layer) {
-      showToast('Select an unlocked pixel layer to cut pixels.', 'refused');
+      refuseWithoutPixelLayer(showToast, 'Select a pixel layer to cut pixels.');
       return;
     }
     const blocked = fullResolutionBlockReason(currentDocument.id);
@@ -6014,8 +6015,7 @@ export function CanvasView() {
         return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
       }
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
-        showToast(messages.noLayer, 'refused');
-        return canvasActionNoOp(messages.noLayer, revisionBefore);
+        return canvasActionNoOp(refuseWithoutPixelLayer(showToast, messages.noLayer), revisionBefore);
       }
       if (!layerHasVisibleAncestry(currentDocument, layer)) {
         showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
@@ -6204,7 +6204,7 @@ export function CanvasView() {
       'texture',
       'Content-aware fill',
       {
-        noLayer: 'Select an unlocked pixel layer to fill.',
+        noLayer: 'Select a pixel layer to fill.',
         noSelection: 'Make a selection to use Content-Aware Fill.',
         success: 'Content-aware fill applied',
       }, options,
@@ -6219,7 +6219,7 @@ export function CanvasView() {
       'smooth',
       'Smooth fill',
       {
-        noLayer: 'Select an unlocked pixel layer to fill.',
+        noLayer: 'Select a pixel layer to fill.',
         noSelection: 'Make a selection to use Smooth Fill.',
         success: 'Smooth fill applied',
       },
@@ -6237,8 +6237,7 @@ export function CanvasView() {
     }
     if (!compositor || !document || !layer || !bridge || !bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked
       || !bridge.applyImageRegion || !document.selection) {
-      showToast('Select an unlocked pixel layer and make a selection around the eye first.', 'info');
-      return canvasActionNoOp('Select an unlocked pixel layer and make a selection around the eye first.', document?.revision ?? null);
+      return canvasActionNoOp(refuseWithoutPixelLayer(showToast, 'Select a pixel layer and the area around the eye first.'), document?.revision ?? null);
     }
     if (!layerHasVisibleAncestry(document, layer)) {
       showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
@@ -6364,8 +6363,7 @@ export function CanvasView() {
         return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
       }
       if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
-        showToast(noLayerMsg, 'refused');
-        return canvasActionNoOp(noLayerMsg, revisionBefore);
+        return canvasActionNoOp(refuseWithoutPixelLayer(showToast, noLayerMsg), revisionBefore);
       }
       const sourceRefusal = bakedFilterSourceRefusal(layer);
       if (sourceRefusal) {
@@ -6513,7 +6511,7 @@ export function CanvasView() {
       showToast(reason, tone);
       return canvasActionNoOp(reason, revisionBefore);
     };
-    if (!source || !target) return refuse('Select an unlocked pixel layer to match.', 'refused');
+    if (!source || !target) return canvasActionNoOp(refuseWithoutPixelLayer(showToast, 'Select a pixel layer to match.'), revisionBefore);
     const review: MatchColorReview = { source, target, references: matchColorReferences(source, [], null) };
     const below = photosBelow(review);
     if (below.length === 0) return refuse(MATCH_COLOR_COPY.needsPhotoBelow, 'info');

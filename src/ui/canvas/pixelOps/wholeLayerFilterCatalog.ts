@@ -23,72 +23,72 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
   adaptiveEqualize: {
     label: 'Local contrast',
     successMsg: 'Local contrast applied',
-    noLayerMsg: 'Select an unlocked pixel layer to equalize.',
+    noLayerMsg: 'Select a pixel layer to equalize.',
   },
   dehazeImage: {
     label: 'Dehaze',
     successMsg: 'Dehaze applied',
-    noLayerMsg: 'Select an unlocked pixel layer to dehaze.',
+    noLayerMsg: 'Select a pixel layer to dehaze.',
   },
   surfaceBlur: {
     label: 'Surface blur',
     successMsg: 'Surface blur applied',
-    noLayerMsg: 'Select an unlocked pixel layer to blur.',
+    noLayerMsg: 'Select a pixel layer to blur.',
   },
   pixelSortImage: {
     label: 'Pixel sort',
     successMsg: 'Pixel sort applied',
-    noLayerMsg: 'Select an unlocked pixel layer to sort.',
+    noLayerMsg: 'Select a pixel layer to sort.',
   },
   quantizeColors: {
     label: 'Reduce colors',
     successMsg: 'Colors reduced',
-    noLayerMsg: 'Select an unlocked pixel layer to reduce its colors.',
+    noLayerMsg: 'Select a pixel layer to reduce its colors.',
   },
   ditherImage: {
     label: 'Floyd–Steinberg dither',
     successMsg: 'Floyd–Steinberg dither applied',
-    noLayerMsg: 'Select an unlocked pixel layer to dither.',
+    noLayerMsg: 'Select a pixel layer to dither.',
   },
   superpixelMosaic: {
     label: 'Cell mosaic',
     successMsg: 'Cell mosaic applied',
-    noLayerMsg: 'Select an unlocked pixel layer to abstract.',
+    noLayerMsg: 'Select a pixel layer to abstract.',
   },
   lowPolyImage: {
     label: 'Low poly',
     successMsg: 'Low poly applied',
-    noLayerMsg: 'Select an unlocked pixel layer for low poly.',
+    noLayerMsg: 'Select a pixel layer for low poly.',
   },
   inkSketch: {
     label: 'Ink sketch',
     successMsg: 'Ink sketch applied',
-    noLayerMsg: 'Select an unlocked pixel layer to ink.',
+    noLayerMsg: 'Select a pixel layer to ink.',
   },
   denoiseImage: {
     label: 'Denoise',
     successMsg: 'Denoise applied',
-    noLayerMsg: 'Select an unlocked pixel layer to denoise.',
+    noLayerMsg: 'Select a pixel layer to denoise.',
   },
   retinexImage: {
     label: 'Even out lighting',
     successMsg: 'Lighting evened out',
-    noLayerMsg: 'Select an unlocked pixel layer to even out its lighting.',
+    noLayerMsg: 'Select a pixel layer to even out its lighting.',
   },
   anisotropicSmooth: {
     label: 'Edge-preserving smooth',
     successMsg: 'Edge-preserving smooth applied',
-    noLayerMsg: 'Select an unlocked pixel layer to smooth.',
+    noLayerMsg: 'Select a pixel layer to smooth.',
   },
   stippleImage: {
     label: 'Stipple',
     successMsg: 'Stipple applied',
-    noLayerMsg: 'Select an unlocked pixel layer to stipple.',
+    noLayerMsg: 'Select a pixel layer to stipple.',
   },
   oilPaintImage: {
     label: 'Painterly',
     successMsg: 'Painterly applied',
-    noLayerMsg: 'Select an unlocked pixel layer to paint.',
+    noLayerMsg: 'Select a pixel layer to paint.',
   },
   halftoneImage: {
     /**
@@ -100,42 +100,42 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
      */
     label: 'CMYK halftone',
     successMsg: 'CMYK halftone applied — a print look, not a color separation',
-    noLayerMsg: 'Select an unlocked pixel layer to halftone.',
+    noLayerMsg: 'Select a pixel layer to halftone.',
   },
   cannyEdges: {
     label: 'Canny edges',
     successMsg: 'Canny edges applied',
-    noLayerMsg: 'Select an unlocked pixel layer for edge detection.',
+    noLayerMsg: 'Select a pixel layer for edge detection.',
   },
   generateNormalMap: {
     label: 'Normal map',
     successMsg: 'Normal map generated',
-    noLayerMsg: 'Select an unlocked pixel layer for the normal map.',
+    noLayerMsg: 'Select a pixel layer for the normal map.',
   },
   tvDenoise: {
     label: 'Flatten noise',
     successMsg: 'Noise flattened',
-    noLayerMsg: 'Select an unlocked pixel layer to denoise.',
+    noLayerMsg: 'Select a pixel layer to denoise.',
   },
   crosshatchImage: {
     label: 'Crosshatch sketch',
     successMsg: 'Crosshatch sketch applied',
-    noLayerMsg: 'Select an unlocked pixel layer to sketch.',
+    noLayerMsg: 'Select a pixel layer to sketch.',
   },
   medianDenoise: {
     label: 'Remove specks',
     successMsg: 'Specks removed',
-    noLayerMsg: 'Select an unlocked pixel layer to filter.',
+    noLayerMsg: 'Select a pixel layer to filter.',
   },
   pixelArtImage: {
     label: 'Pixel art',
     successMsg: 'Pixel art applied',
-    noLayerMsg: 'Select an unlocked pixel layer for pixel art.',
+    noLayerMsg: 'Select a pixel layer for pixel art.',
   },
   equalizeImage: {
     label: 'Equalize',
     successMsg: 'Equalize applied',
-    noLayerMsg: 'Select an unlocked pixel layer to equalize.',
+    noLayerMsg: 'Select a pixel layer to equalize.',
   },
 } satisfies Record<string, WholeLayerFilterCatalogEntry>;
 

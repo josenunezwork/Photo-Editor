@@ -91,7 +91,8 @@ Each row is a five-cell grid:
 4. **Mask thumbnail** — present only when the layer has a mask. Click to edit the mask; **Shift-click**
    to enable or disable it. A disabled mask is faded and crossed out. A small broken-link badge marks
    a mask that is unlinked from its layer. Right-click it for the mask commands alone.
-5. **Lock indicator** — a padlock glyph, shown only when the layer is locked.
+5. **Lock** — a padlock, shown while something is locked. Solid: the layer is locked. Solid and quieter: it is in a
+   locked group. Checkered: only its transparent pixels are locked. Click it to unlock what it shows.
 
 Cells 4 and 5 take no width at all when they are empty, which is the usual case, so a layer with
 neither a mask nor a lock gives that space to its name. A row that does carry a mask is genuinely
@@ -943,12 +944,12 @@ existing photographic code; if it cannot load, nothing changes.
 - Press a row's eye or lock and drag along the column to change several rows.
 - **Lock** is the padlock button on the **Layer tools** row, **Layer ▸ Visibility, Lock & Label ▸ Lock Layer** / **Unlock Layer**, or
   **Lock** / **Unlock** in the context menu. A locked layer cannot be painted, transformed, cropped,
-  fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say
-  things like "Select an unlocked pixel layer to paint."
+  fitted, flipped, rotated, or reset. A tool or key that would change it says what is locked, with an **Unlock**
+  button; for a layer in a locked group the button is **Unlock Group**. Menu commands are dimmed and say why.
 - **Lock Transparent Pixels** (`/`, the button beside the padlock, or **Layer ▸ Visibility, Lock & Label**) lets you
   recolor what is on a pixel layer without painting past its edge. Brush, Pencil, Clone and the fills change color
   and leave clear areas clear; the Eraser paints the background color instead. Gradient, Healing Brush, Blur / Sharpen,
-  Smudge and Liquify refuse such a layer. `/` again unlocks it. Text, shapes and Smart Objects have no such lock.
+  Smudge and Liquify refuse such a layer and offer **Unlock**. `/` again, or a click on the row's checkered padlock, unlocks it. Text, shapes and Smart Objects have no such lock.
 - Both visibility and lock are set-aware: with several rows selected the row controls are named
   *Hide 3 selected layers* / *Lock 3 selected layers*, the context menu reads **Hide 3 Selected
   Layers** / **Lock 3 Selected Layers**. Locking the set is one history step.
@@ -1133,7 +1134,7 @@ tooltip names the modifier — enabled effects, an enabled mask, opacity below 1
 styles, or a group transform — and tells you to reset it. Removing the modifier restores
 pass-through behavior.
 
-**Painting does nothing.** Either the layer is locked ("Select an unlocked pixel layer to paint."),
+**Painting does nothing.** Either the layer is locked (a padlock in its row, and **Unlock** in the notice),
 or it is not a raster layer, or the edit target is the mask rather than the pixels. The status bar
 shows the current target as **Pixels**, **Mask**, or **Mask off**; click the layer thumbnail in the
 row to switch back to pixels.
