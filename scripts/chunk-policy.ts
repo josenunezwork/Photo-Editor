@@ -246,6 +246,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
+  'menu-rare-whats-new': [
+    'src/ui/whatsNew/WhatsNewDialog.tsx',
+    'src/ui/whatsNew/tryWhatsNew.ts',
+    'src/ui/whatsNew/whatsNewPictures.tsx',
+    'src/ui/whatsNew/whatsNewTable.tsx',
+  ],
   'menu-rare-match-color': [
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
     'src/ui/canvas/pixelOps/matchColorRun.ts',

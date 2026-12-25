@@ -56,10 +56,11 @@ const WHATS_NEW = [
   },
   {
     id: 'same-edits', group: 'Adjust', title: 'Same Edits, Every Photo', day: '2026-12-24', picture: SameEditsPicture,
-    sentence: 'Copy the adjustments of one photo, and see them on your other open photos before you paste.',
+    sentence: 'Copy one photo’s adjustments and paste them into the others you have open.',
     tryIt: async (app) => {
       await app.showPhoto();
       if (!await app.canRun('editor.edit.copy-adjustments')) {
+        app.showPanels();
         if (await app.run('editor.window.go-to-properties-panel')) app.actions.showToast(WHATS_NEW_COPY.adjustFirst, 'info');
       } else if (await app.run('editor.edit.copy-adjustments') && await app.canRun('editor.edit.paste-adjustments-to-other-photos')) {
         await app.run('editor.edit.paste-adjustments-to-other-photos');
@@ -73,7 +74,7 @@ const WHATS_NEW = [
   },
   {
     id: 'one-click-healing', group: 'Repair', title: 'One-Click Healing', day: '2026-12-24', picture: HealPicture,
-    sentence: 'Click a spot once and it is gone, with no gray disc left behind.',
+    sentence: 'Click a spot once and it is gone. The surface around it stays as it was.',
     tryIt: async (app) => { await app.showPhoto('dusty'); await app.run('tool:heal'); },
   },
   {
@@ -96,6 +97,7 @@ const WHATS_NEW = [
     sentence: 'In Pro, drag a panel by its name to where you want it, or hide the ones you never use.',
     tryIt: async (app) => {
       await app.showPhoto();
+      app.showPanels();
       if (useEditorStore.getState().experienceMode !== 'pro') await app.run('editor.view.use-pro-workspace');
       await app.run('editor.window.focus-layers-panel');
     },
@@ -103,7 +105,7 @@ const WHATS_NEW = [
   {
     id: 'drag-out', group: 'Export and Share', title: 'Drag the Photo Out', day: '2026-12-24', picture: DragOutPicture, isHere: canDragFileOut,
     sentence: 'Drag the small photo at the top of the window to your desktop or an email, and it lands as a file.',
-    tryIt: async (app) => { await app.showPhoto(); await app.run('human:file:drag-photo-out'); },
+    tryIt: async (app) => { await app.showPhoto(); await app.partShown('[data-photo-drag-out]'); await app.run('human:file:drag-photo-out'); },
   },
   {
     id: 'sharp-svg', group: 'Export and Share', title: 'Logos That Stay Sharp', day: '2026-12-24', picture: SharpPicture,
@@ -113,7 +115,7 @@ const WHATS_NEW = [
   {
     id: 'search', group: 'Find Your Way', title: 'Search in Your Words', day: '2026-12-24', picture: SearchPicture,
     sentence: 'Type “too dark” or “add a price”, and the right tool comes up.',
-    tryIt: (app) => app.run('editor.edit.command-palette'),
+    tryIt: async (app) => { await app.showPhoto(); await app.run('editor.edit.command-palette'); },
   },
 ] as const satisfies readonly WhatsNewRow[];
 

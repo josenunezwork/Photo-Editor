@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
-import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ArrowRight } from 'lucide-react';
+
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { Dialog } from '@/ui/primitives';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -53,7 +54,8 @@ function WhatsNewCard({ disabled, onTry, row }: { disabled: boolean; onTry: () =
 /** What the app can do since the last updates. Try It closes it and opens the thing itself, on the open photo or on a sample. */
 export function WhatsNewDialog({ onOpenChange, open }: { onOpenChange: (open: boolean) => void; open: boolean }) {
   const actions = useCanvasActions();
-  const bodyRef = useRef<HTMLDivElement>(null);
+  /** The first heading: the page starts at its top, and the arrow keys scroll it. */
+  const topRef = useRef<HTMLHeadingElement>(null);
   /** The row chosen with Try It; it runs once this dialog has left the page, so that what it opens is not under it. */
   const chosen = useRef<WhatsNewRow | null>(null);
   const [groups] = useState(whatsNewGroups);
@@ -67,7 +69,7 @@ export function WhatsNewDialog({ onOpenChange, open }: { onOpenChange: (open: bo
   return (
     <Dialog
       bindContent={(surface) => { if (!surface && chosen.current) window.setTimeout(runChosen, 0); }}
-      initialFocusRef={bodyRef}
+      initialFocusRef={topRef}
       onOpenChange={onOpenChange}
       open={open}
       returnFocusTarget={() => (chosen.current ? document.getElementById('canvas-workspace') : null)}
@@ -75,12 +77,12 @@ export function WhatsNewDialog({ onOpenChange, open }: { onOpenChange: (open: bo
       surfaceWidthClass="w-[min(900px,calc(100vw-24px))]"
       title={COPY.title}
     >
-      <div className="grid grid-cols-1 gap-x-6 gap-y-7 pb-2 outline-none sm:grid-cols-3" ref={bodyRef} tabIndex={-1}>
-        {groups.map(({ name, rows }) => {
+      <div className="grid grid-cols-1 gap-x-6 gap-y-7 pb-2 sm:grid-cols-3">
+        {groups.map(({ name, rows }, index) => {
           const wide = Math.min(3, rows.length);
           return (
             <section aria-label={name} className={['', 'sm:col-span-1', 'sm:col-span-2', 'sm:col-span-3'][wide]} key={name}>
-              <h3 className={`mb-2.5 ${DIALOG_SECTION_LABEL_CLASS}`}>{name}</h3>
+              <h3 className={`mb-2.5 outline-none ${DIALOG_SECTION_LABEL_CLASS}`} ref={index === 0 ? topRef : undefined} tabIndex={index === 0 ? -1 : undefined}>{name}</h3>
               <ul className={`grid grid-cols-1 gap-x-6 gap-y-6 ${['', '', 'sm:grid-cols-2', 'sm:grid-cols-3'][wide]!}`}>
                 {rows.map((row) => <WhatsNewCard disabled={!actions} key={row.id} onTry={() => { chosen.current = row; onOpenChange(false); }} row={row} />)}
               </ul>

@@ -1,4 +1,5 @@
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
+import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -18,6 +19,10 @@ export interface WhatsNewTry {
   readonly showPhoto: (sample?: 'clean' | 'dusty') => Promise<void>;
   /** As `showPhoto`, with a second photo open beside it. */
   readonly showTwoPhotos: () => Promise<void>;
+  /** Puts Ask aside where it stands in the panels' place. */
+  readonly showPanels: () => void;
+  /** Waits until a part of the editor is on screen. */
+  readonly partShown: (selector: string) => Promise<void>;
   readonly canRun: (commandId: string) => Promise<boolean>;
   /** Runs a command, or says why it cannot run on this photo. */
   readonly run: (commandId: string) => Promise<boolean>;
@@ -82,6 +87,16 @@ export function whatsNewTry(actions: CanvasActions): WhatsNewTry {
     showTwoPhotos: async () => {
       await showPhoto();
       if (useDocumentTabsStore.getState().tabs.length < 2) await openSample(secondSampleFile());
+    },
+    showPanels: () => {
+      const ask = useAgentWorkspaceStore.getState();
+      if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
+    },
+    partShown: async (selector) => {
+      const until = performance.now() + READY_MS;
+      while (!document.querySelector(selector) && performance.now() < until) await new Promise(requestAnimationFrame);
+      // The editor takes the keyboard as it arrives, which closes a hint shown before that.
+      await new Promise((resolve) => { window.setTimeout(resolve, 300); });
     },
     canRun: async (id) => (await readyCommand(id))?.enabled === true,
     run: async (id) => {

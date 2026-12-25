@@ -26,14 +26,14 @@ function Drawn({ at = 0, d, lasts = 1, width }: { at?: number; d: string; lasts?
   return <path className="wn-draw" d={d} pathLength={1} strokeWidth={width} style={{ '--at': at, '--for': lasts } as CSSProperties} {...MARK} />;
 }
 
-function Photo({ h, w, x, y, ...ink }: { x: number; y: number; w: number; h: number; fill?: string; fillOpacity?: number; stroke?: string }) {
+function Photo({ h, hasSun = true, w, x, y, ...ink }: { x: number; y: number; w: number; h: number; hasSun?: boolean; fill?: string; fillOpacity?: number; stroke?: string }) {
   const at = (fx: number, fy: number) => `${(x + w * fx).toFixed(1)} ${(y + h * fy).toFixed(1)}`;
   return (
     <>
       <rect height={h} rx={Math.min(5, h / 6)} width={w} x={x} y={y} {...PAPER} />
       <rect height={h} rx={Math.min(5, h / 6)} width={w} x={x} y={y} {...ink} />
       <path d={`M${at(0, 0.8)}L${at(0.3, 0.5)} ${at(0.52, 0.72)} ${at(0.68, 0.58)} ${at(1, 0.86)}`} stroke={ink.stroke} />
-      <circle cx={x + w * 0.74} cy={y + h * 0.28} r={h * 0.08} stroke={ink.stroke} />
+      {hasSun ? <circle cx={x + w * 0.74} cy={y + h * 0.28} r={h * 0.08} stroke={ink.stroke} /> : null}
     </>
   );
 }
@@ -74,7 +74,7 @@ export const MendPicture = () => (
 
 export const BadgePicture = () => (
   <>
-    <Photo h={72} w={96} x={30} y={18} />
+    <Photo h={72} hasSun={false} w={96} x={30} y={18} />
     <Part at={0.2} lasts={0.9} move="grow">
       <path d="M126 9l5.6 4.6 7-1.7 3 6.6 7.2 1.5-.2 7.2 5.6 4.6-3.3 6.4 2.8 6.7-5.8 4.3-.5 7.2-7.1 1.2-3.6 6.3-6.8-2.4-6 4.1-5.2-5-7.2 1-2.3-6.9-6.8-2.6 1.2-7.1-5-5.2 4.3-5.8-2.1-6.9 6.2-3.6 1-7.2 7.2-.4 4-6z" transform="translate(-1 2) scale(.98)" {...PAPER} />
       <path d="M126 9l5.6 4.6 7-1.7 3 6.6 7.2 1.5-.2 7.2 5.6 4.6-3.3 6.4 2.8 6.7-5.8 4.3-.5 7.2-7.1 1.2-3.6 6.3-6.8-2.4-6 4.1-5.2-5-7.2 1-2.3-6.9-6.8-2.6 1.2-7.1-5-5.2 4.3-5.8-2.1-6.9 6.2-3.6 1-7.2 7.2-.4 4-6z" transform="translate(-1 2) scale(.98)" {...MARK_TINT} />
