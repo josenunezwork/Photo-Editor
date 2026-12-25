@@ -179,6 +179,34 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       markDirty();
       return edge.fitHardCutoutEdge(subject, sample);
     },
+    finish: async (source, found, signal) => {
+      // Loaded on first use, like the edge fit.
+      const last = await import('@/lib/selection/subjectFinish').catch(() => null);
+      if (!last) return found;
+      const sample = async (edge: number) => {
+        const renderer = readRenderer(), document = useEditorStore.getState().document;
+        if (signal.aborted || !renderer || document !== source.identity) return null;
+        const photo = typeof renderer.captureCompositeSampleAsync === 'function'
+          ? await renderer.captureCompositeSampleAsync(withoutSelection(document), edge, signal)
+          : renderer.captureCompositeSample(withoutSelection(document), edge);
+        markDirty();
+        return signal.aborted ? null : photo;
+      };
+      return last.finishFoundSubject(found, source.width, source.height, {
+        preview: () => sample(1500),
+        full: () => sample(Math.max(source.width, source.height)),
+        refine: async (seed, grid) => {
+          const renderer = readRenderer(), document = useEditorStore.getState().document;
+          if (signal.aborted || !renderer || document !== source.identity) return null;
+          const fitted = await renderer.refineSubjectCutoutGpu(withoutSelection(document), seed, grid, signal);
+          markDirty();
+          if (fitted || signal.aborted) return fitted;
+          const photo = await sample(Math.max(source.width, source.height));
+          const { refineFullSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutFull');
+          return photo && refineFullSubjectCutout(source.width, source.height, photo.data, seed, grid, signal);
+        },
+      });
+    },
     notify: message => { if (!answersRefusals || !ANSWERED_ON_PHOTO[message]) notify(message); },
   });
   const review = ({ accept, action, back, backdrop = null, doubt, found, history, inverted = false, mend, mode = 'replace' }: SubjectReviewRequest): SubjectReview | null => {
