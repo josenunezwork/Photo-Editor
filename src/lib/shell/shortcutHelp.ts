@@ -351,7 +351,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Brush size up', shortcut: SHORTCUTS.brushSizeUp },
       { action: 'Brush hardness down', shortcut: SHORTCUTS.brushHardnessDown },
       { action: 'Brush hardness up', shortcut: SHORTCUTS.brushHardnessUp },
-      { action: 'Brush or eraser tip before or after this one; with Shift the first or last', shortcut: ', / .' },
+      { action: 'Brush tip, eraser tip or gradient before or after this one; with Shift the first or last', shortcut: ', / .' },
       { action: 'Set brush flow', shortcut: SHORTCUTS.brushFlow },
       { action: 'Resize the brush on the photo; drag up or down for hardness', shortcut: SHORTCUTS.brushAdjustDrag },
       { action: 'Size and hardness of the brush in hand', shortcut: 'Right-click' },
