@@ -3,9 +3,7 @@ import type { Compositor, PaintImageEncoding } from '@/engine/Compositor';
 import {
   filterTileRectsByCoverage,
   GPU_COVERAGE_BLEED_PX,
-  pruneIdenticalRawTextureTilePairs,
   RASTER_HISTORY_TILE_SIZE,
-  rawTextureTilesByteLength,
   tileRectsForDirtyRect,
 } from '@/engine/gl/rasterTileRects';
 import type { ShowNotification } from '@/lib/platform/notifications';
@@ -15,7 +13,7 @@ import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
 import type { Document as EditorDocument } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
 import { selectionValueAt, type Selection } from '@/model/Selection';
-import { registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
+import { registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness } from '@/state/editorStore';
 import {
   beginBrushStroke,
   clearPendingStrokeBounds,
@@ -56,6 +54,8 @@ import {
   regionTilesAreCheaper,
   tileRectsArea,
   type PixelRegionRect,
+  planRegionTileHistoryFromRects,
+  type RegionTileCapturePorts,
   type RegionTileDiff,
   type RegionTileHistoryPlan,
   type TileCaptureRect,
@@ -69,7 +69,7 @@ import {
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import { strokeAxisPoint, type StrokeAxisLock } from './gestureGeometry';
 import { holdLiquify, isLiquifyHoldStep } from './liquifyHold';
-import { copyDrawableTarget, copyForRedo } from './useDrawableTarget';
+import { copyDrawableTarget, redoFromCopy, restoreDrawableTarget } from './useDrawableTarget';
 import type { CloneSession, ConvolveSession, LiquifySession, RasterFrameFlush, SmudgeSession } from './interactionTypes';
 import {
   type EditorState,
@@ -315,6 +315,7 @@ export function tileRectsNearCoverage(
 const ASYNC_TILE_COMMIT_MIN_AREA = 1_000_000;
 const ASYNC_TILE_COMMIT_MIN_DRAWABLE_PIXELS = 4_000_000;
 
+/** Reads a stroke's Undo tiles late, without holding the pointer up. When it returns true it owns the backup. */
 export function tryScheduleAsyncLayerTileCommit<Witness>(
   pendingRef: MutableRefObject<PendingAsyncTileCommit | null>,
   target: DrawableTarget,
@@ -328,9 +329,8 @@ export function tryScheduleAsyncLayerTileCommit<Witness>(
     options?: CompletedResourceCommandOptions,
   ) => Witness,
   options: CompletedResourceCommandOptions | undefined,
-  disposeBackupOnStart: boolean,
   onBeforeStart?: () => void,
-  onSettled?: (witness: Witness | null) => void,
+  onSettled?: (witness: Witness | DocumentCommitWitness | null) => void,
 ): boolean {
   if (
     target.kind !== 'layer'
@@ -359,9 +359,10 @@ export function tryScheduleAsyncLayerTileCommit<Witness>(
     return false;
   }
   onBeforeStart?.();
-  if (disposeBackupOnStart) {
+  const settleUnchanged = () => {
     bridge.disposeBackup(backupId);
-  }
+    onSettled?.(null);
+  };
   let timer: ReturnType<typeof setTimeout> | null = null;
   let done = false;
   let unregisterFromStore: (() => void) | null = null;
@@ -380,29 +381,38 @@ export function tryScheduleAsyncLayerTileCommit<Witness>(
     const currentDocumentId = useEditorStore.getState().document?.id ?? null;
     if (expectedDocumentId !== null && currentDocumentId !== expectedDocumentId) {
       capture.cancel();
-      onSettled?.(null);
+      settleUnchanged();
       return;
     }
-    const { before, after } = capture.finishSync();
-    if (
-      before.length !== rects.length
-      || after.length !== rects.length
-      || before.some((tile, index) => tile.storage !== after[index]?.storage || tile.role !== after[index]?.role)
-    ) {
-      onSettled?.(null);
+    const readNow = { captureTiles: (sourceId: string, tiles: readonly TileCaptureRect[]) => (
+      bridge.captureDrawableTiles?.(target.layer.id, 'layer', sourceId, tiles, { preferHalfFloat: true }) ?? []
+    ) };
+    const planFrom = (ports: RegionTileCapturePorts) => (
+      planRegionTileHistoryFromRects(ports, backupId, target.layer.id, rects, target.width, target.height)
+    );
+    let plan = planFrom({ ...readNow, captureTilePair: () => capture.finishSync() });
+    // The stroke is on the photo, so History must list it: a late read that failed is made again, now.
+    if (plan.status === 'unavailable') plan = planFrom(readNow);
+    if (plan.status === 'no-op') {
+      settleUnchanged();
       return;
     }
-    const pruned = pruneIdenticalRawTextureTilePairs(before, after);
-    if (pruned.before.length === 0) {
-      onSettled?.(null);
+    if (plan.status === 'tiles') {
+      const witness = commitRegionTileCommand(label, target, plan.diff, options);
+      bridge.disposeBackup(backupId);
+      onSettled?.(witness);
       return;
     }
-    const diff: RegionTileDiff = {
-      before: pruned.before,
-      after: pruned.after,
-      bytes: rawTextureTilesByteLength(pruned.before) + rawTextureTilesByteLength(pruned.after),
-    };
-    const witness = commitRegionTileCommand(label, target, diff, options);
+    const finalId = createId('stroke-final');
+    const restore = (sourceId: string) => restoreDrawableTarget(useEditorStore.getState().resourceBridge, target, sourceId);
+    const witness = useEditorStore.getState().commitCompletedResourceCommand(
+      label,
+      redoFromCopy(() => copyDrawableTarget(bridge, target, finalId), () => restore(finalId)),
+      () => restore(backupId),
+      [finalId, backupId],
+      fullLayerHistoryBytes(target.width, target.height),
+      options,
+    );
     onSettled?.(witness);
   };
   const cancel = () => {
@@ -418,7 +428,7 @@ export function tryScheduleAsyncLayerTileCommit<Witness>(
       pendingRef.current = null;
     }
     capture.cancel();
-    onSettled?.(null);
+    settleUnchanged();
   };
   const poll = () => {
     timer = null;
@@ -455,7 +465,6 @@ function tryScheduleCloneAsyncCommit(
     label,
     ports.commitRegionTileCommand,
     { consumesFreshCanvas: true },
-    false,
   );
 }
 
@@ -516,7 +525,6 @@ function tryScheduleSmudgeAsyncCommit(
     label,
     ports.commitRegionTileCommand,
     { consumesFreshCanvas: true },
-    false,
   );
 }
 
@@ -729,7 +737,6 @@ function tryScheduleConvolveAsyncCommit(
     label,
     ports.commitRegionTileCommand,
     { consumesFreshCanvas: true },
-    false,
   );
 }
 
@@ -775,6 +782,8 @@ export function strokeAxisLocker(
 
 type LayerSessionFinishPlan =
   | Readonly<{ kind: 'discard' }>
+  /** A late read holds the backup and lists the stroke. */
+  | Readonly<{ kind: 'scheduled' }>
   | Readonly<{
       kind: 'history';
       label: string;
@@ -887,6 +896,10 @@ function createLayerSessionMachine<
     target: DrawableTarget,
     plan: LayerSessionFinishPlan,
   ): void => {
+    if (plan.kind === 'scheduled') {
+      sessionRef.current = null;
+      return;
+    }
     if (plan.kind === 'discard' || plan.plan.status === 'no-op') {
       if (plan.kind === 'discard' && (session as { wholeDrawableRewrite?: boolean }).wholeDrawableRewrite) {
         ports.restoreTarget(target, session.backupId);
@@ -909,12 +922,12 @@ function createLayerSessionMachine<
       return;
     }
     const finalId = createId(plan.finalIdPrefix);
-    copyForRedo(() => ports.copyTarget(target, finalId));
     const restoreTarget = ports.restoreTarget;
+    const redo = redoFromCopy(() => ports.copyTarget(target, finalId), () => restoreTarget(target, finalId));
     const backupId = session.backupId;
     ports.commitCompletedResourceCommand(
       plan.label,
-      () => restoreTarget(target, finalId),
+      redo,
       () => restoreTarget(target, backupId),
       [finalId, backupId],
       fullLayerHistoryBytes(target.width, target.height),
@@ -1322,7 +1335,7 @@ export const cloneSessionMachine = createLayerSessionMachine<
     session.sourceSnapshot?.dispose();
     if (ports.toolOptions.brushOpacity <= 0 || !(session.hasVisiblePaint || hasVisibleAlpha(session.outputPixels))) return { kind: 'discard' };
     const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stroke';
-    if (session.gpuClone && !session.wholeDrawableRewrite && tryScheduleCloneAsyncCommit(ports, session, target, label)) return { kind: 'discard' };
+    if (session.gpuClone && !session.wholeDrawableRewrite && tryScheduleCloneAsyncCommit(ports, session, target, label)) return { kind: 'scheduled' };
     const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
     const plan = dirtyRect
       ? ports.planTileHistory(
@@ -1418,7 +1431,7 @@ export const convolveSessionMachine = createLayerSessionMachine<
     // Every frame replaced its whole rect from 8-bit pixels, zero-coverage texels
     // included, so the history tiles are every tile a frame wrote — never fewer.
     const tileRects = session.wholeDrawableRewrite ? null : convolveWrittenTileRects(session);
-    if (tileRects && tryScheduleConvolveAsyncCommit(ports, session, target, tileRects, label)) return { kind: 'discard' };
+    if (tileRects && tryScheduleConvolveAsyncCommit(ports, session, target, tileRects, label)) return { kind: 'scheduled' };
     const plan = tileRects
       ? ports.planTileHistory(target, session.backupId, tileRects)
       : ({ status: 'unavailable' } as const);
@@ -1491,7 +1504,7 @@ export const smudgeSessionMachine = createLayerSessionMachine<
     session.sourceSnapshot?.dispose();
     if (!session.wholeDrawableRewrite && !smudgeStrokeDirtyRect(session.stroke)) return { kind: 'discard' };
     const dirtyRect = session.wholeDrawableRewrite ? null : smudgeStrokeDirtyRect(session.stroke);
-    if (dirtyRect && tryScheduleSmudgeAsyncCommit(ports, session, target, dirtyRect, 'Smudge stroke')) return { kind: 'discard' };
+    if (dirtyRect && tryScheduleSmudgeAsyncCommit(ports, session, target, dirtyRect, 'Smudge stroke')) return { kind: 'scheduled' };
     const plan = ports.planTileHistory(
       target,
       session.backupId,

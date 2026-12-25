@@ -12,7 +12,7 @@ import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/cover
 import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 
-import { copyForRedo } from './useDrawableTarget';
+import { copyForRedo, redoWithoutCopy } from './useDrawableTarget';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
@@ -301,7 +301,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
     const { toolOptions } = portsRef.current;
     commitCompletedResourceCommand(
       paintStrokeCopy.historyLabel(GRADIENT_HISTORY_LABELS[toolOptions.gradientShape], target.kind),
-      () => portsRef.current.restoreTarget(target, finalId),
+      hasFinal ? () => portsRef.current.restoreTarget(target, finalId) : redoWithoutCopy,
       () => portsRef.current.restoreTarget(target, backupId),
       [finalId, backupId],
       fullLayerHistoryBytes(target.width, target.height),

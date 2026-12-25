@@ -218,6 +218,7 @@ import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry'
 
 import {
   clearHistory as clearHistoryState,
+  detachOldestSteps,
   createHistoryState,
   detachHistory,
   disposeHistoryCommands,
@@ -237,7 +238,8 @@ import {
   type HistoryTrimSignal,
 } from './history';
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
-import { graphicsMemoryNotice } from './graphicsMemoryNotice';
+import { memoryLimitNotice, type HistoryRoom } from './memoryLimitNotice';
+import { graphicsMemoryNotice, historyStepTaken } from './graphicsMemoryNotice';
 import { createLayerCropReplay } from './layerCropReplay';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
@@ -739,6 +741,8 @@ export const HISTORY_MEMORY_EVICTION_WARNING_MESSAGE =
 export interface DocumentByteAdmissionWarning {
   id: number;
   message: string;
+  /** The History steps the notice offers to clear. */
+  room?: HistoryRoom | null;
 }
 
 class CleanupAggregateError extends Error {
@@ -1062,6 +1066,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
    */
   jumpToHistory: (entryIndex: number, whenLoaded?: () => void) => 'ran' | 'loading';
   clearHistory: () => void;
+  /** Gives up the steps a refused edit offered to clear, as far as History still holds them. Answers how many went. */
+  clearHistoryRoom: (room: HistoryRoom) => number;
   dismissHistoryMemoryWarning: () => void;
   dismissDocumentByteAdmissionWarning: () => void;
   flipLayer: (layerId: string | undefined, axis: LayerFlipAxis) => void;
@@ -2728,7 +2734,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     set({
       documentByteAdmissionWarning: {
         id: nextDocumentByteAdmissionWarningId,
-        message: verdict.refusal.message,
+        ...memoryLimitNotice(verdict.refusal, get().history, beforeDocument),
       },
     });
     return false;
@@ -2783,7 +2789,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     });
     if (verdict.admitted) return true;
     nextDocumentByteAdmissionWarningId += 1;
-    set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: verdict.refusal.message } });
+    set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, ...memoryLimitNotice(verdict.refusal, state.history, state.document) } });
     return false;
   };
 
@@ -3019,9 +3025,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const runQueuedHistorySteps = (steps: readonly QueuedHistoryStep[]): void => {
     for (let index = 0; index < steps.length; index += 1) {
       const step = steps[index]!;
-      if (step === 'undo') get().undo();
-      else if (step === 'redo') get().redo();
-      else {
+      if (step === 'undo' || step === 'redo') {
+        if (!historyStepTaken(() => { get()[step](); })) {
+          reportDroppedJumps(steps.slice(index + 1));
+          return;
+        }
+      } else {
         let outcome: 'ran' | 'loading' | 'threw' = 'threw';
         try {
           // Still waiting on a load of its own: that wait now owes the caller its call.
@@ -6359,6 +6368,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           cursorNotificationErrors,
           cursorFatalError,
         );
+      } catch (error) {
+        // Told below, so a press ends here, as it does for Undo.
+        if (request !== 'press' || !(error instanceof TextureRefusedError)) throw error;
+        return;
       } finally {
         const terminalReplayFailure = activeHistoryReplay?.terminalFailure === true
           || resourceReplayQuarantinedCommands.has(result.command);
@@ -6436,8 +6449,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           return 'loading';
         }
         const before = get().history;
-        get().undo();
-        if (get().history === before) {
+        if (!historyStepTaken(() => { get().undo(); }) || get().history === before) {
           break;
         }
       }
@@ -6456,8 +6468,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           return 'loading';
         }
         const before = get().history;
-        get().redo();
-        if (get().history === before) {
+        if (!historyStepTaken(() => { get().redo(); }) || get().history === before) {
           break;
         }
         remainingRedo -= 1;
@@ -6513,6 +6524,33 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (cleanupError) {
         throw cleanupError;
       }
+      } finally {
+        activeHistoryTransaction = null;
+      }
+    },
+    clearHistoryRoom: ({ lastUndo, lastUndone }) => {
+      assertHistoryTransactionIdle();
+      settleRasterEditsBeforeHistoryMoves();
+      assertDocumentMutationAllowed();
+      const history = get().history;
+      const through = (stack: readonly Command[], last: WeakRef<Command> | null) => {
+        const command = last?.deref();
+        return command ? stack.indexOf(command) + 1 : 0;
+      };
+      const undoSteps = through(history.undoStack, lastUndo);
+      const undoneSteps = through(history.redoStack, lastUndone);
+      if (undoSteps + undoneSteps === 0) return 0;
+      activeHistoryTransaction = historyTransactionSentinel;
+      try {
+        const detached = detachOldestSteps(history, undoSteps, undoneSteps);
+        cleanHistory.carry(history, detached.history);
+        try {
+          set({ history: detached.history });
+        } finally {
+          // Published before its subscribers ran, so the steps are released even when one of them throws.
+          try { disposeCommandsThatRemainDetached(detached.retiredCommands); } catch { publishHistoryCleanupWarning(); }
+        }
+        return undoSteps + undoneSteps;
       } finally {
         activeHistoryTransaction = null;
       }
@@ -7870,21 +7908,33 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const previousLayer = findLayerById((options?.undoDocument ?? document).layers, layerId);
       if (!previousLayer?.vector) return;
-      const source = vectorSourceHistory.prepare({ layer, previousLayer, next,
-        undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
+      let source: ReturnType<typeof vectorSourceHistory.prepare>;
+      try {
+        source = vectorSourceHistory.prepare({ layer, previousLayer, next,
+          undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
+      } catch (error) {
+        if (tellGraphicsMemoryRefusal(error, 'edit')) return;
+        throw error;
+      }
       if (source === 'refused') return;
       const historyOptions = { ...options, ...(source?.ownStep ? { coalesceKey: undefined, undoDocument: undefined } : {}), onRetire: source?.retire };
-      runDocumentCommand(
-        label.trim() || 'Edit vector shape',
-        (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
-          current.vector && !current.locked ? { ...current, vector: next } : current
-        )),
-        source?.redo,
-        source?.undo,
-        source?.backupIds,
-        source?.memoryBytes,
-        historyOptions,
-      );
+      try {
+        runDocumentCommand(
+          label.trim() || 'Edit vector shape',
+          (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
+            current.vector && !current.locked ? { ...current, vector: next } : current
+          )),
+          source?.redo,
+          source?.undo,
+          source?.backupIds,
+          source?.memoryBytes,
+          historyOptions,
+        );
+      } catch (error) {
+        // The graphics card had no room, and the notice has said so.
+        if (error instanceof TextureRefusedError) return;
+        throw error;
+      }
 
       // Structural edits (delete anchor) shift the positional indices; clamp
       // the selection against the committed content rather than letting the

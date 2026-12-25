@@ -16,7 +16,7 @@ import {
 
 import { keepSelectionOnCanvas, shiftSelectionPastEdges } from './carriedSelection';
 import { layerOnPixelRect, layerRoomForMove, unionRect, widenedLayer } from './layerRoomForMove';
-import { copyDrawableTarget, copyForRedo, restoreDrawableTarget } from './useDrawableTarget';
+import { copyDrawableTarget, copyForRedo, redoFromCopy, restoreDrawableTarget } from './useDrawableTarget';
 import { widenedMaskForMove } from './widenedMaskForMove';
 
 // Moving selected pixels, loaded with the first selection the Move tool meets.
@@ -73,7 +73,7 @@ function sourceDelta(layer: Layer, delta: LocalPoint): LocalPoint | null {
 const shifted = (rect: RectShape, by: LocalPoint): RectShape => ({ ...rect, x: rect.x + by.x, y: rect.y + by.y });
 
 /** Tells the person that the graphics card had no room; false when `error` is about something else. */
-function tellRefusal(error: unknown): boolean {
+export function tellRefusal(error: unknown): boolean {
   const historyMemoryWarning = graphicsMemoryNotice(error, 'edit');
   if (historyMemoryWarning) useEditorStore.setState({ historyMemoryWarning });
   return historyMemoryWarning !== null;
@@ -310,14 +310,15 @@ export function beginSelectedPixelsMove(
           ? liveBridge()?.replaceLayer(id, layer.id, maskId) : restoreDrawableTarget(liveBridge(), finalTarget, id));
         const copyAfter = () => copyDrawableTarget(bridge, finalTarget, afterId);
         // Redo without its copy leaves the pixels alone, but a layer that grew would then be drawn stretched: no drop.
+        const redoPixels = () => putPixels(afterId, masks?.afterId);
         if (resized) copyAfter();
-        else copyForRedo(copyAfter);
+        const redo = resized ? redoPixels : redoFromCopy(copyAfter, redoPixels);
         if (keptOriginal === beforeId) {
           keptOriginal = createId('move-pixels-original');
           copyForRedo(() => bridge.copyLayer(beforeId, keptOriginal));
         }
         state.commitCompletedDocumentResourceCommand(label, document, after,
-          () => putPixels(afterId, masks?.afterId), () => putPixels(beforeId, masks?.beforeId),
+          redo, () => putPixels(beforeId, masks?.beforeId),
           [afterId, beforeId, ...(masks ? [masks.afterId, masks.beforeId] : [])], fullLayerHistoryBytes(rect.w, rect.h) * (masks ? 2 : 1));
         if (masks) mask.release();
       }

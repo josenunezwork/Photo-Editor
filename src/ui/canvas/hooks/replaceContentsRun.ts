@@ -10,7 +10,7 @@ import { type Layer, findLayerById, type layerSourceSize } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
-import { FileOpenRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { REPLACE_CONTENTS_COPY } from '@/ui/canvas/hooks/replaceContentsCopy';
 import { replacementMemoryReservation } from '@/ui/canvas/hooks/replaceContentsMemory';
 import { stageReplaceContents } from '@/ui/canvas/hooks/replaceContentsStage';
@@ -62,7 +62,7 @@ export async function executeReplaceContents({
     historyBytes: initial.history.estimatedMemoryBytes,
     additionalCommandHistoryBytes: retainedBytes,
   });
-  if (!admission.admitted) throw new FileOpenRefusal(admission.refusal.message);
+  if (!admission.admitted) throw new MemoryLimitRefusal(admission.refusal);
   if (![originalSize.w, originalSize.h, nextSource.width, nextSource.height].every(value => Number.isSafeInteger(value) && value > 0)
     || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes) || !Number.isSafeInteger(reservation.replay)
     || oldArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES

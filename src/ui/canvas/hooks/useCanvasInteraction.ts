@@ -212,6 +212,7 @@ import {
 } from '@/ui/canvas/geometry/rectTransform';
 import { applyBucketFillToDrawable, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
 import { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
+import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import {
   eraseCoverageForTarget,
   selectionValue,
@@ -288,7 +289,7 @@ import { useCanvasWheel } from './useCanvasWheel';
 import { trackLineStart, CANVAS_PRESS_FOCUS } from './useStraightPaintGesture';
 import {
   copyDrawableTarget,
-  copyForRedo,
+  redoFromCopy,
   drawablePaintColor,
   restoreDrawableTarget,
   useDrawableTarget,
@@ -1575,7 +1576,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               consumesFreshCanvas: target.kind === 'layer' && eraserLeavesVisibleContent,
               coalesceKey: `brush-gesture:${backupId}`,
             },
-            true,
             () => {
               strokeRef.current = null;
             },
@@ -1624,11 +1624,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
       const finalId = createId('paint-final');
-      copyForRedo(() => copyTarget(target, finalId));
+      const redo = redoFromCopy(() => copyTarget(target, finalId), () => restoreTarget(target, finalId));
       straightPaintGesture?.publishing(pointerId);
       const witness = commitCompletedResourceCommand(
         label,
-        () => restoreTarget(target, finalId),
+        redo,
         () => restoreTarget(target, backupId),
         [finalId, backupId],
         fullLayerHistoryBytes(target.width, target.height),
@@ -2547,16 +2547,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // Only the filled rectangle is composited from the backup, sampling one
       // coverage byte per pixel. If that is refused, a mask takes the
       // whole-drawable pass: the RGBA region pass skips one of its rounding steps.
-      const appliedAsRegion = applyBucketFillToDrawable(
-        useEditorStore.getState().resourceBridge, target, backupId, coverage,
-        drawablePaintColor(target, hexToRgba(foregroundColor)), toolOptions.fillOpacity / 100,
-      );
-      if (appliedAsRegion) {
-        dirtyRef.current = true;
-      } else if (target.kind === 'layer') {
-        applyCoverageRegion(target, backupId, coverage.rect, bucketFillCoverageToRectBytes(coverage), false, 'normal', toolOptions.fillOpacity / 100);
-      } else {
-        applyCoverage(target, bucketFillCoverageToFullBytes(coverage, target.width, target.height), false, 'normal', toolOptions.fillOpacity / 100);
+      try {
+        const appliedAsRegion = applyBucketFillToDrawable(
+          useEditorStore.getState().resourceBridge, target, backupId, coverage,
+          drawablePaintColor(target, hexToRgba(foregroundColor)), toolOptions.fillOpacity / 100,
+        );
+        if (appliedAsRegion) {
+          dirtyRef.current = true;
+        } else if (target.kind === 'layer') {
+          applyCoverageRegion(target, backupId, coverage.rect, bucketFillCoverageToRectBytes(coverage), false, 'normal', toolOptions.fillOpacity / 100);
+        } else {
+          applyCoverage(target, bucketFillCoverageToFullBytes(coverage, target.width, target.height), false, 'normal', toolOptions.fillOpacity / 100);
+        }
+      } catch (error) {
+        restoreTarget(target, backupId);
+        useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+        throw error;
       }
       // The coverage composite is a float pass over the live RGBA16F drawable,
       // so texels the fill did not cover keep their exact values and the filled
@@ -2567,7 +2573,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         target.kind === 'layer'
         && tryScheduleAsyncLayerTileCommit(
           pendingAsyncCommitRef, target, backupId, tileRects, fillLabel, commitRegionTileCommand,
-          { consumesFreshCanvas: true }, true,
+          { consumesFreshCanvas: true },
         )
       ) {
         return;
@@ -2587,10 +2593,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (discardUnchangedFullDrawable(target, backupId)) return;
       const finalId = createId('bucket-final');
-      copyForRedo(() => copyTarget(target, finalId));
+      const redo = redoFromCopy(() => copyTarget(target, finalId), () => restoreTarget(target, finalId));
       commitCompletedResourceCommand(
         fillLabel,
-        () => restoreTarget(target, finalId),
+        redo,
         () => restoreTarget(target, backupId),
         [finalId, backupId],
         fullLayerHistoryBytes(target.width, target.height),
@@ -2744,6 +2750,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (outcome.kind === 'dropped') return;
         // The edit target can move between pixels and mask without a new document.
         if (!targetIsLive()) {
+          return;
+        }
+        if (outcome.kind === 'unread') {
+          showToast(PIXEL_EDIT_FAILURE_COPY.unreadable, 'error');
           return;
         }
         if (outcome.kind === 'unwitnessed') {
@@ -3223,6 +3233,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           ? sourceCache.readCompositeSync(compositor, currentDocument)
           : sourceCache.readLayerSync(compositor, layer);
         if (!source) {
+          showToast(PIXEL_EDIT_FAILURE_COPY.unreadable, 'error');
           return;
         }
         const selection = computeExactWandSelectionFromSource(
@@ -3287,11 +3298,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             : await sourceCache.readLayerAsync(compositor, layer, controller.signal);
 
           if (
-            !source
-            || controller.signal.aborted
+            controller.signal.aborted
             || wandSelectAbortRef.current !== controller
             || useEditorStore.getState().document !== currentDocument
-            || sample.x < 0
+          ) {
+            return;
+          }
+          if (!source) {
+            showToast(PIXEL_EDIT_FAILURE_COPY.unreadable, 'error');
+            return;
+          }
+          if (
+            sample.x < 0
             || sample.y < 0
             || sample.x >= source.pixels.width
             || sample.y >= source.pixels.height

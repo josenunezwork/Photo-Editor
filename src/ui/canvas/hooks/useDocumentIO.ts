@@ -17,7 +17,8 @@ import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
-import { FileOpenRefusal } from './fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
+import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
@@ -715,7 +716,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       if (!placeAdmission.admitted) {
         placedSourceSize.kept?.release();
-        throw new FileOpenRefusal(placeAdmission.refusal.message);
+        throw new MemoryLimitRefusal(placeAdmission.refusal);
       }
 
       const openedNotes = readOpenedImageNotes(file);
@@ -4182,6 +4183,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return createOpenFileResult(false);
       } catch (error) {
         if (options.onOpenFailure) options.onOpenFailure(error);
+        else if (error instanceof MemoryLimitRefusal) showMemoryLimit(showToast, error.refusal);
         else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name), file.name), 'error');
         return createOpenFileResult(false);
       } finally {
@@ -4933,7 +4935,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       } catch (error) {
         // A refusal says its whole reason on screen; anything else keeps its error family for a bug report.
         if (!(error instanceof FileOpenRefusal)) recordDiagnostic({ kind: 'error', message: String(error) });
-        showToast(fileOpenFailure(error, REPLACE_CONTENTS_COPY.failed(first.name), first.name), 'error');
+        if (error instanceof MemoryLimitRefusal) showMemoryLimit(showToast, error.refusal);
+        else showToast(fileOpenFailure(error, REPLACE_CONTENTS_COPY.failed(first.name), first.name), 'error');
       }
       return;
     }
