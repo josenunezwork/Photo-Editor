@@ -1767,10 +1767,10 @@ each a deterministic, unit-tested module. Lazy whole-image and whole-layer algor
 `src/lib/pixelOps/`: **CLAHE** (`clahe.ts`), **Dark Channel Prior dehaze** (`dehaze.ts`),
 **bilateral** (`bilateral.ts`), **pixel sort** (`pixelSort.ts`), **Floyd–Steinberg dither**
 (`floydSteinberg.ts`), **SLIC superpixels** (`slic.ts`),
-**Bowyer–Watson Delaunay low-poly** (`lowPoly.ts`), **XDoG ink** (`xdog.ts`), **Non-Local Means**
-(`nlm.ts`, integral-image accelerated), **MSRCR Retinex** (`retinex.ts`, 3×-box fast Gaussian),
-**Perona–Malik anisotropic diffusion** (`anisotropic.ts`, conductance LUT), **weighted Voronoi /
-Lloyd stippling** (`stipple.ts`), **anisotropic Kuwahara** (`kuwahara.ts`, structure tensor),
+**Bowyer–Watson Delaunay low-poly** (`lowPolyDetail.ts`; `lowPoly.ts` for saved recipes), **XDoG ink** (`xdog.ts`), **Non-Local Means**
+(`nlm.ts`, integral-image accelerated), **even lighting** (`evenLighting.ts`; **MSRCR Retinex**, `retinex.ts`, 3×-box fast Gaussian, for saved recipes),
+**Perona–Malik anisotropic diffusion** (`anisotropic.ts`, conductance LUT), **error-diffusion stippling** (`stippleDots.ts`; **weighted Voronoi /
+Lloyd**, `stipple.ts`, for saved recipes), **anisotropic Kuwahara** (`kuwahara.ts`, structure tensor),
 **rotated-screen CMYK halftone** (`halftoneCmyk.ts`), **Canny** (`canny.ts`, NMS + hysteresis),
 **Sobel height-to-normal** (`normalMap.ts`), **ROF total-variation denoise** (`totalVariation.ts`,
 Chambolle dual projection), and **tonal crosshatch** (`crosshatch.ts`).

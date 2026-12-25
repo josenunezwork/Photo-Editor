@@ -72,10 +72,11 @@ export function createWholeLayerFilterActions(run: RunWholeLayerPixelOp): WholeL
         params?: EditorCommandParameters,
         selectionScope?: WholeLayerFilterSelectionScope,
       ) => {
-        const baseParams = params
-          ?? WHOLE_LAYER_FILTER_PARAMS[method]?.savedDefaults
-          ?? WHOLE_LAYER_FILTER_PARAMS[method]?.defaults
-          ?? {};
+        const table = WHOLE_LAYER_FILTER_PARAMS[method];
+        const named = params && selectionScope === 'whole' && table?.savedWhenNamed
+          ? { ...params, savedKernel: table.savedDefaults!.savedKernel }
+          : params;
+        const baseParams = named ?? table?.savedDefaults ?? table?.defaults ?? {};
         // Only a parameterized caller that explicitly passes `'selection'` (the filter window)
         // clips; parameterless automation calls, saved recipes (`savedKernel`), and `'whole'`
         // callers always run on the whole layer.

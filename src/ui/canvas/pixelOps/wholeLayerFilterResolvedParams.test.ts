@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CarveImage } from '@/lib/seamCarving';
 import { WHOLE_LAYER_FILTER_PARAMS, booleanParam, enumParam, numberParam } from '@/lib/wholeLayerFilterParams';
 
+import { createWholeLayerFilterActions } from './wholeLayerFilterActions';
 import { WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
 import {
   booleanParam as readBoolean,
@@ -96,6 +97,22 @@ describe('a saved recipe keeps its kernel', () => {
     expect(resolveWholeLayerFilterParams('denoiseImage', { h: 32, savedKernel: 7 })).not.toHaveProperty('savedKernel');
     expect(resolveWholeLayerFilterParams('denoiseImage', { h: 32 })).not.toHaveProperty('savedKernel');
     expect(resolveWholeLayerFilterParams('medianDenoise', { savedKernel: 1 })).not.toHaveProperty('savedKernel');
+  });
+
+  it('gives a command that names its settings the kernel they were written for, and the window the newer one', async () => {
+    const kernels: unknown[] = [];
+    const actions = createWholeLayerFilterActions(async (_entry, method, params) => {
+      kernels.push(resolveWholeLayerFilterParams(method, params).savedKernel);
+      return { documentRevisionAfter: 2, documentRevisionBefore: 1, sideEffect: 'document', status: 'applied' };
+    });
+    for (const method of ['lowPolyImage', 'retinexImage', 'stippleImage'] as const) {
+      const { defaults } = WHOLE_LAYER_FILTER_PARAMS[method]!;
+      kernels.length = 0;
+      await actions[method]();
+      await actions[method](undefined, defaults, 'whole');
+      await actions[method](undefined, defaults, 'selection');
+      expect(kernels, method).toEqual([1, 1, undefined]);
+    }
   });
 });
 
