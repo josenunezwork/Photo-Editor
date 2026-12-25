@@ -18,7 +18,7 @@ export interface SaveAllResult {
 type SaveAllActions = Pick<CanvasActions, 'saveCurrentDocument' | 'saveProject' | 'showToast' | 'switchDocumentTab'> & Partial<Pick<CanvasActions, 'readProjectSaveDestination'>>;
 
 export const SAVE_ALL_COPY = {
-  saving: (at: number, of: number) => `Saving ${countText(at)} of ${countText(of)} photos…`,
+  saving: (at: number, of: number) => `Saving photo ${countText(at)} of ${countText(of)}…`,
   nothing: 'Every open photo is saved.',
   saved: (count: number) => `${countNoun(count, 'photo')} saved.`,
   left: (saved: number, names: readonly string[]) => {
