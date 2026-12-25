@@ -3,7 +3,7 @@ export { allStrokeDabs, beginBrushStroke, clearPendingStrokeBounds, combinedPend
 export { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
 export { applyLiquifyPath } from '@/tools/paint/liquify';
 export { composeQuickMaskSelection } from '@/tools/paint/quickMaskStroke';
-export { largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_REDUCTION, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
+export { largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_REDUCTION, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceFits, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 export { calmHealRim } from '@/tools/paint/spotUnderBrush';
 export { DEFAULT_DECIMATION_TOLERANCE, LivewireWorkerHost, buildCostMap, computeLivewireLinkField, decimatePath, livewireRegion, regionContainsPoint, regionExceedsBudget, traceLivewirePath } from '@/tools/select/livewire';
 export { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint } from '@/ui/canvas/contextRestoreApply';
