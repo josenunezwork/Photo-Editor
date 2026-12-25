@@ -35,8 +35,8 @@ switch it off or throw it away. Adjustments live in the **Adjust** panel.
 ## On one layer, or on everything below
 
 - **Added to a layer**, it changes only that layer and goes where the layer goes.
-- **On a layer of its own**, it changes everything below it. Press **Adjustment** in the **Layers** panel, choose **Layer ▸ New
-  Adjustment Layer**, or press the layers button on a picture in the **Add** list. Fade it with the layer's opacity, and
+- **On a layer of its own**, it changes everything below it. Press **New adjustment layer** at the foot of the **Layers**
+  panel, or press the layers button on a picture in the **Add** list. Fade it with the layer's opacity, and
   [paint on its mask](layers.md#masks) to keep it away from faces.
 
 By default an adjustment layer reaches all layers below. **Adjustment Scope**, in its right-click menu, narrows it to its

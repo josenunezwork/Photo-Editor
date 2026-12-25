@@ -335,7 +335,7 @@ export async function runRecordedAutomation(
       const named = automation.steps.filter(step => held.has(step.id)).map(step => JSON.stringify(step.say)).join(', ');
       throw new Usage('This automation has ' + held.size.toString() + ' step(s) that cannot repeat as recorded: ' + named + '. Open it in the app first.');
     }
-    const needsApp = compiled.documentSteps.length > 0 || automation.steps.some(step => step.kind === 'document');
+    const needsApp = compiled.documentSteps.length > 0 || automation.steps.some(step => step.kind === 'document' || step.kind === 'crop');
     if (!compiled.roleProgram && !needsApp) throw new Usage('This automation has nothing to repeat.');
     const names = await listPhotos(root, flags.recursive);
     if (!names.length) throw new Usage('No photos (PNG, JPEG or WebP) were found in the input folder.');
@@ -359,7 +359,7 @@ export async function runRecordedAutomation(
     };
     if (needsApp || !compiled.roleProgram) {
       for (const source of sources) {
-        const row = heldRow(source.name, source.digest, 'needs-the-app', ['This automation adds or changes text or layers, which only the app can do yet.']);
+        const row = heldRow(source.name, source.digest, 'needs-the-app', ['This automation crops the photo or changes text or layers, which only the app can do yet.']);
         rows.push(row);
         emitRowProgress(row);
       }

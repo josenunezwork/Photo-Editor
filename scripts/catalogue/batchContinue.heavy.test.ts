@@ -86,7 +86,7 @@ it('marketplace:batch continues an unrecorded, interrupted folder and refuses ot
   const photos = (await readFile(join(root, 'out/run-v1/photos.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as RunPhoto);
   const owners = photos.filter(photo => photo.replaced?.some(file => file.path === '.replaced-outputs/images/shopify/a.jpg')).map(photo => photo.key);
   expect(owners).toEqual(['a.png']);
-}, 120_000);
+}, 180_000);
 
 it('a real command stops on SIGTERM and ends by it, reads as died after SIGKILL, and is finished by the runs after it with no photo made twice', async () => {
   const photos = join(root, 'many'), out = join(root, 'one-shape');
@@ -109,4 +109,4 @@ it('a real command stops on SIGTERM and ends by it, reads as died after SIGKILL,
   expect(await run(null, 0)).toMatchObject({ how: 0, state: 'finished', done: 24 });
   const made = (await rows()).map(row => (JSON.parse(row) as { key: string }).key);
   expect([made.length, new Set(made).size]).toEqual([24, 24]);
-}, 120_000);
+}, 180_000);

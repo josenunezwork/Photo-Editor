@@ -151,7 +151,7 @@ export const clips: Record<string, Clip> = {
       { take: 'engine-remove', from: 'typed-2.7', to: 'typed+0.3', view: COMPOSER, seconds: 2.1 },
       { take: 'engine-remove', from: 'card+1.2', to: 'sent+0.2' },
       { take: 'engine-remove', from: 'done+0.2', to: 'done+1.3' },
-      { take: 'engine-remove', from: 'done+1.35', to: 'done+3.2', view: NOTE },
+      { take: 'engine-remove', from: 'done+1.45', to: 'done+3.2', view: NOTE },
       { take: 'engine-remove', from: 'clear+0.3', to: 'end', view: PHOTO },
     ],
   },

@@ -48,8 +48,8 @@ folders [Saved looks from the command line](saved-look-cli.md).
 ## Ready styles for layers
 
 Open **Layer styles** in the **Adjust** panel with a cut-out, a text or a shape chosen: Soft Shadow, Hard Shadow, Outline,
-Neon Glow, Sticker, Glow Pop, Embossed, Chrome, Gold Foil, Beveled Button and Frosted Glass. Each stays editable, and **Save
-styles** keeps your own. More in [Layer styles](layers.md#layer-styles).
+Neon Glow, Sticker, Glow Pop, Embossed, Chrome, Gold Foil, Beveled Button and Frosted Glass. Each stays editable. The button
+**Save … as a style preset** at the top of that part keeps your own. More in [Layer styles](layers.md#layer-styles).
 
 ## Ready styles for text
 

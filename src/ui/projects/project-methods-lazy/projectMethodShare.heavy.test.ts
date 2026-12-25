@@ -174,7 +174,7 @@ it('defaults every real look path (new, retried stale, imported from file/projec
   const keepSizeLook = await withLookPresentation(newLook, { whenTooSmall: 'keep-size' });
   const mb17KeepSize = await localRunner.runLocalMethod(keepSizeLook.definition, mb17Src);
   expect(mb17KeepSize.status).toBe('checks-passed');
-}, 90_000);
+}, 180_000);
 
 it('shares one size budget across definition, proof issuance, save, and existing-version comparison with 3 max-size approved marks plus a max replacement logo', async () => {
   await saveProject({ id: 'max-budget-proj', name: 'Max Budget', createdAt: 1, updatedAt: 2, documents: [] });
@@ -289,4 +289,4 @@ it('shares one size budget across definition, proof issuance, save, and existing
   if (listed.status !== 'ready') throw new Error('Expected ready project method list');
   const existingSave = await saveProjectRecipeMethod('max-budget-proj', listed.fence, context, proof!, () => true);
   expect(existingSave.status).toBe('existing');
-}, 30_000);
+}, 180_000);

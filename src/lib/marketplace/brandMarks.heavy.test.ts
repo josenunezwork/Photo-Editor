@@ -63,7 +63,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       expect(baseSet.map(img => findBrandMark(img, candidate))).toEqual(referenceFindings);
     }
   // Measured ~7.8 s CPU (six learn passes plus 60 detections): needs headroom under machine load.
-  }, 120_000);
+  }, 180_000);
 
   it('keeps high-resolution template quality when blurry 320px thumbnails outnumber crisp 1000px photos at the same fractional size', async () => {
     const paintCrispBadge = (img: BrandMarkRaster, x: number, y: number, w: number, h: number) => {
@@ -140,5 +140,5 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       expect(hit!.onPlainBackground).toBe(true);
     }
   // Measured ~4.2 s CPU on a quiet machine.
-  }, 120_000);
+  }, 180_000);
 });

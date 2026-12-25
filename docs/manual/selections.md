@@ -34,8 +34,8 @@ These run on your computer; nothing is sent anywhere. The first time takes a mom
 ![Subject finds a shoe by itself, then Cut Out takes the background away](../screenshots/selections-cut-out.webp)
 
 **Select ▸ Sky…** is a rough guess along the top of the photo, so look at its edge before you use it. Raise **Strictness**
-there when too much is taken. **Select Object…** marks a thing you click or draw a box around, but only with the optional
-[local image engine](general-image-editing.md).
+there when too much is taken. **Select Object…** marks a thing you click or draw a box around, in a photo of up to 4
+megapixels. It needs the Mac app, or the optional [image engine](general-image-editing.md) on your computer.
 
 Subject works best on one clear thing against a different background. On glass, thin wires, or hair of the same color as
 what is behind it, finish by hand.

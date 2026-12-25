@@ -273,7 +273,16 @@ export class Stage {
     await this.page.keyboard.press(key);
   }
 
+  /** On a busy machine the last frame of a change can get lost, and no other comes while nothing moves: a long pause asks for one. */
   async pause(ms: number): Promise<void> {
-    await sleep(ms);
+    const until = Date.now() + ms;
+    while (until - Date.now() > 500) {
+      await sleep(400);
+      await this.page.evaluate(() => {
+        const pixel = document.getElementById('__film-pixel') ?? document.documentElement.appendChild(Object.assign(document.createElement('i'), { id: '__film-pixel' }));
+        pixel.style.cssText = `position:fixed;left:0;top:0;width:${pixel.style.width === '1px' ? 2 : 1}px;height:1px;background:rgba(127,127,127,.02);pointer-events:none;z-index:2147483645`;
+      });
+    }
+    await sleep(Math.max(0, until - Date.now()));
   }
 }

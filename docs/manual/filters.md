@@ -93,7 +93,7 @@ To push one place around by hand, use [Liquify](painting.md#push-and-pull-liquif
 
 - [Copy the adjustments](adjustments.md#the-same-on-other-photos) of one photo and paste them on others.
 - Keep a set of filters as a [look](presets-and-looks.md).
-- For whole folders, see [Automations](automations.md).
+- For whole folders, see [Repeat your steps on other photos](automations.md).
 
 ## If something does not work
 

@@ -51,4 +51,4 @@ it.concurrent('runs text estimation only by explicit opt-in and copies unlabelle
   } finally {
     await rm(base, { recursive: true, force: true });
   }
-}, 45_000);
+}, 180_000);

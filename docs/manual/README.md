@@ -9,7 +9,7 @@ In the app, `⌘K` finds every command by name, and `?` shows all keys.
 | Page | For |
 | --- | --- |
 | [First steps](overview.md) | Your first five minutes, and what is where in the window |
-| [Recipes](common-workflows.md) | Remove something, cut something out, make a photo ready for a shop, and more, in a few steps each |
+| [Everyday jobs](common-workflows.md) | Remove something, cut something out, make a photo ready for a shop, and more, in a few steps each |
 | [Ask](ask.md) | Say in your own words what should change, and look at a draft before you keep it |
 
 ## Edit a photo
@@ -20,10 +20,10 @@ In the app, `⌘K` finds every command by name, and `?` shows all keys.
 | [Zoom, compare and guides](canvas-and-view.md) | Getting closer, before and after, two photos side by side, guides, notes |
 | [Layers](layers.md) | Working above the photo without changing it, masks, groups, blend modes, layer styles |
 | [Selections](selections.md) | Working on a part of the photo only, and cutting things out |
-| [Crop, move and resize](transform-and-crop.md) | Crop, straighten, Free Transform, canvas and image size |
+| [Move, resize and crop](transform-and-crop.md) | Crop, straighten, Free Transform, canvas and image size |
 | [Adjustments](adjustments.md) | Light and color that you can change again at any time |
 | [Filters](filters.md) | Sharpen, blur, clean up, and effects |
-| [Looks and presets](presets-and-looks.md) | Ready looks and styles, and keeping your own |
+| [Looks and ready-made styles](presets-and-looks.md) | Ready looks and styles, and keeping your own |
 | [Painting and retouching](painting.md) | Brushes, taking things away, filling, light and dark by hand |
 | [Text and shapes](text-and-vector.md) | Words, price badges, shapes and drawn paths |
 | [Color](color-management.md) | Choosing colors, light and color as a graph, color profiles |

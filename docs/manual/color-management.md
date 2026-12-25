@@ -31,10 +31,12 @@ Every color field in the app opens the same window.
 | **In This Photo** | The main colors of the open photo, ready to use for text and backgrounds |
 | **Recent** | The last twelve you used |
 | **Swatches** | A few ready colors |
-| **Palette** | Up to 24 colors you keep. Save the current one with **+**, paste a list of hex values, or take colors from the photo |
-| **Harmony** | Colors that go with the current one, and lighter and darker steps of it |
 | **Contrast** | How well the front color can be read on the back color |
 | **Saved Picks** | Colors measured in a photo, with the place where you took them, for comparing |
+| **Palette** | Up to 24 colors you keep: save the current one, paste a list of hex values, or take colors from the photo |
+| **Harmony** | Colors that go with the current one, and lighter and darker steps of it |
+
+The last four, and fields for exact numbers, are folded under **More** at the foot of the panel.
 
 Rest on a color to try it; click to take it. With a text or a shape selected, the click colors that as well.
 
@@ -56,7 +58,7 @@ A graph shows what tired eyes and a bright room hide. **Scopes** is a panel in P
 **Shadows lost** and **Highlights lost** say how much of the photo is pure black or pure white. Press one to see where. A
 little is normal; a lot in the part that matters means it is worth bringing back with [Levels](adjustments.md#levels).
 
-In Essentials, the **Adjust** panel has a **Histogram** for the layer you are on.
+The **Adjust** panel has a **Histogram** of its own, for the layer you are on, in Essentials too.
 
 ## Single color channels
 

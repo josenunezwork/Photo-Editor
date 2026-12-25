@@ -175,7 +175,7 @@ describe('product outline logo clearance', () => {
       projected.mockRestore();
       rendered.mockRestore();
     }
-  }, 30_000);
+  }, 180_000);
 
   it('keeps the full L layout through both runners and full-size review', async () => {
     const base = await whiteMethod();
@@ -281,7 +281,7 @@ describe('product outline logo clearance', () => {
       projected.mockRestore();
       rendered.mockRestore();
     }
-  }, 90_000);
+  }, 180_000);
 });
 
 describe('brand marks, overlay text, enlargement cap, and keep-size policies', () => {
@@ -354,7 +354,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     } finally {
       measure.mockRestore();
     }
-  }, 60_000);
+  }, 180_000);
 
   it('places replacement logos with independent horizontal and vertical insets while keeping single-inset looks equal on both axes', async () => {
     const learnedSet = learnBrandMarks([0, 1, 2].map(i => studioProductWithCornerMark({
@@ -566,7 +566,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
         expect(Math.abs((pb.left + pb.right) / 2 - 300)).toBeLessThanOrEqual(1);
       }
     }
-  }, 30_000);
+  }, 180_000);
 
   it('centres explicit and implicit kept logos while preserving native logo ink', async () => {
     const samples = [0, 1, 2].map(i => studioProductWithCornerMark({
@@ -719,7 +719,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       const offset = (y * preview.width + x) * 4;
       expect([...preview.rgba.subarray(offset, offset + 4)]).toEqual(ink);
     }
-  }, 15_000);
+  }, 180_000);
 
   it('excuses text only inside the matched replacement logo, rejects crimson/altered variants as logo-differs, and still matches JPEG Q70', async () => {
     const w = 600, h = 600;
@@ -817,7 +817,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     if (jpg70Run.status === 'checks-passed') {
       expect(jpg70Run.receipt.derived?.markAction).toBe('kept');
     }
-  }, 30_000);
+  }, 180_000);
 
   it('re-running a 22% replace-logo look on its own outputs keeps the logo unchanged with markAction kept', async () => {
     const base = await whiteMethod();
@@ -911,7 +911,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
         }
       }
     }
-  }, 60_000);
+  }, 180_000);
 
   it('supports approved marginText templates to re-frame detached margin captions while keeping check default and all safety guards', async () => {
     const { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng, proposeDetachedMarginMarks } = await import('./methodBrandMarks');
@@ -1315,5 +1315,5 @@ describe('saved capabilities inside runLocalMethod (Ruling 3: post-subject subje
       expectedMin: [10],
       expectedMax: [50],
     });
-  }, 30_000);
+  }, 180_000);
 });

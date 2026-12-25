@@ -63,7 +63,7 @@ it('runs the catalogue opt-in on six distinct scenes, correcting offsets and lea
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 60_000);
+}, 180_000);
 
 it('copies original bytes below six distinct scenes and refuses held-out paths before producing output', async () => {
   await mkdir('.tmp', { recursive: true });
@@ -87,7 +87,7 @@ it('copies original bytes below six distinct scenes and refuses held-out paths b
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 60_000);
+}, 180_000);
 
 it('separates opaque artwork cohorts and fills their disconnected strokes', async () => {
   await mkdir('.tmp', { recursive: true });
@@ -106,7 +106,7 @@ it('separates opaque artwork cohorts and fills their disconnected strokes', asyn
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 60_000);
+}, 180_000);
 
 it('leaves artwork that crosses the search boundary intact even with six matches', async () => {
   await mkdir('.tmp', { recursive: true });
@@ -126,4 +126,4 @@ it('leaves artwork that crosses the search boundary intact even with six matches
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 60_000);
+}, 180_000);

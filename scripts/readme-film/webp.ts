@@ -35,7 +35,39 @@ function blockDiffers(now: Buffer, shown: Buffer, part: Part, stride: number): b
   return sum > MEAN * part.width * part.height * 3;
 }
 
-/** One still .webp out of raw RGBA pixels; what is clear costs next to nothing. */
+/**
+ * Colors the clear places of a picture. The encoder smooths across a seam, and a strange color beside it shows as a thin
+ * line. So the edge of a drawn block goes on into the clear blocks around it; farther away one color stands, which costs
+ * next to nothing.
+ */
+function fillClear(pixels: Buffer, part: Part, isDrawn: (column: number, row: number) => boolean): void {
+  const copy = (toX: number, toY: number, fromX: number, fromY: number): void => { pixels.copyWithin((toY * part.width + toX) * 4, (fromY * part.width + fromX) * 4, (fromY * part.width + fromX + 1) * 4); };
+  for (let row = 0; row * BLOCK < part.height; row += 1) for (let column = 0; column * BLOCK < part.width; column += 1) {
+    if (isDrawn(column, row)) continue;
+    const left = column * BLOCK;
+    const top = row * BLOCK;
+    const right = Math.min(left + BLOCK, part.width) - 1;
+    const bottom = Math.min(top + BLOCK, part.height) - 1;
+    const far = part.width + part.height;
+    const corner = [[-1, -1], [1, -1], [-1, 1], [1, 1]].find(([x, y]) => isDrawn(column + x!, row + y!));
+    for (let y = top; y <= bottom; y += 1) for (let x = left; x <= right; x += 1) {
+      const sides = [
+        { off: isDrawn(column - 1, row) ? x - left : far, x: left - 1, y },
+        { off: isDrawn(column + 1, row) ? right - x : far, x: right + 1, y },
+        { off: isDrawn(column, row - 1) ? y - top : far, x, y: top - 1 },
+        { off: isDrawn(column, row + 1) ? bottom - y : far, x, y: bottom + 1 },
+      ];
+      const nearest = sides.reduce((best, side) => (side.off < best.off ? side : best));
+      if (nearest.off < far) copy(x, y, nearest.x, nearest.y);
+      else if (corner) copy(x, y, corner[0]! < 0 ? left - 1 : right + 1, corner[1]! < 0 ? top - 1 : bottom + 1);
+      else if (left > 0) copy(x, y, left - 1, top);
+      else if (top > 0) copy(x, y, left, top - 1);
+      else pixels.fill(128, (y * part.width + x) * 4, (y * part.width + x + 1) * 4);
+    }
+  }
+}
+
+/** One still .webp out of raw RGBA pixels. */
 function encodeStill(pixels: Buffer, { width, height }: Part, quality: number): Promise<Buffer> {
   return new Promise((done, fail) => {
     const run = spawn(process.env.FFMPEG ?? 'ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width.toString()}x${height.toString()}`, '-i', '-',
@@ -56,25 +88,24 @@ function chunk(name: string, body: Buffer): Buffer {
   return Buffer.concat(body.length % 2 === 0 ? [head, body] : [head, body, Buffer.alloc(1)]);
 }
 
-/** The picture itself out of a still file: its color, and its alpha when it has one. */
-function pictureChunks(still: Buffer): Buffer {
-  const kept: Buffer[] = [];
+/** One part of a still file: `VP8 ` is its color, `ALPH` what is see-through; nothing when the file has no such part. */
+function pictureChunk(still: Buffer, name: 'VP8 ' | 'ALPH'): Buffer {
   for (let at = 12; at + 8 <= still.length;) {
     const size = still.readUInt32LE(at + 4);
-    if (['ALPH', 'VP8 ', 'VP8L'].includes(still.toString('latin1', at, at + 4))) kept.push(chunk(still.toString('latin1', at, at + 4), still.subarray(at + 8, at + 8 + size)));
+    if (still.toString('latin1', at, at + 4) === name) return chunk(name, still.subarray(at + 8, at + 8 + size));
     at += 8 + size + (size % 2);
   }
-  return Buffer.concat(kept);
+  return Buffer.alloc(0);
 }
 
 /** Puts still pictures together as one endless clip (https://developers.google.com/speed/webp/docs/riff_container). */
-function animation({ width, height, fps }: WebpClip, frames: readonly { readonly part: Part; readonly over: boolean; readonly still: Buffer; readonly frames: number }[]): Buffer {
+function animation({ width, height, fps }: WebpClip, frames: readonly { readonly part: Part; readonly over: boolean; readonly picture: Buffer; readonly frames: number }[]): Buffer {
   const head = Buffer.alloc(10);
   head[0] = 0x12; // it moves, and it has see-through places
   head.writeUIntLE(width - 1, 4, 3);
   head.writeUIntLE(height - 1, 7, 3);
   let played = 0;
-  const pictures = frames.map(({ part, over, still, frames: count }) => {
+  const pictures = frames.map(({ part, over, picture, frames: count }) => {
     const frame = Buffer.alloc(16);
     frame.writeUIntLE(part.x / 2, 0, 3);
     frame.writeUIntLE(part.y / 2, 3, 3);
@@ -84,7 +115,7 @@ function animation({ width, height, fps }: WebpClip, frames: readonly { readonly
     played += count;
     frame.writeUIntLE(Math.round((played * 1000) / fps) - start, 12, 3);
     frame[15] = over ? 0 : 2; // laid over what stands there, or in place of it
-    return chunk('ANMF', Buffer.concat([frame, pictureChunks(still)]));
+    return chunk('ANMF', Buffer.concat([frame, picture]));
   });
   const body = Buffer.concat([Buffer.from('WEBP', 'latin1'), chunk('VP8X', head), chunk('ANIM', Buffer.alloc(6)), ...pictures]);
   const riff = Buffer.alloc(8);
@@ -118,16 +149,26 @@ export async function writeWebp(raw: Readable, target: string, clip: WebpClip): 
       const { x, y, width: w, height: h } = block(index);
       for (let row = y; row < y + h; row += 1) now.copy(shown, (row * width + x) * 4, (row * width + x) * 4, (row * width + x + w) * 4);
     }
-    // What is not drawn again is clear, but keeps its color: the encoder smooths across the seam, and black would show there.
     const pixels = Buffer.concat(Array.from({ length: part.height }, (_, row) => shown.subarray(((top + row) * width + left) * 4, ((top + row) * width + right) * 4)));
     const drawnBlocks = new Set(blocks);
-    for (let y = 0; y < part.height; y += 1) for (let x = 0; x < part.width; x += 1) {
-      if (!drawnBlocks.has(Math.floor((top + y) / BLOCK) * columns + Math.floor((left + x) / BLOCK))) pixels[(y * part.width + x) * 4 + 3] = 0;
+    const isDrawn = (column: number, row: number): boolean => column >= 0 && column < Math.ceil(part.width / BLOCK)
+      && drawnBlocks.has((top / BLOCK + row) * columns + left / BLOCK + column);
+    const over = blocks.length < Math.ceil(part.width / BLOCK) * Math.ceil(part.height / BLOCK);
+    // Color and see-through places are encoded one by one, because the encoder paints over the color of a clear place.
+    const mask = Buffer.alloc(over ? pixels.length : 0);
+    if (over) {
+      for (let y = 0; y < part.height; y += 1) for (let x = 0; x < part.width; x += 1) {
+        const alpha = (y * part.width + x) * 4 + 3;
+        if (isDrawn(Math.floor(x / BLOCK), Math.floor(y / BLOCK))) mask[alpha] = pixels[alpha]!;
+      }
+      fillClear(pixels, part, isDrawn);
     }
-    const picture = encodeStill(pixels, part, sharpness);
+    const color = encodeStill(pixels, part, sharpness);
+    const picture = Promise.all([over ? encodeStill(mask, part, 0) : color, color])
+      .then(([clear, still]) => Buffer.concat([pictureChunk(clear, 'ALPH'), pictureChunk(still, 'VP8 ')]));
     const settled: Promise<unknown> = picture.catch(() => undefined).then(() => running.delete(settled));
     running.add(settled);
-    return { part, over: blocks.length * BLOCK * BLOCK < part.width * part.height, picture, frames: 1 };
+    return { part, over, picture, frames: 1 };
   };
 
   const take = async (now: Buffer): Promise<void> => {
@@ -139,7 +180,7 @@ export async function writeWebp(raw: Readable, target: string, clip: WebpClip): 
     if (changed.length === 0) { drawn.at(-1)!.frames += 1; return; }
     changed.sort((a, b) => a - b);
     for (const index of changed) rough[index] = moving ? 1 : 0;
-    drawn.push(draw(now, changed, moving ? quality * 0.75 : quality));
+    drawn.push(draw(now, changed, moving ? quality * 0.45 : quality));
     if (running.size >= 8) await Promise.race(running);
   };
 
@@ -156,5 +197,5 @@ export async function writeWebp(raw: Readable, target: string, clip: WebpClip): 
     }
   }
   if (drawn.length === 0) throw new Error('The clip has no frames.');
-  await writeFile(target, animation(clip, await Promise.all(drawn.map(async ({ part, over, picture, frames }) => ({ part, over, frames, still: await picture })))));
+  await writeFile(target, animation(clip, await Promise.all(drawn.map(async ({ part, over, picture, frames }) => ({ part, over, frames, picture: await picture })))));
 }

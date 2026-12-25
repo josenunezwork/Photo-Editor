@@ -32,12 +32,14 @@ return to it. Bookmarks last as long as the photo stays open.
 
 ## Do the same steps on other photos
 
-1. Press **Record** above the list, work, then press **Stop**. Or, for steps you already did, press **Save These Steps…** and choose
-   the first and the last one. Give them a name.
-2. Open the project with the other photos and choose **Apply Recorded Steps…** in its **⋯** menu.
+1. Press **Record** above the list, make the edit, and press **Stop**. Look through the steps, give them a name and save them.
+2. Open the project with the other photos and choose **Project options ▸ Run Automation…**.
 
-Not every step can be repeated: a brush stroke belongs to one photo. If there is such a step in the middle, choose a part of the
-list without it. To run saved steps on a folder without opening the app, see [Automations](automations.md).
+**Steps you already did** without recording: press **Save These Steps…** and choose the first and the last one. In a project,
+**Project options ▸ Apply Recorded Steps…** repeats them.
+
+Not every step can be repeated: a brush stroke belongs to one photo. The app says which ones cannot.
+[Repeat your steps on other photos](automations.md) has the details, also for a folder without opening the app.
 
 ## How long it lasts
 

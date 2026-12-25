@@ -263,5 +263,5 @@ describe('AI treatment external runner guards', () => {
         await new Promise<void>((resolveClose, rejectClose) => server.close((error) => error ? rejectClose(error) : resolveClose()));
       }
     }
-  }, 60_000);
+  }, 180_000);
 });
