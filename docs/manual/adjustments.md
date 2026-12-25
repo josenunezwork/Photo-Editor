@@ -96,7 +96,7 @@ Only a handful of actions turn live nodes into flat pixels, and each of them tel
   into pixels."* alongside any masks and layer styles being flattened.
 - **Image > Flatten Image** — same pattern: *"This captures the current composite from N visible
   layers, including … live effect …, as pixels."*
-- **Layer > Arrange > Stamp Visible** — writes the current composite into a new raster layer.
+- **Layer > Merge > Stamp Visible** — writes the current composite into a new raster layer.
 - **Export** — **Quick Export**, **Quick Export PNG**, **Export Image…** (PNG, JPEG, WebP, AVIF where the browser
   supports it, TIFF, BMP, PDF), and **File ▸ Export Layered File** (PSD, OpenRaster) all write
   rendered pixels. The nodes remain in the open document. **Save Project As…** is *not* an export: it
@@ -735,9 +735,9 @@ After**. The left side is labeled **Before** and the right side **After**. Drag 
 divider, or focus it and use Arrow keys (1%), Shift+Arrow (10%), or Home/End. Hold **`\`** for a
 momentary full-canvas Before peek, or hold **`Shift+\`** to peek without the selected adjustment. Escape leaves comparison.
 
-"Before" here is not the imported original. Paint, fill, crop, liquify,
-text, masks, transforms, visibility, opacity, and blend modes are present on both sides. Only enabled
-effect stacks, adjustment layers, and layer styles are bypassed.
+For a photo you opened from an image file, **Before** is that photo as it was opened. For any other document it is the
+same document without its effects, adjustment layers and layer styles. See
+[What "Before" means here](canvas-and-view.md#what-before-means-here). **`Shift+\`** always leaves out one adjustment only.
 
 ---
 

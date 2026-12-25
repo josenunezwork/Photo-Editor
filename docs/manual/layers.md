@@ -624,6 +624,14 @@ onto another layer to copy it in document coordinates, replacing an existing mas
 Undo restores the destination’s original mask and properties in one step. The **Copy Mask…**
 controls offer the same action without dragging, with keyboard-accessible destination selection.
 
+### The other rows of Layer ▸ Masks
+
+- **Mask to Selection**, **Add Mask to Selection**, **Subtract Mask from Selection** and **Intersect Mask with Selection**
+  do what Ctrl/Cmd-clicking the thumbnail does.
+- **Copy Mask**, then **Paste Mask** on another layer; **Copy Mask to Layer…** does both in one step.
+- **Feather Mask…** and **Mask Density…** ask for one figure and keep it live, as in **Mask Properties**.
+- **Show Mask Alone** and **Show Mask Overlay** are the two mask views above.
+
 ### Disabling, applying, deleting
 
 These rows appear once the layer has a mask; without one the menu lists the ways to add it.
@@ -838,9 +846,27 @@ styles, or stack position, use **File ▸ Replace Contents…**, described under
 single color channel, see the Channels panel in
 [Color management](color-management.md#the-channels-panel-pro).
 
+## Put a layer behind something in the photo
+
+**Put Behind…** lets a person, a product or a tree in the photo stand in front of a layer above it, such as words
+behind a person's head.
+
+1. Place the words, picture or shape over the photo and select its layer.
+2. Choose **Layer ▸ Put Behind…**, or the same row when you right-click the layer or the photo.
+3. Press what should stand in front. **Esc** stops.
+4. To let a second thing stand in front too, choose **Put Behind…** again and press it.
+
+The layer goes into a group named *Behind: …*, whose mask holds back what stands in front. Move, resize or edit the
+layer inside the group and it stays behind. Each use is one Undo step, and the thing is found on this device.
+
+- Press the middle of a thing that stands out. On a bare wall it says *Nothing stands out there* and changes nothing.
+- The mask stays where the thing was. If you move the photo itself, undo and put the layer behind again.
+- It is dimmed for an adjustment, a locked, hidden or clipped layer, and when nothing lies below the layer.
+- A wrong edge is mended like any mask: select the group and paint on its mask (see [Editing a mask](#editing-a-mask)).
+
 ## Merging, stamping, and photographic merges
 
-**Merge Down** (**Cmd/Ctrl+E**, **Layer ▸ Merge Down**, or **Merge Down** in a row's context menu)
+**Merge Down** (**Cmd/Ctrl+E**, **Layer ▸ Merge ▸ Merge Down**, or **Merge Down** in a row's context menu)
 rasterizes the visible composite of the active layer and the same-level layer below it into a new
 layer named `<lower layer name> merged` (a lower layer already named that way keeps its name). It asks first, and the confirmation states exactly what is
 being baked, for example: "Merge "Type" down into "Sky"? The current visible composite of the two
@@ -853,23 +879,27 @@ Merge Down refuses, with a named reason, when:
 - there is nothing at the same level beneath it — "No same-level layer below";
 - the layer beneath is a group — "Layer below is a group".
 
-**Merge Layers** (**Layer ▸ Merge Layers**, or **Merge 3 Selected Layers** in a row's context menu) turns
+**Merge Layers** (**Layer ▸ Merge ▸ Merge Layers**, or **Merge 3 Selected Layers** in a row's context menu) turns
 the selected layers into one, at the top one's place. With one group selected it reads **Merge Group**.
 **Cmd/Ctrl+E** does this whenever several layers or a group are selected. A single base with layers
 clipped to it, or a group, keeps its blend mode, opacity and Blend If on the merged layer. Hidden
 layers in the set are left out, and the message says so; it also says when the photo looks different,
 which happens when a blend mode or adjustment had been reaching layers that were not merged.
 
-**Merge Visible** (**Layer ▸ Merge Visible**, or the context menu) turns everything showing into one layer
+**Merge Visible** (**Layer ▸ Merge ▸ Merge Visible**, or the context menu) turns everything showing into one layer
 without changing how the photo looks, and keeps hidden layers where they are. Photoshop's
 **Shift+Cmd/Ctrl+E** is **Export Image** here, so Merge Visible has no key.
 
 Neither asks first. Each is one History step. Both refuse a locked layer by name.
 
-**Stamp Visible** (**Layer ▸ Arrange ▸ Stamp Visible** (Pro menu; Search Commands in Essentials), or **Stamp Visible** in the context menu) creates a new
+**Stamp Visible** (**Layer ▸ Merge ▸ Stamp Visible**, **Alt+Shift+Cmd/Ctrl+E**, or **Stamp Visible** in the context menu) creates a new
 raster layer from the current visible composite while leaving every source layer, live effect, mask,
 style, and hidden layer intact. It is disabled with "Show at least one layer first" when nothing is
 visible.
+
+**Stamp Selected Layers** (**Layer ▸ Merge ▸ Stamp Selected Layers**, **Alt+Cmd/Ctrl+E**) does the same for the
+selected layers alone: they stay, locked ones too, and one new layer above them shows what they show together. Use it to
+retouch or export a few layers as one. Hidden layers are left out.
 
 **Photographic merges** combine 2–8 visible raster inputs. The existing immediate menu paths are:
 
@@ -909,14 +939,18 @@ existing photographic code; if it cannot load, nothing changes.
   **Show only this layer**. Solo shows any clipping base needed by the selected layer or its parent groups.
   **Show all layers** restores everything.
 - Press a row's eye or lock and drag along the column to change several rows.
-- **Lock** is the padlock button on the **Layer tools** row, **Layer ▸ Visibility & Locking ▸ Lock Layer** / **Unlock Layer**, or
+- **Lock** is the padlock button on the **Layer tools** row, **Layer ▸ Visibility, Lock & Label ▸ Lock Layer** / **Unlock Layer**, or
   **Lock** / **Unlock** in the context menu. A locked layer cannot be painted, transformed, cropped,
   fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say
   things like "Select an unlocked pixel layer to paint."
+- **Lock Transparent Pixels** (`/`, the button beside the padlock, or **Layer ▸ Visibility, Lock & Label**) lets you
+  recolor what is on a pixel layer without painting past its edge. Brush, Pencil, Clone and the fills change color
+  and leave clear areas clear; the Eraser paints the background color instead. Gradient, Healing Brush, Blur / Sharpen,
+  Smudge and Liquify refuse such a layer. `/` again unlocks it. Text, shapes and Smart Objects have no such lock.
 - Both visibility and lock are set-aware: with several rows selected the row controls are named
   *Hide 3 selected layers* / *Lock 3 selected layers*, the context menu reads **Hide 3 Selected
   Layers** / **Lock 3 Selected Layers**. Locking the set is one history step.
-- **Color labels** are set from **Layer ▸ Labels** or the **Labels** submenu of the row context
+- **Color labels** are set from **Layer ▸ Visibility, Lock & Label** or the **Labels** submenu of the row context
   menu (each with its color, and a ✓ on the current one; with several rows selected the submenu reads
   **Label 3 Selected Layers**). The eight values are
   None, Red, Orange, Yellow, Green, Blue, Purple, and Gray. Choosing a color label applies it to

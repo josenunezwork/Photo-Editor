@@ -42,7 +42,7 @@ See [Documents, tabs, and file formats](documents-and-files.md),
 **Expected result:** the canvas updates immediately, the Adjust panel shows a live node, and native
 Undo remains available.
 
-**Boundary:** **Layer ▸ Arrange ▸ Stamp Visible**, merge/flatten commands, photo actions, and exports write
+**Boundary:** **Layer ▸ Merge ▸ Stamp Visible**, merge/flatten commands, photo actions, and exports write
 rendered pixels. They are not equivalent when the desired result is an editable adjustment.
 
 See [Non-destructive adjustments](adjustments.md),
@@ -54,16 +54,15 @@ See [Non-destructive adjustments](adjustments.md),
 
 1. Select an unlocked pixel layer.
 2. Press `J` or choose **Healing Brush**.
-3. With a brush no larger than 32 px, click the blemish once. **Spot Heal** chooses one bounded local
-   source for that click.
-4. When you need a specific texture—or use a larger brush—Alt/Option-click a source, then click the
-   target.
+3. Make the ring about as large as the blemish, up to 384 px, and click it once. The whole spot goes, with its soft edge.
+4. Drag along a scratch to take it off in one stroke.
+5. When you need a specific texture, Alt/Option-click it first, then paint over the blemish.
 
 **Expected result:** the repair becomes one **Healing brush** History entry. The sampled texture is
 combined with the tone around the target.
 
-**Boundary:** automatic source selection is one bounded spot per click, not a drag-to-heal gesture.
-Healing refuses a locked or non-raster target, mask editing and Quick Mask. A straightened, turned or resized photo heals
+**Boundary:** where nothing nearby fits, the photo stays as it is and a notice suggests **Clone** or
+**Content-Aware Fill**. Healing refuses a locked or non-raster target, mask editing and Quick Mask. A straightened, turned or resized photo heals
 like any other.
 
 See [Painting, filling, and retouching](painting.md).
@@ -81,7 +80,8 @@ See [Painting, filling, and retouching](painting.md).
 **Expected result:** a mask on the photo, a **White Background** layer and a **Shadow** layer, in one **Make Shop-Ready**
 History step.
 
-**Boundary:** it works on one visible photo layer without a mask. For whole folders, see
+**Boundary:** it works on one visible photo layer without a mask. For all photos of a project at once, see
+[Make a whole project shop-ready](project-hub.md#make-a-whole-project-shop-ready); for folders from the command line,
 [Prepare a shop catalog](catalogue.md).
 
 ## Create wrapped, editable text

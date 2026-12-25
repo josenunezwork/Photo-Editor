@@ -382,7 +382,7 @@ the canvas backdrop.
 
 ## Before/After effects comparison
 
-This is a way to judge live, non-destructive work against the same document with that work bypassed.
+See what your edits did to the photo, side by side or with one held key.
 
 ### Turning it on
 
@@ -396,13 +396,17 @@ This is a way to judge live, non-destructive work against the same document with
 
 ### What "Before" means here
 
-It is precise, not nostalgic. It is **not** the file you imported. The app describes the bypass in
-its own status text:
+For a photo you opened from an image file, **Before** is that photo **as it was opened**, without any of your edits:
+painting, healing, text and layers too. It is laid through every crop, turn and resize since, so both sides line up. To
+compare with a later moment, right-click a step in **History** and choose **Show as Before**.
+
+A project file, a project photo with saved edits, a new canvas and a file that can no longer be read have no opened photo
+to show. There Before is the document without its live effects, and the status text says so:
 
 > Before leaves out \<n effects · n styles\>. Pixel edits, masks, transforms, opacity,
 > visibility, and blending remain visible.
 
-Only enabled, actually-contributing **effect nodes, adjustment layers, and layer styles** are
+In that case only enabled, actually-contributing **effect nodes, adjustment layers, and layer styles** are
 bypassed. Paint, fill, crop, liquify, text, masks, transforms, layer visibility, opacity, and blend
 modes are present on both sides.
 
@@ -444,7 +448,8 @@ The status bar mirrors the state as **Before 50% · After**, or as **Before** du
   cheap; the cached capture is keyed to the document revision, viewport, and canvas size, so an edit
   invalidates it correctly.
 - The entry is disabled when there is nothing to compare: *Open or create a document before comparing
-  effects*, or *Add or enable an effect, layer style, or adjustment layer to compare*. Once the
+  effects*, *Nothing has changed since the photo was opened*, or *Add or enable an effect, layer style, or adjustment
+  layer to compare*. Once the
   comparison is on, the exit is never disabled, even if the last eligible effect is removed while it
   is open — in that case the control's description becomes *Return to the current After view.*
 - Releasing the peek also happens automatically if the window loses focus or the tab is hidden, so a

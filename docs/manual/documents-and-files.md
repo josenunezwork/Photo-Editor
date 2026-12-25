@@ -321,7 +321,7 @@ close several tabs close them one at a time, each with its own question when it 
 with its own History and no link to the original's file or project. **File ▸ Duplicate Document** does the same for
 the open document. **Show in “&lt;project&gt;”** opens the project at that photo.
 
-**File ▸ Close All Photos** closes every open photo. It asks about the unsaved ones first, one at a time; **Cancel** leaves that
+**File ▸ Close All Photos** closes every open photo. It asks about the unsaved ones first, one at a time, or takes **Save All and Close** for all of them; **Cancel** leaves that
 photo and the rest open.
 
 A dirty tab raises the **Close Photo** dialog: *“&lt;title&gt;” has unsaved changes. They will be

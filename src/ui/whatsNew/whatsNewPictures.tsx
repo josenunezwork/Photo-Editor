@@ -145,28 +145,28 @@ export const DragOutPicture = () => (
   </>
 );
 
-const LEAF = 'M0 24C0 9 10 0 30 0c0 18-9 28-24 28M0 34C2 22 8 14 18 9';
-export const SharpPicture = () => (
+/** A word whose middle a person covers. */
+export const PutBehindPicture = () => (
   <>
-    <path d={LEAF} transform="translate(22 40) scale(.72)" />
-    <path d="M52 52h12m-4-4 4 4-4 4" />
-    <Part at={0.2} lasts={1.3} move="grow">
-      <path d={LEAF} strokeWidth={0.5} transform="translate(86 16) scale(2.05)" {...MARK} />
-      <rect height={76} rx={1} strokeDasharray="2.5 4" width={70} x={82} y={12} />
-      {[[82, 12], [152, 12], [82, 88], [152, 88]].map(([x, y]) => <rect height={6} key={`${x!.toString()} ${y!.toString()}`} rx={1} width={6} x={x! - 3} y={y! - 3} {...PAPER} />)}
-    </Part>
+    <Photo h={84} hasSun={false} w={128} x={24} y={10} />
+    <Part at={0.2} dx={-26} lasts={1.4}><path d="M42 30h22M53 30v26M74 30v26h20M74 43h16M106 30l22 26M128 30l-22 26" strokeWidth={5} {...MARK} /></Part>
+    <path d="M62 94c0-20 8-28 24-28s24 8 24 28z" {...PAPER} /><path d="M62 94c0-20 8-28 24-28s24 8 24 28z" {...TINT} />
+    <circle cx={86} cy={48} r={15} {...PAPER} /><circle cx={86} cy={48} r={15} {...TINT} />
   </>
 );
 
-export const SearchPicture = () => (
+/** One photo, six ways. */
+export const AllFiltersPicture = () => (
   <>
-    <rect height={22} rx={6} width={124} x={26} y={12} />
-    <circle cx={38} cy={22} r={4} /><path d="M41 25l3 3" />
-    <Drawn at={0.1} d="M52 23h15" lasts={0.6} width={2.4} /><Drawn at={0.6} d="M74 23h22" lasts={0.7} width={2.4} />
-    <Part at={1.2} dy={-6} lasts={0.7}><Part at={1.2} lasts={0.7} move="show">
-      <rect height={18} rx={5} width={124} x={26} y={42} {...MARK_TINT} /><circle cx={38} cy={51} r={4} {...MARK} /><path d="M38 47v8" {...MARK} /><path d="M52 51h46" {...MARK} />
-    </Part></Part>
-    <Part at={1.45} dy={-6} lasts={0.7}><Part at={1.45} lasts={0.7} move="show"><circle cx={38} cy={71} r={4} /><path d="M52 71h32" /><circle cx={38} cy={88} r={4} /><path d="M52 88h40" /></Part></Part>
+    {[0, 1, 2, 3, 4, 5].map((index) => {
+      const x = 20 + (index % 3) * 48, y = index < 3 ? 14 : 56;
+      return (
+        <g key={index}>
+          <Photo h={34} w={40} x={x} y={y} />
+          <Part at={0.2 + index * 0.2} lasts={0.6} move="show"><rect height={34} rx={5} width={40} x={x} y={y} {...(index === 4 ? MARK_TINT : { fill: 'currentColor', fillOpacity: 0.05 * index })} /></Part>
+        </g>
+      );
+    })}
   </>
 );
 
