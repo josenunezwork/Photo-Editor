@@ -18,6 +18,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, isDefaultBlendIf, layerSourceSize, type Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 import { DocumentFileRefusal } from './documentFileRefusal';
+import { readOpenRasterPngInfo, type OpenRasterPngInfo } from './openRasterPngInfo';
 import { assertGroupNestingReadable, documentFileRefusalCopy, MAX_FILE_GROUP_NESTING } from './documentFileRefusalCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -48,7 +49,6 @@ const STACK_PATH = 'stack.xml';
 const MERGED_IMAGE_PATH = 'mergedimage.png';
 const THUMBNAIL_PATH = 'Thumbnails/thumbnail.png';
 const ZIP_EPOCH = new Date('2000-01-01T00:00:00.000Z');
-const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const MAX_ORA_STACK_DEPTH = MAX_FILE_GROUP_NESTING;
 const ARCHIVE_LABEL = 'OpenRaster ZIP archive';
 const MAX_ORA_XML_ELEMENTS = 16_384;
@@ -62,14 +62,6 @@ export interface OpenRasterWarning {
   message: string;
   path?: string;
   severity: OpenRasterWarningSeverity;
-}
-
-export interface OpenRasterPngInfo {
-  bitDepth: number;
-  colorType: number;
-  height: number;
-  interlace: number;
-  width: number;
 }
 
 interface OpenRasterNodeBase {
@@ -643,35 +635,6 @@ export function openRasterWarningSummary(warnings: readonly OpenRasterWarning[])
   const lead = warnings.find((warning) => warning.severity === 'lossy') ?? warnings[0];
 
   return warningSummaryLine(lead.message, warnings.length - 1);
-}
-
-export function readOpenRasterPngInfo(bytes: Uint8Array, label = 'PNG'): OpenRasterPngInfo {
-  if (bytes.byteLength < 29 || !PNG_SIGNATURE.every((value, index) => bytes[index] === value)) {
-    throw new Error(`${label} is not a valid PNG file.`);
-  }
-
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const ihdrLength = view.getUint32(8, false);
-  const chunkName = String.fromCharCode(bytes[12] ?? 0, bytes[13] ?? 0, bytes[14] ?? 0, bytes[15] ?? 0);
-
-  if (ihdrLength !== 13 || chunkName !== 'IHDR') {
-    throw new Error(`${label} is missing its PNG IHDR header.`);
-  }
-
-  const width = view.getUint32(16, false);
-  const height = view.getUint32(20, false);
-
-  if (width === 0 || height === 0) {
-    throw new Error(`${label} has invalid zero-sized PNG dimensions.`);
-  }
-
-  return {
-    bitDepth: bytes[24] ?? 0,
-    colorType: bytes[25] ?? 0,
-    height,
-    interlace: bytes[28] ?? 0,
-    width,
-  };
 }
 
 /**

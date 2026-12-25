@@ -2,6 +2,8 @@ export const INSPECTOR_TEXT_COPY = {
   content: 'Text',
   editOnCanvas: 'Edit on Canvas',
   moreType: 'More type settings',
+  more: 'More',
+  moreHolds: 'Spacing, adjustments, position',
   letters: 'Letters',
   paragraph: 'Paragraph',
   box: 'Text box',

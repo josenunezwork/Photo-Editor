@@ -18,7 +18,6 @@ import { MAX_ARCHIVE_COMPRESSED_BYTES, assertArchiveCompressedSize } from '@/lib
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { ADJUSTMENT_AREA_PROJECT_VERSION, documentWithProjectSelection, parseGimpshopProject } from '@/lib/project/gimpshop';
-import { parseOpenRasterFile } from '@/lib/project/openRaster';
 
 import { readCaptureMetadata } from './captureMetadata';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
@@ -130,7 +129,7 @@ export async function readHandleMeta(
       };
     }
     case 'openraster': {
-      const parsed = await parseOpenRasterFile(file);
+      const parsed = await (await import('@/lib/project/openRaster')).parseOpenRasterFile(file);
       const mergedBytes = parsed.files[OPEN_RASTER_MERGED_IMAGE_PATH];
       return {
         title,
@@ -367,7 +366,7 @@ async function readGimpshopSnapshot(file: File): Promise<SnapshotDecode> {
 }
 
 async function readOpenRasterSnapshot(file: File): Promise<SnapshotDecode> {
-  const parsed = await parseOpenRasterFile(file);
+  const parsed = await (await import('@/lib/project/openRaster')).parseOpenRasterFile(file);
   const layerPixels = new Map<string, PixelBuffer>();
 
   for (const [layerId, assetPath] of Object.entries(parsed.layerAssets)) {

@@ -84,8 +84,8 @@ function selectionStatusHint(tool: SelectionToolId, context: StatusHintContext, 
 
   if (tool === 'magneticLasso') {
     return context.hasSelection
-      ? 'Click along an edge, Enter closes; ' + startWith
-      : 'Click edge-snapping anchors; Backspace undoes one, Enter closes, Esc cancels.';
+      ? 'Click an edge and follow it, Enter closes; ' + startWith
+      : 'Click an edge, then follow it; a click adds a point, Backspace undoes one, Enter closes, Esc cancels.';
   }
 
   if (tool === 'lasso' && context.lassoMode === 'polygon') {
