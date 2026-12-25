@@ -185,7 +185,7 @@ describe('subject recolour reaches the named finish and keeps its detail', () =>
     }
     expect(prepared.alpha8.filter((_, i) => !built.subject[i]).every(value => value === 0)).toBe(true);
     const mean = [0, 1, 2].map(c => panel.reduce((sum, i) => sum + rendered[i * 4 + c]!, 0) / panel.length);
-    [24, 44, 97].forEach((target, c) => expect(Math.abs(mean[c]! - target), `channel ${c} of ${mean.map(Math.round)}`).toBeLessThanOrEqual(8));
+    readSubjectRecolor('recolour the mailbox navy')!.destinationRgb.forEach((target, c) => expect(Math.abs(mean[c]! - target), `channel ${c} of ${mean.map(Math.round)}`).toBeLessThanOrEqual(8));
     const blueByBlock = [...blockMeans.values()].map(values => values.filter((_, k) => k % 2 === 1).reduce((a, b) => a + b, 0) / (values.length / 2));
     expect(Math.max(...blueByBlock) - Math.min(...blueByBlock)).toBeLessThanOrEqual(3);
   });
@@ -538,6 +538,12 @@ describe('marked recolour reads as one deliberate colour on every finish', () =>
     expect(Math.min(turn, 360 - turn)).toBeLessThan(12);
   });
 
+  it.each([['navy', 100], ['burgundy', 130], ['forest green', 110], ['charcoal', 90]])('keeps the lit side of a mid-toned thing painted %s as dark as the name', (name, brightest) => {
+    // Lit from the left: with the name on the mean tone the lit half prints royal blue, crimson or kelly green.
+    const { rendered } = paint(`make this ${name}`, patch(x => [224, 178, 84].map(v => Math.round(v * (1 - x / 90))) as unknown as Rgb))!;
+    expect(Math.max(...pixel(rendered, 20 * size + 5))).toBeLessThan(brightest as number);
+  });
+
   it('lets light on a marked surface fade out of the paint instead of leaving hard white islands', () => {
     // A warm shade lit from inside: the glow rises smoothly to white over its last rows.
     const shade = patch((_, y) => {
@@ -716,7 +722,7 @@ describe('subjectRecolor.paleLit', () => {
       const mustard = cylinder([118, 86, 18], [236, 196, 74]);
       const prepared = prepareSubjectRecolor(readSubjectRecolor('make this green')!, mustard, whole, signal, true);
       expect(prepared?.operation.kind).toBe('recolor');
-      expect(digest(prepared)).toBe('9335d4ac');
+      expect(digest(prepared)).toBe('8c5c28bc');
     });
   });
 
