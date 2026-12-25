@@ -47,3 +47,24 @@ export function useLibraryThumbnail(value: string | null | undefined): LibraryTh
 export function useLibraryThumbnailSource(value: string | null | undefined): string | null {
   return useLibraryThumbnail(value).source;
 }
+
+/**
+ * `next` once it can be drawn, and until then the picture `subject` had before, so a photo that changes is never blank
+ * in between. Another subject starts afresh: one photo's picture never stands in for another's.
+ */
+export function useSteadyPicture(subject: string, next: string | null, pending: boolean): string | null {
+  const [shown, setShown] = useState({ subject, source: next });
+  const before = shown.subject === subject ? shown.source : null;
+  useEffect(() => {
+    if (next === null || next === before) return;
+    let active = true;
+    const show = () => { if (active) setShown({ subject, source: next }); };
+    const picture = new Image();
+    picture.src = next;
+    // One that cannot be decoded is shown all the same, and fails where it always did.
+    if (before === null || typeof picture.decode !== 'function') show();
+    else picture.decode().then(show, show);
+    return () => { active = false; };
+  }, [subject, next, before]);
+  return before === null || (next === null && !pending) ? next : before;
+}

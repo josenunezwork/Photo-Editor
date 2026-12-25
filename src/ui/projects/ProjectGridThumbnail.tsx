@@ -13,7 +13,7 @@ import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/stor
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { useLibraryThumbnail } from './useLibraryThumbnailSource';
+import { useLibraryThumbnail, useSteadyPicture } from './useLibraryThumbnailSource';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 interface ThumbnailWatch { visible: (visible: boolean) => void; resized: () => void }
@@ -83,7 +83,8 @@ export function ProjectGridThumbnail({
   const durable = stored.source;
   const waitingForDurable = stored.pending;
   const activeSharp = !preview && cacheKey && sharp?.key === cacheKey ? sharp.url : null;
-  const source = preview ?? activeSharp ?? cached ?? durable;
+  const newest = preview ?? activeSharp ?? cached ?? durable;
+  const source = useSteadyPicture(photo.id, newest, waitingForDurable);
   const host = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
   // Not state: a render per loaded picture is a page commit for every tile that scrolls in, and nothing drawn reads it.
@@ -171,7 +172,8 @@ export function ProjectGridThumbnail({
           onLoad={event => {
             const loadedImage = event.currentTarget;
             // Other project refs can share this immutable source but hold an older durable derivative.
-            if (!preview && source && loadedImage.currentSrc === source && isBoundedLocalLibraryThumbnail(source)) {
+            // Nor may the picture from before this photo's change be kept as the changed one.
+            if (!preview && source && source === newest && loadedImage.currentSrc === source && isBoundedLocalLibraryThumbnail(source)) {
               writeCachedProjectThumbnail(photo, Math.max(loadedImage.naturalWidth, loadedImage.naturalHeight), source);
             }
             loaded.current = true;
