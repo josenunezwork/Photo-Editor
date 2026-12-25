@@ -94,11 +94,13 @@ import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/clon
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import {
-  drawLassoDragOverlay,
-  drawMagneticLassoDragOverlay,
-  drawMarqueeDragOverlay,
-  drawSelectionCarryReadout,
-} from './overlay/selectionDragOverlay';
+  applySelectionEdit, BoundedRegionPixelOpIntegrityError, brushStampOptions, clearPendingStrokeBounds,
+  commitBoundedRegionPixelOpTransaction, contextReopenAvailable, createCompatibleRegionTileDiffCommandParts,
+  drawLassoDragOverlay, drawMagneticLassoDragOverlay, drawMarqueeDragOverlay, drawSelectionCarryReadout,
+  fullLayerHistoryBytes, healReadableLayer, loadCanvasEditing, planRegionTileHistory, rasterizeQuickMaskTint,
+  refreshQuickMaskTintRegion, regionTileRects, reopenContextFromSources, restoreContextFromCheckpoint,
+  strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect,
+} from '@/ui/canvas/lazyCanvasEditing';
 import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
 import { rendererFirstUse } from '@/engine/rendererFirstUse';
 import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
@@ -135,7 +137,7 @@ import {
   engineInitFailureState,
   type EngineErrorState,
 } from './engineErrorCopy';
-import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
+import type { ContextReopenOutcome, ContextReopenRequest } from './contextRestoreApply';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
 import type { PreparedContextReopen } from './hooks/contextRestoreSource';
@@ -277,8 +279,7 @@ import {
 } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushRingMetrics, brushInHand, brushRingMark } from '@/lib/shell/brushCursorRing';
-import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
-import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
+import type { QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, numberText } from '@/lib/shell/copyFormat';
 import { prepareRemoveBackgroundReview } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
@@ -452,11 +453,7 @@ import {
   type TransformCorners,
 } from './geometry/rectTransform';
 import { eraseCoverageForTarget } from './pixelOps/coverage';
-import { healReadableLayer } from './pixelOps/healTurnedLayer';
-import { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, planRegionTileHistory, regionTileRects, type PixelRegionRect, type RegionTileDiff, type RegionTileHistoryPlan } from './pixelOps/regionTileHistory';
-import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
-import { applySelectionEdit } from './pixelOps/selectionEdit';
-import { brushStampOptions } from './pixelOps/strokeSamples';
+import type { PixelRegionRect, RegionTileDiff, RegionTileHistoryPlan } from './pixelOps/regionTileHistory';
 import { createTransientGpuTrimController, type TransientGpuTrimController } from './transientGpuTrim';
 import { copyLayerPixelsForCut } from './snapshot/cutClipboard';
 import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
@@ -861,7 +858,7 @@ export function CanvasView() {
   const initializeRendererRef = useRef<((module: typeof import('@/engine/Compositor')) => void) | null>(null);
   const rendererFirstUseRef = useRef<ReturnType<typeof rendererFirstUse<typeof import('@/engine/Compositor')>> | null>(null);
   rendererFirstUseRef.current ??= rendererFirstUse(
-    () => import('@/engine/Compositor'),
+    async () => (await Promise.all([import('@/engine/Compositor'), loadCanvasEditing()]))[0],
     module => {
       initializeRendererRef.current?.(module);
       if (!compositorRef.current || !useEditorStore.getState().resourceBridge || renderHaltedRef.current) throw new Error(rendererFirstUseFailure);
