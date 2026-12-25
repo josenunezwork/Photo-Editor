@@ -24,7 +24,10 @@ import { pixelArt } from '@/lib/pixelOps/pixelArt';
 import { equalize } from '@/lib/pixelOps/equalize';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { booleanParam, enumParam, numberParam } from './wholeLayerFilterParamReaders';
-import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
+import { PHOTO_NOISE_METHOD, RETINEX_PREVIEW_METHOD } from './wholeLayerFilterWorkerProtocol';
+
+/** Even Out Lighting's surrounds, in pixels of the full photo. */
+const RETINEX_SCALES = [15, 80, 250];
 
 /**
  * The pure pixel kernels for the 22 whole-layer photo actions. **This module runs inside the
@@ -171,8 +174,7 @@ export const WHOLE_LAYER_FILTERS = {
   },
   retinexImage: {
     process: (img, p) => multiScaleRetinex(img, {
-      // A dialog's preview runs on a reduced photo, where the same surround is fewer pixels.
-      scales: [15, 80, 250].map((sigma) => sigma * (typeof p.previewShare === 'number' ? p.previewShare : 1)),
+      scales: RETINEX_SCALES,
       alpha: numberParam(p, 'alpha'),
       beta: numberParam(p, 'beta'),
       clip: numberParam(p, 'clip'),
@@ -273,8 +275,19 @@ export const PHOTO_NOISE_FILTER: WholeLayerFilterSpec = {
   }),
 };
 
+/** Even Out Lighting for a dialog's preview: in a reduced photo the same surround is fewer pixels. */
+const RETINEX_PREVIEW_FILTER: WholeLayerFilterSpec = {
+  process: (img, p) => multiScaleRetinex(img, {
+    scales: RETINEX_SCALES.map((sigma) => sigma * numberParam(p, 'previewShare')),
+    alpha: numberParam(p, 'alpha'),
+    beta: numberParam(p, 'beta'),
+    clip: numberParam(p, 'clip'),
+  }),
+};
+
 /** The kernel behind a worker request, or undefined for a name this worker does not know. */
 export function workerFilterSpec(method: string): WholeLayerFilterSpec | undefined {
   if (method === PHOTO_NOISE_METHOD) return PHOTO_NOISE_FILTER;
+  if (method === RETINEX_PREVIEW_METHOD) return RETINEX_PREVIEW_FILTER;
   return (WHOLE_LAYER_FILTERS as Record<string, WholeLayerFilterSpec | undefined>)[method];
 }

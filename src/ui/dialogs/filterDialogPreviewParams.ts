@@ -1,6 +1,7 @@
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { ensureLinearEncodeBytesSteps, linearToSrgbByteFast } from '@/lib/bilinearResample';
 import { srgbToLinearChannel } from '@/lib/color/color';
+import { RETINEX_PREVIEW_METHOD } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol';
 import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFilterResolvedParams';
 
 interface SpatialParamScaleRule {
@@ -118,6 +119,11 @@ export function scaleFilterPreviewParams(
     scaled[rule.name] = rule.integer ? Math.round(clamped) : Number(clamped.toFixed(3));
   }
   return scaled;
+}
+
+/** The worker's method for a preview with these scaled settings; its own one where the kernel must know the reduction. */
+export function previewWorkerMethod(method: string, scaled: EditorCommandParameters): string {
+  return method === 'retinexImage' && scaled.previewShare !== undefined ? RETINEX_PREVIEW_METHOD : method;
 }
 
 /**
