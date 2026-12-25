@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { crispPan, photoPixelsMeetWithinScreenPixels } from '@/engine/crispPan';
 import type { Document } from '@/model/Document';
 import { AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
@@ -8,6 +9,7 @@ import {
   splitCompareKeyFraction, splitComparePhotoRect, splitCompareRelease, splitCompareToggle,
   splitCompareVisibleSpan, splitCompareX,
 } from './resultSplitGeometry';
+import { drawEvenPixels, wholeScreenPixelBox } from './evenPhotoPixels';
 import { RULER_LEFT_WIDTH, RULER_TOP_HEIGHT } from './overlayPainters';
 import { RESULT_SPLIT_COMPARE_COPY as COPY } from './resultSplitCompareCopy';
 import { CompareGripGlyph } from '@/ui/primitives/compareSplit';
@@ -75,8 +77,9 @@ function useCanvasArea(): Readonly<{ host: HTMLElement | null; width: number; he
  * moves it with the arrow keys.
  *
  * Display only. The result side is the live canvas; the before side is one picture, drawn once when it is handed over
- * and then only re-placed and clipped in CSS, so dragging, zooming and panning read nothing back from the GPU. Only
- * the handle takes the pointer; everywhere else the photo stays the active tool's.
+ * and then only re-placed and clipped in CSS (between whole zooms, the part in view is drawn from it), so dragging,
+ * zooming and panning read nothing back from the GPU. Only the handle takes the pointer; everywhere else the photo stays
+ * the active tool's.
  */
 export function ResultSplitCompare({ before, paused = false, peek = false, onPeek, labelsWhenOpen = false }: Readonly<{
   before: ResultSplitCompareBefore | null;
@@ -93,6 +96,7 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   const document = useEditorStore(state => state.document);
   const viewport = useEditorStore(state => state.viewport);
   const showRulers = useEditorStore(state => state.showRulers);
+  const dpr = useEditorStore(state => state.canvasSize.dpr);
   const [accepted, setAccepted] = useState<AcceptedPicture | null>(null);
   const [fraction, setFraction] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -104,6 +108,7 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   const onPeekRef = useRef(onPeek);
   onPeekRef.current = onPeek;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const evenRef = useRef<HTMLCanvasElement | null>(null);
   const drag = useRef<{ pointerId: number; startX: number; moved: boolean } | null>(null);
 
   useLayoutEffect(() => {
@@ -113,10 +118,18 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   }, [before]);
 
   const picture = accepted && document !== null && accepted.document === document ? accepted.before : null;
-  const photo = document ? splitComparePhotoRect(viewport, document) : null;
-  const span = photo && area.host
-    ? splitCompareVisibleSpan(photo, area, showRulers ? { left: RULER_LEFT_WIDTH, top: RULER_TOP_HEIGHT } : undefined) : null;
+  const photo = useMemo(() => {
+    const [panX, panY] = crispPan(viewport, dpr);
+    return document ? splitComparePhotoRect({ zoom: viewport.zoom, panX, panY }, document) : null;
+  }, [document, dpr, viewport]);
+  const span = useMemo(() => photo && area.host ? splitCompareVisibleSpan(photo, { width: area.width, height: area.height },
+    showRulers ? { left: RULER_LEFT_WIDTH, top: RULER_TOP_HEIGHT } : undefined) : null, [area.height, area.host, area.width, photo, showRulers]);
   const showing = picture !== null && span !== null && !paused;
+  const open = fraction > 0;
+  // From 100% on the canvas shows the photo's own pixels as squares; a smoothed Before beside them would read as a softer photo.
+  const squares = viewport.zoom >= 1 && picture !== null && picture.width === document?.width;
+  const even = squares && photoPixelsMeetWithinScreenPixels(viewport.zoom, dpr);
+  const evenBox = useMemo(() => even && span ? wholeScreenPixelBox(span, dpr) : null, [dpr, even, span]);
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -132,6 +145,9 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
       setAccepted(current => current?.before === picture ? null : current);
     }
   }, [picture, showing]);
+  useLayoutEffect(() => {
+    if (open && showing && photo && evenBox && canvasRef.current && evenRef.current) drawEvenPixels(evenRef.current, canvasRef.current, photo, evenBox, dpr);
+  }, [dpr, evenBox, open, photo, picture, showing]);
 
   useEffect(() => {
     if (!settling) return undefined;
@@ -166,7 +182,6 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   if (!showing || !photo || !span || !area.host) return null;
 
   const x = splitCompareX(span, fraction);
-  const open = fraction > 0;
   const glide = (properties: string): CSSProperties => settling && !dragging
     ? { transition: properties.split(' ').map(property => `${property} ${String(glideMs)}ms ${SETTLE_EASING}`).join(', ') } : {};
   const settleTo = (next: number) => { setGlideMs(SETTLE_MS); setSettling(!reducedMotion()); setFraction(next); };
@@ -227,8 +242,9 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
     className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     <canvas ref={canvasRef} aria-hidden="true" data-result-split-compare-before="true" className="pointer-events-none absolute select-none"
       style={{ left: photo.left, top: photo.top, width: photo.width, height: photo.height, clipPath: splitCompareBeforeClip(photo, x),
-        // Past 100% the canvas shows the photo's own pixels as squares; a smoothed Before beside them would read as a softer photo.
-        imageRendering: viewport.zoom > 1 ? 'pixelated' : undefined, ...glide('clip-path') }} />
+        imageRendering: squares ? 'pixelated' : undefined, visibility: evenBox ? 'hidden' : undefined, ...glide('clip-path') }} />
+    {evenBox ? <canvas ref={evenRef} aria-hidden="true" data-result-split-compare-even="true" className="pointer-events-none absolute select-none"
+      style={{ ...evenBox, clipPath: splitCompareBeforeClip(evenBox, open ? x : 0), ...glide('clip-path') }} /> : null}
     {open ? <div aria-hidden="true" data-result-split-compare-line="true" className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
       style={{ left: x - 1, top: span.top, height: span.height, ...glide('left') }} /> : null}
     {labelsWhenOpen && !open ? null : <><span aria-hidden="true" data-result-split-compare-label="before" className={labelClass}

@@ -1,3 +1,5 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
+
 export interface InfoRow {
   readonly label: string;
   readonly value: string;
@@ -25,7 +27,7 @@ export function infoRows(rows: readonly (InfoRow | null | false | undefined)[]):
 const TYPE_NAMES: Readonly<Record<string, string>> = {
   jpg: 'JPEG', jpeg: 'JPEG', jpe: 'JPEG', png: 'PNG', webp: 'WebP', gif: 'GIF', bmp: 'BMP', avif: 'AVIF',
   heic: 'HEIC', heif: 'HEIF', hif: 'HEIF', dng: 'DNG', nef: 'NEF', arw: 'ARW', tif: 'TIFF', tiff: 'TIFF', svg: 'SVG',
-  psd: 'Photoshop', psb: 'Photoshop', ora: 'OpenRaster', gimpshop: 'GIMPshop project',
+  psd: 'Photoshop', psb: 'Photoshop', ora: 'OpenRaster', gimpshop: `${APP_SHORT_NAME} project`,
 };
 
 /** `'JPEG'` from the type the file reported, else from its name's ending; null when neither is a type the app names. */

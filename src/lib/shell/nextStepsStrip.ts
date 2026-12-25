@@ -164,7 +164,7 @@ export function nextStepsStripSuggestionCountLabel(suggestionCount: number): str
   return countNoun(suggestionCount, 'next action');
 }
 
-/** Direct-manipulation tools (crop, transform, ...) keep the canvas clear of the suggestion bar. */
+/** Crop and Free Transform keep the canvas clear of suggestions; what acts on a selection stays while there is one. */
 export function toolHidesNextStepsStrip(tool: ToolId): boolean {
   return toolHasFamily(tool, 'direct-manipulation');
 }

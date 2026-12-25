@@ -99,6 +99,8 @@ import { BATCH_EXPORT_ALT_TEXT_COPY as ALT_COPY, batchExportAltTextTokens, type 
 import { ExportFileMetadataFields, withExportFileMetadataField } from './ExportFileMetadataFields';
 import { ExportFileSizeField } from './ExportFileSizeField';
 import { ExportFolderTemplateField } from './ExportFolderTemplateField';
+import { ExportSecondSize } from './ExportSecondSize';
+import { exportEdgeOf, isTwoSizeExport, resumedSecondEdge, twoSizePresets } from './twoSizeExport';
 import { ExportSeveralPresets } from './ExportSeveralPresets';
 import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -236,7 +238,7 @@ function rememberedSeveralIds(projectId: string | undefined, saved: readonly Bat
  * deleted since. Fewer than two left finishes as one export, as a record without presets does.
  */
 function resumedSeveralPresets(resume: BatchExportResume | undefined): { readonly ids: string[]; readonly gone: string[] } | null {
-  if (!resume?.presets?.length) return null;
+  if (!resume?.presets?.length || isTwoSizeExport(resume)) return null;
   const saved = readBatchExportPresets();
   const savedIds = new Set(saved.map(preset => preset.id));
   const recorded = new Set(resume.presets.map(preset => preset.id));
@@ -618,6 +620,7 @@ export function ProjectBatchExportReviewDialog({
   const [severalIds, setSeveralIds] = useState<string[]>(() =>
     lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, savedPresets),
   );
+  const [secondEdge, setSecondEdge] = useState<number | null>(() => resumedSecondEdge(resume));
   const presetsChanged = useCallback((next: readonly BatchExportPreset[]) => {
     const saved = new Set(next.map(preset => preset.id));
     setSeveralIds(current => current.every(presetId => saved.has(presetId)) ? current : current.filter(presetId => saved.has(presetId)));
@@ -662,8 +665,10 @@ export function ProjectBatchExportReviewDialog({
   const defaultWhere: WhereKind = resumeFolder ? 'folder' : individual ? 'downloads' : 'zip';
   // Several presets write one folder each, so they need a folder or a ZIP; downloads fall back to the ZIP.
   const severalActive = severalIds.length >= MIN_PRESET_BATCH && !lookOnlyMode && (!resume || Boolean(resumedSeveral?.ids.length));
-  const fallbackWhere: WhereKind = (severalActive || usesFolderTemplate) && defaultWhere === 'downloads' ? 'zip' : defaultWhere;
-  const where: WhereKind = whereChoice === 'downloads' && (!individual || severalActive || usesFolderTemplate) || whereChoice === 'folder' && !canPickFolder
+  const twoSizes = secondEdge !== null && !severalActive && !lookOnlyMode;
+  const needsFolders = severalActive || twoSizes || usesFolderTemplate;
+  const fallbackWhere: WhereKind = needsFolders && defaultWhere === 'downloads' ? 'zip' : defaultWhere;
+  const where: WhereKind = whereChoice === 'downloads' && (!individual || needsFolders) || whereChoice === 'folder' && !canPickFolder
     ? fallbackWhere : whereChoice ?? fallbackWhere;
   // Every valid fix settles its photo, as on the status band, whichever of the two fix inputs the caller passed.
   const settledIds = useMemo(() => fixKinds?.size ? new Set([...(fixedPhotoIds ?? []), ...fixKinds.keys()]) : fixedPhotoIds, [fixKinds, fixedPhotoIds]);
@@ -770,6 +775,7 @@ export function ProjectBatchExportReviewDialog({
       setSeveralIds(
         lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, saved),
       );
+      setSecondEdge(resumedSecondEdge(resume));
     }
   }, [initialSettings, lookOnlyMode, open, projectId, resume, resumedSeveral]);
 
@@ -786,6 +792,7 @@ export function ProjectBatchExportReviewDialog({
       setIncludeFixed(true);
       setWhereChoice(null);
       setSeveralIds([]);
+      setSecondEdge(null);
     }
   }, [open]);
 
@@ -840,9 +847,9 @@ export function ProjectBatchExportReviewDialog({
   // Each ticked preset is planned as if it were chosen in the preset row: its settings over the draft, the draft's
   // clash choice kept. A preset whose names cannot be made stops the export with the preset's name and the reason.
   const severalPlan = useMemo(() => {
-    if (!severalActive) return null;
+    if (!severalActive && !twoSizes) return null;
     const ticked = new Set(severalIds);
-    const presets = savedPresets.filter(preset => ticked.has(preset.id));
+    const presets = twoSizes ? twoSizePresets(draft, secondEdge) : savedPresets.filter(preset => ticked.has(preset.id));
     // A resumed preset writes into the folder it wrote before; a newly ticked one never takes a recorded folder.
     const recorded = resume?.presets ?? [];
     const folders = presetFolderNames(
@@ -876,6 +883,7 @@ export function ProjectBatchExportReviewDialog({
         presetId: preset.id,
         presetName: preset.name,
         folderName: folders[index]!,
+        ...(twoSizes ? { progress: COPY.secondSize.progress(index + 1, preset.name) } : {}),
         settings: canChooseSource ? applied : { ...applied, sourceChoice: 'edited' },
         names: runPlanOptions
           ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, effectiveNamingUniverse, values, runPlanOptions)
@@ -886,10 +894,11 @@ export function ProjectBatchExportReviewDialog({
     }
     return runs.length >= MIN_PRESET_BATCH ? { runs, problem: null } : null;
     // presetsRevision is not read: it stands for the presets in storage, which an Update changes under the same ids.
-  }, [activeDocuments, canChooseSource, draft, effectiveNamingUniverse, lookName, namePlanOptions, projectName, resume, savedPresets, severalActive, severalIds]);
+  }, [activeDocuments, canChooseSource, draft, effectiveNamingUniverse, lookName, namePlanOptions, projectName, resume, savedPresets, secondEdge, severalActive, severalIds, twoSizes]);
   const exportProblem = severalActive
     ? (severalPlan?.problem ?? null)
-    : (templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null));
+    : (templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid
+      : twoSizes && exportEdgeOf(draft) === secondEdge ? COPY.secondSize.same : severalPlan?.problem ?? null));
   const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
   const altTextPreview = useMemo(() => {
     if (!altTextParse?.ok || altTextTemplateNeedsLook(altTextParse.parts, altTextLook)) return [];
@@ -1021,7 +1030,7 @@ export function ProjectBatchExportReviewDialog({
     if (lookOnly) {
       writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
     } else if (projectId) {
-      writeRememberedSeveralPresetIds(projectId, presetRuns ? presetRuns.map(run => run.presetId) : []);
+      writeRememberedSeveralPresetIds(projectId, presetRuns && !twoSizes ? presetRuns.map(run => run.presetId) : []);
     }
     const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
     const leftOut = resume ? null : exportLeftOutText(drawnGap.notInExport);
@@ -1095,6 +1104,7 @@ export function ProjectBatchExportReviewDialog({
   const whereSelectOptions = [
     severalActive
       ? { value: 'downloads', label: COPY.presets.several.downloadsRefused, disabled: true }
+      : twoSizes ? { value: 'downloads', label: COPY.secondSize.downloadsRefused, disabled: true }
       : usesFolderTemplate
         ? { value: 'downloads', label: COPY.folderTemplate.downloadsRefused, disabled: true }
         : { value: 'downloads', label: individual ? COPY.whereOptions.downloads : downloadsRefusal, disabled: !individual },
@@ -1174,7 +1184,7 @@ export function ProjectBatchExportReviewDialog({
   );
 
   // Always the count and the place, unfinished photos or not: the callout above says those go out as they are.
-  const primaryLabel = severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
+  const primaryLabel = twoSizes ? COPY.secondSize.confirm(count) : severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
     : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count);
   if (scopeOptions?.length && scopeOptions.every(option => option.documents.length === 0)) {
     return (
@@ -1439,6 +1449,8 @@ export function ProjectBatchExportReviewDialog({
             <ClampNotice text={[heldClampText(sizeNotice, { [sizeFieldName]: shownSizePx }), sizeGuard.notice].filter(Boolean).join(' ') || null} />
           </div>
         ) : null}
+        {severalActive || lookOnlyMode || (resume && !isTwoSizeExport(resume)) ? null
+          : <ExportSecondSize edge={secondEdge} id={`${formId}-second-size`} onChange={setSecondEdge} settings={draft} />}
 
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           {supportsQuality ? <div className="grid gap-1" data-batch-export-quality="true">
@@ -1544,7 +1556,7 @@ export function ProjectBatchExportReviewDialog({
             <div className="grid gap-1">
               <span className={FIELD_LABEL_CLASS}>{COPY.previewLabel}</span>
               <p className="flex min-h-8 min-w-0 items-center break-words text-[13px] font-medium text-primary" data-batch-export-preview="true">
-                {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length - 1))}
+                {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length * (twoSizes ? 2 : 1) - 1))}
               </p>
             </div>
           ) : null}

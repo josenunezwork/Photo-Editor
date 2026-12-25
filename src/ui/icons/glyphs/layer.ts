@@ -39,6 +39,8 @@ export const RenameLayer = glyph('rename-layer', 'M6.5 4.25H3.75A1.5 1.5 0 0 0 2
 /** Locked is solid, so the two can be told apart without reading the shackle. */
 export const Locked = glyph('locked', 'M5.25 7.5V5a2.75 2.75 0 0 1 5.5 0V7.5', box(2.5, 7, 11, 7.5, 2));
 export const Unlocked = glyph('unlocked', box(3.25, 7.25, 9.5, 6.5, 1.5) + 'M5.25 7.25V4.75a2.75 2.75 0 0 1 5.25-1.1');
+/** The same lock with clear squares in it: color can change, clear areas cannot. */
+export const LockedWhereClear = glyph('locked-where-clear', 'M5.25 7.5V5a2.75 2.75 0 0 1 5.5 0V7.5' + box(2.5, 7, 11, 7.5, 2), 'M4.5 7H8V10.75H2.5V9A2 2 0 0 1 4.5 7ZM8 10.75H13.5V12.5A2 2 0 0 1 11.5 14.5H8Z');
 /** The clear squares of a see-through layer, held in a frame. */
 export const TransparencyLocked = glyph('transparency-locked', box(2.25, 2.25, 11.5, 11.5, 1.75) + 'M8 2.25V13.75M2.25 8H13.75', 'M2.75 4a1.25 1.25 0 0 1 1.25-1.25H8V8H2.75ZM8 8H13.25V12a1.25 1.25 0 0 1-1.25 1.25H8Z');
 export const PhotoMerge = glyph('photo-merge', box(2.25, 5.75, 11.5, 8, 1.75) + 'M4 2.75H12M3 12.5L6.25 9.25L10.25 13.25');

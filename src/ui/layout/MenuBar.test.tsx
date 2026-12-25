@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { APP_NAME } from '@/lib/brand';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -1209,21 +1210,21 @@ describe('app title button', () => {
     useEditorStore.setState({ document: null, hubOpen: true });
     render(<MenuBar />);
 
-    const hub = screen.getByText('GIMPshop Web').closest('button');
+    const hub = screen.getByText(APP_NAME).closest('button');
 
     expect(hub?.getAttribute('aria-disabled')).toBe('true');
     expect(hub?.getAttribute('aria-current')).toBe('page');
-    expect(hub?.getAttribute('aria-label')).toBe('GIMPshop Web, Project Hub');
+    expect(hub?.getAttribute('aria-label')).toBe(`${APP_NAME}, Project Hub`);
 
     cleanup();
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
     render(<MenuBar />);
 
-    const editorHub = screen.getByText('GIMPshop Web').closest('button');
+    const editorHub = screen.getByText(APP_NAME).closest('button');
 
     // Six Playwright call sites click this button from the editor by the
     // hub-closed sentence, and `aria-current` is the hub state only.
-    expect(editorHub?.getAttribute('aria-label')).toBe('GIMPshop Web, open the Project Hub');
+    expect(editorHub?.getAttribute('aria-label')).toBe(`${APP_NAME}, open the Project Hub`);
     expect(editorHub?.getAttribute('aria-current')).toBeNull();
   });
 });
@@ -1599,6 +1600,19 @@ describe('remembered suggestion-bar dismissal', () => {
 
     expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');
   });
+
+  it('stands under Crop and Free Transform only while something is selected', async () => {
+    renderEssentialsWithSuggestions();
+    await screen.findByRole('button', { name: 'Contextual actions' });
+
+    for (const activeTool of ['crop', 'transform'] as const) {
+      act(() => useEditorStore.setState({ activeTool }));
+      expect(screen.queryByRole('button', { name: 'Contextual actions' })).toBeNull();
+      act(() => useEditorStore.getState().selectAll());
+      expect(screen.getByRole('button', { name: 'Contextual actions' })).toBeTruthy();
+      act(() => useEditorStore.getState().selectNone());
+    }
+  });
 });
 
 describe('menu bar row overflow', () => {
@@ -1762,21 +1776,22 @@ describe('menu information architecture', () => {
 
     const bakedFilterRows = () => capturedMenu('Image').flatMap((item) => {
       if (item.label === 'Repair & Detail' || item.label === 'Artistic') {
-        return item.children?.filter((child) => child.label !== '-' && child.label !== MATCH_COLOR_COPY.menu) ?? [];
+        return item.children?.filter((child) => child.label !== '-' && !child.label.startsWith('Match Color')) ?? [];
       }
       return [];
     });
-    const referencePicker = () => capturedMenu('Image').find((item) => item.label === 'Repair & Detail')
-      ?.children?.find((item) => item.label === MATCH_COLOR_COPY.menu);
+    // Both add an adjustment, so they work on these layers too.
+    const matchColorRows = () => capturedMenu('Image').find((item) => item.label === 'Repair & Detail')
+      ?.children?.filter((item) => item.label.startsWith('Match Color')) ?? [];
     const cannyInPalette = () => [...registeredCommands.current].reverse()
       .find((command) => command.id === 'editor.image.canny-edges');
 
     const blocked = bakedFilterRows();
     const disabledReason = BAKED_FILTER_SOURCE_COPY[kind];
-    expect(blocked).toHaveLength(22);
+    expect(blocked).toHaveLength(21);
     for (const row of blocked) expect(row, row.label).toMatchObject({ disabled: true, disabledReason });
     expect(cannyInPalette()).toMatchObject({ enabled: false, disabledReason });
-    expect(referencePicker()).toMatchObject({ disabled: false });
+    expect(matchColorRows().map(({ label, disabled }) => [label, disabled])).toEqual([[MATCH_COLOR_COPY.menu, false], ['Match Color to Layer Below', false]]);
 
     act(() => useEditorStore.setState({ document: rasterDocument }));
     for (const row of bakedFilterRows()) expect(row.disabled, row.label).toBe(false);

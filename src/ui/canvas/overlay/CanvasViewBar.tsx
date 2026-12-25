@@ -68,10 +68,17 @@ function usePublishedViewBarWidth() {
       if (root.style.getPropertyValue(VIEW_BAR_WIDTH_VARIABLE) !== text) root.style.setProperty(VIEW_BAR_WIDTH_VARIABLE, text);
     };
     publish();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publish);
+    let frame = 0;
+    // On the next frame: what makes room for the bar is observed too, and a width set in here would resize it within
+    // the same round, which the browser reports as a layout loop.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(publish);
+    });
     observer?.observe(bar);
     return () => {
       observer?.disconnect();
+      cancelAnimationFrame(frame);
       root.style.removeProperty(VIEW_BAR_WIDTH_VARIABLE);
     };
   }, []);

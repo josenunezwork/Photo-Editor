@@ -4,10 +4,21 @@
  * Colour flows in from the hole's outline (a harmonic surface), then takes the surround's grain. Without the grain a
  * perfectly smooth patch shows on any photo, however well its colours match.
  */
-import { mulberry32 } from '@/lib/patchMatch';
 import { solveByteHealMembrane } from '@/tools/paint/healMembraneMultigrid';
 import { FILL_HOLE, FILL_KNOWN, type FillProgress, type TextureFillImage } from './textureFill';
 import type { TextureFillNative } from './textureFillWasm';
+
+/** The generator of `patchMatch.ts`, repeated here so that the healing brush does not load that file with this one. */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 const GRAIN_TILE = 16;
 const GRAIN_STEP = GRAIN_TILE / 2;

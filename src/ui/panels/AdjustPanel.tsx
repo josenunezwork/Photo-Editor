@@ -72,6 +72,7 @@ import { blendIfSummary } from '@/lib/shell/blendIfMeta';
 import { HISTOGRAM_COPY, histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { effectSoloControlMeta } from '@/lib/effect/effectSoloControlMeta';
+import { startSpecs } from '@/lib/effect/patternSize';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import {
   adjacentLayerStyleOption,
@@ -1655,7 +1656,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{ADJUSTMENT_LIST_COPY.noMatches}</p> : null}
             {effectBrowser.rows.map(({ node, known, label, meta }) => (
               <EffectRow
-                atDefaults={!known || node.type === '3d-lut' || effectAtDefaults(node)}
+                atDefaults={!known || node.type === '3d-lut' || effectAtDefaults(node, document!)}
                 active={selectedNode?.id === node.id}
                 browsing={effectBrowser.activeResultId === node.id && effectBrowser.browsing}
                 dragging={effectDrag.sourceId === node.id}
@@ -2485,7 +2486,7 @@ function TextEditorSection({
   const textSourceSize = layerSourceSize(layer);
   const maxTextX = Math.max(0, textSourceSize.w - 1);
   const maxTextY = Math.max(0, textSourceSize.h - 1);
-  const locked = layer.locked;
+  const locked = currentDocument ? layerHasLockedAncestry(currentDocument, layer) : layer.locked;
   // Null while the text has one style and nothing in it is selected: the layer's own fields then edit it.
   const letters = typeStyle.summary;
   const shownColor = textColorDraft?.layerId === layer.id ? textColorDraft.color : letters?.color ?? typeStyle.text?.color ?? text.color;
@@ -2744,7 +2745,7 @@ function TextEditorSection({
         }}
         onChange={() => undefined}
         onFocus={(event) => {
-          if (!currentDocument || !text || layer.locked || !admitInspectorEdit()) return;
+          if (!currentDocument || !text || locked || !admitInspectorEdit()) return;
           const retained = contentDraftRef.current;
           if (retained && retained.layerId === layer.id && retained.document.id === currentDocument.id && (retained.document === currentDocument || retained.retainAfterRefusal)) return;
           const node = event.currentTarget;
@@ -2804,9 +2805,9 @@ function TextEditorSection({
           value={letters?.fontFamily ?? typeStyle.text?.fontFamily ?? text.fontFamily}
         />
         <div className="grid grid-cols-2 gap-1.5">
-          {letters ? letterNumber('fontSize', 'Size', 'Size', 'size', 6, 400, 1) : <TextMetricField
+          {letters ? letterNumber('fontSize', 'Size', 'Size', 'size', 6, 2000, 1) : <TextMetricField
             disabled={locked} entry={metricEntry} field="fontSize" glyph="size" label="Size"
-            max={400} min={6} step={1} value={text.fontSize}
+            max={2000} min={6} step={1} value={text.fontSize}
           />}
           {restFolded ? colorRow : fineMetrics}
         </div>
@@ -3954,6 +3955,9 @@ function NodeEditor({
   const setParam = useCallback((paramName: string, value: AdjustmentParamValue) =>
     setEffectParam(layerId, nodeId, paramName, value), [layerId, nodeId, setEffectParam]);
   const isComposing = useCallback(() => rangeComposingRef.current, []);
+  const width = useEditorStore((state) => state.document?.width ?? 0);
+  const height = useEditorStore((state) => state.document?.height ?? 0);
+  const specs = useMemo(() => (hasOp(node.type) ? startSpecs(node.type, { height, width }) : []), [height, node.type, width]);
   if (!hasOp(node.type)) return null;
   const definition = getOpDefinition(node.type);
   const rangeLayout = rangeAdjustmentLayout(node, definition);
@@ -3987,7 +3991,7 @@ function NodeEditor({
             openColorReview={openColorReview}
             setParam={setParam}
             skip={foldedParam}
-            specs={definition.params}
+            specs={specs}
           />
         )}
       </div>

@@ -47,6 +47,7 @@ import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { TOOLBAR_COPY } from './toolbarCopy';
@@ -270,7 +271,7 @@ export function Toolbar() {
   const hintContext = {
     transformMode,
     transformsSet: layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null,
-    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
+    activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument: document !== null,

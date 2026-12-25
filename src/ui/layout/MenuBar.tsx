@@ -155,6 +155,7 @@ import { keepWordsForSearch } from '@/lib/shell/searchFromMenu';
 import { usePaletteHeadStart } from './menuBar/usePaletteHeadStart';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerSetFixedReason } from '@/lib/shell/layerSetFixedReason';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
@@ -304,7 +305,7 @@ export function MenuBar() {
   const saveAsSource = useRef<ReturnType<NonNullable<typeof actions>['readProjectSaveDestination']> | null>(null);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   // A boolean, not the tool: the menu bar must not re-render on every tool switch.
-  const activeToolHidesActionBar = useEditorStore((state) => toolHidesNextStepsStrip(state.activeTool));
+  const activeToolHidesActionBar = useEditorStore((state) => toolHidesNextStepsStrip(state.activeTool) && !state.document?.selection?.bounds);
   const dirty = useEditorStore((state) => state.dirty);
   const documentStartContext = useEditorStore((state) => state.documentStartContext);
   const recentFiles = useEditorStore((state) => state.recentFiles);
@@ -709,7 +710,9 @@ export function MenuBar() {
   // Same sentence the store refuses with: only pixel and text layers can show layer styles.
   const layerStylePresetRefusal = activeLayer ? layerStyleTargetRefusal(activeLayer) : null;
   const canApplyLayerStylePreset = activeLayer !== null && layerStylePresetRefusal === null;
-  const canApplyTextStylePreset = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
+  // A lock on a group holds the layers in it.
+  const activeLayerHeld = Boolean(document && activeLayer && layerHasLockedAncestry(document, activeLayer));
+  const canApplyTextStylePreset = Boolean(activeLayer?.text) && !activeLayerHeld;
   const mergeDownMeta = useMemo(() => layerMergeDownActionMeta(document, activeLayer), [activeLayer, document]);
   const canMergeDown = !mergeDownMeta.disabled;
   const stampVisibleMeta = useMemo(() => stampVisibleActionMeta(document), [document]);
@@ -739,13 +742,13 @@ export function MenuBar() {
   const canSetGroupNormal = activeGroup !== null && activeGroup.blendMode !== 'normal';
   const collapseAllGroupsMeta = useMemo(() => groupCollapseActionMeta(document, 'collapse'), [document]);
   const expandAllGroupsMeta = useMemo(() => groupCollapseActionMeta(document, 'expand'), [document]);
-  const canRasterizeText = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
+  const canRasterizeText = Boolean(activeLayer?.text) && !activeLayerHeld;
   const canCopyText = Boolean(activeLayer?.text);
   const canTextToSelection = Boolean(activeLayer?.text);
   const canRasterizeVector = rasterizeVectorLayerDisabledReason(activeLayer) === null;
   const canVectorPathToSelection = vectorPathToSelectionDisabledReason(activeLayer) === null;
   const canLayerBoundsToSelection = activeLayer !== null && activeLayer.type !== 'group';
-  const canCenterText = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
+  const canCenterText = Boolean(activeLayer?.text) && !activeLayerHeld;
   const canFitText = canCenterText;
   const hasRasterBelow =
     activeLayer !== null && document !== null
@@ -764,8 +767,8 @@ export function MenuBar() {
   const turnSet = turnTarget !== null;
   const turnSetReason = turnTarget && layerSetFixedReason(turnTarget);
   const hasSavedSelection = useEditorStore((state) => (state.document ? (state.savedSelections[state.document.id]?.length ?? 0) > 0 : false));
-  const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
-  const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
+  const canAlignLayer = activeLayer?.type === 'raster' && !activeLayerHeld;
+  const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && !activeLayerHeld;
   const canCropPixelLayer = canFitPixelLayer && !activeLayer.vector;
   const layerBlocks = useMemo(() => {
     const crop = (target: LayerAlignTarget) => document && activeLayer && canCropPixelLayer

@@ -1,9 +1,10 @@
+import { APP_NAME } from '@/lib/brand';
 import { type AutomationJobsHealthIssue } from '@/ui/automation/jobs/automationJobsHealth';
 
 export function automationJobsRunnerUnavailableBody(reason: 'insecure-context' | 'web-locks-missing' | 'web-locks-rejected' | null): string {
-  if (reason === 'insecure-context') return 'Open GIMPshop Web over HTTPS to resume queued work.';
+  if (reason === 'insecure-context') return `Open ${APP_NAME} over HTTPS to resume queued work.`;
   if (reason === 'web-locks-rejected') return 'The browser blocked coordination between tabs. Reload in a secure browser context to resume queued work.';
-  return 'Open GIMPshop Web in a secure browser that supports Web Locks to resume queued work.';
+  return `Open ${APP_NAME} in a secure browser that supports Web Locks to resume queued work.`;
 }
 
 export function automationJobsHealthBody(issue: Exclude<AutomationJobsHealthIssue, 'runner-unavailable'>): string {

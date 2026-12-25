@@ -7,7 +7,6 @@ import { createDocument, type Document as EditorDocument } from '@/model/Documen
 import { activeLayerOf, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import { toolPressBlockCopy } from './toolPressBlockCopy';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
 } from './useCanvasInteraction';
@@ -154,8 +153,13 @@ describe('Move tool with several layers selected', () => {
 
     expect(useEditorStore.getState().document?.layers).toEqual(before.layers);
     expect(undoLabels()).toEqual([]);
-    expect(showToast).toHaveBeenCalledWith(toolPressBlockCopy['move-locked'], 'info');
     expect(showToast).toHaveBeenCalledTimes(2);
+    // Each refusal names the locked one, and its button lets the next try move them all.
+    const [message, , action] = showToast.mock.lastCall as unknown as [string, string, { run: () => void }];
+    expect(message).toContain('“b” is locked');
+    act(() => action.run());
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(undoLabels()).toEqual(['Unlock layer', 'Nudge layers']);
   });
 
   it('still moves only the pressed layer when it is outside the selection', () => {
@@ -235,7 +239,7 @@ describe('Move press on something locked, with Auto-select on', () => {
       drag(canvas, { x: 120, y: 120 }, { x: 160, y: 140 });
       expect(showToast).toHaveBeenCalledTimes(time);
     }
-    expect(showToast).toHaveBeenLastCalledWith(expect.stringMatching(message), 'info');
+    expect(showToast).toHaveBeenLastCalledWith(expect.stringMatching(message), 'refused', expect.anything());
     expect(useEditorStore.getState().document).toBe(before);
     expect(undoLabels()).toEqual([]);
     // Beside it the photo still moves.
@@ -291,7 +295,7 @@ describe('Move press on something locked, with Auto-select on', () => {
       } satisfies Partial<LayerResourceBridge> as unknown as LayerResourceBridge));
       drag(canvas, { x: 120, y: 120 }, { x: 160, y: 120 });
       expect(useEditorStore.getState().document).toBe(before);
-      expect(showToast).toHaveBeenLastCalledWith(expect.stringMatching(/“words” is locked/), 'info');
+      expect(showToast).toHaveBeenLastCalledWith(expect.stringMatching(/“words” is locked/), 'refused', expect.anything());
     });
   });
 });

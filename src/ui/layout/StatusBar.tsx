@@ -28,6 +28,7 @@ import { cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { maskHintState, statusHintMeta } from '@/lib/shell/statusHintText';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { statusBarFieldClass } from '@/lib/shell/toolOptionControls';
 import { Dialog, Tooltip } from '@/ui/primitives';
@@ -354,7 +355,7 @@ export function StatusBar() {
     selectionMode: toolOptions.selectionMode,
     healSampled: toolOptions.healAutomatic === false,
     retouchSourceSet,
-    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector), text: Boolean(activeLayer.text) } : null,
+    activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector), text: Boolean(activeLayer.text) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument: document !== null,

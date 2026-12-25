@@ -1,6 +1,7 @@
 import { registerProgramWarmup } from './programWarmupRequest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAdjustmentNode, createNewAdjustmentNode, OP_DEFINITIONS } from '@/engine/ops/registry';
+import { OP_DEFINITIONS } from '@/engine/ops/registry';
+import { newNodeForPhoto } from '@/lib/effect/patternSize';
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { createBlankDocument } from '@/model/Document';
@@ -34,14 +35,14 @@ describe('menu effect presets', () => {
     expect(menuEffectPreviewPreset({ auto }, auto, () => null)).toBeNull();
     expect(menuEffectPreviewPreset({ auto }, auto, () => emptyHistogramData())).toBeNull();
   });
-  it('uses every registry default (plus the newer rule a new node gets) without sampling pixels, except document-owned LUTs and Smooth Skin', () => {
+  it('uses the settings each filter starts with on this photo without sampling pixels, except document-owned LUTs and Smooth Skin', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const capture = vi.fn();
     for (const op of Object.values(OP_DEFINITIONS)) {
       const preset = menuEffectPreviewPreset({ type: op.type }, op.label, capture);
       // Smooth Skin finds its area only when it is chosen; without it a preview would smooth the whole photo.
       if (op.type === '3d-lut' || op.type === 'smooth-skin') expect(preset).toBeNull();
-      else expect(preset?.nodes[0]?.params).toEqual(createNewAdjustmentNode(op.type).params);
+      else expect(preset?.nodes[0]?.params).toEqual(newNodeForPhoto(op.type, { height: 20, width: 20 }).params);
     }
     expect(capture).not.toHaveBeenCalled();
     vi.restoreAllMocks();
@@ -221,7 +222,7 @@ it('prepares menu programs with document dimensions without showing or committin
   try {
     const binding = menuEffectPreviewBinding({ type: 'emboss' }, 'Emboss', render, vi.fn());
     expect(binding.preview.prepare()).toBe(true);
-    expect(enqueue).toHaveBeenCalledWith([expect.objectContaining({ type: 'emboss', params: createAdjustmentNode('emboss').params })], 20, 20);
+    expect(enqueue).toHaveBeenCalledWith([expect.objectContaining({ type: 'emboss', params: newNodeForPhoto('emboss', { height: 20, width: 20 }).params })], 20, 20);
     expect(render).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);

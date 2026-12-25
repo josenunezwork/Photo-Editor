@@ -10,6 +10,7 @@ import type { Selection } from '@/model/Selection';
 import { useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { toolPressBlock } from '@/ui/canvas/hooks/toolPressBlock';
+import { lockRefusal, transparentPixelsRefusal } from '@/ui/canvas/lockRefusal';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
 import { retryableSurface } from './LazySurfaceBoundary';
@@ -19,14 +20,19 @@ const COPY = {
   misses: 'The selection does not overlap the active layer.',
   noSelection: 'Make a selection first',
   oneLayer: 'Select one layer to cut from',
-  transparencyLocked: 'Unlock the layer’s transparent pixels first',
 } as const;
 
-/** Why the active layer's pixels cannot be changed now, in the words the Fill tool uses on the photo. */
-export function pixelRefusal(activeEditTarget: ActiveEditTarget | null): string | null {
+/** Says why the active layer's pixels cannot be changed now, in the words the Fill tool uses on the photo; a lock comes with the button that unlocks it. */
+export function refusesPixels(activeEditTarget: ActiveEditTarget | null, notify: ShowNotification | undefined): boolean {
   const { document, quickMaskActive } = useEditorStore.getState();
-  return fullResolutionBlockReason(document?.id)
-    ?? toolPressBlock({ activeEditTarget, activeTool: 'bucket', document, quickMaskActive, settingSource: false })?.reason ?? null;
+  const block = fullResolutionBlockReason(document?.id)
+    ?? toolPressBlock({ activeEditTarget, activeTool: 'bucket', document, quickMaskActive, settingSource: false });
+  if (!block) return false;
+  const layer = activeLayerOf(document);
+  const lock = typeof block !== 'string' && block.kind === 'locked' && document && layer ? lockRefusal(document, layer) : null;
+  if (lock) notify?.(lock.message, 'refused', lock.action);
+  else notify?.(typeof block === 'string' ? block : block.reason, 'info');
+  return true;
 }
 
 /** Layer via Cut: the selected pixels leave the layer for a new one above it, in one Undo step, without the old background's color in their edge. */
@@ -36,10 +42,15 @@ async function cutToLayer(notify: ShowNotification | undefined): Promise<void> {
   let before = useEditorStore.getState();
   if (!before.document) return;
   const refusal = !before.document.selection?.bounds ? COPY.noSelection
-    : before.selectedLayerIds.length > 1 ? COPY.oneLayer
-      : pixelRefusal(null) ?? (activeLayerOf(before.document)?.transparencyLocked ? COPY.transparencyLocked : null);
+    : before.selectedLayerIds.length > 1 ? COPY.oneLayer : null;
   if (refusal) { notify?.(refusal, 'info'); return; }
+  if (refusesPixels(null, notify)) return;
   const { document, resourceBridge } = before, layer = activeLayerOf(document), selection = document.selection;
+  if (layer?.transparencyLocked) {
+    const { message, action } = transparentPixelsRefusal(document, layer);
+    notify?.(message, 'refused', action);
+    return;
+  }
   // The cut goes on without it when the photo cannot be read.
   const edge = await import('@/ui/canvas/photoMask')
     .then(({ edgeOfCut }) => (layer?.type === 'raster' && selection ? edgeOfCut(layer, selection, resourceBridge?.readLayerPixels?.(layer)) : [])).catch(() => []);
@@ -55,9 +66,7 @@ async function cutToLayer(notify: ShowNotification | undefined): Promise<void> {
 const useFillDialog = create<{ open: boolean; used: boolean }>(() => ({ open: false, used: false }));
 
 export function openFillDialog(notify: ShowNotification | undefined): void {
-  const refusal = pixelRefusal(useEditorStore.getState().activeEditTarget);
-  if (refusal) notify?.(refusal, 'info');
-  else useFillDialog.setState({ open: true, used: true });
+  if (!refusesPixels(useEditorStore.getState().activeEditTarget, notify)) useFillDialog.setState({ open: true, used: true });
 }
 
 const FillDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FillDialog')).FillDialog }), 'Fill');
