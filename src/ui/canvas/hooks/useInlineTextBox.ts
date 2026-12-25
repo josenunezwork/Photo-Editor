@@ -162,10 +162,10 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
       state.setForegroundColor(lettering.color);
     } finally { followsOptions.current = true; }
   }, [change, changeLayout, inStyle, inputRef, sessionRef]);
-  /** The shadow that keeps the words readable; a drag of its strength is one step. */
-  const changeReadable = useCallback((readable: ReadableText | null) => {
-    change(readable ? 'readable' : null, undefined, (session, joins) => (sameReadableText(session.current.readable ?? null, readable)
-      ? session : dressTextDraft(session, { currentText: session.current.currentText, readable, style: session.current.style }, joins)));
+  /** The shadow that keeps the words readable, with the ink that goes with it; a drag of its strength is one step. */
+  const changeReadable = useCallback((readable: ReadableText | null, ink?: Pick<TextContent, 'color' | 'runs' | 'y'>) => {
+    change(readable && !ink ? 'readable' : null, undefined, (session, joins) => (!ink && sameReadableText(session.current.readable ?? null, readable)
+      ? session : dressTextDraft(session, { currentText: ink ? { ...session.current.currentText, ...ink } : session.current.currentText, readable, style: session.current.style }, joins)));
   }, [change]);
   /** Null ends it. */
   const previewChange = useCallback((wanted: InlineTextPreview | null) => {
