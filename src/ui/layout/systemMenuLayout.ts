@@ -46,7 +46,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['replace-background'],
   ],
   Filter: [
-    ['repeat-last-filter'],
+    ['all-filters', 'repeat-last-filter'],
     ['Blur', 'Sharpen', 'Noise', 'pixelize', 'Stylize', 'Distort'],
   ],
   View: [

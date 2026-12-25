@@ -229,6 +229,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'content-aware fill': 'remove selected object erase selected object heal selection inpaint cleanup unwanted content',
 
   // Blur / Sharpen
+  'all filters': 'filter gallery effects browse previews pictures thumbnails artistic look at every filter',
   'gaussian blur': 'soften smooth defocus blur the background',
   'box blur': 'soften smooth blur fast',
   'motion blur': 'directional speed streak blur',
