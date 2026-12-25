@@ -48,7 +48,7 @@
 .slider-root[data-held] .slider-thumb{scale:.78 1.12}
 .slider-root[data-held] .slider-grip{fill-opacity:.85;transform:scale(1.28,1.25)}
 .slider-root[data-held] .slider-mark{transform:scale(1.28,.9)}
-.slider-root [role=slider]:focus-visible .slider-dot,[data-mo-keys] .slider-root [role=slider]:focus .slider-dot{box-shadow:0 0 0 2px var(--bg-panel),0 0 0 4px var(--accent-hover)}
+html:not([data-mo-quiet]) .slider-root [role=slider]:focus-visible .slider-dot,[data-mo-keys]:not([data-mo-quiet]) .slider-root [role=slider]:focus .slider-dot{box-shadow:0 0 0 2px var(--bg-panel),0 0 0 4px var(--accent-hover)}
 .slider-catch{position:absolute;inset:-4px -5px;border-radius:99px;background:color-mix(in srgb,var(--accent) 55%,transparent);opacity:0;animation:mo-glow var(--mo-glow) var(--ease-out)}
 
 .slider-plate{position:fixed;left:0;top:0;z-index:var(--z-over-studio);pointer-events:none}
