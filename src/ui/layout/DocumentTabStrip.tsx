@@ -1,4 +1,4 @@
-import { tieHistoryRecordingTab, useHistoryRecordingStore } from '@/ui/panels/HistoryPanelRecording';
+import { askHistoryRecordingToStop, tieHistoryRecordingTab, useHistoryRecordingStore } from '@/state/historyRecordingStore';
 import { ChevronLeft, ChevronRight, Files, Plus, X } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
@@ -737,15 +737,16 @@ export function DocumentTabStrip() {
 }
 
 /**
- * While the History panel is recording, a small pill keeps that visible from any panel.
- * It sits on the recording document's tab, names it, and brings that tab and History forward.
+ * While a recording runs, a small pill and its Stop stay in reach whichever panels are open.
+ * They sit on the recording document's tab; the pill names it and brings that tab and History forward.
  */
 function DocumentRecordingPill({ disabled, onShow, tabTitle }: { disabled?: boolean; onShow: (origin: HTMLElement) => void; tabTitle?: string }) {
   const action = tabTitle ? `Recording in ${tabTitle}: show it and History to stop or cancel` : DOCUMENT_TAB_STRIP_COPY.recordingAction;
   return (
+    <>
     <button
       aria-label={action}
-      className="btn btn-ghost focus-ring mo-press mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary hover:bg-button-fill"
+      className="btn btn-ghost focus-ring mo-press mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-current hover:bg-[color-mix(in_srgb,currentColor_12%,transparent)]"
       data-tab-no-drag="true"
       data-recording-pill={tabTitle ? 'tab' : 'strip'}
       disabled={disabled}
@@ -757,5 +758,17 @@ function DocumentRecordingPill({ disabled, onShow, tabTitle }: { disabled?: bool
       <span aria-hidden="true" className="h-2 w-2 rounded-full bg-danger-action" />
       {DOCUMENT_TAB_STRIP_COPY.recording}
     </button>
+    <button
+      aria-label={DOCUMENT_TAB_STRIP_COPY.stopRecording}
+      className="btn btn-ghost focus-ring mo-press mr-1 inline-flex h-5 shrink-0 items-center rounded bg-[color-mix(in_srgb,currentColor_16%,transparent)] px-1.5 text-[11px] font-medium text-current hover:bg-[color-mix(in_srgb,currentColor_28%,transparent)]"
+      data-recording-stop=""
+      data-tab-no-drag="true"
+      onClick={askHistoryRecordingToStop}
+      title={DOCUMENT_TAB_STRIP_COPY.stopRecordingHint}
+      type="button"
+    >
+      {DOCUMENT_TAB_STRIP_COPY.stop}
+    </button>
+    </>
   );
 }

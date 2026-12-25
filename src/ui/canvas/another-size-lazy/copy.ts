@@ -10,6 +10,7 @@ export const ANOTHER_SIZE_COPY = {
   whole: 'Show All of It',
   make: (count: number) => (count > 1 ? `Make ${countNoun(count, 'Size')}` : 'Make Size'),
   making: (name: string, index: number, count: number) => (count > 1 ? `Making ${name}, ${index.toString()} of ${count.toString()}…` : `Making ${name}…`),
+  noPreview: 'No preview',
   none: 'Choose a size first',
   looking: 'Looking at the photo…',
   busy: 'Finish the edit in progress first.',

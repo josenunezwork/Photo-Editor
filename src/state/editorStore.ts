@@ -8250,15 +8250,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || !layer || !canReplaceBackground(source, layer, subject, color, target)) return false;
 
       const { backdrop, fill, layers } = planNewBackground(source, layer, color, layerName(source, BACKGROUND_REPLACEMENT_COPY.layer), target);
-      // A mask made from the selection takes it, as in `addLayerMask`.
-      const taken = !layer.hasMask && subject === source.selection ? subject : null;
+      const newGround = label === BACKGROUND_REPLACEMENT_COPY.history;
+      // A mask made from the selection takes it, as in `addLayerMask`; a mended cut-out began as that selection.
+      const taken = !layer.hasMask && subject && (newGround || subject === source.selection) ? source.selection : null;
       const replaced = replaceLayers(source, layers, layer.id);
       const after = taken ? { ...replaced, selection: null } : replaced;
       if (!admitDocumentGrowthOrWarn(source, after)) return false;
       const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
       const { ground } = target ?? {}, edges = target?.edges?.() ?? [], oldGround = backdrop && ground ? createId('replaced-ground') : null;
       const chosen = layer.id === source.activeLayerId;
-      const afterTarget: ActiveEditTarget | null = coverage ? { kind: 'mask', layerId: layer.id } : chosen ? state.activeEditTarget : null;
+      // After Replace or Remove Background the next color or word is for the picture; after Add Mask a person goes on in the mask.
+      const afterTarget: ActiveEditTarget | null = coverage ? { kind: label === BACKGROUND_REPLACEMENT_COPY.maskHistory ? 'mask' : 'layer', layerId: layer.id } : chosen ? state.activeEditTarget : null;
       const afterSelected = chosen ? state.selectedLayerIds : [layer.id];
       const releaseMask = (bridge: LayerResourceBridge) => { if (layer.type === 'raster') bridge.deleteMask(layer.id); else bridge.disposeLayer(layer.id); };
       if (get().document !== source || get().resourceBridge !== expectedBridge) return false;
@@ -8307,7 +8309,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           if (oldGround && ground) bridge.replaceLayer(oldGround, ground.id);
           setDocumentFromCommand(source, undefined, state.selectedLayerIds, state.activeEditTarget);
         },
-      }, taken && !backdrop && layer.type === 'raster' ? { maskOrigin: { layerId: layer.id, before: source, fromSelection: true } } : undefined);
+      }, taken && subject === taken && !backdrop && layer.type === 'raster' ? { maskOrigin: { layerId: layer.id, before: source, fromSelection: true } } : undefined);
       return get().document === after;
     },
     selectFromActiveLayerMask: (mode, signal, layerId) => selectFromLayer('mask', layerId ?? null, mode, signal),
