@@ -1,10 +1,13 @@
+import { Download } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
-import { onPointAtDragOut } from '@/lib/export/dragOut';
+import { canDragFileOut, onPointAtDragOut } from '@/lib/export/dragOut';
 import { formatExportBytes } from '@/lib/export/exportByteText';
 import { DragOutFile, startNativeFileDrag, type DragOutState } from '@/ui/canvas/hooks/dragOutFile';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
+import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
 import type { SmallPhotoPicture, SmallPhotoVariant } from '@/lib/shell/smallPhotoPictures';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -13,6 +16,7 @@ import { ROW_CHECKER_CLASS } from '@/ui/panels/LayerRowParts';
 import { useSmallPhotoPictures, useSmallPicture } from '@/ui/panels/adjust/useSmallPhotoPictures';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 
 import { PHOTO_DRAG_OUT_COPY as COPY } from './photoDragOutCopy';
 import { PhotoOnItsWay } from './PhotoOnItsWay';
@@ -31,8 +35,23 @@ function rememberHint(): void {
   try { localStorage.setItem(HINT_KEY, 'seen'); } catch { /* Unwritable storage reads as seen. */ }
 }
 
+interface PhotoDragOutProps {
+  readonly onExport: () => void;
+}
+
+/** Export in the top bar. Where a drag can become a file it is the photo itself; elsewhere a plain button. */
+export function PhotoDragOut({ onExport }: PhotoDragOutProps) {
+  if (canDragFileOut()) return <PhotoToDrag onExport={onExport} />;
+  return (
+    <TooltipIconButton className="ml-auto mr-1" data-photo-drag-out="none" label={EXPORT_IMAGE_COPY.title} onClick={onExport}
+      shortcut={SHORTCUTS.export} side="bottom" size="sm" tooltip={EXPORT_IMAGE_COPY.title}>
+      <Download aria-hidden="true" className="h-4 w-4" />
+    </TooltipIconButton>
+  );
+}
+
 /** The photo as it is now, small. Drag it out of the window for a file made as the last export was; press it for Export. */
-export function PhotoDragOut({ onExport }: { onExport: () => void }) {
+function PhotoToDrag({ onExport }: PhotoDragOutProps) {
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
   const layer = activeLayerOf(document);

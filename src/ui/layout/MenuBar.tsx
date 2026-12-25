@@ -25,7 +25,6 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
-import { canDragFileOut } from '@/lib/export/dragOut';
 import { exportFileNameDraft, offeredExportFormat, saveTextFile, type ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
@@ -225,7 +224,7 @@ const AskTopBarButton = __AGENT_RUNS__
   ? retryableSurface(async () => ({ default: (await import('@/ui/layout/AskTopBarButton')).AskTopBarButton }), 'Ask', 'inline')
   : null;
 
-const PhotoDragOut = retryableSurface(async () => ({ default: (await import('@/ui/layout/PhotoDragOut')).PhotoDragOut }), 'Drag Your Photo Out', 'seat-below', false, { quietOffline: true });
+const PhotoDragOut = retryableSurface(async () => ({ default: (await import('@/ui/layout/PhotoDragOut')).PhotoDragOut }), 'Export Image', 'seat-below', false, { quietOffline: true });
 
 // The curated synonym table is ~24 kB of pure search data that only ranks
 // command palette matches — nothing renders it and nothing outside search reads
@@ -1667,10 +1666,12 @@ export function MenuBar() {
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
-      openSaveAs: openSaveAsDialog,
       runCommand: (id: string) => {
         const command = commandRegistry.getCommands().find((entry) => entry.id === id);
-        if (command?.enabled) void Promise.resolve(command.run()).catch(() => undefined);
+        const wait = command?.enabled && commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect)
+          ? fullResolutionBlockReason(useEditorStore.getState().document?.id) : null;
+        if (wait) actions?.showToast(wait, 'info');
+        else if (command?.enabled) void Promise.resolve(command.run()).catch(() => undefined);
         else if (command?.disabledReason) actions?.showToast(command.disabledReason, 'info');
       },
       fillKeepingTransparency: (color: 'background' | 'foreground') => { void fillKeepingTransparency(color, actions?.showToast); },
@@ -1690,7 +1691,7 @@ export function MenuBar() {
         else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
       },
     }),
-    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, openSaveAsDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -2536,9 +2537,9 @@ export function MenuBar() {
       <TopBar
         accountAndAsk={(
           <>
-            {hasDocument && !hubOpen && canDragFileOut() ? (
-              // It keeps its place while it loads, so nothing beside it moves.
-              <span className="flex min-w-10 shrink-0"><Suspense fallback={null}><PhotoDragOut onExport={openExportDialog} /></Suspense></span>
+            {hasDocument && !hubOpen ? (
+              // It keeps its place while it loads, so nothing beside it moves. On a phone it would push Search off the row.
+              <span className="flex min-w-10 shrink-0 max-[425px]:hidden"><Suspense fallback={null}><PhotoDragOut onExport={openExportDialog} /></Suspense></span>
             ) : null}
             {AskTopBarButton && !hubOpen ? (
               <Suspense fallback={null}>

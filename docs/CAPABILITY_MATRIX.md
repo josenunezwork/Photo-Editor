@@ -65,6 +65,8 @@ file in a program made for print. This is not planned here.
 | --- | --- | --- |
 | do what I say, on my own computer? | **In part** | [Ask](manual/ask.md) changes light, color, mood, crop, background and single things you click. It says when it cannot do something |
 | make bigger changes, such as putting a slice of lemon on a saucer? | **In part** | With the [image engine](manual/general-image-editing.md). You set it up yourself, it uses an online AI service, and it can cost money |
+| put my product into a new scene, such as a kitchen? | **No** | Not yet, also not with the image engine. Ask can make the background white, another plain color, or blurred |
+| draw more picture around a photo? | **No** | You can [make the photo larger](manual/transform-and-crop.md#more-room-around-the-photo). The new space gets a plain color, or, with Ask, the colors of the photo's edge |
 | change my photo without asking me? | **No** | Every result is a draft until you press **Keep**, and **Undo** takes it back |
 | send my photo anywhere without asking me? | **No** | [What leaves your device](manual/performance-and-privacy.md#what-leaves-your-device) has the whole list |
 

@@ -3,22 +3,27 @@
  * with another size, each into a folder named after its size.
  */
 import { readRememberedSeveralPresetIds, type BatchExportPreset } from '@/lib/library/batchExportPresets';
-import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
+import { clampBatchExportLongEdgePx, MIN_BATCH_EXPORT_LONG_EDGE_PX, type BatchExportSettings } from '@/lib/library/batchExportSettings';
 import type { BatchExportResume } from '@/lib/library/batchExportNamePlanner';
 
 /** No saved preset has such an id, so a record of the export tells the two apart. */
 const SIZE_ID = 'size:';
 const FIRST_ID = `${SIZE_ID}first`;
 
+/** The size the export writes for a typed one: a square has a lower limit than a long edge. */
+export const writtenEdge = (edge: number, { longEdgePreset }: Pick<BatchExportSettings, 'longEdgePreset'>): number =>
+  clampBatchExportLongEdgePx(edge, longEdgePreset === 'square');
+
 /** The longest side a photo gets, or null for its full size. */
-export function exportEdgeOf({ customLongEdgePx, longEdgePreset }: Pick<BatchExportSettings, 'customLongEdgePx' | 'longEdgePreset'>): number | null {
-  return longEdgePreset === 'full' ? null : longEdgePreset === 'custom' || longEdgePreset === 'square' ? customLongEdgePx : Number(longEdgePreset);
+export function exportEdgeOf(settings: Pick<BatchExportSettings, 'customLongEdgePx' | 'longEdgePreset'>): number | null {
+  const { customLongEdgePx, longEdgePreset } = settings;
+  return longEdgePreset === 'full' ? null : longEdgePreset === 'custom' || longEdgePreset === 'square' ? writtenEdge(customLongEdgePx, settings) : Number(longEdgePreset);
 }
 
 /** A size worth having beside the first: the usual web size, or half of a first one that is no larger. */
 export function suggestedSecondEdge(settings: BatchExportSettings): number {
-  const first = exportEdgeOf(settings);
-  return first === null || first > 1200 ? 1200 : Math.max(16, Math.round(first / 2));
+  const first = exportEdgeOf(settings), half = Math.round((first ?? 0) / 2);
+  return first === null || first > 1200 || half < MIN_BATCH_EXPORT_LONG_EDGE_PX ? 1200 : half;
 }
 
 const sizeName = (edge: number | null): string => (edge === null ? 'Full size' : `${edge.toString()} px`);

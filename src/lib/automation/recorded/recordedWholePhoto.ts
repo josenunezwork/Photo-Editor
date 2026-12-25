@@ -3,7 +3,7 @@
  * this run can't find. It rewrites the compiled plan for the run in memory; the saved automation never changes.
  */
 import type { RecordedBindingV1, RecordedDocumentStepV1 } from './recordedAutomationTypes';
-import { RECORDED_GLYPH_WIDTH, RECORDED_MAX_TEXT_PX, type RecordedCompiledPlanV1 } from './recordedCompile';
+import { isTextOnPartV1, RECORDED_GLYPH_WIDTH, RECORDED_MAX_TEXT_PX, type RecordedCompiledPlanV1 } from './recordedCompile';
 import { placeAnchoredV1 } from './recordedGeneralize';
 
 /** The gap kept to the photo's edges when the recorded place, read against the photo, would cross one. */
@@ -11,14 +11,9 @@ const EDGE = 0.04;
 
 type Size = Readonly<{ width: number; height: number }>;
 
-function textOnPart(entry: RecordedDocumentStepV1): boolean {
-  const { binding } = entry;
-  return entry.step.type === 'add-text-layer' && (binding.kind === 'anchor' || binding.kind === 'relative-box') && binding.of !== 'canvas';
-}
-
 /** The text steps placed on a part of the photo: the ones the choice moves. Empty: there is nothing to offer. */
 export function recordedTextOnPartStepIdsV1(plan: RecordedCompiledPlanV1): readonly string[] {
-  return plan.documentSteps.filter(textOnPart).map((entry) => entry.stepId);
+  return plan.documentSteps.filter(isTextOnPartV1).map((entry) => entry.stepId);
 }
 
 /** Moves a line of `size` so it stays `EDGE` inside `length`; one that cannot fit starts at the edge gap and is held as too large. */
@@ -46,7 +41,14 @@ function onPhoto(entry: RecordedDocumentStepV1, photo: Size, keepFont: boolean):
  * against the photo's frame, and pulled inside its edges ("under the product" becomes the foot of the photo).
  */
 export function recordedOnWholePhotoV1(plan: RecordedCompiledPlanV1, photo: Size): RecordedCompiledPlanV1 {
-  if (!(photo.width > 0) || !(photo.height > 0) || !plan.documentSteps.some(textOnPart)) return plan;
-  return { ...plan, documentSteps: plan.documentSteps.map((entry) => textOnPart(entry)
-    ? { ...entry, binding: onPhoto(entry, photo, plan.pinnedTextStepIds?.includes(entry.stepId) === true) } : entry) };
+  if (!(photo.width > 0) || !(photo.height > 0) || !plan.documentSteps.some(isTextOnPartV1)) return plan;
+  return { ...plan, documentSteps: plan.documentSteps.map((entry) => isTextOnPartV1(entry)
+    ? { ...entry, step: withoutRecordedPlace(entry.step), binding: onPhoto(entry, photo, plan.pinnedTextStepIds?.includes(entry.stepId) === true) } : entry) };
+}
+
+/** Its recorded place was beside a part, so it says nothing of the frame it moves to. */
+function withoutRecordedPlace(step: RecordedDocumentStepV1['step']): RecordedDocumentStepV1['step'] {
+  if (step.type !== 'add-text-layer') return step;
+  const { position: _position, ...text } = step.text;
+  return { ...step, text };
 }
