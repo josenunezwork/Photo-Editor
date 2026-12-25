@@ -17,6 +17,7 @@ import { canGrowVectorLayer } from './vectorTileChange';
 import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
+import { newNodeForPhoto } from '@/lib/effect/patternSize';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { conflictLayerOpacityDraft, layerOpacityWitness, ownsLayerOpacityDraft, type ActiveLayerOpacityDraft, type LayerOpacityDraft, type LayerOpacityBeginResult, type LayerOpacityResult, type LayerOpacityToken } from './layerOpacityDraft';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
@@ -137,7 +138,7 @@ import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, createNewAdjustmentNode, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
+import { createAdjustmentNode, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelColumnId, PanelDockPanelId } from '@/lib/shell/panelDock';
@@ -6974,7 +6975,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const node = createNewAdjustmentNode(type);
+      const node = newNodeForPhoto(type, before);
       const label = opDisplayLabel(type);
       const added = addAdjustments(before, layer.id, [node]);
       if (!added.ok) return tellRefusedEdit(added.message);
@@ -7917,7 +7918,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const beforeSelectedLayerIds = [...get().selectedLayerIds];
       const beforeEditTarget = get().activeEditTarget;
       const beforeSelectedEffectId = get().selectedEffectId;
-      const node = createNewAdjustmentNode(type);
+      const node = newNodeForPhoto(type, before);
       const label = opDisplayLabel(type);
       const layer = createAdjustmentLayer({
         name: label,
