@@ -1,0 +1,124 @@
+import type { Compositor } from '@/engine/Compositor';
+import { documentSelectionToSource } from '@/lib/layer/layerTransform';
+import { shopReadyOutline, type ShopReadyFacts, type ShopReadyLight, type ShopReadySample } from '@/lib/layer/shopReadyPlan';
+import { measureProductTilt } from '@/lib/marketplace/productTilt';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import type { Document } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
+import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
+import { proposeStraightenForDocument } from '@/tools/cropGeometry';
+import { proposeSureStraighten, SURE_STRAIGHTEN_SAMPLE_EDGE } from '@/tools/sureStraighten';
+
+const SAMPLE_EDGE = 1280;
+/** Below this nobody sees that a photo leans, and turning it would only soften it. */
+const LEAST_TURN = 0.2 * Math.PI / 180;
+/** A backdrop is one shade when this much of the photo's rim lies this close to its middle shade. */
+const PLAIN_SHARE = 0.85, PLAIN_REACH = 28;
+
+export interface ShopReadyBackdrop { readonly shade: readonly [number, number, number]; readonly plain: boolean }
+
+/** The shade round the photo's rim, without what belongs to the product. */
+export function readBackdrop({ data, height, width }: ShopReadySample, alpha: Uint8Array | null): ShopReadyBackdrop | null {
+  const rim: number[] = [];
+  const deep = Math.max(1, Math.round(Math.min(width, height) * 0.03));
+  for (let y = 0; y < height; y += 1) {
+    const whole = y < deep || y >= height - deep;
+    for (let x = 0; x < width; x += whole || x < deep || x >= width - deep - 1 ? 1 : width - 2 * deep) {
+      const at = y * width + x;
+      if (!alpha || alpha[at]! < 8) rim.push(at * 4);
+    }
+  }
+  if (rim.length < 2 * (width + height) * deep * 0.25) return null;
+  const middle = (channel: number) => {
+    const counts = new Uint32Array(256);
+    for (const at of rim) counts[data[at + channel]!]! += 1;
+    let seen = 0, level = 0;
+    while (level < 255 && (seen += counts[level]!) < rim.length / 2) level += 1;
+    return level;
+  };
+  const shade = [middle(0), middle(1), middle(2)] as const;
+  let near = 0;
+  for (const at of rim) if (shade.every((level, channel) => Math.abs(data[at + channel]! - level) <= PLAIN_REACH)) near += 1;
+  return { shade, plain: near >= rim.length * PLAIN_SHARE };
+}
+
+const linear = (level: number) => { const c = level / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+
+/** What a light, nearly grey backdrop says about the light. A coloured or dark one says nothing, so the light stays. */
+export function lightFrom(backdrop: ShopReadyBackdrop | null): ShopReadyLight | null {
+  if (!backdrop?.plain) return null;
+  const { shade } = backdrop;
+  const top = Math.max(...shade), low = Math.min(...shade);
+  if (low < 150 || top - low > 26) return null;
+  const gain = (level: number) => (top - low < 3 ? 1 : Math.round(100 * top / level) / 100);
+  const stops = Math.min(0.35, Math.log2(0.96 / linear(top)));
+  return { gains: [gain(shade[0]), gain(shade[1]), gain(shade[2])], stops: stops < 0.05 ? 0 : Math.round(stops * 20) / 20 };
+}
+
+function smallAlpha(coverage: Selection, width: number, height: number): Uint8Array {
+  const alpha = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const from = Math.min(coverage.height - 1, Math.floor((y + 0.5) * coverage.height / height)) * coverage.width;
+    for (let x = 0; x < width; x += 1) alpha[y * width + x] = Math.round(255 * coverage.data[from + Math.min(coverage.width - 1, Math.floor((x + 0.5) * coverage.width / width))]!);
+  }
+  return alpha;
+}
+
+/** A printed mark: smaller than this share of the product, and in the outer part of the photo both ways. */
+const MARK_SHARE = 0.12, CORNER = 0.3;
+/** Crumbs of the cut-out nobody would call a part. */
+const CRUMB_SHARE = 0.001;
+
+/**
+ * The product alone, when all that was found beside it is a shop's mark in a corner of the photo. Null when anything
+ * else stands beside it: that may belong to it, so a person says.
+ */
+export function withoutCornerMarks(found: Selection): Selection | null {
+  const scale = Math.max(1, Math.ceil(Math.max(found.width, found.height) / 1000));
+  const width = Math.ceil(found.width / scale), height = Math.ceil(found.height / scale);
+  const small = new Uint8Array(width * height);
+  for (let y = 0; y < found.height; y += 1) {
+    const row = Math.floor(y / scale) * width;
+    for (let x = 0; x < found.width; x += 1) if (found.data[y * found.width + x]! > 0) small[row + Math.floor(x / scale)] = 1;
+  }
+  const { components, labels } = labelComponents(small, width, height);
+  const product = components.reduce((most, part) => (part.pixels > most.pixels ? part : most), components[0]!);
+  if (components.length < 2) return null;
+  for (const { box, id, pixels } of components) {
+    if (id === product.id || pixels < product.pixels * CRUMB_SHARE) continue;
+    const across = (box.x + box.width / 2) / width, down = (box.y + box.height / 2) / height;
+    if (pixels > product.pixels * MARK_SHARE || Math.min(across, 1 - across) > CORNER || Math.min(down, 1 - down) > CORNER) return null;
+  }
+  const data = new Float32Array(found.data.length);
+  for (let y = 0; y < found.height; y += 1) {
+    const row = Math.floor(y / scale) * width;
+    for (let x = 0; x < found.width; x += 1) if (labels[row + Math.floor(x / scale)] === product.id) data[y * found.width + x] = found.data[y * found.width + x]!;
+  }
+  return createSelectionFromNormalizedMask(found.width, found.height, data);
+}
+
+export interface ShopReadyMeasured { readonly facts: ShopReadyFacts; readonly backdrop: ShopReadyBackdrop | null }
+
+/** Reads the photo once. Null when its pixels cannot be read. */
+export function measureShopReady(document: Document, layer: Layer, product: Selection | null, renderer: Compositor): ShopReadyMeasured | null {
+  const photo = renderer.readLayerSampleSrgb(layer, SAMPLE_EDGE)?.pixels;
+  if (!photo) return null;
+  const { width, height } = photo;
+  const data = new Uint8Array(photo.data);
+  const coverage = product ? documentSelectionToSource(product, layer) : null;
+  const alpha = coverage?.bounds ? smallAlpha(coverage, width, height) : null;
+  const backdrop = readBackdrop({ width, height, data }, alpha);
+  if (alpha) for (let at = 0; at < alpha.length; at += 1) data[at * 4 + 3] = alpha[at]!;
+  const tilt = alpha ? measureProductTilt({ width, height, data }) : null;
+  const turn = tilt ? -tilt.degrees * Math.PI / 180
+    : proposeStraightenForDocument(document, (bare) => proposeSureStraighten(renderer.captureCompositeSample(bare, SURE_STRAIGHTEN_SAMPLE_EDGE)))?.angle ?? 0;
+  return {
+    backdrop,
+    facts: {
+      layerId: layer.id,
+      turn: Math.abs(turn) < LEAST_TURN ? 0 : turn,
+      light: lightFrom(backdrop),
+      cutout: product && coverage && alpha ? { coverage, outline: shopReadyOutline(product), sample: { width, height, data } } : null,
+    },
+  };
+}

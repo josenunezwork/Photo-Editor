@@ -92,8 +92,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tool Options > Crop: Square (1:1)', 'File > Prepare Image Sizes'], ['square', 'square photo', 'square for instagram', 'instagram square', 'instagram post', 'instagram photo', 'square format', 'profile picture', 'profile photo', 'avatar', '1:1', 'facebook post']],
   [['Tool Options > Crop: 9:16', 'File > Prepare Image Sizes'], ['instagram story', 'story size', 'instagram reel', 'reels', 'stories', 'tiktok', 'phone wallpaper', 'vertical photo']],
   [['Tool Options > Crop: 16:9', 'File > Prepare Image Sizes'], ['youtube', 'youtube thumbnail', 'thumbnail', 'widescreen', 'banner', 'desktop wallpaper', 'landscape']],
-  [['File > Make Marketplace-Ready Images', 'File > Prepare Image Sizes', 'Select > Replace Background'], [
-    'ready for shop', 'for shop', 'for my shop', 'shop', 'shop photo', 'shop photos', 'shop ready', 'for store', 'for my store', 'store', 'webshop', 'web shop', 'online shop', 'online store', 'for amazon', 'for etsy', 'for ebay', 'for shopify',
+  [['Image > Make Shop-Ready', 'File > Make Marketplace-Ready Images', 'File > Prepare Image Sizes', 'Select > Replace Background'], [
+    'ready for shop', 'make ready for shop', 'ready', 'make it ready', 'white background', 'for shop', 'for my shop', 'shop', 'shop photo', 'shop photos', 'shop ready', 'for store', 'for my store', 'store', 'webshop', 'web shop', 'online shop', 'online store', 'for amazon', 'for etsy', 'for ebay', 'for shopify',
     'product photo', 'product photos', 'packshot', 'listing', 'sell', 'to sell']],
   [['Edit > Free Transform'], ['tilted building', 'fix tilted building', 'leaning building', 'keystone', 'scale', 'scale layer', 'resize layer', 'resize object', 'resize logo', 'stretch', 'warp', 'distort', 'make object smaller', 'transform layer', 'rotate layer', 'resize text']],
   [['Image > Rotate Image by Angle', 'Tool Options > Straighten'], ['rotate little', 'rotate bit', 'rotate slightly']],

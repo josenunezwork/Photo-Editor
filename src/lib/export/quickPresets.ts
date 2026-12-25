@@ -102,6 +102,14 @@ export function loadQuickExportPresets(): QuickExportPreset[] {
   const overrides = Array.isArray(stored) ? stored.map(parseQuickPreset).filter((value): value is QuickExportPreset => value !== null) : [];
   return QUICK_EXPORT_PRESETS.map(preset => overrides.find(value => value.id === preset.id) ?? { ...preset, size: { ...preset.size } });
 }
+let wanted: string | null = null;
+/** The next Export opens with this preset once, whatever was used last. */
+export function wantExportPreset(id: string): void { wanted = id; }
+export function takeWantedExportPreset(): QuickExportPreset | null {
+  const preset = loadQuickExportPresets().find(({ id }) => id === wanted) ?? null;
+  wanted = null;
+  return preset;
+}
 export function saveQuickExportPreset(preset: QuickExportPreset): boolean {
   const parsed = parseQuickPreset(preset);
   if (!parsed || !QUICK_EXPORT_PRESETS.some(value => value.id === parsed.id)) return false;

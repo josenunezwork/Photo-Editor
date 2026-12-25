@@ -107,7 +107,7 @@ import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions,
 import { encodeExportChoice, EXPORT_PREVIEW_DETAIL_THRESHOLD, exportChoiceOptions, exportPresetOptions, quickPresetWorkspaceScale, type HeldPixels, type HeldSample } from './exportChoiceFile';
 import { useEditorStore } from '@/state/editorStore';
 import {
-  loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets,
+  loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, takeWantedExportPreset,
   quickExportSizeForTarget, quickExportSizeMatches, saveQuickExportPreset, type QuickExportPreset,
 } from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
@@ -959,7 +959,9 @@ export function ExportDialog({
     // Open ready: the last-used settings, else the photo at its own size — never an empty "Choose a preset".
     const last = loadLastExportPreset();
     const opening = quickPresets.find((preset) => preset.id === EXPORT_OPENING_PRESET_ID);
-    if (last) applyQuickPreset({ ...last, id: 'last-used' });
+    const wanted = takeWantedExportPreset();
+    if (wanted) applyQuickPreset(wanted);
+    else if (last) applyQuickPreset({ ...last, id: 'last-used' });
     // The default opening must not change the document's matte: PNG/WebP chosen later export what main did.
     else if (opening) applyQuickPreset({ ...opening, background: exportBackground });
     setInitializedVisit(visit);
