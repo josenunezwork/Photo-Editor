@@ -50,8 +50,12 @@ export interface ProjectOverview {
   readonly lastExport: ReturnType<typeof projectExportReceiptStatus> | null;
 }
 
-/** The person saved this photo from the editor. A replaced file also shelves a version, but is not an edit. */
+/**
+ * The person saved this photo from the editor. A replaced file also shelves a version, but is not an edit. The first save
+ * of a photo linked to a file shelves none: that file stays its original.
+ */
 function hasOwnEdit(ref: LibraryDocumentRef): boolean {
+  if (ref.source.kind === 'snapshot' && (ref.originalHandle || ref.originalFolder) && photoReplacementEpoch(ref) === 0) return true;
   const versions = ref.versions ?? [];
   const replacement = readPhotoReplacement(ref);
   if (!replacement) return versions.length > 0;
