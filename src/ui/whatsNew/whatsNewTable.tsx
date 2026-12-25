@@ -97,15 +97,15 @@ const WHATS_NEW = [
     sentence: 'In Pro, drag a panel by its name to where you want it, or hide the ones you never use.',
     tryIt: async (app) => {
       await app.showPhoto();
-      app.showPanels();
       if (useEditorStore.getState().experienceMode !== 'pro') await app.run('editor.view.use-pro-workspace');
+      app.showPanels();
       await app.run('editor.window.focus-layers-panel');
     },
   },
   {
     id: 'drag-out', group: 'Export and Share', title: 'Drag the Photo Out', day: '2026-12-24', picture: DragOutPicture, isHere: canDragFileOut,
     sentence: 'Drag the small photo at the top of the window to your desktop or an email, and it lands as a file.',
-    tryIt: async (app) => { await app.showPhoto(); await app.partShown('[data-photo-drag-out]'); await app.run('human:file:drag-photo-out'); },
+    tryIt: async (app) => { await app.showPhoto(); await app.run('human:file:drag-photo-out'); },
   },
   {
     id: 'sharp-svg', group: 'Export and Share', title: 'Logos That Stay Sharp', day: '2026-12-24', picture: SharpPicture,

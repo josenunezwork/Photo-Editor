@@ -21,8 +21,6 @@ export interface WhatsNewTry {
   readonly showTwoPhotos: () => Promise<void>;
   /** Puts Ask aside where it stands in the panels' place. */
   readonly showPanels: () => void;
-  /** Waits until a part of the editor is on screen. */
-  readonly partShown: (selector: string) => Promise<void>;
   readonly canRun: (commandId: string) => Promise<boolean>;
   /** Runs a command, or says why it cannot run on this photo. */
   readonly run: (commandId: string) => Promise<boolean>;
@@ -71,32 +69,38 @@ async function dustySampleFile(): Promise<File> {
   return blob ? new File([blob], SAMPLE_PHOTO.fileName, { type: 'image/png' }) : clean;
 }
 
+/** The editor as it arrives moves its panels and the keyboard, which would undo what a command did before that. */
+async function editorShown(): Promise<void> {
+  const until = performance.now() + READY_MS;
+  while (!document.querySelector('[data-photo-drag-out]') && performance.now() < until) await new Promise(requestAnimationFrame);
+  await new Promise((resolve) => { window.setTimeout(resolve, 300); });
+  document.getElementById('canvas-workspace')?.focus();
+}
+
 export function whatsNewTry(actions: CanvasActions): WhatsNewTry {
   const openSample = async (file: Promise<File>) => {
     const result = await actions.openFileByMode(await file, 'open', { recordRecent: false });
     if (!result.opened) throw new Error('Sample not opened');
   };
   const showPhoto: WhatsNewTry['showPhoto'] = async (sample = 'clean') => {
-    const { document, setHubOpen } = useEditorStore.getState();
-    if (document) setHubOpen(false);
-    else await openSample(sample === 'dusty' ? dustySampleFile() : readSamplePhotoFile());
+    const { document: photo, hubOpen, setHubOpen } = useEditorStore.getState();
+    if (!photo) await openSample(sample === 'dusty' ? dustySampleFile() : readSamplePhotoFile());
+    else if (hubOpen) setHubOpen(false);
+    else return;
+    await editorShown();
   };
   return {
     actions,
     showPhoto,
     showTwoPhotos: async () => {
       await showPhoto();
-      if (useDocumentTabsStore.getState().tabs.length < 2) await openSample(secondSampleFile());
+      if (useDocumentTabsStore.getState().tabs.length > 1) return;
+      await openSample(secondSampleFile());
+      await editorShown();
     },
     showPanels: () => {
       const ask = useAgentWorkspaceStore.getState();
       if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
-    },
-    partShown: async (selector) => {
-      const until = performance.now() + READY_MS;
-      while (!document.querySelector(selector) && performance.now() < until) await new Promise(requestAnimationFrame);
-      // The editor takes the keyboard as it arrives, which closes a hint shown before that.
-      await new Promise((resolve) => { window.setTimeout(resolve, 300); });
     },
     canRun: async (id) => (await readyCommand(id))?.enabled === true,
     run: async (id) => {
