@@ -6,6 +6,7 @@ import { photoForFrame, withPhotoFrames } from '@/lib/layer/photoFrame';
 import type { Document } from '@/model/Document';
 import { createId, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Point } from '@/model/types';
+import { besideOriginals, withNextNumbers } from '@/state/badgeCopies';
 import type { CopiedLayers } from '@/state/copiedLayers';
 import { useEditorStore } from '@/state/editorStore';
 import { cloneLayerForest, expandedLayerTreeIds, normalizeLayerOperationIds, normalizeSelectedLayerIds } from '@/state/layerStateHelpers';
@@ -151,7 +152,8 @@ export async function pasteCopiedLayers({ file, layers, mayPaste, renderer }: {
     const roots = rootIds.map((id) => brought.copyIds.get(id)!), all = new Set(brought.copyIds.values());
     const active = brought.after.activeLayerId && roots.includes(brought.after.activeLayerId) ? brought.after.activeLayerId : roots.at(-1)!;
     const sized = box && scale < 1 ? smaller(brought.after, all, { x: box.x + shift.x, y: box.y + shift.y }, scale) : brought.after;
-    return withLayersAsIn(named({ ...sized, activeLayerId: active }, roots), brought);
+    const seated = besideOriginals(named({ ...sized, activeLayerId: active }, roots), brought.copyIds);
+    return withLayersAsIn(withNextNumbers(seated, brought.copyIds), brought);
   };
   // With the copied layers still the chosen ones, theirs go right above them, where clipped ones have the same layer below.
   const beside = target.id === documentId && originalIds.includes(target.activeLayerId ?? '');

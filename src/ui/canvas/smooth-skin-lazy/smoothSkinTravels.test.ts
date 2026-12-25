@@ -120,6 +120,14 @@ it('says so when the pixels changed, or another photo was opened, while it looks
   expect(steps()).toEqual([]);
 });
 
+it('looks at a second photo too while the first is still being looked at', async () => {
+  const goOn = await lookingAt(skin(20, 80, 1000));
+  open('second');
+  store().addEffectToActiveLayer('smooth-skin');
+  await goOn();
+  expect(steps().map(({ type }) => type)).toEqual(['smooth-skin']);
+});
+
 it('copied adjustments and Give This Edit leave it behind and say so', async () => {
   await addOnFirst();
   const only = store().document!;
