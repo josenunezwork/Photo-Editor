@@ -99,16 +99,19 @@ export function statusBarEffectComparisonMeta(
   enabled: boolean,
   split: number,
   peek: boolean,
+  /** Before is the photo as it was opened, not only the edited one without its effects. */
+  asOpened = false,
 ): StatusBarMeta | null {
+  const before = asOpened ? 'as it was opened' : 'without effects';
   if (!enabled && !peek) {
     return null;
   }
 
   if (peek) {
     return {
-      ariaLabel: 'Showing Before, without effects',
+      ariaLabel: 'Showing Before, ' + before,
       label: 'Before',
-      tooltip: 'Showing the photo without effects',
+      tooltip: 'Showing the photo ' + before,
     };
   }
 
@@ -117,7 +120,7 @@ export function statusBarEffectComparisonMeta(
   return {
     ariaLabel: 'Before and After comparison, split at ' + splitPercent,
     label: 'Before ' + splitPercent + ' · After',
-    tooltip: 'Before, without effects, on the left; After on the right · split at ' + splitPercent,
+    tooltip: 'Before, ' + before + ', on the left; After on the right · split at ' + splitPercent,
   };
 }
 

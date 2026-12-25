@@ -142,7 +142,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
   },
   inkSketch: {
     params: Object.freeze([
-      num('sigma', 0.3, 5, false),
+      num('sigma', 0.3, 12, false),
       num('k', 1.1, 3, false),
       num('sharpen', 0, 40, false),
       num('epsilon', 0, 1, false),
@@ -183,7 +183,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     // control, and raising it is how you freeze the tab. density and iterations both multiply
     // Lloyd relaxation: 0.2 density is 4x the points of 0.05, so iterations is capped at 8 to keep
     // the product near 2x.
-    params: Object.freeze([num('density', 0.01, 0.2, false), num('iterations', 1, 8, true), num('dotRadius', 0.5, 4, false), num('seed', 0, 10000, true)]),
+    params: Object.freeze([num('density', 0.01, 0.2, false), num('iterations', 1, 8, true), num('dotRadius', 0.5, 12, false), num('seed', 0, 10000, true)]),
     defaults: Object.freeze({ density: 0.05, iterations: 6, dotRadius: 1.4, seed: 1 }),
     selectionClippable: false, // Dots are placed against whole-image density; a clip would gap.
   },
@@ -198,7 +198,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
   halftoneImage: {
     // See the registry comment: this is a print LOOK in RGB, not a colour separation.
     // Small cells are the expensive end but the screen is O(N) either way.
-    params: Object.freeze([num('cellSize', 2, 30, true)]),
+    params: Object.freeze([num('cellSize', 2, 100, true)]),
     defaults: Object.freeze({ cellSize: 6 }),
     selectionClippable: true, // The screen is positional; a clipped region keeps its registration.
     clipsToSelection: true,
@@ -222,7 +222,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     clipsToSelection: true,
   },
   crosshatchImage: {
-    params: Object.freeze([num('spacing', 2, 20, true), num('lineWidth', 0.5, 4, false)]),
+    params: Object.freeze([num('spacing', 2, 60, true), num('lineWidth', 0.5, 10, false)]),
     defaults: Object.freeze({ spacing: 5, lineWidth: 1.2 }),
     selectionClippable: true, // Hatching is positional.
     clipsToSelection: true,

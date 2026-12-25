@@ -123,6 +123,8 @@ export interface DuplicateLayerOptions {
   fromSelection?: boolean;
   /** With `fromSelection`: also take those pixels out of the layer they came from, in the same History step. */
   cut?: boolean;
+  /** With `cut`: squares of the new layer whose edge has lost the old background's color. */
+  edge?: readonly import('@/lib/selection/cutoutEdgeColor').CutoutEdgeTile[];
   /** Put the copies here, as a drop would, instead of above their sources. */
   dropAt?: { readonly targetId: string; readonly position: LayerDropPosition };
   /** Copy exactly these layers, and let `place` move the copies, in the same History step. `copyIds` leads from a layer to its copy. */

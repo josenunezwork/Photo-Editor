@@ -13,7 +13,7 @@ import type { Point, Size } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
 
-import { FileOpenRefusal } from './fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
 import { notePlaced, placedSetStep, type PlacedSet } from './placedSet';
 
 const MAX_SVG_BYTES = 4 * 1024 * 1024;
@@ -118,7 +118,7 @@ export function placeSvgLayer(svg: SvgShapes, placement: { readonly offset: Poin
   const withLayer = (layer: Layer) => replaceLayers(document, [...document.layers.slice(0, index), layer, ...document.layers.slice(index)], layer.id);
   const layer = installSvgLayer(svg, placement, { compositor, name, page: { w: document.width, h: document.height }, parentId }, (planned) => {
     const admission = admitDocumentByteGrowth({ beforeDocument: document, afterDocument: withLayer(planned), historyBytes: history.estimatedMemoryBytes, history });
-    if (!admission.admitted) throw new FileOpenRefusal(admission.refusal.message);
+    if (!admission.admitted) throw new MemoryLimitRefusal(admission.refusal);
   });
   const step = placedSetStep(placedSet);
   try {

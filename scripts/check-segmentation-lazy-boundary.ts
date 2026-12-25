@@ -18,6 +18,7 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
   'src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts',
   'src/ui/canvas/segmentation-lazy/subjectOneLayer.ts',
+  'src/ui/canvas/segmentation-lazy/layerSubject.ts',
   'src/ui/canvas/segmentation-lazy/CutoutMendPanel.tsx',
   'src/ui/canvas/segmentation-lazy/cutoutMendCopy.ts',
   'src/tools/paint/cutoutMend.ts',
