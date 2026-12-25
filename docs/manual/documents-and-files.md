@@ -202,7 +202,9 @@ being placed. Try again.`).
 ## Document tabs
 
 The tab strip sits above the canvas. Its parts, left to right: a **Projects** return button
-(tooltip **Back to Projects**, or **Back to “<project>”** for a photo opened from a project), the tab
+(tooltip **Back to Projects**). For a photo in a project the button shows the project's name and opens
+that project (**Back to “<project>”**); while the project holds only this photo under the same name, it
+reads **Projects** and still opens that project (**Back to “<project>” in Projects**). Then come the tab
 list, **Open Documents**, and the **+** new-tab button.
 
 Each tab shows a dot and the document title. The dot turns accent-colored when that document has

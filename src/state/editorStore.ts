@@ -1152,8 +1152,6 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   ) => void;
   /** False when the path was not added: the person has been told why, and the caller still holds the path. */
   addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => boolean;
-  /** A whole drawing, such as a logo read from an SVG, as one shape layer. */
-  addDrawingLayer: (content: VectorContent, name: string, label: string) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -4157,7 +4155,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
    * transaction (mirrors addTextLayer's two-stage allocation guard).
    */
   const insertVectorLayer = (content: VectorContent, baseName: string, label: string,
-    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }, nameIsWhole = false): boolean => {
+    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }): boolean => {
     const before = get().document;
 
     if (!before) {
@@ -4165,7 +4163,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const whole = createRasterLayer({
-      name: nameIsWhole ? baseName : layerName(before, baseName),
+      name: layerName(before, baseName),
       width: before.width,
       height: before.height,
       parentId: placement ? placement.below.parentId : parentForNewLayer(before),
@@ -4177,11 +4175,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, whole.parentId);
     // A layer as large as its shape; a shadow lives on its blur, so it has the photo's area.
     const layer = placement ? { ...whole, vector: content } : planNewShapeLayer(whole, content, get().resourceBridge?.maxTextureSize ?? Infinity);
-    if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
+    // A layer placed under another belongs to it, so that one stays chosen and the next step works on it.
+    const insert = (document: Document) => placement
+      ? { ...insertLayer(document, layer, index), activeLayerId: placement.below.id } : insertLayer(document, layer, index);
+    if (!admitDocumentGrowthOrWarn(before, insert(before))) return false;
 
     runDocumentCommand(
       label,
-      (document) => insertLayer(document, layer, index),
+      insert,
       () => {
         const bridge = get().resourceBridge;
 
@@ -4200,7 +4201,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       undefined,
       undefined,
       { consumesFreshCanvas: true },
+      placement && (() => [placement.below.id]),
     );
+    if (placement) return true;
 
     set({
       activeLayerId: layer.id,
@@ -7832,10 +7835,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (error instanceof TextureRefusedError) return false;
         throw error;
       }
-    },
-    addDrawingLayer: (drawing, name, label) => {
-      const content = validateVectorContent(drawing);
-      return content !== null && insertVectorLayer(content, name, label, undefined, true);
     },
     addContactShadow: (source, target, shadow) => {
       const state = get();

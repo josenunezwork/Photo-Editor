@@ -378,7 +378,7 @@ export function FontBrowser({ align = 'end', disabled = false, label = 'Font', m
           */}
           <div
             aria-label="Font families"
-            className="mt-2 max-h-[380px] scroll-pt-7 overflow-y-auto pb-1 pr-1"
+            className="mt-2 h-[380px] scroll-pt-7 overflow-y-auto pb-1 pr-1"
             onKeyDown={handleListKeyDown}
             ref={bindList}
             role="listbox"

@@ -1,16 +1,20 @@
 /** An SVG on its way into the editor: as a shape layer that stays sharp, else as a large picture, else a plain refusal. */
 import type { Compositor } from '@/engine/Compositor';
+import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { imageSubject } from '@/lib/image/imageSubject';
 import { drawSvgPicture } from '@/lib/image/svgPicture';
 import { drawnOnPhoto, planNewShapeLayer } from '@/lib/vector/shapeSourcePlan';
 import { placedSvgShapes, readSvgDrawing, type SvgDrawing, type SvgPictureReason, type SvgRefusalReason } from '@/lib/vector/svgShapes';
 import { renderVectorToPixels } from '@/lib/vector/vector';
-import { createDocument, type Document as EditorDocument } from '@/model/Document';
-import { createRasterLayer, layerSourceSize } from '@/model/Layer';
-import type { Size } from '@/model/types';
+import { createDocument, replaceLayers, type Document as EditorDocument } from '@/model/Document';
+import { createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import type { Point, Size } from '@/model/types';
+import { useEditorStore } from '@/state/editorStore';
+import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
 
 import { FileOpenRefusal } from './fileOpenRefusal';
+import { placedSetStep, type PlacedSet } from './placedSet';
 
 const MAX_SVG_BYTES = 4 * 1024 * 1024;
 /** A drawing opened on its own is at least this long: its own size is often that of an icon. */
@@ -80,14 +84,48 @@ export async function readSvgForEditor(file: File, photo: Size | null, maxTextur
   };
 }
 
-/** A document of its own for the drawing, its one layer already on the graphics card. */
-export function createSvgDocument({ drawing, size }: Extract<SvgForEditor, { kind: 'shapes' }>, name: string, compositor: Compositor): EditorDocument {
-  const whole = createRasterLayer({ name, width: size.w, height: size.h });
-  const layer = planNewShapeLayer(whole, placedSvgShapes(drawing, { x: 0, y: 0 }, size.w), compositor.caps.maxTextureSize);
+type SvgShapes = Extract<SvgForEditor, { kind: 'shapes' }>;
+
+/** The drawing as a layer of a photo of this size, its pixels already on the graphics card. */
+function installSvgLayer({ drawing }: SvgShapes, { offset, size }: { readonly offset: Point; readonly size: Size },
+  { compositor, name, page, parentId = null }: { readonly compositor: Compositor; readonly name: string; readonly page: Size; readonly parentId?: string | null },
+  admit?: (layer: Layer) => void): Layer {
+  const whole = createRasterLayer({ name, width: page.w, height: page.h, parentId });
+  const layer = planNewShapeLayer(whole, placedSvgShapes(drawing, offset, size.w), compositor.caps.maxTextureSize);
+  admit?.(layer);
   const { w, h } = layerSourceSize(layer);
   const drawn = drawnOnPhoto(renderVectorToPixels, layer)(layer.vector!, w, h);
   if (!compositor.installLayerPixelsChecked(layer, w, h, new Uint8Array(drawn.buffer, drawn.byteOffset, drawn.byteLength))) {
     throw new Error('The drawing could not be put on the graphics card.');
   }
+  return layer;
+}
+
+/** A document of its own for the drawing. */
+export function createSvgDocument(svg: SvgShapes, name: string, compositor: Compositor): EditorDocument {
+  const { size } = svg;
+  const layer = installSvgLayer(svg, { offset: { x: 0, y: 0 }, size }, { compositor, name, page: size });
   return createDocument({ name, width: size.w, height: size.h, layers: [layer], activeLayerId: layer.id });
+}
+
+/** Puts the drawing on the open photo as one History step, or as part of the step of the files placed with it. */
+export function placeSvgLayer(svg: SvgShapes, placement: { readonly offset: Point; readonly size: Size }, { compositor, document, name, pasted, placedSet }: {
+  readonly compositor: Compositor; readonly document: EditorDocument; readonly name: string; readonly pasted: boolean; readonly placedSet?: PlacedSet;
+}): void {
+  const { commitDocumentChange, history } = useEditorStore.getState();
+  const parentId = parentForNewLayer(document);
+  const index = insertionIndexAboveActive(document, parentId);
+  const withLayer = (layer: Layer) => replaceLayers(document, [...document.layers.slice(0, index), layer, ...document.layers.slice(index)], layer.id);
+  const layer = installSvgLayer(svg, placement, { compositor, name, page: { w: document.width, h: document.height }, parentId }, (planned) => {
+    const admission = admitDocumentByteGrowth({ beforeDocument: document, afterDocument: withLayer(planned), historyBytes: history.estimatedMemoryBytes, history });
+    if (!admission.admitted) throw new FileOpenRefusal(admission.refusal.message);
+  });
+  const step = placedSetStep(placedSet);
+  try {
+    commitDocumentChange(pasted ? 'Paste image' : step.label, document, withLayer(layer), { consumesFreshCanvas: true, ...step.history });
+    placedSet?.layerIds.push(layer.id);
+  } catch (error) {
+    compositor.disposeLayerResource(layer.id);
+    throw error;
+  }
 }
