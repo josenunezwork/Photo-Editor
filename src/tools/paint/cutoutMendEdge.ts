@@ -71,9 +71,11 @@ const FOREIGN = 0.4;
  */
 const OTHER_THING = 12;
 const AT_ONCE = 0.6;
-/** How much of the line on either side of that edge is looked at, and how short a spot in a neighbour does not end it, in ring radii. */
+/** How much of the line on either side of that edge is looked at, in ring radii. */
 const BESIDE = 0.2;
-const SPOT = 0.15;
+/** A neighbour goes on over a spot this short that could belong to either, a fold in the shade, but not over the stroke's own thing. */
+const SPOT = 0.5;
+const OWN = 0.7;
 /** Under the rest of the line, color this much more at home in what is to stay is no start either. */
 const SLIPPED = 0.22;
 const BUCKETS_PER_COST = 24;
@@ -202,9 +204,9 @@ function middleCells({ w, h, cell }: Map, steps: readonly MendPoint[], radius: n
 type Step = MendPoint & { readonly far: number };
 type Color = readonly [number, number, number];
 
-/** The steps of the line without the neighbours it only crossed. `isForeign` says whether a cell looks like what is to stay. */
-function withoutSlips(steps: readonly Step[], isForeign: (step: Step) => boolean, colorOf: (some: readonly Step[]) => Color): Step[] {
-  const foreign = steps.map((step) => step.far > BEGINNING && isForeign(step));
+/** The steps of the line without the neighbours it only crossed. `shareOf` says how much more a cell looks like the thing itself, 1, than like what is to stay, 0. */
+function withoutSlips(steps: readonly Step[], shareOf: (step: Step) => number, colorOf: (some: readonly Step[]) => Color): Step[] {
+  const shares = steps.map((step) => (step.far > BEGINNING ? shareOf(step) : 1));
   const kept: Step[] = [];
   const differ = (one: Color, other: Color) => Math.hypot(one[0] - other[0], one[1] - other[1], one[2] - other[2]);
   /** The color of the line from one step on, one way, between two distances from it. */
@@ -218,12 +220,16 @@ function withoutSlips(steps: readonly Step[], isForeign: (step: Step) => boolean
     return differ(outside, inside) >= Math.max(OTHER_THING, AT_ONCE * differ(outside, whole));
   };
   for (let at = 0; at < steps.length; at += 1) {
-    if (!foreign[at]) { kept.push(steps[at]!); continue; }
+    if (shares[at]! >= FOREIGN) { kept.push(steps[at]!); continue; }
     let last = at;
-    for (let next = at + 1; next < steps.length && steps[next]!.far - steps[last]!.far <= SPOT; next += 1) if (foreign[next]) last = next;
-    const run = steps.slice(at, last + 1), long = steps[last]!.far - steps[at]!.far, back = last < steps.length - 1;
-    const whole = colorOf(run);
-    if (long > (back ? SLIP : OVERSHOOT) || !isEdge(at, 1, whole) || (back && !isEdge(last, -1, whole))) kept.push(...run);
+    for (let next = at + 1; next < steps.length && shares[next]! < OWN && steps[next]!.far - steps[last]!.far <= SPOT; next += 1) if (shares[next]! < FOREIGN) last = next;
+    const whole = colorOf(steps.slice(at, last + 1)), back = last < steps.length - 1;
+    // A speck of its color just before or after a neighbour does not hide the edge.
+    let first = at, end = last;
+    while (first < last && steps[first]!.far - steps[at]!.far <= SPOT && !isEdge(first, 1, whole)) first += 1;
+    while (back && end > first && steps[last]!.far - steps[end]!.far <= SPOT && !isEdge(end, -1, whole)) end -= 1;
+    const crossed = steps[end]!.far - steps[first]!.far <= (back ? SLIP : OVERSHOOT) && isEdge(first, 1, whole) && (!back || isEdge(end, -1, whole));
+    kept.push(...(crossed ? [...steps.slice(at, first), ...steps.slice(end + 1, last + 1)] : steps.slice(at, last + 1)));
     at = last;
   }
   return kept;
@@ -279,9 +285,9 @@ function decide(map: Map, path: readonly MendPoint[], radius: number): Uint8Arra
   };
   const meantSteps = new Set(withoutSlips(line, (step) => {
     const at = cellUnder(step);
-    if (at < 0) return false;
+    if (at < 0) return 1;
     const bin = bins[at]!, mine = 0.65 * beganShare[bin]! + 0.35 * alreadyShare[bin]!, other = stayingShare[bin]!;
-    return mine + 1e-4 < FOREIGN * (mine + other + 2e-4);
+    return (mine + 1e-4) / (mine + other + 2e-4);
   }, (some) => {
     const cells = some.map(cellUnder).filter((at) => at >= 0), share = 1 / Math.max(1, cells.length);
     const mean = (channel: number) => cells.reduce((sum, at) => sum + lab[at * 3 + channel]! * share, 0);
