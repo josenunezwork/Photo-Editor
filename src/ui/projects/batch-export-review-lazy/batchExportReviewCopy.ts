@@ -90,6 +90,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     },
   },
   secondSize: {
+    name: 'Second size',
     add: 'Add a Second Size',
     longEdge: 'Second size, long edge in pixels',
     square: 'Second size, square side in pixels',
