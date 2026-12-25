@@ -928,7 +928,7 @@ composite-only fallback retains the merged image and records omitted adjustments
 | --- | --- |
 | `.gimpshop` (Save Project) | Preserved, editable, with parameters, enabled state, and per-node opacity. Document-owned 3D LUT payloads are carried as bounded local archive assets. |
 | `.gimpshoproj` portable project | Transfers snapshot documents, which are themselves `.gimpshop` archives. Unreadable or remote-only documents can be skipped. |
-| PSD export | **Not** preserved. The export records the warning *"Non-destructive editor effects are not written as Photoshop adjustments."* |
+| PSD export | Not editable. An adjusted layer is written the way it looks, as finished pixels, and the export warns that its adjustments can no longer be changed in Photoshop. Adjustments on a group are left out, with a warning. |
 | OpenRaster export | **Not** preserved. Warning: *"Layer "{Name}" has N non-destructive effect(s) that OpenRaster baseline cannot preserve as editable effects."* |
 | PNG / JPEG / WebP / AVIF / TIFF / BMP / PDF export | Rendered pixels only. |
 
