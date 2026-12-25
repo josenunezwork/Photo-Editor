@@ -14,8 +14,9 @@ import { createId } from '@/model/Layer';
 import type { CopiedAdjustment } from '@/state/adjustmentClipboardStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { takeBack, type PastedStep } from '@/ui/dialogs/pasteAdjustments';
+import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { projectLinkedFailureMessage } from '@/ui/projects/projectLinkedCopy';
 import { refreshProjectPhotoCache, saveProjectEdit } from '@/ui/projects/saveProjectEdit';
@@ -24,13 +25,16 @@ import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 export type GiveEditActions = Pick<CanvasActions, 'captureLibrarySnapshot' | 'snapshotComposite' | 'switchDocumentTab'
   | 'withTransientImageDocument' | 'withTransientLibrarySnapshotDocument'>;
 
+/** The edit in the History of a photo that was open in a tab. */
+export interface OpenPhotoStep { readonly tabId: string; readonly command: Command }
+
 /** Says why one photo did not get the edit; the others go on. */
 class PhotoRefused extends Error {}
 
 export interface GiveEditResult {
   readonly given: readonly ProjectHeadRevertReceipt[];
   /** By photo: the step in the History of one that was open, which Undo takes back there too. */
-  readonly steps: ReadonlyMap<string, PastedStep>;
+  readonly steps: ReadonlyMap<string, OpenPhotoStep>;
   readonly refused: readonly { readonly title: string; readonly reason: string }[];
 }
 
@@ -62,7 +66,7 @@ async function editAndSave(run: GiveEditRun, ref: LibraryDocumentRef, isolationT
 }
 
 /** Everything Undo needs is read before the save: the save replaces the stored small picture. */
-async function giveToPhoto(run: GiveEditRun, ref: LibraryDocumentRef, steps: Map<string, PastedStep>): Promise<ProjectHeadRevertReceipt> {
+async function giveToPhoto(run: GiveEditRun, ref: LibraryDocumentRef, steps: Map<string, OpenPhotoStep>): Promise<ProjectHeadRevertReceipt> {
   const { actions, project } = run;
   const beforeThumbnail = await libraryThumbnailDataUrl(ref.thumbnail);
   const { tabs, activeTabId } = useDocumentTabsStore.getState();
@@ -76,7 +80,7 @@ async function giveToPhoto(run: GiveEditRun, ref: LibraryDocumentRef, steps: Map
     if (useEditorStore.getState().document !== open.document) throw new PhotoRefused(COPY.unsaved);
     saved = await editAndSave(run, ref);
     const command = useEditorStore.getState().history.undoStack.at(-1);
-    if (command?.label === COPY.step) steps.set(ref.id, { tabId: open.tabId, command, documentId: open.document.id });
+    if (command?.label === COPY.step) steps.set(ref.id, { tabId: open.tabId, command });
   } else if (linked?.ok) {
     saved = await actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, ref, lease.mutationAuthority.isolationToken), hub);
   } else if (ref.source.kind === 'snapshot') {
@@ -106,10 +110,29 @@ async function giveToPhoto(run: GiveEditRun, ref: LibraryDocumentRef, steps: Map
 const refOf = (project: LibraryProject | null, { createdAt }: Pick<LibraryProject, 'createdAt'>, id: string) =>
   (project && project.createdAt === createdAt && project.deletedAt === undefined ? project.documents.find((ref) => ref.id === id) : undefined);
 
+async function backToTab(tabId: string | null, { switchDocumentTab }: Pick<GiveEditActions, 'switchDocumentTab'>): Promise<void> {
+  if (tabId !== null && useDocumentTabsStore.getState().activeTabId !== tabId) await switchDocumentTab(tabId);
+}
+
+/**
+ * Takes the edit out of a photo that is still open, so its tab shows what the project holds again. One edited further
+ * keeps its steps, and the editor says that the project's photo is another.
+ */
+async function takeBackInTab({ command, tabId }: OpenPhotoStep, project: LibraryProject, refId: string, actions: Pick<GiveEditActions, 'switchDocumentTab'>): Promise<void> {
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
+  const history = tabId === activeTabId ? useEditorStore.getState().history : tabs.find(({ id }) => id === tabId)?.session?.history;
+  if (history?.undoStack.at(-1) !== command) return;
+  await backToTab(tabId, actions);
+  if (useEditorStore.getState().undoExpectedCommand(command).code !== 'undone') return;
+  const { document } = useEditorStore.getState();
+  const ref = project.documents.find(({ id }) => id === refId);
+  if (document && ref) recordProjectDocumentCommit(document, project, ref, 'restore');
+}
+
 /** Gives the edit to one photo after another. Each is stored before the next begins, so Stop keeps what is done. */
 export async function giveEditToPhotos(run: GiveEditRun): Promise<GiveEditResult> {
   const given: ProjectHeadRevertReceipt[] = [];
-  const steps = new Map<string, PastedStep>();
+  const steps = new Map<string, OpenPhotoStep>();
   const refused: { title: string; reason: string }[] = [];
   const homeTabId = useDocumentTabsStore.getState().activeTabId;
   for (const [index, photoId] of run.photoIds.entries()) {
@@ -127,8 +150,7 @@ export async function giveEditToPhotos(run: GiveEditRun): Promise<GiveEditResult
     }
     run.onDone(index + 1);
   }
-  const { activeTabId } = useDocumentTabsStore.getState();
-  if (homeTabId !== null && activeTabId !== homeTabId) await run.actions.switchDocumentTab(homeTabId);
+  await backToTab(homeTabId, run.actions);
   return { given, refused, steps };
 }
 
@@ -144,7 +166,7 @@ const headOf = (ref: LibraryDocumentRef | undefined): string | null => (ref?.sou
 
 /** One step of the project's own Undo for the whole run. */
 export function giveEditChange(project: Pick<LibraryProject, 'id' | 'createdAt'>, receipts: readonly ProjectHeadRevertReceipt[],
-  steps: ReadonlyMap<string, PastedStep> = new Map()): ProjectChange {
+  steps: GiveEditResult['steps'], actions: Pick<GiveEditActions, 'switchDocumentTab'>): ProjectChange {
   const takenBack: TakenBack[] = [];
   const undo = async (): Promise<ProjectChangeUndo> => {
     const none = { restored: 0, changedSince: 0, missing: 0 };
@@ -152,6 +174,7 @@ export function giveEditChange(project: Pick<LibraryProject, 'id' | 'createdAt'>
     if (!stored || stored.createdAt !== project.createdAt) return { status: 'gone', ...none };
     if (stored.deletedAt !== undefined) return { status: 'deleted', ...none };
     let restored = 0, changedSince = 0, missing = 0;
+    const homeTabId = useDocumentTabsStore.getState().activeTabId;
     for (const receipt of receipts) {
       const givenRef = stored.documents.find(({ id }) => id === receipt.refId);
       if (!givenRef) { missing += 1; continue; }
@@ -164,11 +187,12 @@ export function giveEditChange(project: Pick<LibraryProject, 'id' | 'createdAt'>
       restored += 1;
       refreshProjectPhotoCache(result.project);
       const step = steps.get(receipt.refId);
-      // One that was edited further in its tab keeps those steps; its own Undo still has this one.
-      try { if (step) takeBack(step); } catch { /* As above: the project is back either way. */ }
+      // The project is back either way: a tab that cannot follow now offers the project's photo itself.
+      if (step) await takeBackInTab(step, result.project, receipt.refId, actions).catch(() => undefined);
       const headTileDocumentId = headOf(result.project.documents.find(({ id }) => id === receipt.refId));
       if (headTileDocumentId) takenBack.push({ refId: receipt.refId, headTileDocumentId, givenVersionId, givenThumbnail });
     }
+    await backToTab(homeTabId, actions).catch(() => undefined);
     return { status: 'done', restored, changedSince, missing };
   };
   const redo = async (): Promise<ProjectChange | null> => {
@@ -197,7 +221,7 @@ export function giveEditChange(project: Pick<LibraryProject, 'id' | 'createdAt'>
     }, 'version-eviction', now);
     if (result.status !== 'changed') return null;
     refreshProjectPhotoCache(result.project);
-    return giveEditChange(project, again);
+    return giveEditChange(project, again, new Map(), actions);
   };
   return { projectId: project.id, createdAt: project.createdAt, field: 'edit',
     changes: receipts.map(({ refId }) => ({ id: refId, before: null, after: 'given' })), kept: { name: COPY.step, undo, redo } };

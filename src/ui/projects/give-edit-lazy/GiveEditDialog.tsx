@@ -42,7 +42,8 @@ function refusalOf(project: LibraryProject, ref: LibraryDocumentRef): string | n
 }
 
 /** One notice for the whole run, and one step in the project's Undo. */
-function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, refused, steps }: GiveEditResult, edit: GivenEdit, showToast: CanvasActions['showToast']): void {
+function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, refused, steps }: GiveEditResult, edit: GivenEdit, actions: CanvasActions): void {
+  const { showToast } = actions;
   const details = refused.map(({ reason, title }) => ({ message: title ? `${title}: ${reason}` : reason }));
   const policy = { ...shownEverywhere(operationNotificationPolicy(null, 'success'), NOTICE_KEY), ending: { kind: 'timed', delayMs: UNDO_MS }, replaceKey: NOTICE_KEY } as const;
   if (given.length === 0) {
@@ -50,7 +51,7 @@ function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, r
     return;
   }
   rememberGivenEdit(edit);
-  const step = giveEditChange(project, given, steps);
+  const step = giveEditChange(project, given, steps, actions);
   // Taken back, the edit is not the project's any more, and a later photo is not offered it.
   const change = { ...step, kept: { ...step.kept!, undo: async () => {
     const outcome = await step.kept!.undo();
@@ -120,7 +121,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     try {
       const result = await giveEditToPhotos({ project, photoIds: chosen, items, actions, signal: abort.signal,
         onDone: (done) => setRun((current) => current && { ...current, done }) });
-      tellGiven(project, result, { projectId: project.id, createdAt: project.createdAt, at, fromPhotoId, photoName: copied.photoName, items, toldUpTo: at }, actions.showToast);
+      tellGiven(project, result, { projectId: project.id, createdAt: project.createdAt, at, fromPhotoId, photoName: copied.photoName, items, toldUpTo: at }, actions);
     } catch {
       actions.showToast(COPY.failed, 'error');
     } finally {

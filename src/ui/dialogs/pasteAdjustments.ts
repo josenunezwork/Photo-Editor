@@ -64,8 +64,7 @@ export function previewPaste(tab: DocumentTabSession, items: readonly CopiedAdju
   return admitted ? pasted : { ok: false, reason: 'memory' };
 }
 
-/** One paste as a step of its photo's own History. */
-export interface PastedStep { readonly tabId: string; readonly command: Command; readonly documentId: string }
+interface PastedStep { readonly tabId: string; readonly command: Command; readonly documentId: string }
 
 function pasteInto(tab: DocumentTabSession, items: readonly CopiedAdjustment[], layerId: string | null): PastedStep | PasteRefusal {
   const outcome = previewPaste(tab, items, layerId);
@@ -81,7 +80,7 @@ function pasteInto(tab: DocumentTabSession, items: readonly CopiedAdjustment[], 
   return witness && command ? { tabId: tab.id, command, documentId: before.id } : 'changed';
 }
 
-export function takeBack({ command, tabId }: PastedStep): boolean {
+function takeBack({ command, tabId }: PastedStep): boolean {
   const store = useEditorStore.getState();
   return tabId === useDocumentTabsStore.getState().activeTabId
     ? store.undoExpectedCommand(command).code === 'undone'

@@ -73,7 +73,7 @@ it('gives every photo the edit as a new version and keeps the earlier one', asyn
 
 it('takes the whole run back with one Undo, and Redo gives it again', async () => {
   const { given } = await give(['b', 'c']);
-  const change = giveEditChange({ id: 'p', createdAt: 1 }, given);
+  const change = giveEditChange({ id: 'p', createdAt: 1 }, given, new Map(), actions);
   expect(await change.kept!.undo()).toEqual({ status: 'done', restored: 2, changedSince: 0, missing: 0 });
   expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'tiles-c']);
   const again = await change.kept!.redo();
@@ -89,7 +89,7 @@ it('leaves a photo alone in Undo that was saved again since', async () => {
   expect(await heads()).toEqual(['tiles-a', 'given-1', 'given-2']);
   const row = (await loadProjectStrict('p'))!;
   await saveProject({ ...row, documents: row.documents.map((ref) => (ref.id === 'c' ? { ...ref, source: { kind: 'snapshot', tileDocumentId: 'later', fidelity: 'editable' } } : ref)) });
-  expect(await giveEditChange({ id: 'p', createdAt: 1 }, given).kept!.undo()).toMatchObject({ restored: 1, changedSince: 1 });
+  expect(await giveEditChange({ id: 'p', createdAt: 1 }, given, new Map(), actions).kept!.undo()).toMatchObject({ restored: 1, changedSince: 1 });
   expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'later']);
 });
 
