@@ -131,11 +131,14 @@ async function filmAll(url: string, folders: Folders): Promise<string[]> {
   const failed: string[] = [];
   const run = async (name: string, work: () => Promise<string>): Promise<void> => { if (!(await part(name, work, false))) failed.push(name); };
   const wanted = ['showcase', 'hero', ...Object.keys(CLIPS)].flatMap((name) => CLIPS[name]!.segments.map((segment) => segment.take));
+  const again: string[] = [];
   for (const name of new Set([...wanted, ...Object.keys(TAKES)])) {
     const take = TAKES[name];
     if (take?.off !== undefined) console.log(`${name}: left out, because ${take.off}`);
-    else if (take) await run(name, () => recordTake(name, take, url, folders, false));
+    else if (take && !(await part(name, () => recordTake(name, take, url, folders, false), false))) again.push(name);
   }
+  // A busy machine can make a page come too late. What fails twice is broken.
+  for (const name of again) await run(name, () => recordTake(name, TAKES[name]!, url, folders, false));
   for (const [name, still] of Object.entries(STILLS)) await run(`still ${name}`, () => takeStill(name, still, url, folders));
   await run(INTRO, () => makeOpening(folders));
   for (const [name, clip] of Object.entries(CLIPS)) {
@@ -166,7 +169,9 @@ async function main(): Promise<number> {
   const folders: Folders = { out: resolve(ROOT, values.out), media: resolve(ROOT, values.media) };
   await mkdir(folders.media, { recursive: true });
   // Better now than after a quarter of an hour of filming.
-  if (action !== 'take' && action !== 'rehearse') ffmpeg(['-version']);
+  if (action !== 'take' && action !== 'rehearse' && !values.glance) {
+    try { ffmpeg(['-version']); } catch (error) { console.error((error as Error).message); return 1; }
+  }
   const failed: string[] = [];
   const run = async (name: string, work: () => Promise<string>): Promise<void> => { if (!(await part(name, work, true))) failed.push(name); };
   if (!filming) {
