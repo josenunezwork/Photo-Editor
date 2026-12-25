@@ -45,6 +45,8 @@ it.each([
   ['Pro Save Version on an imported photo', 'ui/projects/useProjectVersionSaveWorkflow.ts', /await saveProjectEdit\(/],
   ['Pro Save Version with a capacity choice', 'ui/projects/useProjectVersionSaveWorkflow.ts', /recordProjectDocumentCommit\(document, result\.project, ref\)/],
   ['look Keep and Undo', 'ui/projects/project-methods-lazy/projectMethodKeepHost.ts', /recordProjectDocumentCommit\(document, project, ref, kind\)/],
+  ['Give This Edit', 'ui/projects/give-edit-lazy/giveEdit.ts', /return await saveProjectEdit\(/],
+  ['Give This Edit Undo', 'ui/projects/give-edit-lazy/giveEdit.ts', /recordProjectDocumentCommit\(document, project, ref, 'restore'\)/],
   ['automation save-version', 'ui/automation/shared/automationProjectManagement.ts', /recordProjectDocumentCommit\(document, result\.project, installed\)/],
   ['shared save writer', 'ui/projects/saveProjectEdit.ts', /recordProjectDocumentCommit\(document, result\.project, installed\)/],
 ])('%s reaches the shared receipt publisher', (_route, path, publisher) => {
@@ -70,6 +72,8 @@ it('classifies each direct project head writer reachable from the editor', () =>
     'automationRuntime/AutomationJobCoordinatorProvider.tsx',
     'lib/automation/project/jobs/projectMethodLibrary.ts',
     'ui/automation/shared/automationProjectManagement.ts',
+    // Give This Edit saves through saveProjectEdit; its Undo and Redo put versions back and tell an open photo so.
+    'ui/projects/give-edit-lazy/giveEdit.ts',
     // Back to Original puts a stored version, or the linked file, in front. It writes nothing from an open document, so
     // there is no receipt to publish: an open tab keeps its own, and says that the photo changed.
     'ui/projects/photosBackToOriginal.ts',
