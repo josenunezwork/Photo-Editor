@@ -12,8 +12,8 @@ import { APP_NAME } from '@/lib/brand';
 const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: readonly string[]]> = [
   [['Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
     'brighten', 'lighten', 'darken', 'brighter', 'lighter', 'darker', 'too dark', 'too bright', 'too light', 'more light', 'less light',
-    'less bright', 'less dark', 'more brightness', 'increase brightness', 'brighten up', 'underexposed', 'overexposed']],
-  [['Image > Shadows-Highlights', 'Image > Curves', 'Image > Levels'], ['dark room', 'room too dark', 'dark photo', 'dark picture', 'bright window', 'window too bright']],
+    'less bright', 'less dark', 'more brightness', 'increase brightness', 'brighten up', 'underexposed', 'overexposed', 'dark photo', 'dark picture']],
+  [['Image > Curves', 'Image > Shadows-Highlights', 'Image > Levels'], ['dark room', 'room too dark', 'bright window', 'window too bright']],
   [['Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
     'more contrast', 'less contrast', 'increase contrast', 'add contrast', 'reduce contrast', 'washed out', 'looks flat']],
   [['Image > Shadows-Highlights', 'Tools > Dodge / Burn'], [
