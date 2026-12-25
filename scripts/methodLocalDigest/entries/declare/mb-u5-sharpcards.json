@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-sharpcards",
+  "files": [
+    "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the card's small picture changed (512 px averaged in place of 192 px sampled). The full composite and the editable snapshot are read before it, from the same calls as before, and the small picture feeds neither them nor any hold."
+}
