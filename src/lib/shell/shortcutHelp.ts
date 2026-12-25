@@ -90,8 +90,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Canvas and Pointer',
     rows: [
       { action: 'Hold to pan the canvas', shortcut: 'Space+drag' },
-      { action: 'Zoom in or out at the pointer with any tool', shortcut: 'Space+Cmd/Ctrl+click / Space+Alt+click' },
-      { action: 'Move the layer with a paint or selection tool in hand', shortcut: 'Cmd/Ctrl+drag' },
+      { action: 'Zoom in or out with any tool while Space is held', shortcut: displayShortcut('Cmd+click / Alt+click') },
+      { action: 'Move the layer with a paint or selection tool in hand', shortcut: displayShortcut('Cmd+drag') },
       { action: 'Copy the layer as you move it', shortcut: 'Alt+drag' },
       { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
       { action: 'Nudge the layer, crop, selection or focused gradient handle', shortcut: 'Arrow keys' },

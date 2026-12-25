@@ -356,7 +356,7 @@ Project Hub's under **Project Hub**.
 | Delete the focused guide | Delete / Backspace |
 | Leave Zen mode | Esc |
 | Join to the last stroke with a straight line | Shift+click |
-| Zoom in or out at the pointer with any tool | Space+Cmd/Ctrl+click / Space+Alt+click |
+| Zoom in or out with any tool while Space is held | Cmd/Ctrl+click / Alt+click |
 | Move the layer with a paint or selection tool in hand | Cmd/Ctrl+drag |
 | Copy the layer as you move it | Alt+drag |
 | Set the clone or heal source | Alt+click |
