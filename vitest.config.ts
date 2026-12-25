@@ -55,9 +55,7 @@ export default defineConfig(withIsolatedSerialProjects({
     // Vitest's default `exclude` ends with a tool-config glob,
     // `**/{karma,rollup,webpack,vite,vitest,…}.config.*` — and `vite.config.*`
     // also matches `scripts/vite.config.chunk-policy.test.ts`, the registration
-    // test deliberately named after the file it covers (Canvas Reply north star
-    // §11 item 8, and by name in `.codex/cr6-marks-on-the-photo.md` §6 and
-    // `.codex/cr8-the-critics-speak.md` §6.2). Left excluded, that test would
+    // test deliberately named after the file it covers. Left excluded, that test would
     // sit in the tree never running — green by absence, which is the precise
     // failure mode it exists to catch. `include` above is an explicit
     // `*.test.ts` allowlist, so dropping the config glob cannot collect a real

@@ -29,7 +29,7 @@ export interface ReferenceViolation {
 }
 
 /** Files whose `npm run` mentions are historical by design and are not checked. */
-export const NPM_RUN_EXEMPT_PREFIXES = ['docs/plan/', 'docs/evidence/', '.codex/'] as const;
+export const NPM_RUN_EXEMPT_PREFIXES = ['.codex/'] as const;
 export const NPM_RUN_EXEMPT_FILES = ['CHANGELOG.md'] as const;
 
 export function npmRunChecked(file: string): boolean {
@@ -41,7 +41,7 @@ export function npmRunChecked(file: string): boolean {
  * Dated records. They may name a document that was later retired (the 2026-12-06 playbook prune deleted several);
  * rewriting the record would falsify it. Their source-file citations are still checked.
  */
-export const HISTORICAL_RECORD_PREFIXES = ['docs/plan/', 'docs/adr/', 'docs/evidence/', '.codex/'] as const;
+export const HISTORICAL_RECORD_PREFIXES = ['docs/adr/', '.codex/'] as const;
 
 export function retiredDocumentCitationAllowed(file: string, path: string): boolean {
   return path.startsWith('docs/') && path.endsWith('.md')

@@ -124,7 +124,7 @@ async function identities(pixels: GeneralImagePixels, signal = new AbortControll
  * history retains digests, never full candidate pixels. The sole service caller
  * registers actual backend results and settles actual canonical critic turns;
  * no browser receipt or accepted boolean is an issuance path.
- * See ADR 0093 and `.codex/gia-current-candidate-image-input.md`.
+ * See ADR 0093.
  */
 export class WorkingInputRegistry {
   readonly #options: Pick<WorkingInputRegistryOptions, 'taskId' | 'expiresAt' | 'isCurrent'>;

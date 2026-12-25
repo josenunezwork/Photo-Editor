@@ -113,7 +113,7 @@ export interface TextEditingLine {
    * This drives the CSS/SVG handoff, which is per line: a uniform line needs no
    * `<span>`/`<tspan>` nesting. It deliberately does **not** drive the paint
    * path — see `TextEditingLayout.uniform` for why that decision is
-   * layer-scoped. `.codex/cs3a-rich-text-runs.md` §4.4.
+   * layer-scoped.
    */
   readonly uniform: boolean;
   /** Ordinal of the `'\n'`-delimited paragraph this line belongs to. */
@@ -206,8 +206,8 @@ interface LayoutPlan {
 /**
  * Which of the two pre-CS3a wrappers a break pass reproduces.
  *
- * `.codex/cs3a-rich-text-runs.md` §4.3 asks for one line breaker and §7 asserts
- * that unifying the two "is behaviour-preserving". Measured, it is not: the two
+ * One line breaker for both was meant to change nothing a person sees. Measured,
+ * it does: the two
  * pre-CS3a wrappers disagreed on three points, all of them about a token too
  * wide to fit the box —
  *
@@ -224,8 +224,8 @@ interface LayoutPlan {
  * auto-fit binary search, so collapsing the two changes the searched font size
  * — on any layer whose text contains a word wider than its box, which is every
  * Studio headline carrying a URL, a hashtag, or a long compound noun
- * (`prepareCandidate.ts` emits `overflow: 'auto-fit'` for all of them). §5.1's
- * byte-identity guarantee outranks §4.3's unification, so the *implementation*
+ * (`prepareCandidate.ts` emits `overflow: 'auto-fit'` for all of them). An old
+ * document rendering byte for byte as before outranks one behaviour, so the *implementation*
  * is unified — one tokenizer, one measurement contract, one function — while
  * each caller keeps the exact behaviour it had in the pre-CS3a module.
  *

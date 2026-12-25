@@ -4,8 +4,7 @@ These maintained, tool-neutral playbooks explain repository-specific checks that
 implementation and review work. Read the relevant playbook before changing its boundary; source
 and ADRs remain the contract.
 
-[AGENTS.md](../../AGENTS.md) is the whole rule set; these notes are reference, not required reading. Dated audits and
-evaluation procedures live in [docs/evidence/](../evidence/).
+[AGENTS.md](../../AGENTS.md) is the whole rule set; these notes are reference, not required reading.
 
 | File | What it is | Who reads it | When to read it |
 | --- | --- | --- | --- |

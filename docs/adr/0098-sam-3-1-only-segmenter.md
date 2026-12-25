@@ -3,7 +3,7 @@
 ## Status
 
 Accepted under the owner's 2026-11-12 instruction to replace SAM 2 with SAM 3.1. The number is assigned by
-[the harness reduction spec](../../.codex/gia-harness-reduction.md) (Lane A, decision 2). It **supersedes
+the harness reduction spec (`.codex/gia-harness-reduction.md`) (Lane A, decision 2). It **supersedes
 [0095](0095-fixed-native-sam-selection.md)'s choice of model** (SAM 2.1 Small) for the editor's local object
 selection, and **amends [0096](0096-task-bound-sam-regions.md)'s sentence** "SAM 2.1 remains an available qualified
 backend". Everything else in 0095 and 0096 — the paired loopback broker, data-only native child, operator-owned
@@ -54,7 +54,7 @@ groups, two protocols and two runners to qualify and keep alive.
   coverage, `scripts/generalImageWorker/samMaskCleanup.ts` removes specks and fills pinholes under
   `max(24 px, 0.2 %)` of the largest part, and keeps the model's mask when that would change more than 5 % of it.
   The three scattered box masks in the evidence below change by 5–8 % and so are returned as they were: their
-  scatter is a wrong mask, not speckle, and cleanup does not repair it ([gia-rough-edges](../../.codex/gia-rough-edges.md#evidence)).
+  scatter is a wrong mask, not speckle, and cleanup does not repair it (`.codex/gia-rough-edges.md` § Evidence).
 
 ## What is and is not measured
 
@@ -117,5 +117,5 @@ carry the object's name as `label`, and the worker then also asks by that name: 
 name's detections inside the box disagree (IoU below 0.85) the union of those detections replaces it, marked
 `detectionUnion` `name-cross-check`. Every model region whose cleaned boundary length per √area exceeds 30 is marked
 `unreliable`. On the eleven photos above this replaced the three wrong box masks (abo-0266, abo-0306, abo-0474) and
-changed none of the others ([gia-sam-cross-check](../../.codex/gia-sam-cross-check.md#evidence)). The label is data
+changed none of the others (`.codex/gia-sam-cross-check.md` § Evidence). The label is data
 for SAM's text prompt, never an operation; the closed grammar of [0096](0096-task-bound-sam-regions.md) is unchanged.

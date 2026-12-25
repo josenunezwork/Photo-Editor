@@ -647,10 +647,10 @@ export async function runKt0(cases: readonly ForgedCase[]) {
     comparisonRows.map(r => r.consensusCheckPassRate),
   );
 
-  // Within-family executor ranking checks (3 known ground-truth executor orderings from lessons.md & ledger.md):
+  // Within-family executor ranking checks (3 executor orderings known from earlier measurements):
   // 1) Opaque marks: LaMa beats clean-sample-fill (lessons.md §8)
-  // 2) Translucent overlay text: unmix beats clean-sample-fill (ledger.md)
-  // 3) Recolour: guided hardware protection beats unguarded (ledger.md landfix1)
+  // 2) Translucent overlay text: unmix beats clean-sample-fill
+  // 3) Recolour: guided hardware protection beats unguarded
   const checks = [
     mean(withinStats.opaqueLamaMae) < mean(withinStats.opaqueCleanMae),
     mean(withinStats.overlayUnmixMae) < mean(withinStats.overlayCleanMae),

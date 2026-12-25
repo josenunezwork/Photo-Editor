@@ -2,9 +2,7 @@
  * The shared copy formatters (dimensions, arrows, counts, middle-ellipsis names) and the number
  * helpers (`roundForDisplay`, `numberText`, `percentText`). One idea had three spellings across this tree (ASCII `x` vs
  * `×`, `->` vs `→`, ad-hoc plurals vs a helper); the decision lives here once,
- * `scripts/check-ui-contract.ts` rules 14-16 keep the old spellings from coming back, and
- * AGENTS.md §Copy conventions states them in prose. The counts behind the decision are in
- * `.codex/shape1-20260915-owned-seams-and-copy-sweep.md` § S-C.
+ * `scripts/check-ui-contract.ts` rules 14-16 keep the old spellings from coming back.
  *
  * Layering: `src/lib/shell` is importable from every `src/lib/**` and `src/ui/**` site. The two
  * `src/engine/**` error strings spell the glyph inline — the engine does not import `@/lib/shell`.

@@ -162,10 +162,6 @@ environment` (or `"credential-source": "environment"` in the engine settings fil
 always uses the environment; `--credential-source photo-editor-session` always
 uses the cache and refuses to start a keyed provider when the cache cannot answer.
 
-The implementation-first branch has not yet qualified the Gemini planner adapter against
-a live generation response. Its deferred verification state is tracked in
-[the implementation scope](../.codex/gia-implementation-8h.md).
-
 ## Trying one task from the command line
 
 `npm run automation:image-worker:live-task` runs a single real task without the editor: the production controller and
