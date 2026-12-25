@@ -264,7 +264,7 @@ it('reuses a bounded composite preview without a full-size readback', async () =
   const renderer = { captureCompositeSample } as unknown as Compositor;
   const preview = await captureDocumentTabPreview(renderer, document);
   expect(preview).toMatch(/^data:image\/png;base64,/);
-  expect(captureCompositeSample).toHaveBeenCalledWith(document, 1024);
+  expect(captureCompositeSample).toHaveBeenCalledWith(document, 1024, true);
   expect(await captureDocumentTabPreview(renderer, document)).toBe(preview);
   expect(captureCompositeSample).toHaveBeenCalledOnce();
 });
@@ -278,7 +278,7 @@ it('reads the preview through the non-blocking readback and refuses a submission
   await expect(captureDocumentTabPreview(renderer, document, () => false)).rejects.toThrow();
   const preview = await captureDocumentTabPreview(renderer, document, () => true);
   expect(preview).toMatch(/^data:image\/png;base64,/);
-  expect(captureCompositeSampleAsync).toHaveBeenLastCalledWith(document, 1024, undefined, expect.any(Function));
+  expect(captureCompositeSampleAsync).toHaveBeenLastCalledWith(document, 1024, undefined, expect.any(Function), true);
   expect(captureCompositeSample).not.toHaveBeenCalled();
 });
 

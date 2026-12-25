@@ -3,6 +3,7 @@ import { OP_PRESETS } from '@/engine/ops/presets';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import { commandPaletteToolTitle, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
+import { canDragFileOut, pointAtDragOut } from '@/lib/export/dragOut';
 import { APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
 import { putLookOn } from '@/lib/effect/putLookOn';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
@@ -164,6 +165,19 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? 'Select a layer to browse looks' : menuCommandsCopy.openOrCreateDocument }),
     run: openLooks,
   });
+
+  if (canDragFileOut()) {
+    paletteCommands.push({
+      id: 'human:file:drag-photo-out',
+      title: 'Drag Your Photo Out',
+      group: 'File',
+      keywords: 'drag drop desktop finder folder mail email picture file export layer png',
+      humanOnly: true,
+      enabled: hasDocument,
+      ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
+      run: pointAtDragOut,
+    });
+  }
 
   for (const toolId of Object.keys(TOOL_LABELS) as ToolId[]) {
     paletteCommands.push({

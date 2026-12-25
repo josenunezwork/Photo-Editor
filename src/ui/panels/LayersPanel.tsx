@@ -43,6 +43,7 @@ import { Shapes } from '@/ui/icons/toolIcons';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import { nothingOpenableMessage } from '@/ui/canvas/hooks/openImportCopy';
+import { isDraggingFileOut } from '@/lib/export/dragOut';
 import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
@@ -93,6 +94,7 @@ import { useDocumentExceptEffectPreview, useLiveLayerOpacity } from '@/state/eff
 import { isolateLayerVisibilityInDocument, parentForNewLayer } from '@/state/layerStateHelpers';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
+import { addMaskWhereItShows } from '@/ui/canvas/addMaskWhereItShows';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
@@ -122,9 +124,11 @@ import { LayerOpacityRecovery } from './LayerOpacityRecovery';
 import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { altKeyName, SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
-import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, hasOpenModalLayer } from '@/lib/shell/focusLayer';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { useLayerRowActionFocus } from './useLayerRowActionFocus';
+import { usePressLeavesKeysToPhoto } from './usePressLeavesKeysToPhoto';
 import { useLayerRowFocusFollow } from './useLayerRowFocusFollow';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { requestLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewStore';
@@ -270,7 +274,7 @@ function openableDroppedFiles(fileList: FileList | File[]): File[] {
 }
 
 function dataTransferHasFiles(dataTransfer: DataTransfer | null): boolean {
-  return Boolean(dataTransfer) && Array.from(dataTransfer?.types ?? []).includes('Files');
+  return !isDraggingFileOut() && Array.from(dataTransfer?.types ?? []).includes('Files');
 }
 
 interface LayerContextMenuItem {
@@ -1124,7 +1128,6 @@ export function LayersPanel() {
   const setAdjustmentScope = useEditorStore((state) => state.setAdjustmentScope);
   const toggleGroupCollapsed = useEditorStore((state) => state.toggleGroupCollapsed);
   const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
-  const addLayerMask = useEditorStore((state) => state.addLayerMask);
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
   const rasterizeTextLayer = useEditorStore((state) => state.rasterizeTextLayer);
   const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
@@ -1407,6 +1410,7 @@ export function LayersPanel() {
   const { runLayerRowAction, retireLayerRowActionFocus } = useLayerRowActionFocus(
     document, layerFilterKey, visibleLayerIds, panelRef, layerListRef, filterDisclosureRef,
   );
+  usePressLeavesKeysToPhoto(layerListRef);
   // The layers that just landed are the selection: a drop selects what it moved, or the copies it made.
   const [landedIds, setLandedIds] = useState<readonly string[]>([]);
   useEffect(() => {
@@ -1829,6 +1833,8 @@ export function LayersPanel() {
       // the rename and send the typed name to tool shortcuts.
       const focused = globalThis.document.activeElement;
       if (focused instanceof HTMLInputElement && focused.closest('[data-layer-id]') && layerListRef.current?.contains(focused)) return;
+      // The press has already left the keys to the photo (`usePressLeavesKeysToPhoto`).
+      if (focused?.id === 'canvas-workspace') return;
       const row = [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
         .find((candidate) => candidate.dataset.layerId === layerId);
       row?.focus();
@@ -2256,6 +2262,15 @@ export function LayersPanel() {
   };
   const editTextLayerRef = useRef(editTextLayer);
   editTextLayerRef.current = editTextLayer;
+  // A click on a row leaves the keys to the photo, so the row menu's F2 is heard from there too.
+  useEffect(() => addCanvasKeyListener(window, 'keydown', (event) => {
+    const { activeLayerId: layerId } = useEditorStore.getState();
+    if (event.key !== 'F2' || event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey
+      || !layerId || !(event.target instanceof HTMLElement) || (event.target.id !== 'canvas-workspace' && event.target !== globalThis.document.body)
+      || !layerListRef.current?.getClientRects().length || hasOpenModalLayer()) return;
+    event.preventDefault();
+    startRenameByIdRef.current(layerId);
+  }), []);
   const startRenameByIdRef = useRef<(layerId: string) => void>(() => undefined);
   startRenameByIdRef.current = (layerId: string) => {
     const layer = findLayerById(useEditorStore.getState().document?.layers, layerId);
@@ -2519,10 +2534,10 @@ export function LayersPanel() {
     if (action === 'copy-text-svg') copyTextLayer(layer, 'svg');
     const colorLabel = layerColorFromAction(action);
     if (colorLabel) setLayerColorLabel(layer.id, colorLabel);
-    if (action === 'mask-white') addLayerMask('white');
-    if (action === 'mask-black') addLayerMask('black');
-    if (action === 'mask-selection') addLayerMask('selection');
-    if (action === 'mask-selection-inverted') addLayerMask('selection-inverted');
+    if (action === 'mask-white') void addMaskWhereItShows('white', actions);
+    if (action === 'mask-black') void addMaskWhereItShows('black', actions);
+    if (action === 'mask-selection') void addMaskWhereItShows('selection', actions);
+    if (action === 'mask-selection-inverted') void addMaskWhereItShows('selection-inverted', actions);
     const maskState = useEditorStore.getState();
     const reportMaskSelectionResult = (result: Awaited<ReturnType<typeof maskState.selectFromActiveLayerMask>>) => {
       if (result === 'empty') {
@@ -3095,8 +3110,10 @@ export function LayersPanel() {
               onClick={() => {
                 const state = useEditorStore.getState();
                 if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
-                addLayerMask('selection');
-                if (useEditorStore.getState().activeEditTarget?.kind === 'mask') focusLayerRow(activeLayer.id);
+                void addMaskWhereItShows('selection', actions).then(() => {
+                  const target = useEditorStore.getState().activeEditTarget;
+                  if (target?.kind === 'mask') focusLayerRow(target.layerId);
+                });
               }}
               type="button"
             >
@@ -3353,7 +3370,7 @@ export function LayersPanel() {
               disabledReason: option.disabledReason,
               icon: MASK_FILL_ICONS[option.fill],
               label: option.label,
-              onSelect: () => addLayerMask(option.fill),
+              onSelect: () => addMaskWhereItShows(option.fill, actions),
             }))}
             trigger={(
               <IconButton className="disabled:pointer-events-none" disabled={!canCreateMask} label={addMaskMeta.ariaLabel} size="sm">

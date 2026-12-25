@@ -1,5 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
-import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { assessProjectSnapshotCapacity, AuthoritativeSavedProjectDocumentSnapshot, ProjectSnapshotCapacityError } from '@/lib/library/projectDocuments';
@@ -10,7 +10,8 @@ import type { ShowNotification } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
 import { createId, layerSourceSize } from '@/model/Layer';
 import { reportLostMasks, settleMissingMasks, type SettledMasks } from '@/ui/canvas/missingLayerMasks';
-import { blobToDataUrl } from '@/ui/canvas/snapshot/snapshotEncode';
+import { encodeStoredPicture, STORED_PICTURE_EDGE } from '@/ui/canvas/snapshot/photoThumbnailEncode';
+import { prepareBoundedPngSource } from '@/ui/canvas/snapshot/snapshotEncode';
 import { SNAPSHOT_CAPACITY_COPY } from './projectSaveCopy';
 
 /** One photo to be written to a project: what it is, its small picture, and the write of its layers. */
@@ -28,8 +29,6 @@ export class PhotoNotTakenError extends Error {
     this.name = 'PhotoNotTakenError';
   }
 }
-
-const THUMBNAIL_EDGE = 192;
 
 /** True once the renderer submits a whole read before it returns to its caller, so no edit can slip in between. */
 let readsSubmitAtOnce = false;
@@ -57,7 +56,7 @@ function readBytes(document: Document): number {
 function readThumbnail(compositor: Compositor, document: Document): PixelBuffer | null {
   try {
     return readPixelOnlyDocumentOutput('bounded-composite-snapshot', document,
-      (target) => compositor.captureCompositeSample(target, THUMBNAIL_EDGE));
+      (target) => compositor.captureCompositeSample(target, STORED_PICTURE_EDGE, true));
   } catch { return null; }
 }
 
@@ -124,7 +123,7 @@ export function capturePhotoAtSave(document: Document, { compositor, tabId, hold
     document,
     thumbnail: async () => {
       const pixels = (await read)?.thumbnail;
-      return pixels ? blobToDataUrl(await encodePixelsToBlob(pixels, { format: 'png', scale: 1, matte: [255, 255, 255], flattenAlpha: false, resolution: document.dpi })) : null;
+      return pixels ? encodeStoredPicture(prepareBoundedPngSource(pixels)) : null;
     },
     store: async () => {
       const library = await loadProjectDocuments();

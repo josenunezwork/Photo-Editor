@@ -4,6 +4,7 @@ import { clsx } from 'clsx';
 
 import { clampFinite } from '@/lib/mathUtils';
 import { endStepKeyRun, pressStepKey, releaseStepKey } from '@/lib/history/stepKeyRun';
+import { givePhotoTheKeyboard, isBesidePhoto } from '@/lib/shell/photoKeyboard';
 import { isScrubGesture, scrubMultiplier, scrubValue } from '@/lib/shell/scrub';
 
 import { clampNoticeText } from './clampNotice';
@@ -101,7 +102,8 @@ export function ScrubValue({
   const typingSince = useRef(0);
   const fieldRef = useRef<HTMLInputElement>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
-  // Enter and Escape close the field. Focus then rests on the figure, where tool shortcuts work: left on the page body it
+  // Enter and Escape close the field. Beside the photo the keyboard goes back to it, so the arrows nudge a layer and not
+  // the figure. Elsewhere focus rests on the figure, where tool shortcuts work: left on the page body it
   // would be sent on to the slider (`watchLostFocus`), whose tooltip opens on focus. The figure's own stays shut until
   // the pointer leaves.
   const closedByKey = useRef(false);
@@ -110,6 +112,7 @@ export function ScrubValue({
     if (typing || !closedByKey.current) return;
     closedByKey.current = false;
     setQuiet(true);
+    if (readoutRef.current && isBesidePhoto(readoutRef.current) && givePhotoTheKeyboard()) return;
     readoutRef.current?.focus({ preventScroll: true });
   }, [typing]);
   const [clampNotice, setClampNotice] = useState<string | null>(null);

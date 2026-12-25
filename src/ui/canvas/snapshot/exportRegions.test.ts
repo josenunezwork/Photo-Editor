@@ -547,6 +547,22 @@ describe('asynchronous export readback', () => {
     expect([result.data[0], result.data[2048 * 1024 * 4], result.data[2048 * 2048 * 4]]).toEqual([1, 2, 3]);
   });
 
+  it('reads one layer on its own and trims it to its visible pixels', async () => {
+    const base = createRasterLayer({ name: 'Photo', width: 6, height: 5 });
+    const layer = createRasterLayer({ name: 'Logo', width: 6, height: 5 });
+    const document = { ...createDocument({ name: 'Export', width: 6, height: 5, dpi: 72, layers: [base, layer] }), activeLayerId: layer.id };
+    const compositor = { readCompositePixelsSrgbAsync: async (target: EditorDocument) => {
+      expect(target.layers.map(({ id }) => id)).toEqual([layer.id]);
+      const data = new Uint8Array(6 * 5 * 4);
+      for (const [x, y] of [[4, 1], [2, 2], [3, 3]] as const) data.set([x, y, 0, 9], (y * 6 + x) * 4);
+      return { width: 6, height: 5, data };
+    } } as unknown as Compositor;
+    const result = await scopedExportPixelsAsync(compositor, document, 'active-layer', () => true);
+    expect([result.width, result.height]).toEqual([3, 3]);
+    expect([...result.data.subarray(8, 12)]).toEqual([4, 1, 0, 9]);
+    expect([...result.data.subarray(0, 4)]).toEqual([0, 0, 0, 0]);
+  });
+
   it('refuses a source that changes between strips', async () => {
     const document = createDocument({ name: 'Export', width: 1024, height: 600, dpi: 72, layers: [] });
     let current = true;

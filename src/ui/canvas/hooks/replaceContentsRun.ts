@@ -7,6 +7,7 @@ import { estimateDocumentRetainedBytes, documentTabsMemoryBytes } from '@/lib/do
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { type ShowNotification } from '@/lib/platform/notifications';
 import { type Document as EditorDocument } from '@/model/Document';
+import type { Size } from '@/model/types';
 import { type Layer, findLayerById, type layerSourceSize } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
@@ -34,6 +35,23 @@ export interface ReplaceContentsRun {
   readonly showToast: ShowNotification;
 }
 
+/**
+ * Where a picture of another shape sits: in proportion, centered on the old one, filling the photo if the old one did
+ * and inside its place if not. A mask, a perspective or a layer the person stretched by hand keeps its exact box.
+ */
+function replacedPictureBox(target: Layer, before: Size, next: Size, canvas: { width: number; height: number }): Pick<Layer, 'offset' | 'size'> | null {
+  const { offset, size } = target;
+  if (target.hasMask || target.quad || !(size.w > 0 && size.h > 0)) return null;
+  // A box rounded to whole pixels is off its picture's shape by up to a pixel a side; more than that is a stretch.
+  const holds = (picture: Size) => Math.abs(size.w * picture.h - size.h * picture.w) <= picture.w + picture.h;
+  if (!holds(before) || holds(next)) return null;
+  const fillsPhoto = target.rotation === 0 && offset.x <= 0 && offset.y <= 0
+    && offset.x + size.w >= canvas.width && offset.y + size.h >= canvas.height;
+  const scale = (fillsPhoto ? Math.max : Math.min)(size.w / next.w, size.h / next.h);
+  const box = { w: Math.max(1, Math.round(next.w * scale)), h: Math.max(1, Math.round(next.h * scale)) };
+  return { size: box, offset: { x: Math.round(offset.x + (size.w - box.w) / 2), y: Math.round(offset.y + (size.h - box.h) / 2) } };
+}
+
 /** Replaces the layer once its new source has been measured; every step re-asserts the caller's owner check. */
 export async function executeReplaceContents({
   file, openImageFile, assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast,
@@ -44,6 +62,7 @@ export async function executeReplaceContents({
     ...target,
     sourceProvenance: provenance,
     sourceSize: { w: nextSource.width, h: nextSource.height },
+    ...replacedPictureBox(target, originalSize, { w: nextSource.width, h: nextSource.height }, currentDocument),
   };
   const after: EditorDocument = {
     ...currentDocument,

@@ -61,7 +61,7 @@ function seenLayers(document: Document, points: readonly Point[]): SeenLayer[] {
     if (layer.type !== 'raster' || layer.clipToBelow) continue;
     const line = lineage(document, layer);
     if (line.some(({ visible }) => !visible)) continue;
-    // A group's mask is not measured, so what is inside one never counts as covering.
+    // What is inside a group with a mask never counts as covering: the mask may let something through beside the points.
     const solid = line.every(({ blendMode, hasMask, maskEnabled, type }) => (blendMode === 'normal' || blendMode === 'pass-through')
       && !(type === 'group' && hasMask && maskEnabled));
     const strengths = open.map((point) => layerStrengthAt(document.layers, layer, point));
@@ -76,6 +76,12 @@ const isPicture = ({ text, vector }: Layer) => !text && !vector;
 function fillsDocument(document: Document, layer: Layer): boolean {
   const { x, y, w, h } = layerDocumentBounds(layer);
   return x <= 1 && y <= 1 && x + w >= document.width - 1 && y + h >= document.height - 1;
+}
+
+/** The picture layer a person takes for the photo: the topmost one seen that fills the document, else the topmost one seen. */
+export function photoLayerSeen(document: Document): Layer | null {
+  const seen = seenLayers(document, gridPoints(0, 0, document.width, document.height)).filter(({ layer, share }) => isPicture(layer) && share >= 0.05);
+  return (seen.find(({ layer }) => fillsDocument(document, layer)) ?? seen[0])?.layer ?? null;
 }
 
 /** The layer or group whose mask already cuts the visible photo out, so a new background only has to go under it. */

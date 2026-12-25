@@ -69,9 +69,10 @@ export function useMenuFilter({ active, home, onNone, rows, surface }: MenuFilte
     const node = active ? reads.current.surface() : null;
     if (!node) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      // Fading out after Escape it still has focus, but the next key is no longer for it.
+      if (event.isComposing || node.closest('[data-state="closed"]')) return;
       const typed = queryRef.current;
-      const width = node.offsetWidth;
+      const { offsetHeight: height, offsetWidth: width } = node;
       if (event.key === 'Backspace' && typed) change(event.metaKey || event.altKey || event.ctrlKey ? '' : typed.slice(0, -1));
       // Space runs the row in hand until something has been typed; then it is a letter of the query.
       else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey && (typed || event.key !== ' ')) change(typed + event.key);
@@ -80,6 +81,8 @@ export function useMenuFilter({ active, home, onNone, rows, surface }: MenuFilte
       event.stopPropagation();
       // The menu keeps its width while its rows come and go.
       if (!node.style.minWidth) node.style.minWidth = `${width.toString()}px`;
+      // One that opened upwards keeps its height too: shorter, it would slide down or drop below its button.
+      if (!node.style.minHeight && node.dataset.side === 'top') node.style.minHeight = `${height.toString()}px`;
     };
     node.addEventListener('keydown', onKeyDown, true);
     return () => { node.removeEventListener('keydown', onKeyDown, true); };

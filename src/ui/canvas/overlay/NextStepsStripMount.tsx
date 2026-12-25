@@ -21,7 +21,6 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
 import { NextStepsStrip } from './NextStepsStrip';
-import { maskStepOnPhoto } from './maskStepOnPhoto';
 import { COPY_SELECTED_ID } from './stepGlyphs';
 import { auditionPlace } from './useStepPreview';
 
@@ -90,8 +89,7 @@ export function NextStepsStripMount({
   const steps = useMemo((): readonly ContextualCommandSuggestion[] => {
     if (!hasSelection) return suggestions;
     const at = suggestions.findIndex(({ command }) => command.id === 'editor.layer.add-mask-from-selection') + 1;
-    const onPhoto = (step: ContextualCommandSuggestion) => maskStepOnPhoto(step, () => canvasActionsRef.current);
-    return [...suggestions.slice(0, at).map(onPhoto), {
+    return [...suggestions.slice(0, at), {
       command: {
         id: COPY_SELECTED_ID, title: CLIPBOARD_SELECTION_COPY.action, group: 'Edit', enabled: true,
         run: () => canvasActionsRef.current?.copyCompositeToClipboard(undefined, 'selection'),
