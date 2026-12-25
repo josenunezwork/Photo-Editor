@@ -4,7 +4,7 @@
  */
 import { invertHomography } from '@/lib/homography';
 import { unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
-import { mappedLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
+import { mappedLayer, settledMaskLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
 import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
 import { composeHomography, remapAdjustmentAreas, unitRectMap } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
@@ -206,7 +206,7 @@ export function planAnotherSize(document: Document, target: FrameSize, fit: Grou
   const put = (pieces: readonly Piece[], map: LayerSetMap) => { for (const piece of pieces) for (const { id } of piece.items) places.set(id, map); };
   const wide = new Set(visible.filter(({ box, members }) => members.length === 1 && canWiden(members[0]!) && runsAcross(box!, document)).map(({ id }) => id));
   const isBand = ({ id }: Item) => wide.has(id);
-  const bands = edgeBands(items, isBand, document).map((band) => ({ band, scale: bandScale(band, document, target, growth) }));
+  const bands = edgeBands(items, isBand, document).map((band, _, all) => ({ band, scale: bandScale(band, all, document, target, growth) }));
   const taken = new Set(bands.flatMap(({ band }) => [...band.strips, ...band.on]));
   const bandAt = (side: 'top' | 'bottom') => bands.reduce((sum, { band, scale }) => sum + (band.at === side ? band.height * scale : 0), 0);
   const seen = { x: 0, y: bandAt('top'), w: target.width, h: target.height - bandAt('top') - bandAt('bottom') };
@@ -242,7 +242,9 @@ export function planAnotherSize(document: Document, target: FrameSize, fit: Grou
     const withAir = ({ h, w, x, y }: ContentBox) => ({ x: x - air, y: y - air, w: w + 2 * air, h: h + 2 * air });
     // Parts laid just under a logo meet its air to the last rounding step.
     const clear = (laid: readonly Place[]) => laid.every(([part, map]) => part.every(({ box: own }) => pinBoxes.every((pin) => common(mapped(own, map), withAir(pin)) <= 1e-6 * areaOf(pin))));
-    const full = { x: margin, y: seen.y + margin, w: target.width - 2 * margin, h: seen.h - 2 * margin };
+    // Between two high bands the margin takes only part of what little height is left.
+    const down = Math.min(margin, seen.h / 8);
+    const full = { x: margin, y: seen.y + down, w: target.width - 2 * margin, h: seen.h - 2 * down };
     // Under or over a logo in a corner that they would otherwise run into.
     const top = Math.max(full.y, ...pinBoxes.filter((pin) => pin.y + pin.h / 2 < target.height / 2).map((pin) => bottom(pin) + air));
     const foot = Math.min(bottom(full), ...pinBoxes.filter((pin) => pin.y + pin.h / 2 >= target.height / 2).map((pin) => pin.y - air));
@@ -285,18 +287,22 @@ export function planAnotherSize(document: Document, target: FrameSize, fit: Grou
   return { maps, ground, front, bare: items.length === 0, needsFill: covered && (grounds.size === 0 || fit === 'whole') };
 }
 
-/** The picture in its new size, as a plan places it. Groups and adjustments go on covering the whole canvas; their masks do not come with them here. */
+/**
+ * The picture in its new size, as a plan places it. Groups and adjustments go on covering the whole canvas; their masks do
+ * not come with them here, and have to be written where they lay: nothing is left of a move.
+ */
 export function documentInAnotherSize(document: Document, target: FrameSize, { maps }: AnotherSizePlan): Document {
   const size = { w: target.width, h: target.height };
   const layers = document.layers.map((layer): Layer => {
     const map = maps.get(layer.id);
     if (!map) return layer;
-    const styles = scaledStyles(layer.styles, Math.sqrt(map.a * map.d));
+    const scale = Math.sqrt(map.a * map.d), styles = scaledStyles(layer.styles, scale);
     if (layer.type === 'raster') return { ...mappedLayer(layer, map) ?? layer, styles };
     // An area is kept as a share of the canvas, which is another one now.
     const back = invertHomography([map.a * document.width, 0, map.e, 0, map.d * document.height, map.f, 0, 0, 1]);
     const effects = back ? remapAdjustmentAreas(layer.effects, composeHomography(back, unitRectMap(0, 0, size.w, size.h))) : layer.effects;
-    return { ...layer, styles, sourceSize: { ...size }, size: { ...size }, offset: { x: 0, y: 0 },
+    const settled = settledMaskLayer(layer), { feather = 0 } = settled.maskProperties ?? {};
+    return { ...settled, ...(feather > 0 ? { maskProperties: { ...settled.maskProperties, feather: feather * scale } } : {}), styles, sourceSize: { ...size }, size: { ...size },
       effects: moveFloorShadow(effects, ({ x, y }) => ({ x: map.a * x + map.e, y: map.d * y + map.f }), { w: document.width, h: document.height }, size) };
   });
   return { ...document, width: target.width, height: target.height, layers, selection: null, guides: [], layoutFrames: [], annotations: [] };

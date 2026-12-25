@@ -19,7 +19,9 @@ switch it off or throw it away. Adjustments live in the **Adjust** panel.
 3. Move the sliders and watch the photo. A small bar on the photo makes the change weaker or stronger with **Less** and
    **More**.
 
-[![Pro Adjust panel with a newly added Brightness-Contrast node selected beside the layered sample](../screenshots/non-destructive-adjustment.jpg)](../screenshots/non-destructive-adjustment.jpg)
+Here **Saturation** goes down until the shoe is gray, then up until its red is stronger than before:
+
+![The Saturation slider goes down and up, and a red shoe turns gray and then a stronger red with it](../screenshots/adjustments-slider.webp)
 
 | To | Do this |
 | --- | --- |
@@ -90,6 +92,8 @@ less white, for a faded look.
 ### The Curves editor
 
 Left is dark, right is bright. Click the line to add a point; pull it up for lighter, down for darker.
+
+![The curve as a soft S over the hills of the photo's tones, beside a desk with a lamp and an open notebook](../screenshots/adjustments-curves.webp)
 
 - **More contrast**: a point on the left a little down, a point on the right a little up.
 - **Adjust on photo**: press on a place in the photo and drag up or down. The curve bends for just those tones.

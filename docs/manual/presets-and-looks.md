@@ -11,6 +11,8 @@ still change every part of it. There are ready styles for layers and for text as
 4. Click the one you like. It gets a check mark.
 5. Set **Strength**, above the pictures.
 
+![Small pictures of a breakfast table, each with another look; the pointer rests on Cool Cinematic, and the big photo shows it](../screenshots/looks-grid.webp)
+
 Click another picture and it takes the place of the first. Click the same one again and it comes off. Your own adjustments
 stay as they are.
 

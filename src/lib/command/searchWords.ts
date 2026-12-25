@@ -112,6 +112,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Shape', 'Tool Options > Draw Arrow'], ['line', 'lines', 'straight line', 'triangle', 'draw arrow line', 'draw shape']],
   [['Tools > Shape', 'Tools > Marquee'], ['rectangle', 'oval', 'ellipse', 'draw rectangle around']],
   [['Tool Options > Rounded Corners'], ['round corners', 'rounded edges', 'round edges', 'rounded']],
+  [['Tool Options > Same Height for Each Layer', 'Tool Options > Same Width for Each Layer'], ['same size', 'equal size', 'equal height', 'equal width', 'match height', 'match size', 'one height', 'one size', 'logos same height', 'logos same size', 'layers same size', 'resize logos', 'resize layers']],
+  [['Tool Options > Distribute Horizontally', 'Tool Options > Distribute Vertically'], ['space evenly', 'even spacing', 'equal spacing', 'equal gaps', 'even gaps', 'spread evenly', 'spread out', 'same distance']],
   [['Layer Effects Presets > Apply Outline FX', 'Tools > Brush'], ['stroke', 'outline text', 'text outline', 'white outline', 'add outline']],
   [['Image > Black & White', 'Image > Desaturate'], ['gray', 'grays', 'b&w', 'b w', 'monochrome', 'noir']],
   [['Select > Replace Background', 'Select > Subject'], ['without background', 'transparent', 'transparency', 'png background', 'knock out', 'cutout', 'silhouette', 'green screen', 'black background', 'colored background', 'solid background', 'studio background', 'plain background']],
