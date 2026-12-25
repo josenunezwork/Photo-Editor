@@ -165,7 +165,7 @@ import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSe
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { closePasteAdjustments, requestPasteAdjustments, useAdjustmentClipboardStore } from '@/state/adjustmentClipboardStore';
-import { copyAdjustmentsOnScreen, hasAdjustmentsToCopy, useOtherPhotoCount } from './adjustmentClipboardActions';
+import { copyAdjustmentsOnScreen, giveEditOnScreen, hasAdjustmentsToCopy, useOtherPhotoCount } from './adjustmentClipboardActions';
 import { ADJUSTMENT_CLIPBOARD_COPY, pasteToOthersLabel } from './adjustmentClipboardCopy';
 import { canShowTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
@@ -1912,6 +1912,9 @@ export function MenuBar() {
             label: pasteToOthersLabel(copiedAdjustments ? otherPhotoCount : 0), disabled: !copiedAdjustments || otherPhotoCount === 0,
             disabledReason: !copiedAdjustments ? ADJUSTMENT_CLIPBOARD_COPY.nothingCopied : ADJUSTMENT_CLIPBOARD_COPY.noOthers,
             onSelect: () => requestPasteAdjustments({ into: 'others' }) },
+          { commandId: 'editor.edit.give-edit', commandTitle: 'Give This Edit to Project Photos', humanOnly: true, label: ADJUSTMENT_CLIPBOARD_COPY.give, opensDialog: true,
+            disabled: !canCopyAdjustments, disabledReason: !hasDocument ? noDocumentReason : ADJUSTMENT_CLIPBOARD_COPY.nothingToCopy,
+            onSelect: () => giveEditOnScreen(actions?.showToast) },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : undefined, onSelect: openFindSpecks },
