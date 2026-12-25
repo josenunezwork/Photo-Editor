@@ -4,6 +4,14 @@ import type { Layer } from '@/model/Layer';
 type Box = ReturnType<Compositor['readLayerPixelBounds']>;
 interface Known { readonly box: Box; readonly revision: number; readonly texture: object; readonly generation: number }
 
+const keptBy = new WeakMap<Compositor, Map<string, Known>>();
+
+/** False for a layer whose box is still to be measured, as when a photo comes to the front for the first time. */
+export function pixelBoundsAreKept(compositor: Compositor, layerId: string): boolean {
+  const kept = keptBy.get(compositor)?.get(layerId);
+  return kept !== undefined && kept.revision === compositor.getSourceRevision(layerId);
+}
+
 /**
  * The box of a layer's visible pixels. Measuring it makes the page wait until the graphics card has drawn everything asked
  * for before, and a photo that has just come back has all its pixels on the way: seconds on a busy computer. So the box
@@ -12,6 +20,7 @@ interface Known { readonly box: Box; readonly revision: number; readonly texture
  */
 export function keepPixelBounds(compositor: Compositor, photosAreChanging: () => boolean): (layer: Layer) => Box {
   const known = new Map<string, Known>();
+  keptBy.set(compositor, known);
   return (layer) => {
     // Asking for the texture of a photo that is being put aside throws, and the canvas marks ask on every frame until the
     // next one is up.

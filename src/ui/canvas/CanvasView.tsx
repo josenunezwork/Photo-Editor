@@ -274,7 +274,7 @@ import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shel
 import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
 import { EDIT_AFTER_LOST_CLICK_NOTICE, holdKeyForNextPhoto, isEditAfterLostClick, isPasteChord, notePhotoLeaving, PRESS_REFUSED_POLICY, pressKeyHeldForNextPhoto, pressRefusedNotice } from '@/ui/canvas/keyHeldForNextPhoto';
-import { graphicsCaughtUp } from '@/ui/canvas/hooks/graphicsCaughtUp';
+import { graphicsCaughtUp, noteEngineCanvas } from '@/ui/canvas/hooks/graphicsCaughtUp';
 import { useWindowTitle } from '@/ui/canvas/hooks/useWindowTitle';
 import { closePressedMeanwhile, photoPressedMeanwhile } from '@/ui/canvas/photoPressedMeanwhile';
 import { closePhotoWhenFree, goToPhoto } from '@/ui/layout/stepPhoto';
@@ -1378,7 +1378,7 @@ export function CanvasView() {
     const nextChange = new AbortController();
     const timer = window.setTimeout(() => {
       // A click asks the graphics card for a pixel, and would hold the window until the card has the whole photo.
-      void graphicsCaughtUp(compositorRef.current && canvasRef.current, nextChange.signal).then(() => {
+      void graphicsCaughtUp(compositorRef.current, nextChange.signal).then(() => {
         if (!nextChange.signal.aborted && !tabOperationBusyRef.current) pressKeyHeldForNextPhoto(contextRestoreNoticeRef.current);
       });
     }, 0);
@@ -2063,7 +2063,7 @@ export function CanvasView() {
   const smallPhotoSource = useCallback(() => {
     const renderer = compositorRef.current;
     return renderer && !renderer.isContextLost()
-      ? { renderer, isBusy: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() } : null;
+      ? { renderer, caughtUp: (signal: AbortSignal) => graphicsCaughtUp(renderer, signal), isBusy: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() } : null;
   }, [sourceDocumentEditIsActive]);
 
   const previewLookPreset = useCallback((request: LookPresetPreviewRequest): boolean => {
@@ -2599,6 +2599,7 @@ export function CanvasView() {
     const initialize = ({ Compositor }: typeof import('@/engine/Compositor')) => {
     try {
       const compositor = new Compositor(canvas);
+      noteEngineCanvas(compositor, canvas);
       compositor.scheduleProgramWarmup(() => dirtyRef.current || renderHaltedRef.current || sourceDocumentEditIsActive() || hasPendingRasterCommit());
       setRenderPrecision(compositor.caps.colorBufferFloat ? 'float16' : 'uint8');
       compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
@@ -4176,7 +4177,7 @@ export function CanvasView() {
       // which sources actually moved; anything it cannot prove is re-read.
       const maskKey = (layer: Layer) => JSON.stringify(layer.hasMask ? [layer.maskProperties,
         layer.type !== 'raster' || layer.maskProperties?.offset ? [layer.offset, layer.size, layer.rotation, layer.quad] : null] : null);
-      void graphicsCaughtUp(canvasRef.current, controller.signal).then(() => import('@/engine/layerThumbnailRetention')).then(({ layerThumbnailSize, retainLayerThumbnailsAsync }) => (
+      void graphicsCaughtUp(compositor, controller.signal).then(() => import('@/engine/layerThumbnailRetention')).then(({ layerThumbnailSize, retainLayerThumbnailsAsync }) => (
         controller.signal.aborted || useEditorStore.getState().document !== current || compositorRef.current !== compositor ? null : retainLayerThumbnailsAsync<ThumbnailWitness>(
         current.layers.map((layer) => layer.id),
         retention.entries,
@@ -4967,8 +4968,9 @@ export function CanvasView() {
         while (isAskUserTyping() && !photoChange.signal.aborted) {
           await yieldToAskInput(undefined, { background: true });
         }
+        await graphicsCaughtUp(compositor, photoChange.signal);
         if (!captureStillAllowed()) return refused();
-        // An edit, draft or stroke may have started while the capture waited for typing to pause.
+        // An edit, draft or stroke may have started while the capture waited.
         if (captureStillCurrent()) try {
           const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
