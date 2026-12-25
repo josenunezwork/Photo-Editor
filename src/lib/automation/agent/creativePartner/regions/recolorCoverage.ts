@@ -264,19 +264,41 @@ export function markedPaintCoverage(
     if (inside[i]! > 5 && inside[i]! < 250 || steps[i]! > 0 || x < w - 1 && (steps[i + 1]! >= 0) !== solid || i + w < size && (steps[i + w]! >= 0) !== solid) { band[i] = 1; queue.push(i); }
   }
   for (let d = 1; d < EDGE_BAND; d++) queue = spreadFrom(queue, (i) => { if (band[i]) return false; band[i] = 1; return true; });
+  /** What lies behind an edge pixel, away from the thing, may lean toward the finish itself (skin beside a red coat). */
+  const shareBehind = (i: number): number => {
+    const x = i % w, y = Math.floor(i / w);
+    let dx = 0, dy = 0;
+    for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) {
+      if (x + u >= 0 && x + u < w && y + v >= 0 && y + v < h && steps[i + v * w + u]! >= 0) { dx -= u; dy -= v; }
+    }
+    const length = Math.hypot(dx, dy);
+    if (length === 0) return 0;
+    let least = 1;
+    for (const far of [3, 5]) {
+      const u = Math.max(0, Math.min(w - 1, x + Math.round(dx / length * far))), v = Math.max(0, Math.min(h - 1, y + Math.round(dy / length * far)));
+      readAt(v * w + u);
+      least = Math.min(least, read.share);
+    }
+    return least;
+  };
   const edge = new Float32Array(size), told = new Float32Array(size);
   for (let i = 0; i < size; i++) {
     if (!band[i]) { edge[i] = steps[i]! < 0 ? 0 : 1; continue; }
     const marked = steps[i]! > 0 ? 1 : inside[i]! / 255;
     if (steps[i] === NEIGHBOUR) { edge[i] = marked; continue; }
     readAt(i);
-    // A little more than the share itself: old colour left in half a pixel shows as a rim, half a pixel more paint does not.
     // A pixel between the two sides is their mixture and goes by its share; a rim that catches the light is the thing.
     const x = i % w, solid = steps[i]! >= 0;
     const outermost = solid && (x > 0 && steps[i - 1]! < 0 || x < w - 1 && steps[i + 1]! < 0 || i >= w && steps[i - w]! < 0 || i + w < size && steps[i + w]! < 0);
-    const own = read.own && solid && (!outermost || read.lit || read.share > 0.75);
-    edge[i] = own ? 1 : marked + read.sure * (step(0.06, 0.5, read.share) - marked);
-    told[i] = own ? 1 : read.sure;
+    const own = read.own && solid && (!outermost || read.lit || read.share > 0.75), sure = read.sure;
+    let share = read.share;
+    if (!solid && share > 0) {
+      const behind = shareBehind(i);
+      share = Math.max(0, (share - behind) / Math.max(0.05, 1 - behind));
+    }
+    // A little more than the share itself: old colour left in half a pixel shows as a rim, half a pixel more paint does not.
+    edge[i] = own ? 1 : marked + sure * (step(0.06, 0.5, share) - marked);
+    told[i] = own ? 1 : sure;
   }
   const out = new Uint8Array(mark.length);
   for (let y = 0, i = 0; y < h; y++) {
