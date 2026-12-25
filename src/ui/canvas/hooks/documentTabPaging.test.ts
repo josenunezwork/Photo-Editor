@@ -6,7 +6,7 @@ import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
 import { createHistoryState } from '@/state/history';
-import { keepPixelBounds } from '../keptPixelBounds';
+import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
 import { historyCopiesNotice } from './documentHistoryCopies';
 import { copyLayersIntoOpenPhoto } from './copyLayersBetweenPhotos';
 import { captureDocumentTabPreview, acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes } from './documentTabPaging';
