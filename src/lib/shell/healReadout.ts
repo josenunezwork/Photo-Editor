@@ -3,13 +3,13 @@
 /** Mirrors `SPOT_HEAL_MAX_RADIUS`: the largest radius a healing dab repairs. */
 export const HEAL_MAX_RADIUS = 96;
 
-/** Mirrors `SPOT_HEAL_AUTOMATIC_MAX_RADIUS`: the largest radius that finds its own source. */
-export const HEAL_AUTOMATIC_MAX_RADIUS = 48;
+/** Mirrors `SPOT_HEAL_AUTOMATIC_MAX_RADIUS` times `SPOT_HEAL_MAX_REDUCTION`: the largest radius that finds its own source. */
+export const HEAL_AUTOMATIC_MAX_RADIUS = 192;
 
-/** The widest footprint a healing dab can change, whatever the Size slider says. */
+/** The widest a dab with a picked source repairs, whatever the Size slider says. */
 export const HEAL_MAX_DIAMETER = HEAL_MAX_RADIUS * 2;
 
-/** At or below this diameter a healing dab finds its own source; above it, Alt-click sets one. */
+/** The widest dab that finds its own source. */
 export const HEAL_AUTOMATIC_MAX_DIAMETER = HEAL_AUTOMATIC_MAX_RADIUS * 2;
 
 /** The largest Size a healing dab honours in the given mode; anything above it is clamped. */

@@ -6064,6 +6064,11 @@ describe('editorStore.applyTextStylePreset', () => {
     expect(on(255)).toMatchObject({ dark: true, veil: { dark: 0 } });
   });
 
+  it('puts light words over dark cloth beside mid-grey steel, though black has the better ratio on most of it', () => {
+    const data = new Uint8Array(16 * 16 * 4).map((_, index) => (index % 4 === 3 ? 255 : index % 40 < 16 ? 72 : 150));
+    expect(judgeTextInk({ h: 60, w: 200, x: 0, y: 0 }, () => ({ data }), '#ffffff', '#000000')?.dark).toBe(false);
+  });
+
   it('ignores missing presets and non-text active layers', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
     const before = useEditorStore.getState().document;

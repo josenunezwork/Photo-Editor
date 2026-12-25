@@ -256,13 +256,14 @@ would give, the **Format** as cards that each show the size of their file, **Qua
 when the format has one, and the export size as **Long edge** or **Square**, then **Cancel** and the export button. **More options**
 unfolds the less-used settings described in the rest of this section — privacy and author, **Source and
 Color**, **Batch and File Limits** and **Saved Presets** — and folds them again; the choice is
-remembered on this device. Pro also always shows the background, the bit depth, **Show preview on** and
-**Compare Formats…**; in Essentials those come with **More options**. Below, the **full form** is the dialog
+remembered on this device. **Compare Formats…** and **Largest file** are always there, and with a selection on the photo so is
+the choice between the whole image, the selection and the layer. Pro also always shows the background, the bit depth and
+**Show preview on**; in Essentials those come with **More options**. Below, the **full form** is the dialog
 with **More options** open and the **simple form** is Essentials with it closed. A folded setting still
-counts. When the dialog is hiding a setting that is active — Selection or Layer scope,
-more than one size or edited size settings, extra formats, a size limit, a white or black background,
+counts. When the dialog is hiding a setting that is active — Layer scope,
+more than one size or edited size settings, extra formats, a white or black background,
 16-bit, or metadata — one line beside **More options** names it, for example *“Also
-exporting: 3 sizes · JPEG copies · size limit”*.
+exporting: 3 sizes · JPEG copies”*.
 
 A second export never takes the name of the first. In another size it gets the size in its name
 (`photo-2000x2000.jpg`); in the same size, a number (`photo-2.jpg`). Type a name to use your own.
@@ -323,7 +324,7 @@ review and settings; after **Use Current Photo**, review and start a new export.
 
 ### Comparing encodings
 
-In Pro or the full form, choose **Compare Formats…**. Two pictures of the same place stand side by side, each with its
+Choose **Compare Formats…**. Two pictures of the same place stand side by side, each with its
 format, its quality and the size of its file. Zoom or drag one and the other follows. **Compare with** chooses the
 format of the other picture, and the slider under a picture sets its quality.
 
@@ -425,19 +426,20 @@ container captures everything the pipeline holds — roughly 11–12 effective b
 encoding. It is strictly better than 8-bit and immune to 8-bit readback quantization. It is not
 sixteen independent bits of scene information, and the app does not claim it is.
 
-### Limit each exported file
+### Largest file
 
-Tick **Limit each exported file** to set an optional limit in Bytes, KB or MB (1 KB is
-1,000 bytes, as in Finder). The dialog shows the limit beside the file's size in the same units and captures the limit with the run. It applies separately to
-each selected file. Delivery presets store the exact byte limit, including unlimited; applying a
-preset displays a saved limit in Bytes. The default is unlimited.
+Type a number beside **Largest file**, in KB or MB (1 KB is 1,000 bytes, as in Finder), when a website or a shop accepts
+nothing bigger. Quality then goes to the highest that fits, starting from the one you had and never above it, and follows
+when you change the size or the format. The line beside the field says the result, for example *Fits at 68% quality*. Leave
+the field empty for any size.
 
-A current encoded-size preview can help you choose settings; unavailable or stale measurements
-cannot predict whether the file will fit. Export checks the actual encoded file before asking the
-browser to download it, including 16-bit TIFF. A file at the limit is allowed. An oversized file
-stops the queue before that download, while earlier download requests remain recorded. Adjust the
-settings or limit and explicitly start another run. This limit does not reduce encoding memory or
-automatically change image quality or dimensions.
+Move **Quality** yourself and it stays where you put it. If the file is then over your limit the line says **Too large** and
+offers **Fit Quality**. When even 10% is too large, choose a smaller size. PNG and the other exact formats have no quality to
+lower: choose JPEG or WebP, or a smaller size. With several sizes selected, the largest of them decides the quality.
+
+Every file, 16-bit TIFF included, is checked again before the browser is asked to download it. One over the limit stops the
+export there and says how large it was; files already sent stay sent. Delivery presets and **Last used** keep the limit.
+**Quick Export** does not change the quality: when a file is over the limit it says so and offers **Open Export**.
 
 ### The responsive size queue
 

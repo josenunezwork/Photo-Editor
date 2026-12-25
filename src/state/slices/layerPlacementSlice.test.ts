@@ -304,6 +304,9 @@ describe('layerStackSlice.selectionCopy', () => {
     createLayer: vi.fn(),
     duplicateLayer: vi.fn(),
     disposeLayer: vi.fn(),
+    copyLayer: vi.fn(),
+    restoreLayer: vi.fn(),
+    disposeBackup: vi.fn(),
     applySelectionCoverage: vi.fn(() => true),
     invalidateEffectCache: vi.fn(),
     invalidateEffectCaches: vi.fn(),
@@ -409,6 +412,28 @@ describe('layerStackSlice.selectionCopy', () => {
       expect(labels()).toEqual([]);
       const created = bridge.createLayer.mock.calls[0]![0] as { id: string };
       expect(bridge.disposeLayer).toHaveBeenCalledWith(created.id);
+    });
+
+    it('cuts in one History step, and Undo or a refused write puts the source pixels back', () => {
+      const before = documentWithSelection();
+      state().setDocument(before);
+      state().duplicateActiveLayer({ cut: true, fromSelection: true }, false);
+      const cutId = state().document!.activeLayerId!;
+      expect(labels()).toEqual(['Layer via cut']);
+      const kept = bridge.copyLayer.mock.calls[0]![1] as string;
+      expect(bridge.applySelectionCoverage).toHaveBeenLastCalledWith('src', 'layer', kept, 40, 40, { x: 5, y: 8, w: 11, h: 10 }, expect.any(Uint8Array), [0, 0, 0, 0], true);
+
+      state().undo();
+      expect(state().document!.layers.map((layer) => layer.id)).toEqual(['src', 'top']);
+      expect(bridge.disposeLayer).toHaveBeenCalledWith(cutId);
+      expect(bridge.restoreLayer).toHaveBeenCalledWith(kept, 'src');
+
+      state().setDocument(before);
+      bridge.restoreLayer.mockClear();
+      bridge.applySelectionCoverage.mockImplementation(((id: string) => id !== 'src') as () => boolean);
+      expect(() => state().duplicateActiveLayer({ cut: true, fromSelection: true }, false)).toThrow();
+      expect(state().document).toBe(before);
+      expect(bridge.restoreLayer).toHaveBeenCalledWith(expect.any(String), 'src');
     });
 
     it('duplicates as before without a selection, or when the active layer is not raster', () => {

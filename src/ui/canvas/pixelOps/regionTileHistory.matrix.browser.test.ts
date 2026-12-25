@@ -19,6 +19,7 @@ async function runLargePhotoSmudgePencilInBrowser(page: Page) {
     await compositor.loadGpuPaint();
     const backend = harness.createCompositorMatrixBackend(compositor, width, height);
     try {
+      await harness.prepareRasterMatrix();
       const outcome = harness.runSmudgePencilLargePhotoSequence(backend);
       return { ...outcome, glError: canvas.getContext('webgl2')?.getError() ?? -1 };
     } finally {

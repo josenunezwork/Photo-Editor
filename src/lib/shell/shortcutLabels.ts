@@ -79,6 +79,7 @@ export const SHORTCUTS = {
   quickMask: 'Shift+Q',
   newLayer: displayShortcut('Shift+Cmd+N'),
   duplicateLayer: displayShortcut('Cmd+J'),
+  layerViaCut: displayShortcut('Shift+Cmd+J'),
   groupLayer: displayShortcut('Cmd+G'),
   ungroupLayer: displayShortcut('Shift+Cmd+G'),
   moveLayerDown: displayShortcut('Cmd+['),
@@ -104,6 +105,7 @@ export const SHORTCUTS = {
   // (the Mac key labelled "delete" sends it).
   fillForeground: 'Alt+Backspace',
   fillBackground: displayShortcut('Cmd+Backspace'),
+  fill: 'Shift+Backspace',
   opacity: '1–9, 0',
   fit: displayShortcut('Cmd+0'),
   actualSize: displayShortcut('Cmd+1'),
@@ -112,6 +114,8 @@ export const SHORTCUTS = {
   showRulers: displayShortcut('Cmd+R'),
   showGuides: displayShortcut('Cmd+;'),
   showPixelGrid: displayShortcut("Cmd+'"),
+  // Control on a Mac too: macOS hides the browser on Cmd+H before the page hears it.
+  selectionEdges: 'Ctrl+H',
   compareEffects: 'Y',
   peekBeforeEffects: '\\',
   peekBeforeSelectedEffect: 'Shift+\\',

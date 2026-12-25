@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+import { selectionEdgesHidden, useSelectionEdgesVersion } from '@/lib/shell/selectionEdges';
+
 import type * as SelectionOutline from './selectionOutline';
 
 type Outline = Pick<typeof SelectionOutline, 'advanceSelectionBoundary' | 'drawMarchingAnts'> & {
@@ -55,5 +58,15 @@ export function useSelectionOutline(needed: boolean): { outline: Outline; loadin
     }, () => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [attempt, needed, outline]);
-  return { outline: resolved ?? emptyOutline, loading: needed && !resolved && !failed, failed, retry };
+  // A new object on each toggle of View > Selection Edges: the canvas painter redraws when `selectionBoundary` changes.
+  const edges = useSelectionEdgesVersion();
+  const shown = useMemo((): Outline => {
+    const from = resolved ?? emptyOutline;
+    if (edges === 0) return from;
+    return {
+      ...from,
+      selectionBoundary: (...args) => (args[3] === 'committed' && selectionEdgesHidden(args[0]) ? null : from.selectionBoundary(...args)),
+    };
+  }, [edges, resolved]);
+  return { outline: shown, loading: needed && !resolved && !failed, failed, retry };
 }

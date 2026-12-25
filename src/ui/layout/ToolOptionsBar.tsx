@@ -1057,14 +1057,17 @@ export function ToolOptionsBar() {
               <GradientStrip
                 className="h-3 w-10 shrink-0 rounded-sm"
                 reverse={options.gradientReverse}
-                stops={foregroundColor + ', ' + (options.gradientColorMode === 'fg-transparent' ? foregroundColor + '00' : backgroundColor)}
+                stops={gradientModeStops(options.gradientColorMode, options.gradientStops, foregroundColor, backgroundColor)}
               />
             )}
             <div className="max-w-[200px]">
               <Select
                 label="Gradient color"
                 onChange={(value) => updateToolOptions({ gradientColorMode: value as GradientColorMode })}
-                options={toolOptionsBarCopy.gradientColorModes.map((mode) => ({ ...mode }))}
+                options={toolOptionsBarCopy.gradientColorModes.map((mode) => ({
+                  ...mode,
+                  picture: <GradientStrip className="h-full w-full" reverse={options.gradientReverse} stops={gradientModeStops(mode.value, options.gradientStops, foregroundColor, backgroundColor)} />,
+                }))}
                 value={options.gradientColorMode}
               />
             </div>
@@ -1705,6 +1708,11 @@ function OptionsOverflowMeter({
 }
 
 // ── 3. Gradient Editor ─────────────────────────────────────────────────────────
+
+/** What a drag would lay down with this choice of colors. */
+function gradientModeStops(mode: GradientColorMode, custom: readonly GradientStop[], foreground: string, background: string): string {
+  return mode === 'custom' ? gradientPreviewStops(custom) : foreground + ', ' + (mode === 'fg-transparent' ? foreground + '00' : background);
+}
 
 function gradientPreviewStops(stops: readonly GradientStop[]): string {
   return stops
