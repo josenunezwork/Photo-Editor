@@ -1,9 +1,10 @@
 import type { Compositor } from '@/engine/Compositor';
 import { edgeBand, edgeColor, FRAME_SIDES, type FrameSize, type Rgb } from '@/lib/document/canvasFrame';
+import type { GroundLook } from '@/lib/document/groundRoom';
 import { documentInAnotherSize, planAnotherSize, type AnotherSizePlan, type GroundFit } from '@/lib/document/sameInAnotherSize';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { layerContentBounds, type ContentBox } from '@/lib/layer/layerContentBounds';
-import { mapPoint, type LayerSetMap } from '@/lib/layer/layerSetTransform';
+import { mapPoint, mappedMaskLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { renderTextToPixels } from '@/lib/text/text';
@@ -27,12 +28,29 @@ export interface PictureInHand {
   readonly startFit: GroundFit;
   /** What the picture is like along its edges, for room around it; null when that is see-through. */
   readonly edge: Rgb | null;
+  /** The photo under everything, for words that have to keep clear of what is in it. */
+  readonly look: GroundLook | null;
 }
 
 type Pixels = { readonly width: number; readonly height: number; readonly data: ArrayLike<number> };
 /** Fine enough to place a cut-out by, and small enough to be read at once. */
 const LOOK_EDGE = 512;
 const GROUND_EDGE = 48;
+/** Fine enough to find a plate by, and coarse enough that the grain of a table is even. */
+const PHOTO_EDGE = 96;
+const READ_TRIES = 4;
+
+/**
+ * A small copy of a document. A canvas of another size than the last lets go of textures the renderer then puts back in
+ * use, and the read after that takes the mistake for its own and gives nothing; the next one, in the same size, is good.
+ */
+export async function readSmall(compositor: Compositor, document: Document, edge: number, signal: AbortSignal, averaged = false) {
+  for (let tries = 0; tries < READ_TRIES && !signal.aborted; tries += 1) {
+    const pixels = await compositor.captureCompositeSampleAsync(document, edge, signal, undefined, averaged);
+    if (pixels) return pixels;
+  }
+  return null;
+}
 
 function shownBox({ data, height, width }: Pixels, document: FrameSize): ContentBox | null {
   let x0 = width, y0 = height, x1 = -1, y1 = -1;
@@ -93,31 +111,67 @@ function evenEdges({ data, height, width }: Pixels, color: Rgb): boolean {
   return near >= seen * 0.95;
 }
 
+/** How much of each cell something stands in front of: a cut-out by what it shows, a Put Behind mask by what it hides. */
+function coverage({ data, height, width }: Pixels, cells: FrameSize, shows: boolean, before: Float32Array | null): Float32Array {
+  return Float32Array.from({ length: cells.width * cells.height }, (_, cell) => {
+    const x = cell % cells.width, y = Math.floor(cell / cells.width);
+    let sum = 0;
+    for (let at = 0; at < 9; at += 1) {
+      const u = Math.floor((x + (at % 3 + 0.5) / 3) * width / cells.width), v = Math.floor((y + (Math.floor(at / 3) + 0.5) / 3) * height / cells.height);
+      sum += shows ? data[(v * width + u) * 4 + 3]! : 255 - data[(v * width + u) * 4]!;
+    }
+    return Math.max(sum / 9 / 255, before?.[cell] ?? 0);
+  });
+}
+
 export async function lookAtPicture(compositor: Compositor, document: Document, signal: AbortSignal): Promise<PictureInHand | null> {
-  const sample = async (shown: Document, edge: number, averaged = false) => compositor.captureCompositeSampleAsync(shown, edge, signal, undefined, averaged);
+  const sample = (shown: Document, edge: number, averaged = false) => readSmall(compositor, shown, edge, signal, averaged);
   // A mask hides part of its layer, so what is left is measured from the picture itself.
   const measured = new Map<string, ContentBox | null>();
   for (const layer of document.layers) {
     if (layer.type !== 'raster' || !layer.hasMask || layer.maskEnabled === false || layer.clipToBelow || !layer.visible) continue;
     const pixels = await sample(onlyLayers(document, ({ id }) => id === layer.id), LOOK_EDGE);
-    if (signal.aborted) return null;
-    if (pixels) measured.set(layer.id, shownBox(pixels, document));
+    // Placed by a box that is not its own, a cut-out would lie beside or on the words.
+    if (signal.aborted || !pixels) return null;
+    measured.set(layer.id, shownBox(pixels, document));
   }
   const boxOf = (layer: Layer) => (measured.has(layer.id) ? measured.get(layer.id)! : layerContentBounds(layer));
-  const { bare, ground } = planAnotherSize(document, document, 'cover', boxOf);
+  const { bare, front, ground } = planAnotherSize(document, document, 'cover', boxOf);
   const groundPixels = ground.size > 0 ? await sample(onlyLayers(document, ({ id }) => ground.has(id)), GROUND_EDGE, true) : null;
   const all = await sample(document, LOOK_EDGE);
-  if (signal.aborted || !all) return null;
+  if (signal.aborted || !all || (ground.size > 0 && !groundPixels)) return null;
   const photoGround = ground.size > 0 && !(groundPixels && isSmooth(groundPixels));
   const edge = edgesOf(all);
-  return { document, boxOf, photoGround, edge, startFit: !photoGround ? 'stretch' : bare && edge && evenEdges(all, edge) ? 'whole' : 'cover' };
+  const photo = photoGround && !bare ? await sample(onlyLayers(document, ({ id }) => ground.has(id)), PHOTO_EDGE, true) : null;
+  if (signal.aborted || (photoGround && !bare && !photo)) return null;
+  let standing: Float32Array | null = null;
+  for (const layer of photo ? document.layers.filter(({ id }) => front.has(id)) : []) {
+    const pixels = layer.type === 'raster' ? await sample(onlyLayers(document, ({ id }) => id === layer.id), PHOTO_EDGE, true) : compositor.readMaskPixelsSrgb(layer);
+    if (signal.aborted) return null;
+    if (pixels) standing = coverage(pixels, photo!, layer.type === 'raster', standing);
+  }
+  const look = photo && { width: photo.width, height: photo.height, data: photo.data, front: standing, edge };
+  return { document, boxOf, photoGround, edge, look, startFit: !photoGround ? 'stretch' : bare && edge && evenEdges(all, edge) ? 'whole' : 'cover' };
 }
 
 export interface InAnotherSize { readonly document: Document; readonly plan: AnotherSizePlan; readonly fill: Rgb | null }
 
-export function pictureInSize({ boxOf, document, edge }: PictureInHand, target: FrameSize, fit: GroundFit): InAnotherSize {
-  const plan = planAnotherSize(document, target, fit, boxOf);
+export function pictureInSize({ boxOf, document, edge, look }: PictureInHand, target: FrameSize, fit: GroundFit): InAnotherSize {
+  const plan = planAnotherSize(document, target, fit, boxOf, look);
   return { document: documentInAnotherSize(document, target, plan), plan, fill: plan.needsFill ? edge : null };
+}
+
+/** The same for a look at it: the masks that lie on the whole canvas are drawn where the file will have them. */
+export function previewInSize({ document: source }: PictureInHand, { document, plan }: InAnotherSize): Document {
+  const originals = new Map(source.layers.map((layer) => [layer.id, layer]));
+  const across = source.width / document.width, down = source.height / document.height;
+  return { ...document, layers: document.layers.map((layer) => {
+    const before = originals.get(layer.id), map = plan.maps.get(layer.id);
+    if (layer.type === 'raster' || !layer.hasMask || !before || !map) return layer;
+    // Such a mask is read in the pixels it was made in, stretched over the canvas.
+    const placed = mappedMaskLayer(before, { ...map, a: map.a * across, d: map.d * down, e: map.e * across, f: map.f * down });
+    return placed ? { ...placed, effects: layer.effects, styles: layer.styles } : layer;
+  }) };
 }
 
 /** A shape's outline at the size it is drawn at, so its edges are clean rather than stretched pixels. */
