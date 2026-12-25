@@ -519,7 +519,7 @@ it('wraps a typed line where it would pass the photo\'s edge, and leaves a box a
   const words = 'words '.repeat(5);
   const typed = (text: Partial<ReturnType<typeof createTextContent>>) => {
     const from = { ...createTextContent(400, 400), content: '', fontSize: 10, x: 100, ...text };
-    const next = applyTextDraftMutation({ ...createTextDraftSession(from, { direction: 'none', end: 0, start: 0 }), edges: { left: 10, right: 200 } },
+    const next = applyTextDraftMutation({ ...createTextDraftSession(from, { direction: 'none', end: 0, start: 0 }), edges: { left: 10, top: 10, right: 200, bottom: 390 } },
       { afterValue: words, inputType: 'insertText', isComposing: false, selectionBefore: { direction: 'none', end: 0, start: 0 }, selectionAfter: { direction: 'none', end: words.length, start: words.length }, splice: { end: 0, insert: words, start: 0 } });
     return next.ok ? next.session.current.currentText : null;
   };
@@ -528,4 +528,7 @@ it('wraps a typed line where it would pass the photo\'s edge, and leaves a box a
   expect(typed({ boxWidth: 390 })).toMatchObject({ boxWidth: 390, x: 100 });
   // Too close to the edge for a paragraph, the line steps back from it.
   expect(typed({ x: 190 })).toMatchObject({ x: 20 });
+  // One more line at the foot of the photo moves the words up; a drawn box stays where it is.
+  expect(typed({ y: 385 })!.y).toBeLessThan(385);
+  expect(typed({ y: 385, boxWidth: 90, boxHeight: 10 })).toMatchObject({ y: 385 });
 });
