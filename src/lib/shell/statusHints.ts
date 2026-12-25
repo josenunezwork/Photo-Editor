@@ -1,4 +1,4 @@
-import type { LassoMode, MarqueeStyle, ToolId } from '@/model/EditorValueTypes';
+import type { LassoMode, MarqueeStyle, ToolId, TransformMode } from '@/model/EditorValueTypes';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
@@ -41,7 +41,7 @@ export interface StatusHintContext {
    * view keep their exact hint.
    */
   pressRefusal?: (tool: ToolId) => string | null;
-  transformMode?: 'scale' | 'distort';
+  transformMode?: TransformMode;
   /** Free Transform holds a group or several selected layers; `pressRefusal` answers when none of them can move. */
   transformsSet?: boolean;
   /** Select > Transform Selection has the canvas, whatever the tool. */

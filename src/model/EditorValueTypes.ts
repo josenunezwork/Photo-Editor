@@ -142,8 +142,11 @@ export interface PickedColorReadout {
 
 export type BrushPressureMode = 'size-and-flow' | 'size' | 'flow' | 'off';
 
+/** What a corner of the Free Transform frame does: resize, go its own way, or take the corner beside it the other way. */
+export type TransformMode = 'scale' | 'distort' | 'perspective';
+
 export interface ToolOptionsState {
-  transformMode?: 'scale' | 'distort';
+  transformMode?: TransformMode;
   moveAutoSelect: MoveAutoSelect;
   selectionMode: SelectionCombineMode;
   marqueeShape: MarqueeShape;
