@@ -6704,7 +6704,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             }
           } else straightPaintGesture?.settle(event.pointerId, null, healing.endpoint);
         };
-        if (healing.dabs.pending || healing.scratch?.doubtful) {
+        if (healing.dabs.pending || healing.scratch?.doubtful()) {
           const pending = { settleSync: () => healing.dabs.settleSync(), cancel: cancelHealStroke };
           pendingAsyncCommitRef.current = pending;
           const unregister = registerPendingRasterCommit(pending.settleSync);
@@ -6713,7 +6713,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             if (pendingAsyncCommitRef.current === pending) pendingAsyncCommitRef.current = null;
           };
         }
-        healing.dabs.release(complete, (signal) => healScratchAgain(healing, compositorRef.current, signal, () => { dirtyRef.current = true; })?.catch((error) => {
+        healing.dabs.release(complete, (signal, waiting) => healScratchAgain(healing, compositorRef.current, signal, waiting, () => { dirtyRef.current = true; })?.catch((error) => {
           if (!signal.aborted) showToast(pixelFailureReason('Healing could not be applied here. The layer is as it was before the stroke. Try again.'), 'error');
           throw error;
         }) ?? null);

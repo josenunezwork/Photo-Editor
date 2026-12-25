@@ -101,9 +101,9 @@ export class HealScratchStroke {
   }
 
   /** Whether the dabs may not be left as they are: a stroke may have a line to it, a click may have fitted badly. */
-  get doubtful(): boolean {
+  doubtful(waiting = 0): boolean {
     if (this.bytes > MOST_KEPT_BYTES) return false;
-    return this.clicked || this.way.length > 1;
+    return this.way.length + waiting > 1 || this.clicked;
   }
 
   /** One click that found a source, but not a good one. A refused click has kept nothing and stays refused. */
@@ -125,19 +125,23 @@ export class HealScratchStroke {
     return { rect: { ...dab, x: dab.x - rect.x, y: dab.y - rect.y }, cover };
   }
 
-  /** The layer around the stroke now and with only its scratch or its click filled, or null when no scratch was found. */
-  async heal({ draft, end, size, read, strengthAt, signal }: {
+  /**
+   * The layer around the stroke now and with only its scratch or its click filled. Null at once when no scratch was
+   * found, null later when it could not be filled.
+   */
+  heal({ draft, rest, size, read, strengthAt, signal }: {
     /** Shows a first repair, in the tones beside the scratch, while the full one is worked out. */
     readonly draft?: (rect: PixelRegionRect, now: Uint8Array, healed: Uint8Array) => void;
-    readonly end: HealPoint;
+    /** The way after the last dab, to where the pointer came up. */
+    readonly rest: readonly HealPoint[];
     readonly size: { readonly width: number; readonly height: number };
     readonly read: (rect: PixelRegionRect) => ReadbackPixels | null;
     /** Brush opacity and selection at a layer pixel. */
     readonly strengthAt: (x: number, y: number) => number;
     readonly signal: AbortSignal;
-  }): Promise<{ readonly rect: PixelRegionRect; readonly now: Uint8Array; readonly healed: Uint8Array } | null> {
-    const { clicked } = this;
-    const way = clicked ? this.way : [...this.way, end];
+  }): Promise<{ readonly rect: PixelRegionRect; readonly now: Uint8Array; readonly healed: Uint8Array } | null> | null {
+    const clicked = this.clicked && rest.length < 2;
+    const way = clicked ? this.way : [...this.way, ...rest];
     const reach = Math.ceil(this.radius + (clicked ? Math.max(SURROUND, this.radius * 1.75) : SURROUND));
     const x = Math.floor(Math.min(...way.map((point) => point.x))) - reach;
     const y = Math.floor(Math.min(...way.map((point) => point.y))) - reach;
@@ -213,28 +217,31 @@ export class HealScratchStroke {
       shownNow = first;
       filled.set(healed);
     }
-    const engine = await import('./selectionFillWorkerFactory').catch(() => null);
-    if (!engine || signal.aborted) return null;
-    /** Fills one piece from the photo and the pieces already filled; those still to come are left out of it. */
-    const fillPiece = async (piece: number, done: (other: number) => boolean): Promise<boolean> => {
-      const { own, state, pixels, put } = pieceAt(piece, reach - Math.floor(this.radius), (other) => !done(other));
-      const result = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind: 'texture', region: own, pixels, state }, { signal });
-      if (result.kind !== 'ok' || signal.aborted) return false;
-      put(result.pixels);
-      return true;
-    };
-    // Every other piece first, side by side; the ones between them then join filled ground at both ends.
-    for (const turn of [0, 1]) {
-      const waiting = pieces.filter((piece) => piece % 2 === turn);
-      const work = async (): Promise<boolean> => {
-        for (let piece = waiting.shift(); piece !== undefined; piece = waiting.shift()) {
-          if (!await fillPiece(piece, (other) => turn === 1 && other % 2 === 0)) return false;
-        }
+    const fill = async () => {
+      const engine = await import('./selectionFillWorkerFactory').catch(() => null);
+      if (!engine || signal.aborted) return null;
+      /** Fills one piece from the photo and the pieces already filled; those still to come are left out of it. */
+      const fillPiece = async (piece: number, done: (other: number) => boolean): Promise<boolean> => {
+        const { own, state, pixels, put } = pieceAt(piece, reach - Math.floor(this.radius), (other) => !done(other));
+        const result = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind: 'texture', region: own, pixels, state }, { signal });
+        if (result.kind !== 'ok' || signal.aborted) return false;
+        put(result.pixels);
         return true;
       };
-      if ((await Promise.all(Array.from({ length: Math.min(AT_ONCE, waiting.length) }, work))).includes(false)) return null;
-    }
-    return { rect, now: shownNow, healed: blended() };
+      // Every other piece first, side by side; the ones between them then join filled ground at both ends.
+      for (const turn of [0, 1]) {
+        const waiting = pieces.filter((piece) => piece % 2 === turn);
+        const work = async (): Promise<boolean> => {
+          for (let piece = waiting.shift(); piece !== undefined; piece = waiting.shift()) {
+            if (!await fillPiece(piece, (other) => turn === 1 && other % 2 === 0)) return false;
+          }
+          return true;
+        };
+        if ((await Promise.all(Array.from({ length: Math.min(AT_ONCE, waiting.length) }, work))).includes(false)) return null;
+      }
+      return { rect, now: shownNow, healed: blended() };
+    };
+    return fill();
   }
 }
 
@@ -270,9 +277,11 @@ export function uploadHealedRect(session: HealSession, compositor: Compositor, r
  * Null when the dabs' own work stands. `shown` is called after each change to the layer. A rejection leaves some of the
  * stroke replaced: the caller takes all of it back.
  */
-export function healScratchAgain(session: HealSession, compositor: Compositor | null, signal: AbortSignal, shown: () => void): Promise<void> | null {
+export function healScratchAgain(
+  session: HealSession, compositor: Compositor | null, signal: AbortSignal, waiting: readonly HealPoint[], shown: () => void,
+): Promise<void> | null {
   const { document, options, scratch, target } = session;
-  if (!scratch?.doubtful || !compositor) return null;
+  if (!scratch?.doubtful(waiting.length) || !compositor) return null;
   const { offset } = target.layer;
   const show = (rect: PixelRegionRect, now: Uint8Array, healed: Uint8Array): void => {
     for (let y = Math.floor(rect.y / BLOCK) * BLOCK; y < rect.y + rect.h; y += BLOCK) for (let x = Math.floor(rect.x / BLOCK) * BLOCK; x < rect.x + rect.w; x += BLOCK) {
@@ -286,14 +295,18 @@ export function healScratchAgain(session: HealSession, compositor: Compositor | 
     session.refusal = undefined;
     shown();
   };
-  return scratch.heal({
-    draft: show,
-    end: { x: session.endpoint.x - offset.x, y: session.endpoint.y - offset.y },
-    size: target,
-    read: (rect) => session.pixels.read(rect),
-    strengthAt: (x, y) => options.brushOpacity / 100 * selectionValue(document.selection, offset.x + x + 0.5, offset.y + y + 0.5),
-    signal,
-  }).then((result) => {
-    if (result && !signal.aborted) show(result.rect, result.now, result.healed);
-  });
+  try {
+    return scratch.heal({
+      draft: show,
+      rest: [...waiting, session.endpoint].map((point) => ({ x: point.x - offset.x, y: point.y - offset.y })),
+      size: target,
+      read: (rect) => session.pixels.read(rect),
+      strengthAt: (x, y) => options.brushOpacity / 100 * selectionValue(document.selection, offset.x + x + 0.5, offset.y + y + 0.5),
+      signal,
+    })?.then((result) => {
+      if (result && !signal.aborted) show(result.rect, result.now, result.healed);
+    }) ?? null;
+  } catch (error) {
+    return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+  }
 }
