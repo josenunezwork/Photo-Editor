@@ -478,4 +478,9 @@ describe('canvasThingAt', () => {
     expect(canvasThingAt({ ...ask, tool: 'brush' })).toMatchObject({ thing: { kind: 'layer', layerId: 'below' }, activate: null });
     expect(canvasThingAt({ ...ask, tool: 'move', keepLayer: true })).toMatchObject({ thing: { layerId: 'below' }, activate: null });
   });
+
+  it('is about the framed layer in Free Transform, also beside the photo', () => {
+    expect(canvasThingAt({ ...ask, tool: 'transform' })).toMatchObject({ thing: { kind: 'layer', layerId: 'below' }, activate: null });
+    expect(canvasThingAt({ ...ask, tool: 'transform', point: { x: -9, y: 5 } })).toEqual({ thing: { kind: 'layer', layerId: 'below' }, layerIds: [], activate: null });
+  });
 });
