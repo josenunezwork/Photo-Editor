@@ -118,45 +118,32 @@ import { createVectorFill, createVectorStroke, type VectorFill, type VectorStrok
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
 import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
 import {
-  allStrokeDabs,
-  beginBrushStroke,
-  clearPendingStrokeBounds,
-  combinedStrokeCoveredGridTileRects,
-  combinedStrokeDirtyRect,
-  combinedPendingStrokeDirtyRect,
-  combinedStrokeTightTileRects,
-  consumePendingStrokeDabs,
-  coverageToTextureBytes,
-  coverageToTextureBytesRegion,
-  extendBrushStroke,
-  forkBrushStroke,
-  joinBrushStroke,
-  settleJoinedStroke,
-  strokeCoverageSource,
-  strokeCoverageStore,
-  strokeDirtyRect,
-  selectionClipTexelShift,
-  strokeHasCoverage,
-  strokeSelectionClip,
-  type BrushOptions,
-  type BrushSample,
-  type BrushStroke,
-  type StrokeCoverageStore,
-} from '@/tools/paint/brush';
-import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
-import { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
-import { clearOutside, isSolidWithin, isWithin, readPastEdge, rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
-import { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, turnedHealCoverage } from '@/ui/canvas/pixelOps/healTurnedLayer';
+  aimHealDab, allStrokeDabs, applyBucketFillToDrawable, applyLiquifyPath as applyLiquifyFieldPath,
+  applySelectionEdit, beginBrushStroke, blendHealChannel, blendHealPixelOver, BoundedRegionPixelOpIntegrityError,
+  brushOptionsForRasterEffect, bucketFillCoverage, bucketFillCoverageToFullBytes,
+  bucketFillCoverageToRectBytes, buildCostMap, calmHealRim, clearOutside, clearPendingStrokeBounds, cloneSessionMachine,
+  coalescedDocSamples, combinedPendingStrokeDirtyRect, combinedStrokeCoveredGridTileRects, combinedStrokeDirtyRect,
+  combinedStrokeTightTileRects, commitBoundedRegionPixelOpTransaction, composeQuickMaskSelection,
+  computeBucketFillRegion, computeLivewireLinkField, consumePendingStrokeDabs, convolveSessionMachine,
+  coverageEffectForTool, coverageFlushFingerprint, coverageToTextureBytes, coverageToTextureBytesRegion,
+  createCompatibleRegionTileDiffCommandParts, decimatePath, DEFAULT_DECIMATION_TOLERANCE,
+  discardUnchangedFullDrawable, documentPixelsOnLayer, extendBrushStroke, forkBrushStroke, fullLayerHistoryBytes,
+  healDocumentRect, healLayerIsPlain, healReadableLayer, healRegion, healSampleOffset, healSourcePoint,
+  HealStrokeDabs, HealStrokePixels, HealStrokeSpacing, healStrokeTileRects, HealStrokeTiles, imagePixelsRegion,
+  isSolidWithin, isWithin, joinBrushStroke, liquifySessionMachine, livewireRegion, LivewireWorkerHost, planRegionTileHistoryFromRects,
+  populateCoalescedDocSamples, preloadHealWasm, readPastEdge, rectOnImage, regionContainsPoint, regionExceedsBudget, regionTileRects,
+  selectionClipTexelShift, settleJoinedStroke, smudgeSessionMachine, spotHealAutomaticSearchPlan,
+  spotHealLayerIsEligible, spotHealSourceRegionIsOpaque, strokeAxisLocker, strokeCoverageSource, strokeCoverageStore,
+  strokeDirtyRect, strokeHasCoverage, strokeSelectionClip, tileRectsNearCoverage, traceLivewirePath,
+  tryScheduleAsyncLayerTileCommit, turnedHealCoverage,
+} from '@/ui/canvas/lazyCanvasEditing';
+import { brushStampOptions } from '@/ui/canvas/pixelOps/brushStampOptions';
+import type { BrushOptions, BrushSample, BrushStroke, StrokeCoverageStore } from '@/tools/paint/brush';
 import { brushRingMetrics } from '@/lib/shell/brushCursorRing';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
-import { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
 import { useCanvasDragUndo } from './useCanvasDragUndo';
 import { useHealWasmPreload } from './useHealWasmPreload';
-import { spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
-import { calmHealRim } from '@/tools/paint/spotUnderBrush';
-import { aimHealDab } from '@/ui/canvas/pixelOps/healDabAim';
-import { applyLiquifyPath as applyLiquifyFieldPath } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothPath } from '@/tools/paint/strokeSmoothing';
 import {
   type SmudgeOptions,
@@ -169,20 +156,8 @@ import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
 import { clipFillPreview } from '@/tools/select/fillPreview';
 import { createWandPreviewScheduler, wandSamplePoint, type WandPreviewScheduler } from '@/tools/select/wandPreviewScheduler';
 import { loadWandSelectionMath, wandSelectionMathIfLoaded } from '@/tools/select/wandSelectionMathLoader';
-import {
-  DEFAULT_DECIMATION_TOLERANCE,
-  LivewireWorkerHost,
-  buildCostMap,
-  computeLivewireLinkField,
-  decimatePath,
-  livewireRegion,
-  regionContainsPoint,
-  regionExceedsBudget,
-  traceLivewirePath,
-  type LivewireLinkField,
-} from '@/tools/select/livewire';
-import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
-import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
+import type { LivewireLinkField, LivewireWorkerHost as LivewireWorkerHostType } from '@/tools/select/livewire';
+import type { QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
 
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import {
@@ -219,8 +194,6 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
-import { applyBucketFillToDrawable, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
-import { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import {
   eraseCoverageForTarget,
@@ -228,29 +201,12 @@ import {
   type DrawableTarget,
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickableColor } from '@/ui/canvas/pixelOps/pickerSample';
-import { applySelectionEdit } from '@/ui/canvas/pixelOps/selectionEdit';
 import { lockedLayerMoveRefusalMessage, lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 // The clone/heal source sentences are shared with the Tool Options control that
 // arms the gesture, so they live in that surface's copy module — a leaf with no
 // runtime of its own — rather than being written twice.
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
-import {
-  createCompatibleRegionTileDiffCommandParts,
-  fullLayerHistoryBytes,
-  imagePixelsRegion,
-  planRegionTileHistoryFromRects,
-  regionTileRects,
-  type PixelRegionRect,
-  type RegionTileDiff,
-  type RegionTileHistoryPlan,
-  type TileCaptureRect,
-} from '@/ui/canvas/pixelOps/regionTileHistory';
-import {
-  brushStampOptions,
-  coverageEffectForTool,
-  coverageFlushFingerprint,
-  spotHealLayerIsEligible,
-} from '@/ui/canvas/pixelOps/strokeSamples';
+import type { PixelRegionRect, RegionTileDiff, RegionTileHistoryPlan, TileCaptureRect } from '@/ui/canvas/pixelOps/regionTileHistory';
 import {
   aspectRatioPresetValue,
   cancelledCropDragRect,
@@ -386,23 +342,7 @@ import {
   type LassoTraceMode,
   type CanvasInteractionResult,
 } from './canvasInteractionPorts';
-import {
-  type PendingAsyncTileCommit,
-  type PaintFrameFlushPort,
-  coalescedDocSamples,
-  populateCoalescedDocSamples,
-  tileRectsNearCoverage,
-  tryScheduleAsyncLayerTileCommit,
-  brushOptionsForRasterEffect,
-  strokeAxisLocker,
-  discardUnchangedFullDrawable,
-  type ConvolveFinishPorts,
-  cloneSessionMachine,
-  convolveSessionMachine,
-  smudgeSessionMachine,
-  liquifySessionMachine,
-} from './layerSessionMachines';
-export { applyCloneFrame } from './layerSessionMachines';
+import type { PendingAsyncTileCommit, PaintFrameFlushPort, ConvolveFinishPorts } from './layerSessionMachines';
 export { type CanvasInteractionPorts, type InlineTextEditSettlement, circleItRingGestureFinishedV1 } from './canvasInteractionPorts';
 export { pickerSampleLayer, isProtectedLayerRasterMutationTool, documentOnlyAdvancedByStrokeSave } from './gesturePolicies';
 // ─────────────────────────────────────────────────────────────────────────────
@@ -417,6 +357,9 @@ export { pickerSampleLayer, isProtectedLayerRasterMutationTool, documentOnlyAdva
 // walkers, 12 text readers named above plus this list's own additions, 11 importers) — so run the
 // probe, not grep, before moving anything else out.
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** Handed on while the hook renders, when the lazy name may still be undefined; one identity for every render. */
+const discardUnchangedGradient: typeof discardUnchangedFullDrawable = (...change) => discardUnchangedFullDrawable(...change);
 
 /**
  * The three input sub-hooks are leaf modules (SHAPE2 lane B): the keyboard and
@@ -3387,7 +3330,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const magneticSessionRef = useRef<MagneticLivewireSession | null>(null);
   const magneticSchedulerRef = useRef<WandPreviewScheduler<MagneticPathRequest> | null>(null);
-  const magneticWorkerHostRef = useRef<LivewireWorkerHost | null>(null);
+  const magneticWorkerHostRef = useRef<LivewireWorkerHostType | null>(null);
   const magneticPixelSourceKey = useMemo(() => [
     document?.id ?? 'no-document',
     document?.revision ?? -1,
@@ -3404,7 +3347,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [magneticPixelSourceKey, toolOptions.magneticContrast],
   );
 
-  const getMagneticWorkerHost = useCallback((): LivewireWorkerHost | null => {
+  const getMagneticWorkerHost = useCallback((): LivewireWorkerHostType | null => {
     if (typeof Worker !== 'function') {
       return null;
     }
@@ -4255,7 +4198,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     commitCompletedResourceCommand,
     copyTarget,
     dirtyRef,
-    discardUnchanged: discardUnchangedFullDrawable,
+    discardUnchanged: discardUnchangedGradient,
     document,
     foregroundColor,
     getDrawableTarget,

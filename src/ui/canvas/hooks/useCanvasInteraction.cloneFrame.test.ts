@@ -21,11 +21,11 @@ import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { clonePixelsFromStroke } from '@/ui/canvas/pixelOps/strokeSamples';
 
 import {
-  applyCloneFrame,
   useCanvasInteraction,
   useCanvasInteractionState,
   type CanvasInteractionPorts,
 } from './useCanvasInteraction';
+import { applyCloneFrame } from './layerSessionMachines';
 
 const WIDTH = 640;
 const HEIGHT = 480;

@@ -225,7 +225,7 @@ const AskTopBarButton = __AGENT_RUNS__
   ? retryableSurface(async () => ({ default: (await import('@/ui/layout/AskTopBarButton')).AskTopBarButton }), 'Ask', 'inline')
   : null;
 
-const PhotoDragOut = retryableSurface(async () => ({ default: (await import('@/ui/layout/PhotoDragOut')).PhotoDragOut }), 'Drag Your Photo Out', 'seat-below');
+const PhotoDragOut = retryableSurface(async () => ({ default: (await import('@/ui/layout/PhotoDragOut')).PhotoDragOut }), 'Drag Your Photo Out', 'seat-below', false, { quietOffline: true });
 
 // The curated synonym table is ~24 kB of pure search data that only ranks
 // command palette matches — nothing renders it and nothing outside search reads
