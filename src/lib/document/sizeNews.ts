@@ -25,7 +25,11 @@ type LayerParts = Readonly<Partial<Record<LinkedPart, string>>>;
 export type SizeNews =
   | { readonly kind: 'part' | 'both'; readonly key: string; readonly part: LinkedPart; readonly from: Layer; readonly to: Layer }
   | { readonly kind: 'new'; readonly key: string; readonly from: Layer }
-  | { readonly kind: 'gone'; readonly key: string; readonly to: Layer };
+  /** `changedHere`: a person had worked on it in the size that is to lose it. */
+  | { readonly kind: 'gone'; readonly key: string; readonly to: Layer; readonly changedHere?: true };
+
+/** Two sizes went different ways, and only the person knows which one is right. */
+export const isQuestion = (item: SizeNews): boolean => item.kind === 'both' || (item.kind === 'gone' && item.changedHere === true);
 
 /** Two lanes of 32 bits over whole numbers: quick enough for every pixel of a photo, and two photos do not meet in it. */
 function printOf(count: number, at: (index: number) => number): string {
@@ -116,6 +120,7 @@ function writtenParts(layer: Layer): LayerParts {
   const known = madeOf.get(layer);
   if (known) return known;
   const parts: LayerParts = {
+    ...(layer.type === 'raster' ? { madeOf: layer.text ? 'words' : layer.vector ? 'shape' : 'picture' } : {}),
     ...(layer.text ? { words: printText(layer.text.content), type: print(typeOf(layer.text)) } : {}),
     ...(layer.vector && !layer.text ? { shape: print(shapeOf(layer.vector)) } : {}),
     looks: print(layer.effects.map(lookOf)),
@@ -157,20 +162,33 @@ function held(mark: AgreedPart | undefined, now: string): Held {
   return mark.own === now ? { version: mark.version, changedHere: false, seen } : { version: nextTurn(mark.version, now), changedHere: true, seen: [...seen, mark.version] };
 }
 const isSame = (a: Held, b: Held): boolean => valueOf(a.version) === valueOf(b.version);
+/** What a size has now, told so that sizes can be compared. One that went its own way has written down what the others had. */
+const valueHere = (mark: AgreedPart | undefined, now: string): string => (mark?.ownWay ? now : valueOf(held(mark, now).version));
+/** The same value as a version that comes after all this size has seen. */
+const again = (mark: AgreedPart, now: string): Held => ({ version: nextTurn(mark.version, valueHere(mark, now)), changedHere: true, seen: [...mark.seen ?? [], mark.version] });
 
 function partNews(giver: string, his: AgreedPart | undefined, hisNow: string, mine: AgreedPart | undefined, mineNow: string): 'part' | 'both' | null {
-  // Neither ever agreed on it: a file from before this part was compared.
-  if (!his && !mine) return null;
+  // Neither ever agreed on it: a file from before this part was compared. And what was meant for one size only stays in it.
+  if ((!his && !mine) || his?.ownWay) return null;
   const theirs = held(his, hisNow), own = held(mine, mineNow);
   if (isSame(theirs, own) || own.seen.includes(theirs.version)) return null;
   const isOld = theirs.seen.includes(own.version) || (mine !== undefined && !own.changedHere && mine.by === giver);
   return isOld && !mine?.ownWay ? 'part' : 'both';
 }
 
+/** A layer that `giver` took out, and whether it is something here that the giver never had. */
+function goneFrom(giver: SizeInHand, receiver: SizeInHand, key: string, to: Layer): SizeNews {
+  const his = giver.link.layers[key]?.parts ?? {}, marks = receiver.link.layers[key]?.parts ?? {}, now = partsNow(receiver, to);
+  const changedHere = LINKED_PARTS.some((part) => {
+    const mark = marks[part], known = his[part];
+    if (part === 'group' || part === 'shown' || !mark || now[part] === undefined) return false;
+    const own = held(mark, now[part]);
+    return own.changedHere || mark.ownWay === true || (known !== undefined && mark.by !== giver.link.size && valueOf(known.version) !== valueOf(own.version) && !known.seen?.includes(own.version));
+  });
+  return { kind: 'gone', key, to, ...(changedHere ? { changedHere } : {}) };
+}
+
 const byKey = ({ document, link }: SizeInHand) => new Map(document.layers.map((layer) => [layerKey(link, layer.id), layer]));
-type Content = 'words' | 'shape' | 'picture' | null;
-const contentOf = (layer: Layer): Content => (layer.text ? 'words' : layer.vector ? 'shape' : layer.type === 'raster' ? 'picture' : null);
-const contentAgreed = (agreed: AgreedLayer | undefined): Content => (['words', 'shape', 'picture'] as const).find((part) => agreed?.parts[part]) ?? null;
 
 /** What `giver` has for `receiver`, in the order of the giver's layers, then what is to go. */
 export function newsFor(giver: SizeInHand, receiver: SizeInHand): SizeNews[] {
@@ -184,25 +202,46 @@ export function newsFor(giver: SizeInHand, receiver: SizeInHand): SizeNews[] {
       if (!agreed || (agreed.gone && agreed.by === giver.link.size)) news.push({ kind: 'new', key, from });
       continue;
     }
-    // Words made into pixels over there: the layer is another one now.
-    if (contentOf(from) !== contentOf(to) && contentAgreed(given) !== contentOf(from) && contentAgreed(agreed) === contentOf(to)) {
-      news.push({ kind: 'gone', key, to }, { kind: 'new', key, from });
-      continue;
-    }
     const now = partsNow(giver, from), here = partsNow(receiver, to);
     for (const part of LINKED_PARTS) {
       const a = now[part], b = here[part];
       if (a === undefined || b === undefined) continue;
       const kind = partNews(giver.link.size, given?.parts[part], a, agreed?.parts[part], b);
-      if (kind) news.push({ kind, key, part, from, to });
+      if (kind && part === 'madeOf') {
+        // Words made into pixels over there: the layer is another one now, and there is no more to compare.
+        news.push(goneFrom(giver, receiver, key, to), { kind: 'new', key, from });
+        break;
+      }
+      // Nobody can see how the layers are grouped, so that is not asked about: each keeps its own.
+      if (kind && !(kind === 'both' && part === 'group')) news.push({ kind, key, part, from, to });
     }
   }
   for (const [key, to] of mine) {
     const agreed = receiver.link.layers[key], given = giver.link.layers[key];
     if (his.has(key) || agreed?.alone || given?.alone) continue;
-    if (given ? !(given.gone && given.by === receiver.link.size) : agreed?.by === giver.link.size) news.push({ kind: 'gone', key, to });
+    if (given ? !(given.gone && given.by === receiver.link.size) : agreed?.by === giver.link.size) news.push(goneFrom(giver, receiver, key, to));
   }
   return news;
+}
+
+/** Whether two sizes have the same in these parts of a layer, or in all that can be seen of it. */
+export function isSameIn(a: SizeInHand, b: SizeInHand, key: string, parts: ReadonlySet<LinkedPart> | null): boolean {
+  const valuesIn = (size: SizeInHand) => {
+    const layer = byKey(size).get(key), now = layer && partsNow(size, layer), marks = size.link.layers[key]?.parts;
+    return now && LINKED_PARTS.map((part) => ((parts ? parts.has(part) : part !== 'group') && now[part] !== undefined ? valueHere(marks?.[part], now[part]) : '')).join();
+  };
+  return valuesIn(a) === valuesIn(b);
+}
+
+/**
+ * What `giver` has of one layer, whoever else changed it: a person chose its version for all sizes. `parts` is null for the
+ * whole layer; it comes back where it was only gone along with another size, or with `tookOut` where that one took it out.
+ */
+export function newsChosen(giver: SizeInHand, receiver: SizeInHand, key: string, parts: ReadonlySet<LinkedPart> | null, tookOut: boolean): SizeNews[] {
+  const from = byKey(giver).get(key), to = byKey(receiver).get(key), agreed = receiver.link.layers[key];
+  if (!to) return from && !parts && (tookOut || (agreed?.gone && !agreed.alone)) ? [{ kind: 'new', key, from }] : [];
+  if (from && !parts && writtenParts(from).madeOf !== writtenParts(to).madeOf) return [{ kind: 'gone', key, to }, { kind: 'new', key, from }];
+  return newsFor(giver, receiver).flatMap((item): SizeNews[] => (item.key === key && 'part' in item && (!parts || parts.has(item.part)) ? [{ ...item, kind: 'part' }] : []));
 }
 
 function agreedOn(size: string, his: AgreedPart | undefined, hisNow: string, before: AgreedPart | undefined, own: string, ownWay = false): AgreedPart {
@@ -223,17 +262,20 @@ export function agreedInAll(giver: SizeInHand, from: Layer, receiver: SizeInHand
 /**
  * The link of a size that has taken the news. `kept` was asked about and stays as it is here. What else a person had
  * changed here is still news for the others; left standing until the next update, it is taken to be meant for here only.
+ * `isUpdate` is false for what comes from a further size in the same press.
  */
-export function linkWithNews(giver: SizeInHand, before: SizeInHand, after: SizeInHand, news: readonly SizeNews[], kept: readonly SizeNews[] = []): SizeLink {
+export function linkWithNews(giver: SizeInHand, before: SizeInHand, after: SizeInHand, news: readonly SizeNews[], kept: readonly SizeNews[] = [], isUpdate = true): SizeLink {
   const { link } = after, his = byKey(giver), was = byKey(before), here = byKey(after), layers: Record<string, AgreedLayer> = { ...before.link.layers };
   const named = (items: readonly SizeNews[], kind: SizeNews['kind']) => new Set(items.flatMap((item) => (item.kind === kind ? [item.kind === 'part' || item.kind === 'both' ? item.key + '/' + item.part : item.key] : [])));
   const taken = named(news, 'part'), fresh = named(news, 'new'), left = named(kept, 'both');
-  for (const key of named(news, 'gone')) layers[key] = { by: giver.link.size, parts: {}, gone: true };
+  for (const key of named(news, 'gone')) layers[key] = { by: giver.link.size, parts: layers[key]?.parts ?? {}, gone: true };
+  for (const key of named(kept, 'gone')) layers[key] = { by: link.size, parts: {}, alone: true };
   for (const [key, layer] of here) {
     const from = his.get(key), agreed = layers[key], old = was.get(key);
     if (agreed?.alone) continue;
+    if (from && fresh.has(key)) { layers[key] = agreedInAll(giver, from, after, layer); continue; }
     if (!old || !from) {
-      if (from && fresh.has(key)) layers[key] = agreedInAll(giver, from, after, layer);
+      if (!isUpdate) continue;
       else if (!agreed || agreed.gone) layers[key] = { by: link.size, parts: {}, passed: true };
       else if (agreed.passed) layers[key] = { by: link.size, parts: {}, alone: true };
       continue;
@@ -248,11 +290,12 @@ export function linkWithNews(giver: SizeInHand, before: SizeInHand, after: SizeI
       if (!mark) return [];
       // Words set smaller to fit change a little in what goes by the size of the type; that is not a person's doing.
       if (mine === mark.own) return [[part, { ...mark, own }] as const];
+      if (!isUpdate) return [[part, mark] as const];
       return [[part, mark.passed === mine ? { own, version: mark.version, by: mark.by, ...(mark.seen ? { seen: mark.seen } : {}), ownWay: true as const } : { ...mark, passed: own }] as const];
     })) };
   }
   for (const [key, agreed] of Object.entries(layers)) {
-    if (here.has(key) || agreed.gone || agreed.alone || fresh.has(key)) continue;
+    if (!isUpdate || here.has(key) || agreed.gone || agreed.alone || fresh.has(key)) continue;
     layers[key] = agreed.passed ? { by: link.size, parts: {}, gone: true, alone: true } : { ...agreed, passed: true };
   }
   return { ...link, layers };
@@ -260,21 +303,26 @@ export function linkWithNews(giver: SizeInHand, before: SizeInHand, after: SizeI
 
 /**
  * The link of a size that gives: what a person made of it is written down as the version it gives, so that changing it
- * back later is news again.
+ * back later is news again. `chosen` names the parts whose version a person picked here for all sizes: only those are
+ * written then, each as another turn, whether it was kept to this size or is one the others had long ago.
  */
-export function linkHavingGiven({ document, link, pixels }: SizeInHand): SizeLink {
-  const size: SizeInHand = { document, link, pixels }, here = byKey(size), layers: Record<string, AgreedLayer> = { ...link.layers };
+export function linkHavingGiven(size: SizeInHand, chosen?: (key: string, part: LinkedPart) => boolean): SizeLink {
+  const { link } = size, here = byKey(size), layers: Record<string, AgreedLayer> = { ...link.layers };
   for (const [key, layer] of here) {
     const agreed = layers[key];
     if (agreed?.alone) continue;
-    layers[key] = { by: agreed && !agreed.gone ? agreed.by : link.size, parts: Object.fromEntries(Object.entries(partsNow(size, layer)).map(([part, own]) => {
-      const mark = agreed?.parts[part as LinkedPart];
-      if (mark?.own === own) return [part, mark];
-      const { seen, version } = held(mark, own);
-      return [part, { own, version, by: link.size, ...(seen.length > 0 ? { seen: seen.slice(-MOST_SEEN) } : {}) }];
+    const now = partsNow(size, layer);
+    if (chosen && !LINKED_PARTS.some((part) => now[part] !== undefined && chosen(key, part))) continue;
+    layers[key] = { by: agreed && !agreed.gone ? agreed.by : link.size, parts: Object.fromEntries(LINKED_PARTS.flatMap((part) => {
+      const mark = agreed?.parts[part], own = now[part];
+      if (own === undefined) return [];
+      if (chosen ? !chosen(key, part) : mark?.own === own) return mark ? [[part, mark] as const] : [];
+      if (!chosen && mark?.ownWay) return [[part, { ...mark, own }] as const];
+      const { seen, version } = mark && chosen ? again(mark, own) : held(mark, own);
+      return [[part, { own, version, by: link.size, ...(seen.length > 0 ? { seen: seen.slice(-MOST_SEEN) } : {}) }] as const];
     })) };
   }
-  for (const [key, agreed] of Object.entries(layers)) if (!here.has(key) && !agreed.alone && !agreed.gone) layers[key] = { by: link.size, parts: {}, gone: true };
+  for (const [key, agreed] of Object.entries(layers)) if (!chosen && !here.has(key) && !agreed.alone && !agreed.gone) layers[key] = { by: link.size, parts: agreed.parts, gone: true };
   return { ...link, layers };
 }
 

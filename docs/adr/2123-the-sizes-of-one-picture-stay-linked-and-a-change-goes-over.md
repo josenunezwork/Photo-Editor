@@ -18,6 +18,9 @@ two of them. Now the picture and the sizes made from it share a link.
   closed for a week never brings an old date back, and where two sizes changed the same part neither wins by itself.
 - **When.** Only at a person's press, never while they work: the tabs of the sizes that are behind carry a mark and
   **Update Sizes** stands beside them. The change is one History step in each size, and Undo All takes all of them back.
+- **Changed in two of them.** Words, a look or a picture that a person changed in more than one size, or took out of one and
+  worked on in another, are shown side by side, each size's own. One choice holds for all sizes; **Leave each as it is**
+  keeps every one, and that size is asked again only when the others change it once more.
 - **Pixels are compared, not painted over.** The prints of a layer's pixels are taken once the hand has rested, and again
   before an update, so a stroke made in one size is not lost to another.
 
