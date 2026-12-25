@@ -144,7 +144,6 @@ export function EachLayerSize() {
               disabled={refusal !== null}
               disabledTooltip={refusal ? COPY.refusals[refusal] : undefined}
               label={side.toUpperCase()}
-              min={1}
               mixed={shared === null}
               onCommit={(value) => size(side, value)}
               onFocus={() => { typedIn.current = useEditorStore.getState().document; }}

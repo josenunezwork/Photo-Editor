@@ -578,6 +578,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/homography.ts',
   'src/lib/image/documentColorSettings.ts',
   'src/lib/layer/layerAlign.ts',
+  'src/lib/layer/layerArrange.ts',
   'src/lib/layer/layerBlendPreview.ts',
   'src/lib/layer/layerContentBounds.ts',
   'src/lib/layer/layerContentGeometry.ts',

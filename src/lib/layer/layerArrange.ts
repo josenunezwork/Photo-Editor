@@ -171,13 +171,13 @@ export function sharedSide(units: readonly ArrangeUnit[], side: ArrangeSide): nu
 
 /**
  * One width or height for each selected layer and group. Every one keeps its own shape and its top left corner, so three
- * logos of one row stay a row. Gives the layers to change and the map of each; null when refused or already that size.
+ * logos of one row stay a row. Gives the layers to change and the map of each; null when refused, below one pixel or already that size.
  */
 export function eachSized(document: Document, selectedIds: readonly string[], side: ArrangeSide, value: number): {
   readonly target: LayerSetTarget; readonly mapOf: (layer: Layer, node?: Layer['effects'][number]) => LayerSetMap | null;
 } | null {
   const units = arrangeUnits(document, selectedIds);
-  if (!Number.isFinite(value) || value <= 0 || arrangeRefusal(document, selectedIds, units, 'left', 'canvas')) return null;
+  if (!Number.isFinite(value) || value < 1 || arrangeRefusal(document, selectedIds, units, 'left', 'canvas')) return null;
   const maps = new Map<string, LayerSetMap>();
   const unitOf = new Map<string, ArrangeUnit>();
   for (const unit of units) {
