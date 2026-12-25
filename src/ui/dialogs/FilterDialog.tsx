@@ -479,10 +479,11 @@ export function FilterDialog({
         // decimal (or an Alt fine-step) on a field that steps by whole numbers and silently block Apply Filter.
         noValidate
         // The dialog opens on its first slider, where Enter does nothing by itself; a field already applies on Enter.
+        // On the preset already chosen, a second Enter would only choose it again, so it applies too.
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.repeat || event.defaultPrevented || event.nativeEvent.isComposing
             || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-            || (event.target as HTMLElement).getAttribute('role') !== 'slider') return;
+            || !(event.target as HTMLElement).matches('[role="slider"], [aria-label="Presets"] > [aria-pressed="true"]')) return;
           event.preventDefault();
           event.currentTarget.requestSubmit();
         }}
