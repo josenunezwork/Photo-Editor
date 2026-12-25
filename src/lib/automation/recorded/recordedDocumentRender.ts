@@ -43,13 +43,16 @@ export interface RecordedTextPainterV1 {
   /** Null when the ink cannot be measured; the step then holds, since its fit cannot be checked. */
   inkBounds(text: TextContent): { left: number; top: number; right: number; bottom: number } | null;
   /** Straight-alpha RGBA, `width * height * 4`. Throws when it cannot paint (the step then holds). */
-  paint(text: TextContent, width: number, height: number): Uint8Array;
+  paint(text: TextContent, width: number, height: number, scale?: RecordedPaintScaleV1): Uint8Array;
   /**
    * Optional: paints only `region` (document pixels) and returns its straight-alpha RGBA, `region.width * region.height * 4`.
    * The result equals the same crop of `paint`'s. Painters without it are drawn full frame.
    */
-  paintRegion?(text: TextContent, region: RecordedPaintRegionV1): Uint8Array;
+  paintRegion?(text: TextContent, region: RecordedPaintRegionV1, scale?: RecordedPaintScaleV1): Uint8Array;
 }
+
+/** The copy's size as a share of the photo `text` is laid out on. A small font has its letters spaced in whole pixels, so the layout shrinks, not the font. */
+export type RecordedPaintScaleV1 = Readonly<{ x: number; y: number }>;
 
 export type RecordedPaintRegionV1 = Readonly<{ x: number; y: number; width: number; height: number }>;
 
@@ -93,7 +96,7 @@ async function buildPagePainter(): Promise<RecordedTextPainterV1> {
     inkBounds: (text) => measureTextInkBounds(text),
     // renderTextToPixels' own steps, except a missing 2D context throws instead of returning blank pixels, and
     // the canvas is shrunk afterwards so a long run does not keep one full-size backing store per photo.
-    paint: (text, width, height) => {
+    paint: (text, width, height, scale) => {
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, width);
       canvas.height = Math.max(1, height);
@@ -101,6 +104,7 @@ async function buildPagePainter(): Promise<RecordedTextPainterV1> {
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('No 2D canvas context for text.');
         ctx.clearRect(0, 0, width, height);
+        if (scale) ctx.setTransform(scale.x, 0, 0, scale.y, 0, 0);
         paintText(ctx, text);
         return ownedPixels(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
       } finally {
@@ -110,7 +114,7 @@ async function buildPagePainter(): Promise<RecordedTextPainterV1> {
     },
     // The same paint on a canvas of just the region: the layer is moved by the whole-pixel region origin (all of
     // paintText's layout is relative to the layer's x and y), so each pixel equals the full frame's.
-    paintRegion: (text, region) => {
+    paintRegion: (text, region, scale) => {
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, region.width);
       canvas.height = Math.max(1, region.height);
@@ -118,7 +122,8 @@ async function buildPagePainter(): Promise<RecordedTextPainterV1> {
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('No 2D canvas context for text.');
         ctx.clearRect(0, 0, region.width, region.height);
-        paintText(ctx, { ...text, x: text.x - region.x, y: text.y - region.y });
+        if (scale) ctx.setTransform(scale.x, 0, 0, scale.y, -region.x, -region.y);
+        paintText(ctx, scale ? text : { ...text, x: text.x - region.x, y: text.y - region.y });
         return ownedPixels(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
       } finally {
         canvas.width = 0;
@@ -150,18 +155,6 @@ function textContentOf(step: AutomationTextLayerStep, width: number, height: num
   };
   if (!step.position) return text;
   return { ...text, x: Math.max(0, Math.min(width - 1, Math.round(step.position.x))), y: Math.max(0, Math.min(height - 1, Math.round(step.position.y))) };
-}
-
-/** A text layer made on the photo, drawn on a `width` × `height` copy of it. */
-function scaledTextContentOf(text: TextContent, photo: Readonly<{ width: number; height: number }>, width: number, height: number): TextContent {
-  if (photo.width === width && photo.height === height) return text;
-  const sx = width / photo.width, sy = height / photo.height;
-  return {
-    ...text,
-    fontSize: text.fontSize * sx,
-    x: Math.max(0, Math.min(width - 1, Math.round(text.x * sx))),
-    y: Math.max(0, Math.min(height - 1, Math.round(text.y * sy))),
-  };
 }
 
 /** Normal blend, opacity 1, straight alpha: one pixel of the layer flattened onto the document in place. */
@@ -238,7 +231,7 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
     // run on the full photo does; only the drawing is scaled to the copy.
     const photo = options.photoSize ?? { width, height };
     const text = textContentOf(step.text, photo.width, photo.height);
-    const drawn = options.photoSize ? scaledTextContentOf(text, photo, width, height) : text;
+    const scale = photo.width === width && photo.height === height ? undefined : { x: width / photo.width, y: height / photo.height };
     let layer: Uint8Array;
     let ink: InkBoxV1 | null;
     let region = null as RecordedPaintRegionV1 | null;
@@ -249,18 +242,10 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
       if (photoInk.left < 0 || photoInk.top < 0 || photoInk.right > photo.width || photoInk.bottom > photo.height) {
         return { status: 'held', stepId: idOf(index), reason: 'text-does-not-fit' };
       }
-      // On the copy, the painted-something check covers the drawn layer's own ink (its place is rounded there) and the
-      // photo's ink scaled down, one pixel wider: it only guards against a layer that painted nothing at all.
-      const sx = width / photo.width, sy = height / photo.height;
-      const drawnInk = drawn === text ? null : painter.inkBounds(drawn);
-      ink = drawn === text ? photoInk : {
-        left: Math.min(photoInk.left * sx, drawnInk?.left ?? Infinity) - 1,
-        top: Math.min(photoInk.top * sy, drawnInk?.top ?? Infinity) - 1,
-        right: Math.max(photoInk.right * sx, drawnInk?.right ?? -Infinity) + 1,
-        bottom: Math.max(photoInk.bottom * sy, drawnInk?.bottom ?? -Infinity) + 1,
-      };
+      // One pixel wider on the copy, for the blur of a line that falls between two of its pixels.
+      ink = scale ? { left: photoInk.left * scale.x - 1, top: photoInk.top * scale.y - 1, right: photoInk.right * scale.x + 1, bottom: photoInk.bottom * scale.y + 1 } : photoInk;
       region = painter.paintRegion ? regionOfInk(ink, width, height) : null;
-      layer = region ? painter.paintRegion!(drawn, region) : painter.paint(drawn, width, height);
+      layer = region ? painter.paintRegion!(text, region, scale) : painter.paint(text, width, height, scale);
     } catch {
       return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
     }

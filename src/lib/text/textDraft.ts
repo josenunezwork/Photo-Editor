@@ -1,9 +1,9 @@
-import { formatTextRuns, TEXT_FORMAT_FIELDS, wholeTextStyle, type TextFormatPatch, type TextFormatRange, type TextRunFormatFailure } from './textRunFormatting';
+import { formatEachTextRun, formatTextRuns, TEXT_FORMAT_FIELDS, wholeTextStyle, type TextFormatPatch, type TextFormatRange, type TextRunFormatFailure } from './textRunFormatting';
 import { keepTextLinesInPlace } from './textLinePlace';
 import type { TextInputMutation, TextInputSelection } from './textInputSplice';
 import { applyTextSplice, type TextSplice } from './textSplice';
 
-import type { TextContent } from '@/model/Layer';
+import type { ResolvedRunStyle, TextContent } from '@/model/Layer';
 
 import type { ReadableText } from './readableText';
 import { textAboveFoot, textBoxGrownToWords, textWithinEdges, textWrappedAtEdge, type TextEdges, type TextMovedByEdges } from './textBoxGrowth';
@@ -202,8 +202,12 @@ export function dressTextDraft(session: TextDraftSession, worn: Pick<TextDraftFr
 }
 
 function styledDraftText(
-  text: TextContent, patch: TextDraftLayout, range: TextFormatRange | null,
+  text: TextContent, patch: TextDraftLayout, range: TextFormatRange | null, each?: (style: ResolvedRunStyle) => TextFormatPatch,
 ): { readonly ok: true; readonly text: TextContent } | { readonly ok: false; readonly reason: TextRunFormatFailure } {
+  if (each) {
+    const stepped = formatEachTextRun(text, range, each);
+    return stepped.ok ? { ok: true, text: keepTextLinesInPlace(text, stepped.text) } : stepped;
+  }
   if (!range) return { ok: true, text: keepTextLinesInPlace(text, { ...text, ...wholeTextStyle(text, patch) }) };
   const isCharacterStyle = (key: string) => (TEXT_FORMAT_FIELDS as readonly string[]).includes(key);
   const entries = Object.entries(patch);
@@ -218,11 +222,12 @@ function styledDraftText(
  * `coalesce` folds the edit into the latest Undo step instead of adding one, so a continuous handle
  * drag stays a single step and cannot push typing out of the bounded history.
  * With a `range` the character styles land on those letters only; box, alignment and line height are always the whole text's.
+ * `each` makes every letter's style from its own instead, and `patch` then says what the layer's own style becomes.
  */
 export function updateTextDraftLayout(
   session: TextDraftSession,
   patch: TextDraftLayout,
-  options?: { readonly coalesce?: boolean; readonly range?: TextFormatRange | null; readonly roomBelow?: number; readonly onRefused?: (reason: TextRunFormatFailure) => void },
+  options?: { readonly coalesce?: boolean; readonly each?: (style: ResolvedRunStyle) => TextFormatPatch; readonly range?: TextFormatRange | null; readonly roomBelow?: number; readonly onRefused?: (reason: TextRunFormatFailure) => void },
 ): TextDraftSession {
   if (session.composition) return session;
   const resolvedPatch: TextDraftLayout = {
@@ -231,7 +236,7 @@ export function updateTextDraftLayout(
     ...(patch.fontWeight !== undefined && patch.bold === undefined ? { bold: patch.fontWeight >= 600 } : {}),
   };
   const currentText = session.current.currentText;
-  const styled = styledDraftText(currentText, resolvedPatch, options?.range ?? null);
+  const styled = styledDraftText(currentText, resolvedPatch, options?.range ?? null, options?.each);
   if (!styled.ok) { options?.onRefused?.(styled.reason); return session; }
   const { style } = session.current;
   const range = options?.range ?? null;

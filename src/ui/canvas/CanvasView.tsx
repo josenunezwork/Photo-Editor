@@ -6105,7 +6105,7 @@ export function CanvasView() {
         const sourcePixels = (rect: RectShape) => compositor.readLayerRegionPixelsSrgb(liveLayer, rect) ?? compositor.readLayerPixelsSrgb(liveLayer);
         const prepared = engine.prepareSelectionFill(liveLayer, sourcePixels, selection, kind);
         if ('skip' in prepared) {
-          showToast(prepared.skip.message, prepared.skip.tone);
+          showToast(prepared.skip.message, prepared.skip.tone, prepared.skip.action);
           noOpReason = prepared.skip.message;
           return;
         }

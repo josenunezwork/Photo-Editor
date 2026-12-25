@@ -21,7 +21,7 @@ import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
-import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { forgetFullResolutionUpgrade, fullResolutionBlockReason, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
 import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
@@ -210,7 +210,7 @@ vi.mock('@/lib/platform/sessionRecovery', async (importOriginal) => ({
 vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
   useEditorCommandRegistry: () => ({
     clearCommands: vi.fn(),
-    getCommands: () => [],
+    getCommands: () => [...registeredCommands.current].reverse(),
     getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
     registerCommands: vi.fn((commands: readonly PaletteCommand[]) => {
       registeredCommands.current.push(...commands);
@@ -2516,6 +2516,28 @@ describe('menu clicks populate recent commands', () => {
     } finally {
       forgetFullResolutionUpgrade(doc.id);
     }
+  });
+
+  it('a key that runs a command waits for the full photo as its menu row does', () => {
+    const doc = createBlankDocument(32, 32, 'Key test');
+    const showToast = vi.fn();
+    canvasActionsMock.current = { showToast };
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, showPanels: true, zenMode: false });
+    render(<MenuBar />);
+    const press = () => fireEvent.keyDown(window, { key: '/', code: 'Slash' });
+    const locked = () => useEditorStore.getState().document?.layers[0]?.transparencyLocked === true;
+
+    registerPendingFullResolutionUpgrade(doc.id, new Promise<void>(() => {}));
+    try {
+      press();
+      expect(showToast).toHaveBeenCalledWith(fullResolutionBlockReason(doc.id), 'info');
+      expect(locked()).toBe(false);
+    } finally {
+      forgetFullResolutionUpgrade(doc.id);
+    }
+    press();
+    expect(locked()).toBe(true);
   });
 });
 

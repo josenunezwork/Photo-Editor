@@ -13,6 +13,12 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
     'brighten', 'lighten', 'darken', 'brighter', 'lighter', 'darker', 'too dark', 'too bright', 'too light', 'more light', 'less light',
     'less bright', 'less dark', 'more brightness', 'increase brightness', 'brighten up', 'underexposed', 'overexposed', 'dark photo', 'dark picture']],
+  [['Image > Darken the Top', 'Image > Darken the Bottom', 'Tool Options > Darken by Painting'], [
+    'darker top', 'dark top', 'top darker', 'darken sky', 'darker sky', 'dark sky', 'sky darker', 'darken edge', 'darken one side', 'darken side', 'dark gradient', 'gradient overlay', 'dark overlay',
+    'darken behind text', 'darken behind words', 'dark behind text', 'dark behind words', 'text hard to read', 'words hard to read', 'hard to read', 'readable text', 'text readable']],
+  [['Image > Darken the Bottom', 'Image > Darken the Top'], ['darker bottom', 'dark bottom', 'bottom darker', 'darken floor']],
+  [['Tool Options > Darken by Painting', 'Image > Darken the Top', 'Image > Exposure'], ['darken part', 'darken area', 'darken spot', 'darken corner', 'darken here', 'darken only part', 'paint darker', 'paint dark']],
+  [['Tool Options > Lighten by Painting', 'Image > Shadows-Highlights'], ['lighten part', 'brighten part', 'lighten area', 'brighten area', 'lighten spot', 'brighten spot', 'paint lighter', 'paint light']],
   [['Image > Curves', 'Image > Shadows-Highlights', 'Image > Levels'], ['dark room', 'room too dark', 'bright window', 'window too bright']],
   [['Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
     'more contrast', 'less contrast', 'increase contrast', 'add contrast', 'reduce contrast', 'washed out', 'looks flat']],

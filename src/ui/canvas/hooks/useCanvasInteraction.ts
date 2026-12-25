@@ -2129,7 +2129,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     try {
       uploadHealedRect(session, compositor, layerRect, originalData, layerData);
       committed = true;
-      session.scratch?.keep(layerRect, originalData);
+      session.scratch?.keep(layerRect, originalData, aim.geometry === geometry ? undefined
+        : { data: layerData, spotAt: (x, y) => aim.spotAt(x + layerRect.x - targetRect.x, y + layerRect.y - targetRect.y) });
       // The composite this dab changed depends on masks, blend modes and layers above, so
       // it is read again rather than estimated (the cache holds checked pixels only).
       if (mergedTargetRect) session.mergedPixels?.forget(mergedTargetRect);

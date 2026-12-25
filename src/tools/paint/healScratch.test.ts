@@ -40,6 +40,13 @@ describe('findScratch', () => {
     expect(findScratch(print(true), way.slice(5, 7), 16)).toBeNull();
   });
 
+  it.each([[24, 0.5], [48, 0.3]])('finds nothing under a ring of %i px on a plain wall that darkens to one side', (radius, slope) => {
+    const data = new Uint8Array(W * H * 4);
+    for (let y = 0; y < H; y += 1) data.fill(200 - y * slope, y * W * 4, (y + 1) * W * 4);
+    for (let i = 3; i < data.length; i += 4) data[i] = 255;
+    expect(findScratch({ width: W, height: H, data }, [80, 200, 340].map((x) => ({ x, y: 80 })), radius)).toBeNull();
+  });
+
   it('leaves a rail to the brush when only its shine is a line, but not a fold in its soft shade', () => {
     const beside = (shade: (away: number) => number) => {
       const data = new Uint8Array(W * H * 4);

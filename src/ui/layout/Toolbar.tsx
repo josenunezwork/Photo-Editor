@@ -623,7 +623,8 @@ export function Toolbar() {
           ref={activeMarkRef}
         />
         {slots.map((slot, index) => {
-          const shown = slot.tools.includes(activeTool) ? activeTool : lastInSlot.get(slot.key) ?? slot.key;
+          // The last tool of a Pro slot can have a seat of its own in Essentials.
+          const shown = [activeTool, lastInSlot.get(slot.key)].find((tool) => tool !== undefined && slot.tools.includes(tool)) ?? slot.key;
           const meta = metaFor(shown);
 
           return (
