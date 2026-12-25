@@ -15,6 +15,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ToSelection } from '@/ui/icons/glyphs/selection';
 import { Tooltip } from '@/ui/primitives';
 
+import { selectFromChannel } from './channelSelection';
 import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
 import { useCompositeSample } from './compositeSample';
 import { DockPanelEmpty } from './DockPanelEmpty';
@@ -50,7 +51,7 @@ function PhotoChannels() {
   const swipe = useEyeSwipe();
   const loadSelection = (row: ChannelRow, held: HeldKeys) => {
     const mode: SelectionCombineMode = held.shiftKey && held.altKey ? 'intersect' : held.altKey ? 'subtract' : held.shiftKey ? 'add' : 'replace';
-    void import('./channelSelection').then(({ selectFromChannel }) => selectFromChannel(row.id, mode), () => 'unavailable' as const).then((result) => {
+    void selectFromChannel(row.id, mode).then((result) => {
       if (result === 'empty') actions?.showToast(`${row.label} is black everywhere, so there is nothing to select.`, 'info');
       else if (result === 'unavailable') actions?.showToast(pixelFailureReason(`Could not select from ${row.label}.`, 'other'), 'error');
     });
