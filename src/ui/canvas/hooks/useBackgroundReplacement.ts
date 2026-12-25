@@ -31,6 +31,8 @@ interface BackdropReview {
   /** The mending so far, so a second look goes on from it. */
   readonly mend: CutoutMend | null;
   readonly color: string | null;
+  /** The plain color already under the photo, which keeping again must not lay twice. */
+  readonly ground: string | null;
 }
 
 interface Ports {
@@ -74,10 +76,10 @@ export function useBackgroundReplacement({
   }, [backdropPreviewRef, dirtyRef]);
 
   const reviewBackdrop = useCallback((source: EditorDocument, target: PhotoMaskTarget, selection: Selection | null,
-    { color = WHITE, doubt = null, mend: mended = null }: Partial<Pick<BackdropReview, 'color' | 'doubt' | 'mend'>> = {}) => {
+    { color = WHITE, doubt = null, ground = null, mend: mended = null }: Partial<Pick<BackdropReview, 'color' | 'doubt' | 'ground' | 'mend'>> = {}) => {
     const { document: live, resourceBridge: bridge } = useEditorStore.getState();
     if (live !== source || !bridge) return;
-    const review = { source, bridge, target, selection, doubt, mend: mended, color };
+    const review = { source, bridge, target, selection, doubt, mend: mended, color, ground };
     show(review, color);
     setBackdropReview(review);
   }, [show]);
@@ -101,16 +103,19 @@ export function useBackgroundReplacement({
     const pending = fullResolutionBlockReason(source.id);
     if (pending) { showToast(pending, 'info'); return; }
     try {
-      const { findCutOutPhoto } = await import('../photoMask');
+      const { findCutOutPhoto, groundColorUnder } = await import('../photoMask');
       const accept = await receive(WHITE);
       if (useEditorStore.getState().document !== source || editIsActive()) return;
       const cutOut = findCutOutPhoto(source, showToast);
-      if (cutOut) reviewBackdrop(source, cutOut, null);
+      if (cutOut) {
+        const ground = groundColorUnder(source, cutOut.layer, compositorRef.current);
+        reviewBackdrop(source, cutOut, null, { color: ground ?? WHITE, ground });
+      }
       if (cutOut !== undefined) return;
       if (source.selection?.bounds) accept(source, source.selection, null, null);
       else await selectSubject('subject', 'replace', true, { accept, action: BACKGROUND_REPLACEMENT_COPY.continue, backdrop: WHITE });
     } catch { showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'); }
-  }, [editIsActive, receive, reviewBackdrop, selectSubject, showToast]);
+  }, [compositorRef, editIsActive, receive, reviewBackdrop, selectSubject, showToast]);
 
   /** From the backdrop back to the photo, with the color still behind it; the panel leads here again. */
   const mendBackdropCutout = useCallback(async () => {
@@ -135,6 +140,7 @@ export function useBackgroundReplacement({
 
   const keepBackdrop = useCallback((color: string | null) => {
     if (!backdropReview || editIsActive()) return false;
+    if (color !== null && color.toLowerCase() === backdropReview.ground) return true;
     try {
       const { source, bridge, selection, target } = backdropReview;
       return useEditorStore.getState().replaceLayerBackground(source, bridge, selection, color, target);
