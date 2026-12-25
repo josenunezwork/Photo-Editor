@@ -59,7 +59,6 @@ import {
   supportsFileSystemAccess,
   supportsSaveFilePicker,
   writeFileHandle,
-  type UnreadableDirectoryFile,
 } from '@/lib/platform/fsAccess';
 import type { decodeToDocument } from '@/lib/image/open';
 import { isSupportedImageFile, isSvgFile } from '@/lib/image/imageFileSupport';
@@ -108,6 +107,8 @@ import {
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
+import { LayeredExportPreflightRefusal } from './layeredExportRefusal';
+import { readDroppedFiles } from './readDroppedFiles';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
 export { OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT } from './openImportCopy';
@@ -193,12 +194,6 @@ import type {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. IO and Lifecycle Contracts ─────────────────────────────────────────────
-
-class LayeredExportPreflightRefusal extends Error {
-  constructor(message: string, readonly notificationTone: 'refused' | 'error' | null = 'refused') {
-    super(message);
-  }
-}
 
 function deferOpenPublication(options: LifecycleOpenOptions | OpenProjectRuntimeOptions, effect: OpenPublicationEffect): void {
   (options.deferPublication ?? ((immediate) => immediate()))(effect);
@@ -3921,20 +3916,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         encoded = { data: result.data, fileName: photoshop.photoshopDownloadName({ name: requestedBaseName || sourceDocument.name }),
           mimeType: photoshop.PHOTOSHOP_MIME_TYPE, fidelity: result.fidelity, warnings: result.warnings, warningSummary: photoshop.photoshopWarningSummary(result.warnings) };
       } else if (mode === 'svg') {
-        const { createSvgExport, SvgExportEmpty, SVG_MIME_TYPE } = await import('@/lib/project/svgExport');
-        assertSource();
-        const only = selectedLayersOnly ? new Set(initial.selectedLayerIds) : undefined;
-        const result = await createSvgExport({ document: sourceDocument, only, drawPixels: (part) => {
-          assertSource();
-          compositor.invalidate();
-          try { return compositor.readCompositePixelsSrgb(part); } finally { compositor.invalidate(); }
-        } }).catch((error: unknown) => {
-          throw error instanceof SvgExportEmpty ? new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.nothingShown, 'error') : error;
-        });
-        const lost = result.warnings.filter(({ severity }) => severity === 'lossy');
-        encoded = { data: result.blob, page: result, mimeType: SVG_MIME_TYPE, warnings: result.warnings,
-          fileName: `${sanitizeFileName(requestedFileName?.trim().replace(/(?:\.svg)+$/i, '') || sourceDocument.name || 'Untitled')}.svg`,
-          fidelity: lost.length > 0 ? 'lossy' : 'full', warningSummary: lost[0]?.message ?? null };
+        const { svgLayeredFile } = await import('./svgLayeredFile');
+        encoded = await svgLayeredFile(sourceDocument, selectedLayersOnly ? new Set(initial.selectedLayerIds) : undefined, requestedFileName, { assertSource, compositor });
       } else {
         const openRaster = await import('@/lib/project/openRaster');
         assertSource();
@@ -4518,88 +4501,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const scanOptions = dropFolderScanOptions(hubOpenAtDrop);
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
     const hasDirectory = dropHandles.some((handle) => handle?.kind === 'directory');
-    const openable: Array<{ file: File; handle: FileSystemFileHandle | null }> = [];
-    const unsupported: OpenBatchFailure[] = [];
-    const unreadableFiles: UnreadableDirectoryFile[] = [];
-    const skippedFolderImages: Array<{ readonly name: string; readonly reason: string }> = [];
-    let folderCount = 0;
-    let unreadableFolders = 0;
-    let looseCount = 0;
-    let scanTruncated = false;
-    let skippedDirectoriesAtMaxDepth = 0;
-    let unreadableDirectories = 0;
-    let skippedFolderImageReason: ((name: string) => string | null) | null = null;
-    if (hubOpenAtDrop && hasDirectory) {
-      ({ skippedFolderImageReason } = await import('@/lib/library/bulkIngestSummary'));
-    }
-
-    const appendDroppedFolder = async (handle: FileSystemDirectoryHandle) => {
-      folderCount += 1;
-      const accept = skippedFolderImageReason
-        ? (name: string): boolean => {
-          if (isOpenableFileName(name)) return true;
-          const reason = skippedFolderImageReason(name);
-          if (reason) skippedFolderImages.push({ name, reason });
-          return false;
-        }
-        : isOpenableFileName;
-      const scan = await scanOpenableFilesInDirectory(handle, accept, scanOptions).catch(() => null);
-      if (scan === null) {
-        unreadableFolders += 1;
-        return;
-      }
-      const { entries } = scan;
-      if (folderScanWasTruncated(entries.length, scanOptions.maxFiles)) scanTruncated = true;
-      skippedDirectoriesAtMaxDepth += scan.skippedDirectoriesAtMaxDepth;
-      unreadableDirectories += scan.unreadableDirectories;
-      unreadableFiles.push(...scan.unreadableFiles);
-      for (const entry of entries) openable.push({ file: entry.file, handle: entry.handle });
-    };
-
-    if (!hasDirectory) {
-      looseCount = files.length;
-      for (let index = 0; index < files.length; index += 1) {
-        const file = files[index]!;
-        const handle = dropHandles[index];
-        const fileHandle = handle?.kind === 'file' ? handle : null;
-        if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-        else unsupported.push({ name: file.name, reason: 'unsupported' });
-      }
-    } else if (dropHandles.length === files.length) {
-      for (let index = 0; index < files.length; index += 1) {
-        const handle = dropHandles[index] ?? null;
-        if (handle?.kind === 'directory') {
-          await appendDroppedFolder(handle);
-        } else {
-          looseCount += 1;
-          const file = files[index]!;
-          const fileHandle = handle?.kind === 'file' ? handle : null;
-          if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-          else unsupported.push({ name: file.name, reason: 'unsupported' });
-        }
-      }
-    } else {
-      let fileIndex = 0;
-      for (const handle of dropHandles) {
-        if (handle?.kind === 'directory') {
-          await appendDroppedFolder(handle);
-        } else {
-          looseCount += 1;
-          const file = files[fileIndex] ?? (handle?.kind === 'file' ? await handle.getFile().catch(() => undefined) : undefined);
-          if (files[fileIndex]) fileIndex += 1;
-          if (!file) continue;
-          const fileHandle = handle?.kind === 'file' ? handle : null;
-          if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-          else unsupported.push({ name: file.name, reason: 'unsupported' });
-        }
-      }
-      for (; fileIndex < files.length; fileIndex += 1) {
-        looseCount += 1;
-        const file = files[fileIndex]!;
-        if (isOpenableFile(file)) openable.push({ file, handle: null });
-        else unsupported.push({ name: file.name, reason: 'unsupported' });
-      }
-    }
+    const {
+      openable, unsupported, unreadableFiles, skippedFolderImages, folderCount, unreadableFolders, looseCount,
+      scanTruncated, skippedDirectoriesAtMaxDepth, unreadableDirectories,
+    } = await readDroppedFiles(files, dropHandles, hubOpenAtDrop, { isOpenableFile, isOpenableFileName, scanOptions, scanWasTruncated: folderScanWasTruncated });
 
     const routesToProject = hubDropRoutesToProject(hubOpenAtDrop, openable.map((entry) => entry.file.name));
     if (scanTruncated) {

@@ -195,7 +195,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/vector/svgShapes.ts',
     'src/ui/canvas/hooks/openSvg.ts',
   ],
-  'menu-rare-svg-export': ['src/lib/project/svgCopy.ts', 'src/lib/project/svgExport.ts'],
+  'menu-rare-svg-export': ['src/lib/project/svgCopy.ts', 'src/lib/project/svgExport.ts', 'src/ui/canvas/hooks/svgLayeredFile.ts'],
   // Opens what fits of a document that is too large to open whole.
   'menu-rare-oversized-open': [
     'src/lib/project/oversizedArchive.ts',
