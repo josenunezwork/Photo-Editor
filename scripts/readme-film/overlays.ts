@@ -37,9 +37,11 @@ export interface OverlayJob {
   readonly out: Size;
   /** Where the app's picture stands, and how round its corners are; null leaves it square and full. */
   readonly window: (Size & { readonly x: number; readonly y: number; readonly radius: number }) | null;
+  /** Rounds the corners of the whole picture, backdrop and all. */
+  readonly outerRadius?: number;
 }
 
-/** Writes caption-N.png (cut to the pill), card-N.jpg, backdrop.png and mask.png. */
+/** Writes caption-N.png (cut to the pill), card-N.jpg, backdrop.png, mask.png and outer.png. */
 export async function renderOverlays(dir: string, o: OverlayJob): Promise<void> {
   if (o.cards.length + o.captions.length === 0 && o.window === null) return;
   const browser = await chromium.launch();
@@ -56,6 +58,7 @@ export async function renderOverlays(dir: string, o: OverlayJob): Promise<void> 
       const box = (left: number, top: number, look: string): string => `<div style="position:fixed;left:${left.toString()}px;top:${top.toString()}px;width:${width.toString()}px;height:${height.toString()}px;border-radius:${radius.toString()}px;${look}"></div>`;
       await render(pixels, `<div style="position:fixed;inset:0;background:${BACKDROP}"></div>${box(x, y, 'box-shadow:0 0 0 1px #ffffff30,0 24px 70px #000b;background:#1c1d1f')}`, join(dir, 'backdrop.png'));
       await render(pixels, `<div style="position:fixed;inset:0;background:#000"></div>${box(0, 0, 'background:#fff')}`, join(dir, 'mask.png'));
+      if (o.outerRadius !== undefined) await render(pixels, `<div style="position:fixed;inset:0;background:#000"></div><div style="position:fixed;inset:0;background:#fff;border-radius:${o.outerRadius.toString()}px"></div>`, join(dir, 'outer.png'));
     }
   } finally {
     await browser.close();

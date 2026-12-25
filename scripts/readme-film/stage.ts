@@ -52,7 +52,8 @@ export class Stage {
   /** Stops the browser and says what would make this take unusable. */
   async close(): Promise<string[]> {
     const errors = await this.page.evaluate(() => (window.__gimpshopDriver?.errors?.() ?? []).map((entry) => JSON.stringify(entry))).catch(() => []);
-    const problems = [...this.events.pageErrors, ...errors].map((text) => `page error: ${text}`);
+    // The browser says this when a layout needs one more frame to settle; nothing is wrong on screen.
+    const problems = [...this.events.pageErrors, ...errors].filter((text) => !text.includes('ResizeObserver loop')).map((text) => `page error: ${text}`);
     await this.browser.close();
     return [...problems, ...this.events.egress.blocked().map((address) => `blocked request: ${address}`)];
   }

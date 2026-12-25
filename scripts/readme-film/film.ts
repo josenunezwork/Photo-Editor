@@ -89,7 +89,8 @@ async function cutClip(name: string, clip: Clip, out: string, media: string): Pr
   const size = { width: clip.width, height: even(clip.width * (clip.shape ?? PAGE.height / PAGE.width)) };
   // A .webp keeps see-through corners, so it looks right on GitHub's light and dark pages.
   const window = clip.backdrop ? { ...windowBox(size), radius: size.width * 0.0125 } : clip.file.endsWith('.webp') ? { x: 0, y: 0, ...size, radius: size.width * 0.011 } : null;
-  await renderOverlays(work, { cards, captions: plan.captions.map((caption) => caption.text), out: size, window });
+  const outer = clip.backdrop && clip.file.endsWith('.webp');
+  await renderOverlays(work, { cards, captions: plan.captions.map((caption) => caption.text), out: size, window, ...(outer ? { outerRadius: size.width * 0.0125 } : {}) });
   const list = join(work, 'list.txt');
   await writeFile(list, concatList(plan));
 
@@ -125,6 +126,7 @@ async function cutClip(name: string, clip: Clip, out: string, media: string): Pr
   for (const [index, { from, to }] of plan.cards.entries()) {
     then(`overlay=0:0:${during(from, to)}`, { over: picture(`card-${index.toString()}.jpg`, fade(from === 0 ? null : from, to >= plan.seconds ? null : to, 0.4)) });
   }
+  if (outer) then('alphamerge', { over: picture('outer.png', ',format=gray') });
   links.push(`[${video}]trim=duration=${plan.seconds.toFixed(3)},split[clip][moments]`, `[moments]fps=${(12 / plan.seconds).toFixed(5)},scale=560:-2,tile=3x4:padding=6[sheet]`);
 
   const target = join(media, clip.file);
