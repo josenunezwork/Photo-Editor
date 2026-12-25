@@ -5,7 +5,7 @@
  * Refuses to execute without an explicit --spend-cap, never walks photo folders,
  * rejects any held-out path before opening it, and dispatches live API calls
  * solely through the local ai-keys session wrapper without reading or printing
- * credentials. See docs/engine-loop/plans/imggen-in-core-flow.md.
+ * credentials.
  */
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';

@@ -1,5 +1,5 @@
 /**
- * How far to trust a SAM 3.1 region, and the name cross-check that repairs a wrong box mask (`.codex/gia-sam-cross-check.md`).
+ * How far to trust a SAM 3.1 region, and the name cross-check that repairs a wrong box mask.
  *
  * Measured on eleven photos (ADR 0098's set): three box prompts returned the backdrop or the shadow with the product. Asking
  * by name as well and comparing caught all three with no false alarm, and the name's answer repaired them. A wrong mask is

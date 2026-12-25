@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for implementation under the owner’s 2026-10-25 instruction. GIA-D is assigned 0093 by the [General Image Agent program schedule](../../.codex/north-star-general-image-agent.md). Implementation and qualification status are recorded in PLAN.md; this record does not certify runtime availability.
+Accepted for implementation under the owner’s 2026-10-25 instruction. GIA-D is assigned 0093 by the General Image Agent program schedule (`.codex/north-star-general-image-agent.md`). Implementation and qualification status are recorded in PLAN.md; this record does not certify runtime availability.
 
 ## Decision and invariants
 
@@ -20,7 +20,7 @@ The surface is loaded on demand from the existing Ask workspace. Opening it neit
 
 The owner authorized the review-follow-up implementation. V2 adds read-only inspect for planner or critic: at most two native-resolution crops per request,512 pixels per edge, wholly inside admitted source/reference/current-candidate buffers, four requests/task. Original visual-sharing opt-in is mandatory; no selection/mutation authority is granted. Planner receives permitted untrusted program reports and fixed diagnostics; critic receives direct user requirements and independent browser/image evidence. No images means skip critic and retain unreviewed for explicit human review. One corrective turn may repair incomplete/malformed proposals, spending the same call budget/deadline. Transport uncertainty, Stop/expiry and image-service calls never enter that retry path.
 
-Implementation and qualification follow [the feedback milestone](../../.codex/gia-feedback-investigation.md).
+Implementation and qualification follow the feedback milestone (`.codex/gia-feedback-investigation.md`).
 
 The V2 planner receives its previous generated program in a separate bounded field,
 to the same paired model provider whether or not visual evidence sharing is enabled;
@@ -33,7 +33,7 @@ evidence but offer no correction or Keep action.
 
 ## Compound assignments amendment — 2026-10-25
 
-The owner authorized the Fable-planned [assignment milestone](../../.codex/gia-multitask-assignments.md).
+The owner authorized the Fable-planned assignment milestone (`.codex/gia-multitask-assignments.md`).
 A memory-only assignment contains the original goal, at most six bounded requirements,
 user directions, the prior admitted program and historical kept-step receipts. A task is
 one existing bounded execution cycle. Explicit Continue after published, stopped or expired
@@ -57,7 +57,7 @@ remain authoritative. Collections and ADR 0094 remain outside this milestone.
 
 ## Steering and hold amendment — 2026-10-25
 
-The owner authorized the Fable-planned [steerable assignment](../../.codex/gia-steerable-assignment.md).
+The owner authorized the Fable-planned steerable assignment (`.codex/gia-steerable-assignment.md`).
 The browser may hold between operations before a planner request, before candidate model
 review, or before image-service reservation. Hold never revokes or extends the worker grant,
 deadline, counters or allowance. Pause at Each Candidate holds before model review. Resume
@@ -76,7 +76,7 @@ produce bounded local timestamped receipts; late responses update only their own
 ## Requirement continuation amendment — 2026-10-25
 
 The owner authorized another autonomy and workspace refinement round, specified in the
-[continuation contract](../../.codex/gia-requirement-continuation.md). An optional All
+continuation contract (`.codex/gia-requirement-continuation.md`). An optional All
 requirements pace continues after partial acceptance within the same task, counters,
 deadline and worker grant. Keep Going explicitly requests the same bounded continuation.
 Neither operation captures a new source or publishes. The browser retains an accepted
@@ -101,7 +101,7 @@ remain authoritative. No automatic Keep or new task is introduced.
 ## Repair continuity clarification — 2026-10-26
 
 The owner requested two further autonomy and UX rounds. The first follows the
-[repair continuity spec](../../.codex/gia-repair-continuity.md). Bounded current-intent
+repair continuity spec (`.codex/gia-repair-continuity.md`). Bounded current-intent
 repair context survives read-only inspection and measurement, but new intent or a new
 candidate outcome replaces it. Newly retained result-derived context requires visual
 evidence sharing; user instructions and previously admitted code-only resend and fixed
@@ -112,7 +112,7 @@ publication, deadline, allowance or critic input is introduced.
 
 ## Adaptive feedback clarification — 2026-10-26
 
-The [second round](../../.codex/gia-adaptive-guidance.md) presents recorded attempts since
+The second round (`.codex/gia-adaptive-guidance.md`) presents recorded attempts since
 the latest model acceptance as historical context only. Attempted requirement IDs and
 verdicts may appear in the existing bounded, visual-sharing-gated planner feedback; they
 do not establish current requirement satisfaction or change any continuation, publication
@@ -121,7 +121,7 @@ or budget gate. Question focus and description bindings are presentation-only.
 
 ## Stage routing amendment — 2026-10-31
 
-The owner-authorized [routing implementation](../../.codex/gia-model-routing.md)
+The owner-authorized routing implementation (`.codex/gia-model-routing.md`)
 uses general-image-v6 with an inert proposal plus a local model-call receipt.
 Typed current-intent execution failures, no-change/repeat findings and actual
 critic revisions may start a bounded repair episode. Inspection, region operations
@@ -139,7 +139,7 @@ Model reservations and receipts remain distinct from image-service accounting.
 ## Model-created methods amendment — 2026-10-31
 
 The owner explicitly authorized models creating, testing and reusing their own
-skills in the editor across varied tasks. The [implementation contract](../../.codex/gia-model-skills.md)
+skills in the editor across varied tasks. The implementation contract (`.codex/gia-model-skills.md`)
 extends the existing bounded experiment grammar under general-image-v7. A method
 is immutable inert data: applicability, scalar parameters, named admitted
 reference slots and one bounded OCI Python artifact or ADR 0096 closed native
@@ -196,7 +196,7 @@ browser-owned Keep. Generative pixels do not become a reusable method artifact.
 ## Fixed planner recipient amendment — implementation pending
 
 The owner-authorized implementation-first phase in
-[the eight-hour scope](../../.codex/gia-implementation-8h.md) adds an explicit
+the eight-hour scope (`.codex/gia-implementation-8h.md`) adds an explicit
 worker-start choice of OpenAI or Gemini for every planner and critic stage.
 OpenAI remains the default. Image-provider selection remains independent; an
 unsupported combination is refused explicitly. Each paired worker has exactly
@@ -225,7 +225,7 @@ or migration pass before that checkpoint.
 ## Reusable recipes and planning efficiency amendment
 
 The owner-authorized eight-hour implementation follows the bounded
-[V9 specification](../../.codex/gia-generative-methods.md). It adds a method V2
+V9 specification (`.codex/gia-generative-methods.md`). It adds a method V2
 artifact of literal text and declared scalar parameters, lowered to the admitted
 image-service path. Existing V1 artifacts and digests remain valid. Exact prompts
 and service execution context are checked before dispatch; host trials and
@@ -242,7 +242,7 @@ is a strict peer boundary with the specification's qualification obligations.
 
 **Withdrawn 2026-11-12.** The "Edit a Set" feature this amendment authorized was removed and its specification
 deleted; saved Set records are purged from the Library on first use; see
-[the harness reduction spec](../../.codex/gia-harness-reduction.md). Collections (ADR 0094) are unaffected. The text
+the harness reduction spec (`.codex/gia-harness-reduction.md`). Collections (ADR 0094) are unaffected. The text
 below is kept as the record of what was authorized.
 
 The owner-authorized image-set specification
@@ -265,7 +265,7 @@ image calls. The specification owns implementation and qualification obligations
 
 The owner-authorized method feature's real-image trial exposed a mixed-evidence
 requirement: a blind visual critic cannot verify method creation or execution.
-The [proof contract](../../.codex/gia-method-proof.md) uses general-image-v8 to
+The proof contract (`.codex/gia-method-proof.md`) uses general-image-v8 to
 separate visible outcome requirements from the closed host obligations
 method-tested and method-reused, each referencing visual criteria. Every method
 requires an admitted typed plan. Project-method mode plans before candidates;
@@ -287,7 +287,7 @@ remain unchanged. Earlier peer versions require update and re-pairing.
 
 ## Expert method qualification amendment
 
-The owner-authorized [qualification specification](../../.codex/gia-method-qualification.md)
+The owner-authorized qualification specification (`.codex/gia-method-qualification.md`)
 requires decisive expert review of an unqualified method example and every new
 set canary before automatic promotion. Qualification binds the exact artifact,
 service context, visible requirement scope and reviewed source/candidate. Legacy
@@ -298,7 +298,7 @@ budgets, Stop, lifecycle, checked publication and source fences remain unchanged
 
 ## Efficient repair and failed-set handoff amendment — 2026-11-01
 
-The owner-authorized [efficient repair continuation](../../.codex/gia-efficient-repair.md)
+The owner-authorized efficient repair continuation (`.codex/gia-efficient-repair.md`)
 adds planner-only progress guidance and a pure action-specific affordability check
 for mandatory method qualification before computation. Neither adds calls, reserves
 funds, changes review evidence, nor widens any grant. Appearance-only guidance
@@ -322,7 +322,7 @@ tests distinguish not-opened, opened-without-capture and ready-with-capture.
 
 ## Closed image-set localization amendment — implementation pending
 
-The owner-authorized [implementation scope](../../.codex/gia-implementation-8h.md)
+The owner-authorized implementation scope (`.codex/gia-implementation-8h.md`)
 extends the finite image-set runner with the reusable localization form in ADR
 0096. It supersedes the initial pilot's exclusion of region-required recipes only
 for source-only method V3 with a frozen closed SAM preparation. References,
@@ -346,7 +346,7 @@ runtime or large-batch qualification.
 **Withdrawn 2026-11-12** with the image sets above. Its contact-sheet and decision contract survives only inside a
 collection's optional sample trial, which ADR 0094's sampled-trial amendment governs.
 
-The owner-authorized [selection scope](../../.codex/gia-representative-selection.md)
+The owner-authorized selection scope (`.codex/gia-representative-selection.md`)
 permits one closed parent-level model call after explicit image-set submission
 and before any child execution. The manifest freezes a first-photo or
 representative policy, exact membership/method/invocations, deterministic preview
@@ -367,13 +367,13 @@ Implementation and visual/cost qualification remain pending.
 
 ## Prepared reference method amendment
 
-The [bounded V4 scope](../../.codex/gia-prepared-reference-methods.md) governs this
+The bounded V4 scope (`.codex/gia-prepared-reference-methods.md`) governs this
 implementation. The closed V4 method may use one explicitly admitted reference with fresh source SAM support in isolated Python. Definition/evidence compatibility precedes live enabling; actual reference-bound review is required for qualification, and changed reference content requires fresh validation. Existing explicit sharing, save, limits and publication checks remain.
 
 
 ## Accepted CURRENT image-service input — implementation pending
 
-The owner-authorized [working-input contract](../../.codex/gia-current-candidate-image-input.md)
+The owner-authorized working-input contract (`.codex/gia-current-candidate-image-input.md`)
 extends ordinary one-off image-service input to a host-selected current accepted
 worker-produced candidate. This is an explicit provenance extension, not arbitrary
 asset admission. Original task source/protection and sharing/recipient/allowance
@@ -408,7 +408,7 @@ stored history cannot restore it.
 
 ## Direct ordinary generative review — implementation pending
 
-The root-approved [qualification routing amendment](../../.codex/gia-method-qualification.md#ordinary-generative-review-amendment--implementation-pending)
+The root-approved qualification routing amendment (`.codex/gia-method-qualification.md` § Ordinary generative review amendment — implementation pending)
 routes ordinary one-off actual imageEdit candidates with preview sharing and no
 pending method directly to the existing expert critic, reason `generative-review`.
 It does not add a routine-first/expert-second vote or cheap fallback. Qualified
@@ -426,7 +426,7 @@ direction, not a claim that the wider architecture is implemented or qualified.
 
 ## Canonically reviewed REVISE image repair — implementation pending
 
-The owner-authorized [reviewed REPAIR contract](../../.codex/gia-reviewed-repair-image-input.md)
+The owner-authorized reviewed REPAIR contract (`.codex/gia-reviewed-repair-image-input.md`)
 adds a separate one-off image-service input for an actual worker-produced output
 whose latest private canonical CriticV2 disposition is REVISE. This explicitly
 extends input provenance beyond accepted CURRENT without weakening its acceptance
@@ -468,14 +468,14 @@ receipt negotiation still separately requires repairReviewVersion.
 
 ## Parent-aware continuation evidence — locally qualified
 
-The owner-authorized [continuation review contract](../../.codex/gia-continuation-review.md)
+The owner-authorized continuation review contract (`.codex/gia-continuation-review.md`)
 adds an actual lineage-verified input parent to ordinary CURRENT/REPAIR child
 criticism. Original identity and goal-relative parent context remain independent
 obligations; unsuccessful parent defects and intended changes are not frozen.
 Existing output grammar, sharing, pixel/candidate bounds, Stop and native authority
 remain unchanged. This is additional evidence, not automatic mask refinement.
 
-The separate [image-response diagnostic contract](../../.codex/gia-image-response-diagnostics.md)
+The separate image-response diagnostic contract (`.codex/gia-image-response-diagnostics.md`)
 provides bounded reasons for local provider-response refusal through request-local
 opt-in. It preserves legacy failures, exact admission and all paid reservation and
 CURRENT/REPAIR fencing rules. Focused integrated qualification and the matched
@@ -484,7 +484,7 @@ closure at `19d7a4b11`. Actual image efficacy remains separate evidence.
 
 ## Reviewed local repair integration — locally qualified
 
-The owner-authorized [local integration contract](../../.codex/gia-local-repair-integration.md)
+The owner-authorized local integration contract (`.codex/gia-local-repair-integration.md`)
 extends ordinary isolated Python input with a canonically reviewed REVISE
 proposal and its actual retained input parent. It reuses private repair
 eligibility and adds a distinct one-use local consumer. The host and registry,
@@ -511,7 +511,7 @@ success does not establish them.
 
 ## Accepted working-image regional Python — implementation pending
 
-The owner-authorized [CURRENT region contract](../../.codex/gia-current-region-input.md)
+The owner-authorized CURRENT region contract (`.codex/gia-current-region-input.md`)
 admits ordinary isolated Python over an actual accepted working raster and a
 region freshly bound to that raster. A negotiated purpose-bound host input,
 private canonical acceptance and current selection establish eligibility; model
@@ -530,7 +530,7 @@ continuation, cohorts and collections are excluded from this initial extension.
 
 ## Ordinary inspection and review capacity — implementation pending
 
-The owner-authorized [live repair follow-up](../../.codex/gia-local-repair-integration.md#ordinary-review-capacity-after-a-real-local-repair)
+The owner-authorized live repair follow-up (`.codex/gia-local-repair-integration.md` § Ordinary review capacity after a real local repair)
 captures eight read-only inspection requests for new ordinary tasks while keeping
 all per-request, retained-view, wire and canonical-parent evidence bounds. Existing
 tasks retain their admitted limits and consumed counters. Conservative hints of
@@ -546,7 +546,7 @@ independent review rather than converting insufficient evidence into acceptance.
 
 ## Private intermediate lifecycle amendment — research implementation
 
-**Withdrawn 2026-11-12.** The private-intermediate feature this amendment authorized was removed; see [the harness reduction spec](../../.codex/gia-harness-reduction.md). The text below is kept as the record of what was authorized; its specifications were deleted with the feature.
+**Withdrawn 2026-11-12.** The private-intermediate feature this amendment authorized was removed; see the harness reduction spec (`.codex/gia-harness-reduction.md`). The text below is kept as the record of what was authorized; its specifications were deleted with the feature.
 
 The owner-authorized private intermediate scope
 adds a host-only source-bound lifecycle for separately admitted auxiliary image

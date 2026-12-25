@@ -4,9 +4,9 @@
 
 Accepted for isolated implementation under the owner's broad autonomous image
 harness request and explicit request for more parallel Sol work. GIA-E is assigned
-0094 by the [General Image Agent schedule](../../.codex/north-star-general-image-agent.md).
+0094 by the General Image Agent schedule (`.codex/north-star-general-image-agent.md`).
 Root checked that the reserved number remained unminted before creating this
-record. [The implementation scope](../../.codex/gia-collections.md) owns bounds and
+record. The implementation scope (`.codex/gia-collections.md`) owns bounds and
 qualification. Implementation does not establish visual quality or release readiness.
 Testing remains deferred under the owner's current cadence; earlier quality
 dependencies remain qualification gates, not claims supplied by this record.
@@ -110,7 +110,7 @@ until those gates pass.
 
 ## Optional bounded numeric repair — implementation pending
 
-The [numeric repair scope](../../.codex/gia-collection-parameter-repair.md) permits
+The numeric repair scope (`.codex/gia-collection-parameter-repair.md`) permits
 one explicitly opted-in parameter adjustment inside a live non-canary member
 attempt for a source-only V1/V2 Python method. The program and original source stay
 immutable. A conclusive negative visual review can lead to one routine proposal
@@ -127,7 +127,7 @@ separate qualification and inspected live evidence.
 
 ## Optional sampled trial choice — implementation pending
 
-The [sample-trial scope](../../.codex/gia-collection-sample-trial.md) permits one
+The sample-trial scope (`.codex/gia-collection-sample-trial.md`) permits one
 initially disclosed routine call to choose the trial from a deterministic bounded
 metadata sample. It shares the original parent allowance and precedes all child
 admission. A pending parent has no executable canary; only the worker's conclusive
@@ -140,7 +140,7 @@ that unseen images are represented by the sample.
 
 ## One fixed shared reference amendment — implementation pending
 
-The [shared reference scope](../../.codex/gia-collection-shared-reference.md) admits
+The shared reference scope (`.codex/gia-collection-shared-reference.md`) admits
 one explicitly selected immutable PNG for a saved Python V1 collection method.
 Existing named slots may bind to that same asset. A closed, epoch-bound registration
 verifies reference bytes before item execution; it grants no file paths or generic
@@ -158,7 +158,7 @@ excluded for this new form. No visual-quality or large-batch success is implied.
 
 ## Method development from an unsubmitted draft — implementation pending
 
-The [method learning bridge](../../.codex/gia-collection-method-learning.md) permits
+The method learning bridge (`.codex/gia-collection-method-learning.md`) permits
 method-independent local file census and an explicit chosen-photo handoff to an
 ordinary image task. The parked draft retains only local source capabilities.
 Learning uses its own explicit sharing, allowance and existing proof-checked Save
@@ -169,7 +169,7 @@ qualifies the collection, and no old budget or execution authority transfers.
 
 ## Compact original Python transport — implementation pending
 
-The [compact execution scope](../../.codex/gia-collection-compact-execution.md)
+The compact execution scope (`.codex/gia-collection-compact-execution.md`)
 adds a binding-only request for the identical original Python attempt. The worker
 derives existing admitted inputs and uses the same once-only sandbox, mask,
 budget, deadline and result gates as the full request path. Explicit capability
@@ -180,14 +180,14 @@ operation or execution authority changes. Payload savings remain unmeasured.
 
 ## Individual editing and retained review previews
 
-The [individual edit scope](../../.codex/gia-collection-individual-edit.md) extends
+The individual edit scope (`.codex/gia-collection-individual-edit.md`) extends
 the checked learning-source handoff to an explicit failed-item original. A private
 source/row/lifecycle-bound request opens a new ordinary editable document with the
 original request as draft text. New explicit Start/sharing/allowances apply; no
 collection execution, charges or outcome is rewritten. One exact original may be
 explicitly reattached for this handoff without resuming the collection.
 
-The [review sheet scope](../../.codex/gia-collection-review-sheet.md) permits one
+The review sheet scope (`.codex/gia-collection-review-sheet.md`) permits one
 bounded, quota-counted, lineage-bound before/after preview per accepted result to
 remain after full-size delivery cleanup. Preview tokens are display-only. They
 never authorize canary acceptance, publication or delivery. Existing full-size
@@ -197,13 +197,13 @@ stores and cleanup transactions, with no migration or retrospective proof.
 
 ## Prepared reference collection amendment
 
-The [bounded V4 scope](../../.codex/gia-prepared-reference-methods.md) governs this
+The bounded V4 scope (`.codex/gia-prepared-reference-methods.md`) governs this
 implementation. The existing one-fixed-PNG collection path may also admit the new V4 Python method after exact prepared-reference capability negotiation. It derives the reference witness from current private registration and prepares fresh source support per unattempted item. Existing V1 support and V3 source-only exclusions stay unchanged; no numeric repair or compact V4 execution is admitted.
 
 ## Exact delivered-artifact revisions and immutable editions — implementation pending
 
 The owner authorized this extension under the general batch-repair and complete
-multi-edition request. The [revision scope](../../.codex/gia-collection-revisions.md)
+multi-edition request. The revision scope (`.codex/gia-collection-revisions.md`)
 permits explicit Repair This Version of a browser-owned selected full artifact,
 and explicit admission of a reviewed subset as a new repair collection. Exact
 selected PNG and canonical pixel identities become the new task's source; ancestral

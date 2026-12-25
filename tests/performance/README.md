@@ -2,9 +2,8 @@
 
 These bounded probes drive real editor file inputs, menus, downloads, canvas presentation, and
 History. They support manual, controlled performance investigations; they are neither CI timing
-tests nor a general benchmark framework. See
-[PERF3](../../.codex/perf3-application-performance.md) for accepted measurements, limits, and
-correctness evidence.
+tests nor a general benchmark framework. The measurements accepted with them are in git:
+`.codex/perf3-application-performance.md` at the commit that [docs/README.md](../../docs/README.md) names.
 
 Run **one process at a time**, with no concurrent builds/tests or other performance probes. Keep production source frozen. Use an isolated baseline checkout with its own dependencies. Both probes verify Vite-served raw source hashes against the selected checkout before measuring. They use the production callers in a Vite development session; these times are not shipped-bundle startup measurements.
 

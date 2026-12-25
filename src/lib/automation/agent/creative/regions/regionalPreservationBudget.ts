@@ -4,8 +4,7 @@ export const CREATIVE_MAX_SOURCE_PIXELS_V1 = SUBJECT_WORKING_MAX_PIXELS;
 export const CREATIVE_MAX_PROOF_BYTES_V1 = 512 * 1024 * 1024;
 
 /**
- * `.codex/cp2-runtime-and-capabilities.md` § 10 S1, tier one: the streamed
- * whole-photo path alone is admitted above
+ * The streamed whole-photo path alone is admitted above
  * `CREATIVE_MAX_SOURCE_PIXELS_V1`, because it is the only measured path whose retention does not
  * scale with the source at all — the CP10 carrier census recorded 0 B/px retained and charges the
  * pool ceiling instead (see `CREATIVE_PROOF_PATH_TERMS_V1` below). Every other path still holds

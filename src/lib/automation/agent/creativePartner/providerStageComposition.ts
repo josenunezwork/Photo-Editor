@@ -51,9 +51,8 @@ export const creativePartnerSubmittedTextV1 = (request: CreativeAssignmentStageR
   return typeof supplied === 'string' && supplied.trim().length > 0 ? supplied : request.brief.originalText;
 };
 /**
- * The clauses this submission is answerable for. `.codex/cp1-ask-experience.md` § 5 keeps an unmet
- * clause listed across submissions and `.codex/cp0-contracts-and-decisions.md` § 35 (R101) bounds one
- * submission at eight clauses with up to eight further
+ * The clauses this submission is answerable for. An unmet clause stays listed across submissions,
+ * and one submission is bounded at eight clauses with up to eight further
  * carried ones retained beside them, so the brief's list is not this request's list: a dispatched
  * request carries at most eight clauses, and a review is about the work this submission asked for.
  *
@@ -294,8 +293,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
       const result = await send(request, 'review', token, stageSignal, request.frame);
       if (!current(request.attempt, stageSignal)) return refused('cancelled');
       if (result.code === 'review-response') return options.evaluateModel(request, { code: 'received', request: result.request, reply: result.reply }, coverage!.port.getSnapshot());
-      // `.codex/cp2-runtime-and-capabilities.md` § 7: every evidence channel carries its own missing-evidence
-      // reason. Only a model that
+      // Every evidence channel carries its own missing-evidence reason. Only a model that
       // could be asked and answered nothing usable is `unavailable`; a review this harness could not
       // capture, cover or dispatch keeps its named reason so the runtime can state it. Neither
       // outcome admits semantic evidence, so a refused review still never reads as support.
