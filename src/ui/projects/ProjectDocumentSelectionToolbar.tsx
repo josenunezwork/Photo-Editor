@@ -96,7 +96,7 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, trig
     type="button"><span className={RESERVE_LABEL} data-reserve={COPY.selectPhotos}>{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</span></button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onOpenOne, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent, onCheckConsistency, leaveAlone }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onOpenOne, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent, onCheckConsistency, onShopReady, leaveAlone }: {
   /** The look's own action on the selected photos, drawn by the look's lazy module. */
   leaveAlone?: ReactNode;
   onRename: () => void;
@@ -104,6 +104,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   onAskSet?: () => void;
   onMakeConsistent?: () => void;
   onCheckConsistency?: () => void;
+  onShopReady?: () => void;
   onInvertSelection?: () => void;
   onSelectSample?: () => void;
   onSelectIds?: (ids: readonly string[]) => void;
@@ -248,6 +249,10 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                   <RowLabel>{PROJECT_METHODS_LAUNCH}</RowLabel>
                   {needsMorePhotos ? <span className="text-[11px] text-secondary" id={methodsReasonId}>{COPY.consistencySelectionMinimum}</span> : null}
                 </span>
+              </SelectionMenuRow> : null}
+              {onShopReady ? <SelectionMenuRow data-project-selection-shop-ready="true" disabled={busy} refusedBy={noneSelected}
+                onSelect={() => runOverlayAction(() => onShopReady())}>
+                <RowLabel>{PROJECT_DETAIL_COPY.shopReady}</RowLabel>
               </SelectionMenuRow> : null}
               {onCheckConsistency ? <SelectionMenuRow data-project-selection-consistency="true" disabled={busy} refusedBy={noneSelected}
                 onSelect={() => runOverlayAction(() => onCheckConsistency())}>

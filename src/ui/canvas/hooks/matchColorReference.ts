@@ -31,6 +31,19 @@ export function matchColorReferences(source: Document, tabs: readonly DocumentTa
   return references;
 }
 
+/** The reference to begin with: the only one, or the photo at the bottom, on which what lies above it was placed. */
+export function firstMatchColorReference({ references, source, target }: MatchColorReview): MatchColorReference | undefined {
+  if (references.length === 1) return references[0];
+  return [...references].reverse().find(reference => reference.kind === 'layer'
+    && source.layers.indexOf(reference.layer) < source.layers.indexOf(target));
+}
+
+/** Whether the layer is a thing placed in the photo it is matched to, and not a photo of its own beside it. */
+export function standsInReference({ source, target }: MatchColorReview, reference: MatchColorReference): boolean {
+  return reference.kind === 'layer' && source.layers.indexOf(reference.layer) < source.layers.indexOf(target)
+    && target.size.w * target.size.h < source.width * source.height * 0.8;
+}
+
 /** `image`, a sample of all of `layer`, with what its mask hides see-through. Null when the mask cannot be read. */
 export async function sampleSeenThroughMask(
   image: ColorImage, layer: Layer, bridge: Pick<LayerResourceBridge, 'readEffectiveMaskPixelsAsync'> | null, signal: AbortSignal,

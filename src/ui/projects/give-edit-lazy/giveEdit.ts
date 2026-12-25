@@ -234,6 +234,6 @@ export function giveEditChange(project: Pick<LibraryProject, 'id' | 'createdAt'>
     refreshProjectPhotoCache(result.project);
     return giveEditChange(project, again, new Map(), actions);
   };
-  return { projectId: project.id, createdAt: project.createdAt, field: 'edit',
+  return { projectId: project.id, createdAt: project.createdAt, field: 'photos',
     changes: receipts.map(({ refId }) => ({ id: refId, before: null, after: 'given' })), kept: { name: COPY.step, undo, redo } };
 }

@@ -159,7 +159,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
     if (hasInlineTextDraft(documentId)) throw new ExportRefusal(EXPORT_DELIVERY_COPY.activeTextEdit);
   };
 
-  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, reduceToFit, outcomeShown, takeFile, layerId }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
+  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, ppi, reduceToFit, outcomeShown, takeFile, layerId }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
 
@@ -231,7 +231,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
             flattenAlpha: flattenAlpha16,
             matte16,
             ...(metadata16 ? { metadata: metadata16 } : {}),
-            resolution: currentDocument.dpi,
+            resolution: ppi ?? currentDocument.dpi,
           }, signal);
           encodedBytes = deepBlob.size;
           if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
@@ -273,7 +273,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
           ? fitExportSize(pixels.width, pixels.height, { scale, squareSize }, [format]) : { scale, squareSize };
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
-        const options = exportEncodeOptions({ background, format, metadata, metadataPolicy, preset, quality, resize, scale: size.scale, squareSize: size.squareSize }, currentDocument.dpi);
+        const options = exportEncodeOptions({ background, format, metadata, metadataPolicy, preset, quality, resize, scale: size.scale, squareSize: size.squareSize }, ppi ?? currentDocument.dpi);
         const blob = await encodePixelsToBlob(pixels, options, true, signal);
         encodedBytes = blob.size;
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
