@@ -96,7 +96,8 @@ interface RangeAdjustmentEditorProps {
 }
 
 export function RangeAdjustmentEditor({ admit, createGesture, histogram, isComposing, layout, node, setParam }: RangeAdjustmentEditorProps) {
-  const [rangeIndex, setRangeIndex] = useState(0);
+  // A color cast is worked on in the midtones first, as in Photoshop and GIMP.
+  const [rangeIndex, setRangeIndex] = useState(node.type === 'color-balance' ? BALANCE_RANGE_LABELS.indexOf('Midtones') : 0);
   const selectorRef = useRef<HTMLButtonElement | null>(null);
   const { configuration, parameters, shared } = layout;
   const rangeLabel = configuration.labels[rangeIndex]!;
