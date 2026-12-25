@@ -19,5 +19,5 @@ export { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 export { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, turnedHealCoverage, turnedHealDabGeometry } from '@/ui/canvas/pixelOps/healTurnedLayer';
 export { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects, regionTileRects } from '@/ui/canvas/pixelOps/regionTileHistory';
 export { applySelectionEdit } from '@/ui/canvas/pixelOps/selectionEdit';
-export { brushStampOptions, coverageEffectForTool, coverageFlushFingerprint, spotHealLayerIsEligible } from '@/ui/canvas/pixelOps/strokeSamples';
+export { coverageEffectForTool, coverageFlushFingerprint, spotHealLayerIsEligible } from '@/ui/canvas/pixelOps/strokeSamples';
 export { scopedExportPixels, scopedExportPixelsAsync, selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from '@/ui/canvas/snapshot/exportRegions';

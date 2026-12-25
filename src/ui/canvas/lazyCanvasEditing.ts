@@ -99,7 +99,6 @@ export let planRegionTileHistory: CanvasEditing['planRegionTileHistory'];
 export let planRegionTileHistoryFromRects: CanvasEditing['planRegionTileHistoryFromRects'];
 export let regionTileRects: CanvasEditing['regionTileRects'];
 export let applySelectionEdit: CanvasEditing['applySelectionEdit'];
-export let brushStampOptions: CanvasEditing['brushStampOptions'];
 export let coverageEffectForTool: CanvasEditing['coverageEffectForTool'];
 export let coverageFlushFingerprint: CanvasEditing['coverageFlushFingerprint'];
 export let spotHealLayerIsEligible: CanvasEditing['spotHealLayerIsEligible'];
@@ -135,7 +134,7 @@ export function loadCanvasEditing(): Promise<void> {
       documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset,
       healSourcePoint, turnedHealCoverage, turnedHealDabGeometry, createCompatibleRegionTileDiffCommandParts,
       fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects,
-      regionTileRects, applySelectionEdit, brushStampOptions, coverageEffectForTool, coverageFlushFingerprint,
+      regionTileRects, applySelectionEdit, coverageEffectForTool, coverageFlushFingerprint,
       spotHealLayerIsEligible, scopedExportPixels, scopedExportPixelsAsync, selectedLayerClipboardRegion,
       selectedLayerPixelsToClipboardBuffer,
     } = code);

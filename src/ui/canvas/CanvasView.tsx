@@ -94,13 +94,14 @@ import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/clon
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import {
-  applySelectionEdit, BoundedRegionPixelOpIntegrityError, brushStampOptions, clearPendingStrokeBounds,
+  applySelectionEdit, BoundedRegionPixelOpIntegrityError, clearPendingStrokeBounds,
   commitBoundedRegionPixelOpTransaction, contextReopenAvailable, createCompatibleRegionTileDiffCommandParts,
   drawLassoDragOverlay, drawMagneticLassoDragOverlay, drawMarqueeDragOverlay, drawSelectionCarryReadout,
   fullLayerHistoryBytes, healReadableLayer, loadCanvasEditing, planRegionTileHistory, rasterizeQuickMaskTint,
   refreshQuickMaskTintRegion, regionTileRects, reopenContextFromSources, restoreContextFromCheckpoint,
   strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect,
 } from '@/ui/canvas/lazyCanvasEditing';
+import { brushStampOptions } from './pixelOps/brushStampOptions';
 import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
 import { rendererFirstUse } from '@/engine/rendererFirstUse';
 import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';

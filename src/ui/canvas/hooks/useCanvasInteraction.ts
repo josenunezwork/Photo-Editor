@@ -119,7 +119,7 @@ import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGes
 import {
   aimHealDab, allStrokeDabs, applyBucketFillToDrawable, applyLiquifyPath as applyLiquifyFieldPath,
   applySelectionEdit, beginBrushStroke, blendHealChannel, blendHealPixelOver, BoundedRegionPixelOpIntegrityError,
-  brushOptionsForRasterEffect, brushStampOptions, bucketFillCoverage, bucketFillCoverageToFullBytes,
+  brushOptionsForRasterEffect, bucketFillCoverage, bucketFillCoverageToFullBytes,
   bucketFillCoverageToRectBytes, buildCostMap, calmHealRim, clearPendingStrokeBounds, cloneSessionMachine,
   coalescedDocSamples, combinedPendingStrokeDirtyRect, combinedStrokeCoveredGridTileRects, combinedStrokeDirtyRect,
   combinedStrokeTightTileRects, commitBoundedRegionPixelOpTransaction, composeQuickMaskSelection,
@@ -136,6 +136,7 @@ import {
   strokeDirtyRect, strokeHasCoverage, strokeSelectionClip, tileRectsNearCoverage, traceLivewirePath,
   tryScheduleAsyncLayerTileCommit, turnedHealCoverage,
 } from '@/ui/canvas/lazyCanvasEditing';
+import { brushStampOptions } from '@/ui/canvas/pixelOps/brushStampOptions';
 import type { BrushOptions, BrushSample, BrushStroke, StrokeCoverageStore } from '@/tools/paint/brush';
 import { brushRingMetrics } from '@/lib/shell/brushCursorRing';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
