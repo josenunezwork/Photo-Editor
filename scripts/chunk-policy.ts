@@ -229,6 +229,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/editor-coach-lazy/ToolHint.tsx',
     'src/ui/canvas/editor-coach-lazy/toolHintLessons.ts',
     'src/ui/canvas/editor-coach-lazy/toolHintMemory.ts',
+    'src/ui/canvas/editor-coach-lazy/toolHintPlace.ts',
     // The cards behind the status bar's "?" and photo facts: one of them switches these hints.
     'src/lib/shell/paintToolStatus.ts',
     'src/lib/shell/statusBarFacts.ts',
