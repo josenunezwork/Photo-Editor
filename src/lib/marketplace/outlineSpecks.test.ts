@@ -240,4 +240,17 @@ describe('mendOutline', () => {
     const small = mendOutline({ width: 400, height: 320, rgba: dark }, given, [255, 255, 255])!, block = mendOutline(red, mask, [255, 255, 255])!;
     expect([small.held, small.mask === given, block.held, block.mask === mask]).toEqual([null, true, null, true]);
   });
+
+  it('believes an outline the object model drew where the photo has its edge there, and holds one drawn too wide', () => {
+    // A band in nearly the sheet's own grey runs out to both sides of the cloth: by the colours alone it is old backdrop.
+    const banded = photo(false);
+    for (let i = 140 * W; i < 150 * W; i += 1) if (i % W >= 150 && i % W < 250) banded.rgba.set([166, 164, 160, 255], i * 4);
+    const held = (by: number, seen: boolean) => {
+      const mask = new Uint8Array(W * H);
+      fill(mask, W, 150 - by, 100 - by, 100 + 2 * by, 100 + 2 * by);
+      return mendOutline(banded, mask, [255, 255, 255], seen)!.held;
+    };
+    expect([held(0, false), held(0, true)]).toEqual(['background-residual', null]);
+    expect([held(3, true), held(12, true)]).toEqual(['background-residual', 'background-residual']);
+  });
 });

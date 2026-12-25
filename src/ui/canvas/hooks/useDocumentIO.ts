@@ -94,7 +94,7 @@ import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/
 import { captureOpenPhoto } from './captureOpenPhoto';
 import { fileSavePolicy } from './fileSavePolicy';
 import { useCloseAfterSave } from './useCloseAfterSave';
-import { DOCUMENT_DEPTH_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, projectSaveChangedOnDiskReason, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { DOCUMENT_DEPTH_COPY, MISSING_MASK_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, projectSaveChangedOnDiskReason, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import { canAddDocumentTab as hasDocumentTabCapacity, createEmptyDocumentTab, documentTabLimitMessage, documentTabSessionCapacityError, documentTabTitle, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TABS_SESSION_BYTES, nextDocumentTabIdAfterClose, type DocumentTabSession } from '@/lib/document/documentTabs';
 // Only the synchronous file-kind sniffing and naming is static. The GIMPshop
 // and OpenRaster archive readers/writers are ~12 kB gzip of fflate-driven
@@ -856,13 +856,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
 
-      const { documentWithProjectSelection, parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+      const { documentWithProjectSelection, fitCanvasMask, parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
       const { readProjectLayerDepth } = await import('./documentDepth');
       const project = await parseGimpshopProject(file);
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(project.document);
       const layerAssets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
       const loadedLayers: LoadedProjectLayer[] = [];
+      const fittedMasks: string[] = [];
       let selection: Selection | null = null;
 
       try {
@@ -898,25 +899,20 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               ? await decodeBlobToImageData(projectAssetBlob(project, maskAsset))
               : null;
 
+            let mask: LoadedProjectLayer['mask'] = null;
+
             if (maskImage) {
               assertLayerAssetFitsTextureLimit(layer, maskImage, compositor.caps.maxTextureSize, 'mask');
+              const stored = { width: maskImage.width, height: maskImage.height, data: imageDataToMask(maskImage) };
+              mask = fitCanvasMask(layer, stored, runtimeProject.document);
+              if (mask !== stored) fittedMasks.push(layer.name);
 
-              if (maskImage.width !== sourceSize.w || maskImage.height !== sourceSize.h) {
+              if (mask.width !== sourceSize.w || mask.height !== sourceSize.h) {
                 throw new Error(`Project mask "${layer.name}" source dimensions do not match its layer.`);
               }
             }
 
-            loadedLayers.push({
-              layer,
-              bitmap,
-              mask: maskImage
-                ? {
-                    width: maskImage.width,
-                    height: maskImage.height,
-                    data: imageDataToMask(maskImage),
-                  }
-                : null,
-            });
+            loadedLayers.push({ layer, bitmap, mask });
             bitmap = null;
           } finally {
             bitmap?.close();
@@ -1007,6 +1003,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
           if (project.document.bitDepth === 16 && !compositor.caps.colorBufferFloat) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
           else if (unusableDepthLayers > 0) showToast(DOCUMENT_DEPTH_COPY.depthUnusable(unusableDepthLayers), 'info');
+          if (fittedMasks.length > 0) showToast(MISSING_MASK_COPY.fitted(fittedMasks), 'info', undefined, undefined, operationNotificationPolicy(opened.id, 'info'));
           showMissingAreaNotice(opened, opened.id, showToast);
         });
       } catch (error) {

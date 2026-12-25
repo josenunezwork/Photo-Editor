@@ -55,7 +55,7 @@ import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 import { createDeepRasterCollector, parseDeepLayerFields, validateDeepLayerAsset, zipWithDeepRasterAssets, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset, readProjectDeepRasterAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
-
+export { fitCanvasMask } from './canvasMaskFit';
 import { DocumentFileRefusal } from './documentFileRefusal';
 import { documentFileRefusalCopy } from './documentFileRefusalCopy';
 import { migrateLegacyGradientMapParams } from './legacyGradientMap';
