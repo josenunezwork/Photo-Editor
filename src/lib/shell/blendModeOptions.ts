@@ -9,6 +9,8 @@ export interface BlendModeOption {
 export interface BlendModeOptionGroup {
   label: string;
   options: BlendModeOption[];
+  /** Rarely wanted: a list shows it closed under its title. */
+  folded?: boolean;
 }
 
 function includeModeForLayerType(modeId: string, layerType: LayerType | null): boolean {
@@ -27,7 +29,7 @@ const inGroups = (...groups: BlendGroup[]) => ({ family, fIndex, group }: BlendM
 const CUTS = new Set<number>([BLEND_F.COLOR_ERASE, BLEND_F.ERASE, BLEND_F.MERGE, BLEND_F.SPLIT, BLEND_F.ANTI_ERASE]);
 
 /** The list's families in the order people reach for them; the blend mode keys step through the same order. */
-const FAMILIES: ReadonlyArray<{ label: string; holds: (mode: BlendModeDefinition) => boolean }> = [
+const FAMILIES: ReadonlyArray<{ label: string; holds: (mode: BlendModeDefinition) => boolean; folded?: true }> = [
   { label: 'Normal', holds: inGroups('normal', 'group') },
   { label: 'Darken', holds: inGroups('darken') },
   { label: 'Lighten', holds: inGroups('lighten') },
@@ -35,13 +37,14 @@ const FAMILIES: ReadonlyArray<{ label: string; holds: (mode: BlendModeDefinition
   { label: 'Compare', holds: inGroups('inversion') },
   { label: 'Color', holds: inGroups('component', 'lch') },
   { label: 'Transparency', holds: ({ family, fIndex }) => family === 'default' && CUTS.has(fIndex) },
-  { label: 'Legacy', holds: ({ family }) => family === 'legacy' },
+  { label: 'Legacy', holds: ({ family }) => family === 'legacy', folded: true },
 ];
 
 export function blendModeOptionGroupsForLayerType(layerType: LayerType | null): BlendModeOptionGroup[] {
   return FAMILIES
-    .map(({ holds, label }) => ({
+    .map(({ folded, holds, label }) => ({
       label,
+      ...(folded ? { folded } : {}),
       options: BLEND_MODES
         .filter((mode) => holds(mode) && includeModeForLayerType(mode.id, layerType))
         .map((mode) => ({ value: mode.id, label: mode.label })),
