@@ -24,6 +24,8 @@ const COMMAND_KEYS: ReadonlyArray<readonly [id: string, keys: string]> = [
   ['editor.window.toggle-layers-panel', 'F7'],
   ['editor.window.toggle-color-panel', 'F6'],
   ['editor.file.quick-export', "Shift+Cmd+'"],
+  // Of two keys for one command, the first is the one shown.
+  ['editor.file.save-project-as', 'Shift+Cmd+S'],
   ['editor.file.save-project-as', 'Alt+Cmd+S'],
   ['tool:liquify', 'Shift+Cmd+X'],
   ['editor.view.actual-size', 'Alt+Cmd+0'],
