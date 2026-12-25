@@ -1907,10 +1907,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         cancelHealStroke();
       } else if ((current.activeTool !== 'heal' && current.activeTool !== previous.activeTool)
         || (current.quickMaskActive && !previous.quickMaskActive)) {
-        // A tool change can cancel an open gesture. A released gesture already
-        // owns a History entry and must settle before the next tool starts.
+        // A released gesture already owns a History entry and must settle before the next tool starts.
+        // While the pointer is down a new tool waits for the release, as with paint; Quick Mask ends the stroke.
         if (session.retirePending) session.dabs.settleSync();
-        else cancelHealStroke();
+        else if (current.quickMaskActive) cancelHealStroke();
       }
     });
     return () => { unsubscribe(); cancelHealStroke(); };
