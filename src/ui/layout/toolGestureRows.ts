@@ -21,8 +21,8 @@ const paint = (does: string) => [row('Drag', does), LINE, SIZE, RESIZE];
 
 const GESTURES: Record<ToolId, (context: ToolGestureContext) => readonly ToolGesture[]> = {
   move: () => [row('Drag', 'Move the layer'), row('Shift+drag', 'Keep to one direction'), row('Arrows', 'Nudge by 1 px'), row('Shift+Arrows', 'Nudge by 10 px')],
-  transform: ({ distorting }) => distorting
-    ? [row('Drag a corner', 'Distort'), row('Enter', 'Apply'), CANCEL]
+  transform: ({ transformMode = 'scale' }) => transformMode !== 'scale'
+    ? [row('Drag a corner', transformMode === 'distort' ? 'Distort' : 'Pull both corners of its side'), ...(transformMode === 'distort' ? [row('Alt+Shift+drag', 'Pull both corners of its side')] : []), row('Enter', 'Apply'), CANCEL]
     : [row('Drag a corner', 'Scale'), row('Alt+drag', 'Scale from the center'), row('Drag outside', 'Rotate'), row('Shift', 'Turn in 15° steps'), CANCEL],
   marquee: ({ hasSelection }) => hasSelection
     ? [row('Drag', 'Select again'), row('Drag inside', 'Move the outline'), ...COMBINE]
@@ -47,6 +47,7 @@ const GESTURES: Record<ToolId, (context: ToolGestureContext) => readonly ToolGes
   heal: ({ healSampled }) => healSampled
     ? [row('Alt+click', 'Pick clean texture'), ...paint('Heal the mark')]
     : [row('Click', 'Remove a speck'), row('Drag', 'Heal along a scratch'), row('Alt+click', 'Pick the source yourself'), SIZE, RESIZE],
+  historyBrush: () => paint('Bring this place back'),
   dodgeBurn: () => paint('Lighten or darken'),
   sponge: () => paint('Add or remove color'),
   blurSharpen: () => [...paint('Blur or sharpen'), row('Alt+drag', 'Do the opposite')],

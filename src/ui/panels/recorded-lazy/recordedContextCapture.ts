@@ -7,8 +7,10 @@
  */
 
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import { historyRecordedWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { buildRecordedStepContextV1, type RecordedContextDocumentV1, type RecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
+import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
 import { maskOriginOf } from '@/state/maskOrigins';
@@ -107,16 +109,46 @@ export function observeRecordedTransitionV1(
   captureContext(capture, before.length, document);
 }
 
-/** The layer facts the context reads, in its own size convention. */
+/** The layer facts the context reads, in its own size convention. A text layer is as large as the photo: its words say where it is. */
 export function contextDocumentOf(document: Document): RecordedContextDocumentV1 {
   return {
     width: document.width,
     height: document.height,
-    layers: document.layers.map((layer) => ({
-      type: layer.type, visible: layer.visible, opacity: layer.opacity, blendMode: layer.blendMode,
-      offset: { x: layer.offset.x, y: layer.offset.y }, size: { width: layer.size.w, height: layer.size.h },
-    })),
+    layers: document.layers.map((layer) => {
+      const words = layer.text ? layerContentBounds(layer) : null;
+      return {
+        type: words ? 'text' : layer.type, visible: layer.visible, opacity: layer.opacity, blendMode: layer.blendMode,
+        offset: words ? { x: words.x, y: words.y } : { x: layer.offset.x, y: layer.offset.y },
+        size: words ? { width: words.w, height: words.h } : { width: layer.size.w, height: layer.size.h },
+      };
+    }),
   };
+}
+
+/** True for the entry of a text that was just added. */
+export function isRecordedTextV1(entry: Command | undefined): boolean {
+  return entry !== undefined && readHistoryRecordedPayloadV1(historyRecordedWitnessV1(entry), entry)?.payload.kind === 'add-text';
+}
+
+/** The photo as a run gets it: without the looks, masks, words and shapes put on it. `key` is one for as long as nothing of it moves. */
+export interface RecordedBarePhotoV1 {
+  readonly document: Document;
+  readonly key: string;
+}
+
+export function recordedBarePhotoV1(document: Document): RecordedBarePhotoV1 {
+  const layers = document.layers.filter((layer) => layer.type === 'raster' && layer.visible && !layer.text && !layer.vector)
+    .map((layer) => ({ ...layer, effects: [], hasMask: false, parentId: null, styles: [] }));
+  const key = JSON.stringify([document.width, document.height, ...layers.map(({ id, offset, quad, rotation, size }) => [id, offset, quad, rotation, size])]);
+  return { document: { ...document, layers }, key };
+}
+
+/** The recorded texts, each with its History index and the photo it was put on. */
+export function recordedTextPhotosV1(capture: RecordedContextCaptureV1, entries: readonly Command[]): readonly Readonly<{ index: number; key: string; revision: number }>[] {
+  return [...capture.contexts].flatMap(([index, context]) => {
+    const input = isRecordedTextV1(entries[index]) ? capture.inputs.get(context) : undefined;
+    return input ? [{ index, key: recordedBarePhotoV1(input.document).key, revision: input.revision }] : [];
+  });
 }
 
 export function recordedContextsOfV1(capture: RecordedContextCaptureV1): RecordedStepContextsV1 {

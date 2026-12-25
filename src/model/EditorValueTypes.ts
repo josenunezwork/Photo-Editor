@@ -142,8 +142,11 @@ export interface PickedColorReadout {
 
 export type BrushPressureMode = 'size-and-flow' | 'size' | 'flow' | 'off';
 
+/** What a corner of the Free Transform frame does: resize, go its own way, or take the corner beside it the other way. */
+export type TransformMode = 'scale' | 'distort' | 'perspective';
+
 export interface ToolOptionsState {
-  transformMode?: 'scale' | 'distort';
+  transformMode?: TransformMode;
   moveAutoSelect: MoveAutoSelect;
   selectionMode: SelectionCombineMode;
   marqueeShape: MarqueeShape;
@@ -247,10 +250,14 @@ export interface ToolOptionsState {
   shapeCornerRadius: number;
   /** Shape tool: only read when `shapeKind` is 'line'. The list calls a line with a head an Arrow. */
   shapeLineHeads: ShapeLineHeads;
-  /** Shape/Pen tools: fill the new vector layer with the foreground color at creation. */
+  /** Shape/Pen tools: whether the new vector layer is filled. */
   vectorFillEnabled: boolean;
-  /** Shape/Pen tools: stroke the new vector layer with the background color at creation. */
+  /** Shape/Pen tools: the last fill used, `#rrggbb`; null before there was one, when the foreground color is taken. */
+  vectorFillColor: string | null;
+  /** Shape/Pen tools: whether the new vector layer has an outline. */
   vectorStrokeEnabled: boolean;
+  /** Shape/Pen tools: the last outline used, `#rrggbb`; null before there was one (`nextShapeColors`). */
+  vectorStrokeColor: string | null;
   /** Shape/Pen tools: stroke width in document pixels. */
   vectorStrokeWidth: number;
   cropAspectRatio: CropAspectRatioPreset;

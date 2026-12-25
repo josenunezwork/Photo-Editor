@@ -13,6 +13,12 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
     'brighten', 'lighten', 'darken', 'brighter', 'lighter', 'darker', 'too dark', 'too bright', 'too light', 'more light', 'less light',
     'less bright', 'less dark', 'more brightness', 'increase brightness', 'brighten up', 'underexposed', 'overexposed', 'dark photo', 'dark picture']],
+  [['Image > Darken the Top', 'Image > Darken the Bottom', 'Tool Options > Darken by Painting'], [
+    'darker top', 'dark top', 'top darker', 'darken sky', 'darker sky', 'dark sky', 'sky darker', 'darken edge', 'darken one side', 'darken side', 'dark gradient', 'gradient overlay', 'dark overlay',
+    'darken behind text', 'darken behind words', 'dark behind text', 'dark behind words', 'text hard to read', 'words hard to read', 'hard to read', 'readable text', 'text readable']],
+  [['Image > Darken the Bottom', 'Image > Darken the Top'], ['darker bottom', 'dark bottom', 'bottom darker', 'darken floor']],
+  [['Tool Options > Darken by Painting', 'Image > Darken the Top', 'Image > Exposure'], ['darken part', 'darken area', 'darken spot', 'darken corner', 'darken here', 'darken only part', 'paint darker', 'paint dark']],
+  [['Tool Options > Lighten by Painting', 'Image > Shadows-Highlights'], ['lighten part', 'brighten part', 'lighten area', 'brighten area', 'lighten spot', 'brighten spot', 'paint lighter', 'paint light']],
   [['Image > Curves', 'Image > Shadows-Highlights', 'Image > Levels'], ['dark room', 'room too dark', 'bright window', 'window too bright']],
   [['Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
     'more contrast', 'less contrast', 'increase contrast', 'add contrast', 'reduce contrast', 'washed out', 'looks flat']],
@@ -59,7 +65,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos', 'Edit > Give This Edit to Project Photos'], ['copy edits', 'copy settings', 'same edits', 'same edit', 'apply to all', 'apply to all photos', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],
   [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
-  [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original']],
+  [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original', 'restore photo', 'restore original']],
+  [['Tools > History Brush', 'File > Revert to Saved'], ['bring back', 'restore', 'undo here', 'undo one place', 'undo part', 'undo brush', 'paint back']],
   [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
   [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
   [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
@@ -91,7 +98,13 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Select > Background', 'Filter > Gaussian Blur', 'Filter > Tilt-Shift'], [
     'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field', 'shallow depth of field', 'out of focus background']],
   [['Filter > Pixelize', 'Tools > Blur / Sharpen Brush'], [
-    'censor', 'pixelate', 'pixelate face', 'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'blur text', 'hide text', 'redact', 'anonymize', 'black out']],
+    'censor', 'pixelate', 'pixelate face', 'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'blur text', 'hide text', 'redact', 'anonymize', 'black out',
+    'privacy', 'private', 'unreadable', 'illegible', 'hide name', 'hide names', 'blur name', 'blur names', 'hide address', 'blur address', 'hide email', 'hide number', 'hide numbers', 'hide data', 'hide private data', 'blur out']],
+  // The marks on a picture that explains something: a numbered step, a pointer, a frame round the place.
+  [['Layer > Add Badge', 'Tool Options > Draw Arrow', 'Layer > Add Text Layer'], [
+    'number', 'numbers', 'step', 'steps', 'step number', 'step numbers', 'numbered step', 'numbered steps', 'add number', 'add numbers', 'numbered circle', 'numbered circles', 'circle with number', 'number in circle',
+    'annotate', 'annotation', 'annotations', 'callout', 'callouts', 'label', 'labels', 'add label', 'add labels']],
+  [['Tools > Shape', 'Tool Options > Draw Arrow', 'Layer > Add Badge'], ['highlight', 'highlight area', 'highlight something', 'highlight button', 'point out', 'point at', 'mark', 'mark up', 'markup', 'draw frame', 'frame around']],
   [['Image > Canvas Size'], ['expand image', 'expand photo', 'extend image', 'extend photo', 'uncrop', 'outpaint', 'outpainting', 'zoom out photo', 'border', 'borders', 'polaroid', 'passe partout', 'letterbox', 'square with white', 'fit square', 'no crop square']],
   [['Edit > Content-Aware Fill', 'Window > Ask'], ['generative fill', 'ai fill', 'generative expand', 'inpaint', 'inpainting', 'generate image', 'ai image', 'fill in']],
   [['Tools > Crop'], ['passport', 'passport photo', 'id photo', 'cut photo', 'cut image', 'crop to circle', 'recrop', 'cut out part', 'composition', 'rule of thirds']],
@@ -112,6 +125,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Shape', 'Tool Options > Draw Arrow'], ['line', 'lines', 'straight line', 'triangle', 'draw arrow line', 'draw shape']],
   [['Tools > Shape', 'Tools > Marquee'], ['rectangle', 'oval', 'ellipse', 'draw rectangle around']],
   [['Tool Options > Rounded Corners'], ['round corners', 'rounded edges', 'round edges', 'rounded']],
+  [['Tool Options > Same Height for Each Layer', 'Tool Options > Same Width for Each Layer'], ['same size', 'equal size', 'equal height', 'equal width', 'match height', 'match size', 'one height', 'one size', 'logos same height', 'logos same size', 'layers same size', 'resize logos', 'resize layers']],
+  [['Tool Options > Distribute Horizontally', 'Tool Options > Distribute Vertically'], ['space evenly', 'even spacing', 'equal spacing', 'equal gaps', 'even gaps', 'spread evenly', 'spread out', 'same distance']],
   [['Layer Effects Presets > Apply Outline FX', 'Tools > Brush'], ['stroke', 'outline text', 'text outline', 'white outline', 'add outline']],
   [['Image > Black & White', 'Image > Desaturate'], ['gray', 'grays', 'b&w', 'b w', 'monochrome', 'noir']],
   [['Select > Replace Background', 'Select > Subject'], ['without background', 'transparent', 'transparency', 'png background', 'knock out', 'cutout', 'silhouette', 'green screen', 'black background', 'colored background', 'solid background', 'studio background', 'plain background']],
@@ -122,7 +137,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > Open', 'Image > Exposure', 'Image > Color Temperature'], ['camera raw', 'raw', 'raw photo', 'develop']],
   [['File > Open'], ['import', 'import photo', 'import image', 'choose photo', 'load image']],
   [['File > Export Image', 'File > Quick Export'], ['share', 'share photo', 'send photo', 'send to friend', 'publish', 'quality', 'jpeg quality', 'jpg', 'jpeg', 'smaller file size', 'file smaller', 'make file smaller', 'too many mb', 'file too big']],
-  [['View > New Guide', 'View > Show Guides', 'View > Show Rulers'], ['guides', 'guide', 'guidelines', 'guide lines']],
+  [['View > New Guide', 'View > Show Guides', 'View > Show Rulers'], ['guides', 'guide', 'guidelines', 'guide lines', 'margin guides', 'margin lines', 'margins', 'safe area', 'safe zone']],
   [['File > Revert to Saved', 'Window > Go to History Panel', 'Edit > Undo'], ['start over', 'start again', 'go back to start', 'back to start', 'undo my changes', 'undo changes', 'reset everything', 'discard changes']],
   [['Filter > Glow', 'Filter > Gaussian Blur'], ['soft focus', 'hazy look']],
   [['Tools > Clone', 'Layer > Stamp Visible'], ['stamp', 'clone stamp', 'rubber stamp', 'copy part', 'duplicate object', 'copy object']],
@@ -160,7 +175,7 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
   { says: 'Text cannot follow a curve. Closest:', nearest: ['Tools > Text', 'Layer > Add Text Layer'],
     words: ['curved text', 'curve text', 'text on curve', 'text on path', 'arc text', 'arched text', 'circular text', 'text in circle', 'bend text', 'warp text', 'wavy text'] },
   { says: 'There is no ready shape for this. Build it from simple ones, or draw it with the Pen:', nearest: ['Tools > Shape', 'Tools > Pen'],
-    words: ['speech bubble', 'add speech bubble', 'speech balloon', 'thought bubble', 'callout', 'heart', 'add heart', 'heart shape'] },
+    words: ['speech bubble', 'add speech bubble', 'speech balloon', 'thought bubble', 'heart', 'add heart', 'heart shape'] },
   { says: 'This is not one step here. Its two halves:', nearest: ['Filter > Smooth Skin', 'Filter > High Pass'],
     words: ['frequency separation'] },
 ];
@@ -194,6 +209,7 @@ export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly stri
   'light theme': 'View > Light',
   // Opacity, blend mode and layer styles are controls inside a panel, so the words lead to that panel.
   layers: 'Window > Go to Layers Panel',
+  history: 'Window > Go to History Panel',
   opacity: 'Window > Go to Layers Panel',
   'layer opacity': 'Window > Go to Layers Panel',
   'blend mode': 'Window > Go to Layers Panel',

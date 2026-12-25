@@ -50,9 +50,11 @@ function connect(): void {
     cancelMarking = area.cancelAskAreaPendingRequest;
     const read = () => {
       const raw = area.getAskAreaRawState();
+      const running = download.readAskAreaSelectorDownload();
       const finder: AskAreaFinderState = raw.toolMode === 'idle'
         ? 'ready'
-        : download.readAskAreaSelectorDownload() !== null ? 'downloading' : raw.finding ? 'finding' : 'ready';
+        : running !== null ? running.arriving ? 'downloading' : 'preparing'
+        : !raw.finding ? 'ready' : download.askAreaSelectorStartsSlowly() ? 'preparing' : 'finding';
       const entry = raw.entry;
       const marked = raw.toolMode === 'idle' || entry === null || entry.sizeCleared === true
         ? null

@@ -7,6 +7,8 @@ Blur, sharpen, clean up, bend, or make a photo look painted or printed.
 Choose the photo's layer, then **Filter ▸ All Filters…**. Every filter is a small picture of your photo. Go through the groups
 at the top, press the one you like, and set it on the full photo.
 
+![Twenty small pictures of the same dog on a beach, each with another filter and its name](../screenshots/filters-all.webp)
+
 ⌘F runs the last filter again. The filters you used last are listed in the **Filter** menu.
 
 ## Two kinds

@@ -30,6 +30,8 @@ drag it. Pro has a **Navigator** panel with a slider as well.
 - Press `Y`, or the split button below the photo, for both sides with a line between them. Drag the line; `Y` or **Esc**
   closes it.
 
+![An old seaside photo with a line down the middle: yellow and scratched on the side marked Before, clean and clear on the side marked After](../screenshots/before-and-after.webp)
+
 **What "before" is.** For a photo you opened, it is the photo as it came in, turned and cropped as it is now, so both sides
 fit. For a project file or a new canvas, it is the photo without its adjustments, adjustment layers and layer styles.
 
@@ -47,7 +49,7 @@ Guides are thin lines that help to line things up. They are saved in the project
 
 | To | Do this |
 | --- | --- |
-| Get one | Turn on **View ▸ Rulers** (⌘R) and drag out of a ruler. Or **View ▸ Guides ▸ New Guide…**, which also makes a grid of columns and rows |
+| Get one | Turn on **View ▸ Rulers** (⌘R) and drag out of a ruler. Or **View ▸ Guides ▸ New Guide…**, which also makes margins on all four sides, or a grid of columns and rows |
 | Move one | Drag it with the Move tool. Double-click it to type its place |
 | Remove one | Drag it out of the photo |
 | See all of them as a list | The ruler button at the right of the zoom bar |

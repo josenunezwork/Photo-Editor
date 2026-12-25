@@ -1,4 +1,5 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
+import type { NotificationAction } from '@/lib/platform/notifications';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/textureFill';
@@ -16,7 +17,7 @@ const SOLID_ALPHA = 250;
 const LEAST_COVERAGE = 0.5 / 255;
 
 export interface SelectionFillSkip {
-  readonly skip: { readonly message: string; readonly tone: ToastTone };
+  readonly skip: { readonly message: string; readonly tone: ToastTone; readonly action?: NotificationAction };
 }
 
 export interface PreparedSelectionFill {
@@ -33,6 +34,8 @@ export interface PreparedSelectionFill {
   readonly changed: RectShape;
   /** The picture under and on this layer over `region`, when the fill was made from it because the layer is clear here. */
   readonly seen?: ReadbackPixels;
+  /** The layer's transparent pixels are locked: colors change, transparency does not. */
+  readonly keepsAlpha?: boolean;
 }
 
 /** Reads the picture as it shows up to the layer, in document pixels. */
@@ -117,9 +120,10 @@ function seenOnLayer(layer: Layer, region: RectShape, photo: Pick<Selection, 'wi
  *
  * A layer that is clear in and around the selection has nothing to fill from: work above the photo starts on such a
  * layer. The fill is then made from the picture that shows there and laid on this layer, and the photo stays untouched.
+ * `lockedClear` is the answer when nothing but clear pixels is selected on a layer that keeps its clear pixels.
  */
 export function prepareSelectionFill(
-  layer: Layer, source: SelectionFillSource, selection: Selection, kind: SelectionFillKind, seenPixels?: SeenPixels,
+  layer: Layer, source: SelectionFillSource, selection: Selection, kind: SelectionFillKind, seenPixels?: SeenPixels, lockedClear?: SelectionFillSkip,
 ): PreparedSelectionFill | SelectionFillSkip {
   const skip = (message: string): SelectionFillSkip => ({ skip: { message, tone: 'info' } });
   if (!selection.bounds) return skip('Make a selection first.');
@@ -159,6 +163,7 @@ export function prepareSelectionFill(
     if (strength[(changed.y - scan.y + y) * scan.w + changed.x - scan.x + x]! > 0
       && original.data[((changed.y - ry + y) * region.w + changed.x - rx + x) * 4 + 3]! > 0) opaque += 1;
   }
+  if (opaque === 0 && lockedClear) return lockedClear;
   if (region.w < 3 || region.h < 3) return skip('Selection is too small for this fill.');
   const coverage = new Float32Array(changed.w * changed.h);
   for (let y = 0; y < changed.h; y += 1) {
@@ -190,17 +195,18 @@ export function prepareSelectionFill(
     return known;
   };
   if (mark(SOLID_ALPHA) === 0 && mark(1) === 0) return skip('This fill needs surrounding pixels to sample from.');
-  return { kind, region, original, pixels, state, coverage, changed, ...(seen ? { seen } : {}) };
+  return { kind, region, original, pixels, state, coverage, changed, ...(seen ? { seen } : {}), ...(layer.transparencyLocked ? { keepsAlpha: true } : {}) };
 }
 
 /**
  * The pixels of `changed` with the fill laid in by selection strength, packed row by row. Every pixel outside the
- * selection is unchanged, and so is alpha, unless the fill was made from the picture: then it is laid over the layer.
+ * selection is unchanged, and so is alpha, unless the fill was made from the picture: then it is laid over the layer,
+ * or on what the layer already holds when its transparent pixels are locked.
  */
 export function applySelectionFill(
-  prepared: Pick<PreparedSelectionFill, 'region' | 'original' | 'coverage' | 'changed' | 'seen'>, filled: Uint8ClampedArray,
+  prepared: Pick<PreparedSelectionFill, 'region' | 'original' | 'coverage' | 'changed' | 'seen' | 'keepsAlpha'>, filled: Uint8ClampedArray,
 ): { output: Uint8Array; rect: RectShape } {
-  const { region, original, coverage, changed, seen } = prepared;
+  const { region, original, coverage, changed, seen, keepsAlpha } = prepared;
   const output = new Uint8Array(changed.w * changed.h * 4);
   for (let y = 0; y < changed.h; y += 1) {
     const from = ((changed.y - region.y + y) * region.w + changed.x - region.x) * 4;
@@ -211,15 +217,15 @@ export function applySelectionFill(
     if (amount === 0) continue;
     const to = (y * changed.w + x) * 4;
     const from = ((changed.y - region.y + y) * region.w + changed.x - region.x + x) * 4;
-    if (seen) {
-      const over = amount * seen.data[from + 3]! / 255;
+    const over = seen ? amount * seen.data[from + 3]! / 255 : amount;
+    if (seen && !keepsAlpha) {
       const under = output[to + 3]! / 255 * (1 - over);
       if (over === 0) continue;
       for (let c = 0; c < 3; c += 1) output[to + c] = Math.round((filled[from + c]! * over + output[to + c]! * under) / (over + under));
       output[to + 3] = Math.round((over + under) * 255);
       continue;
     }
-    for (let c = 0; c < 3; c += 1) output[to + c] = Math.round(output[to + c]! * (1 - amount) + filled[from + c]! * amount);
+    for (let c = 0; c < 3; c += 1) output[to + c] = Math.round(output[to + c]! * (1 - over) + filled[from + c]! * over);
   }
   return { output, rect: changed };
 }

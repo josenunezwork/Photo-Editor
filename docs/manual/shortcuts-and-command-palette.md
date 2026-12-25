@@ -8,8 +8,6 @@ On Windows and Linux, read ⌘ as **Ctrl** and ⌥ as **Alt**. ⇧ is **Shift**.
 
 Press ⌘K, type a word, press Enter.
 
-[![Essentials Search Commands showing contextual next-action cards over the sample document](../screenshots/command-center.jpg)](../screenshots/command-center.jpg)
-
 - It finds every command, tool, filter and look, in Essentials also those that the menus there leave out.
 - **Your own words work:** "resize", "black and white", "mirror", "too dark". A typing mistake is no problem.
 - **A number works too:** "blur 12" prepares that blur for you to look at.
@@ -42,17 +40,17 @@ modes.
 
 | Key | Tool | Key | Tool |
 | --- | --- | --- | --- |
-| `V` | Move | `S` | Clone Stamp |
+| `V` | Move | `S`, ⇧S | Clone Stamp, History Brush |
 | ⌘T | Free Transform | `J` | Healing Brush |
 | `C` | Crop | `O` | Dodge / Burn |
 | `M` | Marquee | ⇧O | Sponge |
 | `L` | Lasso | ⇧U | Blur / Sharpen |
-| ⇧W | Magnetic Lasso | `U` | Smudge |
+| ⇧W | Magnetic Lasso | `R` | Smudge |
 | `W` | Magic Wand | ⇧L | Liquify |
 | `Q` | Quick Selection | `T` | Text |
 | `B` | Brush | `P` | Pen |
 | `N` | Pencil | `A` | Direct Selection |
-| `E` | Eraser | ⇧P | Shape |
+| `E` | Eraser | `U` | Shape |
 | `G` | Gradient | `I` | Color Picker |
 | ⇧G | Bucket Fill | `Z`, `H` | Zoom, Hand |
 
@@ -63,7 +61,7 @@ modes.
 | ⇧ with `[` or `]` | Softer, harder edge |
 | `1` to `9`, `0` | Opacity 10% to 100%. Two quick digits, such as `4` `5`, make 45% |
 | ⇧ with a digit | Flow |
-| `,` and `.` | Brush tip before, brush tip after |
+| `,` and `.` | Brush tip or gradient before, brush tip or gradient after |
 | ⇧ and a click | A straight line from the last stroke |
 | ⌥ and a click | Take a color from the photo; with Clone and Healing, set where to copy from |
 | Right-click | Size and hardness beside the pointer |
@@ -139,7 +137,7 @@ The Mac app has no browser tabs, so all three keys work there.
 
 ## If a key does nothing
 
-- **The cursor is in a text field, a menu or a window.** Click the photo and try again.
-- **You are on the projects page.** Only a few keys work there: ⌘K, ⌘N, ⌘O, `?` and ⇧⌘P to go back.
+- **The cursor is in a text field, a menu or a window.** Click the photo and try again. ⌘S, ⇧⌘E, ⌘K and the zoom keys work while you type, too.
+- **You are on the projects page.** Only a few keys work there: ⌘K, ⌘N, ⌘O and `?`. Esc goes back to the photo.
 - **You are typing on the photo.** Letters are text then. Finish with ⌘Enter.
 - **Esc closes one thing at a time:** first a preview, then the comparison, then a mask view, then the view with only the photo.

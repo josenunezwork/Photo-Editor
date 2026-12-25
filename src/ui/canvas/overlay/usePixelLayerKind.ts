@@ -42,7 +42,8 @@ export function usePixelLayerKind(wanted: boolean): { readonly kind: PixelLayerK
       const at = document.layers.indexOf(layer);
       const onPicture = document.layers.some((other, index) => index < at && other.visible && other.type === 'raster');
       const whole = covers(document, layer);
-      setFound({ layerId: layer.id, kind: isFlat(levels) ? (whole && !layer.hasMask ? 'ground' : 'graphic') : onPicture && !whole ? 'placed' : null });
+      const kind = levels.sampleCount === 0 ? 'empty' : isFlat(levels) ? (whole && !layer.hasMask ? 'ground' : 'graphic') : onPicture && !whole ? 'placed' : null;
+      setFound({ layerId: layer.id, kind });
     };
     // Choosing layers one after another reads only the last.
     const timer = window.setTimeout(() => { read().catch(() => { /* The photo's own steps stay. */ }); }, 120);

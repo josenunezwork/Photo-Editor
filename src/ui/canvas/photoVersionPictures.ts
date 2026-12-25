@@ -68,9 +68,10 @@ const WHOLE_PHOTO_BELOW = 0.5;
 
 /**
  * What a person sees of a photo in another tab, as sharp as the screen can show it: the part `asked` in photo pixels, or
- * the whole photo made smaller when it is seen from afar. `scale` is screen pixels to one photo pixel. Null when it
- * cannot be drawn now, or is no longer wanted once its turn comes. It stays loaded while both photos fit, so the next
- * look is quick; Two Up gives the memory back when nobody has looked for a while.
+ * the whole photo made smaller when it is seen from afar. `scale` is screen pixels to one photo pixel. Null when the
+ * canvas is busy, or it is no longer wanted once its turn comes; throws when the photo was loaded and still could not be
+ * drawn. It stays loaded while both photos fit, so the next look is quick; Two Up gives the memory back when nobody has
+ * looked for a while.
  */
 export async function drawPhotoPart(ports: OtherPhotoPorts, document: Document, asked: RegionRect, scale: number, isWanted: () => boolean): Promise<PhotoPart | null> {
   return visitPhoto({ ...ports, isChangingTab: () => ports.isChangingTab() || !isWanted() }, document, async (renderer) => {
@@ -78,6 +79,7 @@ export async function drawPhotoPart(ports: OtherPhotoPorts, document: Document, 
     const picture = whole
       ? await renderer.captureCompositeSampleAsync(document, Math.ceil(Math.max(document.width, document.height) * scale), undefined, isWanted, true)
       : await renderer.readCompositeRegionPixelsSrgbAsync(document, asked);
+    if (!picture && isWanted()) throw new Error('The photo could not be drawn.');
     return picture && { picture, rect: whole ? { x: 0, y: 0, w: document.width, h: document.height } : asked };
   }, () => fitsBesideOpenPhoto(document));
 }

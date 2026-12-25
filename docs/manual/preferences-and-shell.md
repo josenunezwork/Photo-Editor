@@ -6,8 +6,6 @@ How to set the app up the way you like it, arrange the panels, and find a messag
 
 **Edit ▸ Preferences…** (⌘,). Every change counts at once; there is nothing to confirm.
 
-[![Preferences dialog showing the workspace, appearance and Ask controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
-
 | Setting | What it does |
 | --- | --- |
 | **Workspace** | **Essentials** shows the tools most people need, **Pro** shows all of them. You can change any time; photos, history and keys stay the same |

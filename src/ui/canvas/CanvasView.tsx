@@ -211,6 +211,7 @@ import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { shapePathFromRect } from '@/model/VectorContent';
 import { rectCornerGrips, roundedRectOf } from '@/lib/vector/rectCorners';
+import { nextShapeColors } from '@/lib/vector/nextShapePaint';
 import { paintDraftShape } from './overlay/draftShapePainter';
 import { heldPlacementLines } from './hooks/placementSnap';
 import { useOpeningWait } from '@/ui/primitives/useOpeningWait';
@@ -414,7 +415,7 @@ import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import type { CutoutMendView } from '@/engine/gl/cutoutMendMask';
 import type { SubjectReview } from './segmentation-lazy/subjectSelectionCanvas';
 import { publishCutoutMending, useCutoutMending } from './cutoutMendState';
-import { mendBackdrop, useBackgroundReplacement } from './hooks/useBackgroundReplacement';
+import { showCutoutMend, useBackgroundReplacement } from './hooks/useBackgroundReplacement';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
@@ -3338,6 +3339,7 @@ export function CanvasView() {
                 || tool === 'smudge'
                 || tool === 'blurSharpen'
                 || tool === 'heal'
+                || tool === 'historyBrush'
               )
             ) {
               const targetKind = liveState.activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
@@ -3813,9 +3815,10 @@ export function CanvasView() {
         const isLine = toolOptions.shapeKind === 'line';
         const draftHeads = isLine && toolOptions.shapeLineHeads !== 'none' ? toolOptions.shapeLineHeads : undefined;
         if (document && shapeDragHasExtent(toolOptions.shapeKind, interaction.rect)) {
+          const colors = nextShapeColors(toolOptions, { backgroundColor, foregroundColor });
           paintDraftShape(context, toScreen, outline, {
-            fill: !isLine && toolOptions.vectorFillEnabled ? foregroundColor : null,
-            stroke: isLine || toolOptions.vectorStrokeEnabled ? { color: isLine ? foregroundColor : backgroundColor, width: toolOptions.vectorStrokeWidth, heads: draftHeads } : null,
+            fill: !isLine && toolOptions.vectorFillEnabled ? colors.fill : null,
+            stroke: isLine || toolOptions.vectorStrokeEnabled ? { color: isLine ? colors.line : colors.stroke, width: toolOptions.vectorStrokeWidth, heads: draftHeads } : null,
           }, { zoom: viewport.zoom, size: document });
           drawSnapLines(context, toScreen, heldPlacementLines(toolOptions.shapeKind, interaction.rect, interaction.snapLines), canvasInk);
         }
@@ -4090,7 +4093,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, cutoutMending, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, cutoutMending, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillColor, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeColor, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -6104,7 +6107,7 @@ export function CanvasView() {
         const sourcePixels = (rect: RectShape) => compositor.readLayerRegionPixelsSrgb(liveLayer, rect) ?? compositor.readLayerPixelsSrgb(liveLayer);
         const prepared = engine.prepareSelectionFill(liveLayer, sourcePixels, selection, kind);
         if ('skip' in prepared) {
-          showToast(prepared.skip.message, prepared.skip.tone);
+          showToast(prepared.skip.message, prepared.skip.tone, prepared.skip.action);
           noOpReason = prepared.skip.message;
           return;
         }
@@ -6847,9 +6850,8 @@ export function CanvasView() {
       && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
     beginWandBusyOverlay, useCallback((review: SubjectReview | null) => {
       cutoutReviewRef.current = review;
-      cutoutMendViewRef.current = review && { mask: review.mend, backdrop: mendBackdrop(review.backdrop) };
+      showCutoutMend(review, cutoutMendViewRef, compositorRef.current, dirtyRef);
       publishCutoutMending(review !== null);
-      dirtyRef.current = true;
     }, []));
   const { mend: mendCutout, select: selectSubject } = subjectSelection;
   const { backdropReview, closeBackdropReview, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor } = useBackgroundReplacement({
@@ -8813,11 +8815,13 @@ export function CanvasView() {
               if (next !== 'remove-background') showDocumentEditSuccess(showToast, `${label} applied as an editable selection.`, state);
               if (next === 'remove-background') {
                 const chosen = useEditorStore.getState().document;
-                void import('./photoMask').then(({ findPhotoMaskTarget }) => {
+                void import('./photoMask').then(async ({ findPhotoMaskTarget }) => {
+                  const target = chosen?.selection?.bounds && useEditorStore.getState().document === chosen
+                    ? findPhotoMaskTarget(chosen, chosen.selection, compositorRef.current, showToast) : undefined;
+                  if (target === null) return;
+                  await target?.readyEdges?.();
                   const now = useEditorStore.getState();
                   if (now.document !== chosen) { showToast('The photo changed, so no mask was added. The subject is still selected.', 'info'); return; }
-                  const target = now.document?.selection?.bounds ? findPhotoMaskTarget(now.document, now.document.selection, compositorRef.current, showToast) : undefined;
-                  if (target === null) return;
                   const prepared = prepareRemoveBackgroundReview(now.document, now.resourceBridge, target);
                   if (prepared.status !== 'ready') { showToast(prepared.reason, 'info'); return; }
                   const { binding } = prepared;

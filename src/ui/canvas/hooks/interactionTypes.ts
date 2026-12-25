@@ -122,7 +122,8 @@ export interface CloneSession {
   axisLock?: StrokeAxisLock | null;
   pointerId: number;
   layerId: string;
-  mode: 'clone' | 'heal';
+  /** `history` is the History Brush: it reads this layer's own earlier pixels, at the place it paints. */
+  mode: 'clone' | 'heal' | 'history';
   /** A Shift-click line takes both ends on press and ignores later movement. */
   straightSegment?: boolean;
   width: number;
@@ -132,6 +133,11 @@ export interface CloneSession {
   sourceSnapshot?: ReturnType<Compositor['createRasterStrokeSource']>;
   /** Tile cache over `sourceSnapshot`, created by the first scoped CPU frame and dropped with the session. */
   sourceTileCache?: CloneSourceTileCache;
+  /**
+   * Set where the earlier pixels are see-through: the pixels `from` under the stroke fade into them, alpha included.
+   * Such a frame writes finished pixels, as Blur does; see {@link ConvolveSession.writtenTiles}.
+   */
+  fade?: { readonly from: CloneSourceTileCache; readonly writtenTiles: Set<number> };
   sourcePixels: PixelBuffer;
   destPixels: PixelBuffer | null;
   /**
@@ -444,6 +450,8 @@ export interface TransformInteraction {
   mode: 'rotate' | 'corner' | 'edge' | 'quad-move';
   /** The corner or side goes where the pointer goes, instead of scaling the layer. */
   distort?: boolean;
+  /** With `distort`: the corner at the other end of that side goes the opposite way, no keys held. */
+  perspective?: boolean;
   lockAspect?: boolean;
   layerId: string;
   before: EditorDocument;
