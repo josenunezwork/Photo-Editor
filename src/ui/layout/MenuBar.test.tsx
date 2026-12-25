@@ -394,12 +394,12 @@ describe('image clipboard scale commands', () => {
     const user = userEvent.setup();
     render(<MenuBar />);
 
-    // File's copy rows are palette-only: Edit ▸ Copy Composite is the same action in the menus.
+    // File's copy rows are palette-only: Edit ▸ Copy Merged is the same action in the menus.
     expect(capturedMenu('File').some((item) => item.label.startsWith('Copy to Clipboard'))).toBe(false);
     const paletteRun = (id: string) => act(() => { void registeredCommands.current.find((command) => command.id === id)?.run(); });
     paletteRun('editor.file.copy-to-clipboard');
     paletteRun('editor.file.copy-to-clipboard-at-75-percent');
-    await user.click(screen.getByRole('button', { name: 'Copy Composite at 50%' }));
+    await user.click(screen.getByRole('button', { name: 'Copy Merged at 50%' }));
     await user.click(screen.getByRole('button', { name: 'Cut Pixels' }));
     await user.click(screen.getByRole('button', { name: 'Cut Pixels at 25%' }));
 
@@ -2129,7 +2129,7 @@ describe('the Paste row names a key the device actually has', () => {
     });
     render(<MenuBar />);
 
-    return capturedMenu('Edit').find((item) => item.label === 'Paste Photo')?.shortcut;
+    return capturedMenu('Edit').find((item) => item.label === 'Paste')?.shortcut;
   }
 
   afterEach(() => {

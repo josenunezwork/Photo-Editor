@@ -6,6 +6,8 @@ export const FitToCanvas = glyph('fit-to-canvas', FRAME + 'M5.5 10.5L10.5 5.5M7.
 export const FitWidth = glyph('fit-width', 'M2.25 2.25V13.75M13.75 2.25V13.75M5 8H11M6.75 5.75L4.75 8L6.75 10.25M9.25 5.75L11.25 8L9.25 10.25');
 /** A line drawn across the photo by its two ends, above the level it will be turned to. */
 export const DrawHorizon = glyph('draw-horizon', 'M3.5 8L12.5 4M2.25 12.75H4.25M7 12.75H9M11.75 12.75H13.75', disc(3.25, 8.1, 1.75) + disc(12.75, 3.9, 1.75));
+/** The page, and the line its words keep to on every side. */
+export const Margins = glyph('margins', FRAME + box(5, 5, 6, 6, 0.5));
 export const FitView = glyph('fit-view', CORNERS + box(5.25, 5.75, 5.5, 4.5, 1));
 const TURN = box(1.75, 6.75, 7, 7, 1.5) + 'M5.75 2.75H9.5A3.25 3.25 0 0 1 12.75 6V9.25M10.5 7.25L12.75 9.5L15 7.25';
 export const RotateRight = glyph('rotate-right', TURN);

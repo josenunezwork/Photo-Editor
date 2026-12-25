@@ -2,10 +2,19 @@
 import { CLIPBOARD_COPY } from './clipboardCopy';
 import { rememberCopiedRegion, type CopiedRegion } from './pastePlacement';
 
+/** What this app keeps of a copy besides its picture. */
+export interface KeptCopy {
+  /** The clipboard has the picture. */
+  readonly taken: () => void;
+  /** A later copy took its place, or the clipboard refused the picture. */
+  readonly dropped: () => void;
+}
+
 /** A PNG ready for the clipboard, and where a paste puts it back (`null` when its size no longer matches the region). */
 export interface PreparedImageCopy {
   readonly blob: Blob;
   readonly region: CopiedRegion | null;
+  readonly kept?: KeptCopy | null;
 }
 
 /** A copy stopped for a reason to tell the person. An empty message was already shown. */
@@ -16,6 +25,7 @@ const BROWSER_ANSWER_MS = 4000;
 
 /** Settles with the image the clipboard holds from this page once the newest write ends; never rejects. */
 let newestWrite: Promise<Blob | null> | null = null;
+let newestKept: KeptCopy | null = null;
 
 /**
  * The image a copy or cut is still putting on the clipboard, or `null` when none is on its way. Until then the browser
@@ -50,11 +60,14 @@ export async function writeImageToClipboard(prepared: Promise<PreparedImageCopy>
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
     } catch (error) {
       // The browser words a rejected image its own way; the reason it was not prepared is the useful one.
-      await prepared;
+      (await prepared).kept?.dropped();
       throw error;
     }
     const copy = await prepared;
     rememberCopiedRegion(copy.region);
+    newestKept?.dropped();
+    newestKept = copy.kept ?? null;
+    newestKept?.taken();
     return copy.blob;
   })();
   let answerTimer = undefined as ReturnType<typeof setTimeout> | undefined;

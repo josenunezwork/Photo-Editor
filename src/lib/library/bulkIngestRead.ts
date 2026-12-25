@@ -435,10 +435,10 @@ function canvasToPixelBuffer(source: TexImageSource, width: number, height: numb
     return null;
   }
 
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const canvas = typeof OffscreenCanvas === 'undefined'
+    ? Object.assign(document.createElement('canvas'), { height, width })
+    : new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
 
   if (!context) {
     return null;

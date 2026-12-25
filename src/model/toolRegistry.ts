@@ -59,8 +59,8 @@ export type ToolFamily =
    */
   | 'channel-unrestricted'
   /**
-   * Tools whose stroke starts only on a layer's pixels and refuses a layer mask target: Clone, the
-   * effect brushes, Healing Brush and Liquify. Gradient, Bucket and the plain brushes paint a mask.
+   * Tools whose stroke starts only on a layer's pixels and refuses a layer mask target: Clone, the effect
+   * brushes, Healing Brush, History Brush and Liquify. Gradient, Bucket and the plain brushes paint a mask.
    * The canvas cursor and hint name the refusal from this family before the press makes it.
    */
   | 'layer-pixels-only'
@@ -251,6 +251,17 @@ export const TOOL_DEFINITIONS = [
     families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
   {
+    id: 'historyBrush',
+    label: 'History Brush',
+    shortcutHelpLabel: 'History brush',
+    // Photoshop's Y is Before and After here, as in Lightroom, with Shift+Y beside it.
+    shortcut: { kind: 'key', key: 's', shift: true },
+    toolbarGroup: 'more',
+    railFamily: 'retouch',
+    sharesSlot: true,
+    families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
+  },
+  {
     id: 'dodgeBurn',
     label: 'Dodge / Burn',
     shortcut: { kind: 'key', key: 'o' },
@@ -280,7 +291,7 @@ export const TOOL_DEFINITIONS = [
   {
     id: 'smudge',
     label: 'Smudge',
-    shortcut: { kind: 'key', key: 'u' },
+    shortcut: { kind: 'key', key: 'r' },
     toolbarGroup: 'more',
     railFamily: 'retouch',
     sharesSlot: true,
@@ -327,7 +338,7 @@ export const TOOL_DEFINITIONS = [
   {
     id: 'shape',
     label: 'Shape',
-    shortcut: { kind: 'key', key: 'p', shift: true },
+    shortcut: { kind: 'key', key: 'u' },
     toolbarGroup: 'more',
     railFamily: 'draw',
     families: [],

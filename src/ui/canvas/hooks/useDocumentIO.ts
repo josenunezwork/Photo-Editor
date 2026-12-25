@@ -17,9 +17,10 @@ import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
+import { lastCopiedLayers } from '@/state/copiedLayers';
 import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
-import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
@@ -164,6 +165,7 @@ import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextReopenSources';
 import type { Size } from '@/model/types';
 import type { SvgForEditor } from './openSvg';
+import { recordOpenedLayers } from './openedLayers';
 import { recordSavedRevertFile, savedRevertFileFor } from './savedRevertSource';
 import { recordOpenedPhoto } from '@/lib/effect/openedPhoto';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
@@ -502,6 +504,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const opened = options?.reopenSource;
       recordSavedRevertFile(nextDocument.id, opened && 'file' in opened && !options?.dirty ? opened : null);
       if (opened?.kind === 'image') recordOpenedPhoto(nextDocument, opened.file);
+      if (opened) recordOpenedLayers(nextDocument.id, nextDocument.layers, opened);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
       // Kept in memory only, until a checkpoint covers the document (CanvasView prunes there).
@@ -681,7 +684,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
       if (sourceDocumentEditIsActive()) {
-        throw new FileOpenRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
+        throw new OpenEditRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
+      }
+      const copiedLayers = options.pasted && !options.into ? lastCopiedLayers() : null;
+      const pastedLayers = copiedLayers && await (await import('./pasteCopiedLayers')).pasteCopiedLayers({ file, layers: copiedLayers, renderer: compositor,
+        mayPaste: () => !options.placing?.signal.aborted && !tabTransitionRef.current && !sourceDocumentEditIsActive() });
+      if (pastedLayers) {
+        if (options.placing?.signal.aborted) throw new OpeningCancelled();
+        if (pastedLayers.refusal) throw new FileOpenRefusal(pastedLayers.refusal);
+        if (pastedLayers.scale < 1) showToast(CLIPBOARD_PASTE_COPY.scaled(Math.max(1, Math.floor(pastedLayers.scale * 100))), 'info');
+        return;
       }
       const documentWitness = {
         document: currentDocument,
@@ -700,7 +712,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (useEditorStore.getState().document !== currentDocument) throw new FileOpenRefusal('The document changed while the image was being placed. Try again.');
         const title = file.name.replace(/\.[^.]+$/, '');
         placeSvgLayer(svg, placed(svg.size), {
-          compositor, document: currentDocument, pasted: options.pasted === true, placedSet: options.placedSet,
+          compositor, document: currentDocument, pasted: options.pasted, into: options.into, placedSet: options.placedSet,
           name: title === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : title,
         });
         if (options.recordRecent !== false) {
@@ -1350,6 +1362,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       : sample.document;
 
     setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'sample' } });
+    recordOpenedLayers(sample.document.id, sample.document.layers, { kind: 'sample' });
     noteOpened('Opened the sample document');
 
     if (hasRemainder) {
@@ -4693,6 +4706,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         if (!tabOptions.retainBusyOnSuccess && !tabOptions.executionGateAlreadyOwned) {
           flushSync(() => announceAskPhotoOpened(runtimeDocument.id));
         }
+        recordOpenedLayers(runtimeDocument.id, runtimeDocument.layers, { kind: 'version', tileDocumentId });
         setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
         compositor.invalidate();
         showMissingAreaNotice(runtimeDocument, runtimeDocument.id, showToast);

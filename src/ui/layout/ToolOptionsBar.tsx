@@ -55,6 +55,7 @@ import { DirectSelectOptions } from './DirectSelectOptions';
 import { ViewOptions } from './ViewOptions';
 import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
 import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
+import { useNextShapeLook } from './useNextShapeLook';
 import { CloneSourceArmToggle, CloneSourceStatus } from './CloneSourceControls';
 import { CropFrameActions, GlyphAction, GlyphSegment, MoveAutoSelectControl, OptionSwitchButton, SubjectSelectActions } from './OptionGlyphControls';
 import {
@@ -110,8 +111,10 @@ import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { useHistoryBrushRefusal } from '@/state/historyBrushStore';
 import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, PickerSampleSize, PickerTarget, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS, type VectorShape } from '@/model/VectorContent';
+import { MAX_ROW_STROKE_WIDTH, isLineShape, nextShapeColors } from '@/lib/vector/nextShapePaint';
 import { maxCornerRadius, rectPathWithRadius, roundedRectOf } from '@/lib/vector/rectCorners';
 import { framedLayer } from '@/ui/canvas/madeFrame';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
@@ -237,7 +240,7 @@ export function ToolOptionsBar() {
   // A lock stops edits, not reading: the pick works on a locked layer.
   const pickerLayerSampleAvailability = activeLayer?.type === 'raster' ? 'available' : 'missing';
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand' || activeTool === 'quickSelect';
-  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
+  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'historyBrush' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const isSizedTool = isPaintTool || activeTool === 'quickSelect' || activeTool === 'liquify';
   const quickMaskReroutesTool = quickMaskActive && toolHasFamily(activeTool, 'basic-paint');
   const quickMaskPausesTool = quickMaskActive && QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool);
@@ -255,10 +258,11 @@ export function ToolOptionsBar() {
   const changeFramedShape = (step: string, change: (shape: VectorShape) => VectorShape, keep?: () => void) => {
     if (layerInFrame && !actions?.isCanvasEditActive?.()) layerEdit.shape(layerInFrame.id, step, change, keep);
   };
-  const framedShapeIsLine = framedShape?.path.subpaths.length === 1 && !framedShape.path.subpaths[0]!.closed && framedShape.path.subpaths[0]!.anchors.length === 2;
+  useNextShapeLook(framedShape, activeTool === 'shape' || activeTool === 'pen');
+  const shapeColors = nextShapeColors(options, { backgroundColor, foregroundColor });
   const vectorPaint = framedShape ? { fill: framedShape.fill.enabled, stroke: framedShape.stroke.enabled }
     : newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
-  const drawsLine = framedShape ? framedShapeIsLine && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line';
+  const drawsLine = framedShape ? isLineShape(framedShape) && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line';
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
   const [alignReference, setAlignChoice] = useAlignReference();
@@ -279,7 +283,9 @@ export function ToolOptionsBar() {
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
-    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(options.cloneSourceArmed), selectedLayerIds }),
+    pressRefusal: toolPressRefusal({
+      document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(options.cloneSourceArmed), selectedLayerIds, historyRefusal: useHistoryBrushRefusal(),
+    }),
   });
 
   // A tool switch starts its row at the left edge: a person's own scroll (touch
@@ -1369,10 +1375,9 @@ export function ToolOptionsBar() {
                 meta={framedShape ? toolOptionsBarCopy.framedShape.fill : vectorFillSwitchMeta()}
                 onToggle={() => {
                   const enabled = !vectorPaint.fill;
-                  const keep = () => updateToolOptions({ vectorFillEnabled: enabled });
-                  if (!framedShape) { keep(); return; }
+                  if (!framedShape) { updateToolOptions({ vectorFillEnabled: enabled }); return; }
                   const { fillOff, fillOn } = toolOptionsBarCopy.framedShape.steps;
-                  changeFramedShape(enabled ? fillOn : fillOff, (shape) => ({ ...shape, fill: { ...shape.fill, enabled } }), keep);
+                  changeFramedShape(enabled ? fillOn : fillOff, (shape) => ({ ...shape, fill: { ...shape.fill, enabled } }));
                   layerEdit.end();
                 }}
                 pressed={vectorPaint.fill}
@@ -1388,10 +1393,10 @@ export function ToolOptionsBar() {
                   onPick={(color) => changeFramedShape(toolOptionsBarCopy.framedShape.steps.fillColor, (shape) => {
                     const { gradient: _replaced, ...fill } = shape.fill;
                     return { ...shape, fill: { ...fill, color: color.toLowerCase() } };
-                  }, () => setForegroundColor(color, false))}
+                  })}
                   tooltip={toolOptionsBarCopy.framedShape.fillColor}
                 />
-              ) : <VectorPaintSwatch color={foregroundColor} paint="fill" />}
+              ) : <VectorPaintSwatch color={shapeColors.fill} paint="fill" />}
             </div>
           )}
           <div className="flex items-center gap-2">
@@ -1403,8 +1408,7 @@ export function ToolOptionsBar() {
                   if (framedShape) {
                     const enabled = !framedShape.stroke.enabled;
                     const { strokeOff, strokeOn } = toolOptionsBarCopy.framedShape.steps;
-                    changeFramedShape(enabled ? strokeOn : strokeOff, (shape) => ({ ...shape, stroke: { ...shape.stroke, enabled } }),
-                      () => updateToolOptions({ vectorStrokeEnabled: enabled }));
+                    changeFramedShape(enabled ? strokeOn : strokeOff, (shape) => ({ ...shape, stroke: { ...shape.stroke, enabled } }));
                     layerEdit.end();
                   } else {
                     updateToolOptions(activeTool === 'pen' && vectorPaint.stroke && !vectorPaint.fill
@@ -1424,11 +1428,10 @@ export function ToolOptionsBar() {
                 onPick={(color) => changeFramedShape(
                   toolOptionsBarCopy.framedShape.steps.strokeColor,
                   (shape) => ({ ...shape, stroke: { ...shape.stroke, color: color.toLowerCase() } }),
-                  () => (drawsLine ? setForegroundColor : setBackgroundColor)(color, false),
                 )}
                 tooltip={toolOptionsBarCopy.framedShape.strokeColor}
               />
-            ) : drawsLine ? <VectorPaintSwatch color={foregroundColor} paint="line" /> : <VectorPaintSwatch color={backgroundColor} paint="stroke" />}
+            ) : <VectorPaintSwatch color={drawsLine ? shapeColors.line : shapeColors.stroke} paint={drawsLine ? 'line' : 'stroke'} />}
           </div>
           {vectorPaint.stroke ? (
             <SliderField
@@ -1437,12 +1440,11 @@ export function ToolOptionsBar() {
               defaultValue={4}
               label="Width"
               // The Adjust panel allows a wider stroke than the slider offers; the slider still has to show it.
-              max={Math.max(128, framedShape?.stroke.width ?? 0)}
+              max={Math.max(MAX_ROW_STROKE_WIDTH, framedShape?.stroke.width ?? 0)}
               min={1}
               onChange={(vectorStrokeWidth) => {
-                const keep = () => updateToolOptions({ vectorStrokeWidth: Math.min(128, vectorStrokeWidth) });
-                if (!framedShape) keep();
-                else changeFramedShape(toolOptionsBarCopy.framedShape.steps.strokeWidth, (shape) => ({ ...shape, stroke: { ...shape.stroke, width: vectorStrokeWidth } }), keep);
+                if (!framedShape) updateToolOptions({ vectorStrokeWidth });
+                else changeFramedShape(toolOptionsBarCopy.framedShape.steps.strokeWidth, (shape) => ({ ...shape, stroke: { ...shape.stroke, width: vectorStrokeWidth } }));
               }}
               onSettle={framedShape ? layerEdit.end : undefined}
               tooltip={framedShape ? toolOptionsBarCopy.framedShape.widthTooltip : toolOptionsBarCopy.vectorStrokeWidthTooltip}
