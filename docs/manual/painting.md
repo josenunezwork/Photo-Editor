@@ -67,7 +67,8 @@ that speck alone. **Clean Specks** does them all in one step.
 
 **A thing.** Select it with a little room around it and choose **Edit ▸ Content-Aware Fill**. It fills the hole from the
 photo around it. **Smooth Fill** suits plain sky or a studio wall. For something large, or in front of a busy
-background, [Ask](ask.md) does better.
+background, take Clone and work piece by piece. In versions with the [image engine](general-image-editing.md), Ask can do
+it for you; that uses an online service and can cost money.
 
 **A place where nothing fits.** Use Clone: ⌥-click where to copy from, then paint. With **Same spot** every stroke starts
 again from that place; with **Aligned** the source walks along with your brush.
@@ -82,8 +83,9 @@ On a new layer, set both tools to **All layers**, or they find nothing to copy.
   be filled. Raise **Threshold** when too little is taken. **Everywhere** fills that color all over the photo.
 - **Edit ▸ Fill…** (⇧Backspace) fills the selection, or the whole layer, with a color, black, white, gray, or from its
   surroundings. ⌥Backspace fills with the front color at once, ⌘Backspace with the back color.
-- **Gradient**: drag from where it starts to where it ends; ⇧ keeps it straight. The line stays, so you can pull its
-  ends, change their colors and the shape, until you take another tool. **Custom colors** adds more than two.
+- **Gradient**: drag from where it starts to where it ends; ⇧ keeps it straight. The front color fades to nothing, so the
+  photo stays; **Foreground to background** ends in the back color instead. The line stays, so you can pull its ends,
+  change their colors and the shape, until you take another tool. **Custom colors** adds more than two.
 
 All three put color into the layer for good. **Color Overlay** and **Gradient Overlay**, two
 [layer styles](layers.md#layer-styles), color a layer and can be changed at any time.
