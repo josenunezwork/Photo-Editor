@@ -54,6 +54,10 @@ const EDGE_STEP = 14;
 /** What a step costs for color that belongs to the other side, and for distance alone. */
 const COLOR_COST = 0.5;
 const STEP_COST = 0.012;
+/** What is to stay starts this far behind: without an edge in between, everything in the ring goes with the stroke. */
+const HOLD_BACK = 0.9;
+/** The hand slips now and then: under its line, color this much more at home in what is to stay is no start. */
+const SLIPPED = 0.22;
 const BUCKETS_PER_COST = 24;
 const FARTHEST = 40;
 /** A cheaper way must be this much cheaper to be followed again; without it, rounding alone keeps equal ways going for ever. */
@@ -166,10 +170,10 @@ function middleCells({ x, y, w, h, cell }: Map, path: readonly MendPoint[], radi
 }
 
 /** The cheapest way to every cell from the marked ones. */
-function spread({ w, h, lab }: Map, from: Uint8Array, unlike: Float32Array): Float32Array {
+function spread({ w, h, lab }: Map, from: Uint8Array, start: number, unlike: Float32Array): Float32Array {
   const cost = new Float32Array(w * h).fill(FARTHEST);
   const queue: number[][] = Array.from({ length: FARTHEST * BUCKETS_PER_COST }, () => []);
-  for (let at = 0; at < from.length; at += 1) if (from[at]) { cost[at] = 0; queue[0]!.push(at); }
+  for (let at = 0; at < from.length; at += 1) if (from[at]) { cost[at] = start; queue[Math.floor(start * BUCKETS_PER_COST)]!.push(at); }
   for (let bucket = 0; bucket < queue.length; bucket += 1) {
     const cells = queue[bucket]!;
     for (let index = 0; index < cells.length; index += 1) {
@@ -207,7 +211,7 @@ function decide(map: Map, path: readonly MendPoint[], radius: number): Uint8Arra
   const drawnShare = colorShares(drawn), alreadyShare = colorShares(already), stayingShare = colorShares(staying);
   const own = (bin: number) => 0.65 * drawnShare[bin]! + 0.35 * alreadyShare[bin]!;
   const stays = new Uint8Array(size), unlikeStroke = new Float32Array(size), unlikeStaying = new Float32Array(size);
-  let anything = false;
+  let anything = false, meant = false;
   for (let at = 0; at < size; at += 1) {
     const bin = bins[at]!, mine = own(bin), other = stayingShare[bin]!;
     const share = (mine + 1e-4) / (mine + other + 2e-4);
@@ -215,12 +219,37 @@ function decide(map: Map, path: readonly MendPoint[], radius: number): Uint8Arra
     unlikeStaying[at] = COLOR_COST * share;
     // More of what the stroke is on lies outside the ring too. It says nothing about what is to stay.
     if (covered[at]! <= 0.02 && opposed[at]! > 0.9 && share < 0.5 && !middle[at]) { stays[at] = 1; anything = true; }
+    if (middle[at] && share < SLIPPED) middle[at] = 0; else if (middle[at]) meant = true;
   }
   const goes = new Uint8Array(size);
   if (!anything) return goes.fill(1);
-  const toStroke = spread(map, middle, unlikeStroke), toStaying = spread(map, stays, unlikeStaying);
+  if (!meant) return goes;
+  const toStroke = spread(map, middle, 0, unlikeStroke), toStaying = spread(map, stays, HOLD_BACK, unlikeStaying);
   for (let at = 0; at < size; at += 1) goes[at] = toStroke[at]! <= toStaying[at]! ? 1 : 0;
+  takeCrumbs(map, goes, radius);
   return goes;
+}
+
+/** A crumb the stroke would leave standing alone goes with it: smaller than this share of the ring, and joined to nothing. */
+const CRUMB_SHARE = 0.12;
+
+function takeCrumbs({ w, h, cell, opposed }: Map, goes: Uint8Array, radius: number): void {
+  const most = CRUMB_SHARE * Math.PI * (radius / cell) ** 2;
+  const seen = new Uint8Array(w * h), patch: number[] = [];
+  const left = (at: number) => goes[at] === 0 && opposed[at]! >= 0.3;
+  for (let start = 0; start < w * h; start += 1) {
+    if (seen[start] || !left(start)) continue;
+    patch.length = 0;
+    patch.push(start);
+    seen[start] = 1;
+    let open = false;
+    for (let next = 0; next < patch.length; next += 1) {
+      const at = patch[next]!, x = at % w, y = (at - x) / w;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { open = true; continue; }
+      for (const other of [at - 1, at + 1, at - w, at + w]) if (!seen[other] && left(other)) { seen[other] = 1; patch.push(other); }
+    }
+    if (!open && patch.length <= most) for (const at of patch) goes[at] = 1;
+  }
 }
 
 /** How near the rim of the ring a soft brush still acts in full: an edge inside the ring is the photo's, not the brush's. */
@@ -228,28 +257,21 @@ export function mendRingAmount(coverage: number): number {
   return coverage <= 0.04 ? 0 : Math.min(1, (coverage - 0.04) / 0.3);
 }
 
-const SIDE_REACH = 4;
+/** Cells round an edge cell whose colors stand for its two sides, and how wide the edge itself is taken to be, to each side. */
+const SIDE_REACH = 6;
+const EDGE_CELLS = 2;
 
 /** Which way each pixel of `rect` goes: 1 the way of the stroke, 0 stays, row by row. */
 export function traceMend(trace: MendTrace): Float32Array {
-  const { photo, rect, path, radius } = trace;
+  const { photo, rect, path, radius, settled } = trace;
   const map = readMap(trace), goes = decide(map, path, radius);
   const { w, h, cell } = map;
   const out = new Float32Array(rect.w * rect.h);
-  // How much of the 3 by 3 round a cell goes: neither none nor all is on the edge.
-  const around = new Float32Array(w * h);
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      let sum = 0;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        const row = Math.min(h - 1, Math.max(0, y + dy)) * w;
-        for (let dx = -1; dx <= 1; dx += 1) sum += goes[row + Math.min(w - 1, Math.max(0, x + dx))]!;
-      }
-      around[y * w + x] = sum / 9;
-    }
-  }
-  const sides = new Float32Array(8);
+  // How much of the square round a cell goes: neither none nor all is on the edge.
+  const around = meanAround(goes, w, h, cell > 2 ? 1 : EDGE_CELLS);
+  const slope = cell > 2 ? 1.6 * cell : 2.2;
   const { data, width } = photo;
+  const near: Sides = { going: [], staying: [] };
   for (let cy = 0; cy < h; cy += 1) {
     const top = Math.max(rect.y, map.y + cy * cell), bottom = Math.min(rect.y + rect.h, map.y + (cy + 1) * cell);
     if (bottom <= top) continue;
@@ -257,27 +279,35 @@ export function traceMend(trace: MendTrace): Float32Array {
       const left = Math.max(rect.x, map.x + cx * cell), right = Math.min(rect.x + rect.w, map.x + (cx + 1) * cell);
       if (right <= left) continue;
       const level = around[cy * w + cx]!;
-      if (level === 0) continue;
-      const trust = level === 1 ? 0 : sideColors(map, around, cx, cy, sides);
+      if (level <= 0) continue;
+      const known = settled && level < 1 && readSides(map, around, cx, cy, near);
       for (let y = top; y < bottom; y += 1) {
         const row = (y - rect.y) * rect.w - rect.x;
-        if (level === 1) { out.fill(1, row + left, row + right); continue; }
+        if (level >= 1) { out.fill(1, row + left, row + right); continue; }
         for (let x = left; x < right; x += 1) {
-          const drawn = Math.min(1, Math.max(0, (levelAt(around, map, x, y) - 0.5) * 3 * cell + 0.5));
-          let value = drawn;
-          if (trust > 0) {
-            const at = (y * width + x) * 4;
-            let along = 0, span = 0;
-            for (let c = 0; c < 3; c += 1) {
-              const across = sides[c]! - sides[c + 4]!;
-              along += (data[at + c]! - sides[c + 4]!) * across;
-              span += across * across;
-            }
-            value += trust * (Math.min(1, Math.max(0, (along / span - 0.08) / 0.84)) - drawn);
-          }
-          out[row + x] = value;
+          const drawn = Math.min(1, Math.max(0, (levelAt(around, map, x, y) - 0.5) * slope + 0.5));
+          out[row + x] = known ? placePixel(data, (y * width + x) * 4, near, drawn) : drawn;
         }
       }
+    }
+  }
+  return out;
+}
+
+function meanAround(goes: Uint8Array, w: number, h: number, reach: number): Float32Array {
+  const across = new Float32Array(w * h), out = new Float32Array(w * h), span = 2 * reach + 1;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      let sum = 0;
+      for (let d = -reach; d <= reach; d += 1) sum += goes[y * w + Math.min(w - 1, Math.max(0, x + d))]!;
+      across[y * w + x] = sum;
+    }
+  }
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      let sum = 0;
+      for (let d = -reach; d <= reach; d += 1) sum += across[Math.min(h - 1, Math.max(0, y + d)) * w + x]!;
+      out[y * w + x] = sum / (span * span);
     }
   }
   return out;
@@ -290,23 +320,44 @@ function levelAt(around: Float32Array, { x: x0, y: y0, w, h, cell }: Map, x: num
   return (around[top * w + left]! * (1 - fx) + around[top * w + right]! * fx) * (1 - fy) + (around[bottom * w + left]! * (1 - fx) + around[bottom * w + right]! * fx) * fy;
 }
 
-/** The mean color on each side of the edge near a cell, and how far to trust them to place a pixel between them. */
-function sideColors({ w, h, mean }: Map, around: Float32Array, cx: number, cy: number, into: Float32Array): number {
-  into.fill(0);
+/** Colors clear of the edge near one of its cells, three values each. */
+interface Sides { readonly going: number[]; readonly staying: number[] }
+
+function readSides({ w, h, mean }: Map, around: Float32Array, cx: number, cy: number, { going, staying }: Sides): boolean {
+  going.length = 0;
+  staying.length = 0;
   for (let y = Math.max(0, cy - SIDE_REACH); y <= Math.min(h - 1, cy + SIDE_REACH); y += 1) {
     for (let x = Math.max(0, cx - SIDE_REACH); x <= Math.min(w - 1, cx + SIDE_REACH); x += 1) {
       const at = y * w + x, level = around[at]!;
-      if (level > 0 && level < 1) continue;
-      const side = level === 1 ? 0 : 4;
-      for (let c = 0; c < 3; c += 1) into[side + c] = into[side + c]! + mean[at * 3 + c]!;
-      into[side + 3] = into[side + 3]! + 1;
+      // A checkerboard of them is enough, and half the work.
+      if ((level > 0 && level < 1) || ((x + y) & 1) === 1) continue;
+      (level >= 1 ? going : staying).push(mean[at * 3]!, mean[at * 3 + 1]!, mean[at * 3 + 2]!);
     }
   }
-  if (into[3] === 0 || into[7] === 0) return 0;
-  let apart = 0;
-  for (let c = 0; c < 3; c += 1) {
-    into[c] = into[c]! / into[3]!; into[c + 4] = into[c + 4]! / into[7]!;
-    apart += (into[c]! - into[c + 4]!) ** 2;
+  return going.length > 0 && staying.length > 0;
+}
+
+/** The color among `colors` nearest to a pixel: its place in the list. */
+function nearestColor(colors: readonly number[], r: number, g: number, b: number): number {
+  let best = 0, distance = Infinity;
+  for (let at = 0; at < colors.length; at += 3) {
+    const own = (colors[at]! - r) ** 2 + (colors[at + 1]! - g) ** 2 + (colors[at + 2]! - b) ** 2;
+    if (own < distance) { distance = own; best = at; }
   }
-  return Math.min(1, Math.max(0, (Math.sqrt(apart) - 14) / 22));
+  return best;
+}
+
+/**
+ * How far a pixel on the edge goes: where its color lies between the nearest color on either side. A photo's edge is a mix
+ * of the two, so the share comes out soft where the photo is soft. Sides that look alike say nothing, and the drawn line stays.
+ */
+function placePixel(data: MendPhoto['data'], at: number, { going, staying }: Sides, drawn: number): number {
+  const r = data[at]!, g = data[at + 1]!, b = data[at + 2]!;
+  const to = nearestColor(going, r, g, b), from = nearestColor(staying, r, g, b);
+  const dr = going[to]! - staying[from]!, dg = going[to + 1]! - staying[from + 1]!, db = going[to + 2]! - staying[from + 2]!;
+  const span = dr * dr + dg * dg + db * db;
+  const trust = Math.min(1, Math.max(0, (Math.sqrt(span) - 12) / 24));
+  if (trust === 0) return drawn;
+  const along = ((r - staying[from]!) * dr + (g - staying[from + 1]!) * dg + (b - staying[from + 2]!) * db) / span;
+  return drawn + trust * (Math.min(1, Math.max(0, (along - 0.06) / 0.88)) - drawn);
 }
