@@ -27,7 +27,7 @@ export function cleanSpeckPatch(plan: SpeckPatchPlan, surround: Uint8Array | Uin
     if (own.mask[p] && surround[at * 4 + 3] === 255) state[at] = FILL_HOLE;
   }
   const image = { width: w, height: h, data: new Uint8ClampedArray(surround) };
-  const filled = fillTexture(image, state, { seed: 1, native }) ?? fillSmooth(image, state, { seed: 1 });
+  const filled = fillTexture(image, state, { seed: 1, native }) ?? fillSmooth(image, state, { seed: 1, native });
   if (!filled) return null;
   const out = new Uint8Array(own.width * own.height * 4);
   for (let v = 0; v < own.height; v += 1) for (let u = 0; u < own.width; u += 1) {
