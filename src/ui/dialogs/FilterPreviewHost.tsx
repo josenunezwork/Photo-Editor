@@ -4,7 +4,7 @@ import { Eye } from 'lucide-react';
 
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { activeLayerOf } from '@/model/Layer';
+import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useOptionalCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
@@ -25,6 +25,7 @@ import { FilterLoupe } from './FilterLoupe';
 import {
   downsamplePreviewRgba,
   drawsPixelMarks,
+  isTooFineForPreview,
   leastPreviewEdge,
   paintPreviewPixels,
   scaleFilterPreviewParams,
@@ -47,7 +48,9 @@ const PHOTO_MAX_EDGE = 2048;
 /** Sizes a drag may preview at on the photo, sharpest first; the settled frame always has the photo's own size on screen. */
 const PHOTO_DRAFT_EDGES = [1280, 960, 640, 448, 320] as const;
 /** Sizes above the screen's own for a filter whose marks would not survive it; the photo's own drawing reduces the result. */
-const PHOTO_MARK_EDGES = [2048, 3072] as const;
+const PHOTO_MARK_EDGES = [1600, 2048, 3072] as const;
+/** The largest picture of the layer read back at once. */
+const READ_MAX_EDGE = 3072;
 /** What one frame of a drag may cost the worker. */
 const PHOTO_DRAFT_BUDGET_MS = 60;
 /** The veil waits this long after Apply, so quick work shows none. */
@@ -83,14 +86,27 @@ function screenEdge(): number {
 
 type LayerSample = NonNullable<ReturnType<NonNullable<CanvasActions['sampleActiveLayerPixels']>>>;
 
-/** The layer reduced to `edge`; 'no room' when the graphics card refused the reduced picture. */
-function sampleLayer(actions: CanvasActions | null, edge: number): LayerSample | 'no room' | null {
+function readLayer(actions: CanvasActions | null, edge: number): LayerSample | 'no room' | null {
   try {
     return actions?.sampleActiveLayerPixels?.(edge) ?? null;
   } catch (error) {
     if (error instanceof TextureRefusedError) return 'no room';
     throw error;
   }
+}
+
+/**
+ * The layer reduced to `edge`; 'no room' when the graphics card refused the reduced picture. The card takes one point per
+ * pixel it returns, so a large photo read straight at a small size turns to grit that no filter made: it is read at half
+ * its size, where a point is the mean of the four pixels it covers, and averaged down from there.
+ */
+function sampleLayer(actions: CanvasActions | null, edge: number): LayerSample | 'no room' | null {
+  const layer = activeLayerOf(useEditorStore.getState().document);
+  const source = layer ? layerSourceSize(layer) : null;
+  const half = source ? Math.min(READ_MAX_EDGE, Math.ceil(Math.max(source.w, source.h) / 2)) : 0;
+  const larger = half > edge ? readLayer(actions, half) : null;
+  if (larger && larger !== 'no room') return { ...larger, pixels: downsamplePreviewRgba(larger.pixels, edge) };
+  return readLayer(actions, edge);
 }
 
 /** A sharper sample there is no room for leaves the one already shown. */
@@ -409,7 +425,9 @@ export function FilterPreviewHost({
       inFlightTierRef.current = nextJob.tier;
       const startedAt = performance.now();
       try {
-        outcome = await host.run({
+        outcome = isTooFineForPreview(nextJob.method, nextJob.values, latestBuffers.sourceLongEdge, previewEdge)
+          ? { data: copy, height: source.height, kind: 'ok' as const, width: source.width }
+          : await host.run({
           coverage,
           identity,
           method: nextJob.method,
@@ -884,7 +902,7 @@ function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, r
     let stopped = false;
     let host: WholeLayerFilterWorkerHost | null = null;
     const draw = async () => {
-      const sampled = actionsRef.current?.sampleActiveLayerPixels?.(SAMPLE_EDGE);
+      const sampled = sampleOrNull(actionsRef.current, SAMPLE_EDGE);
       if (!sampled) return;
       const source = await tileSource(method, sampled, actionsRef.current?.readActiveLayerPixels);
       if (stopped) return;

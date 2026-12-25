@@ -171,7 +171,8 @@ export const WHOLE_LAYER_FILTERS = {
   },
   retinexImage: {
     process: (img, p) => multiScaleRetinex(img, {
-      scales: [15, 80, 250],
+      // A dialog's preview runs on a reduced photo, where the same surround is fewer pixels.
+      scales: [15, 80, 250].map((sigma) => sigma * (typeof p.previewShare === 'number' ? p.previewShare : 1)),
       alpha: numberParam(p, 'alpha'),
       beta: numberParam(p, 'beta'),
       clip: numberParam(p, 'clip'),
