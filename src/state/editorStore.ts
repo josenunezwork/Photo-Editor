@@ -1152,6 +1152,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   ) => void;
   /** False when the path was not added: the person has been told why, and the caller still holds the path. */
   addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => boolean;
+  /** A whole drawing, such as a logo read from an SVG, as one shape layer. */
+  addDrawingLayer: (content: VectorContent, name: string, label: string) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -4155,7 +4157,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
    * transaction (mirrors addTextLayer's two-stage allocation guard).
    */
   const insertVectorLayer = (content: VectorContent, baseName: string, label: string,
-    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }): boolean => {
+    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }, nameIsWhole = false): boolean => {
     const before = get().document;
 
     if (!before) {
@@ -4163,7 +4165,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const whole = createRasterLayer({
-      name: layerName(before, baseName),
+      name: nameIsWhole ? baseName : layerName(before, baseName),
       width: before.width,
       height: before.height,
       parentId: placement ? placement.below.parentId : parentForNewLayer(before),
@@ -7830,6 +7832,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (error instanceof TextureRefusedError) return false;
         throw error;
       }
+    },
+    addDrawingLayer: (drawing, name, label) => {
+      const content = validateVectorContent(drawing);
+      return content !== null && insertVectorLayer(content, name, label, undefined, true);
     },
     addContactShadow: (source, target, shadow) => {
       const state = get();

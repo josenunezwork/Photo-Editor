@@ -458,6 +458,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'place as layer': ['logo', 'add logo', 'insert logo', 'watermark', 'add watermark', 'add image', 'add photo', 'add picture'],
   'close photo': ['close file', 'close tab', 'close image', 'close document', 'close picture'],
   'save project': ['save file', 'save work', 'save my work'],
+  'export svg (.svg)': ['export as svg', 'save as svg', 'vector export', 'export logo'],
   'export photoshop (.psd)': ['export psd', 'export as psd', 'save as psd'],
   'copy to clipboard': ['copy image', 'copy photo', 'copy picture'],
   undo: ['go back', 'undo last step', 'undo last change'],

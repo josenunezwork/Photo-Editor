@@ -385,6 +385,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   exportOpenRaster: LayeredExportAction;
   exportFlattenedOpenRaster: LayeredExportAction;
   exportPhotoshop: LayeredExportAction;
+  exportSvg?: LayeredExportAction;
   exportComposite: (request: ExportRequest) => Promise<void>;
   exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<ExportDeliveryOutcome>;
   /** True when the engine can produce the 16-bit deep-color export (ADR 0017). */

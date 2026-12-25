@@ -41,7 +41,7 @@ import { AddMask, CopyMask, HideAllMask, HideSelectionMask, MaskFromSelection, R
 import { Shapes } from '@/ui/icons/toolIcons';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
-import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { isSupportedImageFile, isSvgFile } from '@/lib/image/imageFileSupport';
 import { nothingOpenableMessage } from '@/ui/canvas/hooks/openImportCopy';
 import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
@@ -265,6 +265,7 @@ function openableDroppedFiles(fileList: FileList | File[]): File[] {
     || isOpenRasterFile(file)
     || isPhotoshopDropCandidate(file)
     || isSupportedImageFile(file)
+    || isSvgFile(file)
   ));
 }
 
@@ -829,6 +830,7 @@ function contextMenuItems(
       disabled: !layer.text,
       disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
     },
+    { label: batchSelection ? `Copy ${selectedLayerCountLabel} as SVG` : 'Copy as SVG', action: 'copy-svg' },
     {
       label: 'Copy Text SVG',
       action: 'copy-text-svg',
@@ -988,6 +990,7 @@ function contextMenuItems(
     : [];
   const vectorItems = layer.vector ? take('rasterize-vector') : [];
   const handoff = [
+    ...(layer.vector || (batchSelection && layer.text) ? take('copy-svg') : []),
     ...take('copy-layer-css', 'copy-layer-html', 'copy-layer-html-css'),
     ...(layer.text
       ? take('copy-text-content', 'copy-text-css', 'copy-text-html', 'copy-text-html-css', 'copy-text-svg')
@@ -2383,6 +2386,19 @@ export function LayersPanel() {
       });
   };
 
+  const copyLayersAsSvg = (layer: Layer) => {
+    const state = useEditorStore.getState();
+    if (!state.document) return;
+    const source = state.document;
+    const chosen = state.selectedLayerIds.includes(layer.id) ? state.selectedLayerIds : [layer.id];
+    void import('@/lib/project/svgCopy')
+      .then(({ copyLayersAsSvg: copy }) => copy(source, new Set(chosen)))
+      .then((notice) => actions?.showToast(notice, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy as SVG.'), 'error');
+      });
+  };
+
   const copyLayerHandoff = (layer: Layer, format: LayerClipboardFormat) => {
     const payload = layerClipboardPayload(format, layer);
 
@@ -2516,6 +2532,7 @@ export function LayersPanel() {
     if (action === 'copy-text-html') copyTextLayer(layer, 'html');
     if (action === 'copy-text-html-css') copyTextLayer(layer, 'html-css');
     if (action === 'copy-text-svg') copyTextLayer(layer, 'svg');
+    if (action === 'copy-svg') copyLayersAsSvg(layer);
     const colorLabel = layerColorFromAction(action);
     if (colorLabel) setLayerColorLabel(layer.id, colorLabel);
     if (action === 'mask-white') addLayerMask('white');

@@ -639,12 +639,27 @@ skipped, and per-document version history is excluded by design. Bounds are 5,00
 documents, 512 MiB per expanded entry, and 64 GiB in all.
 See the Projects chapter for the full workflow.
 
+## SVG drawings
+
+Open, drop, place or paste an SVG, such as a shop's logo, and it comes in as one **shape layer**: scale it to any size and
+it is drawn again, sharp. It is saved with the project, its colors and outlines can be edited like any shape's, and
+**Rasterize** makes it pixels. Pasted SVG text works too. Opened on its own, its longest edge is at least 2000 pixels.
+
+A drawing that shapes cannot hold (words that are not outlines, pictures inside, masks, filters, patterns) comes in as a
+picture instead, at 2048 pixels or more, and a message says why. In the drawing program, turn words into outlines and save again to
+keep it sharp.
+
+An SVG with a script or a web page inside, or one that needs a file from outside, is refused, and so is one above 4 MB.
+Nothing in an SVG is ever run or fetched.
+
+**File ▸ Export Layered File ▸ Export SVG (.svg)** writes one: see [Saving and Export](saving-and-export.md#export-svg-svg).
+
 ## Opening flat images
 
 The editor opens PNG, JPEG, WebP, GIF (first frame), BMP, AVIF, TIFF and HEIC/HEIF files. TIFF uses
 the editor's own decoder; BigTIFF is not supported. HEIC photos need an internet connection the first
-time, to fetch the decoder; the photo itself is decoded on this device. SVG, PDF, `.ai` and `.eps`
-files do not open: export them as PNG first. Folder scans see names only, so they find the types above
+time, to fetch the decoder; the photo itself is decoded on this device. PDF, `.ai` and `.eps`
+files do not open: export them as PNG first. SVG has [its own way in](#svg-drawings). Folder scans see names only, so they find the types above
 plus the project formats.
 
 On open the app:
@@ -898,7 +913,7 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 ## What can go wrong
 
 **"“`<name>`” is not a kind of file the editor opens. The file is unchanged. …"** — The message ends with
-the types that do open. A camera RAW the editor does not read ([Camera RAW](#camera-raw)), GIMP `.xcf` and drawings (SVG, PDF) each get their own sentence instead.
+the types that do open. A camera RAW the editor does not read ([Camera RAW](#camera-raw)), GIMP `.xcf` and pages (PDF, `.ai`) each get their own sentence instead.
 
 **"“`<name>`” is empty (0 bytes), so there is nothing to open. …"** — Usually a download or copy that never
 finished. Fetch the file again.

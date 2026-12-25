@@ -27,6 +27,7 @@ reached disk, so the app names the destination in its success message.
 | The fastest possible flattened PNG | **File ▸ Quick Export PNG** | No |
 | To hand layers to GIMP, Krita, MyPaint | **File ▸ Export Layered File ▸ Export OpenRaster (.ora)…** (Pro menu; Search Commands in Essentials) | Approximated |
 | To hand layers to Photoshop | **File ▸ Export Layered File ▸ Export Photoshop (.psd)…** (Pro menu; Search Commands in Essentials) | Approximated |
+| Shapes and text that stay sharp in a drawing program or on a web page | **File ▸ Export Layered File ▸ Export SVG (.svg)…** (Pro menu; Search Commands in Essentials) | Shapes and text |
 | Exact appearance, editability not needed, but in `.ora` | **File ▸ Export Layered File ▸ Export OpenRaster — Flattened (.ora)…** | No — one raster layer |
 | To paste into another app right now | **Search Commands (Cmd+K) → Copy to Clipboard** (PNG) | No |
 | To move a whole Library project to another device | Project Hub ▸ project ▸ **Project options ▸ Back Up Project…** (`.gimpshoproj`) | Per document |
@@ -784,6 +785,19 @@ PSD export is memory-bounded before it starts. A document estimated to need more
 memory is refused up front with a message that names the estimate, the limit, and the
 remedy: *"Use a smaller canvas or fewer layers, then try again."* A finished file
 above 512 MB is likewise refused rather than handed over.
+
+### Export SVG (.svg)
+
+Shape and text layers are written as shapes and text: arrows, gradients, dashed and inside or outside strokes, turned and
+see-through layers, and groups. Pixel layers go in as pictures. **Only the selected layers** writes just those, cut to what
+they show.
+
+What SVG cannot say is drawn into a picture, so the file looks the same, and the report names it before you download: layers with
+masks, styles, adjustments, perspective or clipping, and blend modes together with everything below them. It also names the fonts
+another computer needs, and see-through layers, whose tone shifts because other programs mix colors differently.
+
+**Copy as SVG**, in a shape layer's row menu under **Copy as Code**, puts the same shapes on the clipboard, without
+masks, styles, adjustments or pixel layers.
 
 ## Flattened snapshots
 
