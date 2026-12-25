@@ -27,7 +27,7 @@ import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { registerPendingFullResolutionUpgrade, awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { layerContentBounds, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
-import { photoMaskTarget } from '@/lib/selection/photoLayers';
+import { layerShowsInSelection, photoMaskTarget } from '@/lib/selection/photoLayers';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import type { LayerResourceBridge as LayerResourceBridge2 } from './layerResourceBridge';
 import {
@@ -1130,6 +1130,22 @@ describe('editorStore.backgroundReplacement', () => {
       expect(useEditorStore.getState().selectedLayerIds).toEqual(before.selectedLayerIds);
       expect(bridge.disposeLayer).toHaveBeenCalledWith(group!.id);
       expect(photoMaskTarget({ ...source, layers: source.layers.map((layer) => ({ ...layer, visible: false })) }, subject, 'Photo', () => false).status).toBe('none');
+    } finally {
+      setLayerAlphaReader(null);
+      setLayerPixelBoundsReader(null);
+    }
+  });
+
+  it('finds a thin frame in a selection it runs through, though it hugs the edge of its own paint', () => {
+    const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: 1600, height: 1000 });
+    const document = createDocument({ name: 'Framed', width: 1600, height: 1000, layers: [photo, { ...photo, id: 'frame', name: 'Frame' }] });
+    const box = (left: number, top: number, right: number, bottom: number) => createSelectionFromMask(1600, 1000, Float32Array.from({ length: 1_600_000 },
+      (_, at) => Number(at % 1600 >= left && at % 1600 < right && at / 1600 >= top && at / 1600 < bottom)));
+    setLayerAlphaReader((layer, { x, y }, reach) => Number(layer.id === 'photo' || Math.min(x, y, 1600 - x, 1000 - y) - reach < 6));
+    setLayerPixelBoundsReader(() => ({ x: 0, y: 0, w: 1600, h: 1000 }));
+    try {
+      expect(layerShowsInSelection(document, 'frame', box(0, 0, 700, 500))).toBe(true);
+      expect(layerShowsInSelection(document, 'frame', box(100, 100, 1500, 900))).toBe(false);
     } finally {
       setLayerAlphaReader(null);
       setLayerPixelBoundsReader(null);
