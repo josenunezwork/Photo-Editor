@@ -4,6 +4,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createAdjustmentLayer } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
 import { QUICK_EXPORT_PRESETS, saveLastExportPreset } from '@/lib/export/quickPresets';
 import type { CanvasActions, InteractiveExportRequest } from '@/ui/canvas/CanvasActionsContext';
 import { runQuickExport } from './quickExport';
@@ -22,6 +23,17 @@ describe('Quick Export', () => {
     const actions = actionsFor(vi.fn().mockRejectedValue(new Error('GPU texture failed at /private/cache')));
     await runQuickExport(actions, vi.fn());
     expect(actions.showToast).toHaveBeenLastCalledWith(QUICK_EXPORT_COPY.failed, 'error', undefined, undefined, expect.objectContaining({ operation: expect.any(String) }));
+  });
+  it('goes on as PNG in one click when the photo cannot be saved as WebP', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(2, 2, 'Photo'));
+    saveLastExportPreset(QUICK_EXPORT_PRESETS.find(({ format }) => format === 'webp')!);
+    const exporter = vi.fn().mockResolvedValue({ status: 'not-requested', fileName: 'Photo.webp', reason: EXPORT_DELIVERY_COPY.webpNotLoaded });
+    const actions = actionsFor(exporter);
+    await runQuickExport(actions, vi.fn());
+    const [message, , action] = vi.mocked(actions.showToast).mock.lastCall!;
+    expect([message, action?.label]).toEqual([EXPORT_DELIVERY_COPY.webpNotLoaded, QUICK_EXPORT_COPY.saveAs.png]);
+    void action!.run();
+    expect(exporter.mock.calls.map(([request]) => (request as InteractiveExportRequest).format)).toEqual(['webp', 'png']);
   });
   it('opens settings when no successful export has been saved', async () => {
     const actions = actionsFor(), open = vi.fn();

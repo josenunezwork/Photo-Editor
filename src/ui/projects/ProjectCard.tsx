@@ -612,9 +612,11 @@ export function ProjectCard({
     </span>
   ) : null;
 
+  // A card holds four rows of its grid (cover, name, dates and stages, what waits), so a name of two lines keeps the lines of
+  // the cards beside it level.
   return (
     <div
-      className={row ? 'group relative flex min-h-12 items-center gap-x-4 rounded px-2 hover:bg-hover' : 'group relative overflow-visible rounded'}
+      className={row ? 'group relative flex min-h-12 items-center gap-x-4 rounded px-2 hover:bg-hover' : 'group relative row-span-4 grid grid-cols-1 grid-rows-subgrid gap-y-0 overflow-visible rounded'}
       data-project-card-drop={dropActive ? 'true' : undefined}
       data-ingest-progress={addingProgress ? `${addingProgress.done}/${addingProgress.total}` : undefined}
       data-ingest-phase={shownIngestPhase ?? undefined}
@@ -630,7 +632,7 @@ export function ProjectCard({
     >
       <button
         aria-pressed={selection?.on}
-        className={row ? 'focus-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded text-left' : 'focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left'}
+        className={row ? 'focus-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded text-left' : 'focus-ring focus-visible:!outline-offset-2 row-span-3 grid w-full grid-cols-1 grid-rows-subgrid rounded-floating text-left'}
         data-project-card={project.id}
         onClick={(event) => { if (selection) selection.onToggle(event.shiftKey); else onOpen(project.id); }}
         onFocus={onOpenIntent}
@@ -669,19 +671,19 @@ export function ProjectCard({
           )}
           {mark ? <span className="absolute left-2 top-2">{mark}</span> : null}
         </div>
-        <div className="flex w-full min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
-          <div className="flex items-center gap-1.5">
-            {marks}
-            <span
-              className="min-w-0 truncate text-[13px] font-medium text-primary"
-              data-project-card-name={project.id}
-              title={project.name}
-            >
-              {project.name}
-            </span>
-            {/* Sync-badge slot: hosted + backup-enabled projects only; plain cards stay clean. */}
-            <ProjectCardSyncBadge project={project} />
-          </div>
+        <div className="flex min-w-0 items-start gap-1.5 px-1 pt-2">
+          <span className="flex h-[18px] shrink-0 items-center gap-1.5 empty:hidden">{marks}</span>
+          <span
+            className="line-clamp-2 min-w-0 break-words text-[13px] font-medium leading-[18px] text-primary"
+            data-project-card-name={project.id}
+            title={project.name}
+          >
+            {project.name}
+          </span>
+          {/* Sync-badge slot: hosted + backup-enabled projects only; plain cards stay clean. */}
+          <span className="flex h-[18px] shrink-0 items-center empty:hidden"><ProjectCardSyncBadge project={project} /></span>
+        </div>
+        <div className="flex min-w-0 flex-col gap-1 px-1 pb-2 pt-1">
           {/* "9 photos · Edited 2 hours ago · Exported" is wider than a 184 px card: an exported line wraps rather than clip the word it was added to say. */}
           <p className={`numeric text-[11px] text-secondary ${hubStatus && exportedMark ? 'break-words' : 'truncate'}`} data-project-card-meta={project.id}
             title={PROJECT_CARD_COPY.cardDates(project.updatedAt, project.createdAt)}>

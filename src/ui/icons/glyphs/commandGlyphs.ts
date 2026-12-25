@@ -80,6 +80,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.layer.toggle-only-this-layer': g.ShowOnlyThis,
   'editor.layer.rasterize-text-layer': g.Rasterize,
   'editor.layer.rasterize-vector-layer': g.Rasterize,
+  'editor.layer.rasterize-smart-object': g.Rasterize,
   'editor.layer.add-contact-shadow': g.ContactShadow,
   'editor.layer.center-layer-in-canvas': g.CenterOnCanvas,
   'editor.layer.center-text-in-canvas': g.CenterOnCanvas,

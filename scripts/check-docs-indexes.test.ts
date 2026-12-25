@@ -132,7 +132,7 @@ describe('documentation indexes', () => {
 
   it('reports and names glossary paths that do not exist', async () => {
     const missing = await missingGlossaryPaths(repoRoot, [
-      'docs/manual/agent-run.md',
+      'docs/manual/ask.md',
       'src/lib/automation/recipe/',
       'src/lib/automation/not-a-real-area/',
       'docs/manual/not-a-real-chapter.md',
