@@ -5,7 +5,7 @@
  * that adding a tool is one edit. Spread across separate label records, shortcut tables and
  * `Set<ToolId>` literals they drift silently: a label record disagreeing with its twin publishes
  * two names for one tool, and a shortcut table entry no dispatch branch honours publishes a key
- * that does nothing. `.codex/imp53-tool-registry.md` has the eleven places this replaced.
+ * that does nothing.
  *
  * Behaviour (pointer handling, cursor branches, Tool Options controls) deliberately stays with the
  * interaction layer: that is real per-tool code, not duplication.

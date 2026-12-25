@@ -660,7 +660,7 @@ def cases(root, paths, photos=PHOTOS, *, perspective=False, default_route=False)
 
 # ---------------------------------------------------------------------------
 # Opt-in gap families (--gaps). Separate bank id and manifest; the default bank,
-# its seeds and its packets are untouched. Pre-registered in docs/engine-loop/blend-truth.md.
+# its seeds and its packets are untouched. The families were fixed before the bank ran.
 # ---------------------------------------------------------------------------
 GAP_FAMILIES = ("layer-paste-crossscene", "studio-softedge", "studio-softbase")
 GAPS_BANK = "bank-gaps-v1"

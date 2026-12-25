@@ -56,6 +56,11 @@ export interface PickObjectAtPointOptions {
    */
   readonly selector?: { readonly mode: 'click' | 'stroke'; readonly points: readonly AskAreaPoint[] };
   /**
+   * The mark an earlier click made. A click that finds the same thing again takes all of it: the whole sofa when the
+   * mark is one half (askAreaWholeThing.ts).
+   */
+  readonly again?: Float32Array | null;
+  /**
    * With a selector and a pixel reader, the quick pick runs beside the selector and its mask is handed here as soon
    * as it is ready, while the selector is still working (a download or an encode). The answer this pick returns is
    * the same as without it: the selector's mask when there is one, else the quick pick's.
@@ -319,6 +324,20 @@ async function checkWithPhoto(options: PickObjectAtPointOptions, mask: Float32Ar
   }
 }
 
+/** All of the thing a second click was made on, or `found`, the click's own answer, when there is no more of it. */
+async function wholeOnSecondClick(options: PickObjectAtPointOptions, found: Float32Array): Promise<Float32Array> {
+  const { again, sampleKey } = options;
+  if (!again || !sampleKey || typeof options.sample !== 'function') return found;
+  try {
+    const { askAreaWholeThing } = await import('./askAreaWholeThing');
+    const pixels = options.sample();
+    const whole = pixels && await askAreaWholeThing({ ...options, found, mark: again, pixels, sampleKey });
+    return whole ? noteAskAreaModelObject(whole) : found;
+  } catch {
+    return found;
+  }
+}
+
 /** The on-device selector's mask, or null for "use the quick pick". Never throws. */
 async function selectWithModel(options: PickObjectAtPointOptions, selector: NonNullable<PickObjectAtPointOptions['selector']>, onRefused: () => void): Promise<Float32Array | null> {
   const token = {};
@@ -364,7 +383,7 @@ async function selectWithModel(options: PickObjectAtPointOptions, selector: NonN
     }
     // Background cleared between two things (a strip of table between a spoon and a mug) can leave them apart: the
     // mark is cut to the clicked one again.
-    return noteAskAreaModelObject(checked === mask ? checked : keepClickedAskAreaPart(checked, options.docWidth, options.docHeight, click).mask);
+    return await wholeOnSecondClick(options, noteAskAreaModelObject(checked === mask ? checked : keepClickedAskAreaPart(checked, options.docWidth, options.docHeight, click).mask));
   } catch {
     return null;
   } finally {

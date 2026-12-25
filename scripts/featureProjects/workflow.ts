@@ -6,7 +6,7 @@ One target per invocation. Local Node 24 and the exact reviewed native editor de
 Preparation requires native UI review; it never approves a target or publishes a client file.
 Only a matching installed Arial Bold face is admitted; supplied font binaries are never packaged.
 Every output directory must be new, outside Git, with an existing parent. No overwrite/resume.
-One target per invocation. Native heroKeepClear cases remain held; no bulk handoff claim. See docs/FEATURE_PROJECTS.md.`;
+One target per invocation. Native heroKeepClear cases remain held; no bulk handoff claim. See docs/BATCH_TOOLS.md.`;
 export interface Options { command: 'prepare' | 'verify'; work: string; approval: string; digest: string; select: string; face: string; url: string; backend: Backend; out: string }
 export function parseArgs(args: string[]): Options {
   const [command, ...rest] = args;

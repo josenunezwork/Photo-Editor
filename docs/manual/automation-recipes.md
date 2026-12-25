@@ -515,7 +515,7 @@ downloadable from the panel.
 
 Field limits enforced by validation:
 
-- `text.fontSize` must be a finite number between **6 and 400**.
+- `text.fontSize` must be a finite number between **6 and 2000**, as in the editor.
 - `text.position.x` / `.y` must be finite pixel coordinates between **0 and 16383**.
 - `text.align` must be `left`, `center`, or `right`.
 - `export.format` must be `png`, `jpeg`, or `webp`.
@@ -903,7 +903,7 @@ drift, or criteria drift shows **Batch Treatment Scope · Unavailable** with no 
 jobs that never stored a scope show nothing. For a scope-bearing job, **Technical Details** also
 hides the dedupe key, plan fingerprint, and unverified planner fingerprint, and the visible name is
 a plain recipe name. This display-only check never changes the frozen attachments, reviewed recipe,
-or any execution authority; see [AI & Automation](ai-and-automation.md#batch-treatment-the-guided-path).
+or any execution authority.
 
 ### Cross-tab coordination is required
 

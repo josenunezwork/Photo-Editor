@@ -1,14 +1,17 @@
 {
-  "base": "7ba3d64ed50d146da8aa6ef6ed50fcaf665c8cc458bf06a594275ed121aa7691",
-  "result": "3b27056f3acc00289a35741e33ad7e5ea71732b6f7247ca066c23855705219e1",
+  "base": "1fba2195a9bd2e960153e6c27a1be7e9b409cb593cb057337567cf4de3e7d760",
+  "result": "b6c1faadb95072b8fe2b9c667d66748ed3fd1f9c19382d7ec4f57d79b5141634",
   "declarations": [
     {
-      "lane": "mb-u5-fixkernels",
+      "lane": "mb-u5-docscut",
       "files": [
-        "src/engine/ops/registry.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+        "src/lib/automation/core/modelOperationRanges.ts",
+        "src/lib/marketplace/qualification.ts",
+        "src/lib/segmentation/sam31Protocol.ts"
       ],
       "kind": "equivalent",
-      "reason": "Ripple, Waves and Comic gain a hidden versioned setting that only a node a person adds now carries, and Oil Paint's Radius may go up to 16 instead of 6. The CPU renderer a method or a prepared photo is drawn with refuses all four operations (cpuAdjustmentOps.ts), and a stored node without the setting, or with a radius up to 6, keeps the older rule bit for bit: the oilPaintAlpha and stylizeAlpha browser tests compare Oil Paint and Comic with the older shader text, and Ripple and Waves only gain one line that is off without the setting. No saved Look, prepared photo or hold comes out differently."
+      "reason": "Comments only: each lost a pointer to a work order or diary page that left the repo. The syntax trees of the four files were compared with main, comments left out, and every leaf is equal, so no saved Look, limit or qualification can come out differently."
     }
   ]
 }

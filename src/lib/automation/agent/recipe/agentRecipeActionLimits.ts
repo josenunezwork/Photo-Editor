@@ -6,7 +6,7 @@ export const AGENT_RECIPE_ACTION_LIMITS_V1 = Object.freeze({
   maxEstimatedGpuBytes: 1_073_741_824,
   maxTextCharacters: 1_024,
   minFontSize: 6,
-  maxFontSize: 400,
+  maxFontSize: 2_000,
   minFontWeight: 1,
   maxFontWeight: 1_000,
   minFontStretch: 50,

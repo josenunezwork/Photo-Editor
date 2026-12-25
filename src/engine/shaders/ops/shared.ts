@@ -9,8 +9,8 @@
  * un-premultiplied exactly once with the repo's `> 0.000001` guard
  * (`mix_straight_alpha` in `shaders/common.ts`, `regionalGaussianBlur.ts`).
  *
- * Two exact cases are returned unmodified rather than routed through premultiply/divide, matching
- * the endpoint convention recorded in `.codex/gr1-grade-to-a.md`:
+ * Two exact cases are returned unmodified rather than routed through premultiply/divide, so that
+ * neither can lose the original's exact value:
  *  - **Uniform tap coverage.** When all four alphas are equal, alpha factors out of the weights and
  *    the premultiplied and straight forms are algebraically the same value. Taking the straight
  *    path there keeps fully opaque input — the overwhelming majority of real documents — bit-for-bit

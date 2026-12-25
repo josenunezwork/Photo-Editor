@@ -94,7 +94,7 @@ export type AgentProposalStrengthReleaseFamilyV1 =
  *   across exactly the sealed index — plus the run loop's own `planActionId`
  *   record of which plan card it approved. Step OBJECTS cannot be compared
  *   across that gap: `freezeState` clones every step on approval and on every
- *   advance. See the CR3c deviations in `.codex/cr3-the-handle.md`.
+ *   advance.
  * - `unplanned-keyless` — CR3d / ADR 0069, stated in full at
  *   `AgentProposalStrengthReleaseUnplannedAuthorityV1` below: no plan step at
  *   all, so it seals no plan, states no cursor, and carries no field beyond its

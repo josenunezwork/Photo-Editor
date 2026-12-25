@@ -17,6 +17,7 @@
   ],
   "allowed": {
     "@jsquash/jpeg": "mozjpeg's JPEG WASM codecs: CLI/Method source decoder (libjpeg accurate IDCT, ~4x faster than jpeg-js) and lazy high-compression JPEG encoder (`mozjpegEncode.ts`, loaded only when high-compression mode is chosen, never in boot bytes).",
+    "@jsquash/webp": "libwebp's WebP encoder as WASM, for exports in a browser whose canvas cannot write WebP (Safari); fetched only there, on first use (`webpEncode.ts`).",
     "@litertjs/core": "On-device (WebGPU/Wasm) model runtime for local segmentation; keeps inference in the browser.",
     "@radix-ui/react-context-menu": "Accessible context menus for the editor UI.",
     "@radix-ui/react-dialog": "Accessible modal dialogs.",

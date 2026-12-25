@@ -30,7 +30,7 @@ export const USAGE = `studio:proof prepare [--retouch] --input APPROVED_FOLDER -
 studio:proof collect --proof PROOF_ROOT --decisions RETURNED.json --input ORIGINALS --out NEW_COLLECTION_ROOT
 studio:proof verify --proof PROOF_ROOT --input ORIGINALS [--collection COLLECTION_ROOT]
 Send only PROOF_ROOT/client/. Open client/index.html offline. Return the downloaded decisions-<edition>.json.
-All output directories must be new. See docs/CLIENT_SELECTS.md.`;
+All output directories must be new. See docs/BATCH_TOOLS.md.`;
 export const CLI_COPY = {
   prepared: (count: number, edition: string): string => `Prepared ${countNoun(count, 'photo')}. Send only the client/ subfolder. Edition: ${edition}`,
   collected: (approved: number, pending: number): string => `Collected ${countNoun(approved, 'approved original')}; ${countNoun(pending, 'undecided photo')} remain pending.`,

@@ -4,14 +4,13 @@ import type { AgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustmen
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
 /**
- * CR7 Cut 1 (`.codex/cr7-circle-it.md` § 3.2) — the inert plan a reviewed-region
- * adjustment compiles to.
+ * The inert plan a reviewed-region adjustment compiles to.
  *
  * This module builds and recognises one typed shape and nothing else. It
  * imports no executor, mints no capability, and touches no store: a plan is a
  * *routing* artifact that lets the policy tell this exact composite apart from
  * arbitrary spatial text while a preview is being prepared. It is not proof
- * that anybody approved anything, and § 3.2's `runSource` fence exists
+ * that anybody approved anything, and the `runSource` fence exists
  * precisely so that the marker below can never be the whole gate.
  *
  * The serializable half carries correlation facts and a digest — never

@@ -49,6 +49,8 @@ const COLOUR_SPREAD = 0.025, LIGHT_SPREAD = 0.25;
 const SMALL_SPOT_SHARE = 0.03;
 /** From this tone (sRGB luma) a neutral spot is light and takes no paint at all; a tinted one takes less and less, down to none at WHITE. */
 const LIGHT = 242, WHITE = 250;
+/** The core of a glint is brighter than this; four pixels near LIGHT make one. */
+const CORE = 226;
 /** A glint has the finish on this much of its border; the shine on a mug's coffee has the coffee along one side. */
 const GLINT_WITHIN = 0.85;
 
@@ -230,9 +232,10 @@ export function markedPaintCoverage(
       const l = x > 0 ? 1 : 0, r = x < w - 1 ? 1 : 0;
       const sr = (red[i - up - l]! + red[i - up]! + red[i - up + r]! + red[i - l]! + red[i]! + red[i + r]! + red[i + down - l]! + red[i + down]! + red[i + down + r]!) / 9;
       const sb = (blue[i - up - l]! + blue[i - up]! + blue[i - up + r]! + blue[i - l]! + blue[i]! + blue[i + r]! + blue[i + down - l]! + blue[i + down]! + blue[i + down + r]!) / 9;
-      const readable = Math.max(step(DARK_FROM, DARK_TO, luma[i]!), step(DULL, 2.5 * DULL, dull[i]!));
-      cover[i] = step(FAINT, PLAIN, along(sr, sb)) * readable * (1 - step(LIGHT, WHITE, luma[i]!)) * hue[i]! / 255;
-      const weak = sr * sr + sb * sb < 0.25 * strength || readable < 0.8;
+      // Nearly readable and nearly the hue are full paint: a share less, pixel by pixel, is pepper in the shade of a cloth.
+      const readable = Math.min(1, 1.25 * Math.max(step(DARK_FROM, DARK_TO, luma[i]!), step(DULL, 2.5 * DULL, dull[i]!)));
+      cover[i] = step(FAINT, PLAIN, along(sr, sb)) * readable * (1 - step(LIGHT, WHITE, luma[i]!)) * Math.min(1, hue[i]! / 128);
+      const weak = sr * sr + sb * sb < 0.25 * strength || readable < 1;
       if (inside[i]! < 128 || !kin[i] || !weak && hue[i]! >= 128) continue;
       if (!weak) patches[i] = 1;
       else if (luma[i]! < finishLuma) shades[i] = 1;
@@ -241,20 +244,29 @@ export function markedPaintCoverage(
   }
   // Light on the finish lies within it. A pale spot beside another part (the shine on the coffee) belongs to that part.
   const small = Math.max(12, area * SMALL_SPOT_SHARE);
-  const spots = (set: Uint8Array, judge: (i: number, within: number, pixels: number) => void): void => {
+  const spots = (set: Uint8Array, judge: (i: number, within: number, pixels: number, core: number) => void): void => {
     const { labels, components } = labelComponents(set, w, h);
-    const around = new Int32Array(components.length + 1), within = new Int32Array(components.length + 1);
+    const around = new Int32Array(components.length + 1), within = new Int32Array(components.length + 1), core = new Float32Array(components.length + 1);
     for (let i = w; i < size - w; i++) {
       const label = labels[i]!;
       if (label === 0) continue;
+      core[label]! += step(CORE, LIGHT, luma[i]!);
       for (const j of [i - 1, i + 1, i - w, i + w]) if (labels[j] === 0 && inside[j]! >= 128) { around[label]! += 1; if (cover[j]! >= 0.5) within[label]! += 1; }
     }
-    for (let i = 0; i < size; i++) if (labels[i]! > 0) judge(i, within[labels[i]!]! / Math.max(1, around[labels[i]!]!), components[labels[i]! - 1]!.pixels);
+    for (let i = 0; i < size; i++) {
+      const label = labels[i]!;
+      if (label > 0) judge(i, within[label]! / Math.max(1, around[label]!), components[label - 1]!.pixels, core[label]!);
+    }
   };
   spots(patches, (i, within, pixels) => { if (within >= GLINT_WITHIN && pixels <= small) cover[i] = 1; });
   spots(shades, (i, within, pixels) => { if (within >= 0.7 && pixels <= small) cover[i] = 1; });
   spots(pale, (i, within, pixels) => { if (within < 0.7 && pixels <= small) cover[i] = 0; });
-  spots(glints, (i, within, pixels) => { if (within >= GLINT_WITHIN && pixels <= small) cover[i] = Math.max(cover[i]!, 1 - step(litLuma * 1.1, LIGHT, luma[i]!)); });
+  // A glint has a bright core and fades out from it; a pale fleck of a pale cloth has none and takes the paint.
+  spots(glints, (i, within, pixels, core) => {
+    if (within < GLINT_WITHIN || pixels > small) return;
+    const from = CORE + (litLuma * 1.1 - CORE) * Math.min(1, core / 4);
+    cover[i] = Math.max(cover[i]!, 1 - step(from, LIGHT, luma[i]!));
+  });
 
   // The edge: a band along the outline of the mark and the pieces it missed, judged by the photo.
   const band = new Uint8Array(size);

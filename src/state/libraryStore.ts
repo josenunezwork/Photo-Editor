@@ -84,7 +84,7 @@ import type {
   RecentAsset,
   SnapshotFidelity,
 } from '@/lib/library/types';
-import { clearProjectChanges, recordedWrite } from './projectUndoStack';
+import { clearProjectChanges, recordedWrite, recordProjectRemoval } from './projectUndoStack';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -441,8 +441,11 @@ interface LibraryState {
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
   /** Appends several refs in one write (imports); all or nothing; rejects when the project is gone. */
   addDocumentsToProject: (projectId: string, refs: readonly LibraryDocumentRef[]) => Promise<void>;
-  /** Removes a document ref and returns the native result after cache publication. */
-  removeDocumentFromProject: (projectId: string, documentId: string, guard?: ProjectDocumentRemovalGuard) => Promise<ProjectMutationResult>;
+  /**
+   * Removes a document ref and returns the native result after cache publication. `ownCopy`: a copy the app itself added
+   * a moment ago and takes out again, which is no step of the person's.
+   */
+  removeDocumentFromProject: (projectId: string, documentId: string, guard?: ProjectDocumentRemovalGuard, ownCopy?: boolean) => Promise<ProjectMutationResult>;
   /** Removes document refs in bounded IDB transactions (25 per chunk) with identical tile-unreference and guard checks. */
   removeDocumentsFromProject: (
     projectId: string,
@@ -1257,10 +1260,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     askToKeepProjectsAfterSave();
   },
 
-  removeDocumentFromProject: async (projectId, documentId, guard) => {
+  removeDocumentFromProject: async (projectId, documentId, guard, ownCopy = false) => {
     const now = Date.now();
     const result = await removeProjectDocumentWithTileIntegrity(projectId, documentId, now, now, guard);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    if (result.status === 'changed' && !ownCopy) recordProjectRemoval(result.project, [documentId]);
     return result;
   },
 
@@ -1292,6 +1296,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       }
       latestProject = result.project;
       if (result.removedIds.length > 0) removedIds.push(...result.removedIds);
+      recordProjectRemoval(result.project, result.removedIds);
       options?.onProgress?.(processed, uniqueIds.length);
     }
     if (!latestProject) {

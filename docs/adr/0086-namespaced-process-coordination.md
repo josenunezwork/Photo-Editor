@@ -3,7 +3,7 @@
 ## Status
 
 Accepted for implementation, 2026-09-09. Assigned to NS1 by the owner and the committed
-[NS1 specification](../../.codex/ns1-namespaced-process-globals.md) at `ab460edf`.
+NS1 specification (`.codex/ns1-namespaced-process-globals.md`) at `ab460edf`.
 The local and concurrent PAR1 ADR directories and index were checked before claiming 0086;
 neither contained an 0086 record. No sibling may reuse this number.
 

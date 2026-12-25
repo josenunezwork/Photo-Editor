@@ -10,8 +10,7 @@
  * boundary moves parse/execute off the boot path without making any dialog
  * feel lazy in the user-visible sense. `ExportDialog` is deliberately NOT
  * here: it has carried its own lazy boundary since IMP13 Lane B and keeps it.
- * See `.codex/imp19-f-boot-set-tuning.md` (F2) and the `lazyEditorChrome.ts`
- * exemplar this barrel copies.
+ * This barrel copies `lazyEditorChrome.ts`.
  *
  * u-raredialogs: About, Preferences and the handoff fallback are NOT here either. No offline path needs them, and
  * this chunk is install-precached and idle-warmed, so MenuBar imports each directly from the first-use

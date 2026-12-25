@@ -523,7 +523,7 @@
                       "fontSize": {
                         "type": "number",
                         "minimum": 6,
-                        "maximum": 400
+                        "maximum": 2000
                       },
                       "italic": {
                         "type": "boolean"
@@ -1140,7 +1140,7 @@
                               "fontSize": {
                                 "type": "number",
                                 "minimum": 6,
-                                "maximum": 400
+                                "maximum": 2000
                               },
                               "italic": {
                                 "type": "boolean"
@@ -1734,7 +1734,7 @@
                               "fontSize": {
                                 "type": "number",
                                 "minimum": 6,
-                                "maximum": 400
+                                "maximum": 2000
                               },
                               "italic": {
                                 "type": "boolean"
@@ -3936,7 +3936,7 @@
                                       "fontSize": {
                                         "type": "number",
                                         "minimum": 6,
-                                        "maximum": 400
+                                        "maximum": 2000
                                       },
                                       "italic": {
                                         "type": "boolean"
@@ -5169,7 +5169,7 @@
                                       "fontSize": {
                                         "type": "number",
                                         "minimum": 6,
-                                        "maximum": 400
+                                        "maximum": 2000
                                       },
                                       "italic": {
                                         "type": "boolean"
@@ -5776,7 +5776,7 @@
                                       "fontSize": {
                                         "type": "number",
                                         "minimum": 6,
-                                        "maximum": 400
+                                        "maximum": 2000
                                       },
                                       "italic": {
                                         "type": "boolean"
@@ -6342,7 +6342,7 @@
                                   "fontSize": {
                                     "type": "number",
                                     "minimum": 6,
-                                    "maximum": 400
+                                    "maximum": 2000
                                   },
                                   "italic": {
                                     "type": "boolean"
@@ -6915,7 +6915,7 @@
                                   "fontSize": {
                                     "type": "number",
                                     "minimum": 6,
-                                    "maximum": 400
+                                    "maximum": 2000
                                   },
                                   "italic": {
                                     "type": "boolean"
@@ -7399,7 +7399,7 @@
                                           "fontSize": {
                                             "type": "number",
                                             "minimum": 6,
-                                            "maximum": 400
+                                            "maximum": 2000
                                           },
                                           "italic": {
                                             "type": "boolean"
@@ -8005,7 +8005,7 @@
                                       "fontSize": {
                                         "type": "number",
                                         "minimum": 6,
-                                        "maximum": 400
+                                        "maximum": 2000
                                       },
                                       "italic": {
                                         "type": "boolean"
@@ -14670,7 +14670,7 @@
                                           "fontSize": {
                                             "type": "number",
                                             "minimum": 6,
-                                            "maximum": 400
+                                            "maximum": 2000
                                           },
                                           "italic": {
                                             "type": "boolean"
@@ -15903,7 +15903,7 @@
                                           "fontSize": {
                                             "type": "number",
                                             "minimum": 6,
-                                            "maximum": 400
+                                            "maximum": 2000
                                           },
                                           "italic": {
                                             "type": "boolean"
@@ -16510,7 +16510,7 @@
                                           "fontSize": {
                                             "type": "number",
                                             "minimum": 6,
-                                            "maximum": 400
+                                            "maximum": 2000
                                           },
                                           "italic": {
                                             "type": "boolean"
@@ -17076,7 +17076,7 @@
                                       "fontSize": {
                                         "type": "number",
                                         "minimum": 6,
-                                        "maximum": 400
+                                        "maximum": 2000
                                       },
                                       "italic": {
                                         "type": "boolean"
@@ -17649,7 +17649,7 @@
                                       "fontSize": {
                                         "type": "number",
                                         "minimum": 6,
-                                        "maximum": 400
+                                        "maximum": 2000
                                       },
                                       "italic": {
                                         "type": "boolean"
@@ -18133,7 +18133,7 @@
                                               "fontSize": {
                                                 "type": "number",
                                                 "minimum": 6,
-                                                "maximum": 400
+                                                "maximum": 2000
                                               },
                                               "italic": {
                                                 "type": "boolean"
@@ -18739,7 +18739,7 @@
                                           "fontSize": {
                                             "type": "number",
                                             "minimum": 6,
-                                            "maximum": 400
+                                            "maximum": 2000
                                           },
                                           "italic": {
                                             "type": "boolean"
@@ -23421,7 +23421,7 @@
                                   "fontSize": {
                                     "type": "number",
                                     "minimum": 6,
-                                    "maximum": 400
+                                    "maximum": 2000
                                   },
                                   "italic": {
                                     "type": "boolean"
@@ -24019,7 +24019,7 @@
                                   "fontSize": {
                                     "type": "number",
                                     "minimum": 6,
-                                    "maximum": 400
+                                    "maximum": 2000
                                   },
                                   "italic": {
                                     "type": "boolean"
@@ -24498,7 +24498,7 @@
                           "fontSize": {
                             "type": "number",
                             "minimum": 6,
-                            "maximum": 400
+                            "maximum": 2000
                           },
                           "italic": {
                             "type": "boolean"
@@ -24973,7 +24973,7 @@
                           "fontSize": {
                             "type": "number",
                             "minimum": 6,
-                            "maximum": 400
+                            "maximum": 2000
                           },
                           "italic": {
                             "type": "boolean"
@@ -25448,7 +25448,7 @@
                           "fontSize": {
                             "type": "number",
                             "minimum": 6,
-                            "maximum": 400
+                            "maximum": 2000
                           },
                           "italic": {
                             "type": "boolean"
@@ -25977,7 +25977,7 @@
                               "fontSize": {
                                 "type": "number",
                                 "minimum": 6,
-                                "maximum": 400
+                                "maximum": 2000
                               },
                               "italic": {
                                 "type": "boolean"
@@ -26480,7 +26480,7 @@
                               "fontSize": {
                                 "type": "number",
                                 "minimum": 6,
-                                "maximum": 400
+                                "maximum": 2000
                               },
                               "italic": {
                                 "type": "boolean"
@@ -27034,7 +27034,7 @@
                               "fontSize": {
                                 "type": "number",
                                 "minimum": 6,
-                                "maximum": 400
+                                "maximum": 2000
                               },
                               "italic": {
                                 "type": "boolean"
@@ -29783,7 +29783,7 @@
                                 "fontSize": {
                                   "type": "number",
                                   "minimum": 6,
-                                  "maximum": 400
+                                  "maximum": 2000
                                 },
                                 "italic": {
                                   "type": "boolean"
@@ -30383,7 +30383,7 @@
                                 "fontSize": {
                                   "type": "number",
                                   "minimum": 6,
-                                  "maximum": 400
+                                  "maximum": 2000
                                 },
                                 "italic": {
                                   "type": "boolean"
@@ -30864,7 +30864,7 @@
                         "fontSize": {
                           "type": "number",
                           "minimum": 6,
-                          "maximum": 400
+                          "maximum": 2000
                         },
                         "italic": {
                           "type": "boolean"
@@ -31341,7 +31341,7 @@
                         "fontSize": {
                           "type": "number",
                           "minimum": 6,
-                          "maximum": 400
+                          "maximum": 2000
                         },
                         "italic": {
                           "type": "boolean"
@@ -31818,7 +31818,7 @@
                         "fontSize": {
                           "type": "number",
                           "minimum": 6,
-                          "maximum": 400
+                          "maximum": 2000
                         },
                         "italic": {
                           "type": "boolean"
@@ -32351,7 +32351,7 @@
                             "fontSize": {
                               "type": "number",
                               "minimum": 6,
-                              "maximum": 400
+                              "maximum": 2000
                             },
                             "italic": {
                               "type": "boolean"
@@ -32856,7 +32856,7 @@
                             "fontSize": {
                               "type": "number",
                               "minimum": 6,
-                              "maximum": 400
+                              "maximum": 2000
                             },
                             "italic": {
                               "type": "boolean"
@@ -33412,7 +33412,7 @@
                             "fontSize": {
                               "type": "number",
                               "minimum": 6,
-                              "maximum": 400
+                              "maximum": 2000
                             },
                             "italic": {
                               "type": "boolean"
