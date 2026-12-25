@@ -24,6 +24,11 @@ const named = (titles: readonly string[]): string => (titles.length > 2 ? countN
 
 export const SIZE_NEWS_COPY = {
   step: (from: string) => `Update from ${shortenName(from, 28)}`,
+  title: 'Update Sizes',
+  hint: 'Changed in more than one size. Choose the one that all of them get.',
+  each: 'Leave each as it is',
+  takenOut: 'Taken out',
+  sizes: (titles: readonly string[]) => titles.map((title) => shortenName(title, 28)).join(', ').replace(/, (?!.*, )/u, ' and '),
   updated: (titles: readonly string[]) => `${named(titles)} updated`,
   takenBack: (titles: readonly string[], kept: number) => (titles.length === 0 ? (kept > 0 ? 'Changed since. Use Undo in each size.' : 'Already undone')
     : `${named(titles)} as before` + (kept > 0 ? `. ${countNoun(kept, 'size')} changed since; use Undo there.` : '')),
