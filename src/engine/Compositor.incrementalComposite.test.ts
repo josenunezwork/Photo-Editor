@@ -371,9 +371,9 @@ describe('compositeVariant admission', () => {
     expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 1, incrementalComposites: 0 });
   });
 
-  it('falls back to full when the planner bails (styles active)', () => {
-    const styled = { ...createRasterLayer({ id: 'S', name: 'S', width: 64, height: 64 }), styles: [createLayerStyle('drop-shadow')] };
-    const document = paintDocument([styled]);
+  it('falls back to full when the planner bails (a blur over the whole photo)', () => {
+    const blur = createAdjustmentLayer({ id: 'S', name: 'S', width: 64, height: 64, effects: [createAdjustmentNode('gaussian-blur')] });
+    const document = paintDocument([blur]);
     const harness = makeHarness(document);
     const { compositor, gl } = harness;
 
@@ -960,10 +960,11 @@ describe('compositeDirtyRegion', () => {
       expect(planIncrementalComposite(document, smallEdit())).toEqual({ mode: 'full', reason: 'own-spatial-unbounded' });
     });
 
-    it('bails styles-active for any drawn layer with an enabled style', () => {
+    it('bails styles-active only when the edited layer itself has an enabled style', () => {
       const styled = { ...raster('S', { width: 64, height: 64 }), styles: [createLayerStyle('drop-shadow')] };
       const document = doc([styled, raster('L')]);
-      expect(planIncrementalComposite(document, smallEdit())).toEqual({ mode: 'full', reason: 'styles-active' });
+      expect(planIncrementalComposite(document, smallEdit('S'))).toEqual({ mode: 'full', reason: 'styles-active' });
+      expect(planIncrementalComposite(document, smallEdit()).mode).toBe('region');
     });
 
     it('bails ancestor-group-effects for an edited layer inside an effected group', () => {
@@ -1018,9 +1019,9 @@ describe('compositeDirtyRegion', () => {
 
     it('scans clipped members of a run', () => {
       const base = raster('base');
-      const clipped = { ...raster('c'), clipToBelow: true, styles: [createLayerStyle('outer-glow')] };
+      const clipped = { ...createAdjustmentLayer({ id: 'c', name: 'c', width: 1024, height: 768, effects: [createAdjustmentNode('gaussian-blur')] }), clipToBelow: true };
       const document = doc([base, clipped, raster('L')]);
-      expect(planIncrementalComposite(document, smallEdit())).toEqual({ mode: 'full', reason: 'styles-active' });
+      expect(planIncrementalComposite(document, smallEdit())).toEqual({ mode: 'full', reason: 'backdrop-spatial-adjustment' });
     });
 
     it('bails area-over-threshold above the ratio and admits at it', () => {

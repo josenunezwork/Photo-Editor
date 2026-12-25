@@ -119,6 +119,21 @@ export class FboPool {
     return created;
   }
 
+  /**
+   * An idle picture with room for this one, up to four times its size, or a new one of exactly this size: for passes
+   * that read and write by pixel, and draw no further than `width` x `height`. The largest that fits is taken, so layers
+   * of many sizes, drawn one after another, share a few pictures instead of keeping a set each.
+   */
+  acquireRoomy(width: number, height: number): Framebuffer {
+    let roomy = null as Framebuffer | null;
+    for (const { texture } of this.disposed ? [] : this.available) {
+      const area = texture.width * texture.height;
+      if (texture.width >= width && texture.height >= height && area <= 4 * width * height
+        && (!roomy || area > roomy.texture.width * roomy.texture.height)) roomy = this.pool.get(this.key(texture.width, texture.height))!.at(-1)!;
+    }
+    return this.acquire(roomy?.texture.width ?? width, roomy?.texture.height ?? height);
+  }
+
   release(framebuffer: Framebuffer): void {
     // `dispose()` is terminal. A caller may still unwind a lease after engine
     // teardown; it was already destroyed as part of the tracked union.

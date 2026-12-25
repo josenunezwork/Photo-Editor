@@ -31,6 +31,7 @@ precision highp sampler2D;
 uniform sampler2D uBackdrop;
 uniform sampler2D uStyled;
 uniform vec2 uPartOrigin;
+uniform vec2 uPartSize;
 uniform float uOpacity;
 uniform int uTask;
 uniform int uCovers;
@@ -51,7 +52,7 @@ void main() {
   }
   vec4 backdrop = texelFetch(uBackdrop, here, 0);
   ivec2 inPart = here - origin;
-  if (uTask == 0 && all(greaterThanEqual(inPart, ivec2(0))) && all(lessThan(inPart, textureSize(uStyled, 0)))) {
+  if (uTask == 0 && all(greaterThanEqual(inPart, ivec2(0))) && all(lessThan(inPart, ivec2(uPartSize)))) {
     outColor = texelFetch(uStyled, inPart, 0);
     return;
   }
@@ -72,6 +73,14 @@ void main() {
 }
 `;
 
+/**
+ * A picture for passes that count by pixel. A part of the photo may get a larger one from the pool; nothing beyond the
+ * part is read. A photo-sized picture is exactly that, because passes on it also count from 0 to 1 over it.
+ */
+export function partPicture(pool: FboPool, part: StylePart): Framebuffer {
+  return isWholePhoto(part) ? pool.acquire(part.width, part.height) : pool.acquireRoomy(part.width, part.height);
+}
+
 /** The way of a styled layer's part out of the photo and back into it, and its fade by the layer's opacity. */
 export class StylePartOnPhoto {
   private readonly program: Program;
@@ -81,8 +90,8 @@ export class StylePartOnPhoto {
     this.program = new Program(gl, fullscreenVertexShader, stylePartOnPhotoFragmentShader);
   }
 
-  private draw(target: Framebuffer, photo: Framebuffer | null, styled: Framebuffer | null, set: {
-    readonly task: number; readonly origin?: readonly [number, number]; readonly opacity?: number; readonly covers?: number; readonly roundsDown?: boolean;
+  private draw(target: DrawTarget, photo: Framebuffer | null, styled: Framebuffer | null, set: {
+    readonly task: number; readonly origin?: readonly [number, number]; readonly size?: readonly [number, number]; readonly opacity?: number; readonly covers?: number; readonly roundsDown?: boolean;
   }): void {
     const { program } = this;
     target.bind();
@@ -92,6 +101,7 @@ export class StylePartOnPhoto {
     program.setUniform('uBackdrop', { kind: 'sampler2D', value: 0 });
     program.setUniform('uStyled', { kind: 'sampler2D', value: styled ? 1 : 0 });
     program.setUniform('uPartOrigin', [...(set.origin ?? [0, 0])]);
+    program.setUniform('uPartSize', [...(set.size ?? [0, 0])]);
     program.setUniform('uOpacity', set.opacity ?? 1);
     program.setUniform('uTask', { kind: 'int', value: set.task });
     program.setUniform('uNone', 0);
@@ -104,9 +114,18 @@ export class StylePartOnPhoto {
     this.draw(into, photo, null, { task: 1, origin: [part.x, part.y] });
   }
 
-  /** The photo with `styled` in place. `covers` styles were laid over the rest of it too, then faded by `opacity`. */
-  putBack(target: Framebuffer, photo: Framebuffer, styled: Framebuffer, part: StylePart, opacity: number, covers: number): void {
-    this.draw(target, photo, styled, { task: 0, origin: [part.x, part.y], opacity, covers, roundsDown: covers > 0 && this.cardRoundsDown(photo) });
+  /**
+   * The photo with `styled` in place. `covers` styles were laid over the rest of it too, then faded by `opacity`. Without
+   * `styled`, none of the part is drawn: a replayed area may lie wholly beyond it.
+   */
+  putBack(target: Framebuffer, photo: Framebuffer, styled: Framebuffer | null, part: StylePart, opacity: number, covers: number): void {
+    this.draw(target, photo, styled, { task: 0, origin: [part.x, part.y], size: styled ? [part.width, part.height] : [0, 0], opacity, covers, roundsDown: covers > 0 && this.cardRoundsDown(photo) });
+  }
+
+  /** Copies `styled` into its place and leaves the rest of the photo in `target` as it is. */
+  place(target: Framebuffer, styled: Framebuffer, { x, y, width, height }: StylePart): void {
+    const at = { bind: () => { target.bind(); this.gl.viewport(x, y, width, height); } };
+    this.draw(at, styled, null, { task: 1, origin: [-x, -y] });
   }
 
   /** `styled` over a backdrop of the same size, by the layer's own opacity. */
@@ -120,12 +139,15 @@ export class StylePartOnPhoto {
     const { gl } = this;
     if (photo.texture.internalFormat !== gl.RGBA16F) return this.roundsDown = false;
     const pixel = this.pool.acquire(1, 1);
+    const cut = gl.isEnabled(gl.SCISSOR_TEST);
+    if (cut) gl.disable(gl.SCISSOR_TEST);
     try {
       this.draw(pixel, null, null, { task: 2, opacity: 1 + 0.75 / 1024 });
       const read = new Float32Array(4);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, read);
       return this.roundsDown = read[0] === 1;
     } finally {
+      if (cut) gl.enable(gl.SCISSOR_TEST);
       this.pool.release(pixel);
     }
   }
