@@ -37,7 +37,7 @@ export type WandSelectWorkerOperation =
   | {
       readonly kind: 'color-range';
       readonly reference: SelectByColorReference;
-      readonly samples: readonly ColorSampleReference[];
+      readonly samples?: readonly ColorSampleReference[];
       readonly antialias: boolean;
       readonly criterion: SelectCriterion;
       readonly threshold: number;

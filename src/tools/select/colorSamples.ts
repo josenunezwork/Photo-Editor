@@ -16,7 +16,7 @@ export interface ColorSampleReference {
 export function selectByColorSamples(
   source: PixelBuffer,
   reference: SelectByColorReference,
-  samples: readonly ColorSampleReference[],
+  samples: readonly ColorSampleReference[] = [],
   options: Parameters<typeof selectByColor>[2],
 ): Selection {
   const first = selectByColor(source, reference, options);
