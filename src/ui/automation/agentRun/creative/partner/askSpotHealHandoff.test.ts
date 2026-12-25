@@ -177,6 +177,14 @@ describe('Ask spot healing handoff', () => {
     expect(markAskSpot(points[1]!, port)).toBe(false);
   });
 
+  it('keeps the ring at the largest size a mark may have', () => {
+    const { points, port, update } = setup();
+    store().updateToolOptions({ brushSize: 300 });
+    expect(store().toolOptions.brushSize).toBe(96);
+    markAskSpot(points[0]!, port);
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ marked: 1 }));
+  });
+
   it('does not arm without a photo or with a disabled command', () => {
     store().setDocument(null);
     const run = vi.fn();
