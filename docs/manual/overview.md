@@ -27,6 +27,11 @@ Two things it is not:
 The **Help ▸ About GIMPshop Web** dialog shows the running version and build SHA, and describes the
 app as "A photo editor that runs in your browser", open source under the MIT License.
 
+**Help ▸ What’s New** shows the latest things the app can do, grouped by what you want to get done, each with a small
+drawing and a **Try It** that opens the tool itself on your open photo, or on a sample photo when none is open. It never
+opens by itself. After an update a small dot marks **Help** and Start has one line about it; both go once you have looked.
+Search Commands finds it under "new features" or "tour".
+
 ## Everything happens on your device
 
 The default build has no server and no upload path. There is no account, no sign-in, and no
@@ -128,7 +133,7 @@ closing your last document does:
 - the Home button at the left of the document tab strip (**Back to Projects**);
 - closing the last open tab.
 
-While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**Keyboard Shortcuts**, **About GIMPshop Web**); **File** starts with the hub's own **New Project…** and **Import Folder…**, then offers **New…**, **Open…**, **Open Recent…**, **Review Recovery Copies…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**. Every
+While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**What’s New**, **Keyboard Shortcuts**, **About GIMPshop Web**); **File** starts with the hub's own **New Project…** and **Import Folder…**, then offers **New…**, **New from Photos…**, **Open…**, **Open Recent…**, **Review Recovery Copies…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**. Every
 other command stays registered — Search Commands still finds and describes them — but it holds
 them disabled with the reason "Return to the editor first" (said once above the results: "Dimmed commands work in the editor."), and the global keymap
 yields too: only **Cmd+K**, **Cmd+/**, **Cmd+,**, **Cmd+N**, **Cmd+O**, **Cmd+S** (when a project photo is open), **Cmd+Shift+P**, and **?** / **F1** still fire from the hub.

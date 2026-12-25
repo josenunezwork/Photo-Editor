@@ -681,23 +681,17 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecarsExtra.ts')).toBeUndefined();
   });
 
-  it('names the approved-mask authority graph so its chunk file cannot claim to be local segmentation', () => {
-    // The pin exists for the emitted NAME. Unpinned, Rollup named the shared
-    // store chunk after `localSegmentationAcceptedStore.ts` and
-    // `check-segmentation-lazy-boundary.ts` red-gated an `assets/` file whose
-    // name said "local segmentation" while its contents were the reviewed eager
-    // pair. All three modules answer to one name, which stays in `assets/`:
-    // this is a boot-parse eviction, not an on-demand network family.
+  it('stores the approved-mask authority graph in the background, under a name that is not local segmentation', () => {
+    // Unpinned, Rollup named the shared store chunk after `localSegmentationAcceptedStore.ts`, and
+    // `check-segmentation-lazy-boundary.ts` refuses an `assets/` file that says "local segmentation".
     for (const path of [
       'src/lib/automation/spatial/approvedMaskAuthority.ts',
       'src/lib/automation/spatial/spatialMaskLimits.ts',
       'src/lib/automation/spatial/localSegmentationAcceptedStore.ts',
     ]) {
-      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('approved-mask-authority');
+      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('menu-rare-approved-mask');
     }
-    expect(emittedChunkFileName('approved-mask-authority')).toBe('assets/[name]-[hash].js');
-    const manifest = JSON.parse(buildPrecacheManifest(['assets/approved-mask-authority-abc123.js'])) as string[];
-    expect(manifest).toContain('./assets/approved-mask-authority-abc123.js');
+    expect(emittedChunkFileName('menu-rare-approved-mask')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
 
   it('keeps CP native tile proof and provider definitions behind the Agent first-use boundary', () => {
@@ -2103,6 +2097,10 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'desktop-host', match: 'exact', path: 'src/ui/dialogs/accounts/useDesktopAccounts.ts' },
   { chunk: 'desktop-host', match: 'exact', path: 'src/ui/dialogs/accounts/desktopAccountsActions.ts' },
   { chunk: 'desktop-host', match: 'exact', path: 'src/ui/dialogs/accounts/accountsCopy.ts' },
+  { chunk: 'desktop-host', match: 'exact', path: 'src/ui/layout/SystemMenuFileRows.tsx' },
+  { chunk: 'desktop-host', match: 'exact', path: 'src/ui/layout/shareFinishedPhoto.ts' },
+  { chunk: 'desktop-host', match: 'exact', path: 'src/ui/layout/systemMenu.ts' },
+  { chunk: 'desktop-host', match: 'exact', path: 'src/ui/layout/systemMenuLayout.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },

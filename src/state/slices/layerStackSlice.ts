@@ -12,12 +12,14 @@ import {
   insertClonesAtDrop,
   insertLayer,
   insertionIndexAboveActive,
+  insertionIndexBelowActive,
   isolateLayerVisibilityInDocument,
   layerCountHistoryLabel,
   layerFillColor,
   moveLayerSetOneStep,
   moveLayerSetToSiblingBoundary,
   normalizeSelectedLayerIds,
+  normalizeLayerOperationIds,
   operationLayerIdsForRequestedLayer,
   parentForNewLayer,
   removeLayerForest,
@@ -193,7 +195,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         return;
       }
 
-      const parentId = parentForNewLayer(before);
+      const parentId = options.below ? activeLayerOf(before)?.parentId ?? null : parentForNewLayer(before);
       const name = options.name?.trim() || layerName(before, 'Layer');
       const fill = options.fill ?? 'transparent';
       const layer = createRasterLayer({
@@ -202,7 +204,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         height: before.height,
         parentId,
       });
-      const index = insertionIndexAboveActive(before, layer.parentId);
+      const index = options.below ? insertionIndexBelowActive(before) : insertionIndexAboveActive(before, layer.parentId);
       const fillColor = layerFillColor(fill, get().foregroundColor, get().backgroundColor);
 
       // A new layer retains a document-sized RGBA16F texture; admit that growth
@@ -265,13 +267,15 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         return;
       }
 
-      const rootIds = operationLayerIdsForRequestedLayer(
-        before,
-        beforeState.selectedLayerIds,
-        active.id,
-        'structural',
-        includeSelection,
-      );
+      const rootIds = options.moved
+        ? normalizeLayerOperationIds(before, options.moved.layerIds, 'structural')
+        : operationLayerIdsForRequestedLayer(
+          before,
+          beforeState.selectedLayerIds,
+          active.id,
+          'structural',
+          includeSelection,
+        );
       const { clones, idMap, resourcePairs } = cloneLayerForest(
         before,
         rootIds,
@@ -307,7 +311,8 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       runDocumentCommand(
         layerCountHistoryLabel('Duplicate', rootIds.length),
         (document) => {
-          return replaceLayers(document, layersWithClones, activeCloneId ?? document.activeLayerId);
+          const withCopies = replaceLayers(document, layersWithClones, activeCloneId ?? document.activeLayerId);
+          return options.moved ? options.moved.place(withCopies, idMap) : withCopies;
         },
         () => {
           const bridge = get().resourceBridge;

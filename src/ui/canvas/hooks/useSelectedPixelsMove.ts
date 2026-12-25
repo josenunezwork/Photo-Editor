@@ -15,6 +15,7 @@ import { selectionSourceRect, selectionValue } from '@/ui/canvas/pixelOps/covera
 import { shiftSelectionPastEdges } from './carriedSelection';
 import { moveDragStarted, moveTargetVisibleBounds } from './gestureGeometry';
 import type { MoveSession, SelectionMoveSession } from './interactionTypes';
+import { moveDragSnaps } from './moveAlignment';
 import type { SelectedPixelsMove } from './selectedPixelsMove';
 
 // With an area selected, the Move tool moves the pixels in it (ADR draft-u4-movesel). This is the press, the drag and
@@ -150,9 +151,9 @@ export function useSelectedPixelsMove(ports: SelectedPixelsMovePorts) {
       window.clearTimeout(nudge.timer);
       nudge.unregister();
     };
-    const hold = (pointerId: number | null, document: EditorDocument, layer: Layer, start: LocalPoint, copy: boolean): LiveMove => {
+    const hold = (pointerId: number | null, document: EditorDocument, layer: Layer, start: LocalPoint, copy: boolean, commandPressed = false): LiveMove => {
       // `moveRef` is what the rest of the editor asks before it saves, switches tabs or starts another edit.
-      const guard: MoveSession = { pointerId: pointerId ?? CARRIED, before: document, layerId: layer.id, start, offset: layer.offset, offsets: {} };
+      const guard: MoveSession = { pointerId: pointerId ?? CARRIED, before: document, layerId: layer.id, start, offset: layer.offset, offsets: {}, copies: copy, commandPressed };
       const live: LiveMove = { pointerId, document, layer, start, copy, guard, pixels: null };
       liveRef.current = live;
       portsRef.current.moveRef.current = guard;
@@ -204,7 +205,7 @@ export function useSelectedPixelsMove(ports: SelectedPixelsMovePorts) {
       const delta = { x: Math.round(point.x - live.start.x), y: Math.round(point.y - live.start.y) };
       const { showGuides, snapToGuides } = useEditorStore.getState();
       const bounds = live.document.selection!.bounds!;
-      if (showGuides && snapToGuides && !event.altKey) {
+      if (showGuides && snapToGuides && moveDragSnaps(live.guard, event)) {
         const snapped = snapRectToGuides({ ...bounds, x: bounds.x + delta.x, y: bounds.y + delta.y },
           live.document.guides, zoom, DEFAULT_GUIDE_SNAP_THRESHOLD_PX);
         delta.x = Math.round(delta.x + snapped.dx);
@@ -275,7 +276,7 @@ export function useSelectedPixelsMove(ports: SelectedPixelsMovePorts) {
         const current = activeLayerOf(document);
         if (current?.id !== layer.id || !holdsSelectedPixels(document, current, event.altKey)) return false;
         if (!loadedModule) void loadModule().catch(() => undefined);
-        hold(event.pointerId, document, current, point, event.altKey);
+        hold(event.pointerId, document, current, point, event.altKey, event.metaKey || event.ctrlKey);
         event.currentTarget.setPointerCapture(event.pointerId);
         event.preventDefault();
         return true;

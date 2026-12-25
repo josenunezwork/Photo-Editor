@@ -60,7 +60,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['collapse-all-panels', 'expand-all-panels', 'copy-workspace-summary'],
     ['reset-workspace'],
   ],
-  Help: [['keyboard-shortcuts']],
+  Help: [['whats-new', 'keyboard-shortcuts']],
 };
 
 /** Rows macOS keeps in the app's own menu, as Settings… and About GIMPshop. */

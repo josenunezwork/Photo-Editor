@@ -13,7 +13,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { selectionSourceRect } from '@/ui/canvas/pixelOps/coverage';
 
-import { selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from './exportRegions';
+import { selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from '@/ui/canvas/lazyCanvasEditing';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 
 export type CutClipboardResult =

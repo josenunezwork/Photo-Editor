@@ -271,6 +271,11 @@ export function useLayerDragWorkflow(
       retire(null);
       if (words !== null) publishNotice(words);
     };
+    // The press that began the drag hands the keys to the photo a moment later (`usePressLeavesKeysToPhoto`); with a
+    // quick hand that lands inside the drag, and is not somebody going elsewhere.
+    const onFocusIn = (event: FocusEvent) => {
+      if (!(event.target instanceof Element && event.target.id === 'canvas-workspace')) retire();
+    };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') retire();
     };
@@ -287,7 +292,7 @@ export function useLayerDragWorkflow(
     domDocument.addEventListener('dragend', cancel);
     domDocument.addEventListener('drop', cancel);
     domDocument.addEventListener('pointerdown', cancel, true);
-    domDocument.addEventListener('focusin', cancel, true);
+    domDocument.addEventListener('focusin', onFocusIn, true);
     domDocument.addEventListener('keydown', onKeyDown, true);
     domDocument.addEventListener('visibilitychange', onVisibilityChange);
     view?.addEventListener('blur', blur);
@@ -301,7 +306,7 @@ export function useLayerDragWorkflow(
       domDocument.removeEventListener('dragend', cancel);
       domDocument.removeEventListener('drop', cancel);
       domDocument.removeEventListener('pointerdown', cancel, true);
-      domDocument.removeEventListener('focusin', cancel, true);
+      domDocument.removeEventListener('focusin', onFocusIn, true);
       domDocument.removeEventListener('keydown', onKeyDown, true);
       domDocument.removeEventListener('visibilitychange', onVisibilityChange);
       view?.removeEventListener('blur', blur);

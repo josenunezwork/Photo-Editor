@@ -32,6 +32,8 @@ export interface LazySurfaceBoundaryProps {
   /** Surfaces that arrive in one file fail together, so they show one notice and retry together. */
   group?: SurfaceGroup;
   loadFailure?: ReactNode;
+  /** For a surface that mounts by itself: offline it stays away without a word and loads once the connection is back. */
+  quietOffline?: boolean;
   /** Mounted beside a kept defect's notice, for work the broken surface did that has to go on without it. */
   whileBroken?: ReactNode;
   visible?: boolean;
@@ -126,9 +128,19 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
     if (group && !group.speaks(this)) return <SurfaceSeat />;
     const stale = isStaleChunkError(error);
     const offline = failedOffline || (!stale && isNavigatorOffline());
+    if (offline && this.props.quietOffline) return <WhenOnline run={this.retry} />;
     return <LazySurfaceFailure {...this.props} name={group?.name ?? this.props.name} onRetry={this.props.onRetry ? this.retry : undefined}
       offerReload={!offline && (attempts > 0 || stale)} stale={stale} offline={offline} />;
   }
+}
+
+function WhenOnline({ run }: { run: () => void }) {
+  useEffect(() => {
+    if (!isNavigatorOffline()) { run(); return; }
+    window.addEventListener('online', run);
+    return () => window.removeEventListener('online', run);
+  }, [run]);
+  return null;
 }
 
 const SURFACE_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
@@ -265,7 +277,7 @@ const WARMED_AFTER_FIRST_SCREEN = new Set(['Export', 'Preferences']);
  */
 export function retryableSurface<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>, name: string,
   presentation: SurfacePresentation = 'dialog', wait: DialogWaitShape | false = {},
-  { catches, group }: Pick<LazySurfaceBoundaryProps, 'catches' | 'group'> = {}) {
+  { catches, group, quietOffline }: Pick<LazySurfaceBoundaryProps, 'catches' | 'group' | 'quietOffline'> = {}) {
   const Surface = retryableLazy(load);
   function RetryableSurface(props: Props & SurfaceControls) {
     const { loadOpen, onLoadClose, ...surfaceProps } = props;
@@ -276,7 +288,7 @@ export function retryableSurface<Props extends object>(load: () => Promise<{ def
     const close = onLoadClose ?? controls.onClose ?? (controls.onOpenChange ? () => controls.onOpenChange?.(false) : undefined);
     const surface = createElement(Surface, surfaceProps as Props);
     const waiting = wait !== false && !closed;
-    return <LazySurfaceBoundary visible={!closed} name={title} onRetry={Surface.retry} presentation={presentation} catches={catches} group={group} onClose={close}>
+    return <LazySurfaceBoundary visible={!closed} name={title} onRetry={Surface.retry} presentation={presentation} catches={catches} group={group} quietOffline={quietOffline} onClose={close}>
       {presentation === 'dialog' && wait !== false
         ? <Suspense fallback={waiting ? <DialogWait name={title} shape={wait} onClose={close} /> : null}>{surface}</Suspense>
         : surface}

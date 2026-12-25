@@ -82,7 +82,9 @@ function useMovesSelection(asked: boolean): boolean {
 /**
  * The picked tool's one gesture, drawn beside the photo until the hand has made it once. It stands in the empty
  * strip above the photo, clear of the selection bar, and steps aside while a notice, a mask view or a Look's name stands there;
- * Crop's own bar is up there, so Crop's hint stands below, where the next-steps strip makes room during a crop.
+ * Crop's own bar is up there, so Crop's hint stands below, where the next-steps strip makes room during a crop;
+ * in the narrow half of Two Up the view bar reaches that corner, so the hint stands above it, where its buttons can be seen.
+ * It steps aside for the Less and More card of a fresh adjustment, which takes the same strip.
  */
 export function ToolHint() {
   const tool = useEditorStore((state) => state.activeTool);
@@ -130,7 +132,7 @@ export function ToolHint() {
   return (
     <div
       aria-label={said.farewell ? 'Hints' : `${TOOL_LABELS[said.tool]} hint`}
-      className={`absolute z-[19] flex h-10 max-w-[calc(100%-24px)] items-center gap-2.5 whitespace-nowrap rounded-floating border border-border floating-material p-1 pr-1.5 text-[12px] shadow-xl ${rulers ? 'left-10' : 'left-3'} ${said.tool === 'crop' ? 'bottom-3' : rulers ? 'top-9' : 'top-2'} ${leaving ? 'pointer-events-none opacity-0 transition-opacity duration-[var(--mo-exit)] ease-in' : 'mo-reveal'} [:active>&:not(:active)]:pointer-events-none [body:has([data-notification-tone],[data-editor-notice-seat]_.editor-notice)_&]:invisible`}
+      className={`absolute z-[19] flex h-10 max-w-[calc(100%-24px)] items-center gap-2.5 whitespace-nowrap rounded-floating border border-border floating-material p-1 pr-1.5 text-[12px] shadow-xl ${rulers ? 'left-10' : 'left-3'} ${said.tool === 'crop' ? 'bottom-3 [body:has([data-two-up-pane])_&]:bottom-16 [body:has([data-instant-effect-pill])_&]:invisible' : rulers ? 'top-9' : 'top-2'} ${leaving ? 'pointer-events-none opacity-0 transition-opacity duration-[var(--mo-exit)] ease-in' : 'mo-reveal'} [:active>&:not(:active)]:pointer-events-none [body:has([data-notification-tone],[data-editor-notice-seat]_.editor-notice)_&]:invisible`}
       data-tool-hint={said.farewell ? 'off' : said.tool}
       onPointerEnter={() => { setReplay((count) => count + 1); }}
       role="note"

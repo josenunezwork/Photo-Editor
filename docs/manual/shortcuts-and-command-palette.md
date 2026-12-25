@@ -356,6 +356,9 @@ Project Hub's under **Project Hub**.
 | Delete the focused guide | Delete / Backspace |
 | Leave Zen mode | Esc |
 | Join to the last stroke with a straight line | Shift+click |
+| Zoom in or out with any tool while Space is held | Cmd/Ctrl+click / Alt+click |
+| Move the layer with a paint or selection tool in hand | Cmd/Ctrl+drag |
+| Copy the layer as you move it | Alt+drag |
 | Set the clone or heal source | Alt+click |
 | Sample the opposite color target | Alt+click |
 | Sample color with Eyedropper while painting or filling | Alt+click |
@@ -473,7 +476,8 @@ tool keys, with Ask open too; press **/** or click the box to type to Ask:
 | New canvas | Cmd/Ctrl+N |
 | Open file | Cmd/Ctrl+O |
 | Save | Cmd/Ctrl+S |
-| Export Image | Shift+Cmd/Ctrl+E |
+| Save Project As | Shift+Cmd/Ctrl+S |
+| Export Image | Shift+Cmd/Ctrl+E · Alt+Shift+Cmd/Ctrl+S |
 | Quick Export | Alt+Shift+Cmd/Ctrl+E |
 
 ### Edit
@@ -489,7 +493,7 @@ tool keys, with Ask open too; press **/** or click the box to type to Ask:
 | Clear selected pixels | Delete |
 | Fill selection or layer with foreground color | Alt+Backspace |
 | Fill selection or layer with background color | Cmd/Ctrl+Backspace |
-| Undo | Cmd/Ctrl+Z |
+| Undo | Cmd/Ctrl+Z · Alt+Cmd+Z on a Mac |
 | Redo | Shift+Cmd/Ctrl+Z |
 | Redo alternate | Ctrl+Y |
 
@@ -570,9 +574,12 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Delete focused layer | Delete / Backspace |
 | Set layer or active paint tool opacity | 1–9, 0 |
 | Next or previous layer blend mode | Shift++ / Shift+- |
+| Blend mode by its Photoshop letter (M Multiply, S Screen, O Overlay, N Normal, and so on) | Alt+Shift+letter |
+| Select every layer | Cmd/Ctrl+Alt+A |
 
 Bare digits set the active paint or fill tool's opacity when one is active, or the active layer's
-opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
+opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%, and two quick digits give the exact figure
+(**4** **5** is 45%). **Shift** with the digits does the same for a paint tool's flow.
 
 ### View
 
@@ -650,6 +657,10 @@ counts the rows once:
 | Zoom | Z |
 | Hand | H |
 
+**Shift** with the letter of the tool in hand goes on to the next tool in the same place in the rail: Brush and
+Pencil, Healing Brush and Clone, Bucket and Gradient. From Move it picks Free Transform, which is the way to it in a
+browser tab that keeps **Cmd/Ctrl+T** for itself. **Shift+S** does nothing.
+
 Pressing **M** while the Marquee is already active cycles its shape between rectangle and ellipse.
 Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut <key>"*.
 
@@ -659,6 +670,7 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | --- | --- |
 | Brush size down | [ |
 | Brush size up | ] |
+| Size and hardness of the brush in hand | Right-click |
 | Resize the brush on the photo; drag up or down for hardness (Control on a Mac too) | Ctrl+Alt+drag |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |
@@ -769,8 +781,8 @@ Some keys belong to whatever you have focused rather than to the app.
   tools preserves an unfinished path or boundary. The More Tools menu keeps its own navigation.
 - **A canvas guide** (focusable with the Move tool active): arrow keys nudge it, **Shift+arrow** moves
   10 pixels, **Delete** removes it. The canvas states this in its own instructions: *Focus a guide to
-  nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while
-  moving a layer or a guide to turn off snapping.*
+  nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Cmd or
+  Ctrl while dragging a layer, or Alt while dragging a guide, to turn off snapping.*
 - **A gradient handle** (on the canvas after a Gradient drag): arrow keys move it, **Shift+arrow** ten times
   as far, **Delete** or **Backspace** removes a color stop while more than two are left, **Enter** opens its color
   if it has one, and **Esc** puts the handles away and keeps the gradient.
@@ -811,7 +823,7 @@ deferred; it will not run later.
 
 **The palette says "Dimmed commands work in the editor."**
 The Project Hub is open. Return to the editor with **Cmd/Ctrl+Shift+P**, or pick one of the hub-safe
-commands (New Project, Import Folder, New, Open, Open Recent, Review Recovery Copies, Open Folder in Tabs, Prepare Image Sizes, Make Marketplace-Ready Images, Preferences, Appearance, and Help).
+commands (New Project, Import Folder, New, New from Photos, Open, Open Recent, Review Recovery Copies, Open Folder in Tabs, Prepare Image Sizes, Make Marketplace-Ready Images, Preferences, Appearance, and Help).
 
 **Undo did nothing.**
 Same three boundaries: focus is in a text control that owns its own undo, the Project Hub is open, or

@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 /**
  * What the editor says when a step is taken back, or put back.
  *
@@ -13,6 +15,8 @@
  * names the one just reapplied. This module only frames it as a sentence.
  */
 export const APP_SHELL_HISTORY_COPY = Object.freeze({
+  done: (label: string) => label + '.',
+  shown: (names: readonly string[], visible: boolean) => (names.length === 1 ? names[0]! : countNoun(names.length, 'layer')) + (visible ? ' shown.' : ' hidden.'),
   undone: (label: string) => 'Undid ' + label + '.',
   redone: (label: string) => 'Redid ' + label + '.',
 });

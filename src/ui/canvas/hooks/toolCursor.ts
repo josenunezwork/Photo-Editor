@@ -25,6 +25,7 @@ export function toolCursorClass({ activeTool, altKey, pressBlocked, settingSourc
   if (settingSource && (activeTool === 'clone' || activeTool === 'heal')) return 'cursor-clone-source';
   const { altPicksColor, cursor } = TOOL_CANVAS[activeTool];
   if (altKey && !quickMaskActive && altPicksColor) return 'cursor-picker-tool';
+  if (altKey && activeTool === 'move') return 'cursor-copy';
   if (altKey && activeTool === 'zoom') return 'cursor-zoom-tool-out';
   // Only a cursor that says nothing about the tool gives way to the precise one.
   return tinyBrush && (cursor === 'cursor-crosshair' || cursor === 'cursor-default') ? 'cursor-brush-precise' : cursor;

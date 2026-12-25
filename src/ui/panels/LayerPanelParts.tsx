@@ -1,3 +1,5 @@
+import type { MouseEvent } from 'react';
+
 import { clsx } from 'clsx';
 import { TriangleAlert, type LucideIcon } from 'lucide-react';
 
@@ -8,7 +10,7 @@ interface PanelButtonProps {
   disabled?: boolean;
   icon: LucideIcon;
   label: string;
-  onClick: () => void;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   /** A stable hook for the page driver; an attribute only. */
   testId?: string;
   shortcut?: string;
