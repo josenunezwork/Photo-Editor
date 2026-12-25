@@ -20,6 +20,8 @@ const CALM = 0.03, RAGGED = 0.08;
 const SPECK = 6;
 /** Darkest shade a ground takes, and how far its hue may drift in it, in levels. */
 const DARKEST = 0.3, SAME_HUE = 9;
+/** Step in light across the outer rim of a pale part, in levels, and as a multiple of the step where it meets the product, from which it is no shade. */
+const SHARP = 20, SHARPER = 2;
 /** A gap that still holds the ground: how near its colour lies, how much product differs there, its width and least size. */
 const SAME_GROUND = 14, PLAIN = 60, GAP_BANDS = 3, LEAST_GAP = 10;
 
@@ -91,6 +93,40 @@ function clearSpecks(out: Uint8Array, field: Float32Array, width: number, x0: nu
       }
     }
     if (patch.length <= most) for (const i of patch) out[at(i)] = solid ? 0 : 255;
+  }
+}
+
+/**
+ * Takes away shade beside a product whose outline is known: the ground in less light, outside that outline. A shade
+ * meets the product at an edge; what runs on into it, and ends in a sharper step outside, is its own pale part that the
+ * outline cut short.
+ */
+function dropShade(data: Photo['data'], out: Uint8Array, lined: Float32Array, groundAt: (x: number, y: number) => readonly [number, number, number] | null,
+  width: number, x0: number, y0: number, w: number, h: number, band: number): void {
+  const n = w * h, shade = new Uint8Array(n), at = (i: number): number => (Math.floor(i / w) + y0) * width + i % w + x0;
+  for (let i = 0; i < n; i += 1) {
+    const from = out[at(i)] && lined[i]! < 1 ? groundAt(i % w, Math.floor(i / w)) : null;
+    if (!from) continue;
+    const p = at(i) * 4, r = data[p]!, g = data[p + 1]!, b = data[p + 2]!, [br, bg, bb] = from, level = (r * br + g * bg + b * bb) / Math.max(1, br * br + bg * bg + bb * bb);
+    if (level >= DARKEST && level <= 1.05 && Math.max(Math.abs(r - br * level), Math.abs(g - bg * level), Math.abs(b - bb * level)) <= SAME_HUE) shade[i] = 1;
+  }
+  const light = (i: number): number => { const p = at(i) * 4; return (data[p]! + data[p + 1]! + data[p + 2]!) / 3; };
+  for (let start = 0; start < n; start += 1) {
+    if (shade[start] !== 1) continue;
+    const patch = [start];
+    shade[start] = 2;
+    let step = 0, rim = 0, seam = 0, seams = 0;
+    for (let k = 0; k < patch.length; k += 1) {
+      const i = patch[k]!, x = i % w, y = (i - x) / w;
+      for (const [d, within] of [[-1, x > band], [1, x < w - band - 1], [-w, y > band], [w, y < h - band - 1]] as const) {
+        if (!within) continue;
+        if (shade[i + d] === 1) { shade[i + d] = 2; patch.push(i + d); }
+        else if (!out[at(i + d)]) { step += Math.abs(light(i + d * 2) - light(i - d * 2)); rim += 1; }
+        else if (!shade[i + d] && lined[i + d]! >= 0.9) { seam += Math.abs(light(i + d * 3) - light(i - d)); seams += 1; }
+      }
+    }
+    if (rim && step / rim >= Math.max(SHARP, SHARPER * seam / Math.max(1, seams))) continue;
+    for (const i of patch) out[at(i)] = Math.min(out[at(i)]!, Math.round(lined[i]! * 255));
   }
 }
 
@@ -227,14 +263,8 @@ function drawEdge(mask: Uint8Array, { data, height, width }: Photo, { data: line
     out[at] = f >= 0.98 ? 255 : 0;
   }
   if (!whole) return;
+  if (trusted) dropShade(data, out, lined, groundAt, width, x0, y0, w, h, band);
   clearSpecks(out, field, width, x0, y0, w, h, band * band * SPECK);
-  if (trusted) for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-    // Shade beside a product whose outline is known: the ground in less light, outside that outline.
-    const at = (y + y0) * width + x + x0, beyond = lined[y * w + x]!, from = out[at] && beyond < 1 ? groundAt(x, y) : null;
-    if (!from) continue;
-    const p = at * 4, r = data[p]!, g = data[p + 1]!, b = data[p + 2]!, [br, bg, bb] = from, level = (r * br + g * bg + b * bb) / Math.max(1, br * br + bg * bg + bb * bb);
-    if (level >= DARKEST && level <= 1.05 && Math.max(Math.abs(r - br * level), Math.abs(g - bg * level), Math.abs(b - bb * level)) <= SAME_HUE) out[at] = Math.min(out[at]!, Math.round(beyond * 255));
-  }
 
   // Slivers of ground shut in near the edge, behind a zip's puller say.
   const seen = new Uint8Array(w * h), reach = band * GAP_BANDS, isGround = (i: number): boolean => {
