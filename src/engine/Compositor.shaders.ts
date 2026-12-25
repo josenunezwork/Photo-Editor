@@ -287,6 +287,8 @@ uniform float uZoom;
 uniform float uDevicePixelRatio;
 // How many texels of the document one screen pixel covers.
 uniform vec2 uFootprint;
+// 1 when uAccumulator is read by photo pixel and these end within a screen pixel, see crispPan.ts.
+uniform int uPixelsMeet;
 // 1 when uAccumulator holds a premultiplied linear-light pyramid level; 0 on the exact base texture.
 uniform int uAccumulatorPremul;
 uniform vec3 uBackdropSrgb;
@@ -315,9 +317,10 @@ vec4 asCanvasStores(vec4 texel) {
   return vec4(unpackHalf2x16(packHalf2x16(texel.rg)), unpackHalf2x16(packHalf2x16(texel.ba)));
 }
 
-// Zoomed out, a screen pixel shows the average of everything beneath it; otherwise the texture's own filter applies.
+// Zoomed out, a screen pixel shows the average of everything beneath it, and so does one in which photo pixels meet;
+// otherwise the texture's own filter applies.
 vec4 documentColor(vec2 uv) {
-  if (uFootprint.x <= 1.0 && uFootprint.y <= 1.0) {
+  if (uPixelsMeet == 0 && uFootprint.x <= 1.0 && uFootprint.y <= 1.0) {
     vec4 sampled = texture(uAccumulator, uv);
     if (uAccumulatorPremul == 1) {
       return sampled.a > 0.0 ? vec4(sampled.rgb / sampled.a, sampled.a) : vec4(0.0);
@@ -327,7 +330,7 @@ vec4 documentColor(vec2 uv) {
   ivec2 last = textureSize(uAccumulator, 0) - 1;
   vec2 centre = uv * vec2(last + 1);
   // Barely zoomed out, a full-width average looks softer than the photo, so it starts narrower.
-  vec2 reach = max(uFootprint * mix(vec2(0.8), vec2(1.0), clamp((uFootprint - 1.5) / 1.5, 0.0, 1.0)), vec2(1.0)) * 0.5;
+  vec2 reach = (uPixelsMeet == 1 ? uFootprint : max(uFootprint * mix(vec2(0.8), vec2(1.0), clamp((uFootprint - 1.5) / 1.5, 0.0, 1.0)), vec2(1.0))) * 0.5;
   ivec2 from = max(ivec2(floor(centre - reach)), ivec2(0));
   ivec2 to = min(ivec2(ceil(centre + reach)) - 1, last);
   vec4 sum = vec4(0.0);

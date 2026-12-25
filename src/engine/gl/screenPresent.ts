@@ -1,4 +1,5 @@
 import { presentFragmentShader } from '@/engine/Compositor.shaders';
+import { photoPixelsMeetWithinScreenPixels } from '@/engine/crispPan';
 import { fullscreenVertexShader } from '@/engine/shaders/common';
 import { DisplayPyramid } from './displayPyramid';
 import { Program } from './program';
@@ -202,6 +203,7 @@ export class ScreenPresenter {
       this.program.use();
       sampled.bind(0);
       this.program.setUniform('uAccumulator', { kind: 'sampler2D', value: 0 });
+      this.program.setUniform('uPixelsMeet', { kind: 'int', value: !stretched && !level && photoPixelsMeetWithinScreenPixels(view.zoom, size.dpr) ? 1 : 0 });
       this.program.setUniform('uAccumulatorPremul', { kind: 'int', value: level ? 1 : 0 });
       this.program.setUniform('uInspectMask', { kind: 'sampler2D', value: 0 });
       this.program.setUniform('uCanvasSize', [size.width, size.height]);

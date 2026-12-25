@@ -7,7 +7,7 @@ import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV
 import type { SubjectCutoutGpuRefiner } from './gl/subjectCutoutGpuRefine';
 import type { CreativePartnerTileBatchReadbackInputV1, CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
 import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
-import { crispPan } from './crispPan';
+import { crispPan, photoPixelsMeetWithinScreenPixels } from './crispPan';
 import { recordFrameTiming } from './gl/programDiagnostics';
 import type { IdleProgramWarmup } from './gl/idleProgramWarmup';
 import type { HistogramData } from '@/model/Histogram';
@@ -3030,6 +3030,7 @@ export class Compositor {
       this.presentProgram.use();
       sampledTexture.bind(0);
       this.presentProgram.setUniform('uAccumulator', { kind: 'sampler2D', value: 0 });
+      this.presentProgram.setUniform('uPixelsMeet', { kind: 'int', value: !scaledPreview && photoPixelsMeetWithinScreenPixels(viewport.zoom, canvasSize.dpr) ? 1 : 0 });
       this.presentProgram.setUniform('uAccumulatorPremul', { kind: 'int', value: sampledPremul ? 1 : 0 });
       this.presentProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
       this.presentProgram.setUniform('uDocumentSize', [document.width, document.height]);
@@ -7549,7 +7550,7 @@ export class Compositor {
   }
 
   private effectRoom(layer: Layer, document: Document, variant: CompositeVariant): ReturnType<typeof shapeEffectRoom> {
-    const texture = variant === 'full' ? this.resources.getTexture(layer.id) : null;
+    const texture = variant === 'full' && layer.type === 'raster' ? this.resources.getTexture(layer.id) : null;
     const { fullWidth, fullHeight } = this.activeDocumentCoordFrame ?? { fullWidth: document.width, fullHeight: document.height };
     return texture && shapeEffectRoom(layer, { w: texture.width, h: texture.height }, { w: fullWidth, h: fullHeight }, document, this.caps.maxTextureSize);
   }
