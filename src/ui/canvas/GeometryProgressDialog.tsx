@@ -58,7 +58,7 @@ function focusIsAdrift(active: Element | null): boolean {
 }
 
 /** Strict isolation makes the editor inert; its cancellation surface must be a sibling of that boundary. */
-export function GeometryProgressDialog({ work }: { readonly work: GeometryProgressWork }) {
+export function GeometryProgressDialog({ onSave, work }: { readonly onSave?: () => void; readonly work: GeometryProgressWork }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const hasCancel = work.cancel !== null;
@@ -107,6 +107,8 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
         onKeyDown={event => {
           event.stopPropagation();
           if (event.key === 'Escape' && work.cancel) { event.preventDefault(); work.cancel(); }
+          // Left alone, the browser would save its page. The photo is saved once this work is over.
+          if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') { event.preventDefault(); onSave?.(); }
         }}
       >
         <div className="flex items-center gap-3 px-4 pt-3.5 pb-3">

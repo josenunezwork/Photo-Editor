@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { X } from 'lucide-react';
 
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import type { PhotoUnderText } from '@/lib/text/photoUnderText';
 import { readableTextFilter, readableTextOf } from '@/lib/text/readableText';
 import { renderTextToPixels } from '@/lib/text/text';
@@ -203,7 +204,7 @@ export function TextStylePictures({ activeId, columns, custom, document, layer, 
     (preset) => textStylePresetPreviewFrame(preset, photo),
     (preset) => actions?.previewInlineTextStyle?.(preset && { photo, preset }),
   );
-  const locked = layer?.locked === true;
+  const locked = Boolean(layer && layerHasLockedAncestry(document, layer));
   const edited = document.layers.find(({ id }) => id === editedId);
   const canTakeLabel = !shown && !edited?.hasMask && !(edited && shapeWithWords(document, edited));
   const putOnLabel = () => {

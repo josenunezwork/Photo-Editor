@@ -8,9 +8,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { registerLiveRasterGesture, useEditorStore } from '@/state/editorStore';
+import { holdKeyForNextPhoto, pressKeyHeldForNextPhoto } from '@/ui/canvas/keyHeldForNextPhoto';
 
-import { saveAfterStroke } from './saveAfterStroke';
+import { countAsWork, saveAfterWork } from './saveAfterWork';
 import { useLayerMergeActions } from './useLayerMergeActions';
 
 afterEach(() => {
@@ -137,7 +139,8 @@ it('a Save asked for during a stroke waits for its end, takes nothing back and s
   const save = vi.fn(async () => true);
   const unregister = registerLiveRasterGesture(rollBack, () => live);
   try {
-    const asked = [saveAfterStroke(save), saveAfterStroke(save)];
+    const ports = { canvasIsAtWork: () => false, fileToWrite: () => undefined, save, say: vi.fn(), showSaving: vi.fn() };
+    const asked = [saveAfterWork(() => ports), saveAfterWork(() => ports)];
     await vi.advanceTimersByTimeAsync(60_000);
     expect(save).not.toHaveBeenCalled();
     live = false;
@@ -148,5 +151,46 @@ it('a Save asked for during a stroke waits for its end, takes nothing back and s
   } finally {
     unregister();
     vi.useRealTimers();
+  }
+});
+
+it('a Save asked for while an edit is worked out waits for it and holds its result', async () => {
+  vi.useFakeTimers();
+  const photo = createBlankDocument(16, 8, 'Photo');
+  useEditorStore.getState().setDocument(photo);
+  const saved: Array<number | undefined> = [];
+  const ports = { canvasIsAtWork: () => false, fileToWrite: () => undefined, say: vi.fn(), showSaving: vi.fn(),
+    save: async () => { saved.push(useEditorStore.getState().document?.layers.length); return true; } };
+  try {
+    const layers = photo.layers.length;
+    void countAsWork(new Promise<void>((resolve) => { setTimeout(resolve, 5_000); }).then(() => { useEditorStore.getState().addLayer(); }));
+    const asked = saveAfterWork(() => ports);
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(saved).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(asked).resolves.toBe(true);
+    expect(saved).toEqual([layers + 1]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('Cmd+S pressed while a photo is on its way saves that photo, whatever is pressed after it', () => {
+  useEditorStore.getState().setDocument(createBlankDocument(16, 8, 'Next'));
+  useEditorStore.setState({ hubOpen: false });
+  useDocumentTabsStore.setState({ busy: true, activeTabId: 'first', arrivingTabId: 'next' });
+  const saves: string[] = [];
+  const hear = (event: KeyboardEvent) => { if (event.metaKey && event.key === 's') saves.push(useDocumentTabsStore.getState().activeTabId!); };
+  window.addEventListener('keydown', hear);
+  try {
+    const press = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', metaKey: true });
+    expect([press, press].map((event) => holdKeyForNextPhoto(event, () => false))).toEqual([false, false]);
+    holdKeyForNextPhoto(new MouseEvent('pointerdown'), () => false);
+    useDocumentTabsStore.setState({ busy: false, activeTabId: 'next', arrivingTabId: null });
+    pressKeyHeldForNextPhoto(null);
+    expect(saves).toEqual(['next']);
+  } finally {
+    window.removeEventListener('keydown', hear);
+    useDocumentTabsStore.setState({ busy: false, activeTabId: null, arrivingTabId: null });
   }
 });

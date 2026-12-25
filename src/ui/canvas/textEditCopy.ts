@@ -41,7 +41,7 @@ export const textPlacementCopy = {
   canvasPosition: 'Canvas position',
   finishCurrentEdit: 'Finish the current edit before opening another text edit.',
   finishCanvasDraft: 'Finish or cancel the text you’re editing on the canvas first.',
-  unlockToStyle: 'Unlock the text layer to change its style.',
+  unlockToStyle: 'Unlock the text layer or its group to change its style.',
 } as const;
 
 /** Leaving by the keyboard always keeps the words; only the strip's Cancel drops them. */
