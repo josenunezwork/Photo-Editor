@@ -126,7 +126,7 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
   selection, a guide — and lists the commands that fit it, such as Free Transform, Duplicate, Select
   Subject, Copy, Paste and Ask About This Area…. When two or more visible raster layers are under the cursor, they follow under
   **Select Layer**, topmost first, so you can pick one directly. While Ask is open, a right-click
-  marks the area for Ask instead. With a brush in hand the menu begins with its **Size** and **Hardness**; in Free
+  marks the area for Ask instead. With a brush in hand the menu begins with its **Size**, **Hardness** and tips; in Free
   Transform it begins with the quarter turns and flips.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
 
@@ -524,7 +524,7 @@ and leaves the dialog open; a second **Escape** closes the dialog.
 - **New space** can be chosen once the canvas grows: **Transparent**, **White**, **Background** (the Background
   color), or **Edge color**, the most typical color along the edges that grow, read on this device. A
   color goes on its own locked layer, **Canvas Fill**, under the photo, so see-through areas of the
-  photo show it too. Hide or delete that layer to take the color away later.
+  photo show it too. Growing the canvas again in the same color stretches that layer. Hide or delete it to take the color away later.
 - A 3×3 **Anchor** pad (Top left, Top, Top right, Left, Center, Right, Bottom left, Bottom, Bottom
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
   frame. The pad is one Tab stop; the arrow keys move the choice.
