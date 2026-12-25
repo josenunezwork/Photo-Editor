@@ -458,7 +458,7 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 
 ### Opening the Automation panel
 
-- **Window ▸ Panels ▸ Automation** (a checkable menu item in Pro; toggled on when expanded).
+- **Window ▸ Panels ▸ Automation** (in Pro, ticked while the panel is in the dock, open or folded; choosing it hides or shows the panel).
 - The Search Commands entry **Focus Automation Panel** focuses its current destination (it is not in the Window menu). **Open Ask** opens Ask directly.
 
 - In Search Commands (**Cmd/Ctrl+K**) the two items are titled **Show Automation Panel** / **Hide Automation Panel** (aliased as **Toggle Automation Panel**) and **Focus Automation Panel**.

@@ -79,6 +79,19 @@ are available in Search Commands. A hidden destination is revealed; on a narrow 
 opens. Destinations available only in Pro read **in Pro** in the Essentials menu (and **in Pro Workspace** in Search Commands) before switching workspaces.
 The existing **Focus … Panel** actions stay in Search Commands to isolate one panel when that is useful.
 
+**Arranging the Pro panels.** Drag a panel's header to put it elsewhere in the column: the others
+make way, a line shows where it lands, and **Escape** takes it back. With the header focused,
+**Option+Up** and **Option+Down** move it one place. The header's **⋯** menu, also on a right-click,
+holds **Hide**, **Fold the Others** and **Reset Panels**.
+
+The row at the foot of the column has one glyph for every panel that is not hidden, named on hover.
+A lit glyph is an open panel; click a glyph to open or fold its panel. When a panel you open leaves
+too little room, the lowest open panel other than Layers and Adjust folds.
+
+In Pro, a tick in **Window ▸ Panels** means the panel is in the dock, open or folded. Choose a ticked
+panel to hide it, and choose it again to bring it back, open, where it was. A command that needs a
+hidden panel shows it. Order and hidden panels are saved locally and apply only to Pro.
+
 The row holds one button, **Reset Workspace**, the same as **Window ▸ Reset Workspace**. Rulers and the
 panel dock live in **View ▸ Rulers**, **Cmd+R**, and **Window ▸ All Panels** rather than Preferences.
 
@@ -94,7 +107,7 @@ names every change it is about to make, for example:
 The confirm button is labeled **Reset Workspace**. What the reset restores: the panel dock shown,
 panel width back to 288 px, the default collapsed/expanded panel set in Pro (Layers and Adjust
 expanded; History, Color, Scopes, and Navigator collapsed) or **Layers** as the focused panel in
-Essentials — each without rewriting
+Essentials, and in Pro the default panel order with no panel hidden — each without rewriting
 the other workspace's preserved panel state — rulers and guides on, guide snapping on, annotations
 shown, the pixel grid off, the performance HUD hidden, Zen mode off, and the Before/After effects
 comparison off with its split centered. It does not change the Essentials/Pro choice, it does not
@@ -146,7 +159,7 @@ screen, the same one **Settings…** and the engine panel's **Power…** open.
 | --- | --- |
 | Workspace (Essentials / Pro) | Yes — saved locally |
 | Appearance | Yes — saved locally |
-| Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
+| Show panels, the collapsed/focused panel set, the Pro panel order and hidden panels, panel width | Yes — saved locally |
 | The hidden state of the Essentials next-steps strip | Yes — saved locally |
 | Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |
 | Show Ask when a photo opens | Yes — saved locally |

@@ -337,6 +337,8 @@ function includeAutomationInWorkspaceReset(
     collapsedPanelCount: 0,
     collapsedPanelLabels: [],
     confirmLabel: 'Reset Workspace',
+    hiddenPanelLabels: [],
+    restoresPanelOrder: false,
     expandedPanelCount: 0,
     expandedPanelLabels: [],
     restoresPanelDock: false,
@@ -488,7 +490,9 @@ export function MenuBar() {
   const togglePanels = useEditorStore((state) => state.togglePanels);
   const resetWorkspace = useEditorStore((state) => state.resetWorkspace);
   const setAllPanelsCollapsed = useEditorStore((state) => state.setAllPanelsCollapsed);
-  const togglePanel = useEditorStore((state) => state.togglePanel);
+  const hidePanel = useEditorStore((state) => state.hidePanel);
+  const hiddenPanels = useEditorStore((state) => state.hiddenPanels);
+  const panelOrder = useEditorStore((state) => state.panelOrder);
   const appearance = useEditorStore((state) => state.appearance);
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const setAppearanceTheme = useEditorStore((state) => state.setAppearanceTheme);
@@ -937,10 +941,10 @@ export function MenuBar() {
   const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
     () => includeAutomationInWorkspaceReset(
-      workspaceResetSummary({ activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, hasCustomProSplit, panelWidth, showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
+      workspaceResetSummary({ activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, hasCustomProSplit, hiddenPanels, panelOrder, panelWidth, showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
       automationPanelCollapsed,
     ),
-    [activeEssentialPanel, automationPanelCollapsed, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, hasCustomProSplit, panelWidth, showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
+    [activeEssentialPanel, automationPanelCollapsed, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, hasCustomProSplit, hiddenPanels, panelOrder, panelWidth, showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
   );
   const canResetWorkspace = currentWorkspaceResetSummary !== null;
   const pendingClearRecent = useMemo(
@@ -989,8 +993,8 @@ export function MenuBar() {
     && automationPanelCollapsed
     && visiblePanelIds.every((panel) => collapsedPanels[panel]);
   const allPanelsExpanded = !essentialsFocusDock
-    && !automationPanelCollapsed
-    && visiblePanelIds.every((panel) => !collapsedPanels[panel]);
+    && (!automationPanelCollapsed || hiddenPanels.includes('automation'))
+    && visiblePanelIds.every((panel) => !collapsedPanels[panel] || hiddenPanels.includes(panel));
   const automationPanelFocused = experienceMode === 'pro'
     && showPanels
     && !automationPanelCollapsed
@@ -1180,6 +1184,8 @@ export function MenuBar() {
         compareEffectsSplit: state.compareEffectsSplit,
         experienceMode: state.experienceMode,
         hasCustomProSplit: hasSavedProPanelDockSplit(),
+        hiddenPanels: state.hiddenPanels,
+        panelOrder: state.panelOrder,
         panelWidth: state.panelWidth,
         showAnnotations: state.showAnnotations,
         showPanels: state.showPanels,
@@ -1748,6 +1754,8 @@ export function MenuBar() {
         compareEffectsPeek: state.compareEffectsPeek,
         compareEffectsSplit: state.compareEffectsSplit,
         experienceMode: state.experienceMode,
+        hiddenPanels: state.hiddenPanels,
+        panelOrder: state.panelOrder,
         panelWidth: state.panelWidth,
         showPanels: state.showPanels,
         showPixelGrid: state.showPixelGrid,
@@ -1895,6 +1903,8 @@ export function MenuBar() {
       compareEffectsPeek: state.compareEffectsPeek,
       compareEffectsSplit: state.compareEffectsSplit,
       experienceMode: state.experienceMode,
+      hiddenPanels: state.hiddenPanels,
+      panelOrder: state.panelOrder,
       panelWidth: state.panelWidth,
       showPanels: state.showPanels,
       showPixelGrid: state.showPixelGrid,
@@ -2965,10 +2975,10 @@ export function MenuBar() {
         twoUpPossible, zenMode,
       }),
       windowMenu({
-        actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem, automationPanelCollapsed,
-        automationPanelFocused, canResetWorkspace, collapsedPanels, copyWorkspaceSummary, essentialsFocusDock,
-        experienceMode, goToPanel, hasCustomProSplit, hasDocument, legacyRunActive, openAgentRunWorkspace,
-        openAutomationPanel, openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels, togglePanel,
+        actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem,
+        automationPanelFocused, canResetWorkspace, copyWorkspaceSummary, essentialsFocusDock,
+        experienceMode, goToPanel, hasDocument, hiddenPanels, hidePanel, legacyRunActive, openAgentRunWorkspace,
+        openAutomationPanel, openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels,
         windowMenuTriggerRef,
       }),
       {
@@ -3017,7 +3027,7 @@ export function MenuBar() {
     actions, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
-    automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
+    automationPanelFocused, legacyRunActive, canAddEffect,
     canAlignLayer, turnSet, turnSetReason, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
     canCropPixelLayerToSelection, canCutPixels,
@@ -3025,7 +3035,7 @@ export function MenuBar() {
     canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
     canRedo, canRedoStep, canReselect, canTextToSelection, canUndo, canUndoStep, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
-    clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, collapsedPanels, compareEffectsEnabled,
+    clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, compareEffectsEnabled,
     copyActiveLayerHandoff, copyActiveLayerStatus, copyActiveTextLayer, copyAutomationRecipePack,
     copyColorCssTokens, copyContrastSummary, copyDocumentStatus, copyEditorHandoffPack, copyHistorySummary,
     copyLastPickedColor, copyLayerStackSummary, copyLlmAutomationPrompt, copyNavigatorViewSummary,
@@ -3034,7 +3044,7 @@ export function MenuBar() {
     downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
-    focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection,
+    focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hiddenPanels, hidePanel, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, recentFilters, lastPickDisabledReason, lastPickedColor,
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
@@ -3055,7 +3065,7 @@ export function MenuBar() {
     setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers,
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
-    toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
+    toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanels, togglePerfHud, togglePixelGrid,
     toggleRulers, twoUpOpen, twoUpPossible, undoLabel, undoNewest, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
     hubOpen, hubFileCommands, projectUndoMenu, projectUndoName, projectRedoName,
   ]);

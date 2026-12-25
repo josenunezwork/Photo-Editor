@@ -42,7 +42,7 @@ is one line. In Pro the panel shows every section as before.
 (registered in Search Commands as **Open Scopes Panel in Pro Workspace**) switches to Pro
 and reveals the panel. Nothing about the open document changes.
 
-To open any of them in Pro: **Window ▸ Panels ▸ Color** / **Scopes** (in Essentials:
+To open any of them in Pro: its glyph at the foot of the dock (in Essentials:
 **Window ▸ Panels ▸ Color** / **Scopes in Pro**), or
 **Window ▸ Go to Panel** for the same panels with focus moved into them. From
 Search Commands (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
@@ -487,7 +487,7 @@ Navigator panel follows the same rule.
 
 ## The Channels panel (Pro)
 
-**Window ▸ Panels ▸ Channels** (in Essentials: **Window ▸ Panels ▸ Channels in Pro**) does the two things a retoucher reaches a Channels
+The Channels panel, opened from its glyph at the foot of the dock (in Essentials: **Window ▸ Panels ▸ Channels in Pro**) does the two things a retoucher reaches a Channels
 panel for: looking at one channel, and painting into one channel.
 
 Click a channel row and the canvas shows that channel as grayscale — the raw
@@ -686,8 +686,8 @@ over 16 MiB is rejected the same way.
 | Restore default colors | `D` |
 | Color Picker tool | `I` |
 | Sample into the opposite swatch | Alt-click with the Color Picker |
-| Open the Color panel | **Window ▸ Panels ▸ Color**; palette `focus color panel` |
-| Open Scopes (Pro) | **Window ▸ Panels ▸ Scopes** (Essentials: **Scopes in Pro**); palette `focus scopes panel` |
+| Open the Color panel | **Color** glyph at the foot of the dock (Essentials: the **Color** tab); palette `focus color panel` |
+| Open Scopes (Pro) | **Scopes** glyph at the foot of the dock (Essentials: **Window ▸ Panels ▸ Scopes in Pro**); palette `focus scopes panel` |
 | Read the color pipeline | Pro status bar chip (`RGB/Linear F16` / `U8`) |
 | Select every matching pixel | **Select ▸ Color Range…** |
 | Histogram corrections | **Image ▸ Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |

@@ -131,8 +131,9 @@ nudge the active layer behind you.
 
 ### The panel dock
 
-**Pro workspace.** Each panel header is a real `<button>` with `aria-expanded` and `aria-controls`,
-so collapsing and expanding a panel is a normal keyboard toggle and the state is announced. The whole
+**Pro workspace.** Each open panel's header is a real `<button>` that folds it, and **Option+Up** and
+**Option+Down** on it move the panel, announcing its new place. Every panel in the dock also has a toggle
+button in the row at the foot, pressed while the panel is open. The whole
 36 px header row is the collapse control, not just the text inside it, so pointing anywhere on the
 'Layers' or 'Adjust' strip hits the toggle. Two resize separators are keyboard-operable:
 

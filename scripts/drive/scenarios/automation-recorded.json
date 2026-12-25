@@ -6,7 +6,7 @@
     { "step": "seed", "seed": "openImage", "file": "samples/scene.png" },
     { "step": "goto", "screen": "editor", "workspace": "pro", "ask": "closed" },
     { "step": "idle", "timeoutMs": 60000 },
-    { "step": "click", "role": "button", "name": "Expand History panel", "exact": false },
+    { "step": "click", "role": "button", "name": "History panel", "exact": true },
     { "step": "click", "anchor": "history-record" },
     { "step": "click", "role": "button", "name": "Brightness-Contrast" },
     { "step": "idle", "timeoutMs": 60000 },

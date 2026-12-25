@@ -284,7 +284,7 @@ export const TAKES = {
       await s.tidy();
       await s.mark('photo');
       await s.pause(500);
-      await s.click(s.role('button', /^Expand History panel/), 900);
+      await s.click(s.role('button', /^History panel$/), 900);
       await s.pause(500);
       await s.click(s.anchor('history-record'), 700);
       await s.pause(900);

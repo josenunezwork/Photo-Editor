@@ -5,6 +5,7 @@ export * from './history';
 export * from './layer';
 export * from './mask';
 export * from './option';
+export * from './panel';
 export * from './place';
 export * from './selection';
 export * from './text';
