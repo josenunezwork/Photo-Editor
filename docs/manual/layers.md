@@ -860,6 +860,8 @@ The layer goes into a group named *Behind: …*, whose mask holds back what stan
 layer inside the group and it stays behind. Each use is one Undo step, and the thing is found on this device.
 
 - Press the middle of a thing that stands out. On a bare wall it says *Nothing stands out there* and changes nothing.
+- Where nothing is found, it offers the object finder, a one-time download that runs on this device. **Not Now** goes on
+  without it, by the colors around your next press. Once the finder is here, Put Behind uses it by itself.
 - The mask stays where the thing was. If you move the photo itself, undo and put the layer behind again.
 - It is dimmed for an adjustment, a locked, hidden or clipped layer, and when nothing lies below the layer.
 - A wrong edge is mended like any mask: select the group and paint on its mask (see [Editing a mask](#editing-a-mask)).
