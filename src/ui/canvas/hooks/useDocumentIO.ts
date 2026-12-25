@@ -130,6 +130,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type {
   DocumentIsolationToken,
@@ -4928,7 +4929,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         // A refusal says its whole reason on screen; anything else keeps its error family for a bug report.
         if (!(error instanceof FileOpenRefusal)) recordDiagnostic({ kind: 'error', message: String(error) });
         if (error instanceof MemoryLimitRefusal) showMemoryLimit(showToast, error.refusal);
-        else showToast(fileOpenFailure(error, REPLACE_CONTENTS_COPY.failed(first.name), first.name), 'error');
+        else showToast(fileOpenFailure(error, pixelFailureReason(REPLACE_CONTENTS_COPY.failed(first.name)), first.name), 'error');
       }
       return;
     }

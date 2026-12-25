@@ -424,7 +424,7 @@ export function ColorRangeDialogHost() {
       setSubmitting(false);
       fail(COLOR_RANGE_COMPUTE_ERROR);
     });
-  }, [actions, computeAsync, cancelPendingPreview, closeDialog, commitResolvedSelection, computeSelection, refuseEmptyMatch, session, settings]);
+  }, [computeAsync, cancelPendingPreview, closeDialog, commitResolvedSelection, computeSelection, refuseEmptyMatch, session, settings]);
 
   return (
     <ColorRangeDialog
