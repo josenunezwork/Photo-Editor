@@ -841,11 +841,12 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
     unmount();
   });
 
-  it('refuses Healing Brush at the document edge without mutating pixels or History, and undoes a valid heal stroke', () => {
+  it('heals at the document edge and inside it, one History step a stroke, and Undo restores every pixel', () => {
     const env = createMemoryPaintEnvironment(96, 96);
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 96, height: 96 });
     env.fillLayer(layer.id, [140, 140, 140, 255]);
-    // Plant a dark blemish at (48, 48)
+    // One blemish cut by the corner, one at (48, 48)
+    for (let y = 0; y <= 2; y += 1) for (let x = 0; x <= 2; x += 1) env.ensureLayer(layer.id).set([20, 20, 20, 255], (y * 96 + x) * 4);
     for (let y = 46; y <= 50; y += 1) {
       for (let x = 46; x <= 50; x += 1) {
         env.ensureLayer(layer.id).set([20, 20, 20, 255], (y * 96 + x) * 4);
@@ -862,14 +863,16 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
     const showToast = vi.fn();
     const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl, showToast }));
 
-    // Press right at the document edge (1, 1): footprint cannot fit -> refused with toast, 0 History
     const beforeEdge = env.ensureLayer(layer.id).slice();
     act(() => {
       result.current.interaction.onPointerDown(pointerEvent('pointerdown', 1, 1, { target: targetEl, pointerId: 1 }));
+      result.current.interaction.endPointer(pointerEvent('pointerup', 1, 1, { target: targetEl, pointerId: 1 }));
     });
+    expect(env.pixelOf('layer', layer.id, 0, 0)[0]).toBeGreaterThan(100);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Healing brush']);
+    act(() => useEditorStore.getState().undo());
     expect(env.ensureLayer(layer.id)).toEqual(beforeEdge);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    expect(showToast).toHaveBeenCalled();
 
     // Valid heal at the blemish (48, 48): repairs blemish and Undo restores exact pre-heal pixels
     act(() => {
