@@ -1600,6 +1600,19 @@ describe('remembered suggestion-bar dismissal', () => {
 
     expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');
   });
+
+  it('stands under Crop and Free Transform only while something is selected', async () => {
+    renderEssentialsWithSuggestions();
+    await screen.findByRole('button', { name: 'Contextual actions' });
+
+    for (const activeTool of ['crop', 'transform'] as const) {
+      act(() => useEditorStore.setState({ activeTool }));
+      expect(screen.queryByRole('button', { name: 'Contextual actions' })).toBeNull();
+      act(() => useEditorStore.getState().selectAll());
+      expect(screen.getByRole('button', { name: 'Contextual actions' })).toBeTruthy();
+      act(() => useEditorStore.getState().selectNone());
+    }
+  });
 });
 
 describe('menu bar row overflow', () => {
