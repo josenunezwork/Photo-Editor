@@ -2165,7 +2165,7 @@ export function ExportDialog({
                           min={1}
                           onChange={(value) => onQualityChange(value / 100)}
                           value={Math.round(exportQuality * 100)}
-                          valueText={losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : undefined}
+                          valueText={losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : `${Math.round(exportQuality * 100).toString()}%`}
                         />
                       </div>
                     ) : exportFormat === 'tiff' && !simple ? (
