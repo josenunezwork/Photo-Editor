@@ -2081,6 +2081,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewDivider.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportPreviewState.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportChoiceSizes.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportSizeFit.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportSizeFit.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportChoiceFile.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportPreviewDetail.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportDeliveryReceipt.ts' },

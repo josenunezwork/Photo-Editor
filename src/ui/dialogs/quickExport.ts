@@ -1,6 +1,6 @@
 import { exportedNames, freeExportName } from '@/lib/export/exportedNames';
 import { canonicalExportFileName } from '@/lib/export/exportFormats';
-import { exportOperation } from '@/lib/export/exportOperation';
+import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
 import { exportOutputDimensions } from '@/lib/export/exportOptions';
 import { loadLastExportMetadata, loadLastExportPreset, quickExportScale } from '@/lib/export/quickPresets';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
@@ -33,12 +33,13 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
   const wanted = canonicalExportFileName(askedName ?? document.name, preset.format);
   const free = freeExportName(wanted, (name) => [{ fileName: name, ...named }], exportedNames());
   const fileName = free === wanted ? askedName : free;
-  const failed = operationNotificationPolicy(document.id, 'error', exportOperation(document.id, { ...preset, fileName }));
+  const replaceKey = exportReplaceKey(document.id);
+  const failed = { ...operationNotificationPolicy(document.id, 'error', exportOperation(document.id, { ...preset, fileName })), replaceKey };
   active = true;
   const controller = new AbortController();
   const timer = window.setTimeout(() => actions.showToast(QUICK_EXPORT_COPY.preparing, 'info', {
     label: QUICK_EXPORT_COPY.cancel, run: () => controller.abort(),
-  }), 500);
+  }, undefined, { ...operationNotificationPolicy(document.id, 'info'), replaceKey }), 500);
   try {
     const result = await actions.exportCompositeWithMetadata({
       fileName,
@@ -60,7 +61,7 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
       actions.showToast(message, 'error', room, undefined, failed);
     }
   } catch {
-    if (controller.signal.aborted) actions.showToast(QUICK_EXPORT_COPY.canceled, 'info');
+    if (controller.signal.aborted) actions.showToast(QUICK_EXPORT_COPY.canceled, 'info', undefined, undefined, { ...operationNotificationPolicy(document.id, 'info'), replaceKey });
     else actions.showToast(QUICK_EXPORT_COPY.failed, 'error', undefined, undefined, failed);
   } finally { window.clearTimeout(timer); active = false; }
 }
