@@ -59,6 +59,22 @@ describe('selection fill region', () => {
     }
   });
 
+  it('fills a clear layer from the picture below it, and lays the fill on that layer alone', () => {
+    const part = selection((x, y) => (box(x, y, 90, 70, 110, 90) ? 1 : box(x, y, 80, 60, 120, 100) ? 0.5 : 0));
+    const below = photo();
+    const p = prepared(prepareSelectionFill(layer, photo(() => 0), part, 'texture', ({ x, y, w, h }) => {
+      const data = new Uint8Array(w * h * 4);
+      for (let row = 0; row < h; row += 1) data.set(below.data.subarray(((y + row) * W + x) * 4, ((y + row) * W + x + w) * 4), row * w * 4);
+      return { data, width: w, height: h };
+    }));
+    expect([...p.pixels.subarray(0, 3)]).toEqual([p.region.x, p.region.y, 100]);
+    const { output } = applySelectionFill(p, flat(p));
+    const at = (x: number, y: number) => [...output.subarray(((y - 60) * 40 + x - 80) * 4, ((y - 60) * 40 + x - 80) * 4 + 4)];
+    expect([at(100, 80), at(82, 62)]).toEqual([[255, 255, 255, 255], [255, 255, 255, 128]]);
+    // Without a picture there is still nothing to fill from.
+    expect(prepareSelectionFill(layer, photo(() => 0), part, 'texture', () => null)).toHaveProperty('skip');
+  });
+
   it('copies from see-through pixels when the photo has no solid ones', () => {
     const p = prepared(prepareSelectionFill(layer, photo(() => 120), selection((x, y) => Number(box(x, y, 80, 60, 120, 100))), 'texture'));
     expect(p.state.includes(FILL_KNOWN)).toBe(true);
