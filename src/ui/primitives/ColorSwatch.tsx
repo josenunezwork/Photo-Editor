@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
@@ -38,6 +38,8 @@ interface ColorSwatchProps {
   fill?: boolean;
   /** Says what the swatch is, in place of its bare hex. A parent never wraps the swatch in a second tooltip. */
   tooltip?: { content: string; side: 'right' | 'top' };
+  /** The picker opens beside the panel the swatch lies in, for a panel whose own words and buttons are needed while picking. */
+  besidePanel?: boolean;
 }
 
 const SWATCH_COPY = {
@@ -52,17 +54,19 @@ const SWATCH_COPY = {
  * colour; Esc puts the old one back (an Esc while a field holds a draft only reverts that draft). A colour typed and
  * entered while the picker stays open is a yes: Esc then goes back no further than that one. Focus returns to the swatch.
  */
-export function ColorSwatch({ alpha = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, mixed = false, onCancel, onChange, onClose, onOpenChange: onOpenChanged, tooltip, value }: ColorSwatchProps) {
+export function ColorSwatch({ alpha = false, besidePanel = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, mixed = false, onCancel, onChange, onClose, onOpenChange: onOpenChanged, tooltip, value }: ColorSwatchProps) {
   const descriptionId = useId();
   const reasonId = useId();
   const valueId = useId();
   const reason = disabled ? disabledReason?.trim() || null : null;
   const describedBy = clsx(description ? descriptionId : null, reason ? reasonId : null) || undefined;
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null), panel = useRef<Element | null>(null);
   const visit = useColorPickVisit({ mixed, onCancel, onChange, onClose, value });
 
   const onOpenChange = (next: boolean) => {
     if (next && (disabled || reason)) return;
+    if (next && besidePanel) panel.current = trigger.current?.closest('[role="dialog"]') ?? trigger.current;
     if (next) visit.begin();
     else visit.end();
     setOpen(next);
@@ -86,6 +90,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
           )}
           data-color-swatch=""
           disabled={disabled && !reason}
+          ref={trigger}
           type="button"
         >
           {mixed ? <span aria-hidden="true" className={clsx('grid h-full w-full place-items-center bg-control-fill text-[11px] leading-none text-secondary', fill ? 'rounded-[inherit]' : 'rounded-[4px]')}>—</span>
@@ -99,6 +104,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
     <Popover.Root onOpenChange={onOpenChange} open={open}>
       {/* One stable wrapper so opening the popover never remounts the trigger; the hex tip hides while it is open. */}
       <Tooltip content={reason ?? (mixed ? SWATCH_COPY.mixed : tooltip?.content ?? <span className="numeric font-mono uppercase">{shown}</span>)} open={!reason && (open || disabled) ? false : undefined} side={tooltip?.side ?? 'top'}>{appRow}</Tooltip>
+      {besidePanel && open ? <Popover.Anchor virtualRef={panel as RefObject<Element>} /> : null}
       <Popover.Portal>
         <Popover.Content
           align="start"
@@ -106,6 +112,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
           className="z-dialog max-h-[var(--radix-popover-content-available-height)] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={12}
           {...visit.contentProps}
+          side={besidePanel ? 'left' : 'bottom'}
           sideOffset={6}
         >
           <ColorPickerPanel

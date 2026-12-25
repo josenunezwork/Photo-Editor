@@ -102,7 +102,6 @@ import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/di
 const ClearHistoryDialog = retryableSurface(async () => ({
   default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
 }), HISTORY_CLEAR_SURFACE_NAME, 'inline');
-const RecordedAutomationHost = retryableSurface(() => import('./recorded-lazy/RecordedAutomationHost'), 'Automation', 'inline');
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import {
@@ -132,6 +131,8 @@ import {
   HISTORY_RECORD_HINT,
   HISTORY_RECORD_LABEL,
   HISTORY_RECORDING_BAR_LABEL,
+  HISTORY_RECORDING_CANCEL_LABEL,
+  HISTORY_RECORDING_STOP_LABEL,
   HISTORY_RECORD_NO_DOCUMENT_HINT,
   HISTORY_SEARCH_CLEAR_LABEL,
   HISTORY_TIMELINE_LABEL,
@@ -212,11 +213,10 @@ import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice, historyTimelineReturnNeedsAttention } from './HistoryTimelineReturnNotice';
 import { useSaveSteps } from './useSaveSteps';
 import { usePressLeavesKeysToPhoto } from './usePressLeavesKeysToPhoto';
-import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_CHIP_TOGGLE, BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
-import { setHistoryRecordingDocument, useHistoryRecordingStore } from './HistoryPanelRecording';
+import { askHistoryRecordingToStop, endHistoryRecording, historyRecordingStart, startHistoryRecording, useHistoryRecordingStore } from '@/state/historyRecordingStore';
 import { SAVE_STEPS_COPY } from './saveStepsCopy';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
 import {
@@ -344,19 +344,15 @@ export interface HistoryRecordingFoldsV1 {
 /**
  * The recorder's own supersession rule (`recordedFromHistoryV1`): inside the recorded range, only the last
  * command per mint `supersedesKey` becomes a step, so the earlier ones are folded into that row. Display only:
- * Undo, Redo and history itself are untouched. Null when the session no longer matches the stack (another
- * document, or history rewound past its start). Every superseded row is hidden, bookmarked or not, so the rows
+ * Undo, Redo and history itself are untouched. Every superseded row is hidden, bookmarked or not, so the rows
  * always match what Stop saves; `keptOf` lets "Show in timeline" land on the row that now stands for it.
  */
 export function historyRecordingFoldsV1(
   undoStack: readonly Command[],
-  session: Readonly<{ startIndex: number; anchor: Command | null }>,
+  startIndex: number,
 ): HistoryRecordingFoldsV1 | null {
-  if (!Number.isSafeInteger(session.startIndex) || session.startIndex < 0 || undoStack.length < session.startIndex) return null;
-  const anchor = session.startIndex === 0 ? null : undoStack[session.startIndex - 1] ?? null;
-  if (anchor !== session.anchor) return null;
   const groups = new Map<string, number[]>();
-  for (let index = session.startIndex; index < undoStack.length; index += 1) {
+  for (let index = startIndex; index < undoStack.length; index += 1) {
     const command = undoStack[index]!;
     const key = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)?.lineage.supersedesKey;
     if (!key) continue;
@@ -396,6 +392,8 @@ function rowStepText(entry: { command: Command | null; label: string }, runName:
 
 // ── 2. History panel orchestration ───────────────────────────────────────────
 
+const HISTORY_RECORDING_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press shrink-0 whitespace-nowrap rounded border border-transparent bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover';
+
 /** The panel height from which the picture, the words and the button of a photo without edits all show. */
 const FIRST_EDIT_PICTURE_PX = 340;
 
@@ -407,11 +405,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // Subscribe to the document IDENTITY, not the object. A revision bump — including every
   // coalesced drag-preview frame — must not re-render a timeline whose content did not change.
   const documentId = useEditorStore((state) => state.document?.id ?? null);
-  const [recordedSession, setRecordedSession] = useState<RecordedSessionV1 | null>(null);
-  useEffect(() => {
-    setHistoryRecordingDocument(recordedSession?.documentId ?? null);
-    return () => setHistoryRecordingDocument(null);
-  }, [recordedSession]);
+  const recordedSession = useHistoryRecordingStore((state) => state.session);
   // Actions admit by what the panel renders from: document id, replacement epoch and History.
   // A layer switch rewraps the document object without changing any of them, so it must not
   // refuse them. See useHistoryBookmarkWorkflow for the mutation review.
@@ -510,14 +504,13 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // While this document records, rows the recorder will keep as one step show as one row (finding 15).
   const recordingFolds = useMemo(
     () => (recordedSession && recordedSession.documentId === documentId
-      ? historyRecordingFoldsV1(history.undoStack, recordedSession)
+      ? historyRecordingFoldsV1(history.undoStack, historyRecordingStart(recordedSession, history.undoStack))
       : null),
     [documentId, history.undoStack, recordedSession],
   );
   // What Stop will save: the recorded entries, each merged group counted once. Null when not recording here.
   const recordingStepCount = recordedSession && recordedSession.documentId === documentId
-    && history.undoStack.length >= recordedSession.startIndex
-    ? history.undoStack.length - recordedSession.startIndex - (recordingFolds?.hidden.size ?? 0)
+    ? history.undoStack.length - historyRecordingStart(recordedSession, history.undoStack) - (recordingFolds?.hidden.size ?? 0)
     : null;
   const filteredEntries = useMemo(
     () => (recordingFolds
@@ -1312,46 +1305,26 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
           </Tooltip>
         </div>
       ) : null}
-      {recordedSession ? (
-        // Stays mounted while another tab shows: the host owns the capture, first raster and any open sheet.
-        // The plain wrapper carries `hidden`: a display utility on the same element would beat preflight's
-        // [hidden] rule. The sheet is a portaled modal Dialog, so this wrapper does not hide it.
-        // The bar's own dot and word show only while the host shows a live count ([data-recording-label]);
-        // the host's dot just before that label is hidden so the bar reads "● Recording · N steps · Stop · Cancel".
-        // Both are aria-hidden: the host's status line already says "Recording N steps…" to a screen reader.
-        <div hidden={recordingElsewhereTab ? true : undefined}>
-          <div
-            aria-label={HISTORY_RECORDING_BAR_LABEL}
-            className="group/recbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden rounded-floating border border-hairline bg-control-fill px-2 py-1 has-[[data-recording-label]]:border-danger-action has-[[data-recording-label]]:bg-danger-surface [&_[data-recording-label]]:hidden [&_span:has(+[data-recording-label])]:hidden"
-            data-history-recording-bar=""
-            data-history-recording-row=""
-            role="group"
-          >
-            <span aria-hidden="true" className="hidden shrink-0 items-center gap-1.5 group-has-[[data-recording-label]]/recbar:inline-flex" data-history-recording-word="">
-              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-danger-action motion-reduce:animate-none" />
-              <span className="text-[11px] font-medium text-primary">{HISTORY_RECORDING_BAR_LABEL}</span>
-              <span className="text-[11px] text-muted">·</span>
-            </span>
-            {recordingStepCount !== null ? (
-              // The bar's own count replaces the host's (hidden above): it counts merged changes once, as Stop saves them.
-              <span
-                aria-live="polite"
-                className="hidden min-w-0 truncate text-[11px] text-primary group-has-[[data-recording-label]]/recbar:inline"
-                data-history-recording-count=""
-                title={historyRecordingStatusLabel(recordingStepCount)}
-              >
-                <span aria-hidden="true">{historyRecordingStepCount(recordingStepCount)}</span>
-                <span className="sr-only">{historyRecordingStatusLabel(recordingStepCount)}</span>
-              </span>
-            ) : null}
-            <Suspense fallback={null}>
-              <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
-            </Suspense>
-          </div>
+      {/* Stays in reach over a long timeline: the newest step, the one to bookmark, is at the far end of it. */}
+      <div className="sticky top-0 z-10 -mx-3 -my-1 space-y-1 bg-panel px-3 py-1 [:root:not([data-theme=light])_[data-experience-mode=essentials]_&]:bg-app">
+      {recordingStepCount !== null ? (
+        <div
+          aria-label={HISTORY_RECORDING_BAR_LABEL}
+          className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden rounded-floating border border-danger-action bg-danger-surface px-2 py-1"
+          data-history-recording-bar=""
+          data-history-recording-row=""
+          role="group"
+        >
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-danger-action motion-reduce:animate-none" />
+          <span aria-live="polite" className="min-w-0 flex-1 truncate text-[11px] text-primary" data-history-recording-count="" title={historyRecordingStatusLabel(recordingStepCount)}>
+            <span aria-hidden="true"><span className="font-medium">{HISTORY_RECORDING_BAR_LABEL}</span>{' · ' + historyRecordingStepCount(recordingStepCount)}</span>
+            <span className="sr-only">{historyRecordingStatusLabel(recordingStepCount)}</span>
+          </span>
+          <button className={HISTORY_RECORDING_BUTTON_CLASS} data-history-recording-stop="" onClick={askHistoryRecordingToStop} type="button">{HISTORY_RECORDING_STOP_LABEL}</button>
+          <button aria-label={HISTORY_RECORDING_CANCEL_LABEL} className={HISTORY_RECORDING_BUTTON_CLASS} onClick={endHistoryRecording} title={HISTORY_RECORDING_CANCEL_LABEL} type="button">Cancel</button>
         </div>
       ) : null}
-      {/* Stays in reach over a long timeline: the newest step, the one to bookmark, is at the far end of it. */}
-      <div className="sticky top-0 z-10 -mx-3 -my-1 flex items-center gap-1 bg-panel px-3 py-1 [:root:not([data-theme=light])_[data-experience-mode=essentials]_&]:bg-app" data-history-actions="">
+      <div className="flex items-center gap-1" data-history-actions="">
         <div className="flex items-center gap-0.5">
           <HistoryActionButton
             disabled={draftUndo !== null ? draftUndo === '' : !hasDocument || history.undoStack.length === 0}
@@ -1399,8 +1372,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
               meta={{ ariaLabel: HISTORY_RECORD_LABEL + ': ' + recordHint, tooltip: HISTORY_RECORD_LABEL }}
               onClick={() => {
                 if (documentId === null) return;
-                const stack = useEditorStore.getState().history.undoStack;
-                setRecordedSession({ documentId, startIndex: stack.length, anchor: stack[stack.length - 1] ?? null });
+                startHistoryRecording(documentId, useEditorStore.getState().history.undoStack);
               }}
             />
           )}
@@ -1507,6 +1479,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
         </div>
+      </div>
       </div>
       {historyFindVisible ? (
         <div className="space-y-2" id={historyFindRegionId}>
