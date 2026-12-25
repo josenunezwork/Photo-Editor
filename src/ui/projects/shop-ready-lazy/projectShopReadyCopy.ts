@@ -38,6 +38,7 @@ export const PROJECT_SHOP_READY_COPY = {
     file: 'Its file could not be read.',
     changed: 'It changed meanwhile.',
     versions: 'It has no room for another version. Remove one in its version list.',
+    blend: 'Parts of the product look just like the background.',
     ground: 'The product is not on a plain background.',
     shade: 'The cut-out may still hold the photo’s own shadow.',
     failed: 'It could not be made shop-ready.',

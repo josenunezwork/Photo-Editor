@@ -11,9 +11,10 @@ import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { bumpRevision, remapImportedDocumentIds, type Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
-import { cutoutDoubt, type CutoutDoubt } from '@/tools/paint/cutoutMend';
+import { cutoutDoubt } from '@/tools/paint/cutoutMend';
 import { capturePhotoAtSave, type PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
 import { judgeShopReady, shopReadyPhoto } from '@/ui/canvas/shop-ready-lazy/measureShopReady';
+import { lookAgain, type FoundCutout } from '@/ui/canvas/shop-ready-lazy/secondLook';
 import { installShopReady } from '@/ui/canvas/shop-ready-lazy/shopReadyRun';
 import { assertSnapshotResourcePixels, snapshotRgbaToMask } from '@/ui/canvas/snapshot/snapshotEncode';
 import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
@@ -25,17 +26,16 @@ export class HeldBack extends Error {}
 /** Why no photo can be made now. */
 export class CannotRun extends Error {}
 
-interface Cutout { readonly selection: Selection | null; readonly doubt: CutoutDoubt | null }
 export interface FoundPhoto {
   readonly document: Document;
-  readonly cutout: Cutout;
+  readonly cutout: FoundCutout;
   /** Names the bytes of a linked file as they were read; null for a photo kept in the project. */
   readonly fileDigest: string | null;
   release(): void;
 }
 
 /** The finder Select Subject uses, on a photo that is not open. */
-export async function findIn(renderer: Compositor, document: Document, signal: AbortSignal): Promise<Cutout> {
+export async function findIn(renderer: Compositor, document: Document, signal: AbortSignal): Promise<FoundCutout> {
   const { height, revision, width } = document;
   const whole = Math.max(width, height);
   const source = { identity: document, revision, width, height, sourceTier: 'S0' as const, cacheScope: renderer };
@@ -143,7 +143,7 @@ export function createOffscreenShopReady() {
   /** Reads a photo and finds its product; the caller releases it. One at a time. Throws why it is held back. */
   async function find(ref: LibraryDocumentRef, signal: AbortSignal): Promise<FoundPhoto> {
     const loaded = await load(ref, signal);
-    try { return { ...loaded, cutout: await findIn(renderer, loaded.document, signal) }; } catch (error) {
+    try { return { ...loaded, cutout: await lookAgain(loaded.document, await findIn(renderer, loaded.document, signal), renderer, signal) }; } catch (error) {
       loaded.release();
       throw error;
     }
