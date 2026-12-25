@@ -1058,9 +1058,10 @@ function unlessCanvasTakes(event: KeyboardEvent, run: () => void): void {
 
 /** The brush ring and the options row show the new tip, so nothing is said. */
 function stepBrushTip(tool: 'brush' | 'eraser', direction: -1 | 1, toEnd: boolean): void {
-  void import('./brushTipChoices').then(({ chooseBrushTip, steppedBrushTip }) => {
-    const { decodedBrushTips, toolOptions, updateToolOptions } = useEditorStore.getState();
-    updateToolOptions(chooseBrushTip(steppedBrushTip(decodedBrushTips, toolOptions, tool, direction, toEnd), tool));
+  void import('./brushTipChoices').then(async ({ brushTipChoices, chooseBrushTip, readImportedTips, steppedBrushTip }) => {
+    await readImportedTips();
+    const { customBrushTips, decodedBrushTips, toolOptions, updateToolOptions } = useEditorStore.getState();
+    updateToolOptions(chooseBrushTip(steppedBrushTip(brushTipChoices(customBrushTips, decodedBrushTips), toolOptions, tool, direction, toEnd), tool));
   }).catch(() => undefined);
 }
 

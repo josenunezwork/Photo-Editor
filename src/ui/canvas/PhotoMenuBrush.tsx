@@ -1,9 +1,9 @@
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useEffect } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { clsx } from 'clsx';
 
-import { brushTipChoices, chooseBrushTip, currentBrushTip } from '@/lib/shell/brushTipChoices';
+import { brushTipChoices, chooseBrushTip, currentBrushTip, readImportedTips } from '@/lib/shell/brushTipChoices';
 import { HEAL_HARDNESS_MAX, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
 import { toolSliderMeta } from '@/lib/shell/toolOptionControls';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
@@ -46,7 +46,10 @@ function TipRow({ tool }: { tool: 'brush' | 'eraser' }) {
   const options = useEditorStore((state) => state.toolOptions);
   const update = useEditorStore((state) => state.updateToolOptions);
   const imported = useEditorStore((state) => state.decodedBrushTips);
-  const choices = brushTipChoices(imported);
+  const stored = useEditorStore((state) => state.customBrushTips);
+  // An imported tip is read from storage at its first use; the menu shows them all, so it reads the rest as it opens.
+  useEffect(() => { void readImportedTips(); }, [stored]);
+  const choices = brushTipChoices(stored, imported);
   const current = currentBrushTip(choices, options, tool);
   return (
     <DropdownMenu.RadioGroup aria-label="Brush tip" className="flex flex-wrap gap-1 px-2 py-1" value={current}>

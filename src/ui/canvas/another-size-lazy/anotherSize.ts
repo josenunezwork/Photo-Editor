@@ -1,0 +1,211 @@
+import type { Compositor } from '@/engine/Compositor';
+import { edgeBand, edgeColor, FRAME_SIDES, type FrameSize, type Rgb } from '@/lib/document/canvasFrame';
+import { documentInAnotherSize, planAnotherSize, type AnotherSizePlan, type GroundFit } from '@/lib/document/sameInAnotherSize';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
+import { layerContentBounds, type ContentBox } from '@/lib/layer/layerContentBounds';
+import { mapPoint, type LayerSetMap } from '@/lib/layer/layerSetTransform';
+import { layerDocumentCorners } from '@/lib/layer/layerTransform';
+import { createGimpshopArchive } from '@/lib/project/gimpshop';
+import { renderTextToPixels } from '@/lib/text/text';
+import { renderVectorToPixels } from '@/lib/vector/vector';
+import type { Document } from '@/model/Document';
+import { createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import type { VectorContent } from '@/model/VectorContent';
+import { useEditorStore } from '@/state/editorStore';
+import { planUniformTextScale } from '@/state/textUniformScale';
+import { CANVAS_FILL_LAYER_NAME } from '@/ui/canvas/geometryCompanion';
+import { deepSaveOptions } from '@/ui/canvas/hooks/documentDepth';
+import { settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
+
+/** The open picture, looked at once: what each layer shows, and what the ground is like. */
+export interface PictureInHand {
+  readonly document: Document;
+  readonly boxOf: (layer: Layer) => ContentBox | null;
+  /** The ground is a photo, so covering a new shape cuts some of it off; an even or graded one is simply made larger. */
+  readonly photoGround: boolean;
+  /** Where a person is not asked. */
+  readonly startFit: GroundFit;
+  /** What the picture is like along its edges, for room around it; null when that is see-through. */
+  readonly edge: Rgb | null;
+}
+
+type Pixels = { readonly width: number; readonly height: number; readonly data: ArrayLike<number> };
+/** Fine enough to place a cut-out by, and small enough to be read at once. */
+const LOOK_EDGE = 512;
+const GROUND_EDGE = 48;
+
+function shownBox({ data, height, width }: Pixels, document: FrameSize): ContentBox | null {
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[(y * width + x) * 4 + 3]! < 16) continue;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+  }
+  const across = document.width / width, down = document.height / height;
+  return x1 < 0 ? null : { x: x0 * across, y: y0 * down, w: (x1 - x0 + 1) * across, h: (y1 - y0 + 1) * down };
+}
+
+/** One color, or colors that run evenly into one another: no line or patch that stretching would show. */
+export function isSmooth({ data, height, width }: Pixels): boolean {
+  const step = 2;
+  let bent = 0, seen = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 4;
+      if (data[at + 3]! < 250) return false;
+      for (const [room, by] of [[x >= step && x < width - step, step * 4], [y >= step && y < height - step, step * width * 4]] as const) {
+        if (!room) continue;
+        seen += 1;
+        if ([0, 1, 2].some((channel) => Math.abs(data[at + channel - by]! + data[at + channel + by]! - 2 * data[at + channel]!) > 9)) bent += 1;
+      }
+    }
+  }
+  return bent <= seen * 0.01;
+}
+
+const onlyLayers = (document: Document, shows: (layer: Layer) => boolean): Document => ({
+  ...document, selection: null, layers: document.layers.map((layer) => (layer.type !== 'raster' || shows(layer) || !layer.visible ? layer : { ...layer, visible: false })),
+});
+
+function edgesOf(sample: Pixels): Rgb | null {
+  const bands = FRAME_SIDES.map((side) => {
+    const band = edgeBand(sample, side);
+    const pixels = new Uint8Array(band.w * band.h * 4);
+    for (let y = 0; y < band.h; y += 1) {
+      for (let x = 0; x < band.w * 4; x += 1) pixels[y * band.w * 4 + x] = sample.data[((band.y + y) * sample.width + band.x) * 4 + x]!;
+    }
+    return pixels;
+  });
+  return edgeColor(bands);
+}
+
+/** Whether the photo ends in this one color almost everywhere, as a product on white does. */
+function evenEdges({ data, height, width }: Pixels, color: Rgb): boolean {
+  let near = 0, seen = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += y === 0 || y === height - 1 ? 1 : Math.max(1, width - 1)) {
+      const at = (y * width + x) * 4;
+      seen += 1;
+      if (color.every((value, channel) => Math.abs(data[at + channel]! - value) <= 6)) near += 1;
+    }
+  }
+  return near >= seen * 0.95;
+}
+
+export async function lookAtPicture(compositor: Compositor, document: Document, signal: AbortSignal): Promise<PictureInHand | null> {
+  const sample = async (shown: Document, edge: number, averaged = false) => compositor.captureCompositeSampleAsync(shown, edge, signal, undefined, averaged);
+  // A mask hides part of its layer, so what is left is measured from the picture itself.
+  const measured = new Map<string, ContentBox | null>();
+  for (const layer of document.layers) {
+    if (layer.type !== 'raster' || !layer.hasMask || layer.maskEnabled === false || layer.clipToBelow || !layer.visible) continue;
+    const pixels = await sample(onlyLayers(document, ({ id }) => id === layer.id), LOOK_EDGE);
+    if (signal.aborted) return null;
+    if (pixels) measured.set(layer.id, shownBox(pixels, document));
+  }
+  const boxOf = (layer: Layer) => (measured.has(layer.id) ? measured.get(layer.id)! : layerContentBounds(layer));
+  const { bare, ground } = planAnotherSize(document, document, 'cover', boxOf);
+  const groundPixels = ground.size > 0 ? await sample(onlyLayers(document, ({ id }) => ground.has(id)), GROUND_EDGE, true) : null;
+  const all = await sample(document, LOOK_EDGE);
+  if (signal.aborted || !all) return null;
+  const photoGround = ground.size > 0 && !(groundPixels && isSmooth(groundPixels));
+  const edge = edgesOf(all);
+  return { document, boxOf, photoGround, edge, startFit: !photoGround ? 'stretch' : bare && edge && evenEdges(all, edge) ? 'whole' : 'cover' };
+}
+
+export interface InAnotherSize { readonly document: Document; readonly plan: AnotherSizePlan; readonly fill: Rgb | null }
+
+export function pictureInSize({ boxOf, document, edge }: PictureInHand, target: FrameSize, fit: GroundFit): InAnotherSize {
+  const plan = planAnotherSize(document, target, fit, boxOf);
+  return { document: documentInAnotherSize(document, target, plan), plan, fill: plan.needsFill ? edge : null };
+}
+
+/** A shape's outline at the size it is drawn at, so its edges are clean rather than stretched pixels. */
+function vectorAt(content: VectorContent, across: number, down: number): VectorContent | null {
+  const even = Math.abs(across - down) <= 1e-3 * across;
+  if (!even && content.shapes.some(({ stroke }) => stroke.enabled && stroke.width > 0)) return null;
+  const at = <P extends { x: number; y: number }>(point: P): P => ({ ...point, x: point.x * across, y: point.y * down });
+  return { ...content, shapes: content.shapes.map((shape) => ({
+    ...shape,
+    path: { ...shape.path, subpaths: shape.path.subpaths.map((subpath) => ({ ...subpath, anchors: subpath.anchors.map((anchor) => ({
+      ...at(anchor), ...(anchor.hIn ? { hIn: at(anchor.hIn) } : {}), ...(anchor.hOut ? { hOut: at(anchor.hOut) } : {}),
+    })) })) },
+    stroke: { ...shape.stroke, width: shape.stroke.width * across,
+      ...(shape.stroke.dash ? { dash: { pattern: shape.stroke.dash.pattern.map((step) => step * across), offset: shape.stroke.dash.offset * across } } : {}) },
+  })) };
+}
+
+interface Redrawn { readonly layer: Layer; readonly pixels: () => { width: number; height: number; data: Uint8Array } }
+
+/** Text and shapes drawn again for their new size; null for one that can only be stretched. */
+function redrawn(before: Layer, after: Layer, layers: readonly Layer[], map: LayerSetMap, max: number): Redrawn | null {
+  if (before.text && map.a === map.d && map.a !== 1) {
+    const plan = planUniformTextScale({ ...before, locked: false }, layers, map.a, mapPoint(map, layerDocumentCorners(before)[0]), true);
+    if (!plan || plan.sourceSize.w > max || plan.sourceSize.h > max) return null;
+    const { w: width, h: height } = plan.sourceSize;
+    return { layer: { ...after, ...plan }, pixels: () => ({ width, height, data: renderTextToPixels(plan.text, width, height) }) };
+  }
+  if (!before.vector || before.hasMask || before.quad || before.rotation) return null;
+  const source = layerSourceSize(before);
+  const width = Math.ceil(after.size.w), height = Math.ceil(after.size.h);
+  if (width < 1 || height < 1 || width > max || height > max) return null;
+  const vector = vectorAt(before.vector, after.size.w / source.w, after.size.h / source.h);
+  return vector && {
+    layer: { ...after, vector, sourceSize: { w: width, h: height }, size: { w: width, h: height } },
+    pixels: () => ({ width, height, data: new Uint8Array(renderVectorToPixels(vector, width, height)) }),
+  };
+}
+
+/** A canvas-wide mask carried along with the picture; past its old edge it goes on as it was there. */
+function movedMask({ data, height, width }: Pixels, map: LayerSetMap, target: FrameSize) {
+  const next = new Uint8Array(target.width * target.height * 4);
+  for (let y = 0; y < target.height; y += 1) {
+    const v = Math.min(height - 1, Math.max(0, (y + 0.5 - map.f) / map.d - 0.5)), top = Math.floor(v), foot = Math.min(height - 1, top + 1);
+    for (let x = 0; x < target.width; x += 1) {
+      const u = Math.min(width - 1, Math.max(0, (x + 0.5 - map.e) / map.a - 0.5)), left = Math.floor(u), side = Math.min(width - 1, left + 1);
+      const at = (column: number, row: number) => data[(row * width + column) * 4]!;
+      const upper = at(left, top) + (at(side, top) - at(left, top)) * (u - left), lower = at(left, foot) + (at(side, foot) - at(left, foot)) * (u - left);
+      const to = (y * target.width + x) * 4;
+      next[to] = next[to + 1] = next[to + 2] = Math.round(upper + (lower - upper) * (v - top));
+      next[to + 3] = 255;
+    }
+  }
+  return { width: target.width, height: target.height, data: next };
+}
+
+/** The picture in one size, as the project file its tab opens from. Everything is read now, while the picture is the open one. */
+export async function fileInSize(compositor: Compositor, tabId: string, picture: PictureInHand, target: FrameSize & { readonly dpi?: number }, fit: GroundFit, name: string): Promise<File> {
+  const isCurrent = () => useEditorStore.getState().document === picture.document;
+  const settled = await settleMissingMasks({ document: picture.document, tabId, masks: compositor, isCurrent });
+  if (settled.unreadable.length > 0) throw new Error('A layer mask could not be read.');
+  const source = settled.document;
+  const made = pictureInSize({ ...picture, document: source }, target, fit);
+  const drawn = new Map<string, Redrawn>();
+  const originals = new Map(source.layers.map((layer) => [layer.id, layer]));
+  let layers = made.document.layers.map((layer) => {
+    const before = originals.get(layer.id), map = made.plan.maps.get(layer.id);
+    const again = before && map ? redrawn(before, layer, source.layers, map, compositor.caps.maxTextureSize) : null;
+    if (again) drawn.set(layer.id, again);
+    return again?.layer ?? layer;
+  });
+  const { fill } = made;
+  const ground = fill ? createRasterLayer({ name: CANVAS_FILL_LAYER_NAME, locked: true, width: target.width, height: target.height, sourceSize: { w: 1, h: 1 } }) : null;
+  if (ground) layers = [ground, ...layers];
+  const { readLayerDeepPixels, ...deep } = deepSaveOptions(compositor, source, () => undefined);
+  const own = (layer: Layer) => layer.id === ground?.id || drawn.has(layer.id);
+  const canvas = { w: target.width, h: target.height };
+  const archive = await createGimpshopArchive({
+    document: { ...made.document, name, layers, ...(target.dpi ? { dpi: target.dpi } : {}) },
+    viewport: { ...useEditorStore.getState().viewport, fit: true },
+    readLayerPixels: (layer) => (layer.id === ground?.id ? { width: 1, height: 1, data: Uint8Array.of(...fill!, 255) }
+      : drawn.get(layer.id)?.pixels() ?? compositor.readLayerPixelsSrgb(layer)),
+    readMaskPixels: (layer) => {
+      const mask = compositor.readMaskPixelsSrgb(layer);
+      const map = made.plan.maps.get(layer.id);
+      return mask && map && layer.type !== 'raster' ? movedMask(mask, map, { width: canvas.w, height: canvas.h }) : mask;
+    },
+    ...(readLayerDeepPixels ? { ...deep, readLayerDeepPixels: (layer: Layer) => (own(layer) ? null : readLayerDeepPixels(layer)) } : {}),
+  });
+  if (!isCurrent()) throw new Error('The picture changed while it was being copied.');
+  return new File([uint8ArrayToArrayBuffer(archive)], name + '.gimpshop', { type: 'application/x-gimpshop' });
+}

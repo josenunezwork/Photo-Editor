@@ -22,7 +22,7 @@ import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { commitSmartObjectContentsTab, openSmartObjectContentsTab } from './smartObjectContentsTab';
-import { frameForPlacedImage, notePlaced, placedSetStep, placementInSet } from './placedSet';
+import { framePlaced, frameForPlacedImage, notePlaced, placedSetStep, placementInSet } from './placedSet';
 import { maskedToSelection } from './pasteInto';
 import { usePlaceFiles } from './usePlaceFiles';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
@@ -4831,8 +4831,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     if (files.length === 1) {
       const openingPhoto = mode === 'open' ? beginHubPhotoOpen(files) : null;
+      const showFrame = mode === 'place' ? framePlaced() : null;
       try {
         await openFileByMode(first, mode, { intoFrame: 'next' });
+        showFrame?.();
       } finally {
         settleHubPhotoOpen(openingPhoto);
       }

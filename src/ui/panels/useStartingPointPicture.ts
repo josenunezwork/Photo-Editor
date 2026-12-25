@@ -4,6 +4,7 @@ import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/h
 import type { Document } from '@/model/Document';
 import { currentHistoryIndex } from '@/state/history';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { watchStepOrigins } from './watchStepOrigins';
 import { type CanvasActions, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 /** True when the document's one layer, read by itself, is the whole picture. */
@@ -39,6 +40,7 @@ function readPlainPhotoPicture(photoId: string, sample: CanvasActions['sampleAct
  */
 export function useStartingPointPicture(): void {
   const actions = useOptionalCanvasActions();
+  useEffect(watchStepOrigins, []);
   const captureHistoryThumbnail = actions?.captureHistoryThumbnail;
   const sampleActiveLayerPixels = actions?.sampleActiveLayerPixels;
   const cache = useEditorStore((state) => state.historyThumbnailCache);

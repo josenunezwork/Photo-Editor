@@ -39,6 +39,11 @@ export interface BatchOpenFileOptions extends OpenImageFileOptions {
   readonly placedSet?: PlacedSet;
 }
 
+/** A project file made from an open picture: its tab is new work with no file behind it, so it opens unsaved and in silence. */
+export const NEW_WORK_OPEN_OPTIONS: BatchOpenFileOptions & Pick<OpenProjectRuntimeOptions, 'announce' | 'dirty' | 'savedProjectName'> = {
+  announce: false, dirty: true, recordRecent: false, savedProjectName: null,
+};
+
 export interface OpenProjectRuntimeOptions {
   dirty?: boolean;
   savedProjectName?: string | null;
