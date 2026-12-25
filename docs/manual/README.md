@@ -44,18 +44,18 @@ In the app, `⌘K` finds every command by name, and `?` shows all keys.
 | Page | For |
 | --- | --- |
 | [Projects](project-hub.md) | Keeping photos together, choosing the best ones, older versions, backups |
-| [Recipes for many photos](automation-recipes.md) | Running prepared steps on a whole project |
+| [Repeat your steps on other photos](automations.md) | Recording an edit once, then running it on a project or a folder |
+| [Recipes and looks for scripts](automation-recipes.md) | Steps in a small text file, and saved looks without clicking |
 | [Batch tools](../BATCH_TOOLS.md) | Hundreds of pictures from the command line: product photos, sizes, price cards |
 | [Prepare a shop catalog](catalogue.md) | A folder of product photos made ready in one go |
 | [Even out a catalog](catalogue-consistency.md) | Finding and correcting photos that do not match the others |
-| [Repeat recorded steps on a folder](automations.md) | Steps you recorded in the app, without opening it |
-| [Saved looks from the command line](saved-look-cli.md) | The same for looks |
+| [Run a saved look on a folder](saved-look-cli.md) | One look for a whole folder, from the command line |
 
 ## For special cases
 
 | Page | For |
 | --- | --- |
-| [The local image engine](general-image-editing.md) | An optional helper on your computer for larger changes with Ask |
+| [The image engine](general-image-editing.md) | Bigger changes in Ask, with an online AI service; off until you turn it on |
 | [Why is this pixel that color?](provenance-inspector.md) | Finding the layer or adjustment that causes something |
 | [Hosted version: accounts and plans](hosted-access.md) | Only if you use a version with a sign-in |
 | [Agent Run](agent-run.md) | An older way of working that has been replaced by Ask |
