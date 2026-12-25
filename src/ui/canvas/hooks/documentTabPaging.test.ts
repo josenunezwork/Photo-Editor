@@ -259,6 +259,18 @@ it('still says where a layer lies while its photo is put aside', async () => {
   expect(readPixelBounds(layer)).toBe(lastBox);
 });
 
+it('does not take a painted layer for empty for good when its box could not be measured once', () => {
+  const fake = renderer();
+  const layer = createBlankDocument(16, 16).layers[0]!;
+  // A texture is the same object each time it is asked for.
+  Object.assign(fake.renderer.resources, { getTexture: () => fake });
+  const box = { x: 4, y: 3, w: 2, h: 1 };
+  Object.assign(fake.renderer, { readLayerPixelBounds: vi.fn().mockReturnValueOnce(null).mockReturnValue(box) });
+  const readPixelBounds = keepPixelBounds(fake.renderer, () => false);
+  expect([readPixelBounds(layer), readPixelBounds(layer), readPixelBounds(layer)]).toEqual([null, box, box]);
+  expect(fake.renderer.readLayerPixelBounds).toHaveBeenCalledTimes(2);
+});
+
 it('releases group effect caches without requiring an unmasked group to own a source texture', async () => {
   const fake = renderer();
   const document = createBlankDocument(6000, 4000);

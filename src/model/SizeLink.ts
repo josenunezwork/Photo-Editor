@@ -2,7 +2,7 @@
  * What ties the sizes made from one picture together, so that a change in one of them can go to the others. They share a
  * family, a layer has the same key in each of them, and every size remembers what it last had in common with the others.
  */
-export const LINKED_PARTS = ['words', 'type', 'shape', 'picture', 'mask', 'looks', 'styles', 'mix', 'shown', 'group'] as const;
+export const LINKED_PARTS = ['madeOf', 'words', 'type', 'shape', 'picture', 'mask', 'looks', 'styles', 'mix', 'shown', 'group'] as const;
 export type LinkedPart = (typeof LINKED_PARTS)[number];
 
 /** One part of a layer, as it was here when this size last agreed on it with another one. */
@@ -24,6 +24,7 @@ export interface AgreedPart {
 export interface AgreedLayer {
   /** The size the layer came from. */
   readonly by: string;
+  /** What was agreed on it, also of one that is gone: a size where it is something else by now is asked first. */
   readonly parts: Readonly<Partial<Record<LinkedPart, AgreedPart>>>;
   /** It was taken out here because the size `by` took it out. */
   readonly gone?: true;
