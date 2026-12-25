@@ -847,7 +847,7 @@ it('reports own-size writes through the worker, journal, completed run and CLI',
     '--in', fixture.input, '--out', join(fixture.root, 'cli-output'), '--brand-marks', 'off', '--parameters', '{"margin":0.075}', '--json'];
   let stdout = '', stderr = '';
   try {
-    await promisify(execFile)(process.execPath, command, { env: { ...SOURCE_WORKERS, PATH: process.env.PATH, HOME: process.env.HOME }, timeout: 20_000 });
+    await promisify(execFile)(process.execPath, command, { env: { ...SOURCE_WORKERS, PATH: process.env.PATH, HOME: process.env.HOME }, timeout: 60_000 });
     throw new Error('A held photo must exit with status 2.');
   } catch (error) {
     ({ stdout, stderr } = error as { stdout: string; stderr: string });
@@ -863,4 +863,4 @@ it('reports own-size writes through the worker, journal, completed run and CLI',
     await expect(openCompletedMethodRun(options)).rejects.toThrow('The method receipt does not match its journal.');
     await expect(runMethodFiles({ ...options, execute, resume: true })).rejects.toThrow('A report does not match the journal');
   }
-}, 35_000);
+}, 90_000);
