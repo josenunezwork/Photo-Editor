@@ -64,6 +64,7 @@ export const toolOptionsBarCopy = {
   /** What each new shape or path color is, and which tool-rail swatch it shares. */
   vectorColors: {
     fill: { label: 'Fill color', tooltip: 'Fill for new shapes and paths, shared with the foreground color' },
+    line: { label: 'Stroke color', tooltip: 'Color of new lines and arrows, shared with the foreground color' },
     stroke: { label: 'Stroke color', tooltip: 'Stroke for new shapes and paths, shared with the background color' },
   },
   /** With a shape in its frame the same controls change that shape. The steps read as the Adjust panel's do. */

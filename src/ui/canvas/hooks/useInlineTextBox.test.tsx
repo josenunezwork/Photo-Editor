@@ -524,6 +524,7 @@ it('wraps a typed line where it would pass the photo\'s edge, and leaves a box a
     return next.ok ? next.session.current.currentText : null;
   };
   expect(typed({})).toMatchObject({ boxWidth: 100, x: 100 });
+  expect(typed({ align: 'justify' })).toMatchObject({ boxWidth: 100, x: 100 });
   expect(typed({ align: 'center', x: 90 })).toMatchObject({ boxWidth: 160, x: 10 });
   expect(typed({ boxWidth: 390 })).toMatchObject({ boxWidth: 390, x: 100 });
   // Too close to the edge for a paragraph, the line steps back from it.
