@@ -1,5 +1,6 @@
 /** The passes of Smooth Skin; what they are for is in `@/engine/ops/smoothSkin`. */
-import { SMOOTH_SKIN_DARK_LIMIT, SMOOTH_SKIN_EPS, SMOOTH_SKIN_LIGHT_LIMIT } from '@/engine/ops/smoothSkin';
+import { SMOOTH_SKIN_DARK_LIMIT, SMOOTH_SKIN_EPS, SMOOTH_SKIN_LIGHT_LIMIT, SMOOTH_SKIN_RED_SHARE, SMOOTH_SKIN_TONE_LEAN } from '@/engine/ops/smoothSkin';
+import { areaCoverageGLSL } from './composite';
 
 const f = (value: number): string => value.toFixed(6);
 
@@ -41,21 +42,44 @@ void main() {
   outColor = vec4(a, m.r - a * m.r, m.b, texture(uBase, vUv).a);
 }`;
 
+/** Redness over lightness, weighted by the skin and leaning to the less red; the weight is the alpha the blur averages by. */
+export const smoothSkinTonePackFragmentShader = `${header}
+uniform sampler2D uBase;
+${areaCoverageGLSL}
+void main() {
+  vec4 base = texture(uBase, vUv);
+  vec2 v = sk_lightRed(sk_lms(base.rgb));
+  float tone = clamp(v.y / max(v.x, 0.05), 0.0, 0.5);
+  outColor = vec4(tone, 0.0, 0.0, base.a * areaCoverage() * exp(-${f(SMOOTH_SKIN_TONE_LEAN)} * tone));
+}`;
+
+/** The coefficients with the skin's own tone beside them, so that one stored picture serves a drag of Smoothing. */
+export const smoothSkinToneJoinFragmentShader = `${header}
+uniform sampler2D uCoefficients;
+uniform sampler2D uTone;
+void main() { outColor = vec4(texture(uCoefficients, vUv).rgb, texture(uTone, vUv).r); }`;
+
 /** Moves the pixel by what its slightly blurred self lies away from the base, so its own fine detail comes along whole. */
 export const smoothSkinFragmentShader = `${header}
 uniform sampler2D uBase;
 uniform sampler2D uFine;
 uniform sampler2D uCoefficients;
 uniform float uAmount;
+/** 1 where the coefficients carry the skin's own tone. */
+uniform float uHasTone;
 void main() {
   vec4 base = texture(uBase, vUv);
   vec2 fine = sk_lightRed(sk_lms(texture(uFine, vUv).rgb));
-  vec3 c = texture(uCoefficients, vUv).rgb;
+  vec4 c = texture(uCoefficients, vUv);
   float light = c.r * fine.x + c.g - fine.x;
   float limit = light > 0.0 ? ${f(SMOOTH_SKIN_DARK_LIMIT)} : ${f(SMOOTH_SKIN_LIGHT_LIMIT)};
   float past = light / limit;
   light *= uAmount / (1.0 + past * past * past * past);
   float red = (1.0 - c.r) * (c.b - fine.y) * uAmount;
+  // The lesser of the pixel's own excess and its surroundings': a freckle keeps its contrast, and skin beside a lip is not
+  // drained for the lip's sake.
+  float over = min(fine.y + red - c.a * (fine.x + light), c.b - c.a * (c.r * fine.x + c.g));
+  red -= uHasTone * uAmount * ${f(SMOOTH_SKIN_RED_SHARE)} * max(over, 0.0);
   vec3 lms = sk_lms(base.rgb);
   vec3 moved = vec3(light + 0.3963377774 * red, light - 0.1055613458 * red, light - 0.0894841775 * red);
   // As a change to the pixel: a zero move gives it back bit for bit.
