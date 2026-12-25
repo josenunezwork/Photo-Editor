@@ -19,8 +19,13 @@ const CLUSTER_RADIUS = 0.05;
 /** A smaller share of the photo than this is no evidence. */
 const SMALLEST_SHARE = 0.1;
 
-/** From this far off, a found gray must not stand beside true ones. */
+/** From this far off, a found gray needs more to be believed than being the largest group. */
 const PLAIN_CAST = 0.12;
+/** Gray in colored light is most of what such a photo shows; sand under a blue sky is not. */
+const PLAIN_CAST_SHARE = 0.6;
+/** Candle light makes a gray no redder than this, and always takes about as much blue away as it adds red. Skin is redder. */
+const REDDEST_LIGHT = 0.2;
+const RED_PER_BLUE = 1.1;
 const TRUE_GRAY_RADIUS = 0.05;
 /** Colored light leaves no gray as it is; more of the photo than this means the found gray is beige paint in white light. */
 const TRUE_GRAY_SHARE = 0.002;
@@ -79,6 +84,7 @@ export function photoNeutral(pixels: ArrayLike<number>, weights: Uint8Array | nu
     if (!sum) break;
     bestU = sumU / sum; bestV = sumV / sum; share = sum / total;
   }
-  if (Math.hypot(bestU, bestV) > PLAIN_CAST && trueGray > TRUE_GRAY_SHARE * total) return UNCAST;
+  if (Math.hypot(bestU, bestV) > PLAIN_CAST && (trueGray > TRUE_GRAY_SHARE * total || share < PLAIN_CAST_SHARE
+    || bestU > Math.min(REDDEST_LIGHT, 0.04 + RED_PER_BLUE * Math.max(0, -bestV)))) return UNCAST;
   return share < SMALLEST_SHARE ? UNCAST : [Math.exp(bestU), 1, Math.exp(bestV)];
 }

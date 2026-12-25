@@ -129,8 +129,11 @@ describe('autoWhiteBalanceGains', () => {
     expect(spread(levelled)).toBeLessThan(4);
   });
 
-  it('leaves the colors of a beige product alone when true grays stand beside it', () => {
-    const histogram = histogramFromPixels(photo([[[214, 190, 160], 900], [[120, 120, 120], 30]]), 256);
+  it.each<[string, [[number, number, number], number][]]>([
+    ['a beige product beside true grays', [[[214, 190, 160], 900], [[120, 120, 120], 30]]],
+    ['a face that fills most of the photo', [[[205, 160, 135], 600], [[60, 80, 130], 300]]],
+  ])('leaves the colors alone of %s', (_name, parts) => {
+    const histogram = histogramFromPixels(photo(parts), 256);
     expect(autoWhiteBalanceGains(histogram)).toEqual({ rr: 1, gg: 1, bb: 1 });
   });
 
