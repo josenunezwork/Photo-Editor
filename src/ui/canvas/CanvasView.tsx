@@ -250,7 +250,7 @@ import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documen
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView, type MaskFill } from '@/model/EditorValueTypes';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
-import { documentShowsUnsaved, documentTabHasUnsavedWork, noteSaveLeftMaskOut, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentIsBeingWritten, documentShowsUnsaved, documentTabHasUnsavedWork, noteSaveLeftMaskOut, recordDocumentWriting, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
   clearHubOpenTransitionFrame,
@@ -271,7 +271,7 @@ import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
-import { holdKeyForNextPhoto, isPasteChord, notePhotoLeaving, pressKeyHeldForNextPhoto, pressRefusedNotice } from '@/ui/canvas/keyHeldForNextPhoto';
+import { holdKeyForNextPhoto, isPasteChord, notePhotoLeaving, PRESS_REFUSED_POLICY, pressKeyHeldForNextPhoto, pressRefusedNotice } from '@/ui/canvas/keyHeldForNextPhoto';
 import { useWindowTitle } from '@/ui/canvas/hooks/useWindowTitle';
 import { closePressedMeanwhile, photoPressedMeanwhile } from '@/ui/canvas/photoPressedMeanwhile';
 import { closePhotoWhenFree, goToPhoto } from '@/ui/layout/stepPhoto';
@@ -284,6 +284,7 @@ import {
   retireNotificationCondition,
   type EditorNotification,
   type NotificationLifetime,
+  type NotificationPolicy,
 } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushRingMetrics, brushInHand, brushRingMark } from '@/lib/shell/brushCursorRing';
@@ -329,7 +330,7 @@ import type { InlineTextEditState, InlineTextPress, LayerPickerState } from './h
 import { OPEN_FILE_INPUT_ACCEPT, useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import { usePhotoAtSave } from './hooks/usePhotoAtSave';
 import { useProjectSaveFeedback } from '@/ui/canvas/hooks/useProjectSaveFeedback';
-import { saveAfterStroke } from '@/ui/canvas/hooks/saveAfterStroke';
+import { countAsWork, useSaveAfterWork } from '@/ui/canvas/hooks/saveAfterWork';
 import {
   createLayerBlendPreview,
   documentForLayerBlendPreview,
@@ -1121,7 +1122,7 @@ export function CanvasView() {
     activeTabId: string;
     savedSelections: unknown;
   } | null>(null);
-  const contextRestoreNoticeRef = useRef<((message: string) => void) | null>(null);
+  const contextRestoreNoticeRef = useRef<((message: string, policy?: NotificationPolicy) => void) | null>(null);
   const maskViewOpen = useMaskViewStore((state) => state.mode !== null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
   useEffect(() => useMaskTintStore.subscribe(() => { dirtyRef.current = true; }), []);
@@ -1369,7 +1370,7 @@ export function CanvasView() {
     publishDocumentTabsBusyToAppFrame(documentTabsBusy);
     if (!documentTabsBusy && dirtyRef.current) scheduleRenderRef.current();
     if (documentTabsBusy) return undefined;
-    const timer = window.setTimeout(() => { if (!tabOperationBusyRef.current && pressKeyHeldForNextPhoto()) contextRestoreNoticeRef.current?.(pressRefusedNotice()); }, 0);
+    const timer = window.setTimeout(() => { if (!tabOperationBusyRef.current) pressKeyHeldForNextPhoto(contextRestoreNoticeRef.current); }, 0);
     return () => window.clearTimeout(timer);
   }, [documentTabsBusy, tabOperationBusyRef]);
 
@@ -1400,12 +1401,12 @@ export function CanvasView() {
       if (closedTabId !== null) void closePhotoWhenFree(closedTabId, () => photoOpenerRef.current);
       const pressedTabId = closedTabId === null ? photoPressedMeanwhile(event) : null;
       if (pressedTabId !== null) void goToPhoto(pressedTabId, () => photoOpenerRef.current);
-      const isLost = closedTabId === null && pressedTabId === null && holdKeyForNextPhoto(event);
+      const isLost = closedTabId === null && pressedTabId === null && holdKeyForNextPhoto(event, documentIsBeingWritten);
       if (event.cancelable && !isPasteChord(event)) event.preventDefault();
       event.stopImmediatePropagation();
       // No dim says the window is busy during such a Keep, so a refused press does.
       if (event.type === 'click' && hubKeepRunning() && useEditorStore.getState().hubOpen) contextRestoreNoticeRef.current?.(HUB_KEEP_WAIT);
-      else if (isLost) contextRestoreNoticeRef.current?.(pressRefusedNotice());
+      else if (isLost) contextRestoreNoticeRef.current?.(pressRefusedNotice(), PRESS_REFUSED_POLICY);
     };
     const blockedEvents = [
       'auxclick',
@@ -4259,7 +4260,7 @@ export function CanvasView() {
     pixelGridWasShownRef.current = showPixelGrid;
     if (turnedOn && document && viewportRef.current.zoom < PIXEL_GRID_MIN_ZOOM) showToast(PIXEL_GRID_ZOOM_HINT, 'info');
   }, [document, showPixelGrid, showToast]);
-  contextRestoreNoticeRef.current = (message) => showToast(message, 'info');
+  contextRestoreNoticeRef.current = (message, policy) => showToast(message, 'info', undefined, undefined, policy);
   useEffect(() => {
     if (selectionOutlineFailed) showToast(selectionOutlineLoadFailure, 'error', { label: selectionRetryLabel, run: retrySelectionOutline });
   }, [retrySelectionOutline, selectionOutlineFailed, showToast]);
@@ -6422,7 +6423,7 @@ export function CanvasView() {
   );
 
   const wholeLayerFilterActions = useMemo(
-    () => createWholeLayerFilterActions(runWholeLayerPixelOp),
+    () => createWholeLayerFilterActions((...run) => countAsWork(runWholeLayerPixelOp(...run))),
     [runWholeLayerPixelOp],
   );
 
@@ -6618,7 +6619,7 @@ export function CanvasView() {
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     const fitViewportOnSizeChange = operation.kind === 'scale-image' || operation.kind === 'crop';
-    return (async (): Promise<DocumentCommitWitness | undefined> => {
+    return countAsWork((async (): Promise<DocumentCommitWitness | undefined> => {
       const initial = useEditorStore.getState();
       const beforeDocument = initial.document;
       const runtime = compositorRef.current;
@@ -6696,7 +6697,7 @@ export function CanvasView() {
         companion, bridge, compositorRef, sourceDocumentEditIsActive, bundleModule, documentGeometryModule, afterTransform,
         historyLabel, operation, fitViewportOnAspectChange, fitViewportOnSizeChange, resourceModule,
       });
-    })();
+    })());
   }, [activeDocumentTabIdRef, renderPrecision, showToast, sourceDocumentEditIsActive]);
   manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry(
     operation, undefined, operation.kind.startsWith('rotate-') || operation.kind.startsWith('flip-'),
@@ -7472,15 +7473,14 @@ export function CanvasView() {
   const projectSaveReady = useCallback(() => !sourceDocumentEditIsActive() && !tabOperationBusyRef.current && deferHeavyWorkRef.current.size === 0,
     [sourceDocumentEditIsActive, tabOperationBusyRef]);
   saveLinkedProjectRef.current = (doc, link) => saveLinkedProjectDocument(doc, link, projectSavePorts, projectSaveReady);
-  const documentSaveRef = useRef(() => Promise.resolve(false));
-  documentSaveRef.current = () => saveCurrentDocument(projectSavePorts, projectSaveReady);
-  const requestDocumentSave = useCallback(() => saveAfterStroke(() => documentSaveRef.current()), []);
+  const requestDocumentSave = useSaveAfterWork({ canvasIsAtWork: () => deferHeavyWorkRef.current.size > 0, showSaving: recordDocumentWriting,
+    fileToWrite: () => canSaveCurrentDocumentInHub() ? undefined : documentFileHandlesRef.current.get(activeDocumentTabIdRef.current),
+    save: () => saveCurrentDocument(projectSavePorts, projectSaveReady), say: (message) => contextRestoreNoticeRef.current?.(message, PRESS_REFUSED_POLICY) });
   saveCurrentDocumentRef.current = requestDocumentSave;
   const revertDocumentToSaved = useCallback(async () => {
     try {
-      const { revertToSaved } = await import('./hooks/revertToSaved');
-      await revertToSaved({ compositorRef, deferHeavyWork, editorReady: projectSaveReady,
-        editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast });
+      await countAsWork(import('./hooks/revertToSaved').then(({ revertToSaved }) => revertToSaved({ compositorRef, deferHeavyWork, editorReady: projectSaveReady,
+        editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast })));
     } catch { showToast(REVERT_COPY.failed, 'error'); }
   }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
   const { fileDrag, frameDropEvents, framesUnderDrag, openFrameAt, photoLayouts } = usePhotoFrames({
@@ -8709,7 +8709,7 @@ export function CanvasView() {
         deletion={recoveryReview.deletion} onReviewDeletion={recoveryReview.reviewDeletion}
         onLeaveDeletion={recoveryReview.leaveDeletion} onConfirmDeletion={recoveryReview.confirmDeletion}
         onReviewAllDeletion={recoveryReview.reviewAllDeletion} /></Suspense> : null}
-      {geometryBusyWork ? <Suspense fallback={null}><GeometryProgressDialog work={geometryBusyWork} /></Suspense> : null}
+      {geometryBusyWork ? <Suspense fallback={null}><GeometryProgressDialog onSave={requestDocumentSave} work={geometryBusyWork} /></Suspense> : null}
       {/*
         Corner ownership (keep new widgets a deliberate choice). The bottom-right
         is a FOUR-seat stack — the view bar above, this bell, the Jobs launcher,
