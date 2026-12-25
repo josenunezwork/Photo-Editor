@@ -44,7 +44,7 @@ function validPatch(style: TextFormatPatch): boolean {
       case 'color': return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
       case 'fontFamily': return typeof value === 'string' && value.trim().length > 0;
       case 'bold': case 'italic': return typeof value === 'boolean';
-      case 'fontSize': return typeof value === 'number' && Number.isFinite(value) && value >= 6 && value <= 400;
+      case 'fontSize': return typeof value === 'number' && Number.isFinite(value) && value >= 6 && value <= 2000;
       case 'fontWeight': return typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 1000;
       case 'fontStretch': return typeof value === 'number' && Number.isFinite(value) && value >= 50 && value <= 200;
       case 'letterSpacing': return typeof value === 'number' && Number.isFinite(value) && value >= -20 && value <= 80;
