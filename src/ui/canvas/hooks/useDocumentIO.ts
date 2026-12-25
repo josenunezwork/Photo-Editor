@@ -4729,7 +4729,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   }, [runAsNewDocumentTab]);
 
   /** Replace the source while retaining the scene and native snapshots for history replay. */
-  const replaceLayerContents = useCallback(async (file: File) => {
+  const replaceLayerContents = useCallback(async function replace(file: File): Promise<void> {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
 
@@ -4791,7 +4791,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const nextSource = await decodeOrExplain(file, () => probePlacedImageSourceSize(file, compositor.caps.maxTextureSize, { keepPixels: true }));
     try {
       assertOwner();
-      await executeReplaceContents({ file, openImageFile: (source, options, kind) => decodeOrExplain(source, () => openImageFile(source, options, kind)), assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast });
+      await executeReplaceContents({ file, openImageFile: (source, options, kind) => decodeOrExplain(source, () => openImageFile(source, options, kind)), assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast,
+        again: () => { replace(file).catch((error: unknown) => { showToast(fileOpenFailure(error, pixelFailureReason(REPLACE_CONTENTS_COPY.failed(file.name)), file.name), 'error'); }); } });
     } finally {
       nextSource.kept?.release();
     }
