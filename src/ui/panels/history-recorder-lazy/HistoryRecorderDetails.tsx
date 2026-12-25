@@ -1,6 +1,9 @@
 import { Check } from 'lucide-react';
 
+import { getOpDefinition, hasOp } from '@/engine/ops/registry';
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
+import { effectParamDisplaySpec } from '@/lib/effect/effectParamLabels';
+import { paramFigure } from '@/ui/panels/historyStepText';
 import { recordedStepLabel } from '@/ui/automation/shared/recordedStepLabel';
 import { DialogDetails } from '@/ui/primitives/dialogParts';
 
@@ -14,18 +17,36 @@ function replayScopeCopy(step: AutomationRecipeStep): string {
   return HISTORY_RECORDER_COPY.replayNative;
 }
 
-function DetailRow({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+function DetailRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
       <dt className="shrink-0 text-secondary">{label}</dt>
-      <dd className={`min-w-0 break-words text-right tabular-nums text-primary${mono ? ' font-mono text-[11px]' : ''}`}>
+      <dd className="min-w-0 break-words text-right tabular-nums text-primary">
         {value}
       </dd>
     </div>
   );
 }
 
-/** Display recorded values as-is; presentation does not fill absent replay fields. */
+/**
+ * Settings in the words and units their controls use. Left out: an effect's hidden version marks (`edgeSafe`), which no
+ * control shows. The exact stored values stay under Saved step settings.
+ */
+function settingRows(op: string, params: Readonly<Record<string, unknown>>): { key: string; label: string; value: string }[] {
+  return Object.entries(params).flatMap(([key, value]) => {
+    if (!hasOp(op)) return [{ key, label: key, value: JSON.stringify(value) }];
+    const spec = getOpDefinition(op).params.find((candidate) => candidate.name === key);
+    if (!spec) return [];
+    const shown = effectParamDisplaySpec(op, spec);
+    const choice = shown.kind === 'choice' ? shown.options.find((option) => option.value === value)?.label : undefined;
+    const text = paramFigure(shown, value) ?? choice
+      ?? (typeof value === 'boolean' ? value ? HISTORY_RECORDER_COPY.on : HISTORY_RECORDER_COPY.off
+        : typeof value === 'object' ? HISTORY_RECORDER_COPY.custom : String(value));
+    return [{ key, label: shown.label, value: text }];
+  });
+}
+
+/** Display recorded values; presentation does not fill absent replay fields. */
 export function HistoryRecorderDetails({ steps }: { readonly steps: readonly AutomationRecipeStep[] }) {
   return (
     <ol className="divide-y divide-hairline rounded-floating bg-control-fill">
@@ -48,15 +69,15 @@ export function HistoryRecorderDetails({ steps }: { readonly steps: readonly Aut
               />
               {step.params === undefined ? (
                 <DetailRow label={HISTORY_RECORDER_COPY.params} value={HISTORY_RECORDER_COPY.notStored} />
-              ) : Object.keys(step.params).length === 0 ? (
+              ) : settingRows(step.op, step.params).length === 0 ? (
                 <DetailRow label={HISTORY_RECORDER_COPY.params} value={HISTORY_RECORDER_COPY.noOverrides} />
               ) : (
                 <div className="space-y-1 pt-0.5">
                   <dt className="text-secondary">{HISTORY_RECORDER_COPY.params}</dt>
                   <dd>
                     <dl className="space-y-1 pl-2">
-                      {Object.entries(step.params).map(([key, value]) => (
-                        <DetailRow key={key} label={key} mono value={JSON.stringify(value)} />
+                      {settingRows(step.op, step.params).map(({ key, label, value }) => (
+                        <DetailRow key={key} label={label} value={value} />
                       ))}
                     </dl>
                   </dd>

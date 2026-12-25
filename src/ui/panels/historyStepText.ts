@@ -40,7 +40,8 @@ export function historyStepLine({ name, figure }: HistoryStepText): string {
 
 const percentText = (basisPoints: number) => Math.round(basisPoints / 100).toString() + '%';
 
-function paramFigure(spec: ParamSpec, value: unknown): string | null {
+/** A setting's value as its slider shows it; null for one that is no number. */
+export function paramFigure(spec: ParamSpec, value: unknown): string | null {
   if ((spec.kind !== 'slider' && spec.kind !== 'angle') || typeof value !== 'number') return null;
   const percent = readsAsPercent(spec);
   const shown = Math.round((percent ? value * 100 : value) * 100) / 100;
