@@ -1284,6 +1284,8 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recorded/recordedBackdrop.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationModel.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts',
+  // Imported by the route above; the Automation sheet asks for it once a draft is saved.
+  'src/lib/automation/recorded/recordedRunRefusal.ts',
   // The project batch run calls the try-on renderer (useRecordedReplayDraft) and must stay beside it: in
   // recorded-automation it gave that chunk a static edge back to the renderer's chunk, a cycle whose evaluation read
   // RECORDED_PICTURE_COPY before initialization (check-chunk-evaluation, main df0c82061).

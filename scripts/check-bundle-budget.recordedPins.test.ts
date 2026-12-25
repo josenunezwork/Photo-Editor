@@ -265,7 +265,7 @@ function pinnedTo(chunk: string): string[] {
 
 describe('recorded-run chunk pins', () => {
   it('pins the try-on and project-run halves to recorded-run, served on demand', () => {
-    expect(RUN_PATHS.size).toBe(9);
+    expect(RUN_PATHS.size).toBe(11);
     for (const path of RUN_PATHS) expect(manualChunkForPinnedSource(`/repo/${path}`), path).toBe('recorded-run');
     expect(emittedChunkFileName('recorded-run')).toBe('history-recorder-lazy/[name]-[hash].js');
     // recordedBatch (recorded-automation) imports the replay planner, so it stays in recorded-automation.
