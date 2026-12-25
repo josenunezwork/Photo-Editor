@@ -1,8 +1,16 @@
 import { useEffect, useRef } from 'react';
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import type { Document } from '@/model/Document';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
+import type { PromptThing } from '@/ui/canvas/segmentation-lazy/promptSegmentationProtocol';
 import { askAreaPickSampleKey, askAreaSelectorEnvironment } from './askAreaSegmentation';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { expectAskAreaThings, getAskAreaThings, nameAskAreaThings, setAskAreaThings } from './askAreaThings';
+
+/** Where words stand on the photo, in shares of it: letters are none of its things. */
+const wordsOn = ({ layers, width, height }: Pick<Document, 'layers' | 'width' | 'height'>): PromptThing['box'][] => layers
+  .filter(layer => layer.type === 'raster' && layer.text && layer.visible)
+  .map(layer => { const { x, y, w, h } = layerDocumentBounds(layer); return { left: x / width, top: y / height, width: w / width, height: h / height }; });
 
 /** The rest before a look: a moment after the photo has opened, longer after an edit, so strokes never wait beside one. */
 const REST_MS = { opened: 500, edited: 1_500, pressed: 700 } as const;
@@ -12,9 +20,10 @@ const REST_MS = { opened: 500, edited: 1_500, pressed: 700 } as const;
  * model is already here (it never downloads and never asks), never while a button is held or the photo is scrolled.
  * An interrupted look goes on where it stopped. `photo` is null while there is nothing to look at.
  */
-export function useAskAreaThingsLook(photo: { readonly id: string; readonly revision: number; readonly width: number; readonly height: number } | null, read: () => PixelBuffer | null): void {
-  const readRef = useRef(read);
+export function useAskAreaThingsLook(photo: Pick<Document, 'id' | 'revision' | 'width' | 'height' | 'layers'> | null, read: () => PixelBuffer | null): void {
+  const readRef = useRef(read), photoRef = useRef(photo);
   readRef.current = read;
+  photoRef.current = photo;
   // A model that has just arrived is one more reason to look.
   const arriving = useAskAreaSelectorDownload() !== null;
   const { id, revision, width, height } = photo ?? { id: null, revision: 0, width: 0, height: 0 };
@@ -33,7 +42,7 @@ export function useAskAreaThingsLook(photo: { readonly id: string; readonly revi
         if (!encoded) return true;
       }
       const { promptSegmentationClient } = await import('@/ui/canvas/segmentation-lazy/promptSegmentationClient');
-      const found = await promptSegmentationClient().things({ sampleKey, signal });
+      const found = await promptSegmentationClient().things({ sampleKey, words: photoRef.current ? wordsOn(photoRef.current) : [], signal });
       if (signal.aborted) return false;
       if (found.ok) setAskAreaThings({ documentId: id, revision, docWidth: width, docHeight: height, width: found.value.width, height: found.value.height,
         list: nameAskAreaThings(found.value.things, found.value.width, found.value.height) });
