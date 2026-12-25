@@ -6,6 +6,7 @@ import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
 import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
+import { effectName } from '@/lib/effect/effectName';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
@@ -8034,7 +8035,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const label = opDisplayLabel(duplicated.node.type);
+      const label = effectName(duplicated.node);
       executeCommand({
         label: 'Duplicate ' + label,
         do: () => {
@@ -8106,7 +8107,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       retireActiveMaskPropertiesDraftToBefore();
       const before = get().document;
       const node = before ? findLayerEffect(before, layerId, nodeId) : null;
-      const label = node ? 'Reset ' + opDisplayLabel(node.type) : 'Reset effect';
+      const label = node ? 'Reset ' + effectName(node) : 'Reset effect';
       if (!before) return;
       const after = resetEffectParamsValue(before, layerId, nodeId);
       runOperatorDocumentCommand(label, before, after, operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId));
