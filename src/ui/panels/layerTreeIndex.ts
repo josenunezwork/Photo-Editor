@@ -31,12 +31,15 @@ export interface LayerTreeRowIndex {
    * so the answer costs no extra pass.
    */
   readonly blockingAncestorNameById: ReadonlyMap<string, string>;
+  /** Name of the nearest locked group a layer is in: that lock holds the layer too. */
+  readonly lockingAncestorNameById: ReadonlyMap<string, string>;
 }
 
 export const EMPTY_LAYER_TREE_ROW_INDEX: LayerTreeRowIndex = {
   depthById: new Map<string, number>(),
   childCountById: new Map<string, number>(),
   blockingAncestorNameById: new Map<string, string>(),
+  lockingAncestorNameById: new Map<string, string>(),
 };
 
 /** Matches the compositor's group-entry skip: `!layer.visible || layer.opacity <= 0`. */
@@ -68,6 +71,7 @@ export function layerTreeRowIndex(document: Document | null): LayerTreeRowIndex 
 
   const depthById = new Map<string, number>();
   const blockingAncestorNameById = new Map<string, string>();
+  const lockingAncestorNameById = new Map<string, string>();
 
   for (const layer of document.layers) {
     let depth = 0;
@@ -88,6 +92,7 @@ export function layerTreeRowIndex(document: Document | null): LayerTreeRowIndex 
       if (blockingName === null && parent && groupBlocksItsChildren(parent)) {
         blockingName = parent.name;
       }
+      if (parent?.locked && !lockingAncestorNameById.has(layer.id)) lockingAncestorNameById.set(layer.id, parent.name);
 
       parentId = parentById.get(parentId) ?? null;
     }
@@ -99,7 +104,7 @@ export function layerTreeRowIndex(document: Document | null): LayerTreeRowIndex 
     }
   }
 
-  return { blockingAncestorNameById, childCountById, depthById };
+  return { blockingAncestorNameById, childCountById, depthById, lockingAncestorNameById };
 }
 
 export function layerRowDepth(index: LayerTreeRowIndex, layerId: string): number {
@@ -113,6 +118,11 @@ export function layerRowChildCount(index: LayerTreeRowIndex, layerId: string): n
 /** Name of the nearest ancestor group keeping this layer off the canvas, or `null`. */
 export function layerRowBlockingAncestorName(index: LayerTreeRowIndex, layerId: string): string | null {
   return index.blockingAncestorNameById.get(layerId) ?? null;
+}
+
+/** Name of the nearest locked group this layer is in, or `null`. */
+export function layerRowLockingAncestorName(index: LayerTreeRowIndex, layerId: string): string | null {
+  return index.lockingAncestorNameById.get(layerId) ?? null;
 }
 
 /**

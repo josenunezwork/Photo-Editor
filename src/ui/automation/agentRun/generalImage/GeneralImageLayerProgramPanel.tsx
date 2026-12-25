@@ -14,6 +14,7 @@ import {
   type ProgramSteerEdit,
 } from '@/lib/automation/generalImage/layerProgramSteering';
 import type { Doubt, LayerProgram, NormRect, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import { useSteadyControls } from './useSteadyControls';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { GENERAL_IMAGE_CHECK_BUDGET_COPY as CHECK_COPY, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 
@@ -148,6 +149,9 @@ export function GeneralImageLayerProgramPanel({
   const [assetDragValues, setAssetDragValues] = useState<Readonly<Record<string, number>>>({});
   const [assetRefused, setAssetRefused] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const steerRef = useRef<HTMLDivElement>(null);
+  const holdSteady = useSteadyControls(sectionRef, steerRef);
   const productConcerns = verdict?.productConcerns ?? [];
   if (!program || (program.intent.length === 0 && !verdict?.doubts.length && productConcerns.length === 0)) return null;
 
@@ -240,10 +244,11 @@ export function GeneralImageLayerProgramPanel({
 
   return (
     <section
+      ref={sectionRef}
       data-general-image-layer-program-panel="true"
       data-general-image-verdict-state={banner.state}
       aria-label={title}
-      className="grid gap-2 rounded bg-panel-raised p-3"
+      className="relative grid gap-2 rounded bg-panel-raised p-3"
     >
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-[12px] font-medium text-primary">{title}</h4>
@@ -322,6 +327,8 @@ export function GeneralImageLayerProgramPanel({
 
       {onSteer && steerableControls.length > 0 ? (
         <div
+          ref={steerRef}
+          onPointerDownCapture={holdSteady}
           data-general-image-steer-controls="true"
           data-ask-pill-avoid="true"
           className="grid gap-2 border-t border-border pt-2"

@@ -4,14 +4,14 @@
   animation: 1ms var(--ease-ai) calc(var(--beat) * var(--at, 0)) both;
   animation-duration: calc(var(--beat) * var(--for, 1));
 }
-.whats-new-picture .wn-from { animation-name: wn-from; }
+.whats-new-picture .wn-from { animation-name: wn-from; transform-box: fill-box; transform-origin: center; }
 .whats-new-picture .wn-show { animation-name: wn-show; }
 .whats-new-picture .wn-gone { animation-name: wn-gone; opacity: 0; }
 .whats-new-picture .wn-draw { animation-name: wn-draw; stroke-dasharray: 1; }
 .whats-new-picture .wn-grow { animation-name: wn-grow; transform-box: fill-box; transform-origin: center; }
 .whats-new-picture[data-play='wait'] * { animation-play-state: paused; }
 
-@keyframes wn-from { from { transform: translate(var(--dx, 0), var(--dy, 0)); } }
+@keyframes wn-from { from { transform: translate(var(--dx, 0), var(--dy, 0)) rotate(var(--turn, 0)); } }
 @keyframes wn-show { from { opacity: 0; } }
 @keyframes wn-gone { from { opacity: 1; } }
 /* A round cap would show as a dot before the line starts. */

@@ -4,6 +4,7 @@ import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
 import { partialTextRange, wholeTextStyle } from '@/lib/text/textRunFormatting';
+import { pathFillPaints } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import type { Layer, TextContent } from '@/model/Layer';
 import { cloneVectorContent } from '@/model/VectorContent';
@@ -38,7 +39,10 @@ export function swatchHint(layers: readonly Layer[], target: 'foreground' | 'bac
   return layers[0] ? `Colors the selected ${layers[0].text ? 'text' : 'shape'}` : 'Sets the foreground color';
 }
 
-/** The layer with every letter, or every shape's fill, in `color`. A shape without a fill, such as a line, changes its stroke. */
+/**
+ * The layer with every letter, or every shape's fill, in `color`. A shape that shows no fill changes its stroke: a line
+ * keeps a fill switched on that can never paint, so its path is asked too.
+ */
 function layerInColor(layer: Layer, color: string): Layer {
   if (layer.text) {
     const patch = wholeTextStyle(layer.text, { color });
@@ -49,12 +53,15 @@ function layerInColor(layer: Layer, color: string): Layer {
   }
   if (!layer.vector) return layer;
   const vector = cloneVectorContent(layer.vector);
-  for (const { fill, stroke } of vector.shapes) {
-    if (fill.enabled || !stroke.enabled) {
+  for (const { fill, path, stroke } of vector.shapes) {
+    if ((fill.enabled || !stroke.enabled) && pathFillPaints(path)) {
       fill.color = color;
       fill.enabled = true;
       delete fill.gradient;
-    } else stroke.color = color;
+    } else {
+      stroke.color = color;
+      stroke.enabled = true;
+    }
   }
   return { ...layer, vector };
 }

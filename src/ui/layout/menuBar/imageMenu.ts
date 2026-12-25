@@ -112,7 +112,7 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
             disabled: !canCutPixels || !hasMatchColorReference,
             disabledReason: !canCutPixels ? paletteDisabledReason('Image', 'Match Color to Layer Below') : !hasMatchColorReference ? MATCH_COLOR_COPY.needsReference : undefined,
             onSelect: () => actions?.openMatchColorReference() },
-          { label: 'Match Color to Layer Below', ...bakedFilterAvailability, disabled: bakedFilterAvailability.disabled || !hasRasterBelow, onSelect: () => actions?.matchColorToBelow() },
+          { label: 'Match Color to Layer Below', disabled: !canCutPixels || !hasRasterBelow, onSelect: () => actions?.matchColorToBelow() },
           { label: 'Surface Blur…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'surfaceBlur', 'Surface Blur') },
           denoiseItem,
           { label: 'Retinex (MSRCR)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'retinexImage', 'Retinex (MSRCR)') },
