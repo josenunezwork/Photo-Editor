@@ -63,6 +63,19 @@ export function createOneStepLayerEdit() {
     return run;
   };
 
+  /** Edits that cannot merge their steps: each tick takes the last one's place. `make` commits one; false when there was no room. */
+  const retake = (layerId: string, field: string, make: () => boolean, keep?: () => void) => {
+    const held = open(layerId, field);
+    if (!held || held.refused) return;
+    takeBack(held.command);
+    if (held.command !== null && newest() === held.command) return;
+    held.command = null;
+    held.keep = keep;
+    const before = newest();
+    if (!make()) held.refused = true;
+    else if (newest() !== before) held.command = newest();
+  };
+
   return {
     /** `change` gets the shape as it was when the run began. */
     shape(layerId: string, label: string, change: (shape: VectorShape) => VectorShape, keep?: () => void): void {
@@ -78,22 +91,17 @@ export function createOneStepLayerEdit() {
       if (newest() === before) held.refused = true;
       else held.command = newest();
     },
-    /** Text keeps its earlier pixels per step and cannot merge steps, so each tick takes the last one's place. */
+    /** Text keeps its earlier pixels per step. */
     text(layerId: string, field: string, change: Partial<TextContent>, keep?: () => void): void {
-      const held = open(layerId, field);
-      if (!held || held.refused) return;
-      takeBack(held.command);
-      if (held.command !== null && newest() === held.command) return;
-      held.command = null;
-      held.keep = keep;
-      const text = findLayerById(state().document?.layers, layerId)?.text;
-      if (!text) return;
-      const before = newest();
-      const warning = state().documentByteAdmissionWarning;
-      state().setTextContent(layerId, wholeTextStyle(text, change));
-      if (newest() !== before) held.command = newest();
-      else if (state().documentByteAdmissionWarning !== warning) held.refused = true;
+      retake(layerId, field, () => {
+        const text = findLayerById(state().document?.layers, layerId)?.text;
+        const before = newest(), warning = state().documentByteAdmissionWarning;
+        if (text) state().setTextContent(layerId, wholeTextStyle(text, change));
+        return newest() !== before || state().documentByteAdmissionWarning === warning;
+      }, keep);
     },
+    /** A group with what is in it, which `make` changes in one step. */
+    group: (groupId: string, make: () => boolean): void => { retake(groupId, 'group', make); },
     end(): void {
       const done = run;
       run = null;
