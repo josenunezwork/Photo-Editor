@@ -150,6 +150,7 @@ import { VectorSection } from './adjust/VectorSection';
 import { useEffectStackBrowser } from './adjust/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './adjust/useInspectorEffectSelection';
 import { GradientRampReviewLauncher } from './adjust/GradientRampReviewLauncher';
+import { useAddPickerFocus } from './adjust/useAddPickerFocus';
 import { useAdjustmentHistogram } from './adjust/useAdjustmentHistogram';
 import { LEVELS_INLINE_COPY } from './adjust/levelsAndCurvesCopy';
 import { AdjustmentDisclosure } from './adjust/AdjustmentDisclosure';
@@ -862,39 +863,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
 
   useInspectorEffectSelection(document, activeLayer, selectedEffectId, listed[0] ?? null);
 
-  useEffect(() => {
-    if (!addPopoverOpen) {
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      adjustmentSearchInputRef.current?.focus();
-      adjustmentSearchInputRef.current?.select();
-    });
-
-    return () => window.cancelAnimationFrame(frame);
-  }, [addPopoverOpen]);
-
-  useEffect(() => {
-    if (!addPopoverOpen) {
-      return;
-    }
-
-    const activeStillVisible = activeOpType ? visibleOps.some((op) => op.type === activeOpType) : false;
-    const nextActiveType = activeStillVisible ? activeOpType : (visibleOps[0]?.type ?? null);
-
-    if (nextActiveType !== activeOpType) {
-      setActiveOpType(nextActiveType);
-    }
-  }, [activeOpType, addPopoverOpen, visibleOps]);
-
-  useEffect(() => {
-    if (!addPopoverOpen || !activeOpType) {
-      return;
-    }
-
-    activeOpButtonRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [activeOpType, addPopoverOpen]);
+  useAddPickerFocus(addPopoverOpen, visibleOps, activeOpType, setActiveOpType, adjustmentSearchInputRef, activeOpButtonRef);
 
   const histogramDocumentRevision = document?.revision ?? null;
   const histogramLayerIdRef = useRef<string | null>(null);
@@ -3212,39 +3181,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   const totalLayerStylePresetCount = LAYER_STYLE_PRESETS.length + customLayerStylePresets.length;
   const layerStylePresetEmptyState =
     visibleLayerStylePresetCount === 0 ? layerStylePresetSearchEmptyState(stylePresetSearch) : null;
-  useEffect(() => {
-    if (!styleAddPopoverOpen) {
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      styleSearchInputRef.current?.focus();
-      styleSearchInputRef.current?.select();
-    });
-
-    return () => window.cancelAnimationFrame(frame);
-  }, [styleAddPopoverOpen]);
-
-  useEffect(() => {
-    if (!styleAddPopoverOpen) {
-      return;
-    }
-
-    const activeStillVisible = activeStyleType ? filteredStyleOptions.some((option) => option.type === activeStyleType) : false;
-    const nextActiveType = activeStillVisible ? activeStyleType : (filteredStyleOptions[0]?.type ?? null);
-
-    if (nextActiveType !== activeStyleType) {
-      setActiveStyleType(nextActiveType);
-    }
-  }, [activeStyleType, filteredStyleOptions, styleAddPopoverOpen]);
-
-  useEffect(() => {
-    if (!styleAddPopoverOpen || !activeStyleType) {
-      return;
-    }
-
-    activeStyleButtonRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [activeStyleType, styleAddPopoverOpen]);
+  useAddPickerFocus(styleAddPopoverOpen, filteredStyleOptions, activeStyleType, setActiveStyleType, styleSearchInputRef, activeStyleButtonRef);
 
   const applyPresetTile = (id: string) => {
     const before = useEditorStore.getState().document;
