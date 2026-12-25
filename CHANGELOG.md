@@ -28,6 +28,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - A mask gets room when a blur is added or made wider, and moving clipped or masked layers redraws only what changed.
 
 #### Filters and painting
+- **Color Temperature** is now called **White Balance**. Search finds it by both names.
 - **Smooth Skin** evens out blotches, redness and shine and keeps the pores. It finds the skin by itself, or uses your selection.
 - The **Brush** and **Pencil** also paint with **Overlay**, **Soft Light**, **Color** and **Luminosity**.
 - **Filter > All Filters…** shows every filter as a picture of your own photo before you choose one.

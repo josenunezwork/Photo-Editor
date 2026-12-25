@@ -46,6 +46,33 @@ export function SliderThumbArt({ catches }: { catches: number }) {
 const PLATE_GAP_PX = 8;
 const PLATE_EDGE_PX = 6;
 
+/** The words a plate standing on `bottom` would cover. */
+function wordsUnder(middle: number, bottom: number, half: number, height: number): DOMRect | null {
+  for (const x of [middle - half, middle, middle + half]) {
+    for (const node of document.elementFromPoint(x, bottom - height / 2)?.childNodes ?? []) {
+      if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const words = range.getBoundingClientRect();
+      if (words.left < middle + half && words.right > middle - half && words.top < bottom && words.bottom > bottom - height) return words;
+    }
+  }
+  return null;
+}
+
+/** Moves the plate toward the track's middle until it clears the slider's own name, or a figure written beside it. */
+function besideWords(middle: number, bottom: number, half: number, height: number, trackMiddle: number): number {
+  if (typeof document.elementFromPoint !== 'function') return middle;
+  let place = middle;
+  for (let step = 0; step < 3; step += 1) {
+    const words = wordsUnder(place, bottom, half, height);
+    if (!words) return place;
+    place = middle < trackMiddle ? words.right + PLATE_EDGE_PX + half : words.left - PLATE_EDGE_PX - half;
+  }
+  // No room between the two: it stands over the thumb.
+  return middle;
+}
+
 /**
  * The value above the thumb while it is dragged. It is placed on the body, so no scrolling panel cuts it, and set to the
  * thumb's own position after every render: it follows with no easing. `thumb` must be a plain element's ref: Radix's
@@ -57,10 +84,14 @@ export function SliderPlate({ leaving, still, text, thumb }: { leaving: boolean;
     const dot = thumb.current?.getBoundingClientRect();
     const element = plate.current;
     if (!dot || !element) return;
-    const half = (element.firstElementChild as HTMLElement).offsetWidth / 2 + PLATE_EDGE_PX;
+    const body = element.firstElementChild as HTMLElement;
+    const half = body.offsetWidth / 2 + PLATE_EDGE_PX;
     const middle = dot.left + dot.width / 2;
-    const left = Math.max(half, Math.min(window.innerWidth - half, middle));
-    element.style.transform = `translate(${left}px, ${dot.top - PLATE_GAP_PX}px)`;
+    const bottom = dot.top - PLATE_GAP_PX;
+    const track = thumb.current?.closest('.slider-root')?.getBoundingClientRect() ?? dot;
+    const left = besideWords(Math.max(half, Math.min(window.innerWidth - half, middle)), bottom, body.offsetWidth / 2, body.offsetHeight, track.left + track.width / 2);
+    element.toggleAttribute('data-aside', Math.abs(middle - left) > half - 2 * PLATE_EDGE_PX);
+    element.style.transform = `translate(${left}px, ${bottom}px)`;
     element.style.setProperty('--slider-tail', `${middle - left}px`);
   });
   return createPortal(

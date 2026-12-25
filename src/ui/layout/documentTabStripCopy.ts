@@ -34,6 +34,9 @@ export const DOCUMENT_TAB_STRIP_COPY = {
   status: (memoryLabel: string) => memoryLabel,
   recording: 'Recording',
   recordingAction: 'Recording: show History to stop or cancel',
+  stop: 'Stop',
+  stopRecording: 'Stop Recording',
+  stopRecordingHint: 'Stop recording and see the steps',
 } as const;
 
 /** A tab's right-click menu. "Close Photo" is the File menu's name for the same action. */
