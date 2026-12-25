@@ -50,6 +50,7 @@ export const takes: Record<string, Take> = {
       await s.hover(REST, 400);
       await s.mark('last');
       await s.pause(2600);
+      await s.mark('blue', await s.photoBox());
     },
   },
 };

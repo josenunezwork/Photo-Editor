@@ -1,6 +1,6 @@
 // The README's opening: the app's own icons, each one turning into what it does and then into the next icon.
 //   node scripts/readme-film/intro/make.mjs <intro folder> <work folder> <out.svg>
-// The intro folder holds icons.json and brand.json (name, tagline, mark); the work folder the pictures pictures.mjs made.
+// The intro folder holds brand.json (name, tagline, mark); the work folder the pictures pictures.mjs made. ../intro.ts runs both.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 const [intro, work, out] = process.argv.slice(2);
 if (!out) throw new Error('Give the intro folder, the work folder and the .svg to write.');
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
-const icons = json(join(intro, 'icons.json')), brand = json(join(intro, 'brand.json'));
-const shapes = json(join(dirname(fileURLToPath(import.meta.url)), 'shapes.json'));
+const here = dirname(fileURLToPath(import.meta.url));
+const icons = json(join(here, '../icons.json')), shapes = json(join(here, 'shapes.json')), brand = json(join(intro, 'brand.json'));
 
 // ---- The story, in seconds. Each link: its icon, the words beside it, the picture it works on, when it holds the stage.
 const LOOP = 17;

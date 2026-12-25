@@ -1,16 +1,15 @@
 // Make Shop-Ready: a project of eight product photos, and one photo in the editor.
+import type { Stage } from '../stage';
 import { menu } from './hand';
 import type { Clip, Still, Take } from './types';
 
-/**
- * Products on plain grounds, in an order that keeps like colours and shapes apart. Until the project run gives its
- * cut-out the size of the preview it reads, it refuses photos longer than 1500 px: film `shop` with smaller copies,
- * named by GIMPSHOP_FILM_PHOTOS.
- */
+/** Products on plain grounds, in an order that keeps like colours and shapes apart. */
 const SHELF = [
   ['navy-backpack', 'Navy backpack'], ['cat-vase', 'Ribbed vase'], ['coral-shoe', 'Coral runner'], ['clay-mug', 'Clay mug'],
   ['cat-sneaker', 'White sneaker'], ['cat-mug', 'Speckled mug'], ['cream-headphones', 'Cream headphones'], ['ribbed-vase', 'Bottle vase'],
 ] as const;
+
+const tile = (s: Stage, title: string) => s.page.getByRole('gridcell').filter({ hasText: title }).locator('img').first();
 
 export const takes: Record<string, Take> = {
   /** Eight product photos go on white, the same size, with a soft shadow. */
@@ -38,6 +37,8 @@ export const takes: Record<string, Take> = {
       await s.pause(1500);
       await s.mark('running');
       await s.page.locator('[data-project-shop-ready="done"]').waitFor({ timeout: 60_000 });
+      const held = s.page.getByText(/ left as (it was|they were)$/).first();
+      if (await held.isVisible()) throw new Error(`Make Shop-Ready did not make all of them: ${await held.innerText()}.`);
       await s.mark('made');
       await s.pause(1200);
       await s.click(s.role('button', 'Show Before'), 900);
@@ -52,11 +53,14 @@ export const takes: Record<string, Take> = {
       await s.hover({ x: 700, y: 122 }, 600);
       await s.mark('done');
       await s.pause(500);
-      // The made photos are square, so their rows are taller: a short scroll shows all eight.
-      for (let step = 0; step < 10; step += 1) { await s.page.mouse.wheel(0, 10); await s.pause(30); }
+      // The made photos are square, so their rows are taller: a short scroll, to where the first row stands close under the bar, shows all eight.
+      const [row, bar] = [await s.box(tile(s, SHELF[0][1])), await s.box(s.page.getByPlaceholder('Find a photo…'))];
+      const way = row.y - bar.y - bar.height - 16;
+      for (let step = 0; step < 10; step += 1) { await s.page.mouse.wheel(0, way / 10); await s.pause(30); }
       await s.pause(500);
       await s.mark('grid');
       await s.pause(2600);
+      for (const [, title] of SHELF) await s.mark(title, await s.box(tile(s, title)));
     },
   },
 

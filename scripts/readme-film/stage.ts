@@ -29,7 +29,7 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 export class Stage {
   readonly pointer: Pointer;
   readonly page: Page;
-  private readonly marks: { label: string; t: number }[] = [];
+  private readonly marks: { label: string; t: number; at?: Box }[] = [];
   private projectId = null as string | null;
   private shots = 0;
 
@@ -141,8 +141,9 @@ export class Stage {
     if (!this.options.rehearse) await this.browser.drivePage.stopScreencast(this.marks);
   }
 
-  async mark(label: string): Promise<void> {
-    this.marks.push({ label, t: Date.now() / 1000 });
+  /** With `at`, the mark also says where a finished picture lies on the page: the opening shows it again. */
+  async mark(label: string, at?: Box): Promise<void> {
+    this.marks.push({ label, t: Date.now() / 1000, ...(at && { at }) });
     if (this.options.rehearse) await this.shot(label);
   }
 
@@ -174,6 +175,11 @@ export class Stage {
     const point = await this.page.evaluate((f) => window.__gimpshopDriver!.photoPoint!(f.fx, f.fy), { fx, fy });
     if (!point) throw new Error('No photo is open.');
     return point;
+  }
+
+  async photoBox(): Promise<Box> {
+    const [from, to] = await Promise.all([this.photo(0, 0), this.photo(1, 1)]);
+    return { ...from, width: to.x - from.x, height: to.y - from.y };
   }
 
   async box(target: Locator, timeout = 20_000): Promise<Box> {
