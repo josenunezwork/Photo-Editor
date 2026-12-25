@@ -21,7 +21,7 @@ Your photo then stays untouched, and you can fade the work or throw it away late
 | Make a place lighter or darker | **Dodge / Burn** | `O` |
 | Make a place more or less colorful | **Sponge** | `⇧O` |
 | Soften or sharpen a place | **Blur / Sharpen** | `⇧U` |
-| Smear, as with a finger | **Smudge** | `U` |
+| Smear, as with a finger | **Smudge** | `R` |
 | Push the photo itself around | **Liquify** | `⇧L` |
 
 In Essentials the tools you do not see are under **⋯** at the end of the tools. Every key works in both.
