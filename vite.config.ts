@@ -1400,9 +1400,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Saved looks and local mark removal share the detector without loading the marketplace dialog. It sits with the
   // Method engine in project-method-engine (see the methodLocalRunner pins), which Ask's image task already loads.
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
-  // Two leaves the Method runner reads; on the marketplace/ prefix they made the Method engine and
+  // Three leaves the Method runner reads; on the marketplace/ prefix they made the Method engine and
   // marketplace-batch import each other (a static cycle) and kept the batch dialog in the image task's closure.
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/cornerGraphic.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFromPhoto.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
   // The patch is loaded for a draft. The broader Ask pin would load its pixel helpers when Ask opens.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/agent/creativePartner/markRemovalPatch.ts' },
