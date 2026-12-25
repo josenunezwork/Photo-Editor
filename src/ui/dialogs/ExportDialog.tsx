@@ -746,7 +746,7 @@ export function ExportDialog({
   const fitScale = squareSize === undefined ? Math.max(0, ...queue.items.filter((item) => item.included).map((item) => item.scale)) || activeTarget.scale : activeTarget.scale;
   const fitOptions = (percent: number) => choiceOptions(exportFormat, { ...fileChoices, quality: percent / 100 }, fitScale);
   const sizeFit = useExportSizeFit({
-    limit: canEncodeChoices && usesQuality && !exporting && runRecord === null ? byteLimit.maxBytes ?? null : null,
+    limit: canEncodeChoices && usesQuality && !exporting ? byteLimit.maxBytes ?? null : null,
     group: JSON.stringify([sizeGroup, fitScale]), percent: Math.round(exportQuality * 100),
     measure: async (percent, signal) => (await encodeChoice(fitOptions(percent), signal, true))?.size ?? null,
     measureWhole: async (percent, signal) => (await encodeChoice(fitOptions(percent), signal, true, true))?.size.bytes ?? null,
