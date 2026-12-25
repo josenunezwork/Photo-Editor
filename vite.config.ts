@@ -1141,6 +1141,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopShownLayers.ts' },
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },

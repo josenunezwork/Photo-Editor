@@ -3826,7 +3826,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         assertSource();
         let result: ReturnType<typeof photoshop.createPhotoshopDocument>;
         try {
-          result = photoshop.createPhotoshopDocument({ document: sourceDocument, readLayerPixels, readMaskPixels, readMergedPixels });
+          result = photoshop.createPhotoshopDocument({ document: sourceDocument, readLayerPixels, readMaskPixels, readMergedPixels,
+            drawLayer: (part) => {
+              assertSource();
+              compositor.invalidate();
+              try { return compositor.readCompositePixelsSrgb(part); } finally { compositor.invalidate(); }
+            } });
         } catch (error) {
           if (photoshop.isPhotoshopExportSizeRefusal(error)) throw new LayeredExportPreflightRefusal(error.message, 'error');
           throw error;
