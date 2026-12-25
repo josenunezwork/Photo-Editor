@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
+import { layersASwatchColors } from '@/state/swatchLayers';
 
-import { colorSelected, layersASwatchColors, swatchHint } from './colorSelectedLayers';
+import { colorSelected, swatchHint } from './colorSelectedLayers';
 
 const store = useEditorStore.getState;
 const named = (id: string) => store().document!.layers.find(layer => layer.id === id)!;

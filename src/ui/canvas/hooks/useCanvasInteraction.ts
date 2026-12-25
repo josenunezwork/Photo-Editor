@@ -45,6 +45,7 @@ import {
 } from '@/engine/gl/rasterTileRects';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { liveContentRefusal, maskSelectedRefusal, showLayerAction } from './paintRefusal';
+import { colorsWordsOrShapes } from './fillKeyColors';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
@@ -7452,6 +7453,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           }
           if (documentDrawableIsHidden(currentDocument)) {
             showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+            event.preventDefault();
+            return;
+          }
+          if (!isClear && colorsWordsOrShapes(isBackgroundFill ? backgroundColor : foregroundColor, showToast)) {
             event.preventDefault();
             return;
           }
