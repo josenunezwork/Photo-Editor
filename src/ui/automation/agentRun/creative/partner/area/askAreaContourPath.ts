@@ -303,16 +303,30 @@ function simplifyClosed(points: readonly number[], tolerance: number): number[] 
   return out;
 }
 
-/** One Chaikin corner-cutting pass on a closed ring: each edge keeps its quarter and three-quarter points. */
+/** Cosine of the turn from which a corner is a corner (45 degrees), not a step of a curve. */
+const CORNER_COS = Math.SQRT1_2;
+/** The most a real corner loses along each edge, in grid cells: a quarter of a photo-wide edge would be a quarter of the photo. */
+const CORNER_CUT_CELLS = 1;
+
+/** One Chaikin corner-cutting pass on a closed ring: a curve's edges keep their quarter and three-quarter points, a real corner stays. */
 function chaikinClosed(points: readonly number[]): number[] {
   const n = points.length / 2;
   if (n < 3) return points.slice();
+  const cuts = (at: number, length: number) => {
+    const before = (at + n - 1) % n, after = (at + 1) % n;
+    const ax = points[at * 2]! - points[before * 2]!; const ay = points[at * 2 + 1]! - points[before * 2 + 1]!;
+    const bx = points[after * 2]! - points[at * 2]!; const by = points[after * 2 + 1]! - points[at * 2 + 1]!;
+    const corner = ax * bx + ay * by < CORNER_COS * Math.hypot(ax, ay) * Math.hypot(bx, by);
+    return corner ? Math.min(0.25, CORNER_CUT_CELLS / length) : 0.25;
+  };
   const out: number[] = [];
   for (let i = 0; i < n; i += 1) {
     const j = (i + 1) % n;
     const ax = points[i * 2]!; const ay = points[i * 2 + 1]!;
-    const bx = points[j * 2]!; const by = points[j * 2 + 1]!;
-    out.push(0.75 * ax + 0.25 * bx, 0.75 * ay + 0.25 * by, 0.25 * ax + 0.75 * bx, 0.25 * ay + 0.75 * by);
+    const dx = points[j * 2]! - ax; const dy = points[j * 2 + 1]! - ay;
+    const length = Math.hypot(dx, dy) || 1;
+    const start = cuts(i, length); const end = 1 - cuts(j, length);
+    out.push(ax + start * dx, ay + start * dy, ax + end * dx, ay + end * dy);
   }
   return out;
 }
