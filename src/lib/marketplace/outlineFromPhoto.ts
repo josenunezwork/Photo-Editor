@@ -438,8 +438,11 @@ function reduce(photo: OutlinePhoto, alpha: Uint8Array): { small: OutlinePhoto; 
 
 /** Faults, in units of the outline's own length by a 1/850 of the product, from which it is mended; a round must take off a third. */
 const MENDS = 0.004, GAIN = 0.67;
-/** Faults left after the mend past which nobody should release it unseen: old backdrop inside, and what the photo's own steps bear out. */
-const HOLDS = 0.04, HOLDS_SURE = 0.012, HOLDS_CUT = 0.02;
+/**
+ * Deep faults left after the mend past which nobody should release it unseen: old backdrop inside, product left out. On 97
+ * photos accepted outlines measured 0.005 or less, refused ones 0.014 to 0.16.
+ */
+const HOLDS = 0.01, HOLDS_CUT = 0.02;
 /** An outline this wrong before the mend is held with the mended picture: what stays wrong in it (a gap closed over, a bitten strap) is past this reading. */
 const FAR_OFF = 0.2;
 
@@ -477,7 +480,7 @@ export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: 
   // Product given back in patches leaves bumps: all but a little of it comes back, or that side of the outline stays as it was.
   if (before.sureOut > 0 && judged.leftOut > before.leftOut * PATCHY) ({ mended, judged } = mendRounds(small, whole, before, background, rounds, false));
   const left = judged.holds;
-  const held = left.tookIn > HOLDS || left.sureIn > HOLDS_SURE || before.holds.sureIn + before.holds.sureOut > FAR_OFF ? 'background-residual' as const : left.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
+  const held = left.tookIn > HOLDS || before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : left.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
   if (mended === smallAlpha) return { mask: alpha, before, after: judged, held };
   // Only the change goes back to full size: where nothing changed the outline keeps its own values.
   const mask = alpha.slice(), delta = (x: number, y: number) => x < 0 || y < 0 || x >= w || y >= h ? 0 : mended[y * w + x]! - smallAlpha[y * w + x]!;
