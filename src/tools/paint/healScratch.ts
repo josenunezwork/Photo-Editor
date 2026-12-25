@@ -37,6 +37,8 @@ const LEAST_LENGTH = 1.5;
 const SOFT_EDGE = 2;
 /** A blot on the line may be this much wider than the line on each side. */
 const WIDER = 3;
+/** The repair never goes further from the way than this many ring radii: what lies there was not asked for. */
+const FURTHEST = 1.25;
 /** Levels by which something beside the line may differ from what lies outside the ring. Scratches reach 4, rails and spoons 22. */
 const MORE = 10;
 /** Ground whose levels lie further apart than this is not calm, and more of it standing out than this is a pattern or an edge. */
@@ -236,7 +238,9 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
     };
     const from = widened(left, -1);
     const to = widened(right, 1);
-    spine.push({ ...placeAt(row, at[row]! - reach + (from + to) / 2), reach: (to - from + 1) / 2 + SOFT_EDGE });
+    const low = Math.max(at[row]! - reach + from - SOFT_EDGE, -half * FURTHEST);
+    const high = Math.min(at[row]! - reach + to + SOFT_EDGE, half * FURTHEST);
+    spine.push({ ...placeAt(row, (low + high) / 2), reach: (high - low + 1) / 2 });
   }
   spine.push(...specksBeside(first, last));
   const widest = Math.max(...spine.map((p) => p.reach));
