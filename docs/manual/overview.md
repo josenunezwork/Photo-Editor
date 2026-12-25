@@ -2,7 +2,7 @@
 
 GIMPshop Web is a photo editor that runs in your browser. It has layers, masks, selections, text and adjustments you
 can change later, and **Ask**, which makes an edit you describe in words. There is nothing to install and no account to
-make, and your photos stay on your computer.
+make, and your photos stay on your computer unless you choose to send one.
 
 This manual writes keys the Mac way. On Windows and Linux, read **Ctrl** for ⌘ and **Alt** for ⌥; ⇧ is Shift. The app
 shows the right ones for your computer.
@@ -71,11 +71,11 @@ rows that only Pro shows; ⌘K finds those in both.
 
 ## Your photos stay with you
 
-The editor reads your files on your own computer and changes them there. Nothing is uploaded to edit a photo. Projects,
-recent files, undo steps and recovery copies are kept in this browser, on this computer.
+The editor reads your files on your own computer and changes them there. Projects, recent files, undo steps and recovery
+copies are kept in this browser, on this computer.
 
-Two things go out, only when you choose them and only in versions of the app that offer them: a request to an AI service,
-after **Ask** has shown you what is sent and what it may cost, and a cloud backup.
+Your photos are not uploaded, with two exceptions. You choose them yourself, and only some versions of the app have them:
+a request to an AI service, after **Ask** has shown you what is sent and what it may cost, and a cloud backup of a project.
 [What leaves your device](performance-and-privacy.md#what-leaves-your-device) has the details.
 
 Because the browser holds your work, clearing its site data clears that work too. Keep a copy of what matters: **File ▸
