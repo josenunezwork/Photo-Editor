@@ -122,6 +122,15 @@ describe('two sizes of one picture', () => {
     }
     square = say(square, '5 July');
     expect(heard(poster, square)).toEqual([[], ['part']]);
-    expect(heard(say(poster, '12 July'), square)).toEqual([['both'], ['both']]);
+    poster = say(poster, '12 July');
+    expect(heard(poster, square)).toEqual([['both'], ['both']]);
+    // Asked about and left as each has it: both are quiet until the poster changes again.
+    const giver = inHand(poster), mine = inHand(square);
+    square = { ...square, sizeLink: linkWithNews(giver, mine, mine, [], newsFor(giver, mine)) };
+    poster = { ...poster, sizeLink: linkHavingGiven(giver) };
+    expect(heard(poster, square)).toEqual([[], []]);
+    expect(heard(say(poster, '19 July'), square)).toEqual([['both'], []]);
+    // A line taken out of the poster is not taken from the square, where a person had written another date.
+    expect(newsFor(inHand({ ...poster, layers: [] }), inHand(square))).toMatchObject([{ kind: 'gone', changedHere: true }]);
   });
 });
