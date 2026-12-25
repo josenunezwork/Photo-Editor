@@ -6,8 +6,8 @@
  * Voronoi cells, as the older kernel does, would take seconds for this many. Pure, seeded, alpha kept.
  */
 
-import { mulberry32 } from '@/lib/patchMatch';
 import { boxBlurSeparable } from './dehaze';
+import { mulberry32 } from './lowPoly';
 import { REC709, type RgbaImage } from './rgbaImage';
 
 export interface StippleDotsOptions {

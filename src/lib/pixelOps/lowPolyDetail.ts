@@ -7,9 +7,8 @@
  * reach over the outline it lies along.
  */
 
-import { mulberry32 } from '@/lib/patchMatch';
 import { boxBlurSeparable } from './dehaze';
-import { delaunay, LOW_POLY_WORKING_EDGE, type Point } from './lowPoly';
+import { delaunay, LOW_POLY_WORKING_EDGE, mulberry32, type Point } from './lowPoly';
 import type { RgbaImage } from './rgbaImage';
 
 export interface LowPolyDetailOptions {
