@@ -169,6 +169,24 @@ describe('full-size texture fill', () => {
     expect(Math.max(...off)).toBeLessThan(2);
   });
 
+  it('goes on with small cobbles stone by stone', () => {
+    const random = mulberry32(5);
+    const tone = (u: number, v: number): number => (((Math.imul((u * 73856093) ^ (v * 19349663), 0x9e3779b1) >>> 7) % 1000) / 1000 - 0.5) * 30;
+    const image = picture(640, 480, (x, y) => {
+      const v = Math.floor(y / 30), along = x + (v % 2) * 15, u = Math.floor(along / 30);
+      const a = along / 15 - 2 * u - 1, b = y / 15 - 2 * v - 1;
+      const out = Math.max(Math.abs(a), Math.abs(b)) * 0.6 + Math.hypot(a, b) * 0.4;
+      const lit = (out > 0.9 ? 46 : 128 - 34 * out - 12 * b + tone(u, v)) + (random() - 0.5) * 18;
+      return [lit + 4, lit, lit - 6];
+    });
+    const state = hole(640, 480, 250, 140, 410, 340);
+    const filled = fillTexture(image, state)!;
+    let sum = 0, n = 0;
+    for (let p = 0; p < state.length; p += 1) if (state[p] === FILL_HOLE) { sum += (filled[p * 4 + 1]! - image.data[p * 4 + 1]!) ** 2; n += 1; }
+    // Joints that break off or stones cut in half, as when the first copy was too small to show them, give 20 and more.
+    expect(Math.sqrt(sum / n)).toBeLessThan(17);
+  });
+
   it('Find Specks takes the dust off a grainy wall and leaves the stitches and the print alone', () => {
     const random = mulberry32(11);
     const dust = [[120, 90], [430, 150], [300, 420]] as const;
