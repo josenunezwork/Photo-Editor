@@ -19,6 +19,11 @@ const ASK_OWNED_WHOLE_REQUEST_RE = new RegExp(
   'u',
 );
 
+/** A new arrow on the photo, wherever it should point. An arrow already there ("the arrow") is not one to draw. */
+const NEW_ARROW_RE = /^(?:(?:draw|add|put|place|insert|create|make|give)(?: (?:me|it|this))?(?: (?:an?|some|one|two|three))?|point(?: an?)?)(?: (?!(?:the|this|that|these|those|my|and|to|on|at|from|bigger|smaller|darker|brighter)\b)[\p{L}-]+){0,3} arrows?\b/u;
+/** A second job in the same words: Draw Arrow alone would leave it undone without a word. */
+const SECOND_JOB_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|erase|delete|brighten|darken|lighten|blur|sharpen|crop|rotate|straighten|flip|resize|replace|change|add|put|write|export|save)\b/u;
+
 /**
  * Exact command names ignore articles; other requests retain Search Commands’ specific offers. Conversational edges
  * ("now", "please", "can you"…) come off once, through the shared normaliser, before either reading.
@@ -34,6 +39,8 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
   // Everyday words for a job one command does, whatever the shop or the corner is called.
   if (/^(?:export|save|download)(?: (?:it|this|(?:the|this|my) (?:photo|image|picture)))? for \p{L}/u.test(spoken)) return commands.filter(command => command.id === 'editor.file.export-as');
   if (/^(?:add|put|place|insert) (?:my |our |the |a )?(?:\p{L}+ )?logo\b/u.test(spoken)) return commands.filter(command => command.id === 'editor.file.place-as-layer');
+  // The Line tool with its arrowhead on: what the person drags out is a line layer to edit later, not a picture of an arrow.
+  if (NEW_ARROW_RE.test(spoken)) return SECOND_JOB_RE.test(spoken) ? [] : commands.filter(command => command.id === 'tool-options:arrow');
   const withoutArticles = commandWordsWithoutArticles(spoken);
   if (commands.some(command => normalized(command.title) === withoutArticles)) return matchAskEditorCommands(commands, withoutArticles);
   const offered = matchAskEditorCommands(commands, spoken);

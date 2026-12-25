@@ -324,6 +324,7 @@ const START_UP_SHARED_SOURCE_PATHS = [
 /** Mend Cut-Out works on what the subject finder found, so it is stored with it and not in every install. */
 const CUTOUT_MEND_SOURCE_PATHS = [
   'src/tools/paint/cutoutMend.ts',
+  'src/tools/paint/cutoutMendEdge.ts',
   'src/ui/canvas/segmentation-lazy/CutoutMendPanel.tsx',
   'src/ui/canvas/segmentation-lazy/cutoutMendCopy.ts',
 ] as const;
@@ -845,8 +846,8 @@ export const AGENT_PROJECT_CONTRACT_SOURCE_PATHS = Object.freeze([
  *
  * This is deliberately a literal, source-map-derived allowlist rather than an
  * `agent/` prefix: nearby Agent and Library modules have independent residency
- * contracts. Keep the count and exact-path policy tests below in sync with a
- * newly measured Replay artifact; do not add future modules by convention.
+ * contracts. Add a module only when a measured Replay artifact needs it here,
+ * never by convention; start-up code may import none of them.
  */
 export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/creativeContinuityDb.ts',
@@ -1206,6 +1207,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/ExportPreviewDivider.tsx',
   'src/ui/dialogs/exportPreviewState.ts',
   'src/ui/dialogs/useExportChoiceSizes.ts',
+  'src/ui/dialogs/exportSizeFit.ts',
+  'src/ui/dialogs/useExportSizeFit.ts',
   'src/ui/dialogs/exportChoiceFile.ts',
   'src/ui/dialogs/useExportPreviewDetail.ts',
   'src/ui/dialogs/useExportDeliveryReceipt.ts',

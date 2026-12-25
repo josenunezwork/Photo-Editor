@@ -17,7 +17,7 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconT
 import { DialogPreviewStrip } from '@/ui/primitives/dialogChoiceParts';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import type { LayerStyleSelectionPhase } from '@/ui/panels/useLayerStyleSelectionWorkflow';
+import type { LayerReviewPhase } from '@/ui/panels/useLayerReview';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import type { LayerStyleSelectionReview } from './layerStyleSelectionReviewModel';
 import { LAYER_STYLE_SELECTION_REVIEW_COPY as COPY } from './layerStyleSelectionReviewCopy';
@@ -28,7 +28,7 @@ export { LAYER_STYLE_SELECTION_COMMAND_LABEL, layerStyleSelectionSuccessorMatche
 export interface LayerStyleSelectionWorkspaceProps {
   readonly review: LayerStyleSelectionReview;
   readonly documentName: string;
-  readonly phase: LayerStyleSelectionPhase;
+  readonly phase: LayerReviewPhase;
   readonly message: string;
   readonly bindContent: (node: HTMLElement | null) => void;
   readonly onPresent: () => boolean;

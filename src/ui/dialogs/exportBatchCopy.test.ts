@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EXPORT_DELIVERY_COPY, exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
 import { ExportEncodeStalledError } from '@/lib/export/exportEncodePool';
 import { exportBatchFailureMessage } from './exportBatchCopy';
+import { fitExportQuality } from './exportSizeFit';
 
 describe('export failure copy', () => {
   it('names one file and says what is safe and what to do', () => {
@@ -30,5 +31,24 @@ describe('export count summary', () => {
     const { exportBatchSavedSummary } = await import('./exportBatchCopy');
     expect(exportBatchSavedSummary(1, 1)).toBe('Sent 1 file to Downloads.');
     expect(exportBatchSavedSummary(3, 8)).toBe('Sent 3 of 8 files to Downloads.');
+  });
+});
+
+describe('fitExportQuality', () => {
+  const bytes = (percent: number) => 1_000 + percent * percent * 20;
+  const fit = (top: number, maxBytes: number, short = 1) => fitExportQuality({ top, maxBytes,
+    measure: async (percent) => ({ bytes: bytes(percent) * short, estimated: short !== 1 }), measureWhole: async (percent) => bytes(percent) });
+
+  it('finds the highest quality that fits, never above the one it started from', async () => {
+    expect(await fit(92, 200_000)).toEqual({ percent: 92, size: { bytes: bytes(92), estimated: false }, fits: true });
+    expect(await fit(92, 81_000)).toMatchObject({ percent: 63, fits: true });
+    expect(await fit(92, 2_000)).toMatchObject({ percent: 10, fits: false });
+  });
+
+  it.each([0.9, 1.15])('fits the whole file when the estimate from its parts is off by %s', async (short) => {
+    const found = await fit(92, 81_000, short);
+    expect(found).toMatchObject({ fits: true, size: { estimated: false } });
+    expect(found!.size.bytes).toBeLessThanOrEqual(81_000);
+    expect(found!.percent).toBeGreaterThan(59);
   });
 });

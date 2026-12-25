@@ -18,7 +18,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
 import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import { exportedNames, exportSizeTag, freeExportName, rememberExportedName } from '@/lib/export/exportedNames';
-import { exportOperation } from '@/lib/export/exportOperation';
+import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, isWebpSizeRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { operationNotificationPolicy, quietNotificationPolicy, type NotificationAction } from '@/lib/platform/notifications';
@@ -181,7 +181,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
 
       const operation = exportOperation(currentDocument.id, { bitDepth, fileName: requestedFileName, format, scope });
       const finishNotice = (message: string, action?: NotificationAction) => showToast(message, 'success', action, undefined,
-        outcomeShown ? quietNotificationPolicy(currentDocument.id, operation) : operationNotificationPolicy(currentDocument.id, 'success', operation));
+        outcomeShown ? quietNotificationPolicy(currentDocument.id, operation) : { ...operationNotificationPolicy(currentDocument.id, 'success', operation), replaceKey: exportReplaceKey(currentDocument.id) });
       let captureStarted = false;
       let encodedBytes: number | undefined;
       let handoffCompleted = false;

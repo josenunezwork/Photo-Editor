@@ -62,3 +62,18 @@ export function LayerWorkflowFallback({ bindContent, closeLabel, loadFailed, mes
     </div>
   );
 }
+
+interface LayerReviewFallbackProps {
+  copy: { readonly close: string; readonly loadFailed: string; readonly loading: string };
+  review: Pick<LayerWorkflowFallbackProps, 'bindContent'> & {
+    readonly close: () => void;
+    readonly presentation: { readonly loadFailed: boolean; readonly message: string; readonly workspace: unknown } | null;
+  };
+}
+
+/** Stands in for a review of the layers until its own box has loaded, and when it could not. */
+export function LayerReviewFallback({ copy, review: { bindContent, close, presentation } }: LayerReviewFallbackProps) {
+  if (!presentation || presentation.workspace) return null;
+  return <LayerWorkflowFallback bindContent={bindContent} closeLabel={copy.close} loadFailed={presentation.loadFailed}
+    message={presentation.loadFailed ? copy.loadFailed : presentation.message || copy.loading} onClose={close} />;
+}

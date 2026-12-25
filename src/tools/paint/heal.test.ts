@@ -1,3 +1,4 @@
+import { HEAL_AUTOMATIC_MAX_RADIUS } from '@/lib/shell/healReadout';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -419,15 +420,15 @@ describe('spotHeal', () => {
       }
     });
 
-    it('shares caller/helper search geometry and requires an explicit source above a 96px brush', () => {
+    it('shares caller/helper search geometry and scores a brush of up to 384px on a reduced copy', () => {
       const plan = spotHealAutomaticSearchPlan(16);
       expect(SPOT_HEAL_AUTOMATIC_MAX_RADIUS).toBe(48);
       expect(plan).toMatchObject({ radius: 16, exclusion: 33, maxSearchRadius: 96, searchPad: 116 });
       expect((plan!.searchPad * 2 + 1) ** 2).toBeLessThanOrEqual(512 * 512);
       expect(spotHealAutomaticSearchPlan(30)).toMatchObject({ radius: 30, maxSearchRadius: 180 });
       expect(spotHealAutomaticSearchPlan(48)).not.toBeNull();
-      expect(spotHealAutomaticSearchPlan(49)).toBeNull();
-      expect(spotHealAutomaticSearchPlan(96)).toBeNull();
+      expect(spotHealAutomaticSearchPlan(HEAL_AUTOMATIC_MAX_RADIUS)).not.toBeNull();
+      expect(spotHealAutomaticSearchPlan(HEAL_AUTOMATIC_MAX_RADIUS + 1)).toBeNull();
     });
 
     it('requires every source and Poisson-boundary pixel to remain opaque', () => {
