@@ -168,12 +168,13 @@ it('reads the area that stops at edges as the CPU paths do, for a whole picture 
   try {
     await page.goto(host.url);
     const worst = await page.evaluate(async () => {
-      const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }, { areaGrid, areaLevels, areaLuminanceAt }, { areaLuminancePasses, areaWindow }] = await Promise.all([
+      const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }, { areaGrid }, { areaLevels, areaLuminanceAt }, { areaLuminancePasses, areaWindow }] = await Promise.all([
         (0, eval)('import("/src/engine/ops/executor.ts")') as Promise<typeof import('./executor')>,
         (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
         (0, eval)('import("/src/engine/gl/quad.ts")') as Promise<typeof import('@/engine/gl/quad')>,
         (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
         (0, eval)('import("/src/engine/ops/areaLightness.ts")') as Promise<typeof import('./areaLightness')>,
+        (0, eval)('import("/src/engine/ops/areaLevels.ts")') as Promise<typeof import('./areaLevels')>,
         (0, eval)('import("/src/engine/ops/areaLightnessPasses.ts")') as Promise<typeof import('./areaLightnessPasses')>,
       ]);
       const gl = document.createElement('canvas').getContext('webgl2', { premultipliedAlpha: false, antialias: false });

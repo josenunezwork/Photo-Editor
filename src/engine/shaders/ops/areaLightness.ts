@@ -1,4 +1,4 @@
-/** GPU side of the area lightness Shadows-Highlights goes by; the rule, its constants and its CPU twin are in `@/engine/ops/areaLightness`. */
+/** GPU side of the area lightness Shadows-Highlights goes by: the rule and its constants are in `@/engine/ops/areaLightness`, its CPU twin in `@/engine/ops/areaLevels`. */
 import { AREA_CELL_BLOCKS, AREA_LEAST_WEIGHT, AREA_LEVELS, AREA_LIGHTNESS_REACH, AREA_TEXTURE_VARIANCE } from '@/engine/ops/areaLightness';
 
 /** The grid's levels lie side by side in tiles, this many to a row; the last tile holds the close surroundings. */
