@@ -160,6 +160,11 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     return pressRefusal + '.';
   }
 
+  // Before the tool's own words: an edit that stops at an outline nobody can see reads as a fault.
+  if (context.selectionEdgesHidden && context.hasSelection) {
+    return 'Selection outline hidden, ' + shortcutGlyphLabel(SHORTCUTS.selectionEdges) + ' shows it; the selection is still in force.';
+  }
+
   if (toolHasFamily(activeTool, 'basic-paint')) {
     if (!canPaintTarget(context)) {
       return 'Select an unlocked pixel layer to paint.';

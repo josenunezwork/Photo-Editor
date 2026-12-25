@@ -4,6 +4,7 @@ import { mulberry32 } from '@/lib/patchMatch';
 
 import { findSpecks } from '@/lib/specks/findSpecks';
 import { leastSpeckScore, USUAL_SPECK_AMOUNT } from '@/lib/specks/speckAmount';
+import { keepToPlainSurround } from './plainSurround';
 import { fillSmooth } from './smoothFill';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, fillTexture, type TextureFillImage } from './textureFill';
 
@@ -184,5 +185,26 @@ describe('full-size texture fill', () => {
     const { finds } = findSpecks(image);
     const usual = finds.filter(({ score }) => score >= leastSpeckScore(USUAL_SPECK_AMOUNT));
     expect(usual.map(({ x, y }) => [Math.round(x / 10) * 10, Math.round(y / 10) * 10]).sort((a, b) => a[1]! - b[1]!)).toEqual(dust.map((at) => [...at]));
+  });
+});
+
+describe('a selection on plain ground', () => {
+  const dark = (x: number, y: number, x0: number, y0: number, x1: number, y1: number): boolean => x >= x0 && x < x1 && y >= y0 && y < y1;
+  // An object in the hole, one the selection grazes by 6 px, and one that only stands near.
+  const image = picture(400, 400, (x, y) => (dark(x, y, 130, 130, 220, 220) || dark(x, y, 150, 254, 210, 330) || dark(x, y, 290, 120, 360, 240) ? [40, 60, 50] : [250, 250, 250]));
+  const state = hole(400, 400, 100, 100, 260, 260);
+
+  it('is not filled with other objects, and leaves the edge of one it only grazes', () => {
+    const plain = keepToPlainSurround(image, state)!;
+    const out = fillTexture(image, plain)!;
+    let dirty = 0;
+    for (let y = 100; y < 250; y += 1) for (let x = 100; x < 260; x += 1) if (out[(y * 400 + x) * 4]! < 245) dirty += 1;
+    expect(dirty).toBe(0);
+    expect(out[(257 * 400 + 180) * 4]).toBe(40);
+  });
+
+  it('is left to the ordinary fill when a line runs on behind it', () => {
+    const line = picture(400, 400, (x, y) => (dark(x, y, 0, 176, 400, 184) ? [40, 60, 50] : [250, 250, 250]));
+    expect(keepToPlainSurround(line, state)).toBeNull();
   });
 });

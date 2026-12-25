@@ -3,7 +3,7 @@
  * layer, and the selected layer may be empty, a copy underneath, or an adjustment. What acts on a found subject asks here.
  */
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
-import { layerHasPaint, layerStrengthAt } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, layerHasPaint, layerStrengthAt } from '@/lib/layer/layerContentBounds';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import type { Document } from '@/model/Document';
@@ -16,6 +16,8 @@ export type PhotoMaskTargetResult = { readonly status: 'ready'; readonly target:
   | { readonly status: 'none' } | { readonly status: 'locked'; readonly name: string };
 
 const GRID = 6;
+/** For one layer's own paint, which may be a thin line. */
+const FINE_GRID = 16;
 /** Weaker than this, a layer is a tint over what is under it. */
 const SEEN = 0.25;
 /** From here on, nothing under the layer shows. */
@@ -23,9 +25,9 @@ const COVERS = 0.95;
 /** The share of the subject a placed picture must hold to be part of the photo, not something standing on it. */
 const PART = 0.1;
 
-function gridPoints(x: number, y: number, w: number, h: number): Point[] {
-  const at = (index: number, start: number, length: number) => Math.min(start + length - 1, Math.floor(start + (index + 0.5) * length / GRID));
-  return Array.from({ length: GRID * GRID }, (_, index) => ({ x: at(index % GRID, x, w), y: at(Math.floor(index / GRID), y, h) }));
+function gridPoints(x: number, y: number, w: number, h: number, grid = GRID): Point[] {
+  const at = (index: number, start: number, length: number) => Math.min(start + length - 1, Math.floor(start + (index + 0.5) * length / grid));
+  return Array.from({ length: grid * grid }, (_, index) => ({ x: at(index % grid, x, w), y: at(Math.floor(index / grid), y, h) }));
 }
 
 /** Points well inside the subject; the strongest found when it is too thin or soft to have any. */
@@ -93,9 +95,22 @@ export function maskedPhotoLayer(document: Document): Layer | null {
   return owner && (owner.type === 'group' || chosen.clear) ? owner : null;
 }
 
+/** Selected points where the layer's own paint may be: a line or a thin shadow slips between the points spread over the selection. */
+function paintPoints(layer: Layer, { bounds, data, width }: Selection): Point[] {
+  const paint = layerContentBounds(layer);
+  const x = Math.max(bounds!.x, Math.floor(paint.x)), y = Math.max(bounds!.y, Math.floor(paint.y));
+  const w = Math.min(bounds!.x + bounds!.w, Math.ceil(paint.x + paint.w)) - x, h = Math.min(bounds!.y + bounds!.h, Math.ceil(paint.y + paint.h)) - y;
+  return w > 0 && h > 0 ? gridPoints(x, y, w, h, FINE_GRID).filter((point) => data[point.y * width + point.x]! >= 0.5) : [];
+}
+
 /** Whether a person sees any of this layer inside the selection. */
 export function layerShowsInSelection(document: Document, layerId: string, selection: Selection): boolean {
-  return seenLayers(document, subjectPoints(selection)).some(({ layer, share }) => layer.id === layerId && share > 0);
+  const showsAt = (points: readonly Point[]) => seenLayers(document, points).some(({ layer, share }) => layer.id === layerId && share > 0);
+  if (showsAt(subjectPoints(selection))) return true;
+  const layer = findLayerById(document.layers, layerId);
+  if (!layer || !selection.bounds || (isPicture(layer) && !layerHasPaint(layer))) return false;
+  // Every point is a read from the graphics card for every layer above, so only those with something on them are asked about.
+  return showsAt(paintPoints(layer, selection).filter((point) => layerStrengthAt(document.layers, layer, point) >= SEEN));
 }
 
 /**

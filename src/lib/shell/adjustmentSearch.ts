@@ -20,23 +20,23 @@ interface AdjustmentSearchMetadata {
 const ADJUSTMENT_SEARCH_METADATA = {
   'brightness-contrast': {
     description: 'Quickly rebalance overall lightness and punch with two familiar tone controls.',
-    keywords: ['brighten', 'darken', 'contrast', 'punch', 'basic'],
+    keywords: ['brighten', 'brighter', 'lighten', 'lighter', 'darken', 'darker', 'contrast', 'punch', 'basic', 'dull', 'flat', 'faded'],
   },
   levels: {
     description: 'Set black, white, gamma, and output points against the image histogram.',
-    keywords: ['histogram', 'black point', 'white point', 'gamma', 'input', 'output'],
+    keywords: ['histogram', 'black point', 'white point', 'gamma', 'input', 'output', 'auto levels', 'dull', 'flat', 'haze'],
   },
   curves: {
     description: 'Shape tonal response with editable points per value, RGB, or alpha channel.',
-    keywords: ['tone curve', 'rgb curve', 's curve', 'contrast', 'channel'],
+    keywords: ['tone curve', 'rgb curve', 's curve', 'contrast', 'channel', 'brighten', 'darken'],
   },
   'shadows-highlights': {
     description: 'Lift dark areas or recover bright areas with a local luminance mask.',
-    keywords: ['shadow', 'highlight', 'recover', 'lift', 'sky', 'backlit', 'local tone'],
+    keywords: ['shadow', 'highlight', 'recover', 'lift', 'sky', 'backlit', 'local tone', 'too dark', 'too bright'],
   },
   exposure: {
     description: 'Adjust scene exposure in stops while keeping black-level control close at hand.',
-    keywords: ['stops', 'light', 'ev', 'black level', 'brightness'],
+    keywords: ['stops', 'light', 'ev', 'black level', 'brightness', 'brighten', 'brighter', 'lighten', 'darken', 'darker', 'underexposed', 'overexposed', 'too dark', 'too bright'],
   },
   threshold: {
     description: 'Convert tones into hard black and white using low and high cutoff points.',
@@ -100,11 +100,11 @@ const ADJUSTMENT_SEARCH_METADATA = {
   },
   vibrance: {
     description: 'Boost muted colors while protecting already saturated areas.',
-    keywords: ['saturation', 'color pop', 'vivid', 'muted', 'boost'],
+    keywords: ['saturation', 'color pop', 'vivid', 'muted', 'boost', 'colorful', 'dull colors', 'faded'],
   },
   'color-temperature': {
     description: 'Warm, cool, or tint the image for white-balance correction.',
-    keywords: ['white balance', 'kelvin', 'warm', 'cool', 'tint'],
+    keywords: ['white balance', 'kelvin', 'warm', 'warmer', 'warmth', 'cool', 'cooler', 'tint', 'yellow cast', 'yellowish', 'blue cast', 'color cast', 'orange', 'grey card', 'gray card'],
   },
   'black-white': {
     description: 'Build a monochrome mix from individual color-channel contributions.',

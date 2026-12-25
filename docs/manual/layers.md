@@ -573,13 +573,14 @@ The selection choices explain “Make a selection first” when no selection exi
 explain “Active layer already has a mask” once one exists, and “Select a layer first” when
 nothing is active. A row’s **Masks** context submenu offers the same choices.
 
-Adding a mask switches the edit target to the mask automatically.
+Adding a mask switches the edit target to the mask automatically. A mask made from the selection also takes the
+selection off the photo, so you can paint on both sides of the mask's edge. **Select ▸ Reselect** brings it back.
 
 ### Reusing mask coverage
 
 With a masked layer active, choose **Reuse Mask Coverage** to copy this layer's mask shape to
 another layer. Choose **Make Selection** to replace the document selection with the mask's shape. A
-turned-off mask still supplies its shape. Closing the dialog leaves that selection in place.
+turned-off mask still supplies its shape. Closing the dialog before a mask is added leaves that selection in place.
 
 Then search the layer paths, including hidden layers and ones in closed groups. Choosing a row
 only picks the layer. **Add Mask** makes it the active and only selected layer and adds a mask from

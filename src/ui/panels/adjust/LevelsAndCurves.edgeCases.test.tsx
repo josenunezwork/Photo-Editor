@@ -331,6 +331,42 @@ describe('White Balance eyedropper, Hue/Saturation ranges, and HistogramStrip ed
     expect({ temperature: params().temperature, tint: params().tint }).toEqual({ temperature: 0, tint: 0 });
   });
 
+  it('takes a second Curves drag on the photo too, so it never falls through to the Move tool', async () => {
+    const store = useEditorStore.getState();
+    store.newDocument(100, 100, 'transparent');
+    store.addEffectToActiveLayer('curves');
+    const layer = activeLayerOf(useEditorStore.getState().document)!;
+    const nodeId = layer.effects[0]!.id;
+    store.clearHistory();
+    // Dark on the left, light on the right.
+    const data = Uint8Array.from({ length: 10 * 10 * 4 }, (_, i) => i % 4 === 3 ? 255 : Math.floor(i / 4) % 10 < 5 ? 60 : 180);
+    store.setResourceBridge({ captureCurveInput: vi.fn(() => ({ width: 10, height: 10, data })) } as unknown as LayerResourceBridge);
+    store.setViewport({ zoom: 1, panX: 0, panY: 0 });
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+
+    function Harness() {
+      const node = useEditorStore(state => state.document)!.layers[0]!.effects[0]!;
+      const gestures = useEffectDraftGesture(layer.id, nodeId);
+      return <ParamControlList createGesture={gestures.parameter} createGroupGesture={gestures.group} histogram={null} node={node}
+        setParam={(name, value) => useEditorStore.getState().setEffectParam(layer.id, nodeId, name, value)} specs={getOpDefinition('curves').params} />;
+    }
+    render(<TooltipProvider><Harness /></TooltipProvider>);
+    const toggle = document.querySelector<HTMLButtonElement>('[data-curve-picker-toggle]')!;
+    await waitFor(() => expect(toggle.getAttribute('aria-disabled')).toBe('false'));
+    fireEvent.click(toggle);
+    for (const [pointerId, clientX] of [[1, 20], [2, 70]] as const) {
+      const surface = document.querySelector('[data-curve-photo-picker]')!;
+      fireEvent.pointerDown(surface, { pointerId, button: 0, clientX, clientY: 50 });
+      fireEvent.pointerMove(surface, { pointerId, clientX, clientY: 30 });
+      fireEvent.pointerUp(surface, { pointerId, clientX, clientY: 30 });
+    }
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+    act(() => useEditorStore.getState().setActiveTool('brush'));
+    expect(document.querySelector('[data-curve-photo-picker]')).toBeNull();
+  });
+
   it('rejects zero-size and truncated buffers safely in sampleWhiteBalancePatch', () => {
     expect(sampleWhiteBalancePatch({ width: 0, height: 10, data: new Uint8Array(0) }, 0.5, 0.5)).toMatchObject({
       ok: false,

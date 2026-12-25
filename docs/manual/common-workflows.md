@@ -119,10 +119,10 @@ The on-device route needs no provider. In the `agentic` artifact, **Use a Model*
 **Outcome:** inspect and export a scoped, size-controlled delivery image.
 
 1. Choose **File ▸ Export Image…** or press `Shift+Cmd/Ctrl+E`. Choose **More
-   options** to reach the scope, metadata and size limits.
+   options** to reach the scope and metadata.
 2. Choose the format, output matte, metadata, and **What to export**: **Document**,
    **Selection**, or **Layer**.
-3. Inspect **Show preview on** and **File size**. Add responsive sizes if needed.
+3. Inspect **Show preview on** and **File size**; type a **Largest file** when the site has a limit. Add responsive sizes if needed.
 4. Press the export button (it names the format and size, or **Export N Files**) only after checking the live
    preview.
 

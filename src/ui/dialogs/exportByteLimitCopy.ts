@@ -1,31 +1,25 @@
-import { exportLimitText, exportSizeAgainstLimit } from '@/lib/export/exportByteText';
+import { exportLimitText } from '@/lib/export/exportByteText';
+import { LOWEST_FITTED_QUALITY } from './exportSizeFit';
 
 export const EXPORT_BYTE_LIMIT_COPY = {
-  title: 'Maximum File Size',
-  enable: 'Limit each exported file',
-  value: 'Maximum size',
+  value: 'Largest file',
   unit: 'Size unit',
-  bytes: 'Bytes',
   kilobytes: 'KB',
   megabytes: 'MB',
-  invalid: 'Enter a positive whole number. If the limit is too large, choose a smaller number or unit.',
-  composing: 'Finish entering the maximum size before exporting.',
-  unlimited: 'No maximum file size.',
-  presets: 'Saved presets keep this limit.',
-  hint: 'Each file is checked before it downloads. One that is too large stops the export; its quality and size are never changed for you.',
-  memory: 'The limit does not make an export lighter on this device.',
-  unknown: 'The size of this file is not known yet. It is still checked before it downloads.',
+  none: 'Any size',
+  invalid: 'Enter a size above zero.',
+  composing: 'Finish entering the largest file size before exporting.',
+  hint: 'Sets Quality to the highest that fits. Each file is checked again before it downloads.',
+  finding: 'Finding the quality…',
+  fits: 'Fits',
+  over: 'Too large',
+  fitQuality: 'Fit Quality',
+  tooLarge: `Too large even at ${LOWEST_FITTED_QUALITY.toString()}%. Choose a smaller size.`,
+  exact: 'Too large. Choose JPEG or WebP, or a smaller size.',
 } as const;
+
+export const exportFittedQuality = (percent: number): string => `Fits at ${percent.toString()}% quality`;
 
 export function exportByteLimitSummary(maxBytes: number | undefined): string {
   return maxBytes === undefined ? 'No file size limit.' : `File size limit: ${exportLimitText(maxBytes)}.`;
-}
-
-export function exportByteLimitPreview(byteSize: number, maxBytes: number): string {
-  return `This file: ${exportSizeAgainstLimit(byteSize, maxBytes)}. The final file is checked again.`;
-}
-
-/** The same check against a size estimated from a reduced preview, never presented as the real file. */
-export function exportByteLimitEstimate(byteSize: number, maxBytes: number): string {
-  return `This file: about ${exportSizeAgainstLimit(byteSize, maxBytes)}. The final file is checked again.`;
 }

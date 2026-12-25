@@ -236,7 +236,7 @@ import {
   updateMovedLayerOffsets,
 } from './gestureGeometry';
 import { carryMoveToOtherPhoto } from './moveToOtherPhoto';
-import { dropMagneticAnchors, magneticResumeDistance } from './magneticAnchors';
+import { dropMagneticAnchors, magneticResumeDistance, withMagneticEdgeShown } from './magneticAnchors';
 import { placementSnapLines, snapPlacementPoint } from './placementSnap';
 import { panWithinReach, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
@@ -261,6 +261,7 @@ import { useDrawablePixelWrites } from './useDrawablePixelWrites';
 import { useGradientEdit } from './useGradientEdit';
 import { useColorPickerSample } from './useColorPickerSample';
 import { useQuickSelectGesture, type QuickSelectGesturePorts } from './useQuickSelectGesture';
+import { liveDrawableStroke, useStrokeHeldSettings } from './useStrokeHeldSettings';
 import { useSelectedPixelsMove, withCarriedSelection } from './useSelectedPixelsMove';
 import { toolCursorClass } from './toolCursor';
 import { DEFAULT_CANVAS_INK, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
@@ -376,7 +377,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const {
     activeEditTarget,
     activeRasterLayer,
-    activeTool,
     addGuide,
     applySelection,
     backgroundColor,
@@ -394,7 +394,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     deleteGuide,
     dirtyRef,
     document,
-    foregroundColor,
     inlineTextEdit,
     moveGuide,
     openImageInDocumentTab,
@@ -416,11 +415,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     state,
     straightPaintGesture,
     tabOperationBusyRef,
-    toolOptions,
     viewport,
     zoomAtPoint,
     zoomRegionGesture,
   } = ports;
+  const strokeSettings = useStrokeHeldSettings(ports, () => liveDrawableStroke(state) !== null);
+  const { activeTool, foregroundColor, toolOptions } = strokeSettings;
   /*
    * CR7 Cut 2 — the ring port is read through a ref so the keydown effect below
    * keeps its existing dependency list. A caller may rebuild the port object
@@ -3818,7 +3818,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const closeOpenLassoTrace = () => {
     const live = interactionRef.current;
     if (live?.type === 'lasso' && live.mode === 'polygon') commitPolygonLasso(live.points);
-    else if (live?.type === 'magneticLasso') commitMagneticLasso(live);
+    else if (live?.type === 'magneticLasso') commitMagneticLasso(withMagneticEdgeShown(live));
   };
 
   const onCanvasClick = (event: ReactMouseEvent<HTMLElement>) => {
@@ -4620,10 +4620,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    * started a second session would therefore strand the first one's pixels past
    * Undo and leak its backup, which is why `onPointerDown` refuses it outright.
    */
-  const activeDrawableStroke = () => (
-    strokeRef.current ?? healStrokeRef.current ?? cloneRef.current
-    ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current
-  );
+  const activeDrawableStroke = () => liveDrawableStroke(state);
   const drawableStrokeIsHidden = (pointerId: number): boolean => {
     const stroke = activeDrawableStroke() ?? rolledBackStrokeRef.current;
     if (!stroke || stroke.pointerId !== pointerId) return false;
@@ -5056,7 +5053,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // A Zoom click (Alt-click, tap) works on the workspace around the photo too.
     // Paint and Gradient drags may start there and work from where they enter;
     // an Alt press there has no colour to pick.
+    // A lasso traced by clicks takes no corner there: a stray click must not close it.
     const dragsInFromOutside = TOOL_CANVAS[activeTool].startsOffPhoto
+      && !(activeTool === 'lasso' && toolOptions.lassoMode === 'polygon')
       && !(event.altKey && TOOL_CANVAS[activeTool].altPicksColor && !useEditorStore.getState().quickMaskActive);
     if (outsideDocument && !transformHandle && activeTool !== 'zoom' && !dragsInFromOutside) {
       return;
@@ -7167,7 +7166,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (enterForPath) {
           // One anchor encloses nothing: keep it rather than throw the trace away.
-          if (liveInteraction.anchors.length >= 2) commitMagneticLasso(liveInteraction);
+          if (liveInteraction.anchors.length >= 2) commitMagneticLasso(withMagneticEdgeShown(liveInteraction));
           event.preventDefault();
           return;
         }
@@ -7689,17 +7688,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // Around the handlers, not inside them: every paint tool begins and ends its own session in there.
   const documentPointOf = (event: PointerEvent<HTMLElement>) => screenToDocument(getLocalPoint(event.clientX, event.clientY));
   const pressAndWatch = (event: PointerEvent<HTMLElement>) => {
-    if (activeDrawableStroke()) return onPointerDown(event);
+    const another = activeDrawableStroke() !== null;
     onPointerDown(event);
-    selectionLimit.press(activeDrawableStroke(), documentPointOf(event), activeTool === 'liquify' ? toolOptions.liquifySize : toolOptions.brushSize, strokeHasStrength(activeTool, toolOptions));
+    strokeSettings.hold();
+    if (!another) selectionLimit.press(activeDrawableStroke(), documentPointOf(event), activeTool === 'liquify' ? toolOptions.liquifySize : toolOptions.brushSize, strokeHasStrength(activeTool, toolOptions));
   };
   const moveAndWatch = (event: PointerEvent<HTMLElement>) => {
     onPointerMove(event);
     if (activeDrawableStroke()) selectionLimit.move(event.pointerId, smoothedStroke()?.pointer ?? documentPointOf(event));
   };
   const endAndWatch: typeof endPointer = (event, cancelledBecauseHidden) => {
-    const finished = event.type === 'pointerup' && !cancelledBecauseHidden && activeDrawableStroke()?.pointerId === event.pointerId;
+    const stroke = activeDrawableStroke();
+    const finished = event.type === 'pointerup' && !cancelledBecauseHidden && stroke?.pointerId === event.pointerId;
     endPointer(event, cancelledBecauseHidden);
+    if (!stroke || stroke.pointerId === event.pointerId) strokeSettings.letGo();
     selectionLimit.release(event.pointerId, finished);
   };
 

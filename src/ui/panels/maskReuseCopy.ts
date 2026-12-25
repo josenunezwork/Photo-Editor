@@ -12,5 +12,5 @@ export const MASK_REUSE_LAUNCH_COPY = {
   selectionMade: 'Selection made. It stays if you close this or the mask cannot be added.',
   maskRefused: 'The mask was not added. The selection stays, and the chosen layer may now be the only selected layer. Check Layers and History.',
   destinationRefused: 'That layer cannot take the mask. The selection stays.',
-  complete: 'Mask added. You are now painting on it, and the selection stays.',
+  complete: 'Mask added. You are now painting on it. Reselect brings the selection back.',
 } as const;

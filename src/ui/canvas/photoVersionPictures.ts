@@ -2,7 +2,11 @@ import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { acquireDocumentResourceVisit, captureDocumentTabPreview, hydrateDocumentResources, pageInactiveDocument } from './hooks/documentTabPaging';
+import { acquireDocumentResourceVisit, captureDocumentTabPreview, hydrateDocumentResources, pageInactiveDocument, photosFitTogether } from './hooks/documentTabPaging';
+
+type RegionRect = Readonly<{ x: number; y: number; w: number; h: number }>;
+/** Pixels of a photo, and the place in it they cover. */
+export interface PhotoPart { readonly picture: ReadbackPixels; readonly rect: RegionRect }
 
 /** What the canvas lends for pictures of photos that are open in other tabs. */
 export interface OtherPhotoPorts {
@@ -11,18 +15,19 @@ export interface OtherPhotoPorts {
   readonly refreshTabBytes: () => Promise<void>;
 }
 
-/** Loads one open photo for `work` and puts it back in the page store, unless it is the one on screen. */
-async function visitPhoto<T>({ isChangingTab, readRenderer, refreshTabBytes }: OtherPhotoPorts, document: Document, work: (renderer: Compositor) => Promise<T>): Promise<T | null> {
+/** Loads one open photo for `work` and puts it back in the page store, unless it is the one on screen or Two Up `keeps` it loaded. */
+async function visitPhoto<T>({ isChangingTab, readRenderer, refreshTabBytes }: OtherPhotoPorts, document: Document, work: (renderer: Compositor) => Promise<T>, keeps?: () => boolean): Promise<T | null> {
   const renderer = readRenderer();
   if (!renderer) return null;
   const release = await acquireDocumentResourceVisit(renderer);
   try {
     if (isChangingTab() || useEditorStore.getState().automationDocumentIsolationActive) return null;
+    const kept = keeps?.() === true;
     try {
       await hydrateDocumentResources(renderer, document);
       return await work(renderer);
     } finally {
-      try { await pageInactiveDocument(renderer, document); } finally { await refreshTabBytes(); }
+      try { if (!kept) await pageInactiveDocument(renderer, document); } finally { await refreshTabBytes(); }
     }
   } finally {
     release();
@@ -48,6 +53,32 @@ export async function drawPhotoVersions(ports: OtherPhotoPorts, versions: readon
       sampler.dispose();
     }
   });
+}
+
+function fitsBesideOpenPhoto(document: Document): boolean {
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
+  const open = tabs.find((tab) => tab.id === activeTabId);
+  const other = tabs.find((tab) => tab.session?.document === document);
+  return open !== undefined && other !== undefined && photosFitTogether(open, other);
+}
+
+/** Below this many screen pixels to a photo pixel, a whole averaged picture costs less than the part at full size. */
+const WHOLE_PHOTO_BELOW = 0.5;
+
+/**
+ * What a person sees of a photo in another tab, as sharp as the screen can show it: the part `asked` in photo pixels, or
+ * the whole photo made smaller when it is seen from afar. `scale` is screen pixels to one photo pixel. Null when it
+ * cannot be drawn now, or is no longer wanted once its turn comes. It stays loaded while both photos fit, so the next
+ * look is quick; Two Up gives the memory back when nobody has looked for a while.
+ */
+export async function drawPhotoPart(ports: OtherPhotoPorts, document: Document, asked: RegionRect, scale: number, isWanted: () => boolean): Promise<PhotoPart | null> {
+  return visitPhoto({ ...ports, isChangingTab: () => ports.isChangingTab() || !isWanted() }, document, async (renderer) => {
+    const whole = scale < WHOLE_PHOTO_BELOW;
+    const picture = whole
+      ? await renderer.captureCompositeSampleAsync(document, Math.ceil(Math.max(document.width, document.height) * scale), undefined, isWanted, true)
+      : await renderer.readCompositeRegionPixelsSrgbAsync(document, asked);
+    return picture && { picture, rect: whole ? { x: 0, y: 0, w: document.width, h: document.height } : asked };
+  }, () => fitsBesideOpenPhoto(document));
 }
 
 /** Draws the picture of each tab again after its photo changed behind the scenes. One that fails keeps its older picture. */

@@ -2,7 +2,7 @@ import { colorRangeSelectionFromPixels } from './colorRangeSelection';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { rgbaToHex } from '@/lib/color/color';
-import type { ColorRangeSettings } from '@/lib/color/colorRange';
+import { MAX_COLOR_RANGE_SAMPLES, type ColorRangeSample, type ColorRangeSettings } from '@/lib/color/colorRange';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { combineSelectionsOwned, type Selection } from '@/model/Selection';
 import { attachCombinedSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -11,7 +11,7 @@ import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import { samplePixels } from '@/ui/canvas/pixelOps/coverage';
-import { ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialog';
+import { ColorRangeDialog, type ColorPickKind, type PickModifiers } from '@/ui/dialogs/ColorRangeDialog';
 import {
   COLOR_RANGE_COMPUTE_ERROR,
   COLOR_RANGE_DOCUMENT_CHANGED_ERROR,
@@ -31,7 +31,7 @@ const PREVIEW_PHOTO_EDGE = 640;
 type EditorDocument = NonNullable<ReturnType<typeof useEditorStore.getState>['document']>;
 
 function colorRangeMaskKey(settings: ColorRangeSettings): string {
-  return `${settings.color}:${settings.criterion}:${settings.threshold}:${settings.feather}:${settings.antialias ? 1 : 0}`;
+  return `${settings.color}:${settings.criterion}:${settings.threshold}:${settings.feather}:${settings.antialias ? 1 : 0}:${(settings.samples ?? []).map(({ color, take }) => (take ? '-' : '+') + color).join('')}`;
 }
 
 /**
@@ -80,13 +80,18 @@ export function ColorRangeDialogHost() {
   // Follows the ref when a match arrives, so "nothing matches" is never said of a color still being looked for.
   const touchedRef = useRef(false);
   const [untouched, setUntouched] = useState(true);
+  /** A color was picked in this visit; until then the reference is only the foreground color. */
+  const colorChosenRef = useRef(false);
+  const [pickAs, setPickAs] = useState<ColorPickKind>('new');
+  const pickAsRef = useRef(pickAs);
+  pickAsRef.current = pickAs;
   const [photo, setPhoto] = useState<PixelBuffer | null>(null);
   const hostActiveRef = useRef(false);
   // The scan reads only these fields; Combine is applied at commit, so changing it keeps the scan.
-  const { antialias, color, criterion, feather, threshold } = settings;
+  const { antialias, color, criterion, feather, samples, threshold } = settings;
   const scanSettings = useMemo<ColorRangeSettings>(
-    () => ({ antialias, color, criterion, feather, mode: 'replace', threshold }),
-    [antialias, color, criterion, feather, threshold],
+    () => ({ antialias, color, criterion, feather, mode: 'replace', samples, threshold }),
+    [antialias, color, criterion, feather, samples, threshold],
   );
 
   const abortSubmit = useCallback(() => {
@@ -128,7 +133,9 @@ export function ColorRangeDialogHost() {
     setPreviewState({ ready: false, selection: null });
     setShowOverlay(true);
     touchedRef.current = false;
+    colorChosenRef.current = false;
     setUntouched(true);
+    setPickAs('new');
     cancelPendingPreview();
     abortSubmit();
   }, [abortSubmit, cancelPendingPreview, open, session]);
@@ -148,19 +155,37 @@ export function ColorRangeDialogHost() {
     abortSubmit();
     setSubmitError(null);
     touchedRef.current = true;
+    if (patch.color !== undefined) colorChosenRef.current = true;
     updateSettings(patch);
   }, [abortSubmit, updateSettings]);
 
-  /** The color at a document point becomes the reference, averaged as the Eyedropper is set to. */
-  const pickColor = useCallback((x: number, y: number) => {
+  /**
+   * The color at a document point, averaged as the Eyedropper is set to, becomes the reference, or one more color to
+   * add or take away. A drag changes the color its press picked; `press` is null for the moves of a drag.
+   */
+  const pickedRef = useRef<{ as: ColorPickKind; before: readonly ColorRangeSample[] }>({ as: 'new', before: [] });
+  const pickColor = useCallback((x: number, y: number, press: PickModifiers | null) => {
+    if (press) {
+      const { samples: before = [] } = useColorRangeDialogStore.getState().settings;
+      const asked: ColorPickKind = press.altKey ? 'take' : press.shiftKey ? 'add' : pickAsRef.current;
+      // With no color chosen yet there is nothing to add to: the first click chooses it. A full list changes its last color.
+      pickedRef.current = { as: colorChosenRef.current ? asked : 'new', before: before.slice(0, MAX_COLOR_RANGE_SAMPLES - 1) };
+    }
     const pixels = readPhoto();
     const color = pixels && samplePixels(pixels, x, y, useEditorStore.getState().toolOptions.pickerSampleSize);
     if (!color || color.a <= 0) {
       return;
     }
     const hex = rgbaToHex(color);
-    if (hex !== useColorRangeDialogStore.getState().settings.color) {
-      handleSettingsChange({ color: hex });
+    const { as, before } = pickedRef.current;
+    const now = useColorRangeDialogStore.getState().settings;
+    if (as === 'new') {
+      if (hex !== now.color || now.samples?.length) handleSettingsChange({ color: hex, samples: [] });
+      return;
+    }
+    const last = now.samples?.at(-1);
+    if (now.samples?.length !== before.length + 1 || last?.color !== hex) {
+      handleSettingsChange({ samples: [...before, { color: hex, take: as === 'take' }] });
     }
   }, [handleSettingsChange, readPhoto]);
 
@@ -171,10 +196,10 @@ export function ColorRangeDialogHost() {
       return undefined;
     }
     let picking = false;
-    const pickUnder = (event: PointerEvent) => {
+    const pickUnder = (event: PointerEvent, press: PickModifiers | null) => {
       const point = photoPointAt(event.clientX, event.clientY);
       if (point) {
-        pickColor(point.x, point.y);
+        pickColor(point.x, point.y, press);
       }
     };
     const press = (event: PointerEvent) => {
@@ -185,12 +210,12 @@ export function ColorRangeDialogHost() {
       event.stopPropagation();
       if (event.button === 0) {
         picking = true;
-        pickUnder(event);
+        pickUnder(event, event);
       }
     };
     const move = (event: PointerEvent) => {
       if (picking) {
-        pickUnder(event);
+        pickUnder(event, null);
       }
       if (isPhotoSheetBackdrop(event.target)) {
         event.target.style.cursor = photoPointAt(event.clientX, event.clientY)
@@ -432,12 +457,14 @@ export function ColorRangeDialogHost() {
       documentName={documentName}
       documentWidth={documentWidth}
       onOpenChange={handleOpenChange}
+      onPickAsChange={setPickAs}
       onPickColor={pickColor}
       onSettingsChange={handleSettingsChange}
       onShowOverlayChange={setShowOverlay}
       onSubmit={submit}
       open={open}
       photo={photo}
+      pickAs={pickAs}
       previewBounds={previewBounds}
       previewReady={open && previewState.ready}
       previewSelection={open ? previewState.selection : null}

@@ -71,10 +71,9 @@ import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import { QUICK_EXPORT_PRESETS, loadLastExportPreset, loadQuickExportPresets, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ExportDialog } from './ExportDialog';
-import { exportByteLimitDefault } from './ExportByteLimitPanel';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportQueueEditLabel, exportSelectedActionLabel, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
-import { EXPORT_BYTE_LIMIT_COPY, exportByteLimitEstimate, exportByteLimitPreview } from './exportByteLimitCopy';
+import { EXPORT_BYTE_LIMIT_COPY, exportFittedQuality } from './exportByteLimitCopy';
 import { EXPORT_ENCODING_COMPARISON_OWNER_COPY } from './exportEncodingComparisonOwnerCopy';
 import { EXPORT_ENCODING_COMPARISON_COPY } from './export-comparison-lazy/exportEncodingComparisonCopy';
 import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
@@ -668,12 +667,9 @@ describe('ExportDialog', () => {
         await selectValue(user, EXPORT_FLOW_COPY.presets, 'last-used');
       }
       expect(quickPresetChips()).toHaveProperty('value', 'last-used');
-      const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
-      if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
-      const limitEnabled = screen.getByRole<HTMLInputElement>('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable });
-      expect(limitEnabled.checked).toBe(true);
-      expect(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value })).toHaveProperty('value', '230000');
-      expect(screen.getByRole('combobox', { name: EXPORT_BYTE_LIMIT_COPY.unit })).toHaveProperty('value', 'bytes');
+      const largest = screen.getByRole<HTMLInputElement>('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value });
+      expect(largest.value).toBe('230');
+      expect(screen.getByRole('combobox', { name: EXPORT_BYTE_LIMIT_COPY.unit })).toHaveProperty('value', 'kB');
 
       const scale = sizeField(EXPORT_WORKSPACE_COPY.scale);
       await user.click(scale);
@@ -696,15 +692,11 @@ describe('ExportDialog', () => {
     try {
       renderExportDialog({ onSubmit });
       expect(quickPresetChips()).toHaveProperty('value', 'last-used');
-      const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
-      if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
-      const limitEnabled = screen.getByRole<HTMLInputElement>('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable });
-      expect(limitEnabled.checked).toBe(true);
+      const largest = screen.getByRole<HTMLInputElement>('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value });
 
       await selectValue(user, EXPORT_FLOW_COPY.presets, nextPreset);
 
-      expect(limitEnabled.checked).toBe(false);
-      expect(screen.getByText(EXPORT_BYTE_LIMIT_COPY.unlimited)).toBeTruthy();
+      expect(largest.value).toBe('');
       await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
       expect(onSubmit).toHaveBeenCalledOnce();
       expect(onSubmit.mock.calls[0]?.[0].format).toBe(nextPreset);
@@ -715,50 +707,6 @@ describe('ExportDialog', () => {
     }
   });
 
-  it('rounds the measured size up to a round limit the export already meets', () => {
-    expect(exportByteLimitDefault(null)).toEqual({ value: '1', unit: 'MB' });
-    expect(exportByteLimitDefault(687_123)).toEqual({ value: '700', unit: 'kB' });
-    expect(exportByteLimitDefault(700_000)).toEqual({ value: '700', unit: 'kB' });
-    expect(exportByteLimitDefault(42_100)).toEqual({ value: '50', unit: 'kB' });
-    expect(exportByteLimitDefault(3_400)).toEqual({ value: '4', unit: 'kB' });
-    expect(exportByteLimitDefault(12)).toEqual({ value: '1', unit: 'kB' });
-    expect(exportByteLimitDefault(999_500)).toEqual({ value: '1', unit: 'MB' });
-    expect(exportByteLimitDefault(2_300_000)).toEqual({ value: '3', unit: 'MB' });
-  });
-
-  it('fills a visible, editable maximum size when the limit is ticked, so Export stays enabled', async () => {
-    const user = userEvent.setup({ delay: null });
-    const onSubmit = vi.fn(requestDownloads);
-    renderExportDialog({ onSubmit });
-    const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
-    if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
-    await user.click(screen.getByRole('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable }));
-
-    const field = screen.getByRole<HTMLInputElement>('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value });
-    expect(field.value).toMatch(/^[1-9]\d*$/u);
-    expect(screen.queryByText(EXPORT_BYTE_LIMIT_COPY.invalid)).toBeNull();
-    const unit = (screen.getByRole('combobox', { name: EXPORT_BYTE_LIMIT_COPY.unit }) as HTMLSelectElement).value;
-    const maxBytes = Number(field.value) * (unit === 'MB' ? 1_000_000 : unit === 'kB' ? 1_000 : 1);
-
-    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
-    expect(onSubmit.mock.calls[0]?.[0].maxBytes).toBe(maxBytes);
-  });
-
-  it('keeps the last maximum size when the limit is unticked and ticked again', async () => {
-    const user = userEvent.setup({ delay: null });
-    renderExportDialog();
-    const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
-    if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
-    const limit = screen.getByRole('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable });
-    await user.click(limit);
-    const field = screen.getByRole<HTMLInputElement>('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value });
-    await user.clear(field);
-    await user.type(field, '9');
-    await user.click(limit);
-    await user.click(limit);
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }).value).toBe('9');
-  });
-
   it('applies a Last used preset saved without a byte limit', async () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
@@ -766,13 +714,10 @@ describe('ExportDialog', () => {
     try {
       renderExportDialog({ onSubmit });
       await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
-      const limitEnabled = screen.getByRole<HTMLInputElement>('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable });
-      await user.click(limitEnabled);
-      await user.clear(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }));
-      await user.type(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }), '2');
+      const largest = screen.getByRole<HTMLInputElement>('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value });
+      await user.type(largest, '2');
       await selectValue(user, EXPORT_FLOW_COPY.presets, 'last-used');
-      expect(limitEnabled.checked).toBe(false);
-      expect(screen.getByText(EXPORT_BYTE_LIMIT_COPY.unlimited)).toBeTruthy();
+      expect(largest.value).toBe('');
       await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
       expect(onSubmit.mock.calls[0]?.[0].maxBytes).toBeUndefined();
       expect(onSubmit.mock.calls[0]?.[0].targets[0]?.maxBytes).toBeUndefined();
@@ -2493,13 +2438,11 @@ describe('Export for Web in Essentials', () => {
     expect(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh })).toBeTruthy();
   });
 
-  // Layer scope, a second size, a WebP companion and a byte limit: four settings the simple form does not show.
+  // Layer scope, a second size, a WebP companion and a byte limit: the simple form shows only the limit.
   async function configureInFullForm(user: ReturnType<typeof userEvent.setup>) {
     await clickWhenEnabled(user, screen.getByRole('radio', { name: 'Layer' }));
     await clickWhenEnabled(user, screen.getByRole('button', { name: '200%' }));
     await user.click(screen.getByRole('checkbox', { name: 'Also export WebP' }));
-    await user.click(screen.getByRole('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable }));
-    // The unit it opens in depends on whether the preview has measured the file yet.
     await selectValue(user, EXPORT_BYTE_LIMIT_COPY.unit, 'MB');
     await user.clear(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }));
     await user.type(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }), '2');
@@ -2533,7 +2476,7 @@ describe('Export for Web in Essentials', () => {
     await user.click(moreOptions());
     expect(form()).toBe('simple');
     const line = screen.getByText(/^Also exporting:/u);
-    expect(line.textContent).toBe('Also exporting: Layer only · 2 sizes · WebP copies · size limit');
+    expect(line.textContent).toBe('Also exporting: Layer only · 2 sizes · WebP copies');
     expect(moreOptions().getAttribute('aria-describedby')).toBe(line.id);
     // More than one file: the simple form keeps the counts on the footer and the primary.
     expect(footerSummary()).toBe(exportFooterSummary(true, 4, 4, null));
@@ -2543,7 +2486,6 @@ describe('Export for Web in Essentials', () => {
     const comparable = ({ sourceExpectation: _source, ...request }: ExportSubmission) => request;
     expect(requests[0]!.targets).toHaveLength(4);
     expect(requests[0]!.scope).toBe('active-layer');
-    // The draft opens in megabytes.
     expect(requests[0]!.maxBytes).toBe(2_000_000);
     expect(comparable(requests[1]!)).toEqual(comparable(requests[0]!));
   });
@@ -2748,16 +2690,9 @@ describe('Export Image on a photo larger than 2048 px', () => {
     renderExportDialog({ actions, documentWidth: 4000, documentHeight: 3000 });
     return actions;
   }
-  async function showLimit(user: ReturnType<typeof userEvent.setup>) {
-    const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
-    if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
-  }
   it('measures the real file when the output is 2048 px or smaller, so the size limit works', async () => {
-    const user = userEvent.setup({ delay: null });
     const actions = openOnPhoto({ kind: 'long-edge', pixels: 2048 });
-    await showLimit(user);
-    expect(await screen.findByText(exportByteLimitPreview(300_000, 900_000))).toBeTruthy();
-    expect(screen.queryByText(EXPORT_BYTE_LIMIT_COPY.unknown)).toBeNull();
+    expect(await screen.findByText(exportFittedQuality(82))).toBeTruthy();
     expect(vi.mocked(actions.readExportPreviewPixels!).mock.calls.some(([request]) => request.rects)).toBe(false);
   });
 
@@ -2775,14 +2710,6 @@ describe('Export Image on a photo larger than 2048 px', () => {
     expect(chosenFormat()).toBe('webp');
   });
 
-  it('checks the limit against an estimate, labelled as one', async () => {
-    const user = userEvent.setup({ delay: null });
-    openOnPhoto({ kind: 'full' });
-    await showLimit(user);
-    expect(await screen.findByText(exportByteLimitEstimate(800_000, 900_000))).toBeTruthy();
-    expect(exportByteLimitEstimate(800_000, 900_000)).toMatch(/^This file: about /u);
-    expect(screen.queryByText(EXPORT_BYTE_LIMIT_COPY.unknown)).toBeNull();
-  });
 });
 
 describe('Export preview cost on a large photo', () => {

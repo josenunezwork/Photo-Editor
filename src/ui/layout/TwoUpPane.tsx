@@ -20,6 +20,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { TWO_UP_COPY as COPY } from './twoUpCopy';
 import { publishTwoUpWidth, TWO_UP_HALF_MIN_PX, TWO_UP_SPLITTER_PX, twoUpColumn } from './twoUpSeatLayout';
+import { TwoUpSharpPhoto } from './TwoUpSharpPhoto';
 import { viewFromViewport, viewportFromView, zoomViewportAt, type BoxSize } from './twoUpView';
 
 const KEY_STEP_PX = 16;
@@ -28,6 +29,7 @@ const KEY_PAN_PX = 40;
 const CLICK_REACH_PX = 4;
 /** The second press of a double-click lands on the canvas that has just come over, where a brush would paint. */
 const DOUBLE_CLICK_MS = 400;
+const DOUBLE_CLICK_REACH_PX = 8;
 
 /**
  * Two photos side by side. Only one can be edited at a time: the canvas lies over its half, and the other half shows
@@ -40,7 +42,7 @@ export function TwoUpPane() {
   const tabId = useDocumentTabsStore((state) => twoUpTabId(state, chosen));
   const activeTabId = useDocumentTabsStore((state) => state.activeTabId);
   const chosenTabId = useDocumentTabsStore(tabInFront);
-  const activateRef = useRef<(byKeyboard: boolean) => void>(() => {});
+  const activateRef = useRef<(at: PressPoint | null) => void>(() => {});
   const actions = useCanvasActionsView();
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
@@ -63,18 +65,18 @@ export function TwoUpPane() {
   }), []);
   useEffect(() => () => shownPhotos.clear(), []);
 
-  const { loadAhead, letGo } = useLoadAhead(tabId);
-  const activate = async (byKeyboard: boolean) => {
+  const { loadAhead, letGo, onDrawn } = useLoadAhead(tabId);
+  const activate = async (at: PressPoint | null) => {
     if (tabId === null || !actions || useDocumentTabsStore.getState().busy) return;
-    if (!byKeyboard) swallowSecondPress();
+    if (at) swallowSecondPress(at);
     actions.applyOpenText?.();
     useDocumentTabsStore.getState().askForTab(tabId);
     await actions.switchDocumentTab(tabId);
     // The chrome is inert during a switch, which drops focus; a second press then switches back.
-    if (byKeyboard) requestAnimationFrame(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-two-up-switch]')?.focus(); });
+    if (!at) requestAnimationFrame(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-two-up-switch]')?.focus(); });
   };
-  activateRef.current = (byKeyboard) => { void activate(byKeyboard); };
-  const onActivate = useCallback((byKeyboard: boolean) => activateRef.current(byKeyboard), []);
+  activateRef.current = (at) => { void activate(at); };
+  const onActivate = useCallback((at: PressPoint | null) => activateRef.current(at), []);
 
   if (tabId === null || activeTabId === null) return null;
   const halves = [
@@ -88,7 +90,7 @@ export function TwoUpPane() {
       ))}
       <TwoUpSplitter />
       {halves.map(({ id, onRight }) => (
-        <TwoUpPhoto key={`photo-${id}`} letGo={letGo} loadAhead={loadAhead} onActivate={onActivate} onRight={onRight} second={id === tabId} tabId={id} />
+        <TwoUpPhoto key={`photo-${id}`} letGo={letGo} loadAhead={loadAhead} onActivate={onActivate} onDrawn={onDrawn} onRight={onRight} second={id === tabId} tabId={id} />
       ))}
     </>
   );
@@ -119,9 +121,19 @@ function ShownPhotoCopy({ tabId, viewport }: { tabId: string; viewport: Viewport
   );
 }
 
-/** Holds back one more press for as long as a double-click may take. */
-function swallowSecondPress(): void {
-  const stop = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
+/** Where a click changed sides; null for a key. */
+interface PressPoint { readonly x: number; readonly y: number }
+
+/**
+ * Holds back a double-click's second press, which lands on the same spot. A press elsewhere is the first stroke on the
+ * photo that has just come over, and counts as soon as that photo is there.
+ */
+function swallowSecondPress(at: PressPoint): void {
+  const stop = (event: MouseEvent) => {
+    if (Math.hypot(event.clientX - at.x, event.clientY - at.y) > DOUBLE_CLICK_REACH_PX && !useDocumentTabsStore.getState().busy) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   const names = ['pointerdown', 'mousedown', 'click', 'dblclick'] as const;
   for (const name of names) window.addEventListener(name, stop, true);
   window.setTimeout(() => { for (const name of names) window.removeEventListener(name, stop, true); }, DOUBLE_CLICK_MS);
@@ -133,21 +145,26 @@ function useLoadAhead(tabId: string | null) {
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const timer = useRef(0);
+  const isOver = useRef(false);
   const loadAhead = useCallback(() => {
+    isOver.current = true;
     window.clearTimeout(timer.current);
     if (tabId !== null) void actionsRef.current?.loadDocumentTabAhead?.(tabId);
   }, [tabId]);
   const release = useCallback(() => { actionsRef.current?.prepareAskSetPaging?.().catch(() => { /* A change of photos pages them itself. */ }); }, []);
   const letGo = useCallback(() => {
     window.clearTimeout(timer.current);
+    isOver.current = false;
     timer.current = window.setTimeout(release, LET_GO_MS);
   }, [release]);
+  /** Drawing the second photo loaded it too: unless the pointer is there, the memory goes back the same way. */
+  const onDrawn = useCallback(() => { if (!isOver.current) letGo(); }, [letGo]);
   // Another photo in the second half, or Two Up closed: only the open photo stays loaded.
   useEffect(() => () => {
     window.clearTimeout(timer.current);
     if (tabId !== null && useDocumentTabsStore.getState().activeTabId !== tabId) release();
   }, [release, tabId]);
-  return { loadAhead, letGo };
+  return { loadAhead, letGo, onDrawn };
 }
 const LET_GO_MS = 8000;
 
@@ -156,7 +173,7 @@ const NAME = 'min-w-0 truncate px-2 text-[12px] font-medium';
 const GLYPH = 'btn focus-ring mo-press inline-grid h-7 w-7 shrink-0 place-items-center rounded-inner bg-transparent text-inherit opacity-70 transition-opacity duration-150 ease-pro hover:opacity-100 focus-visible:opacity-100';
 
 function TwoUpHeader({ active, onActivate, onRight, second, tabId }: {
-  active: boolean; onActivate: (byKeyboard: boolean) => void; onRight: boolean; second: boolean; tabId: string;
+  active: boolean; onActivate: (at: PressPoint | null) => void; onRight: boolean; second: boolean; tabId: string;
 }) {
   const title = useDocumentTabsStore((state) => { const tab = state.tabs.find((candidate) => candidate.id === tabId); return tab?.displayTitle ?? tab?.title ?? ''; });
   const blocked = useDocumentTabsStore((state) => state.busy);
@@ -171,12 +188,12 @@ function TwoUpHeader({ active, onActivate, onRight, second, tabId }: {
   return (
     // The active photo's name stands on the photo area's own colour, as its tab does; the other lies on the bar.
     <header className={`flex min-w-0 items-center gap-0.5 pl-1.5 pr-1 transition-colors duration-150 ease-pro ${active ? "bg-canvas text-primary [[data-theme='light']_&]:text-on-canvas" : 'bg-panel text-muted shadow-[inset_0_-1px_0_var(--hairline)]'}`}
-      data-two-up-active={active || undefined} style={{ gridColumn: twoUpColumn(onRight), gridRow: 1 }}>
+      data-two-up-active={active || undefined} data-two-up-controls="true" style={{ gridColumn: twoUpColumn(onRight), gridRow: 1 }}>
       <div className="flex min-w-0 flex-1 items-center">
         {second ? (
           <Tooltip content={COPY.switchTip(title)} side="bottom">
             <button aria-disabled={blocked || undefined} aria-label={COPY.switchLabel(title)} className={`${NAME} focus-ring h-7 rounded-inner text-left transition-colors duration-150 ease-pro hover:text-primary`}
-              data-two-up-switch="true" onClick={(event) => onActivate(event.detail === 0)} type="button">{title}</button>
+              data-two-up-switch="true" onClick={(event) => onActivate(event.detail === 0 ? null : { x: event.clientX, y: event.clientY })} type="button">{title}</button>
           </Tooltip>
         ) : <span className={NAME} title={title}>{title}</span>}
         {items.length > 1 ? (
@@ -197,7 +214,7 @@ function TwoUpHeader({ active, onActivate, onRight, second, tabId }: {
 }
 
 interface TwoUpPhotoProps {
-  letGo: () => void; loadAhead: () => void; onActivate: (byKeyboard: boolean) => void; onRight: boolean; second: boolean; tabId: string;
+  letGo: () => void; loadAhead: () => void; onActivate: (at: PressPoint | null) => void; onDrawn: () => void; onRight: boolean; second: boolean; tabId: string;
 }
 
 /** One half's photo. Under the canvas it is only its picture, ready for when the canvas leaves. */
@@ -247,7 +264,7 @@ function restingView(tabId: string, own: TwoUpView | undefined): TwoUpView | nul
     ? viewFromViewport(session.viewport, session.document, session.viewportBox) : null;
 }
 
-function TwoUpPicture({ letGo, loadAhead, onActivate, second, tabId, title, preview, width, height }: TwoUpPhotoProps & { title: string; preview: string; width: number; height: number }) {
+function TwoUpPicture({ letGo, loadAhead, onActivate, onDrawn, second, tabId, title, preview, width, height }: TwoUpPhotoProps & { title: string; preview: string; width: number; height: number }) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [box, setBox] = useState<BoxSize | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -349,7 +366,7 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, second, tabId, title, prev
     setDragging(false);
     const clicked = event.type === 'pointerup' && press.current !== null;
     press.current = null;
-    if (clicked) onActivate(false);
+    if (clicked) onActivate({ x: event.clientX, y: event.clientY });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!viewport || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -359,7 +376,7 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, second, tabId, title, prev
       case 'ArrowRight': panTo(viewport, viewport.panX - reach, viewport.panY); break;
       case 'ArrowUp': panTo(viewport, viewport.panX, viewport.panY + reach); break;
       case 'ArrowDown': panTo(viewport, viewport.panX, viewport.panY - reach); break;
-      case 'Enter': case ' ': if (!event.repeat) onActivate(true); break;
+      case 'Enter': case ' ': if (!event.repeat) onActivate(null); break;
       default: return;
     }
     // Handled here, or the canvas would nudge the active layer with the same key.
@@ -377,6 +394,7 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, second, tabId, title, prev
           <img alt="" className="checkerboard pointer-events-none absolute left-0 top-0 max-w-none select-none" decoding="sync" draggable={false} src={preview}
             style={{ width: width * viewport.zoom, height: height * viewport.zoom, transform: `translate(${viewport.panX.toString()}px, ${viewport.panY.toString()}px)` }} />
         ) : null}
+        {viewport && box && second ? <TwoUpSharpPhoto box={box} onDrawn={onDrawn} tabId={tabId} viewport={viewport} /> : null}
         {viewport && second ? <ShownPhotoCopy tabId={tabId} viewport={viewport} /> : null}
       </div>
       {viewport && second ? <TwoUpZoomBar onFit={fit} onStep={step} onSync={setSynced} onZoom={zoomTo} synced={synced} zoom={viewport.zoom} /> : null}
@@ -391,7 +409,7 @@ function TwoUpZoomBar({ onFit, onStep, onSync, onZoom, synced, zoom }: {
   const atMin = zoom <= VIEWPORT_ZOOM_MIN;
   const atMax = zoom >= VIEWPORT_ZOOM_MAX;
   return (
-    <div className="absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-floating floating-material p-1 shadow-floating ring-1 ring-inset ring-border" data-two-up-zoom="true">
+    <div className="absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-floating floating-material p-1 shadow-floating ring-1 ring-inset ring-border" data-two-up-controls="true" data-two-up-zoom="true">
       <Tooltip content={COPY.zoomOut} side="top">
         <button aria-disabled={atMin || undefined} aria-label={COPY.zoomOut} className={BUTTON_ICON} onClick={() => { if (!atMin) onStep('out'); }} type="button"><ZoomOut aria-hidden="true" className="h-3.5 w-3.5" /></button>
       </Tooltip>
