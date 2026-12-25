@@ -1,4 +1,6 @@
+import { fitDarkOutline, outlineLiesInTheDark } from './darkOutline';
 import { findSubjectAcrossSurfaces } from './subjectAcrossSurfaces';
+import { between, findSubjectByHue, productByHue } from './subjectByHue';
 import { findSubjectByOutline, joinOutlined, type SubjectByOutline } from './subjectByOutline';
 import { completePerson } from './subjectPerson';
 import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
@@ -16,7 +18,7 @@ export interface FoundSubject {
   readonly unsure: boolean;
   /** Found by contrast alone, the last resort, whose outline may run through the product. */
   readonly byContrast?: boolean;
-  /** A face was seen in it. It comes here only when the finder is not sure. */
+  /** A face was seen in it, or something the finder took for one. */
   readonly person?: boolean;
 }
 
@@ -59,19 +61,11 @@ function holdsTableLine(mask: Uint8Array, width: number, height: number): boolea
 
 /** The share of the product in `seed` that `old` holds or has on three or four of its sides: left, right, above, below. */
 function spanned(old: Uint8Array, seed: Uint8Array, w: number, h: number): number {
-  const left = new Int32Array(h).fill(w), right = new Int32Array(h).fill(-1), top = new Int32Array(w).fill(h), foot = new Int32Array(w).fill(-1);
-  for (let i = 0; i < w * h; i += 1) if (old[i] && seed[i]) {
-    const x = i % w, y = (i - x) / w;
-    left[y] = Math.min(left[y]!, x);
-    right[y] = Math.max(right[y]!, x);
-    top[x] = Math.min(top[x]!, y);
-    foot[x] = Math.max(foot[x]!, y);
-  }
+  const held = between(i => old[i]! > 0 && seed[i]! > 0, w, h);
   let area = 0, within = 0;
   for (let i = 0; i < w * h; i += 1) if (seed[i]) {
-    const x = i % w, y = (i - x) / w;
     area += 1;
-    if (old[i] || Number(left[y]! < x) + Number(right[y]! > x) + Number(top[x]! < y) + Number(foot[x]! > y) >= 3) within += 1;
+    if (old[i] || held(i % w, Math.floor(i / w))) within += 1;
   }
   return within / Math.max(1, area);
 }
@@ -117,7 +111,17 @@ export async function finishFoundSubject(
     const outlined = fitSubjectOutline(seed, w, h, small, halfEdge);
     return small.width === width && small.height === height ? outlined : refine(outlined, { width: small.width, height: small.height });
   };
-  if (found?.person) {
+  // First of all, so that what was taken for a person is seen to be headphones, and fur is not taken along with a jar.
+  const hue = findSubjectByHue(small), told = hue && (found ? productByHue(hue, found.alpha, width, height, found.person === true) : hue.seed);
+  if (hue && told) {
+    const inTheDark = outlineLiesInTheDark(told, hue.width, hue.height, small);
+    const alpha = inTheDark ? enlarged(fitDarkOutline(told, hue.width, hue.height, small), small.width, small.height, width, height) : await atFullSize(told, hue.width, hue.height, FAINT_EDGE);
+    if (alpha?.length === width * height) result = { alpha, unsure: false };
+    // The passes below read an edge by levels that shadows do not have.
+    if (inTheDark) return result;
+  }
+  if (found?.person && result === found) {
+    if (!found.unsure) return found;
     const person = completePerson(found.alpha, width, height, small);
     const anew = person && await atFullSize(person.seed, person.width, person.height);
     let alpha = found.alpha;
@@ -134,7 +138,7 @@ export async function finishFoundSubject(
     const read = own ? settlePersonEdge(alpha, photo) : settlePersonEdge(sampled(alpha, width, height, small.width, small.height), small);
     if (read || alpha !== found.alpha) return { alpha: !read ? alpha : own ? read : enlarged(read, small.width, small.height, width, height), unsure: true };
   }
-  if (!found || found.byContrast) {
+  if (result === found && (!found || found.byContrast)) {
     const whole = findSubjectAcrossSurfaces(small);
     if (whole && (!found || whole.completes(found.alpha, width, height))) {
       const alpha = await atFullSize(whole.seed, whole.width, whole.height);

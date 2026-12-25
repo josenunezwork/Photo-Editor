@@ -6,7 +6,7 @@ import { gaussianPyramidPlan } from './gaussianPyramid';
 import { shadowsHighlightsRadius } from './shadowsHighlights';
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { usesEdgeSafeDetail } from './registry';
-import { smoothSkinFineSigma, smoothSkinSpotSigma } from './smoothSkin';
+import { smoothSkinFineSigma, smoothSkinSpotSigma, smoothSkinToneSigma } from './smoothSkin';
 
 /**
  * Spatial-reach classification for every adjustment op, consumed by the
@@ -201,7 +201,9 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   'smooth-skin': around((node, layerSize) => {
     const spot = smoothSkinSpotSigma(node);
     const fine = smoothSkinFineSigma(node);
-    return Math.max(2 * gaussianPad(spot, spot, layerSize), gaussianPad(fine, fine, layerSize)); // the guided filter blurs twice
+    const tone = node.area ? smoothSkinToneSigma(node) : 0;
+    // The guided filter blurs twice.
+    return Math.max(2 * gaussianPad(spot, spot, layerSize), gaussianPad(fine, fine, layerSize), gaussianPad(tone, tone, layerSize));
   }),
 
   // Warp-domain / image-proportional ops.
