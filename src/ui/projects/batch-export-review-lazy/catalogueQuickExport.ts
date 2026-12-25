@@ -17,6 +17,7 @@ import {
 } from '@/lib/library/batchExportPresets';
 import {
   altTextTemplateNeedsLook,
+  clampBatchExportLongEdgePx,
   INDIVIDUAL_BATCH_EXPORT_LIMIT,
   parseAltTextTemplate,
   readRememberedBatchExportSettings,
@@ -28,10 +29,12 @@ import { PROJECT_STATUS_BAND_COPY as COPY } from '@/ui/projects/catalogue-flow/p
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { leftOutPhotoIds } from '@/ui/projects/projectExportPlan';
 import { plannedBatchExportOutput } from './batchExportDimensions';
+import { BATCH_EXPORT_REVIEW_COPY } from './batchExportReviewCopy';
 import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
 import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
 import { exportGap } from './export-record/exportGap';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
+import { exportEdgeOf, secondEdgeOf, twoSizePresets } from './twoSizeExport';
 
 /**
  * The project band's one-click export: the settings the export dialog remembered last, always from the saved
@@ -47,10 +50,20 @@ export function catalogueExportSettings(remembered: BatchExportSettings = readRe
   return { ...rest, sourceChoice: 'edited' };
 }
 
-/** This project's remembered several-preset choice that still resolves to at least two saved presets, in list order. */
-export function catalogueExportPresets(projectId: string): BatchExportPreset[] {
-  return resolveRememberedSeveralPresets(readBatchExportPresets(), readRememberedSeveralPresetIds(projectId));
+/**
+ * What this project's last export ran with when it was more than one: its two sizes, or its several presets that are
+ * still saved (at least two, in list order). Two sizes that have become the same are one export.
+ */
+export function catalogueExportPresets(projectId: string): readonly BatchExportPreset[] {
+  const ids = readRememberedSeveralPresetIds(projectId);
+  const secondEdge = secondEdgeOf(ids);
+  if (secondEdge === null) return resolveRememberedSeveralPresets(readBatchExportPresets(), ids);
+  const settings = catalogueExportSettings();
+  const edge = clampBatchExportLongEdgePx(secondEdge, settings.longEdgePreset === 'square');
+  return edge === exportEdgeOf(settings) ? [] : twoSizePresets(settings, edge);
 }
+
+const isTwoSizes = (presets: readonly BatchExportPreset[]) => secondEdgeOf(presets.map(preset => preset.id)) !== null;
 
 /**
  * Where the export goes: one or two photos download one by one, as the dialog's main button does; more go in a ZIP.
@@ -68,6 +81,11 @@ export function catalogueExportSummary(
   count: number,
   presets?: readonly BatchExportPreset[],
 ): string {
+  if (presets && isTwoSizes(presets)) {
+    // The two sizes as their folders are named, which is short enough for the band.
+    const sizes = presets.map(preset => preset.name.toLowerCase()).join(' and ');
+    return COPY.exportSummary(COPY.exportFormats[settings.format], settings.longEdgePreset === 'square' ? `${sizes} square` : sizes, true);
+  }
   if (presets && presets.length >= MIN_PRESET_BATCH) return COPY.exportPresetsSummary(presets.length);
   const size = settings.longEdgePreset === 'full' ? COPY.exportFullSize
     : settings.longEdgePreset === 'square' ? COPY.exportSquare(settings.customLongEdgePx)
@@ -104,7 +122,7 @@ export interface CatalogueQuickExportRequest {
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
   readonly fixKinds?: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly settings?: BatchExportSettings;
-  /** The presets to run; absent, this project's remembered several-preset choice (by `projectId`) is used. */
+  /** The presets to run; absent, what this project's last export ran with (by `projectId`) is used. */
   readonly presets?: readonly BatchExportPreset[];
   readonly projectId?: string;
   readonly preserveCatalogueSequence?: boolean;
@@ -191,6 +209,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
   const activePresets = request.presets ?? (request.projectId ? catalogueExportPresets(request.projectId) : []);
   if (activePresets.length >= MIN_PRESET_BATCH) {
     const folders = presetFolderNames(activePresets.map(preset => preset.name));
+    const twoSizes = isTwoSizes(activePresets);
     const presetRuns: PresetExportRun[] = [];
     for (const [index, preset] of activePresets.entries()) {
       const presetSettings = catalogueExportSettings(preset.settings);
@@ -202,6 +221,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
         presetId: preset.id,
         presetName: preset.name,
         folderName: folders[index]!,
+        ...(twoSizes ? { progress: BATCH_EXPORT_REVIEW_COPY.secondSize.progress(index + 1, preset.name) } : {}),
         settings: presetSettings,
         names: presetNames,
       });

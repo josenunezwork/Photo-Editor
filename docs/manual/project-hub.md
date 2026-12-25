@@ -661,7 +661,8 @@ their names. A photo you settled with **Use the Original** goes out as it is, an
 results and 6 originals"*). A photo you settled with **Leave Out**, here or in Full Review, stays out of this sheet, the
 one-click **Export** and every destination, even under **All photos**. Undo either choice and the photo waits for you
 again, unless an answer you gave about it in another run still stands. After an earlier export, **Changed or new since
-last export** is one of the choices. The finished export's receipt repeats what was left out.
+last export** is one of the choices. The finished export's receipt repeats what was left out. **Add a Second Size**
+writes every photo in two sizes, each in a folder of its own; **Export Again** then repeats both.
 
 Some other ways out do not read **Use the Original** or **Leave Out** yet, and can still send a photo you left out:
 

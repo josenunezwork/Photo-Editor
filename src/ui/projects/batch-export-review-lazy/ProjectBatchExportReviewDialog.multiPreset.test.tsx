@@ -21,6 +21,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { runConfiguredBatchExport, type ConfiguredBatchExportInput } from './batchExportDelivery';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+import { catalogueExportPresets, catalogueExportSettings, catalogueExportSummary, catalogueQuickExport } from './catalogueQuickExport';
 import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
 
@@ -207,6 +208,22 @@ describe('export dialog: several presets', () => {
     // Reopening now starts clean without multi-preset active.
     show();
     expect(primary().textContent).toBe(COPY.confirm(2));
+  });
+
+  it('exports both sizes again in one click after an export in two sizes', async () => {
+    const user = userEvent.setup();
+    const onConfirm = show();
+    await user.click(screen.getByRole('button', { name: COPY.secondSize.add }));
+    await user.click(primary());
+    await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    expect(catalogueExportSummary(catalogueExportSettings(), 2, catalogueExportPresets('shop'))).toBe('JPEG, full size and 1200 px, as a ZIP');
+    const again = catalogueQuickExport({
+      documents: photos, namingUniverse: photos, projectName: 'Catalogue', scope: 'Selected', lookStates: new Map(), projectId: 'shop',
+    });
+    expect(again?.presetRuns).toEqual(onConfirm.mock.calls[0]![0].presetRuns);
+    cleanup();
+    show();
+    expect(primary().textContent).toBe(COPY.secondSize.confirm(2));
   });
 
   it('does not apply remembered multi-preset IDs to Look-only exports or non-preset resumes', async () => {
