@@ -2,7 +2,7 @@
  * One export in two sizes. It runs as an export with two presets nobody saved: the settings as they are, and the same
  * with another size, each into a folder named after its size.
  */
-import type { BatchExportPreset } from '@/lib/library/batchExportPresets';
+import { readRememberedSeveralPresetIds, type BatchExportPreset } from '@/lib/library/batchExportPresets';
 import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
 import type { BatchExportResume } from '@/lib/library/batchExportNamePlanner';
 
@@ -33,9 +33,18 @@ export function twoSizePresets(settings: BatchExportSettings, secondEdge: number
 
 export const isTwoSizeExport = (resume: BatchExportResume | undefined): boolean => resume?.presets?.some(({ id }) => id === FIRST_ID) ?? false;
 
-/** The second size of an export that is being finished, or null when it had one size. */
-export function resumedSecondEdge(resume: BatchExportResume | undefined): number | null {
-  if (!isTwoSizeExport(resume)) return null;
-  const edge = Number(resume!.presets!.find(({ id }) => id.startsWith(SIZE_ID) && id !== FIRST_ID)?.id.slice(SIZE_ID.length));
+/** The second size among the ids an export ran with, or null when it had one size or saved presets. */
+export function secondEdgeOf(ids: readonly string[]): number | null {
+  if (!ids.includes(FIRST_ID)) return null;
+  const edge = Number(ids.find(id => id.startsWith(SIZE_ID) && id !== FIRST_ID)?.slice(SIZE_ID.length));
   return Number.isSafeInteger(edge) && edge > 0 ? edge : null;
+}
+
+/** The second size of an export that is being finished, or null when it had one size. */
+export const resumedSecondEdge = (resume: BatchExportResume | undefined): number | null => secondEdgeOf(resume?.presets?.map(({ id }) => id) ?? []);
+
+/** The second size the dialog opens with: that of the export being finished, else that of this project's last export. */
+export function startingSecondEdge(resume: BatchExportResume | undefined, projectId: string | undefined): number | null {
+  if (resume) return resumedSecondEdge(resume);
+  return projectId ? secondEdgeOf(readRememberedSeveralPresetIds(projectId)) : null;
 }

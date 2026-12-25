@@ -3,7 +3,7 @@
  * (`8edb492`), as a differential-test fixture.
  *
  * CS3a-1's headline acceptance is that a run-free document renders
- * byte-identically to the build before it (`.codex/cs3a-rich-text-runs.md` §5.1).
+ * byte-identically to the build before it.
  * That claim is only falsifiable against the old code, so the old code lives
  * here and `text.browser.test.ts` compares both implementations' real Chromium pixels.
  *

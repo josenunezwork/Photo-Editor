@@ -65,7 +65,8 @@ export function clipboardPasteErrorMessage(error: unknown, clipboardReadSupporte
 
 const PASTE_DOCUMENT_CHANGED = 'The document changed while the image was being placed. Try again.';
 
-const SPACE_CONTROL_SELECTOR = 'button, summary, [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"]';
+/** What Space presses. A curve point is picked by focus alone, so Space there goes on to the photo. */
+const SPACE_CONTROL_SELECTOR = 'button, summary, [role="button"]:not([data-curve-point-id]), [role="checkbox"], [role="radio"], [role="switch"], [role="tab"]';
 const POINTER_PAN_HANDOFF_SELECTOR = '#editor-tool-rail, [data-editor-menu-bar], [data-canvas-bottom-controls], [data-tool-options-bar], [data-document-tab-strip], [data-two-up-controls], #editor-panel-dock';
 // Layers (`role="treegrid"`/`role="row"`) and History (`[role="option"][data-history-index]`)
 // sit inside `#editor-panel-dock` and are marked editable by `isEditableTarget` so single-key

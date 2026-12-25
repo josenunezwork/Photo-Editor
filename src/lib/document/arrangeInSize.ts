@@ -57,7 +57,7 @@ function wordsOf(pieces: readonly Piece[], { height, width }: FrameSize): Piece[
 export const boxOfPieces = (pieces: readonly Piece[]) => unionBox(pieces.map(({ box }) => box))!;
 
 /** Parts with clear air between them along one axis, in order. */
-function parted(pieces: readonly Piece[], axis: 'x' | 'y'): Piece[][] {
+export function parted(pieces: readonly Piece[], axis: 'x' | 'y'): Piece[][] {
   const size = axis === 'x' ? 'w' : 'h';
   const parts: { end: number; pieces: Piece[] }[] = [];
   for (const piece of [...pieces].sort((a, b) => a.box[axis] - b.box[axis])) {
@@ -74,6 +74,16 @@ function parted(pieces: readonly Piece[], axis: 'x' | 'y'): Piece[][] {
 /** Where a box starts, as a share of the room it leaves: what stood left stays left. */
 export const shareOf = (start: number, size: number, whole: number) => (whole - size > whole * 0.02 ? Math.min(1, Math.max(0, start / (whole - size))) : 0.5);
 
+/** The side whose margin several boxes begin at, 0 for the left, or end at, 1 for the right. */
+export function linedUp(boxes: readonly ContentBox[], { width }: FrameSize): 0 | 1 | null {
+  if (boxes.length < 2) return null;
+  const starts = boxes.map(({ x }) => x), ends = boxes.map(right);
+  const spread = (values: readonly number[]) => Math.max(...values) - Math.min(...values);
+  const before = Math.min(...starts), after = width - Math.max(...ends), even = 0.01 * width;
+  if (spread(starts) <= even && spread(starts) < spread(ends) && before <= after) return 0;
+  return spread(ends) <= even && spread(ends) < spread(starts) && after <= before ? 1 : null;
+}
+
 function sidesOf(box: ContentBox, { height, width }: FrameSize) {
   const across = width * ON_SIDE, down = height * ON_SIDE;
   return { left: box.x <= across, right: right(box) >= width - across, top: box.y <= down, bottom: bottom(box) >= height - down };
@@ -85,14 +95,16 @@ function roomTo(room: ContentBox, sides: ReturnType<typeof sidesOf>, to: FrameSi
   return { x, y, w: (sides.right ? to.width : right(room)) - x, h: (sides.bottom ? to.height : bottom(room)) - y };
 }
 
-/** Everything as one, no larger than `most`, with the free room shared out as it was. */
-function asOne(pieces: readonly Piece[], from: FrameSize, to: FrameSize, inner: ContentBox, most: number): Arrangement {
+/** Everything as one, no larger than `most`, with the free room shared out as it was; what is lined up on the margin of a `side` stays on it. */
+function asOne(pieces: readonly Piece[], from: FrameSize, to: FrameSize, inner: ContentBox, most: number, side: 0 | 1 | null): Arrangement {
   const box = boxOfPieces(pieces), room = roomTo(inner, sidesOf(box, from), to);
   const scale = Math.min(most, room.w / box.w, room.h / box.h);
-  const at = (start: number, size: number, whole: number, next: number, near: number, long: number) => (
-    Math.min(near + long - size * scale, Math.max(near, (next - size * scale) * shareOf(start, size, whole))));
+  const inside = (wanted: number, size: number, near: number, long: number) => Math.min(near + long - size * scale, Math.max(near, wanted));
+  const shared = (start: number, size: number, whole: number, next: number) => (next - size * scale) * shareOf(start, size, whole);
+  const growth = Math.sqrt(to.width * to.height / (from.width * from.height));
+  const x = side === null ? shared(box.x, box.w, from.width, to.width) : side === 0 ? box.x * growth : to.width - (from.width - right(box)) * growth - box.w * scale;
   return { gain: Math.log(scale / most), places: [[pieces, placedAt(box, scale,
-    at(box.x, box.w, from.width, to.width, room.x, room.w), at(box.y, box.h, from.height, to.height, room.y, room.h))]] };
+    inside(x, box.w, room.x, room.w), inside(shared(box.y, box.h, from.height, to.height), box.h, room.y, room.h))]] };
 }
 
 interface Block { readonly parts: readonly { readonly pieces: readonly Piece[]; readonly down: number }[]; readonly box: ContentBox; readonly thing: boolean }
@@ -160,8 +172,8 @@ function inLine(blocks: readonly Block[], axis: 'x' | 'y', from: FrameSize, to: 
 }
 
 /** Every way worth looking at. The first keeps the picture as it was. */
-export function arrangements(pieces: readonly Piece[], from: FrameSize, to: FrameSize, room: ContentBox, most: number): Arrangement[] {
-  const one = asOne(pieces, from, to, room, most);
+export function arrangements(pieces: readonly Piece[], from: FrameSize, to: FrameSize, room: ContentBox, most: number, side: 0 | 1 | null): Arrangement[] {
+  const one = asOne(pieces, from, to, room, most, side);
   const words = wordsOf(pieces, from), things = pieces.filter((piece) => !words.includes(piece));
   const lines = (blocks: readonly Block[], axis: 'x' | 'y', was: boolean): Arrangement => {
     const laid = inLine(blocks, axis, from, to, room, most);

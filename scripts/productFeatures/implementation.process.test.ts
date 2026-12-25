@@ -134,7 +134,7 @@ absent();
     const before = (await run('identity')).stdout;
     for (const file of ['scripts/productFeatures/unrelated-command.ts', 'scripts/dataMerge/unrelated-command.mjs',
       'scripts/campaignEditions/core/installation.mjs', 'scripts/campaignEditions/core/installation-lock.json',
-      'scripts/productFeatures/unrelated.test.ts', 'docs/PRODUCT_FEATURES.md']) {
+      'scripts/productFeatures/unrelated.test.ts', 'docs/BATCH_TOOLS.md']) {
       await mkdir(dirname(join(checkout, file)), { recursive: true }); await writeFile(join(checkout, file), 'unrelated fixture bytes');
     }
     expect((await run('identity')).stdout).toBe(before);

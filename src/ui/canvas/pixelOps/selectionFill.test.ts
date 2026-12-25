@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/textureFill';
+import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 
@@ -94,13 +95,28 @@ describe('selection fill region', () => {
       for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) data.set([(rect.x + x) & 255, (rect.y + y) & 255, 100, 255], (y * rect.w + x) * 4);
       return { data, width: rect.w, height: rect.h };
     };
-    // A 100 x 100 selection in document space is layer pixels 2050..2149 x 1040..1139.
+    // A 100 x 100 selection in document space is layer pixels 2050..2149 x 1040..1139; the canvas shows 2000..2199 x
+    // 1000..1159 of the layer, and what a crop cut away beyond that is not read.
     const p = prepared(prepareSelectionFill(big, read, selection((x, y) => Number(box(x, y, 50, 40, 150, 140))), 'texture'));
     expect(p.changed).toEqual({ x: 2050, y: 1040, w: 100, h: 100 });
-    expect(reads).toEqual([{ x: 1970, y: 960, w: 260, h: 260 }]);
-    expect(reads[0]!.w * reads[0]!.h * 4).toBe(270_400);
-    expect(p.original.data.byteLength + p.pixels.byteLength).toBe(2 * 270_400);
+    expect(reads).toEqual([{ x: 2000, y: 1000, w: 200, h: 160 }]);
+    expect(p.original.data.byteLength + p.pixels.byteLength).toBe(2 * 128_000);
     expect(applySelectionFill(p, flat(p)).output.byteLength).toBe(40_000);
+  });
+
+  it('takes nothing from what a crop cut away, also where the photo was straightened', () => {
+    const turned = createRasterLayer({ name: 'Straightened', width: 400, height: 320, offset: { x: -100, y: -80 }, rotation: 0.1 });
+    const mapPoint = prepareSourceToDocumentPoint(turned);
+    const point = { x: 0, y: 0 };
+    const onCanvas = (x: number, y: number): boolean => mapPoint(x + 0.5, y + 0.5, point) && box(point.x, point.y, 0, 0, W, H);
+    const read = ({ w, h }: { w: number; h: number }): ReadbackPixels => ({ data: new Uint8Array(w * h * 4).fill(255), width: w, height: h });
+    const p = prepared(prepareSelectionFill(turned, read, selection((x, y) => Number(box(x, y, 150, 120, 200, 160))), 'texture'));
+    p.state.forEach((state, n) => {
+      if (state === FILL_HOLE) return;
+      const shown = onCanvas(p.region.x + n % p.region.w, p.region.y + Math.floor(n / p.region.w));
+      if (state !== (shown ? FILL_KNOWN : FILL_IGNORED)) throw new Error(`pixel ${n} is ${state}`);
+    });
+    expect([FILL_KNOWN, FILL_IGNORED, FILL_HOLE].every((state) => p.state.includes(state))).toBe(true);
   });
 
   it('fills exactly as from the whole layer when only the region is read, on an offset layer with feathering and clear pixels', () => {

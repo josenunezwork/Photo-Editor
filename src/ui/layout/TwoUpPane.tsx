@@ -13,6 +13,7 @@ import { fitToWindowViewport } from '@/state/slices/viewportSlice';
 import { provideTwoUpArrival, TWO_UP_DEFAULT_SHARE, twoUpTabId, useTwoUpStore, type TwoUpView } from '@/state/twoUpStore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { nextWheelRun, panWithinReach, wheelStep, type WheelRun } from '@/ui/canvas/hooks/canvasNavigation';
+import { canvasCheckerAt } from '@/ui/canvas/overlay/canvasChecker';
 import { useNativeWheelRef } from '@/ui/hooks/useNativeWheelRef';
 import { BUTTON_GHOST, BUTTON_ICON, BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 import { Dropdown } from '@/ui/primitives/Dropdown';
@@ -400,8 +401,8 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, onDrawn, second, tabId, ti
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag}
         ref={bindStage} role={second ? 'group' : undefined} tabIndex={second ? 0 : undefined}>
         {viewport ? (
-          <img alt="" className="checkerboard pointer-events-none absolute left-0 top-0 max-w-none select-none" decoding="sync" draggable={false} src={preview}
-            style={{ width: width * viewport.zoom, height: height * viewport.zoom, transform: `translate(${viewport.panX.toString()}px, ${viewport.panY.toString()}px)` }} />
+          <img alt="" className="pointer-events-none absolute left-0 top-0 max-w-none select-none" decoding="sync" draggable={false} src={preview}
+            style={{ width: width * viewport.zoom, height: height * viewport.zoom, ...canvasCheckerAt(viewport.panX, viewport.panY), transform: `translate(${viewport.panX.toString()}px, ${viewport.panY.toString()}px)` }} />
         ) : null}
         {/* The copy is as sharp as the photo was when it was left; zoomed since, the newly drawn part goes over it. */}
         {viewport && second ? <ShownPhotoCopy tabId={tabId} viewport={viewport} /> : null}

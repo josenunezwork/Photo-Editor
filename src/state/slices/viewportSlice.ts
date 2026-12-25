@@ -1,6 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { CanvasSize, SavedViewport, Viewport } from '@/model/EditorValueTypes';
-import { canvasFitMargins, sameCanvasInsets, type InsetCanvasSize } from '@/lib/shell/canvasFitInsets';
+import { canvasFitMargins, resultBarRoom, sameCanvasInsets, type InsetCanvasSize } from '@/lib/shell/canvasFitInsets';
 
 type SetState<State> = (
   partial: Partial<ViewportSliceState> | ((state: State) => Partial<ViewportSliceState>),
@@ -44,6 +44,14 @@ export function fitViewport(document: PhotoSize | null, canvasSize: InsetCanvasS
     panX: Math.round((canvasSize.width - document.width * zoom) / 2),
     panY: Math.round(edges.top + (availableHeight - document.height * zoom) / 2),
   };
+}
+
+/** The top inset that keeps the engine's result bar off a photo at Fit; 0 where an ordinary Fit already leaves it that room. */
+export function fitTopForResultBar(document: PhotoSize, canvasSize: InsetCanvasSize, bottom: number, bar: PhotoSize): number {
+  const { zoom, panY } = fitViewport(document, { ...canvasSize, fitInsets: { top: 0, bottom } });
+  const lowest = Math.floor(canvasSize.height - Math.max(FIT_MARGIN, bottom) - document.height * zoom);
+  const room = resultBarRoom(bar, canvasSize, lowest);
+  return panY < room ? room : 0;
 }
 
 /** The view Fit gives now: clear of the bottom controls and of an effect pill that is only passing through. */

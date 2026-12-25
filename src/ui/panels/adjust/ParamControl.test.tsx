@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); useEditorStore.getState().setDocument(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' | 'photo-filter' | 'oil-paint' = 'exposure') {
+function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' | 'photo-filter' | 'comic' = 'exposure') {
   const store = useEditorStore.getState();
   store.newDocument(40, 30, 'transparent');
   useEditorStore.getState().addEffectToActiveLayer(type);
@@ -427,17 +427,17 @@ describe('effect colour picker history', () => {
 });
 
 it('makes one History step per press on a small count, and none for a press at its end', () => {
-  const control = fixture('oil-paint');
+  const control = fixture('comic');
   const press = (end: string) => {
     const target = document.querySelector(`[data-stepper-end="${end}"]`)!;
     fireEvent.pointerDown(target, { button: 0, pointerId: 1 });
     fireEvent.pointerUp(target, { button: 0, pointerId: 1 });
   };
   press('more');
-  expect([control.value(), historySize()]).toEqual([5, 1]);
+  expect([control.value(), historySize()]).toEqual([7, 1]);
   press('more');
   press('more');
-  expect([control.value(), historySize()]).toEqual([6, 2]);
+  expect([control.value(), historySize()]).toEqual([8, 2]);
   act(() => { useEditorStore.getState().undo(); });
-  expect(control.value()).toBe(5);
+  expect(control.value()).toBe(7);
 });

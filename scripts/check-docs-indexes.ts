@@ -17,8 +17,6 @@ export interface DocumentationIndex {
   readonly include: (name: string) => boolean;
   /** Which child directories must appear; omitted by file-only indexes. */
   readonly includeDirectory?: (name: string) => boolean;
-  /** Whether file entries are collected recursively, relative to `directory`. */
-  readonly recursive?: boolean;
 }
 
 export const DOCUMENTATION_INDEXES: readonly DocumentationIndex[] = [
@@ -48,19 +46,6 @@ export const DOCUMENTATION_INDEXES: readonly DocumentationIndex[] = [
   {
     index: 'docs/agents/README.md',
     directory: 'docs/agents',
-    include: (name) => name.endsWith('.md') && name !== 'README.md',
-  },
-  {
-    index: 'docs/benchmarks/README.md',
-    directory: 'docs/benchmarks',
-    include: (name) => name.endsWith('.md') && name !== 'README.md',
-    recursive: true,
-  },
-  {
-    // PLAN.md is the current-plan front door; its archive links are rooted at
-    // docs/plan/ rather than beside the index itself.
-    index: 'PLAN.md',
-    directory: 'docs/plan',
     include: (name) => name.endsWith('.md') && name !== 'README.md',
   },
 ];
@@ -130,25 +115,15 @@ export async function indexedDirectoryEntries(
   root: string,
   spec: DocumentationIndex,
 ): Promise<string[]> {
-  async function collect(directory: string, prefix = ''): Promise<string[]> {
-    const entries = await readdir(directory, { withFileTypes: true });
-    const indexed: string[] = [];
-
-    for (const entry of entries) {
-      const name = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-      if (entry.isFile() && spec.include(name)) {
-        indexed.push(name);
-      } else if (entry.isDirectory() && spec.recursive) {
-        indexed.push(...await collect(join(directory, entry.name), name));
-      } else if (entry.isDirectory() && spec.includeDirectory?.(entry.name) === true) {
-        indexed.push(`${name}/`);
-      }
+  const indexed: string[] = [];
+  for (const entry of await readdir(join(root, spec.directory), { withFileTypes: true })) {
+    if (entry.isFile() && spec.include(entry.name)) {
+      indexed.push(entry.name);
+    } else if (entry.isDirectory() && spec.includeDirectory?.(entry.name) === true) {
+      indexed.push(`${entry.name}/`);
     }
-
-    return indexed;
   }
-
-  return (await collect(join(root, spec.directory))).sort();
+  return indexed.sort();
 }
 
 export function assertIndexComplete(spec: DocumentationIndex, indexSource: string, entries: readonly string[]): void {

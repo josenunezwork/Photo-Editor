@@ -80,7 +80,7 @@ const LEGACY_PROJECT_VERSION = 1;
  * and indistinguishable from a rendering bug. Writing V3 only when a run is
  * actually present puts the clean refusal exactly where it is needed and leaves
  * the entire existing corpus byte-identical at V2.
- * See `.codex/cs3a-rich-text-runs.md` §5.3 and `docs/adr/0039-rich-text-run-project-format.md`.
+ * See `docs/adr/0039-rich-text-run-project-format.md`.
  *
  * The bump is a *writer* rule, not a reader invariant: "version 2 implies no
  * runs" is not true and must not be assumed. `sessionRecovery` and

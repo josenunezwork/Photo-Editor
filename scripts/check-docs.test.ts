@@ -216,7 +216,7 @@ describe('Markdown link-check inventory', () => {
   });
 });
 
-describe('source citations from .codex, docs/adr and docs/plan', () => {
+describe('source citations from .codex and docs/adr', () => {
   it('reads a path citation and ignores a bare filename or a plain path', () => {
     expect(citedSourcePaths('see `src/model/Layer.ts:1351` and `AgentRunWorkspace.tsx:7762`'))
       .toEqual(['src/model/Layer.ts']);
@@ -254,9 +254,9 @@ describe('source citations from .codex, docs/adr and docs/plan', () => {
       .toMatch(/no longer a cited document/u);
   });
 
-  it('records a backlog only for documents under the three cited roots', () => {
+  it('records a backlog only for documents under the two cited roots', () => {
     for (const document of Object.keys(DANGLING_SOURCE_CITATION_BACKLOG)) {
-      expect(document, document).toMatch(/^(?:\.codex|docs\/adr|docs\/plan)\//u);
+      expect(document, document).toMatch(/^(?:\.codex|docs\/adr)\//u);
     }
   });
 });
@@ -267,8 +267,8 @@ describe('retired source references', () => {
     ['docs/current.md', '../tests/e2e/agent-run.live-gemini.spec.ts'],
     ['.codex/current.md', '../tests/e2e/agent-run.live-gemini.spec.ts'],
     ['docs/adr/0101-current.md', '../../tests/e2e/agent-run.live-gemini.spec.ts'],
-    ['docs/plan/current.md', '../../tests/e2e/agent-run.live-gemini.spec.ts'],
-    ['docs/evidence/current.md', '../../tests/e2e/agent-run.live-gemini.spec.ts'],
+    ['docs/agents/current.md', '../../tests/e2e/agent-run.live-gemini.spec.ts'],
+    ['docs/manual/current.md', '../../tests/e2e/agent-run.live-gemini.spec.ts'],
   ])('rejects missing live-source links from %s', async (file, target) => {
     await expect(checkMarkdownReferences(repoRoot, file, `[source](${target})`))
       .rejects.toThrow('Missing documentation target');

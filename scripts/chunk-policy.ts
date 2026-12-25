@@ -325,7 +325,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-another-size': [
-    'src/lib/document/arrangeInSize.ts',
+    'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts',
     'src/lib/document/groundRoom.ts',
     'src/lib/document/sameInAnotherSize.ts',
     'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
@@ -352,6 +352,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
+  'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
 } as const);
 
 /** Small files that start-up reads, and the bridge reads some of: unpinned, Rollup splits them into one more start-up chunk. */
@@ -1132,19 +1133,18 @@ export const AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 ] as const);
 
 /**
- * Canvas Reply (CR) first-use roots, reserved on the DT0 precedent above
- * (north star `.codex/north-star-canvas-reply.md` §11 item 8).
+ * Canvas Reply (CR) first-use roots, reserved on the DT0 precedent above.
  *
  * Two roots, deliberately in two different budget families, because the
  * question "who fetches this?" has two different answers:
  *
- *   • `agent-look` (CR6, `.codex/cr6-marks-on-the-photo.md` §6) — the Look
+ *   • `agent-look` (CR6) — the Look
  *     controller, findings table and copy are fetched by a human Look gesture
  *     inside an ALREADY OPEN Agent Run workspace, so the bytes are part of
  *     "what a visitor downloads because they opened Agent Run". It is summed
  *     with `agent-lazy` and the four AX roots against the ONE Agent
  *     on-demand fence (`AGENT_ON_DEMAND_JS_ROOTS`).
- *   • `editor-coach` (CR8, `.codex/cr8-the-critics-speak.md` §6) — the Guard
+ *   • `editor-coach` (CR8) — the Guard
  *     coach is reached from an ordinary editor commit or an explicit Guard
  *     interaction, with no Agent Run workspace involved, so it belongs to the
  *     non-Agent on-demand aggregate.
@@ -1213,6 +1213,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/useWhiteEdge.ts',
   'src/ui/dialogs/ExportPaperRow.tsx',
   'src/ui/dialogs/ExportSizeTabs.tsx',
+  'src/ui/dialogs/ExportWebpRefusal.tsx',
   'src/ui/dialogs/useExportSizeFit.ts',
   'src/ui/dialogs/exportChoiceFile.ts',
   'src/ui/dialogs/useExportPreviewDetail.ts',

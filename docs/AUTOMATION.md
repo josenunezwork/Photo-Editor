@@ -61,9 +61,6 @@ pack. Choose fresh output children beneath an existing private output parent;
 PNG bytes separately from time/path-bearing reports. These synthetic inputs prove
 CLI operation and repeatability, not photograph quality.
 
-The [measured CLI proof](evidence/agent-cli-batch-proof.md) records exact commands,
-wall times, image hashes, metadata differences and verification limits.
-
 The generator checks this checkout's `package.json`: it advertises the
 `catalogue:prepare` entry only when installed. Otherwise the short rules direct
 agents to the existing pipelines listed in [scripts/README.md](../scripts/README.md).
@@ -768,9 +765,8 @@ state, image quality, cost, availability, or deployment.
 #### Retired Live Gemini Browser Evaluation
 
 The legacy mounted-browser evaluator and its billed CLI were retired under
-[ADR 0101](adr/0101-ask-only-ai-surface.md). Earlier runs and their bounded claims
-remain in the [historical playbook](evidence/agent-run-live-gemini-evaluation.md).
-They do not establish current Ask behavior or provider availability.
+[ADR 0101](adr/0101-ask-only-ai-surface.md). Its runs say
+nothing about today's Ask or whether a provider is available.
 
 Provider/protocol tests prove transport and parsing contracts; synthetic evidence
 proves local control flow. Neither establishes browser pixels or a provider-backed

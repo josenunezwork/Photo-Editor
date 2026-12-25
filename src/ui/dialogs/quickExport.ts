@@ -1,5 +1,6 @@
+import { isWebpRefusalText } from '@/lib/export/exportDeliveryCopy';
 import { exportedNames, freeExportName } from '@/lib/export/exportedNames';
-import { canonicalExportFileName } from '@/lib/export/exportFormats';
+import { canonicalExportFileName, offeredExportFormat } from '@/lib/export/exportFormats';
 import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
 import { exportOutputDimensions } from '@/lib/export/exportOptions';
 import { loadLastExportMetadata, loadLastExportPreset, quickExportPpi, quickExportScale } from '@/lib/export/quickPresets';
@@ -12,16 +13,17 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { everyLayerHidden, QUICK_EXPORT_COPY } from './quickExportCopy';
 
 let active = false;
-/** The shortcut reuses local settings; every invocation still starts with the person's own gesture. */
-export async function runQuickExport(actions: CanvasActions, openSettings: () => void): Promise<void> {
+/** The shortcut reuses local settings; every invocation still starts with the person's own gesture. `format`: this once, one file in another format. */
+export async function runQuickExport(actions: CanvasActions, openSettings: () => void, format?: 'png' | 'jpeg'): Promise<void> {
   if (active) return;
   active = true;
-  try { await repeatLastExport(actions, openSettings); } finally { active = false; }
+  try { await repeatLastExport(actions, openSettings, format); } finally { active = false; }
 }
 
-async function repeatLastExport(actions: CanvasActions, openSettings: () => void): Promise<void> {
-  const preset = loadLastExportPreset();
-  if (!preset) { openSettings(); return; }
+async function repeatLastExport(actions: CanvasActions, openSettings: () => void, format?: 'png' | 'jpeg'): Promise<void> {
+  const last = loadLastExportPreset();
+  if (!last) { openSettings(); return; }
+  const preset = format ? { ...last, format, files: undefined } : last;
   const { document, documentReplacementEpoch } = useEditorStore.getState();
   if (!document) return;
   // Export says it and shows the empty picture; a white file nobody asked for would only be found later.
@@ -87,7 +89,9 @@ async function repeatLastExport(actions: CanvasActions, openSettings: () => void
           continue;
         }
         const reason = controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : result.reason ?? QUICK_EXPORT_COPY.failed;
+        const other = offeredExportFormat(document) === 'jpeg' ? 'jpeg' : 'png';
         const room = !controller.signal.aborted && result.storageFull ? { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage }
+          : !controller.signal.aborted && !set && isWebpRefusalText(reason) ? { label: QUICK_EXPORT_COPY.saveAs[other], run: () => void runQuickExport(actions, openSettings, other) }
           // Over the largest file size: Export opens with the same settings and finds the quality that fits this photo.
           : !controller.signal.aborted && preset.maxBytes !== undefined ? { label: QUICK_EXPORT_COPY.openSettings, run: openSettings } : undefined;
         actions.showToast(set && sent > 0 ? set.outcome(sent, reason) : reason, 'error', room, undefined, policy('error'));

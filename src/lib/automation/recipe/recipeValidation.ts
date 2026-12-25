@@ -13,8 +13,9 @@ import { isRecord } from '@/lib/guards';
 import { validateLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 
 const HEX_COLOR_PATTERN = /^#[\da-f]{6}$/i;
+// The editor's own range of type sizes (`textStateHelpers.ts`): what a person can type, a recipe can hold.
 export const MIN_AUTOMATION_TEXT_FONT_SIZE = 6;
-export const MAX_AUTOMATION_TEXT_FONT_SIZE = 400;
+export const MAX_AUTOMATION_TEXT_FONT_SIZE = 2_000;
 // Documents are limited to 16,384 px per side; text positions use zero-based pixels.
 export const MAX_AUTOMATION_TEXT_POSITION = 16_383;
 const VALID_STEP_TYPES = new Set<AutomationRecipeStep['type']>([
@@ -266,7 +267,7 @@ function validateStep(step: unknown, index: number, errors: string[]): void {
         validateHexColor(step.text.color, path + '.text.color', errors, { allowTemplate: true });
       }
       if (step.text.fontSize !== undefined && !isFiniteNumberInRange(step.text.fontSize, MIN_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_FONT_SIZE)) {
-        errors.push(path + '.text.fontSize must be a finite number between 6 and 400.');
+        errors.push(path + '.text.fontSize must be a finite number between ' + MIN_AUTOMATION_TEXT_FONT_SIZE.toString() + ' and ' + MAX_AUTOMATION_TEXT_FONT_SIZE.toString() + '.');
       }
       if (step.text.bold !== undefined && typeof step.text.bold !== 'boolean') {
         errors.push(path + '.text.bold must be a boolean.');

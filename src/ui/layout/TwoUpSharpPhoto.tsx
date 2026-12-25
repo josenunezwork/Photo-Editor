@@ -5,6 +5,7 @@ import type { Document } from '@/model/Document';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
+import { canvasCheckerAt } from '@/ui/canvas/overlay/canvasChecker';
 import { drawEvenPixels, wholeScreenPixelBox, type PictureBox } from '@/ui/canvas/overlay/evenPhotoPixels';
 import type { PhotoPart } from '@/ui/canvas/photoVersionPictures';
 
@@ -92,8 +93,8 @@ export function TwoUpSharpPhoto({ box, onDrawn, tabId, viewport }: { box: BoxSiz
   const scale = zoom / view.zoom;
   const left = (shown.left - view.panX) * scale, top = (shown.top - view.panY) * scale;
   return (
-    <canvas aria-hidden="true" className="checkerboard pointer-events-none absolute left-0 top-0 max-w-none" data-two-up-sharp="true" ref={place}
-      style={{ width: shown.width * scale, height: shown.height * scale, backgroundPosition: `${(-left).toString()}px ${(-top).toString()}px`,
+    <canvas aria-hidden="true" className="pointer-events-none absolute left-0 top-0 max-w-none" data-two-up-sharp="true" ref={place}
+      style={{ width: shown.width * scale, height: shown.height * scale, ...canvasCheckerAt(panX + left, panY + top),
         imageRendering: zoom >= 1 && !even && picture.width === rect.w ? 'pixelated' : undefined, transform: `translate(${(panX + left).toString()}px, ${(panY + top).toString()}px)` }} />
   );
 }

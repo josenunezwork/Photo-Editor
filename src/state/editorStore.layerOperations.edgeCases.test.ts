@@ -6,6 +6,7 @@ import {
   createAdjustmentLayer,
   createGroupLayer,
   createRasterLayer,
+  createTextContent,
   findLayerById,
   OPEN_BLEND_IF_RANGE,
   type BlendIf,
@@ -33,6 +34,7 @@ import type { LayerResourceBridge as LayerResourceBridge2 } from './layerResourc
 import {
   expandAncestorGroups,
   insertLayer,
+  insertionIndexAboveActive,
   isolateLayerVisibilityInDocument,
   moveLayerSetOneStep,
   moveLayerSetToSiblingBoundary,
@@ -1504,6 +1506,25 @@ describe('layerStateHelpers', () => {
       expect(findLayerById(next.layers, 'inner')?.collapsed).toBe(false);
       expect(findLayerById(next.layers, 'outer')?.collapsed).toBe(false);
     });
+  });
+
+  it('puts a new layer above a badge whichever part of it is active, and into any other group', () => {
+    const size = { height: 40, width: 40 };
+    const photo = createRasterLayer({ ...size, id: 'photo', name: 'Photo' });
+    const badge = createGroupLayer({ ...size, id: 'badge', name: 'Badge 1' });
+    const shape: Layer = { ...createRasterLayer({ ...size, id: 'shape', name: 'Circle', parentId: 'badge' }), vector: { shapes: [] } };
+    const words: Layer = { ...createRasterLayer({ ...size, id: 'words', name: '1', parentId: 'badge' }), text: createTextContent(40, 40) };
+    const top = createRasterLayer({ ...size, id: 'top', name: 'Top' });
+    const withNewLayer = (activeLayerId: string, layers: Layer[]) => {
+      const document = createDocument({ ...size, activeLayerId, layers, name: 'Marks' });
+      const parentId = parentForNewLayer(document);
+      return rowIds(insertLayer(document, createRasterLayer({ ...size, id: 'new', name: 'New', parentId }), insertionIndexAboveActive(document, parentId)));
+    };
+
+    for (const active of ['badge', 'shape', 'words']) {
+      expect(withNewLayer(active, [photo, badge, shape, words, top])).toEqual(['top', 'new', 'badge', 'words', 'shape', 'photo']);
+    }
+    expect(withNewLayer('badge', [photo, badge, shape, top])).toEqual(['top', 'badge', 'new', 'shape', 'photo']);
   });
 
   describe('reorderLayerSet into a collapsed group', () => {

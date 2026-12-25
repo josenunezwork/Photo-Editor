@@ -1,7 +1,9 @@
-import { DASHED, FRAME, box, disc, glyph, under } from './draw';
+import { DASHED, FRAME, OPEN_FRAME, box, disc, glyph, under } from './draw';
 
 /** Everything visible, pressed into one new layer that lands on top. */
 export const StampVisible = glyph('stamp-visible', under(7.75) + under(10.75), 'M8 1.5L14.5 4.75L8 8L1.5 4.75Z' + 'M11.25 11h1.5v1.5h1.5v1.5h-1.5v1.5h-1.5v-1.5h-1.5v-1.5h1.5Z');
+/** A layer that keeps the photo it was made from: a sheet with a whole one in its corner. */
+export const SmartObject = glyph('smart-object', OPEN_FRAME + box(9.75, 9.75, 4.5, 4.5, 1));
 /** A layer held by its handles. */
 export const TransformLayer = glyph('transform-layer', box(3.25, 3.25, 9.5, 9.5, 0.5),
   [[3.25, 3.25], [12.75, 3.25], [3.25, 12.75], [12.75, 12.75]].map(([x, y]) => box(x! - 1.75, y! - 1.75, 3.5, 3.5, 0.75)).join(''));

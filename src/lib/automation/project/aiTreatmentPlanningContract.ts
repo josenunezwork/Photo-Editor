@@ -12,6 +12,8 @@ const MAX_DIMENSION = 16_384;
 const MAX_STEPS = 64;
 const MAX_TEXT_CONTENT = 16_384;
 const MAX_TEXT_NAME = 512;
+/** The editor's largest type size, as in a recipe (`recipeValidation.ts`). */
+const MAX_TEXT_FONT_SIZE = 2_000;
 const anchors = new Set(['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right']);
 const aligns = new Set(['left', 'center', 'right']);
 const safePhotoActionIds = new Set<AutomationPhotoActionId>(AUTOMATION_PHOTO_ACTIONS
@@ -40,7 +42,7 @@ export const AI_TREATMENT_PROVIDER_DTO_SCHEMA = {
           bold: { type: 'boolean' },
           color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
           content: { type: 'string', minLength: 1, maxLength: MAX_TEXT_CONTENT, pattern: '.*\\S.*' },
-          fontSize: { type: 'number', minimum: 6, maximum: 400 },
+          fontSize: { type: 'number', minimum: 6, maximum: MAX_TEXT_FONT_SIZE },
           italic: { type: 'boolean' },
           name: { type: 'string', minLength: 1, maxLength: MAX_TEXT_NAME, pattern: '.*\\S.*' },
           position: { type: 'object', additionalProperties: false, required: ['x', 'y'], properties: { x: { type: 'integer', minimum: 0, maximum: 16383 }, y: { type: 'integer', minimum: 0, maximum: 16383 } } },
@@ -68,7 +70,7 @@ function parseTextLayer(value: unknown, path: string, errors: string[]): Automat
   if (value.name !== undefined && (typeof value.name !== 'string' || value.name.length === 0 || value.name.length > MAX_TEXT_NAME || value.name.trim().length === 0)) errors.push(path + '.name must be non-empty text of at most ' + MAX_TEXT_NAME.toString() + ' characters.');
   if (value.align !== undefined && (typeof value.align !== 'string' || !aligns.has(value.align))) errors.push(path + '.align must be left, center, or right.');
   if (value.color !== undefined && (typeof value.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value.color))) errors.push(path + '.color must be a six-digit hex color.');
-  if (value.fontSize !== undefined && (typeof value.fontSize !== 'number' || !Number.isFinite(value.fontSize) || value.fontSize < 6 || value.fontSize > 400)) errors.push(path + '.fontSize must be a finite number from 6 through 400.');
+  if (value.fontSize !== undefined && (typeof value.fontSize !== 'number' || !Number.isFinite(value.fontSize) || value.fontSize < 6 || value.fontSize > MAX_TEXT_FONT_SIZE)) errors.push(path + '.fontSize must be a finite number from 6 through ' + MAX_TEXT_FONT_SIZE.toString() + '.');
   if (value.bold !== undefined && typeof value.bold !== 'boolean') errors.push(path + '.bold must be a boolean.');
   if (value.italic !== undefined && typeof value.italic !== 'boolean') errors.push(path + '.italic must be a boolean.');
   let position: { x: number; y: number } | undefined;

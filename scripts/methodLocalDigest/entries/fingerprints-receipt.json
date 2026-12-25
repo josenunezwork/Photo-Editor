@@ -1,14 +1,17 @@
 {
-  "base": "c4a9799df58b454c60af6c8fbf0ec184c745261baee0aa91a95cce5cdd254c3f",
-  "result": "7ba3d64ed50d146da8aa6ef6ed50fcaf665c8cc458bf06a594275ed121aa7691",
+  "base": "1fba2195a9bd2e960153e6c27a1be7e9b409cb593cb057337567cf4de3e7d760",
+  "result": "b6c1faadb95072b8fe2b9c667d66748ed3fd1f9c19382d7ec4f57d79b5141634",
   "declarations": [
     {
-      "lane": "mb-u5-fixmatch",
+      "lane": "mb-u5-docscut",
       "files": [
-        "src/lib/pixelOps/filtersWasm.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+        "src/lib/automation/core/modelOperationRanges.ts",
+        "src/lib/marketplace/qualification.ts",
+        "src/lib/segmentation/sam31Protocol.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the Match Color wrapper and its export match_color_rgba are gone; no Look calls them. filters.wasm was rebuilt from the same source without that function. Median, retinex, resize, NLM, Kuwahara, TV, anisotropic, XDoG, bilateral, SLIC, CLAHE, Catmull-Rom, detail-transfer composite and harmonic SOR gave the same bytes with the old and the new file on a smooth and a noisy picture, and inpaintSource.wasm.test.ts proves the patch search against JS bit for bit."
+      "reason": "Comments only: each lost a pointer to a work order or diary page that left the repo. The syntax trees of the four files were compared with main, comments left out, and every leaf is equal, so no saved Look, limit or qualification can come out differently."
     }
   ]
 }
