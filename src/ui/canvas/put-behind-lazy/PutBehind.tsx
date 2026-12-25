@@ -52,8 +52,14 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
     const ask = (now: Pick<PutBehindFinderAsk, 'stage' | 'progress'>) => askForPutBehindFinder({ ...now, onDownload: () => { void press(point); }, onStop: stopAsking });
     askForPutBehindFinder(null);
     setHint(COPY.finding);
+    // A finder that is on this device already reports every byte as loaded at once: nothing is downloaded then.
+    let downloads = false;
     const found = await thingUnderPress(document, request.layerId, point, renderer, signal, {
-      guess: finderDeclined, onDownload: (progress) => { if (!signal.aborted) ask({ stage: 'downloading', progress }); },
+      guess: finderDeclined,
+      onDownload: (progress) => {
+        downloads ||= progress.loaded < progress.total;
+        if (downloads && !signal.aborted) ask({ stage: 'downloading', progress });
+      },
     }).catch(() => 'failed' as const);
     if (signal.aborted) return;
     canvas?.markDirty();
