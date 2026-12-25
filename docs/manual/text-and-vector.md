@@ -59,7 +59,9 @@ To put a photo inside letters, place the photo over the text layer and [clip it]
 
 **Layer ▸ Add Badge…** has twelve drawn badges for a price, a discount, "New" or "Sale", in colors taken from your photo. Press
 one, type your own words, done. It is a group of a shape and a text; both can be changed, and the words stay in the
-middle and get smaller before they would leave the shape.
+middle. A block, a pill or a price tag gets as long as its words; in every other shape the words get smaller before they
+would leave it. With a badge chosen, the bar below the photo sets its color and its number, and ⌘J puts the next number
+beside it.
 
 ## Shapes
 
