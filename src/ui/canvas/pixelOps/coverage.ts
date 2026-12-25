@@ -63,6 +63,31 @@ export function selectionSourceRect(
   return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
 }
 
+/**
+ * The part of a layer rectangle that the canvas shows: for each row its first pixel and the one after its last. Null
+ * when the canvas shows all of it. A crop keeps what it cut away on the layer, and a straightened photo lies turned on
+ * its canvas, so the canvas edge may run askew through the rectangle.
+ */
+export function canvasRows(layer: Layer, rect: RectShape, canvas: { readonly width: number; readonly height: number }): Int32Array | null {
+  const mapPoint = prepareSourceToDocumentPoint(layer);
+  const point = { x: 0, y: 0 };
+  const shown = (x: number, y: number): boolean => mapPoint(rect.x + x + 0.5, rect.y + y + 0.5, point)
+    && point.x >= 0 && point.y >= 0 && point.x < canvas.width && point.y < canvas.height;
+  const right = rect.w - 1;
+  const bottom = rect.h - 1;
+  if (shown(0, 0) && shown(right, 0) && shown(0, bottom) && shown(right, bottom)) return null;
+  const rows = new Int32Array(rect.h * 2);
+  for (let y = 0; y < rect.h; y += 1) {
+    let from = 0;
+    let to = rect.w;
+    while (from < to && !shown(from, y)) from += 1;
+    while (to > from && !shown(to - 1, y)) to -= 1;
+    rows[y * 2] = from;
+    rows[y * 2 + 1] = to;
+  }
+  return rows;
+}
+
 export interface SelectionEditCoverage {
   readonly rect: RectShape;
   /** One byte per source pixel. Null represents solid coverage. */
