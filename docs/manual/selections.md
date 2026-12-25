@@ -88,7 +88,7 @@ Ratio presets are **Free**, **Square**, **4:3**, **3:4**, **3:2**, **2:3**, **4:
 **Height** (1–16384 px each, default 200 × 200), then click to drop a rectangle of exactly that size,
 clamped inside the canvas. You can keep dragging to reposition the same-size box before releasing.
 
-You can start a marquee or a lasso beside the photo to reach its very edge.
+You can start a marquee or a freehand lasso beside the photo to reach its very edge.
 The rectangle is clamped to the document on release, and a box smaller than 1 × 1 px commits
 nothing. History records `Marquee select`.
 

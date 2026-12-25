@@ -34,7 +34,7 @@ export const TOOL_CANVAS: Readonly<Record<ToolId, ToolCanvasFacts>> = {
   transform: { ...NO_PIXELS, cursor: 'cursor-move', onlyMovesView: false },
   marquee: { ...NO_PIXELS, cursor: 'cursor-default', startsOffPhoto: true, onlyMovesView: false },
   lasso: { ...NO_PIXELS, cursor: 'cursor-default', startsOffPhoto: true, onlyMovesView: false },
-  magneticLasso: { ...NO_PIXELS, cursor: 'cursor-default', startsOffPhoto: true, onlyMovesView: false },
+  magneticLasso: { ...NO_PIXELS, cursor: 'cursor-default', startsOffPhoto: false, onlyMovesView: false },
   wand: { ...NO_PIXELS, cursor: 'cursor-default', onlyMovesView: false },
   quickSelect: { ...NO_PIXELS, cursor: 'cursor-crosshair', startsOffPhoto: true, onlyMovesView: false },
   crop: { ...NO_PIXELS, cursor: 'cursor-crosshair', onlyMovesView: false },

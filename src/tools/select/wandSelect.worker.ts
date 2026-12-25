@@ -2,8 +2,7 @@ import { sourceSelectionToDocumentOwned } from '@/lib/layer/layerTransform';
 import { applyFeatherRadius, type Selection } from '@/model/Selection';
 import { buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
 
-import { selectByColorSamples } from './colorSamples';
-import { computeWandSelection } from './fuzzy';
+import { computeWandSelection, selectByColorSamples } from './fuzzy';
 import type {
   WandSelectJobIdentity,
   WandSelectWorkerRequest,
