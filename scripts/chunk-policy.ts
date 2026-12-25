@@ -160,7 +160,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // The font button shows its font without them.
   'menu-rare-fonts': ['src/lib/shell/fontCatalogList.ts', 'src/lib/shell/fontShelf.ts', 'src/ui/panels/FontList.tsx', 'src/ui/panels/adjust/textPreviewFrame.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
-  'menu-rare-words-in-shape': ['src/state/photoUnderWords.ts', 'src/state/textInShape.ts'],
+  'menu-rare-words-in-shape': ['src/state/badgeCopies.ts', 'src/state/photoUnderWords.ts', 'src/state/textInShape.ts'],
   'menu-rare-command-words': [
     'src/lib/command/commandAliases.ts',
     'src/lib/command/commandPalette.ts',
@@ -327,10 +327,10 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts',
     'src/lib/document/groundRoom.ts',
-    'src/lib/document/sameInAnotherSize.ts',
-    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
-    'src/ui/canvas/another-size-lazy/anotherSize.ts',
-    'src/ui/canvas/another-size-lazy/copy.ts',
+    'src/lib/document/sameInAnotherSize.ts', 'src/lib/document/sizeNews.ts',
+    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx', 'src/ui/canvas/another-size-lazy/pixelPrints.ts',
+    'src/ui/canvas/another-size-lazy/anotherSize.ts', 'src/ui/canvas/another-size-lazy/sizeWatch.ts',
+    'src/ui/canvas/another-size-lazy/copy.ts', 'src/ui/canvas/another-size-lazy/sizeWithNews.ts', 'src/ui/canvas/another-size-lazy/updateSizes.ts',
   ],
   'menu-rare-whats-new': [
     'src/ui/whatsNew/WhatsNewDialog.tsx',
@@ -569,6 +569,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/document/documentTabs.ts',
   'src/lib/effect/effectComparison.ts',
   'src/lib/effect/effectDraftCopy.ts',
+  'src/lib/effect/effectName.ts',
   'src/lib/effect/effectSoloPreview.ts',
   'src/lib/effect/lookPresetCapture.ts',
   'src/lib/history/historyBaselineCopy.ts',

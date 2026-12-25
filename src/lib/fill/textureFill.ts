@@ -316,6 +316,11 @@ function surroundSources(level: Level): Uint8Array {
   return count >= 24 ? allowed : clean;
 }
 
+/** Puts into the `free` cells the smooth surface that spans the others. */
+export function spanSurface(surface: Float64Array, free: Uint8Array, width: number, height: number, native: TextureFillNative | null | undefined): void {
+  if (!native?.solveMembrane(surface, free, width, height)) solveByteHealMembrane(surface, free, width, height);
+}
+
 /**
  * The smooth lighting of a surface with no strong edges at the hole, or null when an edge reaches it. Matching and
  * copying then see only the texture, so a fill follows a gradient instead of importing another spot's brightness.
@@ -384,7 +389,7 @@ function surroundLight(level: Level, native: TextureFillNative | null): { light:
     if (luma > EVEN_SURROUND) uneven[p] = 1;
   }
   for (let p = 0; p < free.length; p += 1) if (free[p]) for (let c = 0; c < 3; c += 1) light[p * 3 + c] = mean[c]! / known;
-  if (!native?.solveMembrane(light, free, width, height)) solveByteHealMembrane(light, free, width, height);
+  spanSurface(light, free, width, height, native);
   // Two plain materials facing each other across the hole also pass the test above, but lighting that ramps far more
   // steeply inside the hole than beside it is an edge the hole is hiding. So is a steep ramp where that edge comes out
   // beside the hole as well.

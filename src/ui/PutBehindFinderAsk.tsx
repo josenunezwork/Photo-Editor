@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 import { PROMPT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/promptObjectModelChoice';
 import type { PutBehindFinderAsk as FinderAsk } from '@/lib/shell/putBehindRequest';
+import { OBJECT_FINDER_STARTS } from '@/lib/shell/statusHintText';
 import { allowAskAreaFinder, declineAskAreaFinder } from '@/ui/automation/agentRun/creative/partner/area/askAreaFinderQuestion';
 import { resumeAskObjectSelector } from '@/ui/canvas/segmentation-lazy/askObjectSelector';
 import { BusyMark } from '@/ui/primitives/BusyMark';
@@ -20,6 +21,7 @@ const COPY = {
 /** Ask's own question, yes and no for the object finder's download, asked over the photo where Put Behind found nothing. */
 export function PutBehindFinderAsk({ ask }: { readonly ask: FinderAsk }) {
   const { onDownload, onStop, progress = { loaded: 0, total: 0 } } = ask;
+  const here = progress.total > 0 && progress.loaded >= progress.total;
   const card = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const node = card.current;
@@ -42,8 +44,8 @@ export function PutBehindFinderAsk({ ask }: { readonly ask: FinderAsk }) {
     className="absolute left-1/2 top-8 z-[17] w-max max-w-[92%] -translate-x-1/2 rounded border border-border bg-panel px-3 py-2 shadow-lg"
   >
     {ask.stage === 'downloading' ? <div className="flex min-h-7 items-center gap-3 text-[12px] leading-4 text-primary">
-      <BusyMark progress={progress.total > 0 ? progress.loaded / progress.total : null} size={14} />
-      <p className="tabular-nums" role="status">{COPY.downloading(progress.total > 0 ? Math.floor(100 * progress.loaded / progress.total) : 0)}</p>
+      <BusyMark progress={progress.total > 0 && !here ? progress.loaded / progress.total : null} size={14} />
+      <p className="tabular-nums" role="status">{here ? OBJECT_FINDER_STARTS : COPY.downloading(progress.total > 0 ? Math.floor(100 * progress.loaded / progress.total) : 0)}</p>
       <button className={GHOST} onClick={stop} type="button">{COPY.cancel}</button>
     </div> : <ObjectModelAsk ask={model} onNotNow={onStop} question={COPY.ask} />}
   </div>, workspace);

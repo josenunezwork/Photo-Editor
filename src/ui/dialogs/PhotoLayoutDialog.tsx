@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
-import { ImagePlus, LayoutGrid, X } from 'lucide-react';
+import { Check, ImagePlus, LayoutGrid, X } from 'lucide-react';
 
 import {
   layoutForPhotos, layoutPhotoCount, mostRadius, mostSpacing, PHOTO_LAYOUTS, photoLayoutCells, photoLayoutIn, photoLayoutLine, startingSpacing,
@@ -8,13 +8,16 @@ import {
 import { countNoun, dimensionText, percentText } from '@/lib/shell/copyFormat';
 import type { RectShape } from '@/model/Selection';
 import type { Size } from '@/model/types';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { PhotoLayoutRequest } from '@/state/slices/photoFrameSlice';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ColorSwatch, Dialog, Slider, ToggleGroup } from '@/ui/primitives';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
 import { PHOTO_LAYOUT_COPY as COPY } from './photoLayoutCopy';
@@ -33,7 +36,19 @@ const SIZES: readonly (Size & { readonly name: string })[] = [
   { name: 'Wide', w: 2400, h: 1350 }, { name: 'Story', w: 1080, h: 1920 },
 ];
 
-interface Picture { readonly key: string; readonly name: string; readonly url: string | null; readonly file?: File }
+/** A photo for a frame: one from disk has its `file`, an open one its `tabId`. */
+interface Picture { readonly key: string; readonly name: string; readonly url: string | null; readonly file?: File; readonly tabId?: string }
+interface OpenPhotos { readonly all: readonly Picture[]; readonly ticked: readonly Picture[] }
+
+const NO_OPEN_PHOTOS: OpenPhotos = { all: [], ticked: [] };
+
+/** The photos that are open. They start in the layout, as many as the widest one holds; an empty canvas and another layout wait to be asked for. */
+function readOpenPhotos(): OpenPhotos {
+  const tabs = useDocumentTabsStore.getState().tabs.filter(({ session }) => session?.document);
+  const all = tabs.map(({ displayTitle, id, preview, title }): Picture => ({ key: id, name: displayTitle ?? title, tabId: id, url: preview ?? null }));
+  const ticked = all.filter((_, index) => tabs[index]!.origin !== undefined && !photoLayoutIn(tabs[index]!.session!.document!));
+  return { all, ticked: ticked.slice(0, layoutPhotoCount('row', ticked.length)) };
+}
 
 const share = (part: number, whole: number) => percentText(part / whole, 4);
 const placed = (box: RectShape, canvas: Size): CSSProperties => ({
@@ -190,9 +205,27 @@ function LayoutPreview({ background, canvas, cells, line, onChoose, onDropFiles,
   );
 }
 
+/** One press puts an open photo into the layout or takes it out. */
+function OpenPhotoTiles({ inLayout, onToggle, photos }: { inLayout: readonly Picture[]; onToggle: (photo: Picture) => void; photos: readonly Picture[] }) {
+  return (
+    <div aria-label={COPY.open} className="-m-0.5 flex max-h-[82px] min-w-0 flex-wrap gap-1.5 overflow-y-auto p-0.5" role="group">
+      {photos.map((photo) => {
+        const isIn = inLayout.some(({ key }) => key === photo.key);
+        return (
+          <button aria-label={photo.name} aria-pressed={isIn} data-open-photo={photo.key} key={photo.key} onClick={() => onToggle(photo)} title={photo.name} type="button"
+            className={'focus-ring relative h-9 w-9 overflow-hidden rounded bg-control-fill transition-opacity duration-[var(--mo-hover)] ease-pro ' + (isIn ? '' : 'opacity-dim hover:opacity-100')}>
+            {photo.url ? <img alt="" className="block h-full w-full object-cover" draggable={false} src={photo.url} /> : null}
+            {isIn ? <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-elevated text-primary"><Check size={10} strokeWidth={3} /></span> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** A picture the browser cannot show, such as a camera's own format, is named instead. */
-function usePictures() {
-  const [pictures, setPictures] = useState<readonly Picture[]>([]);
+function usePictures(first: readonly Picture[]) {
+  const [pictures, setPictures] = useState(first);
   const urls = useRef(new Set<string>());
   useEffect(() => {
     const made = urls.current;
@@ -215,9 +248,16 @@ function usePictures() {
   return { add, pictures, setPictures };
 }
 
-interface LayoutBodyProps { readonly change: boolean; readonly formId: string; readonly onDone: () => void; readonly firstRef: RefObject<HTMLButtonElement>; readonly onSubtitle: (text: string) => void }
+interface LayoutBodyProps {
+  readonly change: boolean; readonly formId: string; readonly firstRef: RefObject<HTMLButtonElement>; readonly openPhotos: OpenPhotos;
+  /** Closes the dialog. */
+  readonly onDone: () => void;
+  /** The photos are being read; false once the dialog was closed meanwhile. */
+  readonly onReading: () => () => boolean;
+  readonly onSubtitle: (text: string) => void;
+}
 
-function LayoutBody({ change, firstRef, formId, onDone, onSubtitle }: LayoutBodyProps) {
+function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, openPhotos }: LayoutBodyProps) {
   const actions = useCanvasActions();
   // The photo as the dialog found it; Apply looks at the live one again.
   const [found] = useState(() => {
@@ -231,7 +271,7 @@ function LayoutBody({ change, firstRef, formId, onDone, onSubtitle }: LayoutBody
   const [radius, setRadius] = useState(found?.layout.radius ?? 0);
   const [background, setBackground] = useState<string | null>(found ? found.layout.background : WHITE);
   const [color, setColor] = useState(background ?? WHITE);
-  const { add, pictures, setPictures } = usePictures();
+  const { add, pictures, setPictures } = usePictures(openPhotos.ticked);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -275,15 +315,23 @@ function LayoutBody({ change, firstRef, formId, onDone, onSubtitle }: LayoutBody
     setCanvas({ w: next.w, h: next.h });
   };
   const choose = () => fileInput.current?.click();
-  const submit = () => {
+  const toggle = (photo: Picture) => setPictures((now) => (now.some(({ key }) => key === photo.key) ? now.filter(({ key }) => key !== photo.key) : [...now, photo]));
+  const submit = async () => {
     const layout: PhotoLayoutRequest = { background, cells, line, radius: Math.min(radius, roundest) };
+    const photoLayouts = actions?.photoLayouts;
     if (change) useEditorStore.getState().applyPhotoLayout(layout);
-    else void actions?.photoLayouts?.create({ width: canvas.w, height: canvas.h, layout, files: pictures.slice(0, count).flatMap(({ file }) => file ?? []) });
+    else if (photoLayouts) {
+      const stillWanted = onReading();
+      const photos = await photoLayouts.readPhotos(pictures.slice(0, count).flatMap(({ file, tabId }) => file ?? tabId ?? []));
+      if (!stillWanted()) return;
+      void photoLayouts.create({ width: canvas.w, height: canvas.h, layout, photos });
+    }
     onDone();
   };
+  const hint = extra > 0 ? COPY.tooMany(extra) : pictures.length === 0 ? COPY.drop : null;
 
   return (
-    <form className="grid grid-cols-[minmax(0,1fr)_272px] gap-5" id={formId} onSubmit={(event) => { event.preventDefault(); submit(); }}>
+    <form className="grid grid-cols-[minmax(0,1fr)_272px] gap-5" id={formId} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div className="flex min-w-0 flex-col gap-2">
         <LayoutPreview
           background={background}
@@ -299,11 +347,16 @@ function LayoutBody({ change, firstRef, formId, onDone, onSubtitle }: LayoutBody
             onRemove: (index: number) => setPictures((now) => now.filter((_, at) => at !== index)),
           })}
         />
+        {openPhotos.all.length > 0 ? (
+          <div className="flex min-h-4 items-baseline justify-between gap-3">
+            <span className={DIALOG_SECTION_LABEL_CLASS + ' shrink-0'}>{COPY.open}</span>
+            <span aria-live="polite" className="min-w-0 text-right text-[11px] leading-4 text-secondary">{hint}</span>
+          </div>
+        ) : null}
         {change ? null : (
-          <div className="flex min-h-7 items-center justify-between gap-3">
-            <span aria-live="polite" className="min-w-0 text-[12px] leading-4 text-secondary">
-              {extra > 0 ? COPY.tooMany(extra) : pictures.length === 0 ? COPY.drop : null}
-            </span>
+          <div className="flex min-h-7 items-start justify-between gap-3">
+            {openPhotos.all.length > 0 ? <OpenPhotoTiles inLayout={pictures} onToggle={toggle} photos={openPhotos.all} />
+              : <span aria-live="polite" className="min-w-0 self-center text-[12px] leading-4 text-secondary">{hint}</span>}
             <button className={DIALOG_CANCEL_BUTTON_CLASS + ' shrink-0'} onClick={choose} ref={firstRef} type="button">{pictures.length > 0 ? COPY.addMore : COPY.choose}</button>
             <input accept={PHOTO_ACCEPT} aria-label={COPY.choose} className="hidden" data-photo-layout-input="" multiple ref={fileInput} tabIndex={-1} type="file"
               onChange={(event) => { add(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
@@ -363,17 +416,26 @@ export function PhotoLayoutDialog({ change, onOpenChange, open }: { change: bool
   const formId = useId();
   const visit = useDialogVisit(open);
   const firstRef = useRef<HTMLButtonElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
   const [subtitle, setSubtitle] = useState('');
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit: no photo opens or closes while the dialog is up.
+  const openPhotos = useMemo(() => (change || !open ? NO_OPEN_PHOTOS : readOpenPhotos()), [change, visit]);
+  const [readingVisit, setReadingVisit] = useState<unknown>(null);
+  const isReading = readingVisit === visit;
+  const live = useRef({ open, visit });
+  live.current = { open, visit };
   return (
     <Dialog
       footer={(
         <>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => onOpenChange(false)} type="button">Cancel</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} type="submit">{change ? COPY.apply : COPY.create}</button>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={submitRef} type="submit" {...busyRefusal(isReading)}>
+            {change ? COPY.apply : <SteadyLabel busy={isReading} rest={COPY.create} working={COPY.creating} />}
+          </button>
         </>
       )}
       icon={LayoutGrid}
-      initialFocusRef={change ? undefined : firstRef as RefObject<HTMLElement>}
+      initialFocusRef={change ? undefined : (openPhotos.ticked.length > 0 ? submitRef : firstRef) as RefObject<HTMLElement>}
       onOpenChange={onOpenChange}
       open={open}
       subtitle={subtitle}
@@ -381,7 +443,8 @@ export function PhotoLayoutDialog({ change, onOpenChange, open }: { change: bool
       title={change ? COPY.changeTitle : COPY.newTitle}
       tone="tool"
     >
-      <LayoutBody change={change} firstRef={firstRef} formId={formId} key={visit} onDone={() => onOpenChange(false)} onSubtitle={setSubtitle} />
+      <LayoutBody change={change} firstRef={firstRef} formId={formId} key={visit} onDone={() => onOpenChange(false)} onSubtitle={setSubtitle} openPhotos={openPhotos}
+        onReading={() => { setReadingVisit(visit); return () => live.current.open && live.current.visit === visit; }} />
     </Dialog>
   );
 }

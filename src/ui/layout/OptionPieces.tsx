@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { pickedShapeColor } from '@/lib/vector/nextShapePaint';
 import type { GradientShape } from '@/model/ToolValueTypes';
 import { useEditorStore } from '@/state/editorStore';
 import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
@@ -18,17 +19,13 @@ export function GradientShapeGlyph({ shape }: { shape: GradientShape }) {
   return <span aria-hidden="true" className="block h-3.5 w-4 rounded-sm ring-1 ring-inset ring-border" style={{ backgroundImage: GRADIENT_SHAPE_IMAGES[shape] }} />;
 }
 
-/**
- * One color a new vector layer takes, the swatch it samples: fill and line = foreground, stroke = background,
- * read when the layer is made and edited afterwards in the Adjust panel. A pick here is a pick on the tool rail.
- */
+/** One color the next shape or path takes. The row keeps it until another is used. */
 export function VectorPaintSwatch({ color, paint }: { color: string; paint: 'fill' | 'line' | 'stroke' }) {
   const { label, tooltip } = toolOptionsBarCopy.vectorColors[paint];
   // Every tick of a drag; the picker adds the settled color to Recent when it closes.
   const pick = (next: string) => {
-    const state = useEditorStore.getState();
-    if (paint === 'stroke') state.setBackgroundColor(next, false);
-    else state.setForegroundColor(next, false);
+    const { toolOptions, updateToolOptions } = useEditorStore.getState();
+    updateToolOptions(pickedShapeColor(paint, next.toLowerCase(), toolOptions));
   };
   return <ColorSwatch hideLabel label={label} onChange={pick} tooltip={{ content: tooltip, side: 'top' }} value={color} />;
 }

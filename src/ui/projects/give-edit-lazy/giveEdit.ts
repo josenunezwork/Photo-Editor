@@ -6,7 +6,7 @@ import { libraryThumbnailDataUrl, loadProjectStrict, MAX_DOCUMENT_VERSIONS, muta
 import { planRestoreProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import type { ProjectChange, ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
-import { findArchivedHeadVersion, planProjectHeadRevert, projectRevertLinkHoldsOriginal, type ProjectHeadRevertReceipt } from '@/lib/library/projectHeadRevert';
+import { findArchivedHeadVersion, planLinkedHeadAgain, planProjectHeadRevert, projectRevertLinkHoldsOriginal, type ProjectHeadRevertReceipt } from '@/lib/library/projectHeadRevert';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -18,6 +18,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { opensAsLayers } from '@/ui/canvas/hooks/documentOpenSteps';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { projectLinkedFailureMessage } from '@/ui/projects/projectLinkedCopy';
@@ -115,6 +116,8 @@ async function giveToPhoto(run: GiveEditRun, { inEditor, readFile, offscreen }: 
     });
   } else if (linked?.ok && !opensOffscreen(linked.file)) {
     saved = await inEditor(() => actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, ref, notes, lease.mutationAuthority.isolationToken), hub));
+  } else if (linked?.ok && await opensAsLayers(linked.file)) {
+    throw new PhotoRefused(COPY.layered);
   } else if (linked?.ok || source.kind === 'snapshot') {
     saved = await editOffscreen(run, await offscreen(), ref, linked?.ok ? linked.file : null, notes);
   } else throw new PhotoRefused(COPY.placeholder);
@@ -239,8 +242,9 @@ export async function giveEditToPhotos(run: GiveEditRun, createOffscreen: () => 
 
 /** Where one photo stood when Undo left it, which is what Redo starts from. */
 interface TakenBack {
-  readonly refId: string;
-  readonly headTileDocumentId: string;
+  readonly receipt: ProjectHeadRevertReceipt;
+  /** Null for a photo that is its linked file again. */
+  readonly headTileDocumentId: string | null;
   readonly givenVersionId: string;
   readonly givenThumbnail: string | null;
 }
@@ -272,33 +276,43 @@ export function giveEditChange(project: Pick<LibraryProject, 'id' | 'createdAt'>
       const step = steps.get(receipt.refId);
       // The project is back either way: a tab that cannot follow now offers the project's photo itself.
       if (step) await takeBackInTab(step, result.project, receipt.refId, actions).catch(() => undefined);
-      const headTileDocumentId = headOf(result.project.documents.find(({ id }) => id === receipt.refId));
-      if (headTileDocumentId) takenBack.push({ refId: receipt.refId, headTileDocumentId, givenVersionId, givenThumbnail });
+      takenBack.push({ receipt, headTileDocumentId: headOf(result.project.documents.find(({ id }) => id === receipt.refId)), givenVersionId, givenThumbnail });
     }
     await backToTab(homeTabId, actions).catch(() => undefined);
     return { status: 'done', restored, changedSince, missing };
   };
   const redo = async (): Promise<ProjectChange | null> => {
-    // A photo linked to a file went back to that file, where no earlier version can be put on top.
     if (takenBack.length !== receipts.length) return null;
     const now = Date.now();
     const again: ProjectHeadRevertReceipt[] = [];
     const pictures = new Map<string, string | null>();
     const before = await loadProjectStrict(project.id);
-    for (const { refId } of takenBack) pictures.set(refId, await libraryThumbnailDataUrl(before?.documents.find(({ id }) => id === refId)?.thumbnail ?? null));
+    for (const { receipt } of takenBack) {
+      // A linked file may hold another picture by now, which the edit was not made on.
+      if (!await projectRevertLinkHoldsOriginal(receipt)) return null;
+      pictures.set(receipt.refId, await libraryThumbnailDataUrl(before?.documents.find(({ id }) => id === receipt.refId)?.thumbnail ?? null));
+    }
     const result = await mutateProjectTileReferences(project.id, (fresh) => {
       again.length = 0;
       let next: LibraryProject = fresh;
-      for (const { givenThumbnail, givenVersionId, headTileDocumentId, refId } of takenBack) {
+      for (const { givenThumbnail, givenVersionId, headTileDocumentId, receipt } of takenBack) {
+        const { refId } = receipt;
         const ref = refOf(next, project, refId);
-        if (headOf(ref) !== headTileDocumentId) return null;
-        const given = ref?.versions?.find(({ id }) => id === givenVersionId);
+        if (!ref || headOf(ref) !== headTileDocumentId) return null;
+        if (receipt.kind !== 'version') {
+          const linked = planLinkedHeadAgain(next, refId, givenVersionId, givenThumbnail, now);
+          if (!linked) return null;
+          next = linked;
+          again.push(receipt);
+          continue;
+        }
+        const given = ref.versions?.find(({ id }) => id === givenVersionId);
         const archivedVersionId = createId('library-doc-version');
         const plan = planRestoreProjectDocumentVersionV1(next, refId, givenVersionId, archivedVersionId, now, undefined, undefined, givenThumbnail);
         if (!plan.project || !given) return null;
         next = plan.project;
         again.push({ kind: 'version', projectId: project.id, refId, keptTileDocumentId: given.tileDocumentId, archivedVersionId,
-          beforeThumbnail: pictures.get(refId) ?? null, beforeImportedSnapshot: ref?.importedSnapshot });
+          beforeThumbnail: pictures.get(refId) ?? null, beforeImportedSnapshot: ref.importedSnapshot });
       }
       return next;
     }, 'version-eviction', now);

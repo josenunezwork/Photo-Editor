@@ -17,7 +17,7 @@ const MOST_OBJECT = 0.45;
 /** The same for a single object: one this large is itself a surface the selection lies on. */
 const LARGEST_OBJECT = 0.25;
 /** An object has a step of at least this much between neighbours somewhere; a soft shadow has none, and is ground. */
-const HARD_STEP = 30;
+export const HARD_STEP = 30;
 /** Two sides of an object are different ground from this colour distance on; between, it is the soft edge of the object. */
 const OTHER_GROUND = 44;
 /** Neighbours of ground this far apart are a line or a pattern, and the share of the outline that may show one. */
@@ -40,7 +40,7 @@ const DROP = 8 - BITS;
 const CELL = 1 << DROP;
 
 /** Colours by 8-level cells: how many outline cells each holds, and whether a colour is ground. */
-class Ground {
+export class Ground {
   private readonly counts = new Map<number, number>();
   private readonly known = new Map<number, boolean>();
   private readonly ground: number[] = [];
@@ -56,8 +56,8 @@ class Ground {
   }
 
   add(key: number): void { this.counts.set(key, (this.counts.get(key) ?? 0) + 1); this.total += 1; }
-  settle(): void {
-    for (const key of this.counts.keys()) if (this.share(key) >= this.total * COMMON) this.ground.push(key);
+  settle(common = COMMON): void {
+    for (const key of this.counts.keys()) if (this.share(key) >= this.total * common) this.ground.push(key);
   }
   /** How many outline cells look like this colour. */
   share(key: number): number {
@@ -84,17 +84,17 @@ class Ground {
   }
 }
 
-/** How many cells the middle of the hole lies from its nearest edge. */
-function deepest(role: Uint8Array, w: number, h: number): number {
+/** How many cells each cell of the hole lies from its nearest edge. */
+export function depths(role: Uint8Array, w: number, h: number): Uint16Array {
   const depth = new Uint16Array(w * h);
-  let most = 0;
   for (let q = 0; q < depth.length; q += 1) if (role[q] === FILL_HOLE) depth[q] = 1 + Math.min(q % w > 0 ? depth[q - 1]! : 0, q >= w ? depth[q - w]! : 0);
   for (let q = depth.length - 1; q >= 0; q -= 1) if (role[q] === FILL_HOLE) {
     depth[q] = Math.min(depth[q]!, 1 + Math.min(q % w < w - 1 ? depth[q + 1]! : 0, q < depth.length - w ? depth[q + w]! : 0));
-    most = Math.max(most, depth[q]!);
   }
-  return most;
+  return depth;
 }
+/** The same for the middle of the hole. */
+const deepest = (role: Uint8Array, w: number, h: number): number => depths(role, w, h).reduce((most, depth) => Math.max(most, depth), 0);
 
 /**
  * `state` with everything that is not the plain ground around the selection set aside (`FILL_IGNORED`), and with the

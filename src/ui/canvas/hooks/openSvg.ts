@@ -14,6 +14,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
 
 import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
+import { maskedToSelection } from './pasteInto';
 import { notePlaced, placedSetStep, type PlacedSet } from './placedSet';
 
 const MAX_SVG_BYTES = 4 * 1024 * 1024;
@@ -109,8 +110,10 @@ export function createSvgDocument(svg: SvgShapes, name: string, compositor: Comp
 }
 
 /** Puts the drawing on the open photo as one History step, or as part of the step of the files placed with it. */
-export function placeSvgLayer(svg: SvgShapes, placement: { readonly offset: Point; readonly size: Size }, { compositor, document, name, pasted, placedSet }: {
-  readonly compositor: Compositor; readonly document: EditorDocument; readonly name: string; readonly pasted: boolean; readonly placedSet?: PlacedSet;
+export function placeSvgLayer(svg: SvgShapes, placement: { readonly offset: Point; readonly size: Size }, { compositor, document, into, name, pasted, placedSet }: {
+  readonly compositor: Compositor; readonly document: EditorDocument; readonly name: string; readonly placedSet?: PlacedSet;
+  /** `into` the selection, which becomes the layer's mask. */
+  readonly pasted?: boolean; readonly into?: boolean;
 }): void {
   const { commitDocumentChange, history } = useEditorStore.getState();
   const parentId = parentForNewLayer(document);
@@ -122,7 +125,9 @@ export function placeSvgLayer(svg: SvgShapes, placement: { readonly offset: Poin
   });
   const step = placedSetStep(placedSet);
   try {
-    commitDocumentChange(pasted ? 'Paste image' : step.label, document, withLayer(layer), { consumesFreshCanvas: true, ...step.history });
+    const placed = into ? maskedToSelection(layer, document, compositor) : layer;
+    commitDocumentChange(into ? 'Paste into selection' : pasted ? 'Paste image' : step.label, document,
+      { ...withLayer(placed), ...(placed.hasMask ? { selection: null } : {}) }, { consumesFreshCanvas: true, ...step.history });
     notePlaced(placedSet, layer.id);
   } catch (error) {
     compositor.disposeLayerResource(layer.id);

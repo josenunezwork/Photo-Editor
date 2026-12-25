@@ -1,4 +1,5 @@
 import type { DrawableKind } from '@/engine/Compositor';
+import { noteLayerCopy } from '@/lib/document/layerPixelRecord';
 import { effectComparisonSummary } from '@/lib/effect/effectComparison';
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
@@ -44,7 +45,7 @@ export function layerRotateCommandLabel(degrees: number): string {
   return 'Rotate layer';
 }
 
-export type LayerCountHistoryVerb = 'Copy' | 'Duplicate' | 'Delete';
+export type LayerCountHistoryVerb = 'Copy' | 'Duplicate' | 'Delete' | 'Paste';
 
 /** History label for a structural command over `count` selected roots. */
 export function layerCountHistoryLabel(verb: LayerCountHistoryVerb, count: number): string {
@@ -283,6 +284,8 @@ export function cloneLayerForest(
       styles: layer.styles.length > 0 ? layer.styles.map((style) => ({ ...style, id: createId('style') })) : layer.styles,
     };
   });
+
+  for (const [sourceId, copyId] of idMap) noteLayerCopy(document.id, sourceId, copyId);
 
   return {
     clones,
@@ -606,13 +609,15 @@ export function restoreLayerVisibilityInDocument(document: Document, savedVisibi
   return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
 }
 
+/** The next layer in hand is the one below in the same group, as in Photoshop; at the bottom it is the one above, then the group itself. */
 export function removeLayerForest(document: Document, rootIds: readonly string[]): Document {
   const ids = expandedLayerTreeIds(document, rootIds);
   const layers = document.layers.filter((layer) => !ids.has(layer.id));
-  const firstRemovedIndex = document.layers.findIndex((layer) => ids.has(layer.id));
-  const preferredIndex = Math.min(Math.max(0, firstRemovedIndex), layers.length - 1);
-  const activeLayerId = layers[preferredIndex]?.id ?? layers[layers.length - 1]?.id ?? null;
-  return replaceLayers(document, layers, activeLayerId);
+  const removedIndex = document.layers.findIndex((layer) => ids.has(layer.id));
+  const parentId = document.layers[removedIndex]?.parentId ?? null;
+  const beside = document.layers.flatMap((layer, index) => !ids.has(layer.id) && (layer.parentId ?? null) === parentId ? [{ id: layer.id, below: index < removedIndex }] : []);
+  const next = beside.filter(({ below }) => below).at(-1) ?? beside[0] ?? layers.find(({ id }) => id === parentId) ?? layers.at(-1);
+  return replaceLayers(document, layers, next?.id ?? null);
 }
 
 export function reorderLayerSet(

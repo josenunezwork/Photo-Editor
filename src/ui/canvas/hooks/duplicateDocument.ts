@@ -23,7 +23,8 @@ export async function captureDocumentCopy(compositor: Compositor, tabId: string,
   // A copy without its mask would look like a finished duplicate, so none is made.
   if (settled.unreadable.length > 0) throw new Error('A layer mask could not be read.');
   const archive = await createGimpshopArchive({
-    document: { ...settled.document, name },
+    // A copy goes its own way: a change in the poster is not meant for the other try of it.
+    document: { ...settled.document, name, sizeLink: undefined },
     viewport: viewportToSave(session),
     readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
     readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),

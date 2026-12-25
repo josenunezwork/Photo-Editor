@@ -1,19 +1,36 @@
 import type { Compositor } from '@/engine/Compositor';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { layerContentBounds, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
+import { photoFrameHolding } from '@/lib/layer/photoFrame';
 import { replaceLayers, type Document } from '@/model/Document';
 import { cloneEmbeddedSources } from '@/model/EmbeddedSource';
-import { createId, type Layer } from '@/model/Layer';
+import { createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
-import { cloneLayerForest, expandedLayerTreeIds, insertionIndexAboveActive, layerCountHistoryLabel, parentForNewLayer } from '@/state/layerStateHelpers';
+import {
+  cloneLayerForest, expandedLayerTreeIds, insertionIndexAboveActive, layerCountHistoryLabel, parentBesideActive, parentForNewLayer,
+} from '@/state/layerStateHelpers';
+import { createSourceLayerPixels } from '@/state/sourceLayerPixels';
 import { LAYER_CARRY_COPY } from '@/ui/canvas/layerCarryCopy';
 import { acquireDocumentResourceVisit, pageInactiveDocument } from './documentTabPaging';
 import { updateMovedLayerOffsets } from './gestureGeometry';
 import { frameForPlacedImage } from './placedSet';
 
-interface CopiedLayers {
+export interface LayersBroughtIn {
   readonly after: Document;
+  /** The new layer of each copied one. */
+  readonly copyIds: ReadonlyMap<string, string>;
   readonly textures: ReadonlyArray<{ readonly sourceId: string; readonly target: Layer }>;
+}
+
+/** What Paste does otherwise than a drag to another photo. */
+export interface LayersPasted {
+  /** The layer they go right above, in the same group as it; left out, that is the active one. */
+  readonly above?: string;
+  /** Clipped layers that come without the layer they were clipped to. */
+  readonly looseIds: ReadonlySet<string>;
+  /** Puts the new layers where they belong and names them; nothing has pixels yet. */
+  readonly finish: (brought: LayersBroughtIn, target: Document) => LayersBroughtIn;
 }
 
 /** Whether the layer it is clipped to is copied too; alone it would clip to whatever lies under it in the other photo. */
@@ -22,6 +39,12 @@ function baseGoesAlong(source: Document, layer: Layer, copied: ReadonlySet<strin
   let at = siblings.indexOf(layer) - 1;
   while (at >= 0 && siblings[at]!.clipToBelow) at -= 1;
   return at >= 0 && copied.has(siblings[at]!.id);
+}
+
+/** The chosen layers that are clipped to one that is not chosen. */
+export function looseLayerIds(source: Document, rootIds: readonly string[]): ReadonlySet<string> {
+  const copied = expandedLayerTreeIds(source, rootIds);
+  return new Set(source.layers.filter((layer) => rootIds.includes(layer.id) && layer.clipToBelow && !baseGoesAlong(source, layer, copied)).map(({ id }) => id));
 }
 
 /** Words and shapes brought to a photo whose photo layer is the chosen one: right above it, a blur over the photo would smear them. */
@@ -34,11 +57,14 @@ function marksForThePhoto(layers: readonly Layer[], target: Document): boolean {
  * The target photo with the layers above its active one, or on top of everything when they are marks for the photo
  * itself: text, masks, styles and effects stay what they are.
  */
-export function documentWithLayersFrom(source: Document, rootIds: readonly string[], target: Document, shift: { x: number; y: number }): CopiedLayers {
+export function documentWithLayersFrom(
+  source: Document, rootIds: readonly string[], target: Document, shift: { x: number; y: number }, { above, looseIds }: Partial<LayersPasted> = {},
+): LayersBroughtIn {
   const { clones, idMap, resourcePairs } = cloneLayerForest(source, rootIds);
   const copied = expandedLayerTreeIds(source, rootIds);
   const originals = new Map(source.layers.filter((layer) => copied.has(layer.id)).map((layer) => [idMap.get(layer.id)!, layer]));
-  const parentId = parentForNewLayer(target);
+  const seat = above === undefined ? target : { ...target, activeLayerId: above };
+  const parentId = above === undefined ? parentForNewLayer(target) : parentBesideActive(seat);
   let lutAssets = target.lutAssets;
   const embedded = { ...target.originalEmbeddedSources };
 
@@ -64,7 +90,7 @@ export function documentWithLayersFrom(source: Document, rootIds: readonly strin
       ...clone,
       name: original.name,
       parentId: isRoot ? parentId : clone.parentId,
-      clipToBelow: clone.clipToBelow && (!isRoot || baseGoesAlong(source, original, copied)),
+      clipToBelow: clone.clipToBelow && (!isRoot || (looseIds ? !looseIds.has(original.id) : baseGoesAlong(source, original, copied))),
       effects,
       ...(coversPhoto ? { size: { w: target.width, h: target.height }, sourceSize: { w: target.width, h: target.height } } : {}),
     };
@@ -72,7 +98,7 @@ export function documentWithLayersFrom(source: Document, rootIds: readonly strin
 
   const stack = [...target.layers];
   const onTop = parentId === null && marksForThePhoto(layers, target);
-  stack.splice(onTop ? stack.length : insertionIndexAboveActive(target, parentId), 0, ...layers);
+  stack.splice(onTop ? stack.length : insertionIndexAboveActive(seat, parentId), 0, ...layers);
   const activeId = (source.activeLayerId && idMap.get(source.activeLayerId)) || idMap.get(rootIds[rootIds.length - 1]!)!;
   const placed = replaceLayers({ ...target, lutAssets, originalEmbeddedSources: cloneEmbeddedSources(embedded) }, stack, activeId);
   // Every mask travels with its layer here, also one that is not linked to it.
@@ -84,24 +110,42 @@ export function documentWithLayersFrom(source: Document, rootIds: readonly strin
     const original = originals.get(layer.id);
     return original && original.maskLinked !== layer.maskLinked ? { ...layer, maskLinked: original.maskLinked } : layer;
   }) };
+  return withLayersAsIn(after, { copyIds: idMap, textures: resourcePairs });
+}
+
+/** The same layers brought in, as `after` has them now. */
+export function withLayersAsIn(after: Document, { copyIds, textures }: Omit<LayersBroughtIn, 'after'>): LayersBroughtIn {
   const byId = new Map(after.layers.map((layer) => [layer.id, layer]));
-  return { after, textures: resourcePairs.map(({ sourceId, target: { id } }) => ({ sourceId, target: byId.get(id)! })) };
+  return { after, copyIds, textures: textures.map(({ sourceId, target }) => ({ sourceId, target: byId.get(target.id)! })) };
 }
 
 /** The copy in the empty frame it was dropped on, filling it; as it was when that frame has gone. */
-function inFrame({ after, textures }: CopiedLayers, frameId: string): CopiedLayers {
-  const [{ sourceId, target }] = textures as [CopiedLayers['textures'][number]];
+function inFrame(brought: LayersBroughtIn, frameId: string): LayersBroughtIn {
+  const { after, textures } = brought;
+  const [{ sourceId, target }] = textures as [LayersBroughtIn['textures'][number]];
   const seat = frameForPlacedImage(after, target.size, { intoFrame: frameId });
-  if (!seat || seat.frame.id !== frameId || seat.replaced) return { after, textures };
+  if (!seat || seat.frame.id !== frameId || seat.replaced) return brought;
   const photo: Layer = { ...target, clipToBelow: true, offset: seat.offset, parentId: seat.frame.parentId, size: seat.size };
   const layers = after.layers.filter((layer) => layer.id !== target.id);
   layers.splice(layers.indexOf(seat.frame) + 1, 0, photo);
-  return { after: replaceLayers(after, layers, photo.id), textures: [{ sourceId, target: photo }] };
+  return { ...brought, after: replaceLayers(after, layers, photo.id), textures: [{ sourceId, target: photo }] };
 }
 
-/** Copies layers of a photo that is no longer the open one into the open one, as one step. Returns why it could not, or null. */
-export async function copyLayersIntoOpenPhoto({ intoFrame, renderer, source, rootIds, targetId, shift, mayCopy }: {
-  renderer: Compositor; source: Document; rootIds: readonly string[]; targetId: string; shift: { x: number; y: number }; intoFrame?: string; mayCopy: () => boolean;
+/** The box a person sees of these layers; null for layers without pixels, which act on the whole photo. */
+export function seenBounds(photo: Document, rootIds: readonly string[]): ContentBox | null {
+  const ids = expandedLayerTreeIds(photo, rootIds);
+  const pictures = photo.layers.filter((layer) => ids.has(layer.id) && layer.type === 'raster'
+    && !(layer.clipToBelow && ids.has(photoFrameHolding(photo.layers, layer)?.id ?? '')));
+  const shown = pictures.filter((layer) => layer.visible);
+  return unionBox((shown.length > 0 ? shown : pictures).map(layerContentBounds));
+}
+
+/**
+ * Copies layers into the open photo as one step, out of a photo that is no longer the open one or, when they are
+ * `pasted`, out of what was copied. Returns why it could not, or null.
+ */
+export async function copyLayersIntoOpenPhoto({ intoFrame, pasted, renderer, source, rootIds, targetId, shift, mayCopy }: {
+  renderer: Compositor; source: Document; rootIds: readonly string[]; targetId: string; shift: { x: number; y: number }; intoFrame?: string; pasted?: LayersPasted; mayCopy: () => boolean;
 }): Promise<string | null> {
   const release = await acquireDocumentResourceVisit(renderer);
   let loadedHere = false;
@@ -114,21 +158,29 @@ export async function copyLayersIntoOpenPhoto({ intoFrame, renderer, source, roo
     }
     // Nothing below waits: what is read here is what the step is made from.
     const { commitDocumentChange, document: target, history } = useEditorStore.getState();
-    if (target?.id !== targetId || !mayCopy()) return LAYER_CARRY_COPY.changed;
-    let copied: CopiedLayers;
-    try { copied = documentWithLayersFrom(source, rootIds, target, shift); }
+    if (target?.id !== targetId || !mayCopy()) return pasted ? LAYER_CARRY_COPY.changedAtPaste : LAYER_CARRY_COPY.changed;
+    let copied: LayersBroughtIn;
+    try {
+      copied = documentWithLayersFrom(source, rootIds, target, shift, pasted);
+      if (pasted) copied = pasted.finish(copied, target);
+    }
     // What a photo may hold of 3D LUTs and embedded files has a limit, and the limit names itself.
     catch (error) { return error instanceof Error ? error.message : LAYER_CARRY_COPY.failed; }
-    const { after, textures } = intoFrame ? inFrame(copied, intoFrame) : copied;
+    const { after, copyIds, textures } = intoFrame ? inFrame(copied, intoFrame) : copied;
     const admission = admitDocumentByteGrowth({ beforeDocument: target, afterDocument: after, historyBytes: history.estimatedMemoryBytes, history });
     if (!admission.admitted) return admission.refusal.message;
     const made: string[] = [];
     try {
       for (const { sourceId, target: layer } of textures) {
         made.push(layer.id);
-        renderer.duplicateLayerTexture(sourceId, layer);
+        const original = findLayerById(source.layers, sourceId)!, from = layerSourceSize(original), to = layerSourceSize(layer);
+        // A badge that came to one with the same number says the next one, which can need more room than its layer had.
+        if (from.w === to.w && from.h === to.h) renderer.duplicateLayerTexture(sourceId, layer);
+        else renderer.createLayerTexture(layer);
+        if (layer.text !== original.text) createSourceLayerPixels(() => useEditorStore.getState().resourceBridge).renderTextLayerPixels(layer);
       }
-      commitDocumentChange(layerCountHistoryLabel('Copy', rootIds.length), target, after);
+      commitDocumentChange(layerCountHistoryLabel(pasted ? 'Paste' : 'Copy', rootIds.length), target, after,
+        pasted ? { selectedLayerIdsAfter: rootIds.map((id) => copyIds.get(id)!) } : undefined);
     } catch (error) {
       for (const id of made) renderer.disposeLayerResource(id);
       throw error;

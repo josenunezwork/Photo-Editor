@@ -48,7 +48,10 @@ import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { beginPlacedSet, placedSetStep, settlePlacedSet } from './placedSet';
+import type { BatchOpenFileOptions } from './documentIoContracts';
+import { FileOpenRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
+import { usePlaceFiles } from './usePlaceFiles';
 import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
 import { savedRevertFileFor } from './savedRevertSource';
 
@@ -679,6 +682,33 @@ describe('useDocumentIO', () => {
     expect(showToast.mock.lastCall?.[0]).toContain('b.png');
     expect(showToast.mock.lastCall?.[0]).toContain('c.png');
     useEditorStore.getState().setDocument(null);
+  });
+
+  it('never places a file that waited for an edit into another photo, and does not wait for an edit that was open before', async () => {
+    vi.useFakeTimers();
+    try {
+      const files = ['a.png', 'b.png'].map((name) => new File(['x'], name, { type: 'image/png' }));
+      let refusal = new FileOpenRefusal('The document changed while the image was being placed. Try again.');
+      const openFile = vi.fn(async (_file: File, _mode: 'place', options: BatchOpenFileOptions) => { options.onOpenFailure?.(refusal); });
+      const showToast = vi.fn();
+      const { result } = renderHook(() => usePlaceFiles(openFile, showToast));
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Composite'));
+      const placing = result.current(files, []);
+      await vi.advanceTimersByTimeAsync(100);
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Other'));
+      await vi.runAllTimersAsync();
+      await placing;
+      expect(openFile).toHaveBeenCalledOnce();
+      expect(showToast.mock.lastCall?.[0]).toBe('2 files were not placed because the document changed: a.png, b.png.');
+
+      refusal = new OpenEditRefusal('Finish or cancel the active edit before placing an image.');
+      await result.current(files, []);
+      expect(openFile).toHaveBeenCalledTimes(2);
+      expect(showToast.mock.lastCall?.[0]).toContain('an edit on the photo is still open: a.png, b.png.');
+    } finally {
+      vi.useRealTimers();
+      useEditorStore.getState().setDocument(null);
+    }
   });
 
   // FIRST_RUN_COPY.chooseHint says this on Choose Photos…; change both together.

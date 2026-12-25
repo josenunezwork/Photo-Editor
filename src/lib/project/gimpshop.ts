@@ -19,6 +19,8 @@ import { getOpDefinition, hasOp, isOpParamValue } from '@/engine/ops/registry';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { APP_NAME, A_SHORT_NAME } from '@/lib/brand';
 import { createDocument, type Document } from '@/model/Document';
+import type { SizeLink } from '@/model/SizeLink';
+import { parseSizeLink } from '@/lib/document/sizeLinkFile';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
 import { adoptLegacySelectionAreas, adoptStoredAdjustmentAreas, documentHasAdjustmentAreas, hasWholeLayerNodesUnderSelection, parseAdjustmentArea, readStoredAdjustmentArea, switchOffLegacySelectionNodes } from '@/model/AdjustmentArea';
@@ -56,6 +58,7 @@ export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset
 
 import { DocumentFileRefusal } from './documentFileRefusal';
 import { documentFileRefusalCopy } from './documentFileRefusalCopy';
+import { migrateLegacyGradientMapParams } from './legacyGradientMap';
 import { booleanValue, expectRecord, nullableString, numberValue, positiveInteger, positiveNumber, projectDimension, requiredString, stringValue } from './manifestValues';
 import { ADJUSTMENT_AREA_ASSET_PREFIX, ARCHIVE_LABEL, LUT_ASSET_PREFIX, MANIFEST_PATH, MAX_LUT_ARCHIVE_ENTRY_BYTES, MAX_PROJECT_MANIFEST_BYTES, projectEntryLimit, SAVED_SELECTION_ASSET_PREFIX, UNEXPECTED_EMBEDDED_SOURCE_MESSAGE } from './projectArchiveLayout';
 import { reissueRepeatedEntryIds } from './projectEntryIds';
@@ -211,6 +214,8 @@ export interface GimpshopManifest {
     adjustmentAreas?: GimpshopSavedSelectionManifest[];
     lutAssets?: GimpshopLutAssetManifest[];
     originalEmbeddedSources?: EmbeddedSourceManifest[];
+    /** Additive: ties this picture to its other sizes. A build from before it leaves it out and shows the same picture. */
+    sizeLink?: SizeLink;
     colorSettings: DocumentColorSettings;
     embeddedColorProfileAsset: string | null;
     /**
@@ -465,6 +470,7 @@ export async function createGimpshopArchive({
         ...(adjustmentAreas.length > 0 ? { adjustmentAreas } : {}),
         ...(lutAssets.length > 0 ? { lutAssets } : {}),
         ...(encodedSources.manifests.length > 0 ? { originalEmbeddedSources: encodedSources.manifests } : {}),
+        ...(document.sizeLink ? { sizeLink: document.sizeLink } : {}),
         colorSettings,
         embeddedColorProfileAsset,
         compositeAsset,
@@ -621,6 +627,7 @@ export async function assembleGimpshopProject(
     activeLayerId: manifest.document.activeLayerId,
     lutAssets,
     originalEmbeddedSources,
+    ...(manifest.document.sizeLink ? { sizeLink: manifest.document.sizeLink } : {}),
   });
 
   return {
@@ -756,6 +763,7 @@ function parseManifest(value: unknown): GimpshopManifest {
 
   const width = projectDimension(documentRecord.width, 'document.width');
   const height = projectDimension(documentRecord.height, 'document.height');
+  const sizeLink = parseSizeLink(documentRecord.sizeLink);
 
   const parsedLayers = reissueRepeatedEntryIds(layersValue.map(parseLayerManifest));
   assertUniqueLayerIds(parsedLayers);
@@ -803,6 +811,7 @@ function parseManifest(value: unknown): GimpshopManifest {
       lutAssets: parseLutAssetManifests(documentRecord.lutAssets),
       ...(documentRecord.originalEmbeddedSources !== undefined || manifest.version === EMBEDDED_SOURCE_PROJECT_VERSION
         ? { originalEmbeddedSources: parseEmbeddedSourceManifests(documentRecord.originalEmbeddedSources) } : {}),
+      ...(sizeLink ? { sizeLink } : {}),
       colorSettings: normalizeDocumentColorSettings(documentRecord.colorSettings),
       embeddedColorProfileAsset: nullableString(documentRecord.embeddedColorProfileAsset),
       compositeAsset: nullableString(documentRecord.compositeAsset),
@@ -1450,44 +1459,6 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
   }
 
   return effects;
-}
-
-/**
- * Pre-ramp projects stored Gradient Map as two named colors. Preserve that
- * exact two-stop perceptual mapping when loading rather than silently falling
- * back to the new default ramp. The migration is local and id-derived, so
- * repeated loads are stable and untrusted manifest values gain no authority.
- */
-function migrateLegacyGradientMapParams(params: Record<string, AdjustmentParamValue>, nodeId: string): Record<string, AdjustmentParamValue> {
-  // A pre-ramp Gradient Map carries a source-RGB `mix` scalar the shipped op's
-  // exact map semantics have no use for: discard that retired local field on
-  // every load while retaining the durable authored ramp.
-  const { mix: _retiredMix, ...withoutRetiredMix } = params;
-  if (withoutRetiredMix.gradient && typeof withoutRetiredMix.gradient === 'object' && !Array.isArray(withoutRetiredMix.gradient)) return withoutRetiredMix;
-  const shadow = typeof withoutRetiredMix.shadow === 'string' ? withoutRetiredMix.shadow : null;
-  const highlight = typeof withoutRetiredMix.highlight === 'string' ? withoutRetiredMix.highlight : null;
-  if (!shadow || !highlight) return withoutRetiredMix;
-  const { shadow: _shadow, highlight: _highlight, ...rest } = withoutRetiredMix;
-  return {
-    ...rest,
-    gradient: {
-      stops: [
-        { id: stableLegacyGradientStopId(nodeId, 'shadow'), offset: 0, color: shadow, opacity: 1 },
-        { id: stableLegacyGradientStopId(nodeId, 'highlight'), offset: 1, color: highlight, opacity: 1 },
-      ],
-    },
-  };
-}
-
-/** Keep V1-derived ramp identities bounded even when a legacy effect id is 128 characters. */
-function stableLegacyGradientStopId(nodeId: string, role: 'shadow' | 'highlight'): string {
-  const source = `${nodeId}:${role}:gradient-stop-v2`;
-  let hash = 2166136261;
-  for (let index = 0; index < source.length; index += 1) {
-    hash ^= source.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `gradient-v2-${(hash >>> 0).toString(16).padStart(8, '0')}-${role}`;
 }
 
 function parseLayerType(value: unknown): LayerType {
