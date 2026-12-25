@@ -6,6 +6,8 @@ export interface Take {
   readonly scheme: 'dark' | 'light';
   /** Copies the on-device models into the browser first; takes that cut out, mark or find something need it. */
   readonly models: boolean;
+  /** Why `all` does not film it. Its clips are then cut from the frames that are there. */
+  readonly off?: string | undefined;
   /** Runs off camera and leaves the first frame ready. */
   readonly prepare: (stage: Stage) => Promise<void>;
   readonly play: (stage: Stage) => Promise<void>;

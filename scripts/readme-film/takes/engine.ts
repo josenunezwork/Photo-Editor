@@ -9,6 +9,7 @@ import type { Stage } from '../stage';
 import type { Clip, Still, Take } from './types';
 
 const RESULT_MS = 420_000;
+const off = process.env.GIMPSHOP_FILM_SEND === '1' ? undefined : 'it sends a photo to a paid service, which only GIMPSHOP_FILM_SEND=1 allows';
 
 /** Opens the app through the engine's own link. The token in it is never printed, not even in an error. */
 async function connectEngine(s: Stage): Promise<void> {
@@ -85,6 +86,7 @@ export const takes: Record<string, Take> = {
   'engine-remove': {
     scheme: 'dark',
     models: true,
+    off,
     prepare: (s) => ready(s, 'mug-spoon', [0.76, 0.69]),
     play: async (s) => {
       await s.pause(300);
@@ -110,6 +112,7 @@ export const takes: Record<string, Take> = {
   'engine-logo': {
     scheme: 'dark',
     models: true,
+    off,
     prepare: (s) => ready(s, 'new-sneaker', LID),
     play: async (s) => {
       await s.pause(500);

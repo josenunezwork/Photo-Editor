@@ -1,12 +1,13 @@
-// `npm run readme:film`: records the README's takes from the real app and cuts its clips and showcase video.
+// `npm run readme:film`: films the README's takes in the real app and cuts its clips, its opening and its video from them.
 import { spawnSync } from 'node:child_process';
-import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { access, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { requireDriveUrl, startDevServer } from '../drive/lib';
-import { planCut, type Segment, type TakeFrames } from './cut';
+import { planCut, type TakeFrames } from './cut';
+import { filmIntro, makeIntro } from './intro';
 import { drawReel, type Reel } from './reel';
 import { Stage } from './stage';
 import { CLIPS, STILLS, TAKES } from './takes';
@@ -14,10 +15,13 @@ import type { Clip, Still, Take } from './takes/types';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PAGE = { width: 1280, height: 800 };
-const USAGE = `Usage: npm run readme:film -- (--url URL | --serve dev) take NAME...      records takes
-       npm run readme:film -- (--url URL | --serve dev) rehearse NAME...  plays takes with a picture at each mark
-       npm run readme:film -- cut NAME...                                cuts clips from recorded takes
-       npm run readme:film -- (--url URL | --serve dev) still NAME...     takes still pictures
+/** The opening: an .svg for the README, and a take of that name for the video. */
+const INTRO = 'intro';
+const USAGE = `Usage: npm run readme:film -- (--url URL | --serve dev) all                films all of it and cuts all of it; goes on when a part fails
+       npm run readme:film -- (--url URL | --serve dev) take NAME...       films takes
+       npm run readme:film -- (--url URL | --serve dev) rehearse NAME...   plays takes with a picture at each mark
+       npm run readme:film -- (--url URL | --serve dev) still NAME...      takes still pictures
+       npm run readme:film -- cut NAME...                                 cuts clips from filmed takes; "${INTRO}" makes the opening
   --glance      cut: only the contact sheet, in a few seconds
   --part 12-20  cut: only these seconds, beside the contact sheet
   --out DIR     working folder (default .tmp/readme-film); a cut leaves sheet.jpg, moments of the clip, in its cut/NAME
@@ -26,63 +30,71 @@ Takes: ${Object.keys(TAKES).join(', ')}
 Clips: ${Object.keys(CLIPS).join(', ')}
 Stills: ${Object.keys(STILLS).join(', ')}`;
 
-const even = (value: number): number => Math.round(value / 2) * 2;
+interface Folders { readonly out: string; readonly media: string }
 
-async function recordTake(name: string, take: Take, url: string, out: string, rehearse: boolean): Promise<boolean> {
-  const dir = join(out, name);
+const even = (value: number): number => Math.round(value / 2) * 2;
+const framesOf = (out: string, take: string): string => join(out, take, 'frames');
+const isThere = (path: string): Promise<boolean> => access(path).then(() => true, () => false);
+
+function ffmpeg(args: readonly string[]): void {
+  const run = spawnSync(process.env.FFMPEG ?? 'ffmpeg', ['-v', 'error', '-y', ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
+  if (run.status !== 0) throw new Error(`ffmpeg failed (${String(run.error ?? run.status)}). FFMPEG names the program to use.`);
+}
+
+/** Plays one piece of work on a fresh stage and says what makes it unusable. */
+async function onStage(options: Parameters<typeof Stage.open>[0], failed: string, work: (stage: Stage) => Promise<void>): Promise<string[]> {
+  const stage = await Stage.open(options);
+  const problems: string[] = [];
+  try {
+    await work(stage);
+  } catch (error) {
+    problems.push(String(error));
+    await stage.shot(failed).catch(() => undefined);
+  }
+  return [...problems, ...(await stage.close())];
+}
+
+/** A take is filmed beside the one that is there and takes its place only when it is usable. */
+async function recordTake(name: string, take: Take, url: string, { out }: Folders, rehearse: boolean): Promise<string> {
+  const dir = join(out, rehearse ? 'rehearsals' : 'filming', name);
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
-  const stage = await Stage.open({ url, outDir: dir, scheme: take.scheme, ...PAGE, models: take.models, rehearse });
-  let failure: string | null = null;
-  try {
+  const problems = await onStage({ url, outDir: dir, scheme: take.scheme, ...PAGE, models: take.models, rehearse }, 'failed', async (stage) => {
     await take.prepare(stage);
     await stage.record();
     await take.play(stage);
     await stage.stop();
-  } catch (error) {
-    failure = String(error);
-    await stage.shot('failed').catch(() => undefined);
-  }
-  const problems = [...(failure === null ? [] : [failure]), ...(await stage.close())];
-  console.log(problems.length === 0 ? `${name}: ${rehearse ? 'played' : 'recorded'}` : `${name}: not usable\n  ${problems.join('\n  ')}`);
-  return problems.length === 0;
+  });
+  if (problems.length > 0) throw new Error(`${problems.join('\n  ')}\n  See ${dir}.`);
+  if (rehearse) return `played; look at ${dir}`;
+  await rm(join(out, name), { recursive: true, force: true });
+  await rename(dir, join(out, name));
+  const { marks } = await readTake(out, name);
+  return `filmed, ${(marks.at(-1)!.t - marks[0]!.t).toFixed(1)} s`;
 }
 
-function ffmpeg(args: readonly string[]): void {
-  const run = spawnSync(process.env.FFMPEG ?? 'ffmpeg', ['-v', 'error', '-y', ...args], { stdio: 'inherit' });
-  if (run.status !== 0) throw new Error(`ffmpeg failed (${String(run.error ?? run.status)}). FFMPEG names the program to use.`);
-}
-
-async function takeStill(name: string, still: Still, url: string, out: string, media: string): Promise<boolean> {
+async function takeStill(name: string, still: Still, url: string, { out, media }: Folders): Promise<string> {
   const dir = join(out, 'stills');
   await mkdir(dir, { recursive: true });
-  const stage = await Stage.open({ url, outDir: dir, scheme: 'dark', ...PAGE, models: still.models });
   const picture = join(dir, `${name}.png`);
-  let failure: string | null = null;
-  try {
+  const problems = await onStage({ url, outDir: dir, scheme: 'dark', ...PAGE, models: still.models }, `${name}-failed`, async (stage) => {
     await still.prepare(stage);
     await stage.still(picture);
-  } catch (error) {
-    failure = String(error);
-    await stage.shot(`${name}-failed`).catch(() => undefined);
-  }
-  const problems = [...(failure === null ? [] : [failure]), ...(await stage.close())];
-  if (problems.length === 0) ffmpeg(['-i', picture, '-q:v', '3', join(media, still.file)]);
-  console.log(problems.length === 0 ? `${name}: ${join(media, still.file)}` : `${name}: not usable\n  ${problems.join('\n  ')}`);
-  return problems.length === 0;
+  });
+  if (problems.length > 0) throw new Error(`${problems.join('\n  ')}\n  See ${dir}.`);
+  ffmpeg(['-i', picture, '-q:v', '3', join(media, still.file)]);
+  return join(media, still.file);
 }
 
-async function loadTakes(out: string, segments: readonly Segment[]): Promise<Record<string, TakeFrames>> {
-  const names = new Set(segments.map((segment) => segment.take));
-  return Object.fromEntries(await Promise.all([...names].map(async (name) => {
-    const dir = join(out, name, 'frames');
-    const recorded = JSON.parse(await readFile(join(dir, 'frames.json'), 'utf8')) as Omit<TakeFrames, 'dir'>;
-    return [name, { ...recorded, dir }] as const;
-  })));
+async function readTake(out: string, name: string): Promise<TakeFrames> {
+  const dir = framesOf(out, name);
+  return { ...(JSON.parse(await readFile(join(dir, 'frames.json'), 'utf8')) as Omit<TakeFrames, 'dir'>), dir };
 }
 
-async function cutClip(name: string, clip: Clip, out: string, media: string, only?: Reel['only']): Promise<void> {
-  const timeline = planCut(await loadTakes(out, clip.segments), clip.segments, clip.travels ?? false);
+async function cutClip(name: string, clip: Clip, { out, media }: Folders, only?: Reel['only']): Promise<string> {
+  const names = [...new Set(clip.segments.map((segment) => segment.take))];
+  const takes = Object.fromEntries(await Promise.all(names.map(async (take) => [take, await readTake(out, take)] as const)));
+  const timeline = planCut(takes, clip.segments, clip.travels ?? false);
   const work = join(out, 'cut', name);
   await mkdir(work, { recursive: true });
   const target = only === undefined ? join(media, clip.file) : join(work, `part-${clip.file}`);
@@ -91,8 +103,48 @@ async function cutClip(name: string, clip: Clip, out: string, media: string, onl
     timeline, width: clip.width, height: even(clip.width * (clip.shape ?? PAGE.height / PAGE.width)), fps: clip.fps, page: PAGE, backdrop: clip.backdrop ?? false, travels: clip.travels ?? false,
     quality: clip.quality ?? 72, target, sheet: { path: sheet, count: clip.backdrop ? 24 : 12 }, only,
   });
-  if (only === 'sheet') { console.log(`${name}: ${timeline.seconds.toFixed(1)} s; look at ${sheet}`); return; }
-  console.log(`${name}: ${target}, ${timeline.seconds.toFixed(1)} s, ${((await stat(target)).size / 1024).toFixed(0)} kB; look at ${sheet}`);
+  const made = only === 'sheet' ? '' : `${target}, ${((await stat(target)).size / 1024).toFixed(0)} kB, `;
+  return `${made}${timeline.seconds.toFixed(1)} s in all; look at ${sheet}`;
+}
+
+async function makeOpening({ out, media }: Folders): Promise<string> {
+  const svg = join(media, `${INTRO}.svg`);
+  await makeIntro(out, svg);
+  await filmIntro(out, svg);
+  return `${svg}, ${((await stat(svg)).size / 1024).toFixed(0)} kB`;
+}
+
+/** Does one part, prints one line about it, and says whether it went well. */
+async function part(name: string, work: () => Promise<string>, whole: boolean): Promise<boolean> {
+  try {
+    console.log(`${name}: ${await work()}`);
+    return true;
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    console.log(`${name}: failed. ${whole ? text : text.split('\n', 1)[0]!.slice(0, 300)}`);
+    return false;
+  }
+}
+
+/** Everything. What the video and the README's first clip show is filmed first, so a run that is broken off gives those. */
+async function filmAll(url: string, folders: Folders): Promise<string[]> {
+  const failed: string[] = [];
+  const run = async (name: string, work: () => Promise<string>): Promise<void> => { if (!(await part(name, work, false))) failed.push(name); };
+  const wanted = ['showcase', 'hero', ...Object.keys(CLIPS)].flatMap((name) => CLIPS[name]!.segments.map((segment) => segment.take));
+  for (const name of new Set([...wanted, ...Object.keys(TAKES)])) {
+    const take = TAKES[name];
+    if (take?.off !== undefined) console.log(`${name}: left out, because ${take.off}`);
+    else if (take) await run(name, () => recordTake(name, take, url, folders, false));
+  }
+  for (const [name, still] of Object.entries(STILLS)) await run(`still ${name}`, () => takeStill(name, still, url, folders));
+  await run(INTRO, () => makeOpening(folders));
+  for (const [name, clip] of Object.entries(CLIPS)) {
+    const missing = [] as string[];
+    for (const take of new Set(clip.segments.map((segment) => segment.take))) if (!(await isThere(join(framesOf(folders.out, take), 'frames.json')))) missing.push(take);
+    if (missing.length > 0) console.log(`clip ${name}: left out, because these takes are not filmed: ${missing.join(', ')}`);
+    else await run(`clip ${name}`, () => cutClip(name, clip, folders));
+  }
+  return failed;
 }
 
 async function main(): Promise<number> {
@@ -103,38 +155,36 @@ async function main(): Promise<number> {
       glance: { type: 'boolean', default: false }, part: { type: 'string' },
     },
   });
-  const [action, ...names] = positionals;
-  const out = resolve(ROOT, values.out);
-  const media = resolve(ROOT, values.media);
-  const known: Readonly<Record<string, unknown>> = action === 'take' || action === 'rehearse' ? TAKES : action === 'still' ? STILLS : CLIPS;
-  if (!['take', 'rehearse', 'cut', 'still'].includes(action ?? '') || names.length === 0 || names.some((name) => !(name in known))) {
+  const [action = '', ...names] = positionals;
+  const known: Readonly<Record<string, Readonly<Record<string, unknown>>>> = { all: {}, take: TAKES, rehearse: TAKES, still: STILLS, cut: { ...CLIPS, [INTRO]: true } };
+  const usable = known[action] !== undefined && (action === 'all') === (names.length === 0) && names.every((name) => name in known[action]!);
+  const filming = action !== 'cut';
+  if (!usable || (filming && (values.url === undefined) === (values.serve !== 'dev'))) {
     console.error(USAGE);
     return 2;
   }
-  if (action === 'cut') {
+  const folders: Folders = { out: resolve(ROOT, values.out), media: resolve(ROOT, values.media) };
+  await mkdir(folders.media, { recursive: true });
+  // Better now than after a quarter of an hour of filming.
+  if (action !== 'take' && action !== 'rehearse') ffmpeg(['-version']);
+  const failed: string[] = [];
+  const run = async (name: string, work: () => Promise<string>): Promise<void> => { if (!(await part(name, work, true))) failed.push(name); };
+  if (!filming) {
     const [from, to] = (values.part ?? '').split('-').map(Number);
-    for (const name of names) await cutClip(name, CLIPS[name]!, out, media, values.glance ? 'sheet' : to === undefined ? undefined : [from!, to]);
-    return 0;
-  }
-  if ((values.url === undefined) === (values.serve !== 'dev')) {
-    console.error(USAGE);
-    return 2;
+    for (const name of names) await run(name, () => (name === INTRO ? makeOpening(folders) : cutClip(name, CLIPS[name]!, folders, values.glance ? 'sheet' : to === undefined ? undefined : [from!, to])));
+    return failed.length === 0 ? 0 : 1;
   }
   if (values.url !== undefined) requireDriveUrl(values.url);
   const server = values.url === undefined ? await startDevServer(ROOT) : null;
+  const url = values.url ?? server!.url;
   try {
-    let usable = true;
-    const url = values.url ?? server!.url;
-    for (const name of names) {
-      const done = action === 'still'
-        ? await takeStill(name, STILLS[name]!, url, out, media)
-        : await recordTake(name, TAKES[name]!, url, out, action === 'rehearse');
-      usable = done && usable;
-    }
-    return usable ? 0 : 1;
+    if (action === 'all') failed.push(...await filmAll(url, folders));
+    for (const name of names) await run(name, () => (action === 'still' ? takeStill(name, STILLS[name]!, url, folders) : recordTake(name, TAKES[name]!, url, folders, action === 'rehearse')));
   } finally {
     await server?.stop();
   }
+  if (failed.length > 0) console.log(`Failed: ${failed.join(', ')}`);
+  return failed.length === 0 ? 0 : 1;
 }
 
 process.exitCode = await main();

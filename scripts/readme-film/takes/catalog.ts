@@ -8,6 +8,7 @@ const background = (s: Stage, name: string) => s.role('radio', name).or(s.role('
 const catalogue: Take = {
   scheme: 'dark',
   models: true,
+  off: 'the suggested look holds back most of the demo photos',
   prepare: async (s) => {
     await s.photoProject({ name: 'Spring collection', photos: PRODUCTS });
     await suggestedLookReady(s);
