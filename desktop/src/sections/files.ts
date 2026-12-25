@@ -6,7 +6,9 @@
 //   extension, and is read once, size-capped, from an `O_NONBLOCK` descriptor whose `fstat` is checked
 //   again. Only `{name, bytes}` is kept, in a queue the renderer drains with `files.takeOpened`; a
 //   `files.opened {count}` event says there is something to take. The renderer never sees a path, and
-//   opening a file grants nothing else: no folder grant, no watch, no sibling read.
+//   opening a file grants nothing else: no folder grant, no watch, no sibling read. A file that is refused is named in a sheet.
+// - `reopen` and `keepOpened`: a file opened this way can be opened again by its name while Recents lists it (openedPaths.ts).
+// - `share`: the person's own finished picture goes to a private folder as below, and macOS shows its Share menu for it.
 // - `dragOut`: the person's own export bytes go to a private `mkdtemp` folder (mode 0700, a random name,
 //   the file mode 0600) and `webContents.startDrag` starts the native drag. The folder is removed when
 //   the app quits (and stale ones from a crashed run are swept at start). Nothing leaves the device.
@@ -15,7 +17,8 @@
 //   `will-download` too and records each download's save path when it completes. The renderer names a
 //   file by its name only; main reveals the newest recorded path with that name, waiting a moment for a
 //   download of that name still in progress, and answers `not-found` for anything else. A path from
-//   the renderer is never accepted, and the list holds only this run's completed downloads.
+//   the renderer is never accepted, and the list holds only this run's completed downloads. A name no download has
+//   is looked for among the files opened from Finder.
 //
 // A refusal never carries a path or an error text: an unreadable, oversized, special or unsupported file
 // is skipped, and the queue and the reply stay within the contract's counts and byte cap.
@@ -25,7 +28,7 @@ import * as nodeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, nativeImage, session, shell } from 'electron';
+import { app, dialog, nativeImage, session, shell, ShareMenu, type BrowserWindow } from 'electron';
 
 import {
   DESKTOP_MAX_OPENED_FILES,
@@ -34,12 +37,13 @@ import {
   type DesktopNamedFile,
 } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
+import { hasOpenableExtension } from '../openableFiles';
+import { createOpenedPaths } from '../openedPaths';
 
 /** The `app` event main emits with an array of absolute paths (kept equal to main.ts's constant by a test). */
 export const OPEN_PATHS_EVENT = 'gimpshop-open-paths';
-
-/** Extensions the packaged app declares and this section accepts, lower case, no dot. */
-export const OPENABLE_EXTENSIONS: readonly string[] = Object.freeze(['jpg', 'jpeg', 'png', 'webp', 'tif', 'tiff', 'heic', 'heif', 'psd']);
+/** The `app` event main emits with one `{ name, bytes }` picture from the clipboard. */
+export const OPEN_PICTURE_EVENT = 'gimpshop-open-picture';
 
 /** Most bytes one opened file may have. */
 export const MAX_OPENED_FILE_BYTES = DESKTOP_MAX_TRANSFER_BYTES;
@@ -51,6 +55,12 @@ const STALE_DRAG_OUT_MS = 60 * 60_000;
 export interface FilesDeps {
   /** Subscribes to the paths main hands over; returns an unsubscribe. */
   readonly onOpenPaths: (listener: (paths: readonly string[]) => void) => () => void;
+  /** Subscribes to pictures main took from the clipboard; returns an unsubscribe. */
+  readonly onOpenPicture: (listener: (picture: DesktopNamedFile) => void) => () => void;
+  /** Says which files could not be opened. */
+  readonly tellRefused: (names: readonly string[]) => void;
+  /** Shows the system's Share menu for one file; false when there is no window for it. */
+  readonly showShare: (file: string) => boolean;
   /** Starts the native drag of one file; false when the window cannot start it. */
   readonly startDrag: (file: string, bytes: Uint8Array) => boolean;
   /** The folder drag-out folders are made in. */
@@ -150,11 +160,6 @@ export function createSavedDownloads(deps: Pick<RevealDeps, 'fileExists' | 'reve
   return { track, find, clear };
 }
 
-export function hasOpenableExtension(name: string): boolean {
-  const dot = name.lastIndexOf('.');
-  return dot > 0 && OPENABLE_EXTENSIONS.includes(name.slice(dot + 1).toLowerCase());
-}
-
 /** Reads one path the OS handed over: a regular, image-named, size-capped file, else null. Never throws. */
 export async function readOpenedFile(path: string, maxBytes: number): Promise<DesktopNamedFile | null> {
   if (typeof path !== 'string' || !nodePath.isAbsolute(path)) return null;
@@ -202,6 +207,22 @@ function realDeps(context: SectionContext): FilesDeps & RevealDeps {
       app.on(OPEN_PATHS_EVENT as never, wrapped as never);
       return () => { app.removeListener(OPEN_PATHS_EVENT as never, wrapped as never); };
     },
+    onOpenPicture: (listener) => {
+      const wrapped = (picture: DesktopNamedFile) => { listener(picture); };
+      app.on(OPEN_PICTURE_EVENT as never, wrapped as never);
+      return () => { app.removeListener(OPEN_PICTURE_EVENT as never, wrapped as never); };
+    },
+    tellRefused: (names) => {
+      const window = context.getWindow();
+      if (window === null || window.isDestroyed()) return;
+      void dialog.showMessageBox(window as unknown as BrowserWindow, { type: 'info', buttons: ['OK'], ...refusedFilesMessage(names) }).catch(() => undefined);
+    },
+    showShare: (file) => {
+      const window = context.getWindow();
+      if (window === null || window.isDestroyed()) return false;
+      new ShareMenu({ filePaths: [file] }).popup({ window: window as unknown as BrowserWindow });
+      return true;
+    },
     startDrag: (file, bytes) => {
       const window = context.getWindow() as unknown as { webContents?: { startDrag?: (item: { file: string; icon: unknown }) => void } } | null;
       if (typeof window?.webContents?.startDrag !== 'function') return false;
@@ -216,6 +237,17 @@ function realDeps(context: SectionContext): FilesDeps & RevealDeps {
   };
 }
 
+const MOST_NAMED = 3;
+
+export function refusedFilesMessage(names: readonly string[]): { readonly message: string; readonly detail: string } {
+  const shown = names.slice(0, MOST_NAMED).map(name => `“${name}”`).join(', ');
+  const more = names.length - MOST_NAMED;
+  return {
+    message: `${shown}${more > 0 ? ` and ${String(more)} more` : ''} couldn’t be opened`,
+    detail: 'The file may be missing, empty, too large, or of a kind GIMPshop doesn’t open.',
+  };
+}
+
 export function createSection(context: SectionContext, injected?: Partial<FilesDeps & RevealDeps>): DesktopSection {
   const deps: FilesDeps & RevealDeps = { ...realDeps(context), ...injected };
   const savedDownloads = createSavedDownloads(deps);
@@ -226,16 +258,25 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
   let unsubscribe = null as (() => void) | null;
   let chain = Promise.resolve();
 
+  const opened = createOpenedPaths(nodePath.join(context.userDataPath ?? deps.tempRoot(), 'opened-files.json'), deps.fileExists);
+
+  const enqueue = (file: DesktopNamedFile): boolean => {
+    if (queue.length >= DESKTOP_MAX_OPENED_FILES || queuedBytes + file.bytes.byteLength > DESKTOP_MAX_TRANSFER_BYTES) return false;
+    queue.push(file);
+    queuedBytes += file.bytes.byteLength;
+    return true;
+  };
   const accept = async (paths: readonly string[]): Promise<void> => {
     let added = 0;
-    for (const path of paths.slice(0, DESKTOP_MAX_OPENED_FILES)) {
-      if (queue.length >= DESKTOP_MAX_OPENED_FILES) break;
-      const file = await readOpenedFile(path, deps.maxFileBytes);
-      if (file === null || queuedBytes + file.bytes.byteLength > DESKTOP_MAX_TRANSFER_BYTES) continue;
-      queue.push(file);
-      queuedBytes += file.bytes.byteLength;
+    const refused: string[] = [];
+    for (const path of paths) {
+      const file = queue.length < DESKTOP_MAX_OPENED_FILES ? await readOpenedFile(path, deps.maxFileBytes) : null;
+      if (file === null || !enqueue(file)) { refused.push(nodePath.basename(path)); continue; }
+      // By the file's own name, which a link may not share.
+      try { opened.remember(realpathSync(path)); } catch { /* Gone since it was read: open now, and not again. */ }
       added += 1;
     }
+    if (refused.length > 0) deps.tellRefused(refused);
     if (added > 0) context.emit('files.opened', { count: Math.min(queue.length, DESKTOP_MAX_OPENED_FILES) });
   };
 
@@ -244,6 +285,15 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
       try { rmSync(folder, { recursive: true, force: true }); } catch { /* A leftover private temp folder. */ }
     }
     dragFolders.clear();
+  };
+
+  /** The person's own bytes as a file of this name in a private folder, removed when the app quits. */
+  const writePrivately = ({ name, bytes }: DesktopNamedFile): string => {
+    const folder = mkdtempSync(nodePath.join(deps.tempRoot(), DRAG_OUT_PREFIX));
+    dragFolders.add(folder);
+    const file = nodePath.join(folder, name);
+    writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' });
+    return realpathSync(file);
   };
 
   const sweepStale = (): void => {
@@ -273,8 +323,8 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
         return { files };
       },
       'files.reveal': async ({ name }) => {
-        const path = await savedDownloads.find(name);
-        if (path === null) throw new DesktopSectionError('not-found');
+        const path = await savedDownloads.find(name) ?? opened.find(name);
+        if (path === null || !deps.fileExists(path)) throw new DesktopSectionError('not-found');
         try {
           deps.showItemInFolder(path);
         } catch {
@@ -282,14 +332,25 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
         }
         return null;
       },
-      'files.dragOut': ({ name, bytes }) => {
-        let folder = null as string | null;
+      'files.reopen': ({ name }) => {
+        const path = opened.find(name);
+        if (path === null || !deps.fileExists(path)) throw new DesktopSectionError('not-found');
+        chain = chain.then(() => accept([path])).catch(() => undefined);
+        return null;
+      },
+      'files.keepOpened': ({ names }) => ({ names: opened.keep(names) }),
+      'files.share': (picture) => {
         try {
-          folder = mkdtempSync(nodePath.join(deps.tempRoot(), DRAG_OUT_PREFIX));
-          dragFolders.add(folder);
-          const file = nodePath.join(folder, name);
-          writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' });
-          if (!deps.startDrag(realpathSync(file), bytes)) throw new DesktopSectionError('unavailable');
+          if (!deps.showShare(writePrivately(picture))) throw new DesktopSectionError('unavailable');
+          return null;
+        } catch (error) {
+          if (error instanceof DesktopSectionError) throw error;
+          throw new DesktopSectionError('unavailable');
+        }
+      },
+      'files.dragOut': ({ name, bytes }) => {
+        try {
+          if (!deps.startDrag(writePrivately({ name, bytes }), bytes)) throw new DesktopSectionError('unavailable');
           return null;
         } catch (error) {
           if (error instanceof DesktopSectionError) throw error;
@@ -300,7 +361,12 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
     start: () => {
       sweepStale();
       try { stopDownloads = deps.onDownload(item => { savedDownloads.track(item); }); } catch { stopDownloads = null; }
-      unsubscribe = deps.onOpenPaths((paths) => { chain = chain.then(() => accept(paths)).catch(() => undefined); });
+      const stopPaths = deps.onOpenPaths((paths) => { chain = chain.then(() => accept(paths)).catch(() => undefined); });
+      const stopPictures = deps.onOpenPicture((picture) => {
+        if (enqueue(picture)) context.emit('files.opened', { count: queue.length });
+        else deps.tellRefused([picture.name]);
+      });
+      unsubscribe = () => { stopPaths(); stopPictures(); };
     },
     stop: async () => {
       unsubscribe?.();

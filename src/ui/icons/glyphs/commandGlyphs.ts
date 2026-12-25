@@ -52,6 +52,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
 
   'editor.layer.new-layer': g.NewLayer,
   'editor.layer.new-group': g.NewGroup,
+  'editor.layer.add-badge': g.Badge,
   'editor.layer.add-text-layer': g.NewText,
   'editor.layer.duplicate-layer': g.DuplicateLayer,
   'editor.layer.layer-via-copy': g.SelectionToLayer,

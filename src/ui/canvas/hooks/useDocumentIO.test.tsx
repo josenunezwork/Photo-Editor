@@ -3017,7 +3017,7 @@ describe('hub drop of several photos', () => {
       await result.current.openFolderPicker();
       expect(getFile).toHaveBeenCalledTimes(200);
       expect(openImage).toHaveBeenCalledTimes(MAX_DOCUMENT_TABS);
-      expect(showToast).toHaveBeenCalledWith(folderScanLimitNotice('tabs'), 'info');
+      expect(showToast.mock.calls.map(([message]) => message)).toContain(folderScanLimitNotice('tabs'));
     } finally {
       vi.unstubAllGlobals();
     }

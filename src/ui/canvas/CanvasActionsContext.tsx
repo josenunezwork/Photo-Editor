@@ -4,6 +4,7 @@ import type { AskSetFullSizeApplyRequest } from '@/ui/canvas/agent/partner/askSe
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
 import type { CollectionIndividualSourceRequest, OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
 import type { CollectionLearningSourceRequest, OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
+import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { RefinementKind } from '@/lib/selection/refinementMask';
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
 import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
@@ -44,6 +45,7 @@ import type { LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import type { LayerPhotographicMergeActions } from '@/lib/layer/layerPhotographicMergeContract';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
+import type { Command } from '@/state/history';
 import type { MaskFill, NewDocumentFill } from '@/model/EditorValueTypes';
 import type { TextContent } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
@@ -278,6 +280,12 @@ export interface CanvasActions extends AutomationCanvasActions {
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
   /** Human-only local previews; absent from the closed automation command surface. */
   prepareAskSetPaging?: () => Promise<void>;
+  /** Two Up only: loads the second photo before it is asked for, when both fit in memory. */
+  loadDocumentTabAhead?: (tabId: string) => Promise<void>;
+  /** Keeps the text being typed on the photo, as a click elsewhere does, before a person goes to another photo. */
+  applyOpenText?: () => void;
+  /** The photo as the canvas shows it now, at screen resolution and in the same turn. Null when it cannot draw. */
+  copyShownPhoto?: () => HTMLCanvasElement | null;
   /** Small pictures of one open photo, in any tab, as each of `versions` would look. */
   drawPhotoVersions?: (versions: readonly Document[], longEdge: number) => Promise<readonly ReadbackPixels[] | null>;
   /** Draws the tab pictures again of photos that changed without being on screen. */
@@ -299,7 +307,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Human-only fresh checkpoint review; absent from AutomationCanvasActions. */
   reviewRecoveryCheckpoints?: () => void;
   startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, refit?: boolean, drawHorizon?: boolean) => boolean;
-  editActiveTextOnCanvas?: (documentId: string, layerId: string) => boolean;
+  /** `placedBy` is the step that just added this text with its shape; see `InlineTextEditState`. */
+  editActiveTextOnCanvas?: (documentId: string, layerId: string, placedBy?: Command) => boolean;
   hasInlineTextDraft?: (documentId: string) => boolean;
   /** Live style of an open inline text draft; human-only, absent from AutomationCanvasActions. */
   inlineTextStyle?: TextContent | null;
@@ -310,6 +319,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   setInlineTextReadable?: (readable: ReadableText | null) => void;
   /** Shows a choice on the open draft without making it; null puts the draft back. */
   previewInlineTextStyle?: (preview: InlineTextPreview | null) => void;
+  /** Applies the open text; false when it could not be, which has said why. True without one. */
+  finishInlineText?: () => boolean;
   /** Hands keyboard focus back to the open inline text draft; no-op without one. */
   focusInlineText?: () => void;
   openFilePicker: () => Promise<void>;
@@ -342,6 +353,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   openFileByMode: (file: File, mode: 'open' | 'place', options?: OpenImageFileOptions, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   /** Open every supported file in the list into its own document tab, stopping at the residency cap. */
   openFileList: (files: File[], options?: OpenFileListOptions, handles?: readonly (FileSystemFileHandle | null)[]) => Promise<void>;
+  /** Reopens a file Recents lists, as the hub does; it asks for the file when nothing remembers where it was. */
+  openRecentEntry?: (entry: RecentFileEntry) => Promise<void>;
   /** Import a folder of supported images (File System Access), falling back to the multi-file picker. */
   openFolderPicker: () => Promise<void>;
   /** Hydrate an already-constructed document (resources uploaded by the caller) into a new tab. */
@@ -589,6 +602,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts?: boolean) => unknown | Promise<unknown>;
   /** Keeps the subject of the photo a person sees, whichever layer is selected. */
   openBackgroundReplacement: () => void;
+  /** Opens the selection for mending by brush on the photo. */
+  mendSelection: () => void;
   /** Masks the photo when the selected layer shows nothing a mask could hide, and names it; false leaves it to the selected layer. Use `addMaskWhereItShows`. */
   maskPhotoInstead: (fill: MaskFill) => Promise<boolean>;
   addContactShadow: () => Promise<void>;

@@ -136,6 +136,8 @@ describe('GPU Quick Mask present path (uMaskView == 3)', () => {
         LINEAR: 2,
         FRAMEBUFFER: 3,
         COLOR_BUFFER_BIT: 4,
+        NO_ERROR: 0,
+        getError: () => 0,
         bindFramebuffer: vi.fn(),
         viewport: vi.fn(),
         clearColor: vi.fn(),

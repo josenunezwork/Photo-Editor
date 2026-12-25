@@ -17,7 +17,8 @@ export function steppedDraft(interaction: CanvasInteraction): SteppedDraft | nul
 const verticesOf = (draft: SteppedDraft): readonly PointShape[] => draft.type === 'lasso' ? draft.points : draft.anchors;
 
 function draftWithoutLastStep(draft: SteppedDraft): SteppedDraft | null {
-  if (verticesOf(draft).length <= 1) return null;
+  // A path taken up again is given up before any of its older points go.
+  if (verticesOf(draft).length <= (draft.type === 'pen' && draft.continues ? draft.continues.startCount : 1)) return null;
   if (draft.type === 'lasso') return { ...draft, points: draft.points.slice(0, -1) };
   if (draft.type === 'pen') return { ...draft, anchors: draft.anchors.slice(0, -1), drag: undefined };
   return { ...draft, anchors: draft.anchors.slice(0, -1), segments: draft.segments.slice(0, -1), livePath: [], livePathFallback: false };

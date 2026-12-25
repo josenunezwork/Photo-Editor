@@ -132,7 +132,10 @@ import { retryableSurface } from './LazySurfaceBoundary';
 import { TextStyleMenu } from './TextStyleMenu';
 import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
+import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
+import { Badge } from '@/ui/icons/glyphs/badge';
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
+import { MoveSetSize } from './MoveSetPosition';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
@@ -238,7 +241,7 @@ export function ToolOptionsBar() {
   const showsPaintBlendMode = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil');
   const showsSymmetry = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
   // The shared frame's fields say what a group or multi-selection needs said.
-  const transformsSet = activeTool === 'transform' && layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null;
+  const transformsSet = (activeTool === 'transform' || activeTool === 'move') && layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null;
   const geometryGuideText = transformsSet ? null : geometryToolGuideText(activeTool, activeLayer);
   const [layerEdit] = useState(createOneStepLayerEdit);
   // The shape in its frame is what the paint, width and radius here show and change, and the next shape follows it. A
@@ -1115,6 +1118,7 @@ export function ToolOptionsBar() {
           position, so only the size is left, as a quiet label (Transform has
           W and H fields, so it needs none); otherwise the
           pill says why they cannot. The tooltip keeps the whole sentence. */}
+      {activeTool === 'move' && transformsSet ? <MoveSetSize /> : null}
       {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? activeTool === 'transform' ? null : (
         <Tooltip content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText} side="bottom">
           <span className="flex shrink-0 items-center gap-2">
@@ -1285,6 +1289,9 @@ export function ToolOptionsBar() {
               onValueChange={(value) => updateToolOptions(shapeListOptions(value))}
               value={shapeListChoice(options)}
             />
+          ) : null}
+          {activeTool === 'shape' && document ? (
+            <GlyphAction detail={toolOptionsBarCopy.badges.detail} glyph={Badge} label={toolOptionsBarCopy.badges.label} onPress={() => useBadgePanelStore.getState().setOpen(true)} />
           ) : null}
           {activeTool === 'shape' && shapeKindUsesSides(options.shapeKind) ? (
             <SliderField

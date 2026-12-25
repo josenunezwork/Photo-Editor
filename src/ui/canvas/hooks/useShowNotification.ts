@@ -2,10 +2,11 @@ import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import {
-  appendActiveNotification, appendNotificationHistory, conditionNotificationPolicy, endFailuresOf, NOTICE_KINDS, notificationWasUndone, operationNotificationPolicy,
+  appendActiveNotification, appendNotificationHistory, conditionNotificationPolicy, endFailuresOf, graphicsMemoryPolicy, NOTICE_KINDS, notificationWasUndone, operationNotificationPolicy,
   snapshotNotificationDetails, type EditorNotification, type ShowNotification,
 } from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
+import { graphicsRefusalIsNew, isGraphicsMemorySentence } from '@/state/graphicsMemoryNotice';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 
 type SetNotices = Dispatch<SetStateAction<EditorNotification[]>>;
@@ -13,10 +14,15 @@ type SetNotices = Dispatch<SetStateAction<EditorNotification[]>>;
 /** The editor's one way to show a notice. Without a policy, or with only its name, a notice belongs to `documentId`. */
 export function useShowNotification(documentId: string | null, setToasts: SetNotices, setHistory: SetNotices): ShowNotification {
   const lastId = useRef(0);
-  return useCallback((message, tone = 'info', action, details, policy) => {
+  return useCallback((message, saidTone = 'info', action, details, policy) => {
+    const noGraphicsMemory = isGraphicsMemorySentence(message);
+    // The same refusal again keeps its card up, or brings it back, without a second line in the list.
+    const isRepeat = noGraphicsMemory && !graphicsRefusalIsNew(message);
     lastId.current += 1;
-    const resolvedPolicy = typeof policy === 'string' ? conditionNotificationPolicy(documentId, policy)
+    const tone = noGraphicsMemory ? 'refused' : saidTone;
+    const ownPolicy = typeof policy === 'string' ? conditionNotificationPolicy(documentId, policy)
       : policy ?? operationNotificationPolicy(documentId, tone);
+    const resolvedPolicy = noGraphicsMemory ? graphicsMemoryPolicy(ownPolicy.subject) : ownPolicy;
     const notification: EditorNotification = {
       ...(action ? { action } : {}), createdAt: Date.now(), id: lastId.current, message, tone, ...resolvedPolicy,
       ...(details?.length ? { details: snapshotNotificationDetails(details) } : {}),
@@ -28,9 +34,9 @@ export function useShowNotification(documentId: string | null, setToasts: SetNot
     }
     if (notification.operation) setToasts((current) => endFailuresOf(current, notification));
     if (!notification.quiet && !notificationWasUndone(notification, useEditorStore.getState().history.redoStack)) {
-      setToasts((current) => appendActiveNotification(current, notification));
+      setToasts((current) => isRepeat && current.some((item) => item.replaceKey === notification.replaceKey) ? current : appendActiveNotification(current, notification));
     }
-    setHistory((current) => appendNotificationHistory(current, notification));
+    if (!isRepeat) setHistory((current) => appendNotificationHistory(current, notification));
     // Timed notices expire inside NotificationCenter, which pauses them under the pointer or focus.
   }, [documentId, setHistory, setToasts]);
 }

@@ -4,16 +4,17 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome } from '@/lib/layer/layerPhotographicMergeContract';
-import type { ActiveEditTarget, LayerResourceBridge } from '@/state/editorStore';
+import type { ActiveEditTarget, EditorState, LayerResourceBridge } from '@/state/editorStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, RADIX_FOCUS_GUARD_SELECTOR } from '@/lib/shell/focusLayer';
 import type { LayerPhotographicMergeReview } from '@/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewModel';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as COPY } from './layerPhotographicMergeWorkflowCopy';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 
 type Context = ReturnType<typeof useEditorStore.getState>;
 type Module = typeof import('@/ui/panels/layer-photographic-merge-lazy/LayerPhotographicMergeWorkspace');
-export type LayerPhotographicMergePhase = 'loading' | 'ready' | 'running' | 'confirmed' | 'refused' | 'retired' | 'unconfirmed';
+export type LayerPhotographicMergePhase = 'loading' | 'ready' | 'running' | 'refused' | 'retired' | 'unconfirmed';
 interface Owner {
   readonly document: WeakRef<Document>;
   readonly history: WeakRef<HistoryState>;
@@ -130,6 +131,7 @@ function visible(element: HTMLElement): boolean {
 /** One human visit owns weak native witnesses; the optional body retains detached photographic metadata. */
 export function useLayerPhotographicMergeWorkflow(panelRef: RefObject<HTMLDivElement>, filterKey: string,
   actions: (CanvasActions & Partial<LayerPhotographicMergeActions>) | null, displayedLayerIds: ReadonlySet<string>) {
+  const notify = actions?.showToast;
   const [presentation, setPresentation] = useState<Presentation | null>(null);
   const visitRef = useRef<Visit | null>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
@@ -228,6 +230,13 @@ export function useLayerPhotographicMergeWorkflow(panelRef: RefObject<HTMLDivEle
 
   const methodsCurrent = (visit: Visit) => actions?.captureLayerPhotographicMerge === visit.captureNative.deref()
     && actions?.runReviewedMultiLayerMerge === visit.runner;
+  // The work is seen in Layers: the box goes, and the notice carries Undo.
+  const settle = (visit: Visit, before: EditorState, message: string) => {
+    visit.consumed = true;
+    showDocumentEditSuccess(notify, message, before);
+    close();
+  };
+
   const observe = (visit: Visit, panel: HTMLDivElement) => {
     const dom = panel.ownerDocument;
     const canvas = dom.getElementById('canvas-workspace');
@@ -235,12 +244,13 @@ export function useLayerPhotographicMergeWorkflow(panelRef: RefObject<HTMLDivEle
     for (let node: HTMLElement | null = panel; node && node !== dom.body; node = node.parentElement) ancestors.push(node);
     const ownSurface = (surface: Element) => Boolean(visit.content?.deref() && surface.contains(visit.content.deref()!))
       || surface.contains(panel);
-    const livePresentation = () => dom.visibilityState === 'visible' && dom.hasFocus() && visible(panel)
+    const livePresentation = () => (visit.presented || dom.visibilityState === 'visible' && dom.hasFocus()) && visible(panel)
       && !PREVIEW_ATTRIBUTES.some((name) => canvas?.getAttribute(name) === 'true')
       && ancestors.every((node) => !node.hasAttribute('inert') && node.getAttribute('data-narrow-panel-sheet') !== 'closed')
       && [...dom.querySelectorAll(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)].every(ownSurface);
     const process = (records: MutationRecord[]) => {
-      if (visit.departed || visit.consumed) return;
+      // Landed: the new row resizes the panel, which is the merge's own doing and no departure.
+      if (visit.departed || visit.consumed || visit.publication) return;
       if (!livePresentation()) { retire(visit); return; }
       for (const record of records) {
         if (record.target === canvas && PREVIEW_ATTRIBUTES.includes(record.attributeName ?? '') && record.oldValue === 'true') { retire(visit); return; }
@@ -303,24 +313,26 @@ export function useLayerPhotographicMergeWorkflow(panelRef: RefObject<HTMLDivEle
         || target === visit.opener.deref() || target.matches(RADIX_FOCUS_GUARD_SELECTOR) || visit.content?.deref()?.contains(target))) return;
       retire(visit);
     };
-    const visibility = () => { if (dom.visibilityState !== 'visible') retire(visit); };
-    const leave = () => retire(visit);
+    // Once shown, another window leaves it as it is; the observers above still close it when the photo moves on.
+    const visibility = () => { if (!visit.presented && dom.visibilityState !== 'visible') retire(visit); };
+    const leave = () => { if (!visit.presented) retire(visit); };
+    const gone = () => retire(visit);
     const renderCanvas = canvas?.querySelector('canvas');
-    renderCanvas?.addEventListener('webglcontextlost', leave);
+    renderCanvas?.addEventListener('webglcontextlost', gone);
     dom.addEventListener('pointerdown', gesture, true);
     dom.addEventListener('keydown', gesture, true);
     dom.addEventListener('focusin', focus, true);
     dom.addEventListener('visibilitychange', visibility);
     dom.defaultView?.addEventListener('blur', leave);
-    dom.defaultView?.addEventListener('pagehide', leave);
+    dom.defaultView?.addEventListener('pagehide', gone);
     visit.dispose = () => {
-      unsubscribe(); observer.disconnect(); renderCanvas?.removeEventListener('webglcontextlost', leave);
+      unsubscribe(); observer.disconnect(); renderCanvas?.removeEventListener('webglcontextlost', gone);
       dom.removeEventListener('pointerdown', gesture, true);
       dom.removeEventListener('keydown', gesture, true);
       dom.removeEventListener('focusin', focus, true);
       dom.removeEventListener('visibilitychange', visibility);
       dom.defaultView?.removeEventListener('blur', leave);
-      dom.defaultView?.removeEventListener('pagehide', leave);
+      dom.defaultView?.removeEventListener('pagehide', gone);
       visit.dispose = () => undefined; visit.drain = () => undefined;
     };
     if (!livePresentation()) retire(visit);
@@ -406,6 +418,7 @@ export function useLayerPhotographicMergeWorkflow(panelRef: RefObject<HTMLDivEle
     const visit = admitted();
     if (!visit || !visit.binding || !visit.review || visit.review.reason || !visit.review.proposals[kind]) return;
     const binding = visit.binding;
+    const before = useEditorStore.getState();
     visit.running = true; visit.phase = 'running';
     publish(visit, COPY.busy);
     const isCurrent = () => {
@@ -432,8 +445,8 @@ export function useLayerPhotographicMergeWorkflow(panelRef: RefObject<HTMLDivEle
       let outcome = returned;
       try { if (returned.kind === 'confirmed' && !returned.isCurrent()) outcome = { kind: 'unconfirmed' }; }
       catch { outcome = { kind: 'unconfirmed' }; }
-      const message = outcome.kind === 'confirmed' ? COPY.confirmed(outcome.resultName, outcome.inputCount)
-        : outcome.kind === 'retired' ? COPY.retired : outcome.kind === 'unconfirmed' ? COPY.unconfirmed
+      if (outcome.kind === 'confirmed') { settle(visit, before, COPY.confirmed(outcome.resultName, outcome.inputCount)); return; }
+      const message = outcome.kind === 'retired' ? COPY.retired : outcome.kind === 'unconfirmed' ? COPY.unconfirmed
         : outcome.reason === 'selection' ? COPY.selectionResult : outcome.reason === 'memory' ? COPY.memoryResult
         : outcome.reason === 'load' ? COPY.loadResult : COPY.unavailableResult;
       finish(visit, outcome.kind, message);

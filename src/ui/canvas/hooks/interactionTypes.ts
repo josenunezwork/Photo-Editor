@@ -1,4 +1,5 @@
 import type { ReadableText } from '@/lib/text/readableText';
+import type { LayerCarry } from '@/ui/canvas/layerCarry';
 import type { LayerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { Compositor } from '@/engine/Compositor';
 import type { Command } from '@/state/history';
@@ -19,6 +20,7 @@ import type { ContentBox } from '@/lib/layer/layerContentBounds';
 import type { SnapGap, SnapLine } from '@/lib/layer/layerSnapLines';
 import type { PointShape, RectShape, Selection, SelectionBounds } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
+import type { PenContinuation } from '@/lib/vector/penOnPath';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import type { BrushSample, BrushStroke, StrokeCoverageStore } from '@/tools/paint/brush';
 import type { ConvolveKernel, ConvolveMode } from '@/tools/paint/convolve';
@@ -292,6 +294,8 @@ export interface MoveSession {
   marks?: MoveMarks;
   /** Whether the selection's outline goes along, read once at the first move. */
   carriesSelection?: boolean;
+  /** Set while the pointer is over another photo, which would then get a copy. */
+  carry?: LayerCarry;
 }
 
 /** What the overlay draws for a Move drag in flight. */
@@ -315,6 +319,8 @@ export interface LayerPickerState {
 export interface InlineTextEditState {
   newLayer?: Layer;
   creationCommand?: Command;
+  /** The step that added the shape these words are on, when they opened with it: Undo with nothing typed takes that back. */
+  placedBy?: Command;
   bounds: SelectionBounds;
   baseContent: string;
   baseRevision: number;
@@ -517,6 +523,8 @@ export interface PenDraftAnchor {
 export interface PenInteraction {
   type: 'pen';
   anchors: PenDraftAnchor[];
+  /** The drawn path this draft goes on with; without it the draft becomes a layer of its own. */
+  continues?: PenContinuation;
   /** Set when the user clicked back onto the first anchor; the commit closes the subpath. */
   closed: boolean;
   cursor: PointShape | null;

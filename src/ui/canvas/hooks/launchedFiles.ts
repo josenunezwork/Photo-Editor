@@ -1,5 +1,6 @@
-// Files the installed web app is opened with (Finder's Open With, Explorer, a double click). The browser hands them
-// over through `window.launchQueue`; the types it offers are `file_handlers` in public/manifest.webmanifest.
+// Files the installed web app or the Mac app is opened with (Finder's Open With, Explorer, a double click). The browser
+// hands them over through `window.launchQueue`; the types it offers are `file_handlers` in public/manifest.webmanifest.
+// The Mac app hands over whole files, without a handle (`openLaunchedFiles`).
 //
 // They go to the functions File > Open calls, never to the drop handler: a photo dropped on an open document is
 // placed into it, and opening a file from Finder must not change the document on screen.
@@ -48,18 +49,20 @@ async function untilOpenIsPossible(names: readonly string[], showToast: Launched
   }
 }
 
-async function openLaunch(handles: readonly FileSystemFileHandle[], readActions: () => LaunchedFileActions): Promise<void> {
+type LaunchedFile = FileSystemFileHandle | File;
+
+async function openLaunch(handles: readonly LaunchedFile[], readActions: () => LaunchedFileActions): Promise<void> {
   await untilOpenIsPossible(handles.map(({ name }) => name), (...args) => readActions().showToast(...args));
 
   const files: File[] = [];
-  const readable: FileSystemFileHandle[] = [];
+  const readable: (FileSystemFileHandle | null)[] = [];
   const unreadable: string[] = [];
   for (const handle of handles) {
     try {
       // Read access comes with the launch once the person has allowed it. Asking again needs a click, so a
       // refusal is reported instead.
-      files.push(await handle.getFile());
-      readable.push(handle);
+      files.push(handle instanceof File ? handle : await handle.getFile());
+      readable.push(handle instanceof File ? null : handle);
     } catch {
       unreadable.push(handle.name);
     }
@@ -72,7 +75,7 @@ async function openLaunch(handles: readonly FileSystemFileHandle[], readActions:
       const editor = useEditorStore.getState();
       const openingPhoto = editor.hubOpen && imageImportIntent(editor) === 'open' ? beginHubOpeningPhoto(file) : null;
       try {
-        await openFileByMode(file, 'open', { goToOpenTab: true }, readable[0]);
+        await openFileByMode(file, 'open', { goToOpenTab: true }, readable[0] ?? undefined);
       } finally {
         settleHubOpeningPhoto(openingPhoto, !useEditorStore.getState().hubOpen);
       }
@@ -85,13 +88,18 @@ async function openLaunch(handles: readonly FileSystemFileHandle[], readActions:
   }
 }
 
+let last = Promise.resolve();
+
+/** Opens files the Mac app was asked to open, after every launch before them. */
+export function openLaunchedFiles(files: readonly LaunchedFile[], readActions: () => LaunchedFileActions): void {
+  if (files.length === 0) return;
+  // The open functions report their own failures; a throw must not stop the launches behind it.
+  last = last.then(() => openLaunch(files, readActions)).catch(() => undefined);
+}
+
 /** Takes every launch the browser is holding and every later one, one at a time. `readActions` returns the live actions. */
 export function receiveLaunchedFiles(queue: LaunchQueue, readActions: () => LaunchedFileActions): void {
-  let last = Promise.resolve();
   queue.setConsumer(({ files = [] }) => {
-    const handles = files.filter((handle): handle is FileSystemFileHandle => handle.kind === 'file');
-    if (handles.length === 0) return;
-    // The open functions report their own failures; a throw must not stop the launches behind it.
-    last = last.then(() => openLaunch(handles, readActions)).catch(() => undefined);
+    openLaunchedFiles(files.filter((handle): handle is FileSystemFileHandle => handle.kind === 'file'), readActions);
   });
 }

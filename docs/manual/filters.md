@@ -490,7 +490,7 @@ These are the app's real messages and what they mean.
 
 **Before the action starts**
 
-- *Select an unlocked raster layer to denoise.* (and the equivalent wording for each action —
+- *Select an unlocked pixel layer to denoise.* (and the equivalent wording for each action —
   *…to equalize*, *…to dehaze*, *…to blur*, *…to sort*, *…to quantize*, *…to dither*, *…to abstract*,
   *…for low poly*, *…to ink*, *…for Retinex*, *…to smooth*, *…to stipple*, *…to paint*,
   *…to halftone*, *…for edge detection*, *…for the normal map*, *…to sketch*, *…to filter*,
@@ -500,14 +500,14 @@ These are the app's real messages and what they mean.
   sibling underneath the active layer inside the same group.
 - *Open an image to extract a palette.* No document is open.
 - *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.* The fill
-  commands need a selection. (Their no-layer wording is shared: *Select an unlocked raster layer to
+  commands need a selection. (Their no-layer wording is shared: *Select an unlocked pixel layer to
   fill.*)
 - *This LUT is empty or larger than 2 MiB. Your photo is unchanged. Choose another LUT.* / *1D LUTs are not supported.* The local picker or
   strict `.cube` parser rejected the chosen file before a node was added. Other malformed directives,
   sample counts, cube sizes, and input domains report their own exact parser error.
 - *The document changed during import. The LUT was not added. Choose the file again.* Import finished after
   the selected document, revision, or layer changed, so the parsed asset was not attached.
-- *Select an unlocked raster layer and make a selection around the eye first.* **Remove Red-eye**
+- *Select an unlocked pixel layer and make a selection around the eye first.* **Remove Red-eye**
   needs both. *Red-eye removal needs a small selection around the eye, on the photo layer itself.* means
   the selection covers none of the layer or over one million of its pixels. *No red-eye pixels were found in the selection.* means no pixel met the local
   red-dominance test, so nothing changed.

@@ -20,6 +20,8 @@ export interface TextInkVerdict {
 export interface PhotoForTextStyle {
   readonly width: number;
   readonly height: number;
+  /** For words in the middle of a shape, a badge say: puts changed words back in the room it leaves them. */
+  readonly seat?: (before: TextContent, after: TextContent) => TextContent;
   readonly judge?: (rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }, light: string, dark: string) => TextInkVerdict | null;
 }
 
@@ -120,6 +122,11 @@ function textOnPhoto(text: TextContent, photo: PhotoForTextStyle, origin: Point)
 export function textInStyle(before: TextContent, preset: TextStylePreset, photo: PhotoForTextStyle, origin: Point | null, worn: ReadableText | null): TextInStyle {
   const { ready } = preset;
   const patch = textStylePatchForPhoto(preset, photo);
+  if (photo.seat) {
+    // The shape is the words' ground already, and their ink and size were chosen for it: only the lettering changes.
+    const { align, color, fontSize } = before;
+    return { readable: worn, text: photo.seat(before, { ...before, ...wholeTextStyle(before, { ...patch, align, color, fontSize, letterSpacing: patch.letterSpacing * fontSize / patch.fontSize }) }) };
+  }
   let text = textKeptInPlace(before, keepTextLinesInPlace(before, withQuietLines({ ...before, ...wholeTextStyle(before, patch) }, preset)));
   if (!ready) return { readable: worn, text };
   if (origin) text = textOnPhoto(text, photo, origin);

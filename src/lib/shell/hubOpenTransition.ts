@@ -8,6 +8,8 @@ export interface HubOpenTransitionFrame {
   /** Where the picture stands until `documentId` is the open document; from then on it follows the live view. */
   readonly viewport?: Readonly<{ panX: number; panY: number; zoom: number }>;
   readonly documentId?: string;
+  /** Two Up shows the arriving photo in its own half already: nothing covers the canvas, which waits unseen until it has drawn. */
+  readonly beside?: boolean;
 }
 
 const warmupCallbacks = new Set<() => void>();

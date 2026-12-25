@@ -96,7 +96,7 @@ export function useSelectionLimitNotice(showToast: ShowNotification): SelectionL
           const live = useEditorStore.getState();
           if (live.document?.id === document.id && live.document.selection) live.selectNone();
         },
-      }, undefined, { ...operationNotificationPolicy(document.id, 'info'), replaceKey: 'selection-limit' });
+      }, undefined, { ...operationNotificationPolicy(document.id, 'info'), replaceKey: 'selection-limit', untilNextEdit: true });
     };
 
     const extend = (current: Watch, to: PointShape) => {

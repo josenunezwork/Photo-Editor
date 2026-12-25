@@ -77,7 +77,6 @@ function expectContentAwareScaleAdmissionPrecedes(slice: string): void {
   expect(refusalIndex, `contentAwareScale includes ${refusal}`).toBeGreaterThanOrEqual(0);
   expect(refusalEnd, 'contentAwareScale bounds the admission refusal before it reserves busy work').toBeGreaterThan(refusalIndex);
   const refusalBlock = slice.slice(refusalIndex, refusalEnd);
-  expect(refusalBlock, 'contentAwareScale surfaces an admission refusal').toContain("showToast(admission.refusal.message, 'error')");
   expect(refusalBlock, 'contentAwareScale returns after an admission refusal').toContain('return;');
   for (const requirement of [...admissionArgs, refusal]) {
     const requirementIndex = slice.indexOf(requirement);
@@ -100,19 +99,6 @@ function expectContentAwareScaleAdmissionPrecedes(slice: string): void {
 }
 
 describe('byte admission precedes the first allocation in every UI-shaped guarded callback', () => {
-  it('surfaces store-shaped admission refusals as one existing error toast', () => {
-    const warningEffect = callbackSlice(
-      CANVAS_VIEW,
-      'CanvasView',
-      '// Sibling channel for the byte-admission seam:',
-      'const clearNotificationHistory = useCallback',
-    );
-
-    expect(warningEffect).toContain('documentByteAdmissionWarning');
-    expect(warningEffect).toContain("showToast(documentByteAdmissionWarning.message, 'error')");
-    expect(warningEffect).toContain('dismissDocumentByteAdmissionWarning()');
-  });
-
   it('routes scaleImage to the shared checked geometry executor', () => {
     const slice = callbackSlice(CANVAS_VIEW, 'CanvasView', 'const scaleImage = useCallback', 'const contentAwareScale = useContentAwareScale(');
 

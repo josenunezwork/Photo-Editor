@@ -22,6 +22,8 @@ import {
   type RawTextureSnapshotStorage,
 } from './rawTextureSnapshot';
 import type { Texture } from './texture';
+import { glBatchClean, glWorkAccepted } from './glErrorPolicy';
+import { TextureRefusedError } from './textureRefusedError';
 import { waitGpuFenceAsync } from './waitGpuFence';
 
 export { warmHalfPacker };
@@ -881,6 +883,21 @@ export function captureRawTextureTilePair(
 
 // ── 4. Fenced asynchronous capture ──────────────────────────────────────
 
+/** A read the graphics card had no room for leaves zeros, which would pass for an edit that changed nothing. */
+function throwOnFailedRead(gl: WebGL2RenderingContext): void {
+  if (!gl.isContextLost() && !glBatchClean(gl)) throw new TextureRefusedError('The graphics card did not give these pixels back.');
+}
+
+/** Runs one synchronous tile read; throws when the graphics card did not really give the pixels. */
+export function checkedTileRead<Tiles>(gl: WebGL2RenderingContext, read: () => Tiles): Tiles {
+  let tiles: Tiles | undefined;
+  const accepted = glWorkAccepted(gl, () => { tiles = read(); });
+  if (tiles === undefined || (!accepted && !gl.isContextLost())) {
+    throw new TextureRefusedError('The graphics card did not give these pixels back.');
+  }
+  return tiles;
+}
+
 export interface AsyncRawTextureTilePairCapture {
   pollReady: () => boolean;
   finishSync: () => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
@@ -1044,6 +1061,7 @@ export function beginAsyncRawTextureTilePairCapture(
         const pairBuffer = new ArrayBuffer(packedBytes);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, capturedPbo);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, new Uint32Array(pairBuffer));
+        throwOnFailedRead(gl);
         return unpackHalfPackedPairBuffer(pairBuffer, role, rects, placements, packedAtlasW, atlasHeight);
       } finally {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPackBuf);
@@ -1163,6 +1181,7 @@ function beginAsyncRgba8TilePairCapture(
         const data = new Uint8Array(totalBytes);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, capturedPbo);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
+        throwOnFailedRead(gl);
         return { before: tiles(data, 0), after: tiles(data, half) };
       } finally {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previous);

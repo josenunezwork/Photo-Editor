@@ -21,6 +21,9 @@ const fixtures: string[] = [];
 const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
   '../../src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts',
+  '../../src/ui/canvas/segmentation-lazy/CutoutMendPanel.tsx',
+  '../../src/ui/canvas/segmentation-lazy/cutoutMendCopy.ts',
+  '../../src/tools/paint/cutoutMend.ts',
   '../../src/ui/canvas/segmentation-lazy/subjectCutoutIdle.ts',
   '../../src/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient.ts',
   '../../src/lib/selection/subjectSelection.ts',

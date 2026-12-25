@@ -7,12 +7,14 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { selectionBarActionLabel, selectionBarActionTooltip, selectionBarEmptySummary, selectionBarSummary } from '@/lib/selection/selectionBarCopy';
 import { nextStepsStripItemMetas, runNextStepsStripSuggestion } from '@/lib/shell/nextStepsStrip';
-import { selectionCoversWholeCanvas, selectionSteps, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import { selectedSubjectIsNewest, selectionCoversWholeCanvas, selectionSteps, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { activeLayerOf } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { Copy } from '@/ui/icons/glyphs/file';
+import { MendAdd } from '@/ui/icons/glyphs/mend';
 import { FitView } from '@/ui/icons/glyphs/place';
 import { Deselect, GrowSelection, InvertSelection } from '@/ui/icons/glyphs/selection';
 import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
@@ -50,6 +52,8 @@ export function SelectionBar({ className, onCopy, onDeselect, onFit, onInvert, o
   const commands = useSyncExternalStore(registry.subscribe, registry.getCommands);
   const actions = useCanvasActions();
   const layer = useEditorStore((state) => (state.document ? activeLayerOf(state.document) : null));
+  const newestChangeLabel = useEditorStore((state) => state.history.undoStack.at(-1)?.label ?? null);
+  const subject = selectedSubjectIsNewest({ newestChangeLabel });
   const locked = layer?.locked ?? false;
   const layerType = layer?.text ? 'text' : layer?.vector ? 'vector' : (layer?.type ?? null);
   const steps = useMemo(() => (selection.bounds ? selectionSteps({
@@ -59,8 +63,9 @@ export function SelectionBar({ className, onCopy, onDeselect, onFit, onInvert, o
     hasDocument: true,
     hasSelection: true,
     isFreshBlankCanvas: false,
+    newestChangeLabel,
     selectionCoversCanvas: selectionCoversWholeCanvas(selection),
-  }, commands) : new Map<string, ContextualCommandSuggestion>()), [commands, layerType, locked, selection]);
+  }, commands) : new Map<string, ContextualCommandSuggestion>()), [commands, layerType, locked, newestChangeLabel, selection]);
 
   const placeRef = useRef<{ hide: () => void } | null>(null);
   const { endPreview, schedulePreview } = useStepPreview((suggestion) => {
@@ -115,12 +120,16 @@ export function SelectionBar({ className, onCopy, onDeselect, onFit, onInvert, o
               <button aria-label={selectionBarActionLabel('fit')} className={GLYPH_STEP_CLASS} onClick={onFit} type="button"><FitView size={STEP_GLYPH_SIZE} /></button>
             </Tooltip>
             <StepDivider />
-            {button(FILL, true)}
-            {button(AREA_STEPS[0]!)}
+            {subject ? null : button(FILL, true)}
+            {button(AREA_STEPS[0]!, subject)}
+            <Tooltip content={SUBJECT_SELECTION_COPY.mend} detail={SUBJECT_SELECTION_COPY.mendHint} side="top">
+              <button aria-label={SUBJECT_SELECTION_COPY.mend} className={GLYPH_STEP_CLASS} onClick={() => actions?.mendSelection()} type="button"><MendAdd size={STEP_GLYPH_SIZE} /></button>
+            </Tooltip>
             <Tooltip content={selectionBarActionTooltip('copy')} detail="What the photo shows inside the selection" side="top">
               <button aria-label={selectionBarActionLabel('copy')} className={GLYPH_STEP_CLASS} onClick={onCopy} type="button"><Copy size={STEP_GLYPH_SIZE} /></button>
             </Tooltip>
             {AREA_STEPS.slice(1).flatMap((id) => button(id))}
+            {subject ? button(FILL) : null}
             <StepDivider />
             {button(FEATHER)}
           </>

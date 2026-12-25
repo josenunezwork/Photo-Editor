@@ -486,8 +486,7 @@ describe('Inspector layer-style slider history', () => {
     const saved = useEditorStore.getState().customLayerStylePresets;
     expect(saved).toHaveLength(originalCount + 1);
     expect(saved[saved.length - 1]?.styles).toHaveLength(1);
-    expect(screen.getByRole('dialog', { name: STYLE_PRESET_COPY.fxTitle })).toBe(dialog);
-    fireEvent.click(screen.getByRole('button', { name: STYLE_PRESET_COPY.done }));
+    expect(screen.queryByRole('dialog', { name: STYLE_PRESET_COPY.fxTitle })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer style as a style preset' }));
     dialog = screen.getByRole('dialog', { name: 'Save Layer Styles Preset' });

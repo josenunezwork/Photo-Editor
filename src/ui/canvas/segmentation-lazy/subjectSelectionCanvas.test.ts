@@ -4,7 +4,8 @@ import type { Compositor } from '@/engine/Compositor';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import { createCanvasSubjectSelection, createCanvasSubjectSelectionController, type SubjectPartsReview } from './subjectSelectionCanvas';
+import { beginBrushStroke } from '@/tools/paint/brush';
+import { createCanvasSubjectSelection, createCanvasSubjectSelectionController, type SubjectReview } from './subjectSelectionCanvas';
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
   warmSubjectCutoutRuntime: async () => undefined,
@@ -48,52 +49,80 @@ function detachedPartsFixture() {
   return fixture(rgba);
 }
 
+/** A click on the housing, which keeps it alone. */
+const clickHousing = (review: SubjectReview) => review.mend.click(100, 60);
+
 it.each([
   ['replace', [0, 1, 0]],
   ['add', [1, 1, 0]],
   ['subtract', [1, 0, 1]],
   ['intersect', [0, 1, 0]],
-] as const)('previews the largest part with %s intent and restores the exact preceding selection in one Undo', async (mode, coverage) => {
+] as const)('keeps the clicked part with %s intent, and restores the exact preceding selection in one Undo', async (mode, coverage) => {
   const service = detachedPartsFixture();
   const preceding = new Float32Array(60_000);
   preceding[0] = 1;
   if (mode !== 'add') preceding[housing] = preceding[logo] = 1;
   useEditorStore.getState().setSelectionDirect(createSelectionFromNormalizedMask(300, 200, preceding));
   const before = useEditorStore.getState().document;
-  const reviewPort = vi.fn<(review: SubjectPartsReview) => void>();
+  const reviewPort = vi.fn<(review: SubjectReview) => void>();
 
   await expect(service.select('subject', mode, undefined, reviewPort)).resolves.toEqual({ status: 'review' });
   const [review] = reviewPort.mock.calls[0]!;
-  expect(review.mode).toBe(mode);
-  expect(review.preview('all')?.data[logo]).toBe(mode === 'subtract' ? 0 : 1);
-  const draft = review.preview('largest')!;
-  expect([draft.data[0], draft.data[housing], draft.data[logo]]).toEqual(coverage);
-  if (mode === 'replace') {
-    expect(draft.bounds).toEqual({ x: 79, y: 49, w: 61, h: 51 });
-    expect(draft.data[fringe]).toBeCloseTo(64 / 255);
-  }
+  expect(review.doubt).toEqual({ kind: 'parts', count: 2 });
+  expect(review.mend.data[logo]).toBe(1);
+  expect(clickHousing(review)).toBe(true);
   expect(useEditorStore.getState().document).toBe(before);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-  expect(review.keep()).toBe(true);
-  expect(useEditorStore.getState().document?.selection).toBe(draft);
+  expect(review.keep()).toBe('kept');
+  const kept = useEditorStore.getState().document!.selection!;
+  expect([kept.data[0], kept.data[housing], kept.data[logo]]).toEqual(coverage);
+  if (mode === 'replace') {
+    expect(kept.bounds).toEqual({ x: 79, y: 49, w: 61, h: 51 });
+    expect(kept.data[fringe]).toBeCloseTo(64 / 255);
+  }
   expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
   useEditorStore.getState().undo();
   expect(useEditorStore.getState().document).toBe(before);
-  expect(review.keep()).toBe(false);
+  expect(review.keep()).toBe('changed');
   service.dispose();
 });
 
-it('refuses to publish a detached-parts preview whose document changed before Keep', async () => {
+it('refuses to keep a mended cut-out whose photo has another selection by then, and goes on beside other edits', async () => {
   const service = detachedPartsFixture();
-  const reviewPort = vi.fn<(review: SubjectPartsReview) => void>();
+  const reviewPort = vi.fn<(review: SubjectReview) => void>();
   await service.select('subject', 'replace', undefined, reviewPort);
   const [review] = reviewPort.mock.calls[0]!;
-  review.preview('largest');
+  clickHousing(review);
+  useEditorStore.setState((state) => ({ document: { ...state.document!, revision: state.document!.revision + 1 } }));
+  expect(review.fits()).toBe(true);
   useEditorStore.getState().selectAll();
   const newer = useEditorStore.getState().document;
-  expect(review.keep()).toBe(false);
+  expect(review.keep()).toBe('changed');
   expect(useEditorStore.getState().document).toBe(newer);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  service.dispose();
+});
+
+it('takes a mend back one stroke at a time, to exactly the cut-out that was found', async () => {
+  const service = detachedPartsFixture();
+  const reviewPort = vi.fn<(review: SubjectReview) => void>();
+  await service.select('subject', 'replace', undefined, reviewPort);
+  const { mend } = reviewPort.mock.calls[0]![0];
+  const found = mend.data.slice();
+  const dab = (x: number, y: number, keeps: boolean) => {
+    mend.paint(beginBrushStroke(300, 200, { x: 0, y: 0 }, { x, y, pressure: 1 }, { size: 20, hardness: 100, opacity: 100, flow: 100, spacing: 10, kind: 'brush' }, null, 0), keeps);
+    mend.commit();
+  };
+  dab(250, 40, true);
+  const added = mend.data.slice();
+  dab(100, 60, false);
+  expect([added[40 * 300 + 250], mend.data[housing]]).toEqual([1, 0]);
+  mend.undo();
+  expect(mend.data).toEqual(added);
+  mend.undo();
+  expect(mend.data).toEqual(found);
+  mend.redo();
+  expect(mend.data).toEqual(added);
   service.dispose();
 });
 
@@ -108,14 +137,14 @@ it('applies all the parts in one command when no review surface is requested', a
 it('hands the chosen subject outline to background review without publishing a selection', async () => {
   const service = detachedPartsFixture();
   const before = useEditorStore.getState();
-  const reviewPort = vi.fn<(review: SubjectPartsReview) => void>();
+  const reviewPort = vi.fn<(review: SubjectReview) => void>();
   const accept = vi.fn(() => true);
-  await expect(service.select('subject', 'replace', undefined, reviewPort, accept)).resolves.toEqual({ status: 'review' });
+  await expect(service.select('subject', 'replace', undefined, reviewPort, { accept, action: 'Choose Backdrop', backdrop: null })).resolves.toEqual({ status: 'review' });
   const [review] = reviewPort.mock.calls[0]!;
-  const draft = review.preview('largest');
+  clickHousing(review);
   expect(accept).not.toHaveBeenCalled();
-  expect(review.keep()).toBe(true);
-  expect(accept).toHaveBeenCalledWith(before.document, draft);
+  expect(review.keep()).toBe('kept');
+  expect(accept).toHaveBeenCalledWith(before.document, expect.objectContaining({ bounds: { x: 79, y: 49, w: 61, h: 51 } }), null, review.mend);
   expect(useEditorStore.getState().document).toBe(before.document);
   expect(useEditorStore.getState().history).toBe(before.history);
   service.dispose();

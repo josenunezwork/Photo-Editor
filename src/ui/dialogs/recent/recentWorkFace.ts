@@ -5,6 +5,7 @@ import {
   formatRecentWhen, recentAssetHasHandle, recentAssetThumbnail, recentLibraryHandle, recentLibraryLink, recentLibraryPhoto,
 } from '@/lib/library/recentAssetView';
 import type { LibraryProject, RecentAsset } from '@/lib/library/types';
+import { canOpenFileAgain } from '@/lib/platform/openedFilesAgain';
 import { recentFileKindLabel } from '@/lib/recent/recentFiles';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -48,7 +49,8 @@ export function recentWorkFace(work: RecentWork, recentAssets: Record<string, Re
       const { entry } = work;
       const ownHandle = recentAssetHasHandle(recentAssets, entry);
       const photo = ownHandle ? undefined : recentLibraryPhoto(entry, projects);
-      const reopens = ownHandle || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects);
+      const reopens = ownHandle || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects)
+        || (!work.tab && canOpenFileAgain(entry.name));
       const openNow = !reopens && work.tab !== undefined;
       const where = openNow ? COPY.openNow : !reopens ? COPY.pickAgainNote : photo?.projectName ? COPY.inProject(photo.projectName) : COPY.onComputer;
       return {

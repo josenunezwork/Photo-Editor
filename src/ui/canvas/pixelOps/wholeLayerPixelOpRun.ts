@@ -6,6 +6,7 @@ import type { WholeLayerFilterMethod } from '@/ui/canvas/pixelOps/wholeLayerFilt
 import { type Compositor } from '@/engine/Compositor';
 import { type Layer, layerSourceSize, createId } from '@/model/Layer';
 import { type LayerResourceBridge, type CompletedResourceCommandOptions, useEditorStore, type DocumentCommitWitness, commandPublishedForDocument } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { type CanvasMutationOptions, type CanvasActionOutcome } from '@/ui/canvas/CanvasActionsContext';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
@@ -199,7 +200,7 @@ export async function executeWholeLayerPixelOp({
           return;
         }
         assertCanvasMutationActive(options);
-        noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
+        noOpReason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable);
         return;
       }
       // The readback's own buffer crosses to the worker; nothing here reads it again. Rollback
@@ -218,7 +219,7 @@ export async function executeWholeLayerPixelOp({
 
     const sourcePixels = staged.original;
     if (noOpReason || !sourcePixels) {
-      const reason = noOpReason ?? PIXEL_EDIT_FAILURE_COPY.unreadable;
+      const reason = noOpReason ?? pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable);
       showToast(reason, 'error');
       return canvasActionNoOp(reason, revisionBefore);
     }
@@ -247,7 +248,7 @@ export async function executeWholeLayerPixelOp({
     if (outcome.width !== sourcePixels.width
       || outcome.height !== sourcePixels.height
       || outcome.data.byteLength !== sourcePixels.byteLength) {
-      const reason = PIXEL_EDIT_FAILURE_COPY.failed;
+      const reason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.failed);
       showToast(reason, 'error');
       return canvasActionNoOp(reason, revisionBefore);
     }
@@ -311,7 +312,7 @@ export async function executeWholeLayerPixelOp({
       // only that rect, and verify the same rect. Undo/redo then never touch texels outside it.
       const regionOriginal = regionPlan ? compositor.readLayerRegionPixelsSrgb(layer, regionPlan.rect) : null;
       if (regionPlan && regionExpected && (!regionOriginal || wholeLayerPixelOpReadbackMatches(regionExpected, regionOriginal))) {
-        const reason = regionOriginal ? 'The filter did not change the selected area.' : PIXEL_EDIT_FAILURE_COPY.unreadable;
+        const reason = regionOriginal ? 'The filter did not change the selected area.' : pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable);
         showToast(reason, regionOriginal ? 'info' : 'error');
         return canvasActionNoOp(reason, revisionBefore);
       }
@@ -376,7 +377,7 @@ export async function executeWholeLayerPixelOp({
           historyOwnsSnapshots = true;
           throw error;
         }
-        const reason = PIXEL_EDIT_FAILURE_COPY.failed;
+        const reason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.failed);
         showToast(reason, 'error');
         return canvasActionNoOp(reason, revisionBefore);
       }

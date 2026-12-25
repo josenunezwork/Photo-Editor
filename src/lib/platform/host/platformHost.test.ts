@@ -591,6 +591,24 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     goodReply: null,
     badReplies: [{ path: '/Users/dev/Downloads/a.png' }, true],
   },
+  'files.reopen': {
+    good: { name: 'cut out.png' },
+    badRequests: [{ name: '../a.png' }, { name: '/Users/dev/a.png' }, { name: '' }, { path: '/tmp/a.png' }, { name: 'a.png', path: '/tmp/a.png' }],
+    goodReply: null,
+    badReplies: [{ path: '/Users/dev/a.png' }, true],
+  },
+  'files.keepOpened': {
+    good: { names: ['a.jpg'] },
+    badRequests: [{}, { names: 'a.jpg' }, { names: ['x/a.jpg'] }, { names: new Array(65).fill('a.jpg') }],
+    goodReply: { names: ['a.jpg'] },
+    badReplies: [{ names: ['/Users/dev/a.jpg'] }, { names: ['a.jpg'], paths: ['/Users/dev/a.jpg'] }, []],
+  },
+  'files.share': {
+    good: { name: 'cut out.png', bytes: BYTES },
+    badRequests: [{ name: '../a.png', bytes: BYTES }, { name: 'a.png', bytes: new Uint8Array(0) }, { name: 'a.png', bytes: BYTES, to: 'x@example.com' }],
+    goodReply: null,
+    badReplies: [{ path: '/tmp/a.png' }],
+  },
   'files.takeOpened': {
     good: {}, badRequests: [{ max: 3 }],
     goodReply: { files: [{ name: 'a.jpg', bytes: BYTES }] },
