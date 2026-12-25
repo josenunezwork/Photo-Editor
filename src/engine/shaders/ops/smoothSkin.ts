@@ -1,6 +1,6 @@
 /** The passes of Smooth Skin; what they are for is in `@/engine/ops/smoothSkin`. */
 import { SMOOTH_SKIN_DARK_LIMIT, SMOOTH_SKIN_EPS, SMOOTH_SKIN_LIGHT_LIMIT, SMOOTH_SKIN_RED_SHARE, SMOOTH_SKIN_TONE_LEAN } from '@/engine/ops/smoothSkin';
-import { areaCoverageGLSL } from './composite';
+import { areaCoverageGLSL } from './areaCoverage';
 
 const f = (value: number): string => value.toFixed(6);
 
