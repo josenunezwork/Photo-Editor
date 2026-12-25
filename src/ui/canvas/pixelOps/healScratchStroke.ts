@@ -1,6 +1,6 @@
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import { FILL_HOLE, FILL_IGNORED } from '@/lib/fill/textureFill';
-import { findScratch } from '@/tools/paint/healScratch';
+import { findScratch, type ScratchCover } from '@/tools/paint/healScratch';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
 import { commitBoundedRegionPixelOpTransaction } from './boundedRegionPixelOpTransaction';
 import { selectionValue } from './coverage';
@@ -26,8 +26,12 @@ const POOR_CLICK_SCORE = 3_500;
 const CLICK_RADIUS = 40;
 /** The surround the fill looks for its texture in, beyond the ring. */
 const SURROUND = 60;
-/** Larger strokes keep what the dabs made of them: the fill would take too long to wait for. */
+/** Larger strokes keep what the dabs made of them: reading the photo under them would take too long to wait for. */
 const LARGEST_FILL = 2_500_000;
+const LARGEST_STROKE = 9_000_000;
+/** A long scratch is filled in pieces of about this length, so many at once. */
+const PIECE = 200;
+const AT_ONCE = 4;
 const MOST_KEPT_BYTES = 64 * 1024 * 1024;
 /** Edge of one checked upload, a multiple of the stroke's history tiles. */
 const BLOCK = 256;
@@ -40,6 +44,39 @@ const cut = (data: Uint8Array, from: PixelRegionRect, part: PixelRegionRect): Ui
   }
   return out;
 };
+
+/** Which piece of the way each covered pixel belongs to, -1 where nothing is covered. */
+function piecesAlong({ rect, cover }: ScratchCover, way: readonly HealPoint[]): Int16Array {
+  const pieces = new Int16Array(cover.length).fill(-1);
+  let length = 0;
+  const ofPoint = way.map((point, index) => {
+    const before = way[index - 1];
+    if (before) length += Math.hypot(point.x - before.x, point.y - before.y);
+    return length;
+  });
+  const count = Math.max(1, Math.round(length / PIECE));
+  for (let i = 0; i < cover.length; i += 1) {
+    if (!(cover[i]! > 0)) continue;
+    let nearest = Infinity;
+    for (let k = 0; k < way.length; k += 1) {
+      const away = (way[k]!.x - i % rect.w) ** 2 + (way[k]!.y - Math.floor(i / rect.w)) ** 2;
+      if (away < nearest) { nearest = away; pieces[i] = length ? Math.min(count - 1, Math.floor(ofPoint[k]! / length * count)) : 0; }
+    }
+  }
+  return pieces;
+}
+
+/** The rectangle around one piece and `margin` beside it, in the pixels `line` is placed in. */
+function boundsOf(pieces: Int16Array, line: PixelRegionRect, piece: number, margin: number): PixelRegionRect {
+  let [left, top, right, bottom] = [Infinity, Infinity, -1, -1];
+  for (let i = 0; i < pieces.length; i += 1) if (pieces[i] === piece) {
+    left = Math.min(left, i % line.w);
+    right = Math.max(right, i % line.w);
+    top = Math.min(top, Math.floor(i / line.w));
+    bottom = Math.floor(i / line.w);
+  }
+  return { x: line.x + left - margin, y: line.y + top - margin, w: right - left + 1 + margin * 2, h: bottom - top + 1 + margin * 2 };
+}
 
 /** What one automatic stroke must remember to be healed again as a whole. Points and rectangles are layer pixels. */
 export class HealScratchStroke {
@@ -68,7 +105,7 @@ export class HealScratchStroke {
   /** Whether the dabs fitted too badly to be left as they are. */
   get doubtful(): boolean {
     if (this.bytes > MOST_KEPT_BYTES) return false;
-    return this.clicked || (this.way.length > 1 && this.poor > this.way.length * POOR_SHARE);
+    return this.clicked || this.way.length > 1;
   }
 
   /** One click that found a source, but not a good one. A refused click has kept nothing and stays refused. */
@@ -109,7 +146,7 @@ export class HealScratchStroke {
       w: Math.ceil(Math.max(...way.map((point) => point.x))) + reach - x,
       h: Math.ceil(Math.max(...way.map((point) => point.y))) + reach - y,
     }, size);
-    if (!rect || rect.w * rect.h > LARGEST_FILL) return null;
+    if (!rect || rect.w * rect.h > (clicked ? LARGEST_FILL : LARGEST_STROKE)) return null;
     const shown = read(rect);
     if (!shown) return null;
     const now = new Uint8Array(shown.data);
@@ -126,23 +163,52 @@ export class HealScratchStroke {
     const scratch = clicked ? this.clickCover(rect, now, healed) : findScratch({ width: rect.w, height: rect.h, data: healed }, way.map((point) => ({ x: point.x - rect.x, y: point.y - rect.y })), this.radius);
     if (!scratch) return null;
     const { rect: line, cover } = scratch;
-    const state = new Uint8Array(rect.w * rect.h);
-    for (let i = 0; i < state.length; i += 1) if (healed[i * 4 + 3] !== 255) state[i] = FILL_IGNORED;
-    for (let i = 0; i < cover.length; i += 1) if (cover[i]! > 0) state[(line.y + Math.floor(i / line.w)) * rect.w + line.x + i % line.w] = FILL_HOLE;
     const engine = await import('./selectionFillWorkerFactory').catch(() => null);
     if (!engine || signal.aborted) return null;
-    const filled = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, {
-      kind: 'texture', region: rect, original: { width: rect.w, height: rect.h, data: now }, pixels: new Uint8ClampedArray(healed), state,
-      coverage: cover, changed: { ...line, x: rect.x + line.x, y: rect.y + line.y },
-    }, { signal });
-    if (filled.kind !== 'ok' || signal.aborted) return null;
+    const near = clicked ? this.way : way.map((point) => ({ x: point.x - rect.x - line.x, y: point.y - rect.y - line.y }));
+    const pieceOf = piecesAlong(scratch, near);
+    const filled = healed.slice();
+    /** Fills one piece from the photo and the pieces already filled; those still to come are left out of it. */
+    const fillPiece = async (piece: number, done: (other: number) => boolean): Promise<boolean> => {
+      const own = rectOnImage(boundsOf(pieceOf, line, piece, reach - Math.floor(this.radius)), { width: rect.w, height: rect.h })!;
+      const state = new Uint8Array(own.w * own.h);
+      const pixels = new Uint8ClampedArray(cut(filled, { ...rect, x: 0, y: 0 }, own));
+      for (let i = 0; i < state.length; i += 1) {
+        const x = own.x + i % own.w - line.x;
+        const y = own.y + Math.floor(i / own.w) - line.y;
+        const other = x < 0 || y < 0 || x >= line.w || y >= line.h ? -1 : pieceOf[y * line.w + x]!;
+        if (other === piece) state[i] = FILL_HOLE;
+        else if (pixels[i * 4 + 3] !== 255 || (other >= 0 && !done(other))) state[i] = FILL_IGNORED;
+      }
+      const result = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, {
+        kind: 'texture', region: own, pixels, state: state.slice(),
+      }, { signal });
+      if (result.kind !== 'ok' || signal.aborted) return false;
+      for (let i = 0; i < state.length; i += 1) if (state[i] === FILL_HOLE) {
+        const at = ((own.y + Math.floor(i / own.w)) * rect.w + own.x + i % own.w) * 4;
+        for (let c = 0; c < 3; c += 1) filled[at + c] = result.pixels[i * 4 + c]!;
+      }
+      return true;
+    };
+    // Every other piece first, side by side; the ones between them then join filled ground at both ends.
+    const pieces = [...new Set(pieceOf)].filter((piece) => piece >= 0).sort((a, b) => a - b);
+    for (const turn of [0, 1]) {
+      const waiting = pieces.filter((piece) => piece % 2 === turn);
+      const work = async (): Promise<boolean> => {
+        for (let piece = waiting.shift(); piece !== undefined; piece = waiting.shift()) {
+          if (!await fillPiece(piece, (other) => turn === 1 && other % 2 === 0)) return false;
+        }
+        return true;
+      };
+      if ((await Promise.all(Array.from({ length: Math.min(AT_ONCE, waiting.length) }, work))).includes(false)) return null;
+    }
     for (let i = 0; i < cover.length; i += 1) {
       const px = line.x + i % line.w;
       const py = line.y + Math.floor(i / line.w);
       const offset = (py * rect.w + px) * 4;
       if (!(cover[i]! > 0) || healed[offset + 3] === 0) continue;
       const strength = cover[i]! * strengthAt(rect.x + px, rect.y + py);
-      for (let c = 0; c < 3; c += 1) healed[offset + c] = Math.round(healed[offset + c]! + (filled.pixels[offset + c]! - healed[offset + c]!) * strength);
+      for (let c = 0; c < 3; c += 1) healed[offset + c] = Math.round(healed[offset + c]! + (filled[offset + c]! - healed[offset + c]!) * strength);
     }
     return { rect, now, healed };
   }

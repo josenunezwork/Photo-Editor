@@ -17,7 +17,7 @@ export interface SelectionFillRunOptions {
  * call `pixels` and `state` are empty.
  */
 export function runSelectionFillWorker(
-  createWorker: () => Worker, prepared: PreparedSelectionFill, { signal, onProgress }: SelectionFillRunOptions,
+  createWorker: () => Worker, prepared: Pick<PreparedSelectionFill, 'kind' | 'region' | 'pixels' | 'state'>, { signal, onProgress }: SelectionFillRunOptions,
 ): Promise<SelectionFillOutcome> {
   if (signal.aborted) return Promise.resolve({ kind: 'cancelled' });
   const failed: SelectionFillOutcome = { kind: 'failed', reason: 'The fill could not finish. Try a smaller selection.' };
