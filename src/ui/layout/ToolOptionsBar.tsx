@@ -2131,7 +2131,7 @@ function textToolControls({
       ) : null}
       <CompactNumber
         {...compactToolNumberMeta('text-font-size')}
-        max={400}
+        max={2000}
         min={6}
         layerScrub={layerId === undefined ? undefined : { end: layerEdit.end, tick: onFontSizeScrub }}
         mixed={mixed.fontSize}

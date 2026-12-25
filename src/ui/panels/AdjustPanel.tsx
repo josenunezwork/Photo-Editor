@@ -2799,9 +2799,9 @@ function TextEditorSection({
           value={letters?.fontFamily ?? typeStyle.text?.fontFamily ?? text.fontFamily}
         />
         <div className="grid grid-cols-2 gap-1.5">
-          {letters ? letterNumber('fontSize', 'Size', 'Size', 'size', 6, 400, 1) : <TextMetricField
+          {letters ? letterNumber('fontSize', 'Size', 'Size', 'size', 6, 2000, 1) : <TextMetricField
             disabled={locked} entry={metricEntry} field="fontSize" glyph="size" label="Size"
-            max={400} min={6} step={1} value={text.fontSize}
+            max={2000} min={6} step={1} value={text.fontSize}
           />}
           {restFolded ? colorRow : fineMetrics}
         </div>

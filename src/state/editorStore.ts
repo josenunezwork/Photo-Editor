@@ -113,6 +113,7 @@ import {
   textLayerRequest,
   type TextFitTarget,
 } from './textStateHelpers';
+import { offsetKeepingWordsOnPhoto } from './textKeptOnPhoto';
 import { centerTextLayerOnCanvas, selectTextLayerInk } from './textLayerInk';
 import { planUniformTextScale } from './textUniformScale';
 import {
@@ -7486,7 +7487,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const sourceSize = layerSourceSize(current);
           const room = get().resourceBridge ? textBoxRoomV1(current, document.layers, document) : undefined;
           const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
-          return { ...current, text: 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next };
+          const text = 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next;
+          return text.fontSize === current.text.fontSize ? { ...current, text } : { ...current, offset: offsetKeepingWordsOnPhoto(current, text, document), text };
         }),
       );
     },
