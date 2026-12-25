@@ -20,6 +20,7 @@ import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal } from './fileOpenRefusal';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
+import { createSmartObjectContents, writeSmartObjectContents } from './smartObjectContents';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { beginPlacedSet, placedSetStep, settlePlacedSet } from './placedSet';
@@ -3050,21 +3051,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     };
     const title = smartObject.originalSourceId ? smartObjectPreviewCopy.previewTitle(smartObject.name) : `${smartObject.name} (contents)`;
     const opened = await runAsNewDocumentTab(title, async (transitionToken) => {
-      const contents = createRasterLayer({ name: smartObject.name, width: pixels.width, height: pixels.height });
-      const nextDocument = createDocument({
-        activeLayerId: contents.id,
-        height: pixels.height,
-        layers: [contents],
-        name: title,
-        width: pixels.width,
-      });
-      const liveBridge = useEditorStore.getState().resourceBridge;
-
-      // Exact install or nothing: a partially uploaded contents document would commit garbage back
-      // over the parent's pixels.
-      if (liveBridge?.installLayerPixelsChecked?.(contents, pixels.width, pixels.height, pixels.data) !== true) {
-        throw new Error('The Smart Object contents could not be installed exactly.');
-      }
+      const nextDocument = createSmartObjectContents(smartObject, title, pixels);
 
       setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
     });
@@ -3139,39 +3126,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       throw new ConfirmDialogRefusal(smartObjectPreviewCopy.parentLocked(layer.name));
     }
 
-    const sourceSize = layerSourceSize(layer);
-
-    if (sourceSize.w !== flattened.width || sourceSize.h !== flattened.height) {
-      throw new Error(
-        `The contents are now ${flattened.width.toString()} × ${flattened.height.toString()} but "${link.layerName}" expects `
-        + `${sourceSize.w.toString()} × ${sourceSize.h.toString()}. Restore the contents size before committing.`,
-      );
-    }
-
-    const bridge = useEditorStore.getState().resourceBridge;
-
-    if (!bridge) {
-      throw new Error('The renderer is unavailable.');
-    }
-
-    const backupId = createId('smart-object-contents-before');
-    bridge.copyLayer(layer.id, backupId);
-    const apply = () => {
-      const liveBridge = useEditorStore.getState().resourceBridge;
-      liveBridge?.applyImage(layer.id, 'layer', flattened.width, flattened.height, flattened.data, 1, true);
-    };
-    const restore = () => {
-      useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id);
-    };
-
-    apply();
-    const witness = useEditorStore.getState().commitCompletedResourceCommand(
-      'Commit Smart Object contents',
-      apply,
-      restore,
-      [backupId],
-      sourceSize.w * sourceSize.h * 8,
-    );
+    const witness = writeSmartObjectContents(layer, link, flattened);
     // The contents tab's changes were just saved — into the parent — so closing it must not warn
     // that "unsaved changes will be lost". Clearing the link at the same time stops a stale one
     // from surviving if the close is somehow cancelled.
