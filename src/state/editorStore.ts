@@ -13,6 +13,7 @@ import { create } from 'zustand';
 import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
 import { createTextSourceHistory } from './textSourceHistory';
 import { createVectorSourceHistory, rasterizedShapeReplay } from './vectorSourceHistory';
+import { createMaskRoom } from './maskRoom';
 import { canGrowVectorLayer } from './vectorTileChange';
 import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
@@ -2733,6 +2734,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return false;
   };
 
+  const maskRoom = createMaskRoom({
+    getDocument: () => get().document,
+    getBridge: () => get().resourceBridge,
+    admitted: (beforeDocument, afterDocument) => admitDocumentByteGrowth({ beforeDocument, afterDocument, historyBytes: get().history.estimatedMemoryBytes }).admitted,
+  });
+
   const admitSourceHistoryOrWarn = (
     layer: Layer,
     additionalCommandHistoryBytes: number,
@@ -4124,6 +4131,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     options?: Pick<DocumentMutationOptions, 'coalesceKey'>,
   ): void => {
     if (after === before) return;
+    after = maskRoom.give(before, after);
     // A keyed run merges into its first entry, which keeps undoing to the document before the run.
     const resolved = resolveGestureUndoOptions<Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>>(options);
     const undoDocument = resolved?.undoDocument ?? before;
@@ -4136,6 +4144,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       do: () => setDocumentFromCommand(after, undefined, afterSelectedLayerIds),
       undo: () => setDocumentFromCommand(undoDocument, undefined, undoSelectedLayerIds),
     };
+    maskRoom.follow(command, undoDocument, after);
     attachOperatorHistoryRecipeMintWitnessV1(command, before, after, mint);
     if (resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
     executeCommand(command, resolved);
@@ -6985,7 +6994,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const label = opDisplayLabel(type);
       const added = addAdjustments(before, layer.id, [node]);
       if (!added.ok) return tellRefusedEdit(added.message);
-      const after = added.document;
+      const after = maskRoom.give(before, added.document);
       const command: Command = {
         icon: 'adjustment',
         label: 'Add ' + label,
@@ -6998,6 +7007,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           set({ effectSoloTarget: null, selectedEffectId: null });
         },
       };
+      maskRoom.follow(command, before, after);
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, false));
       executeCommand(command);
     },
@@ -7987,9 +7997,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const current = document ? findLayerEffect(document, layerId, nodeId) : null;
       if (current && adjustmentUnavailable(current)) return;
       runDocumentCommand(effectActionHistoryLabel(current?.enabled ? 'Hide' : 'Show', current), (document) =>
-        updateEffect(document, layerId, nodeId, (node) => (
+        maskRoom.give(document, updateEffect(document, layerId, nodeId, (node) => (
           adjustmentUnavailable(node) ? node : { ...node, enabled: !node.enabled }
-        )),
+        ))),
+        maskRoom.redo, maskRoom.undo,
       );
     },
     setAdjustmentArea: (layerId, nodeId, to) => {
@@ -8031,7 +8042,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     setEffectStackEnabled: (layerId, enabled) => {
       runDocumentCommand(
         enabled ? 'Show adjustments' : 'Hide adjustments',
-        (document) => setEffectStackEnabledValue(document, layerId, enabled),
+        (document) => maskRoom.give(document, setEffectStackEnabledValue(document, layerId, enabled)),
+        maskRoom.redo, maskRoom.undo,
       );
     },
     deleteEffect: (layerId, nodeId) => {
@@ -8147,7 +8159,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!draft) return effectDraftRefusal(token);
       const ownerAdmissionGeneration = effectAdmissionGeneration;
       const after = get().document!;
-      const committed = committedRevisionAfterPreview(after, draft.before);
+      const committed = maskRoom.give(draft.before, committedRevisionAfterPreview(after, draft.before));
       const beforeNode = findLayerEffect(draft.before, draft.layerId, draft.nodeId);
       const afterNode = findLayerEffect(after, draft.layerId, draft.nodeId);
       // Taps that came back to where their run began are not an edit: the run's step goes, as a drag's would.
@@ -8184,6 +8196,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
       };
       const undoDocument = joinStepKeyRun(command, before, selectedLayerIds);
+      maskRoom.follow(command, undoDocument, committed);
+      const narrowMask = maskRoom.redo(before, committed);
       try {
         completedDocumentCommandWitnesses.set(command, {
           before: undoDocument, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
@@ -8193,6 +8207,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         pushCompletedCommand(command, undefined, committed, after, selectedLayerIds, draft);
       } catch { /* Pre-publication failure leaves the exact draft available for recovery. */ }
       if (effectCommitReceipts.has(token)) return { status: 'committed', undoReady: effectCommitIsCurrent(token) };
+      narrowMask();
       if (get().effectDraft === draft && ownsEffectDraft(draft, get())) return { status: 'refused' };
       retainEffectConflict(draft, draft.before.id, draft.replacementEpoch, ownerAdmissionGeneration);
       return effectDraftRefusal(token);
@@ -8440,13 +8455,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       executeCommand: (command, options) => executeCommand(command, options),
       publishCommandDocument: (document) => setDocumentFromCommand(document),
       admitDocumentGrowthOrWarn,
-      roomForMask: (document, layer) => {
-        const bridge = get().resourceBridge;
-        const { w, h } = layerSourceSize(layer);
-        if (!layer.vector || !bridge?.effectReach || !canGrowVectorLayer(bridge) || (w >= document.width && h >= document.height)) return null;
-        const reach = bridge.effectReach(layer.effects, document);
-        return reach > 0 ? growShapeLayer(layer, layer.vector, document, bridge.maxTextureSize ?? Infinity, reach) : null;
-      },
+      roomForMask: maskRoom.roomForMask,
       maskPropertiesDraft: { ...modelDraft, begin: (layerId) => modelDraft.begin(layerId, null) },
     }), createLayerPropertyDraftSlice({
       get,

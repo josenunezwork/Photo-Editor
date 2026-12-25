@@ -437,6 +437,8 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/shaders/ops/shadowsHighlights.ts',
   'src/engine/shaders/ops/maskedGaussianBlur.ts',
   'src/engine/backdropReplacementPreview.ts',
+  'src/engine/drawArea.ts',
+  'src/engine/entryPhotoPart.ts',
   'src/engine/gl/displayPyramid.ts',
   'src/engine/gl/draftDownsample.ts',
   'src/engine/gl/separableResample.ts',
