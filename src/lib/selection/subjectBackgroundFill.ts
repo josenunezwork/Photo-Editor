@@ -7,6 +7,7 @@ import { studioSweepContrast, sweepShadowWeight, tonedStudioSweep, type StudioSw
 import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { buildRebuiltShadowField } from './groundedContactShadow';
+import { islandsWithin, leaveStitches } from './backdropPatchShapes';
 import { evenedLuma, keptShadowIsTorn } from './keptShadowTears';
 import { solidSourceAlpha } from './sourceAlphaCoverage';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
@@ -68,6 +69,8 @@ export interface SubjectBackgroundFillOptions {
    * callers keep their exact background-replacement pixels and shadow footprints.
    */
   readonly filterStudioShadowStrokes?: boolean;
+  /** Prepare's own ask, without the stroke filter: a kept shadow in rags (`keptShadowIsTorn`) is left out. */
+  readonly leaveOutTornShadow?: boolean;
   /**
    * Opt-in for the on-device look runner: read a product's body as clear glass showing the backdrop only when the
    * photo was recognised as glass (`refractiveTrimap`). Without it an opaque product the colour of its backdrop (a white
@@ -1732,6 +1735,7 @@ function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
   for (let l = 1; l < count; l += 1) if (cards[l] === CARD_PRINTED) verdict[l] = PATCH_PRODUCT; else if (doubt && filled[l]) verdict[l] = PATCH_DOUBT;
   for (let l = 1; l < count; l += 1) if (verdict[l] === PATCH_SMALL_GAP && pale[l]! >= beside[l]! * PALE_FLECK_BESIDE) flecks += size[l]!;
   if (flecks > productArea * PALE_FLECK_MAX_SHARE) for (let l = 1; l < count; l += 1) if (verdict[l] === PATCH_SMALL_GAP) verdict[l] = PATCH_PRODUCT;
+  leaveStitches(verdict, size, PATCH_SMALL_GAP, PATCH_PRODUCT);
   return verdict;
 }
 
@@ -1786,38 +1790,6 @@ function loneRectangle({ w, h, threshold, diff, label, dist }: BackdropPatches, 
   const longest = (line: Uint32Array) => line.reduce((most, value) => Math.max(most, value), 0);
   const across = longest(rows), down = longest(columns);
   return area >= PLATE_MIN_FILL * across * down && area >= PLATE_MIN_THICKNESS * Math.max(across, down) && near <= sides * PLATE_MAX_NEIGHBOUR;
-}
-
-/** Pixels of other colours that a patch surrounds completely, and the longest side of their largest piece. */
-function islandsWithin(width: number, box: CoverageBox, patch: (i: number) => boolean): { pixels: number[]; largest: number } {
-  // The box is grown by one pixel, so everything outside the patch joins up around it.
-  const w = box.x1 - box.x0 + 3, h = box.y1 - box.y0 + 3, reached = new Uint8Array(w * h), stack: number[] = [];
-  const pixels: number[] = [];
-  let largest = 0, from = 0, left = 0, right = 0, top = 0, bottom = 0;
-  const visit = (x: number, y: number) => {
-    const j = y * w + x;
-    if (x < 0 || x >= w || y < 0 || y >= h || reached[j]) return;
-    const i = (box.y0 + y - 1) * width + box.x0 + x - 1;
-    if (x > 0 && x < w - 1 && y > 0 && y < h - 1 && patch(i)) return;
-    reached[j] = 1; stack.push(j);
-    if (from < 0) return;
-    pixels.push(i); left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
-  };
-  const flood = (x: number, y: number) => {
-    visit(x, y);
-    while (stack.length) {
-      const j = stack.pop()!, jx = j % w, jy = (j - jx) / w;
-      for (const [dx, dy] of COMPASS_DIRS) visit(jx + dx, jy + dy);
-    }
-  };
-  from = -1; flood(0, 0); from = 0;
-  for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
-    if (reached[y * w + x]) continue;
-    left = w; right = -1; top = h; bottom = -1;
-    flood(x, y);
-    if (right >= left) largest = Math.max(largest, right - left + 1, bottom - top + 1);
-  }
-  return { pixels, largest };
 }
 
 /**
@@ -2341,6 +2313,9 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         if (shadowStrokeDetected) shadowStrokeDetected = filter(evenedLuma(seenLuma!, outAlpha, dw, dh, reach ?? fullBox(dw, dh)));
         darkening.fill(0);
       }
+    } else if (sweep && !cast && input.leaveOutTornShadow && keptShadowIsTorn(input, sweep, frameRenderHelpersForTest, true)) {
+      shadowLeftOut = true;
+      darkening.fill(0);
     }
     if (filterStrokes) carryShadeUnderSoftEdge(darkening, outAlpha, distSq, dw, dh, reach);
     if (!cast) keptShadowAlpha = new Uint8Array(dn);
