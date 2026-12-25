@@ -5406,8 +5406,9 @@ export class Compositor {
       return;
     }
 
-    const coverageTexture = this.createRgba8Texture(width, height);
-    coverageTexture.uploadPixels(coverage, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+    const coverageTexture = makeWholeTexture(this.gl, (keep) => (
+      keep(this.createRgba8Texture(width, height)).uploadPixels(coverage, this.gl.RGBA, this.gl.UNSIGNED_BYTE)
+    ));
 
     const temp = this.pool.acquire(width, height);
     temp.bind();
@@ -5476,11 +5477,12 @@ export class Compositor {
 
     let coverageTexture = this.coverageStrokeTexture;
 
-    if (!coverageTexture) {
-      coverageTexture = this.createRgba8Texture(width, height);
+    if (!coverageTexture || coverageTexture.width !== width || coverageTexture.height !== height) {
+      // Let go of first, and kept only once the graphics card has given it: a refused one would draw nothing, unsaid.
+      coverageTexture?.destroy();
+      this.coverageStrokeTexture = null;
+      coverageTexture = makeWholeTexture(this.gl, (keep) => { keep(this.createRgba8Texture(width, height)); });
       this.coverageStrokeTexture = coverageTexture;
-    } else if (coverageTexture.width !== width || coverageTexture.height !== height) {
-      coverageTexture.resize(width, height);
     }
     this.coverageStrokeLayerId = layerId;
 
@@ -5547,14 +5549,12 @@ export class Compositor {
       let maskTemp: Framebuffer | null = null;
       try {
         if (coverage) {
-          coverageTexture = new Texture(gl, {
-            width: rect.w, height: rect.h, internalFormat: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE,
-          });
           const alignment = gl.getParameter(gl.UNPACK_ALIGNMENT) as number;
           gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
           try {
-            coverageTexture.uploadPixels(coverage);
-            this.assertNoGlError('uploading selection coverage');
+            coverageTexture = makeWholeTexture(gl, (keep) => keep(new Texture(gl, {
+              width: rect.w, height: rect.h, internalFormat: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE,
+            })).uploadPixels(coverage));
           } finally {
             gl.pixelStorei(gl.UNPACK_ALIGNMENT, alignment);
           }
@@ -5752,27 +5752,20 @@ export class Compositor {
     const allocW = Math.min(width, Math.max(rw, Math.ceil(rw / 256) * 256));
     const allocH = Math.min(height, Math.max(rh, Math.ceil(rh / 256) * 256));
 
-    if (!paintTexture) {
-      paintTexture = new Texture(this.gl, {
-        width: allocW,
-        height: allocH,
-        internalFormat: this.gl.RGBA8,
-        format: this.gl.RGBA,
-        type: this.gl.UNSIGNED_BYTE,
-        filter: this.gl.NEAREST,
-        wrap: this.gl.CLAMP_TO_EDGE,
-      });
-      this.imageRegionTexture = paintTexture;
-    } else if (
-      paintTexture.width < rw
+    if (
+      !paintTexture
+      || paintTexture.width < rw
       || paintTexture.height < rh
       || paintTexture.width > width
       || paintTexture.height > height
     ) {
-      paintTexture.resize(
-        Math.min(width, Math.max(allocW, Math.min(width, paintTexture.width))),
-        Math.min(height, Math.max(allocH, Math.min(height, paintTexture.height))),
-      );
+      const nextW = Math.min(width, Math.max(allocW, Math.min(width, paintTexture?.width ?? 0)));
+      const nextH = Math.min(height, Math.max(allocH, Math.min(height, paintTexture?.height ?? 0)));
+      // As for a stroke's coverage: a refused texture is never kept.
+      paintTexture?.destroy();
+      this.imageRegionTexture = null;
+      paintTexture = makeWholeTexture(this.gl, (keep) => { keep(this.createRgba8Texture(nextW, nextH)); });
+      this.imageRegionTexture = paintTexture;
     }
 
     paintTexture.uploadSubPixels(0, 0, rw, rh, pixels.subarray(0, rw * rh * 4), this.gl.RGBA, this.gl.UNSIGNED_BYTE);
@@ -8026,10 +8019,16 @@ export class Compositor {
   /**
    * The selection texture, made current for `selection`. Only paint and Quick Mask read it, and each asks here; an
    * adjustment keeps the area it was made in (AdjustmentArea.ts) and never follows the live selection.
+   * Null when the graphics card had no room. Nothing is kept of a refused one: the next caller asks again.
    */
   private selectionTextureFor(selection: NonNullable<Document['selection']>): Texture | null {
     if (selection.id !== this.syncedSelectionId) {
-      this.resources.updateSelectionTexture(selection.width, selection.height, selection.data, selection.bounds);
+      const { width, height, data, bounds } = selection;
+      if (!glWorkAccepted(this.gl, () => this.resources.updateSelectionTexture(width, height, data, bounds))) {
+        this.resources.updateSelectionTexture(width, height, null);
+        this.syncedSelectionId = null;
+        return null;
+      }
       this.syncedSelectionId = selection.id;
     }
     return this.resources.getSelectionTexture();

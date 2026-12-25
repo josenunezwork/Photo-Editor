@@ -17,7 +17,8 @@ import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { cellPlacement, centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
-import { FileOpenRefusal } from './fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
+import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { createSmartObjectContents, writeSmartObjectContents } from './smartObjectContents';
@@ -131,6 +132,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type {
   DocumentIsolationToken,
@@ -720,7 +722,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       if (!placeAdmission.admitted) {
         placedSourceSize.kept?.release();
-        throw new FileOpenRefusal(placeAdmission.refusal.message);
+        throw new MemoryLimitRefusal(placeAdmission.refusal);
       }
 
       const openedNotes = readOpenedImageNotes(file);
@@ -1621,7 +1623,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   ): Promise<boolean> => {
     if (options.preserveFailedPublication && !options.transitionToken) return false;
     if (tabOperationBusyRef.current) {
-      showToast('Another document tab is still loading.', 'info');
+      showToast('Another photo is still opening.', 'info');
       if (options.failureFeedback) options.failureFeedback.reported = true;
       return false;
     }
@@ -1636,7 +1638,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // The Web Lock may have queued behind automation. Re-check the local
       // fences only after it is acquired, before taking a source snapshot.
       if (tabOperationBusyRef.current) {
-        showToast('Another document tab is still loading.', 'info');
+        showToast('Another photo is still opening.', 'info');
         if (options.failureFeedback) options.failureFeedback.reported = true;
         return false;
       }
@@ -2365,7 +2367,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       if (!targetTab) {
         outcome = { disposition: 'refused', code: 'missing' };
-        showToast('That document tab is no longer open.', 'error');
+        showToast('That photo is no longer open.', 'refused');
         return;
       }
 
@@ -4154,6 +4156,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return createOpenFileResult(false);
       } catch (error) {
         if (options.onOpenFailure) options.onOpenFailure(error);
+        else if (error instanceof MemoryLimitRefusal) showMemoryLimit(showToast, error.refusal);
         else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name), file.name), 'error');
         return createOpenFileResult(false);
       } finally {
@@ -4265,12 +4268,14 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
       // Say so when subfolders sat past the scan depth, also when that is why
       // nothing opened.
-      if (skippedDirectoriesAtMaxDepth > 0) {
-        showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
-      }
-      if (unreadableDirectories > 0) {
-        showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
-      }
+      // The walk stops at its cap without enumerating what is past it, so a folder larger than the bound opens quietly
+      // short. One folder gets one notice, before the tabs appear.
+      const leftOut = [
+        ...(folderScanWasTruncated(entries.length) ? [folderScanLimitNotice('tabs')] : []),
+        ...(skippedDirectoriesAtMaxDepth > 0 ? [folderScanDepthNotice(skippedDirectoriesAtMaxDepth, DIRECTORY_SCAN_MAX_DEPTH)] : []),
+        ...(unreadableDirectories > 0 ? [folderScanUnreadableSubfoldersNotice(unreadableDirectories)] : []),
+      ];
+      if (leftOut.length > 0) showToast(leftOut.join(' '), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
 
       const unreadableFailures: OpenBatchFailure[] = unreadableFiles.map((entry) => ({
         name: entry.name,
@@ -4284,13 +4289,6 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           showToast(EMPTY_FOLDER_MESSAGE, 'info');
         }
         return;
-      }
-
-      // The walk stops at its cap without enumerating what is past it, so a
-      // folder larger than the bound opens quietly short. Say which files these
-      // are before the tabs appear.
-      if (folderScanWasTruncated(entries.length)) {
-        showToast(folderScanLimitNotice('tabs'), 'info');
       }
 
       await openFileList(entries.map((entry) => entry.file), {}, entries.map((entry) => entry.handle), unreadableFailures);
@@ -4513,15 +4511,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     const routesToProject = hubDropRoutesToProject(hubOpenAtDrop, openable.map((entry) => entry.file.name));
-    if (scanTruncated) {
-      showToast(folderScanLimitNotice(hubOpenAtDrop ? 'ingest' : 'tabs', scanOptions.maxFiles), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
-    }
-    if (skippedDirectoriesAtMaxDepth > 0) {
-      showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
-    }
-    if (unreadableDirectories > 0) {
-      showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
-    }
+    const leftOut = [
+      ...(scanTruncated ? [folderScanLimitNotice(hubOpenAtDrop ? 'ingest' : 'tabs', scanOptions.maxFiles)] : []),
+      ...(skippedDirectoriesAtMaxDepth > 0 ? [folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth)] : []),
+      ...(unreadableDirectories > 0 ? [folderScanUnreadableSubfoldersNotice(unreadableDirectories)] : []),
+    ];
+    if (leftOut.length > 0) showToast(leftOut.join(' '), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
 
     const unreadableBatchFailures: OpenBatchFailure[] = unreadableFiles.map((entry) => ({
       name: entry.name,
@@ -4905,7 +4900,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       } catch (error) {
         // A refusal says its whole reason on screen; anything else keeps its error family for a bug report.
         if (!(error instanceof FileOpenRefusal)) recordDiagnostic({ kind: 'error', message: String(error) });
-        showToast(fileOpenFailure(error, REPLACE_CONTENTS_COPY.failed(first.name), first.name), 'error');
+        if (error instanceof MemoryLimitRefusal) showMemoryLimit(showToast, error.refusal);
+        else showToast(fileOpenFailure(error, pixelFailureReason(REPLACE_CONTENTS_COPY.failed(first.name)), first.name), 'error');
       }
       return;
     }

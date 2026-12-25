@@ -763,7 +763,7 @@ export function AutomationPanel() {
 
     if (parsed.errors.length > 0) {
       setParameterErrors(parsed.errors);
-      actions?.showToast('Run parameters need valid JSON before running.', 'error');
+      actions?.showToast('Run parameters need valid JSON before running.', 'refused');
       return null;
     }
 
@@ -777,13 +777,13 @@ export function AutomationPanel() {
 
     if (parsed.errors.length > 0) {
       setVariantQueueErrors(parsed.errors);
-      actions?.showToast('Variant queue needs valid JSON before running.', 'error');
+      actions?.showToast('Variant queue needs valid JSON before running.', 'refused');
       return null;
     }
 
     if (parsed.jobs.length === 0) {
       setVariantQueueErrors(['Add at least one variant.']);
-      actions?.showToast('Add at least one variant before running a queue.', 'error');
+      actions?.showToast('Add at least one variant before running a queue.', 'refused');
       return null;
     }
 
@@ -798,7 +798,7 @@ export function AutomationPanel() {
     }
 
     if (!hasDocument) {
-      actions?.showToast('Open or create a document before running an automation recipe.', 'error');
+      actions?.showToast('Open or create a document before running an automation recipe.', 'refused');
       return;
     }
 
@@ -838,7 +838,7 @@ export function AutomationPanel() {
     }
 
     if (batchFiles.length === 0) {
-      actions.showToast('Choose batch source images before running a batch.', 'error');
+      actions.showToast('Choose batch source images before running a batch.', 'refused');
       return;
     }
 
@@ -879,12 +879,12 @@ export function AutomationPanel() {
     }
 
     if (!selectedBatchProject) {
-      actions.showToast('Choose a project before running a project batch.', 'error');
+      actions.showToast('Choose a project before running a project batch.', 'refused');
       return;
     }
 
     if (selectedBatchProject.documents.length === 0) {
-      actions.showToast('This project has no documents to batch.', 'error');
+      actions.showToast('This project has no documents to batch.', 'refused');
       return;
     }
 
@@ -917,7 +917,7 @@ export function AutomationPanel() {
     }
 
     if (!hasDocument) {
-      actions?.showToast('Open or create a document before running automation variants.', 'error');
+      actions?.showToast('Open or create a document before running automation variants.', 'refused');
       return;
     }
 
@@ -1207,7 +1207,7 @@ export function AutomationPanel() {
 
     if (!parsed.command) {
       setAgentCommandErrors(parsed.errors);
-      actions?.showToast('Agent command JSON needs fixes before it can run.', 'error');
+      actions?.showToast('Agent command JSON needs fixes before it can run.', 'refused');
       return;
     }
     const command = parsed.command;
@@ -1350,7 +1350,7 @@ export function AutomationPanel() {
 
       if (!result.result) {
         setAgentCommandErrors(result.errors);
-        actions?.showToast('Agent command creative brief needs fixes.', 'error');
+        actions?.showToast('Agent command creative brief needs fixes.', 'refused');
         return;
       }
 
@@ -1390,7 +1390,7 @@ export function AutomationPanel() {
 
       if (!validation.recipe) {
         setAgentCommandErrors(validation.errors);
-        actions?.showToast('Agent command recipe needs fixes.', 'error');
+        actions?.showToast('Agent command recipe needs fixes.', 'refused');
         return;
       }
 
@@ -1403,7 +1403,7 @@ export function AutomationPanel() {
 
       if (!validation.recipe) {
         setAgentCommandErrors(validation.errors);
-        actions?.showToast('Agent command recipe needs fixes.', 'error');
+        actions?.showToast('Agent command recipe needs fixes.', 'refused');
         return;
       }
 
@@ -1475,7 +1475,7 @@ export function AutomationPanel() {
       || command.command === 'run-openai-mock-edit';
 
     if (!hasDocument && !commandCreatesDocument) {
-      actions?.showToast('Open or create a document before running an agent command.', 'error');
+      actions?.showToast('Open or create a document before running an agent command.', 'refused');
       return;
     }
 
@@ -1571,7 +1571,7 @@ export function AutomationPanel() {
 
         if (!recipeParse.recipe) {
           setAgentCommandErrors(recipeParse.errors);
-          actions?.showToast('Agent command recipe needs fixes.', 'error');
+          actions?.showToast('Agent command recipe needs fixes.', 'refused');
           return;
         }
 
@@ -1684,14 +1684,14 @@ export function AutomationPanel() {
 
         if (!recipeParse.recipe) {
           setAgentCommandErrors(recipeParse.errors);
-          actions?.showToast('Agent command recipe needs fixes.', 'error');
+          actions?.showToast('Agent command recipe needs fixes.', 'refused');
           return;
         }
 
         const validation = validateProjectAutomationPlan(project, recipeParse.recipe, command.variables);
         if (!validation.plan) {
           setAgentCommandErrors(validation.errors);
-          actions?.showToast('Agent command project plan needs fixes.', 'error');
+          actions?.showToast('Agent command project plan needs fixes.', 'refused');
           return;
         }
         // Pasted agent commands may run after asynchronous AI work. Keep them
@@ -1736,7 +1736,7 @@ export function AutomationPanel() {
 
       if (!recipeParse.recipe) {
         setAgentCommandErrors(recipeParse.errors);
-        actions?.showToast('Agent command recipe needs fixes.', 'error');
+        actions?.showToast('Agent command recipe needs fixes.', 'refused');
         return;
       }
 
@@ -1908,7 +1908,7 @@ export function AutomationPanel() {
       setCreativeBriefErrors([message]);
       setCreativeBriefResult('');
       setCreativeBriefSummary('');
-      actions?.showToast('Creative brief JSON needs fixes before planning.', 'error');
+      actions?.showToast('Creative brief JSON needs fixes before planning.', 'refused');
       return null;
     }
 
@@ -1918,7 +1918,7 @@ export function AutomationPanel() {
       setCreativeBriefErrors(parsed.errors);
       setCreativeBriefResult('');
       setCreativeBriefSummary('');
-      actions?.showToast('Creative brief needs fixes before planning.', 'error');
+      actions?.showToast('Creative brief needs fixes before planning.', 'refused');
       return null;
     }
 
@@ -1977,7 +1977,7 @@ export function AutomationPanel() {
       const message = FAILURE_COPY.brief;
 
       setCreativeBriefErrors([message]);
-      actions?.showToast('Creative brief JSON needs fixes before loading a command.', 'error');
+      actions?.showToast('Creative brief JSON needs fixes before loading a command.', 'refused');
       return;
     }
 
@@ -1985,7 +1985,7 @@ export function AutomationPanel() {
 
     if (!parsed.result) {
       setCreativeBriefErrors(parsed.errors);
-      actions?.showToast('Creative brief needs fixes before loading a command.', 'error');
+      actions?.showToast('Creative brief needs fixes before loading a command.', 'refused');
       return;
     }
 
@@ -2042,7 +2042,7 @@ export function AutomationPanel() {
 
     if (!parsed.recipe) {
       setImportErrors(parsed.errors);
-      actions?.showToast('Recipe JSON needs fixes before it can be saved.', 'error');
+      actions?.showToast('Recipe JSON needs fixes before it can be saved.', 'refused');
       return;
     }
 

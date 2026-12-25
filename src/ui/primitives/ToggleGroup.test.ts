@@ -8,9 +8,9 @@ describe('toggleGroupItemAriaLabel', () => {
   it('announces why a disabled item is unavailable', () => {
     expect(toggleGroupItemAriaLabel({
       disabled: true,
-      disabledReason: 'Select an unlocked raster layer.',
+      disabledReason: 'Select an unlocked pixel layer.',
       label: 'Current layer',
       value: 'layer',
-    })).toBe('Current layer. Unavailable: Select an unlocked raster layer.');
+    })).toBe('Current layer. Unavailable: Select an unlocked pixel layer.');
   });
 });

@@ -154,6 +154,8 @@ function createFaithfulHalfFloatMatrixBackend(width: number, height: number): Ma
   let scissorEnabled = false;
 
   const gl = {
+    NO_ERROR: 0,
+    getError: () => 0,
     RGBA16F: GL_RGBA16F,
     RGBA8: GL_RGBA8,
     R16F: GL_R16F,

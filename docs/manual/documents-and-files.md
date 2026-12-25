@@ -336,7 +336,7 @@ Closing the last tab returns you to the Project Hub with an empty tab ready.
 
 Tab operations fail closed rather than half-finishing. You may see:
 
-- `Another document tab is still loading.`
+- `Another photo is still opening.`
 - `Your last change is still being worked out. Try again when it is done.`
 - `The text you are typing on “<photo>” could not be finished. Go back to it, press Apply or Cancel, then try again.`
 - `An edit on “<photo>” is still open. Finish or cancel it on the photo, then try again.`
@@ -935,7 +935,7 @@ the load; they are never patched over.
 **"Up to 24 documents can stay open at once. Save and close a tab before opening another." /
 "N files not opened. Up to 24 documents can stay open at once…"** — The tab cap. Close something.
 
-**"Another document tab is still loading." / "An edit on “`<photo>`” is still open…" / "You are still
+**"Another photo is still opening." / "An edit on “`<photo>`” is still open…" / "You are still
 drawing on “`<photo>`”…"** — A tab operation waits for work in progress. Going to another photo finishes
 open text and lasso traces by itself, and keeps an open crop box or Pen path for when you come back;
 only a stroke or drag still held, or text that cannot be applied, stops it.

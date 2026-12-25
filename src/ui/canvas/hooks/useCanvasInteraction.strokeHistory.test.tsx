@@ -11,6 +11,7 @@ import { act, renderHook } from '@testing-library/react';
 import { useRef, type PointerEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import type { Compositor } from '@/engine/Compositor';
 import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import { activeLayerOf, createRasterLayer } from '@/model/Layer';
@@ -181,6 +182,24 @@ describe.each([
     // Nothing left pending, and a late timer adds nothing.
     act(() => { vi.advanceTimersByTime(50); });
     expect(labels()).toEqual([label, label]);
+    unmount();
+  });
+
+  it('still lists the stroke when the late read of its pixels fails, and Undo puts the kept copy back', () => {
+    const { bridge } = pendingSaveBridge();
+    const refused = vi.fn(() => { throw new TextureRefusedError('refused'); });
+    const failing = { ...bridge, captureDrawableTiles: refused, restoreLayer: vi.fn(), disposeBackup: vi.fn(),
+      beginCaptureDrawableTilePairAsync: vi.fn(() => ({ pollReady: () => true, finishSync: refused, cancel: vi.fn() })) };
+    useEditorStore.setState({ resourceBridge: failing });
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool, straight: straightPaintGesture() } });
+
+    drag(result, 30);
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(labels()).toEqual([label]);
+    expect(failing.disposeBackup).not.toHaveBeenCalled();
+
+    act(() => useEditorStore.getState().undo());
+    expect(failing.restoreLayer).toHaveBeenCalledTimes(1);
     unmount();
   });
 });

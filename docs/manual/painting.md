@@ -1,6 +1,6 @@
 # Painting, filling, and retouching
 
-**Quick start:** select an unlocked raster layer or mask, choose the tool, check Tool Options, and make a short test stroke before working across the image.
+**Quick start:** select an unlocked pixel layer or mask, choose the tool, check Tool Options, and make a short test stroke before working across the image.
 
 This chapter covers every tool that writes pixels with a pointer gesture: Brush, Pencil, Eraser,
 Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and
@@ -671,7 +671,7 @@ selection untouched, and both preserve the layer's alpha.
 
 Their refusals are explicit:
 
-- *Select an unlocked raster layer to fill.*
+- *Select an unlocked pixel layer to fill.*
 - *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.*
 - *The selection does not overlap the active layer.*
 - *No selected pixels on the active layer.*

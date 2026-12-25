@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, type MutableRefObject, type PointerEvent } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { layerHasLockedAncestry, layerHasVisibleAncestry, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX, snapRectToGuides } from '@/lib/shell/guides';
@@ -157,6 +158,7 @@ export function useSelectedPixelsMove(ports: SelectedPixelsMovePorts) {
       portsRef.current.moveRef.current = guard;
       return live;
     };
+    /** Null when there is nothing to lift, or when the graphics card had no room: then the move is over and the person knows. */
     const lift = (live: LiveMove): SelectedPixelsMove | null => {
       const compositor = portsRef.current.compositorRef.current;
       const surface = canvas();
@@ -166,15 +168,27 @@ export function useSelectedPixelsMove(ports: SelectedPixelsMovePorts) {
       } catch (error) {
         // Refused and told once: a drag still held would ask again at every step of the pointer.
         release();
+        if (error instanceof TextureRefusedError) return null;
         throw error;
       }
     };
-    const show = (live: LiveMove, delta: LocalPoint) => {
+    /** False when the graphics card had no room for this step: the pixels are back in place and the person knows. */
+    const show = (live: LiveMove, delta: LocalPoint): boolean => {
       const { selectionMoveRef, dirtyRef } = portsRef.current;
-      const taken = live.pixels!.moveTo(delta);
+      let taken: LocalPoint;
+      try {
+        taken = live.pixels!.moveTo(delta);
+      } catch (error) {
+        dropNudge();
+        release();
+        live.pixels!.cancel();
+        if (loadedModule?.tellRefusal(error)) return false;
+        throw error;
+      }
       // The canvas draws the outline, and says where it is, from this.
       selectionMoveRef.current = { pointerId: CARRIED, document: live.document, selection: live.document.selection!, start: live.start, delta: taken };
       dirtyRef.current = true;
+      return true;
     };
     const dropCarriedOutline = () => {
       const { selectionMoveRef } = portsRef.current;
@@ -236,15 +250,17 @@ export function useSelectedPixelsMove(ports: SelectedPixelsMovePorts) {
         }
         live = hold(null, document, layer, layer.offset, false);
         if (!lift(live)) {
+          // Told already: the key must not go on to move the whole layer instead.
+          const refused = liveRef.current !== live;
           release();
-          return false;
+          return refused;
         }
         nudgeRef.current = { timer: 0, unregister: registerPendingRasterCommit(settleNudge), delta: { x: 0, y: 0 } };
       }
       const nudge = nudgeRef.current!;
       window.clearTimeout(nudge.timer);
       nudge.delta = { x: nudge.delta.x + dx, y: nudge.delta.y + dy };
-      show(live, nudge.delta);
+      if (!show(live, nudge.delta)) return true;
       nudge.delta = portsRef.current.selectionMoveRef.current?.delta ?? nudge.delta;
       nudge.timer = window.setTimeout(settleNudge, NUDGE_REST_MS);
       return true;

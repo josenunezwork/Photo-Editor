@@ -2214,8 +2214,8 @@ export function MenuBar() {
           ...menuFamily('Fill & Retouch', [
             { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
             { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
-            { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
-          ], !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : MASK_COMMAND_COPY.noSelection),
+            { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
+          ], !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : MASK_COMMAND_COPY.noSelection),
           { label: '-' },
           {
             label: 'Color Palette',

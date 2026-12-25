@@ -7,6 +7,7 @@ import type { Document } from '@/model/Document';
 import type { MaskFill } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { addMaskWhereItShows } from '@/ui/canvas/addMaskWhereItShows';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
@@ -118,7 +119,7 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
         if (result === 'empty') {
           actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
         } else if (result !== 'applied' && result !== 'superseded') {
-          actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+          actions?.showToast(pixelFailureReason(MENU_BAR_SELECTION_COPY.maskUnavailable, 'other'), 'error');
         }
       },
     },
@@ -134,7 +135,7 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
         if (result === 'empty') {
           actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
         } else if (result !== 'applied' && result !== 'superseded') {
-          actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+          actions?.showToast(pixelFailureReason(MENU_BAR_SELECTION_COPY.maskUnavailable, 'other'), 'error');
         }
       },
     })),

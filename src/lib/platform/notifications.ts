@@ -41,6 +41,10 @@ export interface NotificationPolicy {
    * as long as either of them does.
    */
   readonly leads?: true;
+  /** While a card with this replaceKey is up and already says why, this one waits; it shows if it still holds after. */
+  readonly waitsFor?: string;
+  /** Says why nothing happened, or offers a step for the photo as it is: once History moves, the card is over. */
+  readonly untilNextEdit?: true;
   /** Listed in the panel and read aloud, with no card: the screen already shows the result. */
   readonly quiet?: true;
   readonly undoCommand?: WeakRef<Command>;
@@ -145,6 +149,23 @@ export function recoveryStorageFullPolicy(documentId: string): NotificationPolic
 /** A save refused for want of room. It takes the recovery notice's place, so a full device is one notice. */
 export function saveStorageFullPolicy(documentId: string, operation?: string): NotificationPolicy {
   return { ...operationNotificationPolicy(documentId, 'error', operation), replaceKey: STORAGE_FULL_REPLACE_KEY, leads: true };
+}
+
+const GRAPHICS_MEMORY_REPLACE_KEY = 'graphics-memory';
+
+/** The graphics card had no room. However many parts of the editor meet that, it is one card, and it leaves by itself. */
+export function graphicsMemoryPolicy(subject: NotificationSubject): NotificationPolicy {
+  return { subject, ending: { kind: 'timed', delayMs: NOTICE_KINDS.refused.delayMs }, replaceKey: GRAPHICS_MEMORY_REPLACE_KEY, untilNextEdit: true };
+}
+
+/** Crash recovery failed for a reason it cannot name. A full graphics card is the usual one, and has its own card. */
+export function recoveryFailedPolicy(documentId: string): NotificationPolicy {
+  return { ...conditionNotificationPolicy(documentId, 'autosave-protection'), waitsFor: GRAPHICS_MEMORY_REPLACE_KEY };
+}
+
+/** The notices whose turn it is, without those that wait for another card. */
+export function notificationsInTurn<Notice extends NotificationPolicy>(notices: readonly Notice[]): Notice[] {
+  return notices.filter(({ waitsFor }) => waitsFor === undefined || !notices.some((other) => other.replaceKey === waitsFor));
 }
 
 export interface EditorNotification extends NotificationPolicy {

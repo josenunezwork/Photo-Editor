@@ -65,6 +65,8 @@ export function createFakeReadbackGl(): FakeReadbackGl {
 
   const gl = {
     ...C,
+    NO_ERROR: 0,
+    getError: () => 0,
     isContextLost: () => false,
     getParameter: (name: number) => {
       if (name === C.FRAMEBUFFER_BINDING) return framebuffer;

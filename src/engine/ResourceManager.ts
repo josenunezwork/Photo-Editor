@@ -28,6 +28,7 @@ import {
   captureRawTextureTilePair,
   captureRawTextureTileAsync,
   captureRawTextureTiles,
+  checkedTileRead,
   rawTextureTilesEqual,
   restoreRawTextureTiles,
   type AsyncRawTextureTilePairCapture,
@@ -486,7 +487,7 @@ export class ResourceManager {
   ): RawTextureTileSnapshot[] {
     const texture = this.drawableTexture(layerId, kind, sourceId);
     if (!texture) throw new Error('Cannot capture raster history tiles from a missing drawable.');
-    return captureRawTextureTiles(this.gl, texture, drawableSnapshotRole(kind), rects, options);
+    return checkedTileRead(this.gl, () => captureRawTextureTiles(this.gl, texture, drawableSnapshotRole(kind), rects, options));
   }
 
   captureDrawableTilePair(
@@ -502,14 +503,14 @@ export class ResourceManager {
     if (!beforeTex || !afterTex) {
       throw new Error('Cannot capture raster history tiles from a missing drawable.');
     }
-    return captureRawTextureTilePair(
+    return checkedTileRead(this.gl, () => captureRawTextureTilePair(
       this.gl,
       beforeTex,
       afterTex,
       drawableSnapshotRole(kind),
       rects,
       options,
-    );
+    ));
   }
 
   beginCaptureDrawableTilePairAsync(

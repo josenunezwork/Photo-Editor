@@ -1,6 +1,7 @@
 import type { WholeLayerRunPorts } from '@/ui/canvas/pixelOps/wholeLayerPixelOpRun';
 import { type Layer, createId } from '@/model/Layer';
 import { useEditorStore, type DocumentCommitWitness, commandPublishedForDocument } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { type CanvasActionOutcome } from '@/ui/canvas/CanvasActionsContext';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
@@ -108,7 +109,7 @@ export async function executeMatchColor({
           return;
         }
         assertCanvasMutationActive(options);
-        noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
+        noOpReason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable);
         return;
       }
       // Both readbacks' own buffers cross to the worker; neither is read here again.
@@ -129,7 +130,7 @@ export async function executeMatchColor({
     const targetCopy = staged.targetCopy;
     const refCopy = staged.refCopy;
     if (noOpReason || !targetPixels || !targetCopy || !refCopy) {
-      const reason = noOpReason ?? PIXEL_EDIT_FAILURE_COPY.unreadable;
+      const reason = noOpReason ?? pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable);
       showToast(reason, 'error');
       return canvasActionNoOp(reason, revisionBefore);
     }
@@ -151,7 +152,7 @@ export async function executeMatchColor({
     if (outcome.width !== targetPixels.width
       || outcome.height !== targetPixels.height
       || outcome.data.byteLength !== targetPixels.byteLength) {
-      const reason = PIXEL_EDIT_FAILURE_COPY.failed;
+      const reason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.failed);
       showToast(reason, 'error');
       return canvasActionNoOp(reason, revisionBefore);
     }
@@ -234,7 +235,7 @@ export async function executeMatchColor({
           historyOwnsSnapshots = true;
           throw error;
         }
-        const reason = PIXEL_EDIT_FAILURE_COPY.failed;
+        const reason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.failed);
         showToast(reason, 'error');
         return canvasActionNoOp(reason, revisionBefore);
       }

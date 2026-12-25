@@ -49,11 +49,11 @@ export const openRecentPhoto = (work: RecentPhotoWork, actions: OpenActions) => 
   if (openTab) {
     const result = await openTab.show();
     if (result.shown) leaveHub();
-    else if (result.busy) actions.showToast(PROJECT_OPEN_SESSION_COPY.busy, 'error');
+    else if (result.busy) actions.showToast(PROJECT_OPEN_SESSION_COPY.busy, 'refused');
     return;
   }
   if (!actions.canAddDocumentTab) {
-    actions.showToast(PROJECT_DETAIL_COPY.openTabLimit, 'error');
+    actions.showToast(PROJECT_DETAIL_COPY.openTabLimit, 'refused');
     return;
   }
   const stored = isLibraryThumbnailReference(ref.thumbnail) ? ref.thumbnail : null;

@@ -52,7 +52,7 @@ See [Non-destructive adjustments](adjustments.md),
 
 **Outcome:** repair one small local spot without choosing a source first.
 
-1. Select an unlocked raster layer.
+1. Select an unlocked pixel layer.
 2. Press `J` or choose **Healing Brush**.
 3. With a brush no larger than 32 px, click the blemish once. **Spot Heal** chooses one bounded local
    source for that click.
