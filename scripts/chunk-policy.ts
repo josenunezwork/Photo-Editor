@@ -703,6 +703,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/textStyleLayer.ts',
   'src/tools/paint/brushTip.ts',
   'src/tools/paint/gradient.ts',
+  'src/tools/paint/strokeSelectionClip.ts',
   'src/tools/select/wandPreviewScheduler.ts',
   'src/ui/canvas/CanvasActionsContext.tsx',
   'src/ui/canvas/overlay/canvasCornerSeats.ts',
