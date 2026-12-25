@@ -6,6 +6,8 @@ type ReadPixels = (rect: TextInkRect) => { readonly data: ArrayLike<number> } | 
 const COLUMNS = 5;
 const ROWS = 3;
 const PATCH = 16;
+/** The WCAG floor for large type. */
+const CLEAR_CONTRAST = 3;
 
 /** Small patches spread over the box: a caption on a 50 MP photo costs the same read as one on a thumbnail. */
 export function textInkPatches({ x, y, w, h }: TextInkRect): TextInkRect[] {
@@ -27,13 +29,16 @@ const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a
 
 /**
  * Whichever of two `#rrggbb` inks reads better on most of the photo under `box`. Each pixel votes, so one dark label on
- * a white page does not flip the caption as an average would. Null when nothing opaque is there or it cannot be read.
+ * a white page does not flip the caption as an average would. `clash` is the share of pixels the chosen ink hardly
+ * stands out from, `agree` the share that voted for it. Null when nothing opaque is there or it cannot be read.
  */
-export function readableTextInk(box: TextInkRect, read: ReadPixels, light: string, dark: string): string | null {
+export function judgeTextInk(box: TextInkRect, read: ReadPixels, light: string, dark: string): { readonly agree: number; readonly clash: number; readonly dark: boolean } | null {
   const lightLuminance = luminance(light);
   const darkLuminance = luminance(dark);
   let votes = 0;
   let forDark = 0;
+  let closeToDark = 0;
+  let closeToLight = 0;
   for (const patch of textInkPatches(box)) {
     const pixels = read(patch);
     if (!pixels) return null;
@@ -41,8 +46,18 @@ export function readableTextInk(box: TextInkRect, read: ReadPixels, light: strin
       if (pixels.data[i + 3]! < 128) continue;
       const under = linearLuma709(srgbToLinear(pixels.data[i]! / 255), srgbToLinear(pixels.data[i + 1]! / 255), srgbToLinear(pixels.data[i + 2]! / 255));
       votes += 1;
-      if (contrast(darkLuminance, under) > contrast(lightLuminance, under)) forDark += 1;
+      const [onDark, onLight] = [contrast(darkLuminance, under), contrast(lightLuminance, under)];
+      if (onDark > onLight) forDark += 1;
+      if (onDark < CLEAR_CONTRAST) closeToDark += 1;
+      if (onLight < CLEAR_CONTRAST) closeToLight += 1;
     }
   }
-  return votes === 0 ? null : forDark * 2 > votes ? dark : light;
+  if (votes === 0) return null;
+  const isDark = forDark * 2 > votes;
+  return { agree: (isDark ? forDark : votes - forDark) / votes, clash: (isDark ? closeToDark : closeToLight) / votes, dark: isDark };
+}
+
+export function readableTextInk(box: TextInkRect, read: ReadPixels, light: string, dark: string): string | null {
+  const verdict = judgeTextInk(box, read, light, dark);
+  return verdict && (verdict.dark ? dark : light);
 }

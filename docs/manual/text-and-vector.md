@@ -273,30 +273,34 @@ so a missing first choice never makes text disappear. They are grouped as:
 - **Sans serif** — Arial, Helvetica Neue, Verdana, Trebuchet MS
 - **Serif** — Serif (the Georgia stack), Times New Roman, Palatino, Garamond
 - **Monospace** — Mono (the JetBrains Mono stack), System Monospace, Courier New
-- **Display** — Display (the Impact stack), Arial Black
+- **Display** — Display (the Impact stack), Arial Black, Condensed (the Arial Narrow stack)
+- **Handwriting** — Handwriting (the Bradley Hand stack)
 
-Three of those rows are labeled for their role rather than their family: the Georgia,
-JetBrains Mono, and Impact stacks read simply **Serif**, **Mono**, and **Display**, exactly as
-they do in the Text tool's four-entry font list.
+Five rows are labeled for their role rather than their family: **Serif**, **Mono**, **Display**,
+**Condensed** and **Handwriting**.
 
-Three more groups appear conditionally:
+More groups appear when they have something in them:
 
-- **Brand kits** — first in the list when a [brand kit](project-hub.md#brand-kits) on this device has fonts.
+- **Favorites** — fonts whose star you pressed. **Recent** — the last five you chose. Both stay on this
+  device, and their fonts stay in their own group as well.
+- **Brand kits** — when a [brand kit](project-hub.md#brand-kits) on this device has fonts.
   Each row says the kit and whether it is the heading or body font, and is not repeated further down.
-- **Current document** — shown when the selected layer's font stack is not one of the
-  entries above (for example a font that arrived from a PSD import). Its row detail reads
-  *Stored with this document*.
-- **Installed fonts** — families that are not already covered by the curated list.
+- **Current document** — the selected layer's font when it is not one of the entries above.
+- **More installed fonts**, **Other scripts** and **Symbols** — installed fonts are sorted into these and the
+  groups above by their names.
 
-Each row previews the family with an `Ag` swatch and its own name set in that family, plus a
-detail line: `<n> faces · <style, style>` for an installed family, `<n> faces · Installed`
-when no style names are reported, `Stored with this document`, or `CSS fallback stack`.
+Each name is drawn in its own font; a symbol font shows a sample beside its name. Rest the pointer on a
+font, or move to it with the arrow keys, to see it on your text. This leaves nothing in History, and moving
+away puts the text back.
+
+When the text asks for a font this device does not have, the control shows a warning mark. The list then says
+which font draws the text instead, and offers the nearest one that is there.
 
 ### Loading installed fonts
 
 Installed fonts are not read until you ask. The status row starts with:
 
-> Installed fonts are private until you choose Load Installed Fonts.
+> Fonts on this device show only when you ask.
 
 Press **Load Installed Fonts** and the browser's own permission prompt appears; the row shows
 *Waiting for permission to list installed fonts…* while it waits. On success
@@ -336,33 +340,33 @@ A Type Style is a saved typography patch: alignment, bold, color, font family, f
 optional weight, optional width, italic, tracking, and line height. It does **not** carry
 content or position.
 
-Six built-in styles ship with the app:
+Twelve styles are ready-made: Hero, Headline and Line, Poster, Editorial, Price, Label, Before / After, Size and
+Measure, Caption, Annotation, Handwritten Note and Mono Label. They are shown as pictures of your own words on your
+own photo, and they fit that photo:
 
-| Style | Font | Size | Notes |
-| --- | --- | --- | --- |
-| Hero | Sans (Inter) | 72 px | bold, left, line 1.08, track −1, `#ffffff` |
-| Poster | Display (Impact) | 96 px | bold, centered, line 0.95, `#f8fafc` |
-| Editorial | Serif (Georgia) | 56 px | italic, left, line 1.18, track 0.2, `#f4efe7` |
-| Caption | Sans (Inter) | 24 px | regular, left, line 1.35, `#d6d6df` |
-| Annotation | Sans (Inter) | 32 px | bold, left, line 1.2, track 0.5, `#ffd166` |
-| Mono Label | Mono (JetBrains Mono) | 20 px | bold, left, line 1.25, track 1, `#b9f6ff` |
+- the size follows the photo's shorter side, and words too wide for the photo get smaller;
+- the letters are light on a dark photo and dark on a light one;
+- a lively photo adds a soft shadow (see [Readable](#readable-on-any-photo));
+- Headline and Line sets every line after the first smaller and lighter; Price and Label have a ground.
+
+A style you saved is applied exactly as you saved it, except that the words stay where they are.
 
 ### Applying one
 
 - **To the selected text layer**: open **Type styles** in the Adjust panel and click the style.
   This is one History step labeled `Apply <style> text style`.
-- **To the next layer you create**: use the **Style** dropdown (**Type style preset**) after Tracking in the
-  Text tool options bar. It groups **Current** (`None`, meaning "manual"), **Built-in**,
-  and **Custom**. Choosing a style rewrites the tool options; the dropdown shows the matching
-  style's name whenever the current tool options and foreground color match it exactly, and
-  falls back to `None` otherwise.
-- **From Search Commands** (Cmd+K / Ctrl+K): the **Type Style Presets** group holds
-  *Apply Hero Type Style*, *Apply Poster Type Style*, *Apply Editorial Type Style*,
-  *Apply Caption Type Style*, *Apply Annotation Type Style*, and *Apply Mono Label Type
-  Style*.
+- **From the Text tool's options bar**: open **Style**. It dresses the text you are typing or the selected text
+  layer, or sets the style of the next text. With letters selected, only those letters change.
+  Rest the pointer on a picture to see the style on the photo.
+- **From Search Commands** (Cmd+K / Ctrl+K): the **Type Style Presets** group has a
+  command for every style, such as *Apply Hero Type Style*.
 
-Each style button carries a summary in its tooltip and accessible name, for example
-*Apply Hero: Sans (Inter), 72 px Bold, Left, Line 1.08, Track -1, #FFFFFF*.
+### Readable on any photo
+
+**Readable** in the Adjust panel, and the same switch in the Text tool's options bar, puts a soft shadow round the
+words: dark round light letters, light round dark ones. **Strength** sets how much. It works while you type as
+well. The shadow is stored as ordinary layer styles, follows the size and color of the letters, and goes when you
+turn the switch off.
 
 ### Saving your own
 
@@ -377,7 +381,7 @@ Duplicate names are disambiguated automatically: saving a second `Headline Type`
 **Retry Save** preserves the original pending save’s identity and name. If a result is unconfirmed,
 refreshing starts a new save and warns that the earlier save may already exist.
 
-Custom styles appear with an accent border and an `×` delete button. Deleting asks for
+A custom style has an `×` delete button on its picture. Deleting asks for
 confirmation:
 
 > Delete “<name>”? Applied document settings stay.

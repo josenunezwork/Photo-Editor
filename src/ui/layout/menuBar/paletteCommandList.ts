@@ -11,9 +11,10 @@ import { TOOL_LABELS, TOOL_SHORTCUTS } from '@/lib/shell/keymap';
 import { menuItemRequiresInput } from '@/lib/shell/menuCommands';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
+import { photoUnderText } from '@/lib/text/photoUnderText';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 import type { ToolId } from '@/model/EditorValueTypes';
-import type { EditorState } from '@/state/editorStore';
+import { useEditorStore, type EditorState } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { focusCornerRadius } from '@/ui/layout/focusCornerRadius';
@@ -266,7 +267,10 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
 
     paletteCommands.push({
       ...meta,
-      run: () => runEdit(() => applyTextStylePreset(preset.id)),
+      run: () => runEdit(() => {
+        const { document } = useEditorStore.getState();
+        applyTextStylePreset(preset.id, undefined, document ? photoUnderText(document, document.activeLayerId, actions?.smallPhotoSource?.()) : undefined);
+      }),
     });
   }
 

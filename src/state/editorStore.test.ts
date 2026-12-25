@@ -5,6 +5,7 @@ import type { LayerSelectionPixels } from '@/engine/CompositorReadback';
 import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import { setSeedLocked } from '@/lib/effect/seedLock';
+import { readableTextOf } from '@/lib/text/readableText';
 import { getTextStylePreset } from '@/lib/text/textStylePresets';
 import { createBlankDocument, createDocument, replaceLayers } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
@@ -6006,7 +6007,10 @@ describe('editorStore.applyTextStylePreset', () => {
     }
 
     expect(activeLayer().text).toMatchObject({
-      ...preset.patch,
+      align: preset.patch.align,
+      color: preset.patch.color,
+      fontFamily: preset.patch.fontFamily,
+      lineHeight: preset.patch.lineHeight,
       content: 'Keep this copy',
       x: 12,
       y: 16,
@@ -6019,7 +6023,8 @@ describe('editorStore.applyTextStylePreset', () => {
     const before = activeLayer().text;
 
     useEditorStore.getState().applyTextStylePreset('text-hero');
-    expect(activeLayer().text?.fontSize).toBe(72);
+    const styled = activeLayer().text;
+    expect(styled).not.toEqual(before);
     const undoStack = useEditorStore.getState().history.undoStack;
     expect(undoStack[undoStack.length - 1]?.label).toBe('Apply Hero text style');
 
@@ -6027,7 +6032,26 @@ describe('editorStore.applyTextStylePreset', () => {
     expect(activeLayer().text).toEqual(before);
 
     useEditorStore.getState().redo();
-    expect(activeLayer().text?.fontSize).toBe(72);
+    expect(activeLayer().text).toEqual(styled);
+  });
+
+  it('keeps a readable shadow through a new size, leaves other layer styles alone, and undoes in one step', () => {
+    useEditorStore.getState().newDocument(400, 300, 'transparent');
+    useEditorStore.getState().addTextLayer({ caps: 'all', color: '#ffffff', content: 'Open late', fontSize: 40, readable: { kind: 'shadow', strength: 60 } });
+    const { id, text } = activeLayer();
+    expect(text?.caps).toBe('all');
+    expect(readableTextOf(activeLayer().styles)).toEqual({ kind: 'shadow', strength: 60 });
+    useEditorStore.getState().addLayerStyle('inner-shadow');
+
+    const small = Number(activeLayer().styles.find((style) => style.type === 'outer-glow')?.params.size);
+    useEditorStore.getState().setTextContent(id, { fontSize: 80 });
+    expect(Number(activeLayer().styles.find((style) => style.type === 'outer-glow')?.params.size)).toBeGreaterThan(small);
+
+    const before = activeLayer().styles;
+    useEditorStore.getState().setReadableText(id, null);
+    expect(activeLayer().styles.map((style) => style.type)).toEqual(['inner-shadow']);
+    useEditorStore.getState().undo();
+    expect(activeLayer().styles).toEqual(before);
   });
 
   it('ignores missing presets and non-text active layers', () => {

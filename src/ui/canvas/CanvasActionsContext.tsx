@@ -19,6 +19,9 @@ import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ClipboardCopyScope, ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
+import { sameReadableText, type ReadableText } from '@/lib/text/readableText';
+import type { PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
+import type { TextStylePreset } from '@/lib/text/textStylePresets';
 import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
 import type {
   TransientDocumentPreviewActionResult,
@@ -297,6 +300,11 @@ export interface CanvasActions extends AutomationCanvasActions {
   inlineTextStyle?: TextContent | null;
   /** Styles the open inline text draft, its selected letters when some are selected, without committing or closing the box. */
   updateInlineTextStyle?: (patch: TextDraftLayout) => void;
+  /** Puts a type style on the open draft, or on the letters selected in it; false without a draft. */
+  wearInlineTextStyle?: (preset: TextStylePreset, photo: PhotoForTextStyle) => boolean;
+  setInlineTextReadable?: (readable: ReadableText | null) => void;
+  /** Shows a choice on the open draft without making it; null puts the draft back. */
+  previewInlineTextStyle?: (preview: InlineTextPreview | null) => void;
   /** Hands keyboard focus back to the open inline text draft; no-op without one. */
   focusInlineText?: () => void;
   openFilePicker: () => Promise<void>;
@@ -745,10 +753,16 @@ export interface InlineTextStyleScope {
   readonly layerId: string;
   /** The selected letters, or null when the choice is for all of the text. */
   readonly range: { readonly start: number; readonly end: number } | null;
+  /** The shadow or ground the words have in the draft. */
+  readonly readable?: ReadableText | null;
 }
 
+/** A change shown on an open text draft while the pointer rests on its choice. */
+export type InlineTextPreview = Readonly<{ fontFamily: string }> | Readonly<{ preset: TextStylePreset; photo: PhotoForTextStyle }>;
+
 function sameInlineTextScope(left: InlineTextStyleScope | null, right: InlineTextStyleScope | null): boolean {
-  return left?.layerId === right?.layerId && left?.range?.start === right?.range?.start && left?.range?.end === right?.range?.end;
+  return left?.layerId === right?.layerId && left?.range?.start === right?.range?.start && left?.range?.end === right?.range?.end
+    && sameReadableText(left?.readable ?? null, right?.readable ?? null);
 }
 
 type CanvasActionsViewChannel = Pick<

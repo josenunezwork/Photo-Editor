@@ -1,3 +1,4 @@
+import type { ReadableText } from '@/lib/text/readableText';
 import type { LayerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { Compositor } from '@/engine/Compositor';
 import type { Command } from '@/state/history';
@@ -320,6 +321,8 @@ export interface InlineTextEditState {
   /** The layer's own text when the edit opened, by identity; none for text not placed yet. */
   baseText?: TextContent;
   currentText: TextContent;
+  /** The shadow or ground that keeps the words readable, as chosen so far. */
+  readable?: ReadableText | null;
   documentId: string;
   expectedDocument: EditorDocument;
   draft: string;

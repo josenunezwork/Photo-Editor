@@ -5,7 +5,7 @@ import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { LayerSetTransformFields } from '@/ui/layout/LayerSetTransformFields';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
@@ -130,14 +130,17 @@ import {
 } from '@/state/editorStore';
 import { effectAtDefaults } from '@/state/effectStateHelpers';
 import { untouchedTopEffectId } from '@/lib/effect/untouchedEffect';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions, useInlineTextScope } from '@/ui/canvas/CanvasActionsContext';
 import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
 import { useInspectorTextStyle } from '@/ui/panels/adjust/useInspectorTextStyle';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
-import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, SearchInput, Select, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, SearchInput, Select, Slider, Switch, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { FoldMotion, ListMotion } from '@/ui/primitives/layoutMotion';
 import { FontBrowser } from './FontBrowser';
+import { READABLE_TEXT_COPY, useReadableText } from './useReadableText';
+import { READABLE_TEXT_STRENGTH, readableTextOf } from '@/lib/text/readableText';
+import { alignmentInPlace } from '@/lib/text/textStyleOnPhoto';
 import { BlendIfWidget } from './adjust/BlendIfWidget';
 import { ParamControl, ParamControlList } from './adjust/ParamControl';
 import { RangeAdjustmentEditor, rangeAdjustmentLayout } from '@/ui/panels/adjust/RangeAdjustmentEditor';
@@ -201,7 +204,7 @@ import { ContactShadow, Rasterize } from '@/ui/icons/glyphs/layer';
 import { CenterOnCanvas, FitToCanvas, FitWidth } from '@/ui/icons/glyphs/place';
 import { ToSelection } from '@/ui/icons/glyphs/selection';
 import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
-import { TextStylePresetTiles } from './adjust/TextStylePresetTiles';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { AdjustmentPickerGrid, adjustmentGridStep } from './adjust/AdjustmentPickerGrid';
 import { LayerStylePresetTiles } from './adjust/LayerStylePresetTiles';
@@ -256,6 +259,8 @@ function isCancelableOnEscape(type: AdjustmentOpType): boolean {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Shared inspector primitives ───────────────────────────────────────────
+
+const TextStylePictures = retryableSurface(async () => ({ default: (await import('./adjust/TextStylePictures')).TextStylePictures }), 'Text Styles', 'inline');
 
 const EMPTY_EFFECT_QUICK_STARTS = emptyEffectQuickStartOptions();
 const EMPTY_LAYER_STYLE_QUICK_STARTS = emptyLayerStyleQuickStartOptions();
@@ -2312,6 +2317,13 @@ function TextEditorSection({
     () => filterTextStylePresets(customTextStylePresets, textStyleSearch),
     [customTextStylePresets, textStyleSearch],
   );
+  const shownTextStyleIds = useMemo(() => new Set([...filteredBuiltInTextStylePresets, ...filteredCustomTextStylePresets].map((preset) => preset.id)),
+    [filteredBuiltInTextStylePresets, filteredCustomTextStylePresets]);
+  const placeholderWords = useEditorStore((state) => state.toolOptions.textContent);
+  const inlineScope = useInlineTextScope();
+  const canvasDraftIsThis = inlineScope?.layerId === layer.id;
+  const readable = canvasDraftIsThis ? inlineScope?.readable ?? null : readableTextOf(layer.styles);
+  const readableText = useReadableText({ actions, draft: canvasDraftIsThis, layerId: layer.id, readable, runEdit: runInspectorEdit });
   const visibleTextStylePresetCount = filteredBuiltInTextStylePresets.length + filteredCustomTextStylePresets.length;
   const totalTextStylePresetCount = countTextStylePresets(customTextStylePresets);
   const textStylePresetEmptyState = visibleTextStylePresetCount === 0 ? textStylePresetSearchEmptyState(textStyleSearch) : null;
@@ -2771,6 +2783,7 @@ function TextEditorSection({
           disabled={locked}
           mixed={letters?.fontFamily === null}
           onChange={(fontFamily) => { if (letters) typeStyle.apply({ fontFamily }); else update({ fontFamily }); }}
+          previewOnText={{ range: typeStyle.contentRange }}
           triggerClassName="w-full"
           value={letters?.fontFamily ?? typeStyle.text?.fontFamily ?? text.fontFamily}
         />
@@ -2839,11 +2852,20 @@ function TextEditorSection({
                 iconOnly: true,
               }))}
               label="Text alignment"
-              onValueChange={(value) => update({ align: value as NonNullable<Layer['text']>['align'] })}
+              onValueChange={(value) => update(alignmentInPlace(text, value as NonNullable<Layer['text']>['align']))}
               value={text.align}
             />
           </div>
           {restFolded ? null : colorRow}
+        </div>
+        <div className="flex h-7 min-w-0 items-center gap-2">
+          <Tooltip content={READABLE_TEXT_COPY.hint} side="bottom">
+            <span className="shrink-0"><Switch checked={readable !== null} disabledReason={locked ? textPlacementCopy.unlockToStyle : undefined} label={READABLE_TEXT_COPY.label} onChange={readableText.toggle} /></span>
+          </Tooltip>
+          {readable ? <div className="min-w-0 flex-1">
+            <Slider ariaLabel={READABLE_TEXT_COPY.strengthLabel} label="" defaultValue={READABLE_TEXT_STRENGTH} disabled={locked} max={100} min={1}
+              onChange={readableText.setStrength} onCommit={readableText.end} value={readable.strength} valueText={readable.strength.toString() + '%'} />
+          </div> : null}
         </div>
         {text.align === 'justify' && !text.boxWidth
           ? <p className="text-[11px] leading-4 text-warn">Justify needs a text box width. Until then, lines align left.</p>
@@ -2904,8 +2926,11 @@ function TextEditorSection({
               </button>
             </div>
           ) : null}
-          <TextStylePresetTiles builtIn={filteredBuiltInTextStylePresets} custom={filteredCustomTextStylePresets} locked={locked}
-            onApply={(id) => runInspectorEdit(() => applyTextStylePreset(id))} onDelete={textPreset.openDelete} />
+          {textStylesOpen && currentDocument ? <Suspense fallback={null}>
+            <TextStylePictures columns={2} custom={customTextStylePresets} document={currentDocument} layer={layer} onDelete={textPreset.openDelete}
+              onPick={(preset, photo) => { if (actions?.wearInlineTextStyle?.(preset, photo)) return; runInspectorEdit(() => applyTextStylePreset(preset.id, undefined, photo)); }}
+              shown={shownTextStyleIds} words={placeholderWords} />
+          </Suspense> : null}
           </div>
         </div>
       </InspectorInlineDisclosure>

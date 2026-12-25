@@ -67,6 +67,16 @@ export function textStylePatchMatchesToolOptions(
   );
 }
 
+/**
+ * The style these settings come from. A ready-made one is known by its lettering alone: its size and spacing differ on
+ * every photo, it has two inks, and a Hero made larger or set to the right by hand is still a Hero.
+ */
+export function textStyleInUse<Preset extends TextStylePreset>(presets: readonly Preset[], options: TextToolStyleOptions, color: string): Preset | undefined {
+  return presets.find((preset) => (preset.ready
+    ? textStylePatchMatchesToolOptions({ ...preset.patch, align: options.textAlign, color, fontSize: options.textFontSize, letterSpacing: options.textLetterSpacing }, options, color)
+    : textStylePatchMatchesToolOptions(preset.patch, options, color)));
+}
+
 export function textStylePresetTerms(preset: TextStylePreset): string[] {
   const patch = preset.patch;
   const fontSize = compactNumber(patch.fontSize);

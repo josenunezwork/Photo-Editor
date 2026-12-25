@@ -105,6 +105,7 @@ export const toolOptionsBarCopy = {
     'text-tracking': 'Letter spacing',
     'text-line-height': 'Line height',
     'text-style-preset': 'Style',
+    'text-readable': 'Readable',
     'text-alignment': 'Alignment',
     'text-emphasis': 'Bold, italic',
     'text-weight': 'Weight',

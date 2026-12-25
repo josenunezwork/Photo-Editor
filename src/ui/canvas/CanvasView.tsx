@@ -104,6 +104,7 @@ import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, setTextDraftSelection, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
+import { readableTextOf, sameReadableText } from '@/lib/text/readableText';
 import { draftTextShown, inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
 import { lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textStyleRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel } from './busyOverlayCopy';
@@ -4511,6 +4512,7 @@ export function CanvasView() {
     if (!editDocument || !editLayer?.text || layerHasLockedAncestry(editDocument, editLayer)) return false;
     setLayerPicker(null);
     borrowTextTool();
+    const readable = readableTextOf(editLayer.styles);
     inlineTextVisibilityTargetRef.current = {
       documentId: editDocument.id,
       layerId: editLayer.id,
@@ -4525,6 +4527,7 @@ export function CanvasView() {
       baseRevision: editDocument.revision,
       baseText: editLayer.text,
       currentText: editLayer.text,
+      readable,
       documentId: editDocument.id,
       expectedDocument: editDocument,
       draft: editLayer.text.content,
@@ -4537,7 +4540,7 @@ export function CanvasView() {
       direction: 'forward',
       end: editLayer.text.content.length,
       start: 0,
-    });
+    }, readable);
     return true;
   }, [borrowTextTool, setInlineTextEdit, setLayerPicker]);
 
@@ -4611,6 +4614,7 @@ export function CanvasView() {
       expectedDocument: edit.expectedDocument,
       layout: draftText,
       ...(draftText.runs === layer.text.runs ? {} : { runs: draftText.runs ?? null }),
+      ...(sameReadableText(edit.readable ?? null, readableTextOf(layer.styles)) ? {} : { readable: edit.readable ?? null }),
       finalContent: inlineTextDraftSessionRef.current?.current.currentText.content ?? edit.draft,
       splices: (inlineTextDraftSessionRef.current?.splices ?? edit.splices).slice(0, inlineTextDraftSessionRef.current?.current.spliceCount ?? edit.splices.length),
     });
@@ -4639,7 +4643,7 @@ export function CanvasView() {
     if (!current || !session) {
       return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: '' };
     }
-    const applied = applyTextDraftMutation(session, mutation);
+    const applied = applyTextDraftMutation(session, mutation, (current.newLayer ?? findLayerById(current.expectedDocument.layers, current.layerId))?.sourceSize.h);
     if (!applied.ok) {
       return { ok: false as const, reason: 'unrepresentable-input' as const, restoreSelection: session.current.selection, restoreValue: session.current.currentText.content };
     }
@@ -4678,7 +4682,7 @@ export function CanvasView() {
   }, [commitInlineTextEdit, setInlineTextEdit, settleInlineTextOnDocument, showInlineTextToast]);
 
   useInlineTextHistoryPublication({ edit: inlineTextEdit, sessionRef: inlineTextDraftSessionRef, showToast, stepHistory: inlineTextBox.stepHistory });
-  const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onHistoryIntent: inlineTextBox.stepHistory });
+  const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onEscape: commitInlineTextEdit, onHistoryIntent: inlineTextBox.stepHistory });
 
   const rejectInlineTextInput = useCallback((rejection: TextInputRejected) => {
     showToast(textInputRefusalMessage(rejection.reason), 'error');
@@ -7835,6 +7839,13 @@ export function CanvasView() {
       editActiveTextOnCanvas,
       hasInlineTextDraft,
       updateInlineTextStyle: inlineTextBox.changeLayout,
+      wearInlineTextStyle: (preset, photo) => {
+        if (!inlineTextEditRef.current) return false;
+        inlineTextBox.wearStyle(preset, photo);
+        return true;
+      },
+      setInlineTextReadable: inlineTextBox.changeReadable,
+      previewInlineTextStyle: inlineTextBox.previewChange,
       focusInlineText,
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
