@@ -91,7 +91,7 @@ import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/
 import { captureOpenPhoto } from './captureOpenPhoto';
 import { fileSavePolicy } from './fileSavePolicy';
 import { useCloseAfterSave } from './useCloseAfterSave';
-import { DOCUMENT_DEPTH_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { DOCUMENT_DEPTH_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, projectSaveChangedOnDiskReason, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import { canAddDocumentTab as hasDocumentTabCapacity, createEmptyDocumentTab, documentTabLimitMessage, documentTabSessionCapacityError, documentTabTitle, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TABS_SESSION_BYTES, nextDocumentTabIdAfterClose, type DocumentTabSession } from '@/lib/document/documentTabs';
 // Only the synchronous file-kind sniffing and naming is static. The GIMPshop
 // and OpenRaster archive readers/writers are ~12 kB gzip of fflate-driven
@@ -161,7 +161,7 @@ import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextReopenSources';
 import type { Size } from '@/model/types';
 import type { SvgForEditor } from './openSvg';
-import { recordSavedRevertFile } from './savedRevertSource';
+import { recordSavedRevertFile, savedRevertFileFor } from './savedRevertSource';
 import { recordOpenedPhoto } from '@/lib/effect/openedPhoto';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
@@ -3519,6 +3519,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const releaseOtherOwners = await findFileOwners(savingTabId, targetHandle);
         if (writableHandle && fileWrite.lost) {
           return refuse('The opened file changed before the save could start, so nothing was written. Save again, or use Save Project As…');
+        }
+        // Windows of this editor tell each other. Another program, or a folder kept in step with another computer, does not.
+        const lastSeen = writableHandle ? savedRevertFileFor(currentDocument.id)?.file : undefined;
+        const onDisk = lastSeen ? await targetHandle.getFile().catch(() => null) : null;
+        if (lastSeen && onDisk && (onDisk.size !== lastSeen.size || onDisk.lastModified !== lastSeen.lastModified)) {
+          await releaseLostFile(savingTabId, targetHandle);
+          return refuse(projectSaveChangedOnDiskReason(fileName), 'error');
         }
         saveStage = 'create-writable';
         await writeFileHandle(targetHandle, archive);
