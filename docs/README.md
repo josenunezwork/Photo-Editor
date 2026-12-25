@@ -38,7 +38,7 @@ for what is still open. The tables below identify each document's purpose and au
 | [generated/](generated/) | Machine-generated automation manifests, tool catalogs, commands, and sample reports | Automation integrators and maintainers | After regenerating automation artifacts or when inspecting the exact generated contract; never hand-edit these files |
 | [manual/](manual/) | Current user guidance organized by task | End users, support, product reviewers, and documentation writers | For how the shipped application behaves and how to complete a user task |
 | [readme/](readme/) | The root README's pictures: the opening (`intro.svg`, and a still of it for readers who switched moving pictures off), short clips (animated WebP), the clip at the top (`hero.webp`), the long video it leads to (`showcase.mp4`) and the stills, filmed in the real app at 1280 × 800 with made-up, unbranded photos; `npm run readme:film` films, cuts and retakes them | Documentation authors and release maintainers | When refreshing the root README's images; the manual's images stay in screenshots/ |
-| [screenshots/](screenshots/) | Canonical documentation images plus their capture and naming contract | Documentation authors and visual verifiers | When adding, refreshing, or citing a product screenshot |
+| [screenshots/](screenshots/) | The manual's pictures and how to take them again; `npm run docs:pictures` takes all of them | Documentation authors and release maintainers | When a picture is out of date, or a page needs a new one |
 
 ## Which automation document do I read?
 
