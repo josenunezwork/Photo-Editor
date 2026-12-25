@@ -203,18 +203,10 @@ export const LEGACY_BLEND_MODE_GROUPS = uiOrder
   }))
   .filter((entry) => entry.modes.length > 0);
 
-/**
- * The `uBlendMode` index the paint-coverage shaders (Compositor and gpuPaint) read: a brush stroke
- * blends with multiply (1) or screen (2); every other mode paints its colour straight (0).
- */
+/** The modes a brush paints with, in the order of its menu. The place in this list is the `uBlendMode` that `paintBlendGLSL` reads. */
+const PAINT_BLEND_MODES: readonly BlendMode[] = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'color', 'luminosity'];
+
+/** Every mode a brush does not have paints its colour straight (0). */
 export function paintBlendModeIndex(mode: BlendMode): number {
-  if (mode === 'multiply') {
-    return 1;
-  }
-
-  if (mode === 'screen') {
-    return 2;
-  }
-
-  return 0;
+  return Math.max(0, PAINT_BLEND_MODES.indexOf(mode));
 }
