@@ -105,6 +105,16 @@ describe('bending with Corners', () => {
       .toEqual([{ x: 88, y: 100 }, { x: 192, y: 100 }, { x: 180, y: 140 }, { x: 100, y: 140 }]);
   });
 
+  it('pulls both ends of the side under the pointer on a turned layer, along that side', () => {
+    const pull = (startCorners: TransformCorners, to: [number, number]) =>
+      step({ mode: 'corner', distort: true, perspective: true, handleIndex: 0, startCorners }, to, {}, false).corners.map(({ x, y }) => [+x.toFixed(6), +y.toFixed(6)]);
+    // A quarter turn: the layer's first corner is the top right one on the canvas.
+    const [a, b, c, d] = box(100, 100, 80, 40);
+    expect(pull([b, c, d, a], [12, 7])).toEqual([[192, 100], [180, 140], [100, 140], [88, 100]]);
+    // An eighth of a turn: a square on its tip.
+    expect(pull([{ x: 100, y: 0 }, { x: 200, y: 100 }, { x: 100, y: 200 }, { x: 0, y: 100 }], [10, 10])).toEqual([[110, 10], [190, 90], [100, 200], [0, 100]]);
+  });
+
   it('leans the layer when a side is slid along itself', () => {
     expect(step({ mode: 'edge', distort: true, handleIndex: 0 }, [20, 6], { shiftKey: true }, false).corners)
       .toEqual([{ x: 120, y: 100 }, { x: 200, y: 100 }, { x: 180, y: 140 }, { x: 100, y: 140 }]);
