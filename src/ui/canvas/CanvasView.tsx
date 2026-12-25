@@ -6255,7 +6255,7 @@ export function CanvasView() {
     let clear = true;
     for (let index = 3; clear && index < original.data.length; index += 4) clear = original.data[index] === 0;
     if (clear) {
-      const reason = 'This layer is empty here. Select the photo’s layer first.';
+      const reason = 'This layer is empty. Select the photo’s layer first.';
       showToast(reason, 'refused');
       return canvasActionNoOp(reason, document.revision);
     }
