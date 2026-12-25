@@ -37,6 +37,8 @@ there.
 | Right edge | The panels: **Layers**, **Adjust**, **History** and **Color**, and more in Pro. Drag the line beside them to make them wider |
 | Bottom row | Left: whether the photo is saved. Middle: what the tool does next; the **?** beside it shows everything else it can do. Right: the size of the photo and the zoom |
 
+**Buttons without words.** Rest the pointer on one to read its name and its key. This manual calls buttons by those names.
+
 **Tools that share a button.** A small corner on a tool means others are behind it. Hold the button, or right-click it,
 to see them with their keys.
 
