@@ -674,6 +674,9 @@ export function CommandPalette({
 
             if (managesFocusOnClose) {
               event.preventDefault();
+              // Not every such command has a field to give the keyboard to (a crop ratio): left on the page, it has no
+              // visible place and the next Tab starts from the top. A dialog still on its way takes it from here.
+              requestAnimationFrame(() => { if (document.activeElement === document.body) onReturnFocus?.(true); });
               return;
             }
 

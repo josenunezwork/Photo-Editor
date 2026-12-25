@@ -6,7 +6,8 @@ export interface DialogCloseMeta {
 export function dialogCloseMeta(title: string, shortcut = 'Esc'): DialogCloseMeta {
   const trimmedTitle = title.trim();
 
-  if (trimmedTitle.length === 0) {
+  // "Close Photo" would become "Close Close Photo".
+  if (trimmedTitle.length === 0 || trimmedTitle.startsWith('Close ')) {
     return {
       ariaLabel: 'Close dialog',
       tooltip: 'Close dialog (' + shortcut + ')',
