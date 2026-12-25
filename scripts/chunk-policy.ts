@@ -343,6 +343,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/draftDownsample.ts',
   'src/engine/gl/separableResample.ts',
   'src/engine/layerRim.ts',
+  'src/engine/liquifyGridUpload.ts',
   'src/engine/placedLayerCopies.ts',
   'src/engine/rimPainter.ts',
   'src/engine/shaders/ops/edgeSafeDetail.ts',
