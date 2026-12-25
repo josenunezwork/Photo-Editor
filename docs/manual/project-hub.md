@@ -4,7 +4,7 @@ A project holds photos that belong together: one shoot, a shop's new products, t
 you give all of them the same look, pick the best, see what is still to do, and export in one go. It is kept on this
 device, and your original files are never changed.
 
-![The Projects screen: a card for each project with four of its photos, and under its name what comes next](../screenshots/projects.webp)
+![The Projects screen: a card for each project with some of its photos, and under its name what comes next](../screenshots/projects.webp)
 
 - [Start a project](#start-a-project)
 - [What the page shows](#what-the-page-shows)
@@ -39,7 +39,7 @@ copy.
 
 ## What the page shows
 
-![A project's page: the line of steps at the top, and below it a suggested look on three photos and all photos](../screenshots/project-photos.webp)
+![A project with eight product photos, some with stars, one marked and one rejected; above them the line of steps from Added to Delivered](../screenshots/project-photos.webp)
 
 The line of steps above the photos counts how far you are. Click a number to see only those photos.
 

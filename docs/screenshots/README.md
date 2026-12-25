@@ -37,7 +37,7 @@ npm run docs:pictures -- --url http://127.0.0.1:5173/ crop looks-grid
 | `export.webp` | Export Image: the preview, the settings and the size of the file |
 | `filters-all.webp` | All Filters on one photo |
 | `history-panel.webp` | Back at the third of five steps |
-| `layers-mask.webp` | Moving: painting on a mask brings the color of a dress back |
+| `layers-mask.webp` | Moving: painting on a mask brings the color of a cushion back |
 | `layers-panel.webp` | The parts of a row in the Layers panel |
 | `layers-put-behind.webp` | A word behind a shoe, and the group with a mask that does it |
 | `looks-grid.webp` | The looks as pictures of the open photo, one tried on it |

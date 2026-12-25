@@ -5,11 +5,14 @@ import { TAKES } from '../../readme-film/takes';
 import { ASIDE, menu } from '../../readme-film/takes/hand';
 import { addAdjustment, openWith, settle, type Clip } from '../picture';
 
-/** The red dress of `seaside-1960s`, in shares of the photo: round its edge first, then its inside. */
-const DRESS = [
-  [0.5801, 0.3744], [0.5881, 0.3937], [0.5737, 0.4081], [0.5593, 0.4321], [0.5593, 0.497], [0.5593, 0.5691], [0.5609, 0.6268], [0.5753, 0.6485], [0.5929, 0.6677], [0.5969, 0.6941], [0.5913, 0.7098],
-  [0.5561, 0.711], [0.508, 0.7085], [0.5024, 0.6773], [0.504, 0.6292], [0.5056, 0.5691], [0.5112, 0.5331], [0.5208, 0.497], [0.5192, 0.4321], [0.5016, 0.3937], [0.5072, 0.3768], [0.5208, 0.4129],
-  [0.5425, 0.4201], [0.5561, 0.4177], [0.5417, 0.4489], [0.5417, 0.497], [0.5337, 0.5451], [0.5337, 0.6052], [0.5401, 0.6485], [0.5673, 0.6773], [0.5337, 0.6845],
+/** From side to side down the yellow cushion of `cat-cushion`, in shares of the photo. */
+const CUSHION = [
+  [0.232, 0.186], [0.377, 0.232], [0.539, 0.278], [0.725, 0.26], [0.888, 0.237],
+  [0.87, 0.353], [0.696, 0.371], [0.464, 0.362], [0.249, 0.325],
+  [0.244, 0.436], [0.464, 0.473], [0.696, 0.473], [0.83, 0.455],
+  [0.795, 0.571], [0.58, 0.58], [0.348, 0.557], [0.191, 0.533],
+  [0.157, 0.649], [0.348, 0.673], [0.58, 0.687], [0.772, 0.687],
+  [0.789, 0.779], [0.638, 0.761], [0.406, 0.71], [0.116, 0.691],
 ] as const;
 
 async function brushOf(s: Stage, size: number): Promise<void> {
@@ -18,15 +21,13 @@ async function brushOf(s: Stage, size: number): Promise<void> {
 }
 
 export const clips = {
-  /** A black and white layer covers the photo; painting on its mask hides it where the dress is. */
+  /** A black and white layer covers the photo; painting on its mask hides it where the cushion is. The sofa is gray anyway. */
   'layers-mask.webp': {
     prepare: async (s) => {
-      await openWith(s, 'seaside-1960s', 'b');
+      await openWith(s, 'cat-cushion', 'b');
       await addAdjustment(s, 'Black & White');
-      await s.click(s.role('button', 'Zoom presets'), 0);
-      await s.click(s.role('menuitem', /^50/), 0);
-      await brushOf(s, 90);
-      await s.hover({ x: 800, y: 300 }, 0);
+      await brushOf(s, 360);
+      await s.hover({ x: 860, y: 640 }, 0);
       await s.idle();
       await s.tidy();
     },
@@ -38,20 +39,18 @@ export const clips = {
       await s.click(s.role('menuitem', /^Reveal All/), 500);
       await s.pause(500);
       await s.mark('masked');
-      const path = await Promise.all(DRESS.map(([x, y]) => s.photo(x, y)));
+      const path = await Promise.all(CUSHION.map(([x, y]) => s.photo(x, y)));
       await s.hover(path[0]!, 800);
       await s.pause(250);
       await s.mark('paint');
-      await s.drag(path, 3600);
+      await s.drag(path, 4200);
       await s.pause(200);
       await s.mark('painted');
-      await s.hover({ x: 800, y: 300 }, 600);
+      await s.hover({ x: 860, y: 640 }, 600);
       await s.mark('away');
-      await s.pause(2000);
+      await s.pause(2200);
     },
-    segments: [
-      { from: 'start', to: 'away+1.8', view: { x: 320, y: 40, width: 960 } },
-    ],
+    segments: [{ from: 'start', to: 'away+2', view: { x: 240, y: 90, width: 1040 } }],
   },
   'selections-cut-out.webp': {
     models: true,
@@ -69,7 +68,7 @@ export const clips = {
       await s.pause(300);
       await s.mark('found');
       await s.pause(1200);
-      await s.click(s.role('button', 'Cut Out'), 900);
+      await s.click(s.role('button', /Cut Out/), 900);
       await s.mark('cut');
       await s.idle();
       await s.hover(ASIDE, 700);

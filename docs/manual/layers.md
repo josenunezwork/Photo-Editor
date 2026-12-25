@@ -81,7 +81,7 @@ the modes without opening the list.
 
 A mask hides part of a layer without deleting it. White shows, black hides, gray is in between.
 
-![A brush paints on the mask of a black and white layer, and a dress in the photo gets its red back](../screenshots/layers-mask.webp)
+![A layer has turned a photo black and white; a brush paints on the layer's mask, and a cushion gets its yellow back](../screenshots/layers-mask.webp)
 
 1. Choose the layer. If part of the photo is selected, only that part will stay visible.
 2. Press the mask button at the foot of the panel. ⌥-click it to start with everything hidden.

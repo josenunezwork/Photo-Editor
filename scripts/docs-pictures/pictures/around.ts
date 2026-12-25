@@ -117,7 +117,7 @@ export const around = {
     models: true,
     view: { x: 82, y: 160, width: 906 },
     prepare: async (s) => {
-      await openWith(s, 'clay-mug', 'v');
+      await openWith(s, 'blue-candle', 'v');
       await menu(s, 'Image', /^Make Shop-Ready/);
       await s.page.locator('[data-shop-ready-card="done"]').waitFor({ timeout: 60_000 });
       await s.pause(600);
