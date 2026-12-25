@@ -4416,15 +4416,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     return true;
   }, [cancelPreviewFrame, dirtyRef, dragPreviewDocumentRef, liveFields, previewDocument]);
 
-  const carryMoveOut = (move: MoveSession, event: { readonly clientX: number; readonly clientY: number }, docPoint: LocalPoint): boolean => carryMoveToOtherPhoto(move, event, docPoint, () => {
-    guideSnapMarksRef.current = null;
-    schedulePreviewDocument(move.before, move.before);
-  }, () => {
-    if (moveRef.current !== move) return;
-    moveRef.current = null;
-    restoreDragStartDocument(move.before);
-  });
-
   const commitQuadTransform = useCallback(
     (draft: TransformInteraction) => {
       const label = draft.mode === 'corner' && draft.distort ? 'Perspective transform' : 'Free transform';
@@ -6148,7 +6139,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
-      if (carryMoveOut(move, event, docPoint)) {
+      if (carryMoveToOtherPhoto(move, event, docPoint, { guideSnapMarksRef, moveRef, restoreDragStartDocument, schedulePreviewDocument })) {
         event.preventDefault();
         return;
       }

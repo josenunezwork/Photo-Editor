@@ -8,7 +8,7 @@ import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { copyShownPhoto } from './copyShownPhoto';
-import { layerCarryTakes, provideLayerCarryActions } from './layerCarry';
+import { layerCarryTakes, useLayerCarryActions } from './layerCarry';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
@@ -4872,7 +4872,6 @@ export function CanvasView() {
       if (!captureStillAllowed()) return refused();
       const active = useEditorStore.getState().document;
       if (active) await paging.hydrateDocumentResources(compositor, active);
-      if (!captureStillAllowed()) return refused();
       // The checkpoint has room for one photo. The other one of Two Up is safe in the page store, as every tab at rest is.
       await paging.pageOtherDocuments(compositor, documentTabsRef.current);
       if (!captureStillAllowed()) return refused();
@@ -7826,9 +7825,7 @@ export function CanvasView() {
     showToast,
   });
 
-  const layerCarryActionsRef = useRef({ switchDocumentTab, copyLayersToPhoto });
-  layerCarryActionsRef.current = { switchDocumentTab, copyLayersToPhoto };
-  useEffect(() => provideLayerCarryActions(() => layerCarryActionsRef.current), []);
+  useLayerCarryActions({ switchDocumentTab, copyLayersToPhoto });
 
   useAgentCanvasGateway({
     activeDocumentTabId,

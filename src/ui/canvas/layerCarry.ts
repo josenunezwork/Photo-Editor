@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 import type { Document as PhotoDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 
@@ -44,9 +46,14 @@ export const layerCarryTakes = (event: Event): boolean => opensPhoto && (event.t
 let readActions: (() => LayerCarryActions) | null = null;
 
 /** The canvas owns both actions, and the Layers panel stands outside it. */
-export function provideLayerCarryActions(read: () => LayerCarryActions): () => void {
-  readActions = read;
-  return () => { if (readActions === read) readActions = null; };
+export function useLayerCarryActions(actions: LayerCarryActions): void {
+  const latest = useRef(actions);
+  latest.current = actions;
+  useEffect(() => {
+    const read = () => latest.current;
+    readActions = read;
+    return () => { if (readActions === read) readActions = null; };
+  }, []);
 }
 
 /** Whether the pointer is over a photo other than the open one: its half in Two Up, or its tab. */
