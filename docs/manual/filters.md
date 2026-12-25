@@ -290,7 +290,8 @@ from image** reads the composite and writes no pixels at all.
 Practical consequences:
 
 - **It bakes pixels.** Unlike an effect node, the result is stored in the layer. `Cmd/Ctrl+Z` is
-  the only way back.
+  the only way back. **Match Color to Layer Below** is the exception: it adds an adjustment, so the photo's
+  pixels stay as they were.
 - **Twelve photo actions stay inside an ordinary active selection.** **Surface Blur**, **Denoise**,
   **Edge-Preserving Smooth**, **Flatten Noise**, **Remove Specks**, **Cell Mosaic**, **Low Poly**,
   **Ink Sketch**, **Painterly**, **CMYK Halftone**, **Crosshatch Sketch** and **Normal Map** read the
@@ -305,7 +306,7 @@ Practical consequences:
 - **It needs an unlocked raster layer.** Photo-action menu items are disabled when the selected
   layer is a group, an adjustment layer, or is locked, and on a text, shape or smart object layer, whose
   pixels are redrawn from its source; the row says why. The Filter menu works on all of these. Among the photo
-  actions, **Match Color to Layer Below** additionally requires a raster layer below it in the same
+  actions, **Match Color to Layer Below** works on those too and requires a photo layer below it in the same
   parent, **Content-Aware Fill** additionally requires a selection, and **Extract palette** only
   requires an open document. The separate **Smooth Fill** and **Remove Red-eye** commands require an
   unlocked raster layer and a selection.
@@ -380,8 +381,8 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | Edit ▸ Fill & Retouch ▸ Content-Aware Fill | An unlocked raster layer **and** a selection | On an empty layer above the photo it reads the picture below and leaves the photo as it is. Coarse-to-fine PatchMatch (Barnes et al. 2009): structure is found on a small copy, then real full-size pixels are copied and evened out at the edge. It looks at the selection plus a margin of 0.8 × its longest edge, from 64 to 768 px, seed 1. |
 | Edit ▸ Smooth Fill | An unlocked raster layer **and** a selection | Harmonic / Laplace fill at full size — the smoothest surface matching the surrounding boundary — with the grain of the photo around it. Best for scratches, wires, and small objects on smooth or gradient backgrounds, where a texture-copy fill would look busy. |
 | Edit ▸ Remove Red-eye | An unlocked raster layer **and** a small selection around the eye | Reduces only red-dominant pixels inside the selected source region, weighted by exact selection coverage so feathered edges stay smooth. It commits one undoable `Red-eye removal` command; no detector chooses a face, eye, or region. |
-| Image ▸ Repair & Detail ▸ Match Color to Reference… | An unlocked raster layer and a reference photo or open tab | Transfers color statistics from a chosen reference photo or document. |
-| Image ▸ Repair & Detail ▸ Match Color to Layer Below | An unlocked raster layer with a raster sibling below it in the same group | Reinhard lαβ statistical color transfer: matches the per-channel mean and standard deviation of the nearest raster layer below. Only the visible part of a cut-out counts. Confirms with `Matched colour to <layer name>`. |
+| Image ▸ Repair & Detail ▸ Match Color to Reference… | An unlocked raster layer and a reference photo or open tab | Puts a cut-out, or a photo smaller than the canvas, in the light of the chosen photo: as bright and as warm, with its own color kept. A photo that fills the canvas takes on the colors of the chosen one. The result is an adjustment: change its strength or remove it in **Adjust**. |
+| Image ▸ Repair & Detail ▸ Match Color to Layer Below | An unlocked raster layer with a raster sibling below it in the same group | Does the same in one press, with the nearest photo below. If that is a cut-out too, the photo under both counts. Only the visible part of a layer counts. Confirms with `Matched color to <layer name>`. |
 | Color panel ▸ **Extract palette from image** | An open document | Median-cut captures up to 8 colors from the flattened composite. Review the selected subset, resulting Saved order and displaced colors, then choose **Add Selected Colors**. Cancel writes nothing. It does not change document pixels. |
 
 `Extract palette from image` is the icon button in the Color panel's saved-color row; its tooltip
@@ -522,8 +523,9 @@ These are the app's real messages and what they mean.
   *…to halftone*, *…for edge detection*, *…for the normal map*, *…to sketch*, *…to filter*,
   *…for pixel art*). The selected layer is missing or is not a raster layer. A locked one is named
   instead, with a button that unlocks it.
-- *No raster layer below to match color from.* **Match Color to Layer Below** found no raster
-  sibling underneath the active layer inside the same group.
+- *No photo layer below to match color from.* **Match Color to Layer Below** found no photo
+  underneath the active layer inside the same group.
+- *Already matched to `<layer name>`.* The layer has this adjustment already; a second one would darken it twice.
 - *Open an image to extract a palette.* No document is open.
 - *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.* The fill
   commands need a selection. (Their no-layer wording is shared: *Select an unlocked pixel layer to
@@ -590,7 +592,7 @@ Stated plainly, so you are not surprised:
   to tune. **Smooth Fill** is a separate Edit-menu command, not one of the 25 photo actions. Once
   applied, a photo action has no settings left to change, so to dial a result back,
   duplicate the layer first and use layer opacity, or use the equivalent effect node where one
-  exists.
+  exists. **Match Color to Layer Below** needs neither: it stays in **Adjust** with its own opacity.
 - **Parameter ranges are a work budget, not a taste budget.** A parameter that multiplies the
   inner loop can make an action take minutes even though the working-resolution cap bounds the
   *size* of the image. The tab stays usable and Cancel still works — the computation is on a

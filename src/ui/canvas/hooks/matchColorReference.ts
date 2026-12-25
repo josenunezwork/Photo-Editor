@@ -38,6 +38,12 @@ export function firstMatchColorReference({ references, source, target }: MatchCo
     && source.layers.indexOf(reference.layer) < source.layers.indexOf(target));
 }
 
+/** The photos under the layer in its own group, the nearest first. */
+export function photosBelow({ references, source, target }: MatchColorReview): MatchColorReference[] {
+  return references.filter(reference => reference.kind === 'layer' && reference.layer.visible && reference.layer.parentId === target.parentId
+    && source.layers.indexOf(reference.layer) < source.layers.indexOf(target));
+}
+
 /** Whether the layer is a thing placed in the photo it is matched to, and not a photo of its own beside it. */
 export function standsInReference({ source, target }: MatchColorReview, reference: MatchColorReference): boolean {
   return reference.kind === 'layer' && source.layers.indexOf(reference.layer) < source.layers.indexOf(target)

@@ -1204,7 +1204,7 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
   vectorLayerToSelection: (layerId?: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   /** Local-file-picker LUT import. Deliberately not exposed to automation. */
-  addLutEffect: (asset: LutAsset, expected: { documentId: string; revision: number; layerId: string }, review?: { source: Document; opacity: number; label: string }) => boolean;
+  addLutEffect: (asset: LutAsset, expected: { documentId: string; revision: number; layerId: string }, review?: { source: Document; opacity: number; label: string; isolationToken?: DocumentIsolationToken }) => boolean;
   toggleEffect: (layerId: string, nodeId: string) => void;
   setAdjustmentArea: (layerId: string, nodeId: string, to: 'selection' | 'whole') => void;
   duplicateEffect: (layerId: string, nodeId: string) => void;
@@ -7024,10 +7024,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const after = review ? { ...draft.after, revision: before.revision + 1 } : draft.after;
       executeCommand({
         label: review?.label ?? 'Import 3D LUT',
-        do: () => { setDocumentFromCommand(after); set({ selectedEffectId: node.id, effectSoloTarget: null }); },
-        undo: () => { setDocumentFromCommand(before); set({ selectedEffectId: null, effectSoloTarget: null }); },
+        do: () => { setDocumentFromCommand(after, review?.isolationToken); set({ selectedEffectId: node.id, effectSoloTarget: null }); },
+        undo: () => { setDocumentFromCommand(before, review?.isolationToken); set({ selectedEffectId: null, effectSoloTarget: null }); },
         memoryBytes: addedAsset ? lutAssetByteLength(asset) : 0,
-      });
+      }, review && { isolationToken: review.isolationToken });
       return true;
     },
     applyPresetDefinition: (preset, options, strength) => {

@@ -3,14 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Palette } from 'lucide-react';
 
 import { buildLutEffect } from '@/lib/layer/lutEffect';
-import { createMatchColorCube, type ColorImage } from '@/lib/matchColor';
-import { createSceneLightCube, isCutOut } from '@/lib/sceneLight';
+import type { ColorImage } from '@/lib/matchColor';
 import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
 import { createId } from '@/model/Layer';
-import { createLutAsset, type LutAsset } from '@/model/LutAsset';
-import { useEditorStore } from '@/state/editorStore';
+import type { LutAsset } from '@/model/LutAsset';
 import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
-import { firstMatchColorReference, sampleSeenThroughMask, standsInReference, type MatchColorReference, type MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
+import { readMatchColorLook, type MatchColorSampler } from '@/ui/canvas/hooks/matchColorLook';
+import { firstMatchColorReference, type MatchColorReference, type MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { Dialog, DraftNumberInput, Select, Slider } from '@/ui/primitives';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
@@ -25,7 +24,7 @@ const CHOOSE_VALUE = '__choose__';
 
 interface Props {
   review: MatchColorReview;
-  sample: (review: MatchColorReview, reference: MatchColorReference, signal: AbortSignal) => Promise<{ target: ColorImage; reference: ColorImage } | null>;
+  sample: MatchColorSampler;
   preview: (request: TransientDocumentPreviewRequest) => TransientDocumentPreviewActionResult;
   keep: (review: MatchColorReview, reference: MatchColorReference, asset: LutAsset, opacity: number) => boolean;
   close: () => void;
@@ -115,29 +114,18 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
     setLoaded(null);
     void (async () => {
       try {
-        const samples = await sample(review, selected, abort.signal);
-        const { resourceBridge } = useEditorStore.getState();
-        const [target, reference] = samples ? await Promise.all([
-          sampleSeenThroughMask(samples.target, review.target, resourceBridge, abort.signal),
-          selected.kind === 'layer' ? sampleSeenThroughMask(samples.reference, selected.layer, resourceBridge, abort.signal) : samples.reference,
-        ]) : [null, null];
+        const look = await readMatchColorLook(review, selected, sample, abort.signal);
         if (abort.signal.aborted) return;
-        if (!target || !reference) {
+        if (!look) {
           setFeedback(COPY.unavailable);
           return;
         }
-        const title = COPY.assetTitle(selected.name);
-        // A placed thing takes the light of its scene; a whole photo takes on the look of the other.
-        const placed = isCutOut(target) || standsInReference(review, selected);
-        const cube = placed ? createSceneLightCube(reference, title) : createMatchColorCube(target, reference, title);
-        const nextAsset = await createLutAsset(createId('match-lut'), cube);
-        if (abort.signal.aborted) return;
         setFeedback('');
         setLoaded({
           reference: selected,
-          asset: nextAsset,
-          targetSwatches: extractColorSwatches(target),
-          referenceSwatches: extractColorSwatches(reference),
+          asset: look.asset,
+          targetSwatches: extractColorSwatches(look.targetSample),
+          referenceSwatches: extractColorSwatches(look.referenceSample),
         });
       } catch {
         if (!abort.signal.aborted) setFeedback(COPY.unavailable);

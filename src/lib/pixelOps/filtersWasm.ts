@@ -9,7 +9,7 @@
  * cap, allocation failure, trap) returns null so the JS path runs instead.
  *
  * Same input, same bytes, all session: resize, retinex, NLM, Kuwahara, TV denoise, anisotropic
- * diffusion, XDoG, bilateral, Match Color, CLAHE, Catmull-Rom resample, detail-transfer composite,
+ * diffusion, XDoG, bilateral, CLAHE, Catmull-Rom resample, detail-transfer composite,
  * harmonic SOR and exemplar patch search are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
  * session (WASM if ready then, else JS for the rest of the session) instead of
  * switching when a background load lands. Under Node (CLI, vitest) the module is
@@ -51,7 +51,6 @@ interface FiltersExports {
     sharpen: number, epsilon: number, phi: number, luma: number): number;
   bilateral_rgba(src: number, dst: number, w: number, h: number, radius: number, spatial: number, range: number): number;
   slic_rgba(src: number, dst: number, w: number, h: number, step: number, compactness: number, iterations: number): number;
-  match_color_rgba(src: number, dst: number, w: number, h: number, reference: number, rw: number, rh: number): number;
   clahe_rgba(src: number, dst: number, w: number, h: number, tilesX: number, tilesY: number, clipLimit: number): number;
   resample_catmull_rom_rgba(
     src: number, sw: number, sh: number, dst: number, tw: number, th: number,
@@ -77,7 +76,7 @@ interface FiltersExports {
 }
 
 const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'resize_rgba_band', 'nlm_rgba', 'kuwahara_rgba', 'tv_rgba',
-  'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba', 'slic_rgba', 'match_color_rgba', 'clahe_rgba',
+  'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba', 'slic_rgba', 'clahe_rgba',
   'resample_catmull_rom_rgba', 'detail_transfer_composite_rgba',
   'harmonic_sor_solve', 'exemplar_pack_patches', 'exemplar_best_patch'] as const;
 
@@ -92,7 +91,7 @@ let sourceOverride = null as ModuleSource | null;
 let calls = 0;
 let anisotropicLanes = null as readonly [number, number] | null;
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
-type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral' | 'matchColor' | 'clahe'
+type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral' | 'clahe'
   | 'catmullRom' | 'detailTransfer' | 'harmonicSor' | 'exemplar';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
@@ -638,30 +637,6 @@ export function slicMosaicWasm(
   if (!Number.isInteger(step) || step < 4 || step > 0xffff_ffff || !Number.isFinite(compactness)) return null;
   if (!Number.isInteger(iterations) || iterations < 1 || iterations > SLIC_MAX_ITERATIONS) return null;
   return run(null, (ex) => runRgba(ex, data, (src, dst) => ex.slic_rgba(src, dst, width, height, step, compactness, iterations)));
-}
-
-/**
- * WASM `matchColor` body: recolours `data` so its l-alpha-beta statistics match `reference`. Within 1/255 of JS (libm
- * log10/pow), latched per session. Returns null to run the JS path.
- */
-export function matchColorWasm(
-  data: Uint8ClampedArray, width: number, height: number, reference: Uint8ClampedArray, referenceWidth: number, referenceHeight: number,
-): Uint8ClampedArray | null {
-  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
-  if (!withinCap(referenceWidth, referenceHeight) || reference.length !== referenceWidth * referenceHeight * 4) return null;
-  const len = data.length, refLen = reference.length;
-  return run('matchColor', (ex) => {
-    const lengths = [len, len, refLen];
-    const ptrs = allocAll(ex, lengths);
-    if (!ptrs) return null;
-    const [src, dst, ref] = ptrs as [number, number, number];
-    new Uint8Array(ex.memory.buffer, src, len).set(data);
-    new Uint8Array(ex.memory.buffer, ref, refLen).set(reference);
-    const code = ex.match_color_rgba(src, dst, width, height, ref, referenceWidth, referenceHeight);
-    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
-    freeAll(ex, ptrs, lengths);
-    return out;
-  });
 }
 
 /**

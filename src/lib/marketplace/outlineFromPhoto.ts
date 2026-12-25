@@ -128,6 +128,9 @@ function even(field: Float32Array, w: number, h: number, covered: Uint8Array): F
   return out;
 }
 
+/** How clearly a pixel itself must read as the other side for it to be a fault. */
+const OWN_READING = 0.2;
+
 function judgeOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb) {
   const read = readOutline(photo, alpha, background);
   if (!read) return null;
@@ -137,20 +140,62 @@ function judgeOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb) {
   let score = read.evidence;
   for (let pass = 0; pass < Math.max(1, Math.round(1.5 * unit)); pass++) score = even(score, w, h, covered);
   const fault = new Int8Array(w * h);
-  let tookIn = 0, leftOut = 0;
   for (let k = 0; k < fault.length; k++) {
     if (!covered[k] || Math.abs(score[k]!) <= 0.3) continue;
     const p = ((box.y + Math.floor(k / w)) * photo.width + box.x + k % w) * 4;
     const seen = Math.max(Math.abs(photo.rgba[p]! - background[0]), Math.abs(photo.rgba[p + 1]! - background[1]), Math.abs(photo.rgba[p + 2]! - background[2]));
     if (seen < SHOWS) continue;
-    if (inDepth[k]! > 1.2 && score[k]! < -0.3) { fault[k] = -1; tookIn++; }
-    if (outDepth[k]! > 1.2 && score[k]! > 0.3) { fault[k] = 1; leftOut++; }
+    // The pixel itself must read so too: evened, a rim one pixel off (a model draws on a coarser grid) reaches one pixel deeper.
+    if (inDepth[k]! > 1.2 && score[k]! < -0.3 && read.evidence[k]! < -OWN_READING) fault[k] = -1;
+    if (outDepth[k]! > 1.2 && score[k]! > 0.3 && read.evidence[k]! > OWN_READING) fault[k] = 1;
   }
-  const { label, move } = changesFor(photo, read, score, fault);
-  let sureIn = 0, sureOut = 0;
-  for (let k = 0; k < fault.length; k++) if (move[k] && fault[k]) { if (label[k]) sureIn++; else sureOut++; }
-  const per = 1 / contour / unit;
-  return { read, label, move, tookIn: tookIn * per, leftOut: leftOut * per, sureIn: sureIn * per, sureOut: sureOut * per };
+  const { label, move } = changesFor(photo, read, score, fault), deep = deepFaults(fault, read);
+  dropNibbles(label, move, deep, w, h);
+  const per = 1 / contour / unit, all = { tookIn: 0, leftOut: 0, sureIn: 0, sureOut: 0 }, holds = { tookIn: 0, leftOut: 0, sureIn: 0, sureOut: 0 };
+  for (let k = 0; k < fault.length; k++) if (fault[k]) {
+    const side = fault[k]! < 0 ? 'tookIn' : 'leftOut';
+    all[side] += per; if (deep[k]) holds[side] += per;
+    if (move[k]) { all[label[k] ? 'sureIn' : 'sureOut'] += per; if (deep[k]) holds[label[k] ? 'sureIn' : 'sureOut'] += per; }
+  }
+  return { read, label, move, ...all, holds };
+}
+
+/** An edge is itself this many pixels soft: a rim no deeper is the lens, or an outline a pixel off, not old backdrop. */
+const SOFT_EDGE = 2.5;
+
+/** Marks the faults whose joined piece reaches past an edge's own softness: only these can hold a photo. */
+function deepFaults(fault: Int8Array, { box: { width: w, height: h }, inDepth, outDepth }: OutlineReading): Uint8Array {
+  const deep = new Uint8Array(fault.length), stack: number[] = [];
+  for (let k = 0; k < fault.length; k++) if (fault[k] && Math.max(inDepth[k]!, outDepth[k]!) > SOFT_EDGE) { deep[k] = 1; stack.push(k); }
+  while (stack.length) {
+    const k = stack.pop()!, x = k % w;
+    for (const j of [x > 0 ? k - 1 : -1, x + 1 < w ? k + 1 : -1, k - w, k + w]) if (j >= 0 && j < w * h && !deep[j] && fault[j] === fault[k]) { deep[j] = 1; stack.push(j); }
+  }
+  return deep;
+}
+
+/**
+ * Takes back the shallow changes that make the outline longer. A crumb that goes makes it shorter; an outline drawn evenly a
+ * pixel wide, trimmed here and there, only gets notches.
+ */
+function dropNibbles(label: Uint8Array, move: Uint8Array, deep: Uint8Array, w: number, h: number): void {
+  const seen = new Uint8Array(move.length), stack: number[] = [];
+  for (let start = 0; start < move.length; start++) {
+    if (!move[start] || seen[start]) continue;
+    const members: number[] = [];
+    let reachesDeep = false, longer = 0;
+    seen[start] = 1; stack.push(start);
+    while (stack.length) {
+      const k = stack.pop()!;
+      members.push(k); if (deep[k]) reachesDeep = true;
+      for (const j of neighbours(k, w, h)) {
+        if (label[j] !== label[k]) longer += move[j] ? 0 : -1;
+        else if (!move[j]) longer++;
+        else if (!seen[j]) { seen[j] = 1; stack.push(j); }
+      }
+    }
+    if (!reachesDeep && longer > 0) for (const k of members) move[k] = 0;
+  }
 }
 
 const CHANGE = 0.12;
@@ -158,19 +203,85 @@ const CHANGE = 0.12;
 /** Levels the photo must step by where a mended outline runs, and how much more than where the old one ran. */
 const LEAST_STEP = 16, STEP_GAIN = 1.4;
 
+/** Levels within which a colour runs on, and within which it is the backdrop's very colour. */
+const RUNS_ON = 20, VERY_COLOUR = 14;
+const neighbours = (k: number, w: number, h: number): number[] => { const x = k % w; return [x > 0 ? k - 1 : -1, x + 1 < w ? k + 1 : -1, k - w, k + w].filter(j => j >= 0 && j < w * h); };
+
+/** Marks the patches that would go and are all that joins two real parts of the product there, as a band round a thin ring is. */
+function markJoins(label: Uint8Array, move: Uint8Array, w: number, h: number, tile: number): Uint8Array {
+  const joins = new Uint8Array(move.length), seen = new Uint8Array(move.length), stack: number[] = [];
+  for (let start = 0; start < move.length; start++) {
+    if (!move[start] || !label[start] || seen[start]) continue;
+    const members: number[] = [], touched = new Set<number>(), top = Math.floor(start / w);
+    let left = w, right = 0, bottom = 0;
+    seen[start] = 1; stack.push(start);
+    while (stack.length) {
+      const k = stack.pop()!;
+      members.push(k); left = Math.min(left, k % w); right = Math.max(right, k % w); bottom = Math.max(bottom, Math.floor(k / w));
+      for (const j of neighbours(k, w, h)) if (label[j]) { if (!move[j]) touched.add(j); else if (!seen[j]) { seen[j] = 1; stack.push(j); } }
+    }
+    // A long rim joins nothing.
+    if (right - left > tile * 4 || bottom - top > tile * 4) continue;
+    // The parts it touches, as they hang together within a tile of it. A thread left beside a patch is no part.
+    let parts = 0;
+    while (touched.size) {
+      const from = touched.values().next().value!, part = new Set([from]);
+      stack.push(from);
+      while (stack.length) for (const j of neighbours(stack.pop()!, w, h)) {
+        const x = j % w, y = Math.floor(j / w);
+        if (label[j] && !move[j] && !part.has(j) && x >= left - tile && x <= right + tile && y >= top - tile && y <= bottom + tile) { part.add(j); stack.push(j); }
+      }
+      for (const k of part) touched.delete(k);
+      if (part.size >= tile * 3) parts++;
+    }
+    if (parts > 1) for (const k of members) joins[k] = 1;
+  }
+  return joins;
+}
+
+/**
+ * Whether a patch that reads as backdrop is a part of the product: a highlight or a stripe that runs on into it in the
+ * same colour, or a piece of a thin ring that joins two parts. Neither is ever cut away. 'maybe' when the patch has the
+ * backdrop's very colour, for an opening the outline closed over looks the same: that still counts against the outline.
+ */
+function ownPart(photo: OutlinePhoto, { box, inDepth, outDepth, reach }: OutlineReading, members: number[], joins: Uint8Array, label: Uint8Array, move: Uint8Array): 'surely' | 'maybe' | null {
+  const { width: w, height: h } = box, at = (k: number, c: number) => photo.rgba[((box.y + Math.floor(k / w)) * photo.width + box.x + k % w) * 4 + c]!;
+  const mean = [0, 1, 2].map(c => members.reduce((sum, k) => sum + at(k, c), 0) / members.length), off = (k: number) => Math.max(...mean.map((v, c) => Math.abs(at(k, c) - v)));
+  let own = joins[members[0]!] === 1;
+  const seen = new Set(members), stack = [...members];
+  while (stack.length && !own) {
+    const k = stack.pop()!;
+    // Twice the depth that is read: a thick patch of old backdrop has a core just past it.
+    if (!move[k] && inDepth[k]! >= 2 * reach) own = true;
+    for (const j of neighbours(k, w, h)) if (label[j] && !move[j] && !seen.has(j) && off(j) <= RUNS_ON) { seen.add(j); stack.push(j); }
+  }
+  if (!own) return null;
+  // Against the ground beside the patch, past the edge's own softness.
+  const first = members[0]!, fx = first % w, fy = Math.floor(first / w), far = reach * 2;
+  let near = 0, same = 0;
+  for (let y = Math.max(0, fy - far); y <= Math.min(h - 1, fy + far); y++) for (let x = Math.max(0, fx - far); x <= Math.min(w - 1, fx + far); x++) {
+    const k = y * w + x;
+    if (outDepth[k]! <= SOFT_EDGE || outDepth[k]! > far) continue;
+    near++; if (off(k) <= VERY_COLOUR) same++;
+  }
+  return same > near * BACKDROP_SHARE ? 'maybe' : 'surely';
+}
+
 /**
  * Takes back every change the photo does not bear out. Backdrop the outline took in goes on outside it without a step and
  * steps where the product starts; a grey print at the edge of a cloth on a grey sheet does neither. Asked piece by piece,
  * a piece being the joined changes within one tile.
  */
-function dropUnsupported(photo: OutlinePhoto, box: OutlineReading['box'], label: Uint8Array, move: Uint8Array, tile: number): void {
-  const { width: w, height: h } = box, piece = new Int32Array(w * h), stack: number[] = [];
+function dropUnsupported(photo: OutlinePhoto, read: OutlineReading, label: Uint8Array, move: Uint8Array, fault: Int8Array, tile: number): void {
+  const { box } = read, { width: w, height: h } = box, piece = new Int32Array(w * h), stack: number[] = [];
   const colour = (x: number, y: number, c: number) => photo.rgba[((box.y + Math.max(0, Math.min(h - 1, y))) * photo.width + box.x + Math.max(0, Math.min(w - 1, x))) * 4 + c]!;
   const step = (x: number, y: number, dx: number, dy: number) => {
     let most = 0;
     for (let c = 0; c < 3; c++) most = Math.max(most, Math.abs(colour(x - dx, y - dy, c) - colour(x + 3 * dx, y + 3 * dy, c)));
     return most;
   };
+  // Asked of the patches as they came: one taken back early must not look like product to the next.
+  const joins = markJoins(label, move, w, h, tile), asked = move.slice();
   for (let start = 0, id = 0; start < move.length; start++) {
     if (!move[start] || piece[start]) continue;
     const members: number[] = [], tx = Math.floor(start % w / tile), ty = Math.floor(Math.floor(start / w) / tile), was = label[start]!;
@@ -188,12 +299,13 @@ function dropUnsupported(photo: OutlinePhoto, box: OutlineReading['box'], label:
       }
     }
     const before = oldCount ? oldSum / oldCount : 0, after = newCount ? newSum / newCount : 0;
-    if (!oldCount || after < LEAST_STEP || after < STEP_GAIN * before) for (const k of members) move[k] = 0;
+    const own = was ? ownPart(photo, read, members, joins, label, asked) : null;
+    if (own || !oldCount || after < LEAST_STEP || after < STEP_GAIN * before) for (const k of members) { move[k] = 0; if (own === 'surely') fault[k] = 0; }
   }
 }
 
 /** Every fault with the weaker pixels beside it that read the same way, less what the photo does not bear out. */
-function changesFor(photo: OutlinePhoto, { box, inDepth, outDepth, reach, unit }: OutlineReading, score: Float32Array, fault: Int8Array) {
+function changesFor(photo: OutlinePhoto, { box, inDepth, outDepth, reach, unit, ...rest }: OutlineReading, score: Float32Array, fault: Int8Array) {
   const { width: w, height: h } = box, n = w * h, label = new Uint8Array(n), move = new Uint8Array(n), stack: number[] = [];
   for (let k = 0; k < n; k++) { label[k] = inDepth[k]! > 0 ? 1 : 0; if (fault[k]) { move[k] = 1; stack.push(k); } }
   while (stack.length) {
@@ -203,7 +315,7 @@ function changesFor(photo: OutlinePhoto, { box, inDepth, outDepth, reach, unit }
       if (was ? score[j]! < -CHANGE : score[j]! > CHANGE) { move[j] = 1; stack.push(j); }
     }
   }
-  dropUnsupported(photo, box, label, move, Math.max(8, Math.round(14 * unit)));
+  dropUnsupported(photo, { box, inDepth, outDepth, reach, unit, ...rest }, label, move, fault, Math.max(8, Math.round(14 * unit)));
   return { label, move };
 }
 
@@ -352,8 +464,11 @@ function reduce(photo: OutlinePhoto, alpha: Uint8Array): { small: OutlinePhoto; 
 
 /** Faults, in units of the outline's own length by a 1/850 of the product, from which it is mended; a round must take off a third. */
 const MENDS = 0.004, GAIN = 0.67;
-/** Faults left after the mend past which nobody should release it unseen: old backdrop inside, and what the photo's own steps bear out. */
-const HOLDS = 0.04, HOLDS_SURE = 0.012, HOLDS_CUT = 0.02;
+/**
+ * Deep faults left after the mend past which nobody should release it unseen: old backdrop inside, product left out. On 97
+ * photos accepted outlines measured 0.005 or less, refused ones 0.014 to 0.16.
+ */
+const HOLDS = 0.01, HOLDS_CUT = 0.02;
 /** An outline this wrong before the mend is held with the mended picture: what stays wrong in it (a gap closed over, a bitten strap) is past this reading. */
 const FAR_OFF = 0.2;
 
@@ -390,7 +505,8 @@ export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: 
   let { mended, judged } = mendRounds(small, whole, before, background, rounds, true);
   // Product given back in patches leaves bumps: all but a little of it comes back, or that side of the outline stays as it was.
   if (before.sureOut > 0 && judged.leftOut > before.leftOut * PATCHY) ({ mended, judged } = mendRounds(small, whole, before, background, rounds, false));
-  const held = judged.tookIn > HOLDS || judged.sureIn > HOLDS_SURE || before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : judged.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
+  const left = judged.holds;
+  const held = left.tookIn > HOLDS || before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : left.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
   if (mended === smallAlpha) return { mask: alpha, before, after: judged, held };
   // Only the change goes back to full size: where nothing changed the outline keeps its own values.
   const mask = alpha.slice(), delta = (x: number, y: number) => x < 0 || y < 0 || x >= w || y >= h ? 0 : mended[y * w + x]! - smallAlpha[y * w + x]!;
