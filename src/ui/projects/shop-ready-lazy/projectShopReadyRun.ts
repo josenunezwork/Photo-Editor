@@ -1,3 +1,5 @@
+import { sha256Blob } from '@/lib/automation/core/digest';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { libraryThumbnailDataUrl, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import type { ProjectChange, ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
@@ -31,13 +33,13 @@ export interface ProjectShopReadyOutcome {
 }
 
 /** One saved photo: what it was, and the head that replaced it. */
-interface Kept { readonly before: LibraryDocumentRef; readonly tileDocumentId: string; readonly thumbnail: string }
+interface Kept { readonly before: LibraryDocumentRef; readonly tileDocumentId: string; readonly thumbnail: string; readonly fileDigest: string | null }
 
 /** Photos whose pixels may wait in memory for their save while the next one is made. */
 const SAVES_AT_ONCE = 2;
 
 /** Saves one made photo as its newest version. The one before stays: as a version, or as the linked file. */
-async function keep(project: LibraryProject, ref: LibraryDocumentRef, photo: PhotoToSave, signal: AbortSignal): Promise<Kept> {
+async function keep(project: LibraryProject, ref: LibraryDocumentRef, photo: PhotoToSave, fileDigest: string | null, signal: AbortSignal): Promise<Kept> {
   const head = projectPhotoHead(ref);
   const thumbnail = await captureFittingLibraryThumbnail(photo.thumbnail);
   // Undo puts the old picture back after its own record is gone, so it is held as bytes.
@@ -73,7 +75,7 @@ async function keep(project: LibraryProject, ref: LibraryDocumentRef, photo: Pho
     if (!committed) await discardFreshProjectDocumentSnapshotV1(saved).catch(() => undefined);
   }
   if (!committed || !before) throw new HeldBack(refusal);
-  return { before, tileDocumentId: saved.tileDocumentId, thumbnail };
+  return { before, tileDocumentId: saved.tileDocumentId, thumbnail, fileDigest };
 }
 
 /** What a save changed in a photo's record. Everything else may be newer than the save and stays. */
@@ -98,9 +100,25 @@ export function photoPutBack(now: LibraryDocumentRef, { before, tileDocumentId }
   return back as unknown as LibraryDocumentRef;
 }
 
+/** Linked files read at once for the check. */
+const CHECKS_AT_ONCE = 6;
+
+/** Photos whose linked file is gone or another one by now. Going back to it would leave nothing of the picture, so they keep the made version. */
+async function lostOriginals(kept: readonly Kept[]): Promise<ReadonlySet<string>> {
+  const lost = new Set<string>(), linked = kept.filter(({ fileDigest }) => fileDigest !== null);
+  const check = async ({ before, fileDigest }: Kept) => {
+    const read = await readLinkedFile(before.source, { prompt: true }).catch(() => null);
+    const digest = read?.ok ? await sha256Blob(read.file).catch(() => null) : null;
+    if (digest !== fileDigest) lost.add(before.id);
+  };
+  for (let at = 0; at < linked.length; at += CHECKS_AT_ONCE) await Promise.all(linked.slice(at, at + CHECKS_AT_ONCE).map(check));
+  return lost;
+}
+
 async function putBack(project: LibraryProject, kept: readonly Kept[]): Promise<ProjectChangeUndo> {
   const none = { restored: 0, changedSince: 0, missing: 0 };
   let outcome: ProjectChangeUndo = { status: 'gone', ...none };
+  const lost = await lostOriginals(kept);
   const now = Date.now();
   const result = await mutateProjectTileReferences(project.id, (fresh) => {
     if (fresh.createdAt !== project.createdAt) return null;
@@ -111,7 +129,7 @@ async function putBack(project: LibraryProject, kept: readonly Kept[]): Promise<
       const photo = byId.get(ref.id);
       if (!photo) return ref;
       found += 1;
-      const back = photoPutBack(ref, photo);
+      const back = lost.has(ref.id) ? null : photoPutBack(ref, photo);
       if (back) restored += 1;
       return back ?? ref;
     });
@@ -165,9 +183,9 @@ export async function runProjectShopReady(project: LibraryProject, refs: readonl
     held.push({ id: ref.id, title: ref.title, before: ref.thumbnail, reason: error instanceof HeldBack ? error.message : COPY.reasons.failed });
     tell();
   };
-  const save = async (ref: LibraryDocumentRef, photo: PhotoToSave) => {
+  const save = async (ref: LibraryDocumentRef, photo: PhotoToSave, fileDigest: string | null) => {
     try {
-      const result = await withProjectPhotoWrite(project.id, ref.id, () => keep(project, ref, photo, ends));
+      const result = await withProjectPhotoWrite(project.id, ref.id, () => keep(project, ref, photo, fileDigest, ends));
       if (typeof result === 'string') throw new HeldBack(COPY.reasons.open);
       kept.push(result);
       made.push({ id: ref.id, title: ref.title, before: result.before.thumbnail, after: result.thumbnail });
@@ -193,7 +211,7 @@ export async function runProjectShopReady(project: LibraryProject, refs: readonl
       // Lets the next product's search begin and the progress line move before the main thread is busy with this one.
       await new Promise((resolve) => { setTimeout(resolve); });
       try {
-        const pending = save(ref, maker.make(photo)).finally(() => saving.delete(pending));
+        const pending = save(ref, maker.make(photo), photo.fileDigest).finally(() => saving.delete(pending));
         saving.add(pending);
       } catch (error) { settle(ref, error); } finally { photo.release(); }
       if (saving.size >= SAVES_AT_ONCE) await Promise.race(saving);
@@ -205,8 +223,8 @@ export async function runProjectShopReady(project: LibraryProject, refs: readonl
   }
   if (!kept.length) return { change: null, stopped };
   if (signal.aborted) {
-    await putBack(project, kept);
-    return { change: null, stopped };
+    const { changedSince } = await putBack(project, kept);
+    return { change: null, stopped: changedSince ? COPY.notAllBack(changedSince) : null };
   }
   askToKeepProjectsAfterSave();
   const { change } = await recordedWrite(project.id, () => Promise.resolve(), () => stepOf(project, kept));

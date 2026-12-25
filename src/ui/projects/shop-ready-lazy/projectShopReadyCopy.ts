@@ -25,6 +25,7 @@ export const PROJECT_SHOP_READY_COPY = {
   before: 'Show Before',
   undo: 'Undo All',
   done: 'Done',
+  notAllBack: (count: number) => `${countNoun(count, 'photo')} stayed shop-ready: the original changed or could not be read.`,
   undoFailed: 'The photos could not be put back. Try again.',
   unreadable: 'This project has photos from a newer version of GIMPshop. Update the app first.',
   photo: (title: string, before: boolean) => `${title}, ${before ? 'before' : 'shop-ready'}`,

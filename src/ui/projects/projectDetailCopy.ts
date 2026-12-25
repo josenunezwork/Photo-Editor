@@ -301,7 +301,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   projectNameNothingToUndo: 'Nothing to undo: this project was renamed again since.',
   deliveryUndone: 'Choice taken back.',
   deliveryNothingToUndo: 'Nothing to undo: these photos were settled again since.',
-  photosUndone: 'The photos are as they were.',
+  photosUndone: 'Earlier photos restored.',
   photosNothingToUndo: 'Nothing to undo: these photos were saved again since.',
   redone: (action: string) => `${action} done again.`,
   redoChanged: 'Nothing redone: something in this step changed since.',

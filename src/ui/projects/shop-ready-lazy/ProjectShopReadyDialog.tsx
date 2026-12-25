@@ -46,7 +46,9 @@ export function ProjectShopReadyDialog({ notify, onClose, project, refIds }: Pro
     // A mount that is taken away at once never starts.
     const timer = window.setTimeout(() => {
       runProjectShopReady(start.project, start.refs, stop.signal, setProgress).then((ended) => {
-        if (stop.signal.aborted) closing.current.onClose(); else setOutcome(ended);
+        if (!stop.signal.aborted) { setOutcome(ended); return; }
+        if (ended.stopped) closing.current.notify?.(ended.stopped, 'error');
+        closing.current.onClose();
       }, () => {
         if (stop.signal.aborted) { closing.current.notify?.(COPY.undoFailed, 'error'); closing.current.onClose(); }
         else setOutcome({ change: null, stopped: COPY.reasons.failed });

@@ -1,4 +1,5 @@
 import { Compositor } from '@/engine/Compositor';
+import { sha256Blob } from '@/lib/automation/core/digest';
 import { decodeToDocument } from '@/lib/image/open';
 import { planShopReady } from '@/lib/layer/shopReadyPlan';
 import { readLinkedFile } from '@/lib/library/linkedSource';
@@ -25,7 +26,13 @@ export class HeldBack extends Error {}
 export class CannotRun extends Error {}
 
 interface Cutout { readonly selection: Selection | null; readonly doubt: CutoutDoubt | null }
-export interface FoundPhoto { readonly document: Document; readonly cutout: Cutout; release(): void }
+export interface FoundPhoto {
+  readonly document: Document;
+  readonly cutout: Cutout;
+  /** Names the bytes of a linked file as they were read; null for a photo kept in the project. */
+  readonly fileDigest: string | null;
+  release(): void;
+}
 
 /** Makes project photos on a canvas of its own, so the photo open in the editor is never touched. The next product may be looked for while one is made. */
 export function createOffscreenShopReady() {
@@ -58,18 +65,19 @@ export function createOffscreenShopReady() {
         await uploadSnapshotLayers(renderer, header, runtime, (id) => loadProjectDocumentSnapshotResource(tileDocumentId, id),
           { assertSize: assertSnapshotResourcePixels, toMask: snapshotRgbaToMask }, (id) => owned.add(id));
         signal.throwIfAborted();
-        return { document: runtime.document, release };
+        return { document: runtime.document, fileDigest: null, release };
       }
       const read = await readLinkedFile(ref.source, { prompt: true, stillWanted: () => !signal.aborted });
       signal.throwIfAborted();
       if (!read.ok) throw new HeldBack(COPY.reasons.file);
+      const fileDigest = await sha256Blob(read.file);
       const { document: opened } = await decodeToDocument(read.file, renderer.resources, (id, image) => renderer.uploadImageToLayer(id, image),
         { maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true });
       for (const { id } of opened.layers) owned.add(id);
       signal.throwIfAborted();
       const refusal = shopReadyPhoto(opened);
       if (typeof refusal === 'string') throw new HeldBack(COPY.reasons[refusal]);
-      return { document: { ...opened, name: ref.title }, release };
+      return { document: { ...opened, name: ref.title }, fileDigest, release };
     } catch (error) {
       release();
       if (signal.aborted || error instanceof HeldBack) throw error;
