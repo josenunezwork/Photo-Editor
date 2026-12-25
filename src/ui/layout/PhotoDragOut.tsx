@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+
+import { onPointAtDragOut } from '@/lib/export/dragOut';
+import { formatExportBytes } from '@/lib/export/exportByteText';
+import { DragOutFile, startNativeFileDrag, type DragOutState } from '@/ui/canvas/hooks/dragOutFile';
+import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { dimensionText } from '@/lib/shell/copyFormat';
+import type { SmallPhotoPicture, SmallPhotoVariant } from '@/lib/shell/smallPhotoPictures';
+import { activeLayerOf } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { ROW_CHECKER_CLASS } from '@/ui/panels/LayerRowParts';
+import { useSmallPhotoPictures, useSmallPicture } from '@/ui/panels/adjust/useSmallPhotoPictures';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { Tooltip } from '@/ui/primitives/Tooltip';
+
+import { PHOTO_DRAG_OUT_COPY as COPY } from './photoDragOutCopy';
+
+const TILE = { width: 32, height: 22 } as const;
+/** A pointer on its way to the menus makes no file; one that comes to rest does. */
+const REST_MS = 120;
+const SETTLE_MS = 250;
+const HINT_MS = 8000;
+const HINT_KEY = 'gimpshop:dragOutHint';
+
+function hintSeen(): boolean {
+  try { return localStorage.getItem(HINT_KEY) !== null; } catch { return true; }
+}
+function rememberHint(): void {
+  try { localStorage.setItem(HINT_KEY, 'seen'); } catch { /* Unwritable storage reads as seen. */ }
+}
+
+/** The photo as it is now, small. Drag it out of the window for a file made as the last export was; press it for Export. */
+export function PhotoDragOut({ onExport }: { onExport: () => void }) {
+  const actions = useCanvasActions();
+  const document = useEditorStore((state) => state.document);
+  const layer = activeLayerOf(document);
+  const [state, setState] = useState<DragOutState>({ kind: 'none' });
+  const [file] = useState(() => new DragOutFile(setState));
+  const timer = useRef(0);
+  const resting = useRef(false);
+
+  // The mode the layer already has: the drawing is then the photo itself.
+  const mode = layer?.blendMode;
+  const variants = useMemo<readonly SmallPhotoVariant[]>(() => (mode ? [{ key: 'photo', kind: 'blend', mode }] : []), [mode]);
+  const shelf = useSmallPhotoPictures({ document, enabled: document !== null, layerId: layer?.id, readSource: actions?.smallPhotoSource, tile: TILE, variants });
+  const picture = useSmallPicture(shelf, 'photo');
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const prepareAfter = useCallback((ms: number) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => { if (actions) file.prepare(actions, null); }, ms);
+  }, [actions, file]);
+
+  useEffect(() => {
+    if (file.isStale()) file.discard();
+    if (resting.current) prepareAfter(SETTLE_MS);
+  }, [document, file, prepareAfter]);
+  useEffect(() => () => { window.clearTimeout(timer.current); file.discard(); }, [file]);
+
+  const { hinting, stopHinting } = useDragOutHint();
+
+  const detail = state.kind === 'refused' ? state.reason
+    : state.kind === 'making' ? COPY.making
+      : state.kind === 'ready'
+        ? COPY.ready(state.file.fileName.split('.').pop()!.toUpperCase(), dimensionText(state.file.width, state.file.height), formatExportBytes(state.file.blob.size))
+        : COPY.click;
+
+  return (
+    // The key brings back a bubble that an earlier press on the picture closed.
+    <Tooltip content={COPY.title} detail={COPY.where} key={hinting ? 'hint' : 'rest'} more={detail} open={hinting || undefined} side="bottom">
+      <button
+        aria-label={COPY.label}
+        className="focus-ring mo-press relative mr-1 grid h-7 w-9 shrink-0 cursor-grab place-items-center overflow-hidden rounded hover:bg-hover active:cursor-grabbing"
+        data-photo-drag-out={state.kind}
+        draggable
+        onClick={() => { stopHinting(); onExport(); }}
+        onDragStart={(event) => {
+          stopHinting();
+          const ready = file.current(null);
+          if (!ready) {
+            event.preventDefault();
+            if (actions) file.prepare(actions, null);
+            actions?.showToast(state.kind === 'refused' ? state.reason : COPY.early, 'info');
+            return;
+          }
+          rememberHint();
+          if (startNativeFileDrag(ready)) { event.preventDefault(); return; }
+          event.dataTransfer.effectAllowed = 'copy';
+          file.attach(event.dataTransfer, ready);
+          if (canvasRef.current) event.dataTransfer.setDragImage(canvasRef.current, 0, 0);
+        }}
+        onPointerDown={() => prepareAfter(0)}
+        onPointerEnter={() => { resting.current = true; prepareAfter(REST_MS); }}
+        onPointerLeave={() => { resting.current = false; window.clearTimeout(timer.current); }}
+        type="button"
+      >
+        {picture ? (
+          <PhotoPicture canvasRef={canvasRef} picture={picture} />
+        ) : <span aria-hidden="true" className="h-[22px] w-8 rounded-sm bg-control-fill" />}
+        {state.kind === 'making' || picture === undefined ? <SkeletonSheen /> : null}
+      </button>
+    </Tooltip>
+  );
+}
+
+/** Its own component, so that a picture mounted again is drawn again. */
+function PhotoPicture({ canvasRef, picture }: { canvasRef: RefObject<HTMLCanvasElement>; picture: SmallPhotoPicture }) {
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return;
+    canvas.width = picture.width;
+    canvas.height = picture.height;
+    const image = context.createImageData(picture.width, picture.height);
+    image.data.set(picture.data);
+    context.putImageData(image, 0, 0);
+  }, [canvasRef, picture]);
+  return <canvas aria-hidden="true" className={'pointer-events-none max-h-[22px] max-w-8 rounded-sm ' + ROW_CHECKER_CLASS} ref={canvasRef}
+    style={{ animation: 'wait-arrive var(--mo-swap) var(--ease-out) backwards' }} />;
+}
+
+/** Shown once, after the first export, when the person has just had a use for it; or when they ask for it in Search Commands. */
+function useDragOutHint(): { readonly hinting: boolean; readonly stopHinting: () => void } {
+  const [hinting, setHinting] = useState(false);
+  const stopHinting = useCallback(() => setHinting(false), []);
+  useEffect(() => onPointAtDragOut(() => setHinting(true)), []);
+  useEffect(() => {
+    if (hintSeen()) return undefined;
+    let wait = 0;
+    // The Export dialog may still be open over the top bar.
+    const showWhenClear = () => {
+      if (globalThis.document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)) { wait = window.setTimeout(showWhenClear, 400); return; }
+      rememberHint();
+      setHinting(true);
+    };
+    const stop = useEditorStore.subscribe((state, before) => {
+      if (state.recentFiles === before.recentFiles || state.recentFiles[0]?.kind !== 'export' || wait !== 0 || hintSeen()) return;
+      wait = window.setTimeout(showWhenClear, 400);
+    });
+    return () => { stop(); window.clearTimeout(wait); };
+  }, []);
+  useEffect(() => {
+    if (!hinting) return undefined;
+    const timer = window.setTimeout(stopHinting, HINT_MS);
+    window.addEventListener('pointerdown', stopHinting, true);
+    window.addEventListener('keydown', stopHinting, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', stopHinting, true);
+      window.removeEventListener('keydown', stopHinting, true);
+    };
+  }, [hinting, stopHinting]);
+  return { hinting, stopHinting };
+}

@@ -46,7 +46,7 @@ import {
   type PaletteEmptyState,
   type PaletteQueryInsight,
 } from '@/lib/command/commandPalette';
-import { commandPaletteHomeSection, searchPaletteCommands } from '@/lib/command/commandPaletteSearch';
+import { COMMAND_PALETTE_RECENT_SECTION, commandPaletteHomeSection, searchPaletteCommands } from '@/lib/command/commandPaletteSearch';
 import { loadCommandPaletteRequestProbe, type CommandPaletteRequestProbe } from '@/lib/command/commandPaletteRequestProbe';
 import { commandPaletteAskDraftMatch, commandPaletteAskOffer, commandPaletteAskOfferIndex, commandPaletteAskRequestMatch } from './commandPaletteAgentOffer';
 import { MAX_CONTEXTUAL_COMMANDS, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
@@ -63,6 +63,7 @@ import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
 import { BUTTON_CHIP, BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
+import { commandPaletteGlyph } from './commandPaletteGlyph';
 import { initialCommandPaletteNavigation, inspectedCommandPaletteNavigation, reconcileCommandPaletteNavigation } from './commandPaletteNavigation';
 
 export interface CommandPaletteProps {
@@ -352,7 +353,9 @@ export function CommandPalette({
   const showStarterHome = showContextualHome && !hasDocument;
   const showFreshCanvasHome = showContextualHome && isFreshBlankCanvas;
   const previousSearchShown = Boolean(previousSearch) && !hasQuery && groupFilter === null && !resumedSearch;
-  const quickActionStripShown = !hasQuery && !showStarterHome && (favoriteQuickActions.length > 0 || recentQuickActions.length > 0);
+  // The list names the recent commands itself, on top; only the home with cards has no list to do it.
+  const recentChipsShown = showContextualHome && recentQuickActions.length > 0;
+  const quickActionStripShown = !hasQuery && !showStarterHome && (favoriteQuickActions.length > 0 || recentChipsShown);
   const activeMatch = activeIndex >= 0 ? displayMatches[activeIndex] : undefined;
   const activeMatchId = activeMatch?.command.id;
   const activeMatchGoal = activeMatchId === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
@@ -373,6 +376,11 @@ export function CommandPalette({
     const previous = displayMatches[index - 1];
     return previous && commandPaletteHomeSection(previous) === section ? null : section;
   };
+  // Said over the commands and under Ask's own row, which does what was typed.
+  const searchNote = hasQuery && !requestServed && activeGroupFilter === null && resultPage === 0 ? search.note : null;
+  const noteIndex = searchNote === null ? -1 : displayMatches.findIndex((match) => match.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID);
+  /** The row Enter was typed for stands out: larger, with its place under its name. A row that is only near does not. */
+  const bestIndex = hasQuery && noteIndex < 0 && activeGroupFilter === null && resultPage === 0 && (displayMatches[0]?.matchClass ?? 2) < 2 ? 0 : -1;
   const selectionMissing = reconciledNavigation.navigation.missing;
   const missingSelectionNotice = missingGroup
     ? COMMAND_PALETTE_CONTINUITY_COPY.selectionMissingGroup
@@ -383,7 +391,7 @@ export function CommandPalette({
   const announcementText = selectionMissing
     ? missingSelectionNotice
     : missingGroup ? emptyState?.title ?? '' : (correctedQuery !== null ? commandPaletteCorrectedLine(correctedQuery) + '. ' : '')
-      + commandPaletteAnnouncement(hasQuery, queryInsight, emptyState, activeGroupFilter);
+      + (searchNote !== null ? searchNote.replace(/:$/u, '.') + ' ' : '') + commandPaletteAnnouncement(hasQuery, queryInsight, emptyState, activeGroupFilter);
 
   // Gone once another row is chosen, the words change, or the command can run.
   const refusal = refused && activeMatchId === refused.command.id && activeMatch?.command.enabled === false
@@ -888,7 +896,7 @@ export function CommandPalette({
                   ))}
                 </div>
               ) : null}
-              {recentQuickActions.length > 0 ? (
+              {recentChipsShown ? (
                 <div
                   aria-label="Recent commands"
                   className="contents"
@@ -923,7 +931,7 @@ export function CommandPalette({
             </div>
           ) : null}
 
-          {!hasQuery && !showContextualHome && !quickActionStripShown && !previousSearchShown && suggestedQueries.length > 0 ? (
+          {!hasQuery && !showContextualHome && !quickActionStripShown && recentQuickActions.length === 0 && !previousSearchShown && suggestedQueries.length > 0 ? (
             <div
               aria-label="Suggested searches"
               className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2"
@@ -1016,8 +1024,12 @@ export function CommandPalette({
                 const { command } = match;
                 const canActivateByPointer = canActivatePaletteResultByPointer(displayMatches, index);
                 const disabledReasonLabel = commandPaletteDisabledReasonLabel(command);
-                const keywordCue = commandPaletteKeywordCue(match);
+                // The typed sentence said back beside every row explains nothing; one word that found a row does.
+                const wholeWish = match.matchHint?.kind === 'keyword' && match.matchHint.label.includes(' ') && match.matchHint.label === query.trim().toLowerCase();
+                const keywordCue = wholeWish ? null : commandPaletteKeywordCue(match);
                 const heading = headingAt(index);
+                const best = index === bestIndex;
+                const Glyph = commandPaletteGlyph(command);
                 // The menu's name is already on screen: over the row, or on the chosen chip.
                 const groupNamed = command.menuLocation === undefined
                   && (activeGroupFilter !== null || (browsing && commandPaletteHomeSection(match) === command.group));
@@ -1064,18 +1076,18 @@ export function CommandPalette({
                         {agentOfferServed ? (
                           // One line, so the row keeps the list's row height
                           // wherever it sits and the star rail stays aligned.
-                          <span className="flex min-w-0 items-center gap-1.5 text-[13px]" title={COMMAND_PALETTE_EFFECT_COPY.servedSubtitle(agentOfferGoal)}>
-                            <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+                          <span className="flex min-w-0 items-center gap-2 text-[13px]" title={COMMAND_PALETTE_EFFECT_COPY.servedSubtitle(agentOfferGoal)}>
+                            <span className="grid h-5 w-5 shrink-0 place-items-center"><Lightbulb aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" /></span>
                             <span className="shrink-0">{command.title}</span>
                             <span className="min-w-0 truncate text-[11px] text-muted">{commandPaletteAgentOfferSubtitle(agentOfferGoal)}</span>
                           </span>
                         ) : (
                           <span className="min-w-0">
-                            <span className="flex items-center gap-1.5 text-[13px]">
-                              <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+                            <span className="flex items-center gap-2 text-[13px]">
+                              <span className="grid h-5 w-5 shrink-0 place-items-center"><Lightbulb aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" /></span>
                               <span className="truncate">{command.title}</span>
                             </span>
-                            <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted">
+                            <span className="mt-0.5 block truncate pl-7 text-[11px] leading-4 text-muted">
                               {commandPaletteAgentOfferSubtitle(agentOfferGoal)}
                             </span>
                           </span>
@@ -1098,6 +1110,11 @@ export function CommandPalette({
 
                 return (
                   <Fragment key={command.id}>
+                  {index === noteIndex ? (
+                    <li aria-hidden="true" className="flex h-8 items-center px-2 text-[12px] text-secondary" data-command-palette-note="true" role="presentation">
+                      <span className="truncate" title={searchNote ?? undefined}>{searchNote}</span>
+                    </li>
+                  ) : null}
                   {heading !== null ? (
                     <li aria-hidden="true" className="flex h-7 items-end px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted" data-command-palette-heading={heading} role="presentation">
                       {heading}
@@ -1108,7 +1125,8 @@ export function CommandPalette({
                     aria-label={commandPaletteOptionAriaLabel(match)}
                     aria-selected={active}
                     className={clsx(
-                      'flex min-h-9 items-center rounded transition-colors duration-150 ease-pro',
+                      'flex items-center rounded transition-colors duration-150 ease-pro',
+                      best ? 'min-h-12' : 'min-h-9',
                       heading !== null && 'scroll-mt-7',
                       active && 'bg-control-fill',
                       // Dropdown.tsx:70-74: dimming the whole row composited the
@@ -1136,18 +1154,25 @@ export function CommandPalette({
                     <div
                       aria-hidden="true"
                       className={clsx(
-                        'flex min-h-9 min-w-0 flex-1 items-center justify-between gap-4 rounded px-2 py-2 text-left',
+                        'flex min-w-0 flex-1 items-center gap-2 rounded px-2 text-left',
+                        best ? 'min-h-12 py-1.5' : 'min-h-9 py-2',
                         active ? 'text-primary' : 'text-secondary',
                       )}
                     >
+                      <span className={clsx('grid h-5 w-5 shrink-0 place-items-center', !command.enabled && 'opacity-dim')} data-command-palette-glyph={Glyph ? 'true' : undefined}>
+                        {Glyph ? <Glyph size={best ? 20 : 16} /> : null}
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col">
                       <span className="flex min-w-0 items-baseline gap-1.5">
-                        <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-dim')}>{highlightTitle(commandPaletteDisplayTitle(command), match.ranges)}</span>
+                        <span className={clsx('min-w-0 truncate', best ? 'text-[15px] font-medium leading-5' : 'text-[13px]', !command.enabled && 'opacity-dim')}>{highlightTitle(commandPaletteDisplayTitle(command), match.ranges)}</span>
                         {keywordCue ? (
                           // Shrinks to nothing before the title gives up a letter.
                           <span className={clsx('min-w-0 shrink-[999] truncate text-[11px] text-muted', !command.enabled && 'opacity-dim')}>
                             matches “{keywordCue}”
                           </span>
                         ) : null}
+                      </span>
+                      {best && place !== null ? <span className={clsx('truncate text-[11px] leading-4 text-muted', !command.enabled && 'opacity-dim')} data-command-palette-place="true">{place}</span> : null}
                       </span>
                       <span className="flex max-w-[400px] shrink-0 items-center gap-2">
                         {disabledReasonLabel ? (commandPaletteSharedReasonLine(disabledReasonLabel) !== null ? null : (
@@ -1163,7 +1188,7 @@ export function CommandPalette({
                             {COMMAND_PALETTE_EFFECT_COPY.applies}
                           </span>
                         ) : null}
-                        {place === null ? null : <span className={clsx('max-w-[180px] shrink-0 truncate text-[11px] text-muted', !command.enabled && 'opacity-dim')} data-command-palette-place="true">{place}</span>}
+                        {place === null || best ? null : <span className={clsx('max-w-[180px] shrink-0 truncate text-[11px] text-muted', !command.enabled && 'opacity-dim')} data-command-palette-place="true">{place}</span>}
                         {command.shortcut ? <span className={clsx('numeric shrink-0 whitespace-nowrap rounded bg-control-fill px-1.5 py-0.5 text-[11px] text-muted', !command.enabled && 'opacity-dim')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
                       </span>
                     </div>
@@ -1184,12 +1209,28 @@ export function CommandPalette({
 
                   return (
                     <Fragment key={match.command.id + ':' + (favorite ? 'pinned' : 'unpinned')}>
-                    {headingAt(index) !== null ? <div aria-hidden="true" className="h-7" /> : null}
+                    {index === noteIndex ? <div aria-hidden="true" className="h-8" /> : null}
+                    {headingAt(index) === COMMAND_PALETTE_RECENT_SECTION ? (
+                      <div className="grid h-7 place-items-center">
+                        <Tooltip content="Clear recent commands" side="bottom">
+                          <button
+                            aria-label="Clear recent commands"
+                            className={BUTTON_ICON_SMALL}
+                            data-command-palette-clear-recent="true"
+                            onClick={clearRecentQuickActions}
+                            type="button"
+                          >
+                            <X aria-hidden="true" className="h-3.5 w-3.5" />
+                          </button>
+                        </Tooltip>
+                      </div>
+                    ) : headingAt(index) !== null ? <div aria-hidden="true" className="h-7" /> : null}
                     <button
                       aria-label={(favorite ? 'Unpin ' : 'Pin ') + commandPaletteDisplayTitle(match.command)}
                       aria-pressed={favorite}
                       className={clsx(
-                        'btn btn-ghost focus-ring mo-press grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary hover:opacity-100 focus-visible:opacity-100',
+                        'btn btn-ghost focus-ring mo-press grid w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary hover:opacity-100 focus-visible:opacity-100',
+                        index === bestIndex ? 'h-12' : 'h-9',
                         // One visible star per unpinned row at most: the active row's (the footer Pin acts on it too). A Tabbed-to star shows itself.
                         favorite ? 'text-accent-hover' : index === activeIndex ? 'text-muted opacity-70' : 'text-muted opacity-0',
                       )}

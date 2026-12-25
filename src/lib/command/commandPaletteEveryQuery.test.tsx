@@ -8,7 +8,9 @@ import { MenuBar } from '@/ui/layout/MenuBar';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { PaletteCommand } from './commandPaletteCore';
 import { commandPaletteDisplayTitle, commandPaletteRowPlace } from './commandPaletteCopy';
-import { SEARCH_ONLY_PHRASES, searchPaletteCommands, searchPhraseKey } from './commandPaletteSearch';
+import { searchPaletteCommands } from './commandPaletteSearch';
+import { searchPhraseKey } from './searchWishes';
+import { SEARCH_ONLY_PHRASES } from './searchWords';
 
 /**
  * Sixty things a person types, against the very list MenuBar hands Search Commands: the rows only a person may run and

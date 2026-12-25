@@ -36,7 +36,6 @@ import {
   type SelectionModifierKeys,
 } from '@/lib/selection/selectionInteraction';
 
-import type { PaintImageEncoding } from '@/engine/Compositor';
 import {
   filterTileRectsByCoverage,
   mergeContiguousTileRects,
@@ -287,13 +286,8 @@ import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { useCanvasWheel } from './useCanvasWheel';
 import { trackLineStart, CANVAS_PRESS_FOCUS } from './useStraightPaintGesture';
-import {
-  copyDrawableTarget,
-  copyForRedo,
-  drawablePaintColor,
-  restoreDrawableTarget,
-  useDrawableTarget,
-} from './useDrawableTarget';
+import { copyForRedo, drawablePaintColor, useDrawableTarget } from './useDrawableTarget';
+import { useDrawablePixelWrites } from './useDrawablePixelWrites';
 import { useGradientEdit } from './useGradientEdit';
 import { useColorPickerSample } from './useColorPickerSample';
 import { useQuickSelectGesture, type QuickSelectGesturePorts } from './useQuickSelectGesture';
@@ -860,23 +854,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     dragPreviewDocumentRef.current = null;
   }, [cancelPreviewFrame, dragPreviewDocumentRef, liveFields]);
 
-  const copyTarget = useCallback(
-    (target: DrawableTarget, backupId: string) => {
-      const bridge = useEditorStore.getState().resourceBridge;
-
-      copyDrawableTarget(bridge, target, backupId);
-    },
-    [],
-  );
-
-  const restoreTarget = useCallback(
-    (target: DrawableTarget, backupId: string) => {
-      const bridge = useEditorStore.getState().resourceBridge;
-
-      restoreDrawableTarget(bridge, target, backupId);
-    },
-    [],
-  );
+  const { applyImage, applyImageRegion, copyTarget, restoreTarget } = useDrawablePixelWrites(dirtyRef);
 
   const applyCoverage = useCallback(
     (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100, effect?: PaintCoverageEffect, colorHex = foregroundColor) => {
@@ -1037,71 +1015,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       brushFlushStateRef.current.set(primary, { fingerprint, document, bridge });
     },
     [applyCoverage, applyCoverageRegion, brushFlushStateRef, dirtyRef, document, foregroundColor, restoreTarget, toolOptions.brushOpacity],
-  );
-
-  const applyImage = useCallback(
-    (target: DrawableTarget, pixels: Uint8Array, opacity: number, replace = false, paintEncoding?: PaintImageEncoding) => {
-      useEditorStore.getState().resourceBridge?.applyImage(target.layer.id, target.kind, target.width, target.height, pixels, opacity, replace, paintEncoding);
-      dirtyRef.current = true;
-    },
-    [dirtyRef],
-  );
-
-  /**
-   * Region-scoped variant of {@link applyImage}. `pixels` is the **rect-packed**
-   * sub-image (exactly `rect.w * rect.h * 4` bytes — the compositor refuses any
-   * other length); only `rect` is uploaded and composited, sampling the
-   * pre-gesture `sourceId` snapshot so texels outside the rect keep their exact
-   * RGBA16F values instead of being rewritten from the 8-bit buffer. Returns
-   * false when the seam is unavailable, so callers fall back to the
-   * whole-drawable path. Callers holding a full-drawable buffer pack it with
-   * {@link imagePixelsRegion} first; the clone frame fills a rect-sized buffer
-   * directly and so never materialises a full-drawable one at all.
-   *
-   * In composite mode this is also what lets Clone drop its per-sample restore:
-   * the shader samples `sourceId` — the pre-gesture backup — rather than the
-   * destination, so `region(backup, rect, paint)` equals
-   * `restore(backup); applyImage(wholePaint)` restricted to `rect`. Outside the
-   * rect the whole-drawable form composites zero alpha over the backup, which
-   * is the identity for every pixel the drawable's opening full apply already
-   * settled — so the two paths agree byte for byte, frame for frame.
-   */
-  const applyImageRegion = useCallback(
-    (
-      target: DrawableTarget,
-      sourceId: string,
-      rect: PixelRegionRect,
-      pixels: Uint8Array,
-      opacity: number,
-      replace = false,
-      paintEncoding?: PaintImageEncoding,
-    ) => {
-      const bridge = useEditorStore.getState().resourceBridge;
-
-      if (!bridge?.applyImageRegion) {
-        return false;
-      }
-
-      const applied = bridge.applyImageRegion(
-        target.layer.id,
-        target.kind,
-        sourceId,
-        target.width,
-        target.height,
-        rect,
-        pixels,
-        opacity,
-        replace,
-        paintEncoding,
-      );
-
-      if (applied) {
-        dirtyRef.current = true;
-      }
-
-      return applied;
-    },
-    [dirtyRef],
   );
 
   /**
@@ -3920,6 +3833,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     releaseMagneticSession();
   }, [applySelection, finishLassoTrace, releaseMagneticSession, toolOptions.featherRadius, toolOptions.selectionMode]);
 
+  const closeOpenLassoTrace = () => {
+    const live = interactionRef.current;
+    if (live?.type === 'lasso' && live.mode === 'polygon') commitPolygonLasso(live.points);
+    else if (live?.type === 'magneticLasso') commitMagneticLasso(live);
+  };
+
   const onCanvasClick = (event: ReactMouseEvent<HTMLElement>) => {
     const press = lassoTracePressRef.current;
     const priorClick = lassoTraceClickRef.current;
@@ -4258,7 +4177,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const startPickerDrag = (event: PointerEvent<HTMLElement>, point: LocalPoint, docPoint: LocalPoint, background: boolean) => {
     const swatches = useEditorStore.getState();
     const setColor = background ? setBackgroundColor : setForegroundColor;
-    // On a mask the swatch shows black or white, not the plain colour, so
+    // On a mask the swatch shows the mask's own grey, not the plain colour, so
     // a cancel puts back the one shown.
     const original = background ? paintBackgroundColor(swatches) : paintForegroundColor(swatches);
     const color = samplePickerColor(docPoint, showToast);
@@ -5566,7 +5485,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const editTarget = useEditorStore.getState().activeEditTarget;
       const { target: layer, lockedOnTop } = editTarget?.kind === 'mask' ? { target: activeLayerOf(document), lockedOnTop: null }
         : selectedPixels.holds(document, docPoint) ? { target: activeLayerOf(document), lockedOnTop: null }
-          : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds);
+          : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds, viewport.zoom);
 
       if (!layer) {
         if (lockedOnTop) {
@@ -5975,7 +5894,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     updateCursor(point);
     moveHoverRef.current = activeTool === 'move' && document && event.buttons === 0 && !spacePressedRef.current
       && !quickMaskActive && activeEditTarget?.kind !== 'mask' && toolOptions.moveAutoSelect !== 'off' && !selectedPixels.holds(document, docPoint)
-      ? movePressAt(document, docPoint, toolOptions.moveAutoSelect, selectedLayerIds).target?.id ?? null : null;
+      ? movePressAt(document, docPoint, toolOptions.moveAutoSelect, selectedLayerIds, viewport.zoom).target?.id ?? null : null;
     if (selectedPixels.move(event, docPoint, viewport.zoom)) return;
     const selectionMove = selectionMoveRef.current;
     if (selectionMove?.pointerId === event.pointerId) {
@@ -6805,7 +6724,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // so no same-document History or automation edit can be overwritten
           // while rebasing the drag-start predecessor for the commit.
           const movedLayer = findLayerById(move.before.layers, move.layerId);
-          commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move'), move.before,
+          const editTarget = useEditorStore.getState().activeEditTarget;
+          commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move', editTarget?.kind === 'mask' ? editTarget.layerId : undefined), move.before,
             withCarriedSelection(move.before, ownedAfter, move.offsets, move.marks?.delta ?? { x: 0, y: 0 }));
         }
       }
@@ -7626,7 +7546,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
 
         commitDocumentChange(
-          moveHistoryLabel(currentDocument, layer, offsets, 'Nudge'),
+          moveHistoryLabel(currentDocument, layer, offsets, 'Nudge', editKind === 'mask' ? layer.id : undefined),
           currentDocument,
           after,
           { coalesceKey: run.key, undoDocument: run.undoDocument },
@@ -7802,6 +7722,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     cancelPaintGesture,
     clearHealEdgeReadout,
     clearPointerCursor,
+    closeOpenLassoTrace,
     commitActiveTransform,
     commitCrop,
     cursorClass,

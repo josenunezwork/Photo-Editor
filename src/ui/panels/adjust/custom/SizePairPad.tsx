@@ -75,12 +75,13 @@ interface KeyHold { gesture: EffectGesture<SizePair>; start: SizePair; keys: Set
 
 /**
  * A linked X/Y size: drag the corner of the ellipse (half-axes are the two values), or step each axis from the
- * keyboard. The lock keeps the ratio it had when the drag began, read once so rounding cannot walk it.
+ * keyboard. The lock is on for an even pair and keeps the ratio it had when the drag began, read once so rounding cannot walk it.
  */
 export function SizePairPad({ label, value, min, max, step, defaultValue, onChange, createGesture, xLabel = 'X', yLabel = 'Y', suffix, percent = false, locked, onLockedChange }: SizePairPadProps) {
   const reduced = usePrefersReducedMotion();
   const filterId = 'ellipse-soft-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const [localLocked, setLocalLocked] = useState(false);
+  // An even pair opens linked: one number typed into a blur means that much blur, not a sideways smear.
+  const [localLocked, setLocalLocked] = useState(value.x === value.y);
   const isLocked = locked ?? localLocked;
   const [dragging, setDragging] = useState(false);
   const [dragStart, setDragStart] = useState(null as SizePair | null);

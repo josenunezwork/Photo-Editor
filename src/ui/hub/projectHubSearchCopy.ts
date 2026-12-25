@@ -19,6 +19,9 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   recentsGroup: KIND_WORDS.recent,
   /** Projects found only through their notes, listed after Recent because they rank below every name hit. */
   notesGroup: 'In project notes',
+  /** A photo row's second choice: the untouched file, or the save under unsaved work. */
+  original: 'Original',
+  savedVersion: 'Saved version',
   /** The empty-result row and its announcement, so both render one string. */
   noMatches: (query: string) => `No projects or photos match “${query}”.`,
   /** A kind chip hid every match while other kinds still have some; row and announcement share it. The chip word "Recent" alone reads "No recent match", so that kind says "recent files". */

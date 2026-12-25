@@ -20,6 +20,7 @@ import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal } from './fileOpenRefusal';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
+import { createSmartObjectContents, writeSmartObjectContents } from './smartObjectContents';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { beginPlacedSet, placedSetStep, settlePlacedSet } from './placedSet';
@@ -280,6 +281,8 @@ export interface DocumentLifecyclePorts {
   readonly saveInFlightRef: MutableRefObject<Set<string>>;
   readonly fileInputRef: MutableRefObject<HTMLInputElement | null>;
   readonly filePickerModeRef: MutableRefObject<FilePickerMode>;
+  /** Finishes open words and traces before another photo takes the canvas; false when something still holds this one. Without it, only an idle photo is left. */
+  readonly finishEditsToLeavePhoto?: () => boolean;
   readonly inlineTextEditRef: MutableRefObject<InlineTextEditState | null>;
   readonly interactionRef: MutableRefObject<CanvasInteraction>;
   readonly isPhotoshop: (file: Pick<File, 'name' | 'type'>) => boolean;
@@ -355,6 +358,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     saveInFlightRef,
     fileInputRef,
     filePickerModeRef,
+    finishEditsToLeavePhoto,
     inlineTextEditRef,
     isPhotoshop: isPhotoshopFileCandidate,
     normalizeProjectFileName,
@@ -1612,16 +1616,20 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     dirtyRef.current = true;
   }, [compositorRef, dirtyRef, setDocument]);
 
-  // A refused tab change must name the edit that blocks it. The wide fence
-  // below is one predicate, so the copy is selected inside it: a draft
-  // (opacity/effect/move/transform/inline text) is finished *or cancelled*
-  // from its own control, while a raster session must be finished at the
-  // canvas. Reporting only the raster copy strands a user holding a draft.
-  const documentTabChangeBlockedMessage = useCallback((): string => (
-    useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : sourceDocumentDraftIsActive()
-      ? 'Finish or cancel the active edit before changing document tabs.'
-      : 'Finish the edit on the canvas before changing document tabs.'
-  ), [sourceDocumentDraftIsActive]);
+  /**
+   * Finishes what a click elsewhere finishes, then says why this photo still cannot be left, or null when it can.
+   * The sentence names what holds it: the person may be reading it on the project page, with the photo out of sight.
+   */
+  const reasonToStayOnPhoto = useCallback((): string | null => {
+    if (deferHeavyWorkRef.current.size > 0) return IO_COPY.photoBusy;
+    if (finishEditsToLeavePhoto ? finishEditsToLeavePhoto() : !sourceDocumentEditIsActive()) return null;
+    const { document: photo, effectDraft, opacityDraft } = useEditorStore.getState();
+    if (effectDraft) return EFFECT_DRAFT_COPY.blocked;
+    if (opacityDraft) return LAYER_OPACITY_DRAFT_COPY.blocked;
+    const name = photo?.name ?? '';
+    return inlineTextEditRef.current ? IO_COPY.textNotFinished(name)
+      : sourceDocumentDraftIsActive() ? IO_COPY.editNotFinished(name) : IO_COPY.strokeNotFinished(name);
+  }, [deferHeavyWorkRef, finishEditsToLeavePhoto, inlineTextEditRef, sourceDocumentDraftIsActive, sourceDocumentEditIsActive]);
 
   const runAsNewDocumentTab = useCallback(async (
     suggestedTitle: string,
@@ -1653,9 +1661,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (options.failureFeedback) options.failureFeedback.reported = true;
       return false;
     }
-    if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-      showToast(documentTabChangeBlockedMessage(), 'info');
-      if (options.failureFeedback) options.failureFeedback.reported = true;
+    const staying = reasonToStayOnPhoto();
+    if (staying) {
+      showToast(staying, 'refused');
+      if (options.failureFeedback) Object.assign(options.failureFeedback, { reported: true, reason: staying });
       return false;
     }
 
@@ -1667,9 +1676,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (options.failureFeedback) options.failureFeedback.reported = true;
         return false;
       }
-      if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-        showToast(documentTabChangeBlockedMessage(), 'info');
-        if (options.failureFeedback) options.failureFeedback.reported = true;
+      const stillStaying = reasonToStayOnPhoto();
+      if (stillStaying) {
+        showToast(stillStaying, 'refused');
+        if (options.failureFeedback) Object.assign(options.failureFeedback, { reported: true, reason: stillStaying });
         return false;
       }
       // The token must exist before reading/capturing the source document. A
@@ -1855,7 +1865,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { options.afterPublished?.(); } catch { /* Metadata observers cannot downgrade publication. */ }
     }
     return opened;
-  }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
+  }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, tabOperationBusyRef]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -2378,10 +2388,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         outcome = { disposition: targetTabId === currentTabId ? 'completed' : 'refused', code: targetTabId === currentTabId ? 'none' : 'busy' };
         return;
       }
-      if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-        outcome = { disposition: 'refused', code: 'edit', reason: documentTabChangeBlockedMessage() };
-        // The tab strip shows the reason itself, with a way to try again.
-        if (!observer) showToast(outcome.reason!, 'refused');
+      const staying = reasonToStayOnPhoto();
+      if (staying) {
+        outcome = { disposition: 'refused', code: 'edit', reason: staying };
+        // The tab strip shows the reason itself, with a way to try again. It is not on the project page, whose observers read no reason.
+        if (!observer || useEditorStore.getState().hubOpen) showToast(staying, 'refused');
         return;
       }
 
@@ -2477,7 +2488,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
 
   // The copy travels the project format, so it holds what a saved file would: layers, masks and saved selections, with
   // its own History and no project or file link. It opens unsaved, so closing it asks first.
@@ -2617,8 +2628,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (!observer) showToast(reason, 'refused');
     };
     const refuseWhileEditing = (): boolean => {
-      if (!sourceDocumentEditIsActive() && deferHeavyWorkRef.current.size === 0) return false;
-      refuse('edit', documentTabChangeBlockedMessage());
+      // A crop box or Pen path waits for its photo, so it holds up only closing that photo itself.
+      const staying = reasonToStayOnPhoto()
+        ?? (tabId === activeDocumentTabIdRef.current && sourceDocumentEditIsActive() ? IO_COPY.editNotFinished(useEditorStore.getState().document?.name ?? '') : null);
+      if (staying === null) return false;
+      refuse('edit', staying);
       return true;
     };
     try {
@@ -3003,7 +3017,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // callback's closure, not its dependency array, to avoid a temporal-dead
   // zone during hook construction.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveInFlightRef, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef, waitForFileChecks, waitForSavesOf]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveInFlightRef, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef, waitForFileChecks, waitForSavesOf]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();
@@ -3073,21 +3087,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     };
     const title = smartObject.originalSourceId ? smartObjectPreviewCopy.previewTitle(smartObject.name) : `${smartObject.name} (contents)`;
     const opened = await runAsNewDocumentTab(title, async (transitionToken) => {
-      const contents = createRasterLayer({ name: smartObject.name, width: pixels.width, height: pixels.height });
-      const nextDocument = createDocument({
-        activeLayerId: contents.id,
-        height: pixels.height,
-        layers: [contents],
-        name: title,
-        width: pixels.width,
-      });
-      const liveBridge = useEditorStore.getState().resourceBridge;
-
-      // Exact install or nothing: a partially uploaded contents document would commit garbage back
-      // over the parent's pixels.
-      if (liveBridge?.installLayerPixelsChecked?.(contents, pixels.width, pixels.height, pixels.data) !== true) {
-        throw new Error('The Smart Object contents could not be installed exactly.');
-      }
+      const nextDocument = createSmartObjectContents(smartObject, title, pixels);
 
       setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
     });
@@ -3162,39 +3162,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       throw new ConfirmDialogRefusal(smartObjectPreviewCopy.parentLocked(layer.name));
     }
 
-    const sourceSize = layerSourceSize(layer);
-
-    if (sourceSize.w !== flattened.width || sourceSize.h !== flattened.height) {
-      throw new Error(
-        `The contents are now ${flattened.width.toString()} × ${flattened.height.toString()} but "${link.layerName}" expects `
-        + `${sourceSize.w.toString()} × ${sourceSize.h.toString()}. Restore the contents size before committing.`,
-      );
-    }
-
-    const bridge = useEditorStore.getState().resourceBridge;
-
-    if (!bridge) {
-      throw new Error('The renderer is unavailable.');
-    }
-
-    const backupId = createId('smart-object-contents-before');
-    bridge.copyLayer(layer.id, backupId);
-    const apply = () => {
-      const liveBridge = useEditorStore.getState().resourceBridge;
-      liveBridge?.applyImage(layer.id, 'layer', flattened.width, flattened.height, flattened.data, 1, true);
-    };
-    const restore = () => {
-      useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id);
-    };
-
-    apply();
-    const witness = useEditorStore.getState().commitCompletedResourceCommand(
-      'Commit Smart Object contents',
-      apply,
-      restore,
-      [backupId],
-      sourceSize.w * sourceSize.h * 8,
-    );
+    const witness = writeSmartObjectContents(layer, link, flattened);
     // The contents tab's changes were just saved — into the parent — so closing it must not warn
     // that "unsaved changes will be lost". Clearing the link at the same time stops a stale one
     // from surviving if the close is somehow cancelled.
@@ -4758,7 +4726,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }, { ...tabOptions, failureFeedback });
 
     if (opened) return { opened: true, fidelity: header.fidelity };
-    const reason = failureReason;
+    const reason = failureFeedback.reason ?? failureReason;
     return failureFeedback.reported === true
       ? { opened: false, reason, failureReported: true }
       : { opened: false, reason };
