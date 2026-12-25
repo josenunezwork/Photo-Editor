@@ -55,9 +55,9 @@ export function adjustPanelEmptyState(hasDocument: boolean): AdjustPanelEmptySta
   };
 }
 
-/** With several layers selected only their position is edited together, so it says which one takes the rest. */
+/** With several layers selected their frame, blend mode and opacity change together, so it says which one takes the rest. */
 export function inspectorSelectionNote(count: number, activeLayerName: string): string {
-  return countNoun(count, 'layer') + ' selected. Position applies to all of them, other changes to “' + activeLayerName + '”.';
+  return countNoun(count, 'layer') + ' selected. Position, size, blend mode and opacity change all of them, adjustments only “' + activeLayerName + '”.';
 }
 
 /** What limits where this layer shows, or null: the reason an edit here can seem to do nothing. */
