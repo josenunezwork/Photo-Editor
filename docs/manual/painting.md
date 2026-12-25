@@ -12,6 +12,7 @@ Your photo then stays untouched, and you can fade the work or throw it away late
 | --- | --- | --- |
 | Take away a spot, dust or a scratch | **Healing Brush** | `J` |
 | Copy one place over another | **Clone** | `S` |
+| Bring one place back as it was when you opened the photo | **History Brush** | `⇧S` |
 | Take away something bigger | Select it, then **Content-Aware Fill** ([below](#take-something-away)) | |
 | Paint soft or hard strokes | **Brush** | `B` |
 | Draw with a hard, stepped edge | **Pencil** | `N` |
@@ -74,6 +75,9 @@ it for you; that uses an online service and can cost money.
 again from that place; with **Aligned** the source walks along with your brush.
 
 On a new layer, set both tools to **All layers**, or they find nothing to copy.
+
+**You went too far in one place.** Take the History Brush and paint over it. That place comes back as it was when you
+opened the photo, and everything else you did stays, also after a crop, a turn or a new size.
 
 **Red eyes.** Select the eye and choose **Edit ▸ Remove Red-eye**.
 

@@ -1,5 +1,6 @@
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
+import { layingPixelsAnew } from '@/lib/document/layerPixelRecord';
 import {
   evenScaleOf, frameCenter, isTranslation, layerSetFrame, layerSetTarget, mapPoint, mappedAreaEffects, mappedFrame, mappedLayer, mappedMaskLayer,
   mirrorMap, rememberLayerSetFrame, rotationMap, settledMaskLayer, type LayerSetMap, type LayerSetTarget,
@@ -221,7 +222,8 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
     ];
     const bytes = texts.reduce((sum, { resources }) => sum + (resources.memoryBytes ?? 0), 0)
       + maskBackups.reduce((sum, { layer }) => sum + layer.sourceSize.w * layer.sourceSize.h * 8, 0);
-    state.commitCompletedDocumentResourceCommand(label, before, after,
+    const mirrored = { kind: 'mirror' as const, horizontal: mirror === 'horizontal', vertical: mirror === 'vertical', within: null };
+    layingPixelsAnew(new Map(flips.map((id) => [id, mirrored])), state.commitCompletedDocumentResourceCommand)(label, before, after,
       () => { redoTexts(); writePixels(); },
       // The flip last: it is the one part that must not run twice when a refused Undo is pressed again.
       () => { restoreMasks(); undoTexts(); flipPixels(); },

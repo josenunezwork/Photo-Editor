@@ -1,6 +1,7 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 
 import { canvasPointMoveOf, tiePointMove, type CanvasPointMove } from '@/lib/document/canvasPointMoves';
+import { followPixelMoves } from '@/lib/document/layerPixelRecord';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { carryDraftPointTime } from '@/lib/shell/canvasDraftUndo';
 import type { ToolId } from '@/model/toolRegistry';
@@ -107,6 +108,7 @@ export function usePenPutAway({ activeTool, containerRef, documentId, interactio
       return;
     }
     if (state.history === previous.history || !photo) return;
+    followPixelMoves(photo.id, previous.history, state.history);
     const now = openPhoto()!;
     photoRef.current = now;
     const steps = pointStepsBetween(previous.history, state.history);

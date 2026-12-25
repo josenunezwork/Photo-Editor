@@ -47,6 +47,7 @@ const GESTURES: Record<ToolId, (context: ToolGestureContext) => readonly ToolGes
   heal: ({ healSampled }) => healSampled
     ? [row('Alt+click', 'Pick clean texture'), ...paint('Heal the mark')]
     : [row('Click', 'Remove a speck'), row('Drag', 'Heal along a scratch'), row('Alt+click', 'Pick the source yourself'), SIZE, RESIZE],
+  historyBrush: () => paint('Bring this place back'),
   dodgeBurn: () => paint('Lighten or darken'),
   sponge: () => paint('Add or remove color'),
   blurSharpen: () => [...paint('Blur or sharpen'), row('Alt+drag', 'Do the opposite')],

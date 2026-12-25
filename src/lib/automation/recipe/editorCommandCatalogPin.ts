@@ -461,6 +461,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Tools', id: 'editor.tool.gradient', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Gradient' },
   { group: 'Tools', id: 'editor.tool.hand', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Hand' },
   { group: 'Tools', id: 'editor.tool.heal', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Healing Brush' },
+  { group: 'Tools', id: 'editor.tool.historybrush', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'History Brush' },
   { group: 'Tools', id: 'editor.tool.lasso', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Lasso' },
   { group: 'Tools', id: 'editor.tool.liquify', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Liquify' },
   { group: 'Tools', id: 'editor.tool.magneticlasso', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Magnetic Lasso' },

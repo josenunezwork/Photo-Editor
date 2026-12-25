@@ -1,4 +1,5 @@
 import type { DrawableKind } from '@/engine/Compositor';
+import { noteLayerCopy } from '@/lib/document/layerPixelRecord';
 import { effectComparisonSummary } from '@/lib/effect/effectComparison';
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
@@ -283,6 +284,8 @@ export function cloneLayerForest(
       styles: layer.styles.length > 0 ? layer.styles.map((style) => ({ ...style, id: createId('style') })) : layer.styles,
     };
   });
+
+  for (const [sourceId, copyId] of idMap) noteLayerCopy(document.id, sourceId, copyId);
 
   return {
     clones,

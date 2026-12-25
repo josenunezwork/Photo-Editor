@@ -163,6 +163,7 @@ import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextReopenSources';
 import type { Size } from '@/model/types';
 import type { SvgForEditor } from './openSvg';
+import { recordOpenedLayers } from './openedLayers';
 import { recordSavedRevertFile, savedRevertFileFor } from './savedRevertSource';
 import { recordOpenedPhoto } from '@/lib/effect/openedPhoto';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
@@ -501,6 +502,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const opened = options?.reopenSource;
       recordSavedRevertFile(nextDocument.id, opened && 'file' in opened && !options?.dirty ? opened : null);
       if (opened?.kind === 'image') recordOpenedPhoto(nextDocument, opened.file);
+      if (opened) recordOpenedLayers(nextDocument.id, nextDocument.layers, opened);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
       // Kept in memory only, until a checkpoint covers the document (CanvasView prunes there).
@@ -1349,6 +1351,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       : sample.document;
 
     setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'sample' } });
+    recordOpenedLayers(sample.document.id, sample.document.layers, { kind: 'sample' });
     noteOpened('Opened the sample document');
 
     if (hasRemainder) {
@@ -4676,6 +4679,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         if (!tabOptions.retainBusyOnSuccess && !tabOptions.executionGateAlreadyOwned) {
           flushSync(() => announceAskPhotoOpened(runtimeDocument.id));
         }
+        recordOpenedLayers(runtimeDocument.id, runtimeDocument.layers, { kind: 'version', tileDocumentId });
         setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
         compositor.invalidate();
         showMissingAreaNotice(runtimeDocument, runtimeDocument.id, showToast);
