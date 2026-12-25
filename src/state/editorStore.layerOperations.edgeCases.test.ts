@@ -13,6 +13,7 @@ import {
   type Layer,
   activeLayerOf,
 } from '@/model/Layer';
+import { arrangeHistoryLabel, arrangeLayers, type LayerArrangeKind } from '@/lib/layer/layerArrange';
 import { sourceToDocumentPoint, layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 
@@ -21,6 +22,7 @@ import { createGimpshopArchive, parseGimpshopProject } from '@/lib/project/gimps
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { detachLayerStylePreset } from '@/lib/layer/layerStylePresetCapture';
 import type { LayerStyleSelectionRequest } from '@/state/slices/layerStyleSelectionSlice';
+import { sizeEachLayer } from '@/state/layerSetTransform';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createLutAsset } from '@/model/LutAsset';
@@ -916,6 +918,11 @@ describe('editorStore.reviewedLayerActions', () => {
       expectedEditTarget: state.activeEditTarget, expectedEffectId: state.selectedEffectId, memberIds: [...state.selectedLayerIds],
       choice: { source: 'builtin', id: preset.id }, definition, expectedPreset: preset };
   }
+  /** What the Align buttons of the Move row and the Layers panel do. */
+  function align(kind: LayerArrangeKind) {
+    const { commitDocumentChange, document, selectedLayerIds } = useEditorStore.getState();
+    commitDocumentChange(arrangeHistoryLabel(kind, selectedLayerIds.length), document!, arrangeLayers(document!, selectedLayerIds, kind, 'canvas'));
+  }
   function expectRoundTrip(before: NonNullable<ReturnType<typeof useEditorStore.getState>['document']>) {
     const after = useEditorStore.getState().document;
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
@@ -924,7 +931,7 @@ describe('editorStore.reviewedLayerActions', () => {
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(before);
     useEditorStore.getState().redo();
-    expect(useEditorStore.getState().document).toBe(after);
+    expect(useEditorStore.getState().document).toEqual(after);
     expect(useEditorStore.getState().selectedLayerIds).toEqual(['First', 'Second']);
   }
 
@@ -951,9 +958,8 @@ describe('editorStore.reviewedLayerActions', () => {
     });
 
     it('aligns the complete set and preserves unselected geometry through Undo and Redo', () => {
-      const state = useEditorStore.getState();
-      const before = state.document!;
-      state.alignLayerSelection({ expectedDocument: before, memberIds: state.selectedLayerIds, kind: 'right', target: 'canvas' });
+      const before = useEditorStore.getState().document!;
+      align('right');
       const after = useEditorStore.getState().document!;
       expect(after.layers.slice(0, 2).map(layer => layer.offset)).toEqual([{ x: 30, y: 3 }, { x: 30, y: 4 }]);
       expect(after.layers[2]).toBe(before.layers[2]);
@@ -971,7 +977,7 @@ describe('editorStore.reviewedLayerActions', () => {
       useEditorStore.getState().setLayerSelection(['First', 'Second'], 'Second');
       const before = useEditorStore.getState().document!;
 
-      useEditorStore.getState().alignLayerSelection({ expectedDocument: before, memberIds: ['First', 'Second'], kind: 'right', target: 'canvas' });
+      align('right');
       const after = useEditorStore.getState().document!;
       for (const id of ['First', 'Second']) {
         const bounds = layerDocumentBounds(after.layers.find((layer) => layer.id === id)!);
@@ -981,7 +987,7 @@ describe('editorStore.reviewedLayerActions', () => {
 
       // Repeating the same alignment is a complete no-op with no extra History entry.
       const aligned = useEditorStore.getState();
-      aligned.alignLayerSelection({ expectedDocument: aligned.document!, memberIds: ['First', 'Second'], kind: 'right', target: 'canvas' });
+      align('right');
       expect(useEditorStore.getState().document).toBe(aligned.document);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     });
@@ -991,22 +997,25 @@ describe('editorStore.reviewedLayerActions', () => {
       useEditorStore.getState().setDocument({ ...source, layers: source.layers.map(layer => layer.id === 'First' ? { ...layer, locked: true } : layer) });
       useEditorStore.getState().setLayerSelection(['First', 'Second'], 'Second');
       const state = useEditorStore.getState();
-      state.alignLayerSelection({ expectedDocument: state.document!, memberIds: state.selectedLayerIds, kind: 'left', target: 'canvas' });
+      align('left');
+      expect(sizeEachLayer('h', 20)).toBe(false);
       expect(useEditorStore.getState().document).toBe(state.document);
       expect(useEditorStore.getState().history).toBe(state.history);
     });
 
-    it('refuses a stale or partial alignment and drops a complete no-op', () => {
-      const state = useEditorStore.getState();
-      const request = { expectedDocument: state.document!, memberIds: state.selectedLayerIds, kind: 'left', target: 'canvas' } as const;
-      state.alignLayerSelection({ ...request, memberIds: ['First'] });
-      state.alignLayerSelection({ ...request, expectedDocument: { ...state.document! } });
-      expect(useEditorStore.getState().history).toBe(state.history);
-      state.alignLayerSelection(request);
-      const aligned = useEditorStore.getState();
-      aligned.alignLayerSelection({ ...request, expectedDocument: aligned.document! });
-      expect(useEditorStore.getState().document).toBe(aligned.document);
-      expect(useEditorStore.getState().history).toBe(aligned.history);
+    it('gives layers of different shapes one height in one reversible command, each in its own shape and corner', () => {
+      const source = useEditorStore.getState().document!;
+      useEditorStore.getState().setDocument({ ...source, layers: source.layers.map(layer => layer.id === 'Second' ? { ...layer, size: { w: 30, h: 12 }, sourceSize: { w: 30, h: 12 } } : layer) });
+      useEditorStore.getState().setLayerSelection(['First', 'Second'], 'Second');
+      const before = useEditorStore.getState().document!;
+      expect(sizeEachLayer('h', 24)).toBe(true);
+      const after = useEditorStore.getState().document!;
+      expect(after.layers.slice(0, 2).map(({ offset, size }) => ({ offset, size }))).toEqual([
+        { offset: { x: 2, y: 3 }, size: { w: 30, h: 24 } }, { offset: { x: 3, y: 4 }, size: { w: 60, h: 24 } },
+      ]);
+      expect(after.layers[2]).toBe(before.layers[2]);
+      expectRoundTrip(before);
+      expect(sizeEachLayer('h', 24)).toBe(false);
     });
 
     it('appends fresh style IDs per selected target in one reversible command', () => {

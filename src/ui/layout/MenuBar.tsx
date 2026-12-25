@@ -854,7 +854,10 @@ export function MenuBar() {
     setMenuDialogsMounted(true);
     setNewGuideDialogOpen(true);
   }, []);
+  // Words still being typed on the photo go into the file, as they do with Save.
+  const applyTypedWords = useCallback((): boolean => actions?.finishInlineText?.() !== false, [actions]);
   const openExportDialog = useCallback(() => {
+    if (!applyTypedWords()) return;
     const currentDocument = useEditorStore.getState().document;
     if (currentDocument) {
       exportVisitRef.current.active = false;
@@ -869,20 +872,20 @@ export function MenuBar() {
       setExportDialogMounted(true);
       setExportDialogOpen(true);
     }
-  }, []);
+  }, [applyTypedWords]);
 
   const quickExportLast = useCallback(async () => {
-    if (!actions) return;
+    if (!actions || !applyTypedWords()) return;
     const { runQuickExport } = await import('@/ui/dialogs/quickExport');
     await runQuickExport(actions, openExportDialog);
-  }, [actions, openExportDialog]);
+  }, [actions, applyTypedWords, openExportDialog]);
 
   const openLayeredExport = useCallback((mode: LayeredExportMode) => {
-    const source = useEditorStore.getState().document;
+    const source = applyTypedWords() && useEditorStore.getState().document;
     if (!source) return;
     setLayeredExportRequest({ mode, fileName: mode === 'flattened-openraster' ? `${source.name || 'Untitled'}-flattened` : source.name || 'Untitled' });
     setLayeredExportMounted(true);
-  }, []);
+  }, [applyTypedWords]);
   const closeLayeredExport = useCallback(() => setLayeredExportRequest(null), []);
 
   const openNewLayerDialog = useCallback(() => {
@@ -1051,7 +1054,7 @@ export function MenuBar() {
   }, []);
 
   const openSaveAsDialog = useCallback(() => {
-    const currentDocument = useEditorStore.getState().document;
+    const currentDocument = applyTypedWords() && useEditorStore.getState().document;
     if (!currentDocument) {
       return;
     }
@@ -1061,7 +1064,7 @@ export function MenuBar() {
     saveAsVisitRef.current += 1;
     setSaveAsVisit(saveAsVisitRef.current);
     setSaveAsDialogOpen(true);
-  }, [actions, savedProjectName]);
+  }, [actions, applyTypedWords, savedProjectName]);
 
   useEffect(() => {
     if (!fileCopyRequest || useProjectDocumentLinkStore.getState().fileCopyRequest !== fileCopyRequest) return;

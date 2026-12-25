@@ -10,6 +10,7 @@ import type { LutAsset } from '@/model/LutAsset';
 import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { readMatchColorLook, type MatchColorSampler } from '@/ui/canvas/hooks/matchColorLook';
 import { firstMatchColorReference, type MatchColorReference, type MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
+import { PHOTO_SHEET_OVERLAY_CLASS } from '@/ui/dialogs/photoSheet';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { Dialog, DraftNumberInput, Select, Slider } from '@/ui/primitives';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
@@ -248,7 +249,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
       title={COPY.title}
       subtitle={buildSubtitle(review)}
       initialFocusRef={referenceInput}
-      overlayClassName="!bg-transparent"
+      overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       surfaceWidthClass="w-[min(400px,calc(100vw-24px))]"
       surfaceStyle={{ left: 'max(50%, calc(100% - 216px))' }}
       onOpenChange={open => { if (!open) close(); }}

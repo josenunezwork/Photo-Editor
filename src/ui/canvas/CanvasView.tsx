@@ -414,7 +414,7 @@ import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import type { CutoutMendView } from '@/engine/gl/cutoutMendMask';
 import type { SubjectReview } from './segmentation-lazy/subjectSelectionCanvas';
 import { publishCutoutMending, useCutoutMending } from './cutoutMendState';
-import { mendBackdrop, useBackgroundReplacement } from './hooks/useBackgroundReplacement';
+import { showCutoutMend, useBackgroundReplacement } from './hooks/useBackgroundReplacement';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
@@ -6847,9 +6847,8 @@ export function CanvasView() {
       && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
     beginWandBusyOverlay, useCallback((review: SubjectReview | null) => {
       cutoutReviewRef.current = review;
-      cutoutMendViewRef.current = review && { mask: review.mend, backdrop: mendBackdrop(review.backdrop) };
+      showCutoutMend(review, cutoutMendViewRef, compositorRef.current, dirtyRef);
       publishCutoutMending(review !== null);
-      dirtyRef.current = true;
     }, []));
   const { mend: mendCutout, select: selectSubject } = subjectSelection;
   const { backdropReview, closeBackdropReview, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor } = useBackgroundReplacement({
