@@ -53,19 +53,23 @@ export function unsavedPhotos(): UnsavedPhoto[] {
   });
 }
 
-let running: Promise<SaveAllResult> | null = null;
+/** Settles with the last run asked for, whatever became of it. */
+let running: Promise<void> | null = null;
 
 /**
  * Saves every open photo that has changes, or only those among `documentIds`, each to where its own Save puts it. Works
  * from the editor and from Projects. Saving needs a photo in front, so it goes through the tabs and comes back to the
- * first; one notice says what was saved and names what was not. Asked again meanwhile, it is the same run.
+ * first; one notice says what was saved and names what was not. Asked again meanwhile, it waits and then looks for itself:
+ * the run before may have been for other photos, and one it saved may have been edited since.
  */
 export function saveAllPhotos(documentIds?: ReadonlySet<string>, readActions: () => SaveAllActions | null = peekPublishedCanvasActions): Promise<SaveAllResult> {
-  running ??= saveThem(documentIds, readActions).finally(() => { running = null; });
-  return running;
+  const run = running ? running.then(() => saveThem(documentIds, readActions, true)) : saveThem(documentIds, readActions, false);
+  const ended = run.then(() => undefined, () => undefined).then(() => { if (running === ended) running = null; });
+  running = ended;
+  return run;
 }
 
-async function saveThem(documentIds: ReadonlySet<string> | undefined, readActions: () => SaveAllActions | null): Promise<SaveAllResult> {
+async function saveThem(documentIds: ReadonlySet<string> | undefined, readActions: () => SaveAllActions | null, isFollowUp: boolean): Promise<SaveAllResult> {
   await tabsSettled(ARRIVAL_WAIT_MS);
   const front = () => useDocumentTabsStore.getState().activeTabId;
   const first = front();
@@ -75,7 +79,8 @@ async function saveThem(documentIds: ReadonlySet<string> | undefined, readAction
   const left: (UnsavedPhoto & { reason: string })[] = [];
   const say: SaveAllActions['showToast'] = (...words) => readActions()?.showToast(...words);
   if (photos.length === 0) {
-    if (!documentIds) say(SAVE_ALL_COPY.nothing, 'info', undefined, undefined, notice({ kind: 'timed', delayMs: 4200 }));
+    // After a run that said what it saved, "nothing to save" would wipe that away.
+    if (!documentIds && !isFollowUp) say(SAVE_ALL_COPY.nothing, 'info', undefined, undefined, notice({ kind: 'timed', delayMs: 4200 }));
     return { saved, left };
   }
   let reason = null as string | null;

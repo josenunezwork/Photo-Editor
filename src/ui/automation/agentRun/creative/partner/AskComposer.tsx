@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useSt
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askAreaToolChord, askHoverOutlinesChord, askComposerEnterKeeps, askComposerEnterWouldKeep, askComposerFocusKey, askKeyTitle, ASK_ENTER_KEEP_GUARD_MS } from '@/lib/shell/askKeys';
+import { keyWhileTyping } from '@/lib/shell/commandKeys';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel, askSendTooltip } from './askCopy';
 import { AskTip } from './AskTip';
@@ -485,6 +486,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           event.stopPropagation();
           return;
         }
+        // Save, Export, the view: the app's, also from here. The words and the cursor stay.
+        if (keyWhileTyping(event.nativeEvent)) return;
         const plain = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
         // Esc takes one step per press: close the list, clear the words, and only then leave the box (Ask's own keys).
         if (event.key === 'Escape' && plain) {

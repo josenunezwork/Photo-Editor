@@ -47,11 +47,24 @@ function isBox({ bounds, data, width }: Selection): boolean {
   return true;
 }
 
+/**
+ * The pictures whose edge changes: all that `subject` will cut, or without it those a mask cuts already. What is locked or
+ * a Smart Object keeps its pixels, and a masked copy inside a group blends into its own photo: their edges stay as they are.
+ */
+function picturesCut(document: Document, cutOut: Layer, subject: Selection | null, renderer: Compositor): Layer[] {
+  if (subject && isBox(subject)) return [];
+  const pictures = cutOut.type === 'group' ? document.layers.filter(({ parentId }) => parentId === cutOut.id) : [cutOut];
+  return pictures.filter((layer, at) => layer.type === 'raster' && layer.visible && !layer.text && !layer.vector && !layer.smartObject
+    && !layerMaskEditLockedReason(document, layer)
+    && (subject || (layer.hasMask && layer.maskEnabled && !pictures.slice(0, at).some((under) => under.visible && showSamePicture(renderer, layer, under)))));
+}
+
+/** A layer to read its mask by, inverted and moved as it is, but sharp: there the photo mixes both colors, however soft the mask was made. */
+const sharplyMasked = (layer: Layer): Layer => ({ ...layer, maskProperties: { ...layer.maskProperties, density: 1, feather: 0 } });
+
 /** The old background's color taken out of the edge of each picture the mask will cut, or already cuts when there is no `subject`. */
-function edgesOf({ layers }: Document, cutOut: Layer, subject: Selection | null, renderer: Compositor | null): Required<Pick<PhotoMaskTarget, 'edges' | 'readyEdges'>> {
+function edgesOf(document: Document, cutOut: Layer, subject: Selection | null, renderer: Compositor | null): Required<Pick<PhotoMaskTarget, 'edges' | 'readyEdges'>> {
   let found: readonly CutoutEdge[] | null = null, making: Promise<void> | null = null;
-  const pictures = () => (subject && isBox(subject) ? [] : cutOut.type === 'group' ? layers.filter(({ parentId }) => parentId === cutOut.id) : [cutOut])
-    .filter(({ hasMask, text, type, vector, visible }) => type === 'raster' && !text && !vector && visible && (subject || hasMask));
   const jobOf = (layer: Layer, photo: Pixels | null, mask: Pixels | null): CutoutEdgeJob | null => {
     const kept = subject ? heldBy(subject, layer) : mask && { mask };
     return photo && kept && { photo, kept };
@@ -63,8 +76,8 @@ function edgesOf({ layers }: Document, cutOut: Layer, subject: Selection | null,
       if (found || !renderer) return found ?? [];
       // Without its pixels a photo keeps its edge; that is no reason to refuse the mask.
       found = [];
-      try { found = pictures().flatMap((layer) => {
-        const job = jobOf(layer, renderer.readLayerPixelsSrgb(layer), subject ? null : renderer.readMaskPixelsSrgb(layer));
+      try { found = picturesCut(document, cutOut, subject, renderer).flatMap((layer) => {
+        const job = jobOf(layer, renderer.readLayerPixelsSrgb(layer), subject ? null : renderer.captureEffectiveMaskSample(sharplyMasked(layer), Infinity));
         return job ? edgeOf(layer, job.photo, cutoutEdge(job)) : [];
       }); } catch { /* The graphics card gave nothing back. */ }
       return found;
@@ -73,8 +86,9 @@ function edgesOf({ layers }: Document, cutOut: Layer, subject: Selection | null,
       if (found || !renderer) return;
       const { runCutoutEdgeWorker } = await import('./segmentation-lazy/subjectCutoutWorkerClient');
       const made: CutoutEdge[] = [];
-      for (const layer of pictures()) {
-        const job = jobOf(layer, ...await Promise.all([renderer.readLayerPixelsSrgbAsync(layer), subject ? null : renderer.readMaskPixelsSrgbAsync(layer)]));
+      for (const layer of picturesCut(document, cutOut, subject, renderer)) {
+        const mask = subject ? null : renderer.readEffectiveMaskPixelsSrgbAsync(sharplyMasked(layer));
+        const job = jobOf(layer, ...await Promise.all([renderer.readLayerPixelsSrgbAsync(layer), mask]));
         // Without pixels here, and without a worker, `edges` does it all itself.
         if (!job) return;
         made.push(...edgeOf(layer, job.photo, await runCutoutEdgeWorker(job)));
