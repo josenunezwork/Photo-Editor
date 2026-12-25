@@ -149,8 +149,9 @@ export function makeRichPhoto(width: number, height: number): Uint8Array {
 
 /**
  * An image-model edit of a marked area on a photo the model sees smaller: Keep, a follow-up and both Undos change no
- * native pixel outside the marks. The landing test runs it at 3 MP and the heavy tier at 12 MP, whose buffers outlast a
- * test's limit on a busy machine.
+ * native pixel outside the marks. The landing test runs it at 5.9 MP and the heavy tier at 12 MP, whose buffers outlast
+ * a test's limit on a busy machine. At 4.3 MP and below the result is no layer program, so a smaller photo would test
+ * another path.
  */
 export async function keepsScaledEditInsideNativeRegion(docW: number, docH: number): Promise<void> {
   const base = makeRichPhoto(docW, docH);

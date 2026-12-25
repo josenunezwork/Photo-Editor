@@ -229,7 +229,7 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
   });
 
   it('keeps generative LayerProgram patches and follow-ups inside the original native region on a downscaled photo', async () => {
-    await keepsScaledEditInsideNativeRegion(2000, 1500);
+    await keepsScaledEditInsideNativeRegion(2800, 2100);
   });
 
   it('variant choice, repair, and re-registered candidates all inherit canonicalRegionKey and pass it at Keep without any mask argument', async () => {
