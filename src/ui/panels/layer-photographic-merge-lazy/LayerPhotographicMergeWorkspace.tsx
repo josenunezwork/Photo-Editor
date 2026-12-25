@@ -46,13 +46,12 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   const fieldId = useId();
   const thumbnails = useEditorStore((state) => state.layerThumbnails);
   const enabled = phase === 'ready';
-  const settled = phase === 'confirmed' || phase === 'refused' || phase === 'retired' || phase === 'unconfirmed';
+  const settled = phase === 'refused' || phase === 'retired' || phase === 'unconfirmed';
   const proposal = review.proposals[kind];
   const start = page * PAGE_SIZE, end = Math.min(review.members.length, start + PAGE_SIZE);
-  // A finished merge leaves its own new layer selected, so there is nothing left to review.
   const refreshable = phase === 'refused' || phase === 'retired';
   const blocked = !enabled || Boolean(review.reason) || !proposal;
-  const closeLabel = phase === 'confirmed' ? WORKFLOW.done : WORKFLOW.close;
+  const closeLabel = WORKFLOW.close;
   const statusId = fieldId + '-status';
   const primaryRef = useRef<HTMLButtonElement>(null);
   // The merge button leaves with the outcome; focus moves to the button that replaces it, but never from elsewhere.
@@ -77,7 +76,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
     ];
   const factsHeading = review.reason || !proposal ? COPY.toFix : COPY.placement;
   const status = message || review.reason || '';
-  const statusTone = phase === 'running' ? 'bg-control-fill' : phase === 'confirmed' ? 'bg-success-surface' : 'bg-warn-surface';
+  const statusTone = phase === 'running' ? 'bg-control-fill' : 'bg-warn-surface';
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !composingRef.current) onClose(); }}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
@@ -167,7 +166,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
           </DialogDetails>
         </div>
         <div className={DIALOG_PINNED_FOOTER_CLASS}>
-          <button className={phase === 'confirmed' ? DIALOG_SUBMIT_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} onClick={close}
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close}
             ref={settled && !refreshable ? primaryRef : undefined} type="button">{closeLabel}</button>
           {refreshable ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => { if (!composingRef.current) onRefresh(); }}
             ref={primaryRef} type="button">{WORKFLOW.fresh}</button> : null}

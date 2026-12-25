@@ -1,6 +1,7 @@
 import { type Compositor } from '@/engine/Compositor';
 import { type LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
+import { graphicsMemoryJustRefused, TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes, documentTabsMemoryBytes } from '@/lib/document/documentTabs';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
@@ -11,8 +12,9 @@ import type { Size } from '@/model/types';
 import { type Layer, findLayerById, type layerSourceSize } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import { HistoryStepOverLimitError } from '@/state/memoryLimitNotice';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
-import { FileOpenRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { REPLACE_CONTENTS_COPY } from '@/ui/canvas/hooks/replaceContentsCopy';
 import { replacementMemoryReservation } from '@/ui/canvas/hooks/replaceContentsMemory';
 import { stageReplaceContents } from '@/ui/canvas/hooks/replaceContentsStage';
@@ -84,7 +86,7 @@ export async function executeReplaceContents({
     historyBytes: initial.history.estimatedMemoryBytes,
     additionalCommandHistoryBytes: retainedBytes,
   });
-  if (!admission.admitted) throw new FileOpenRefusal(admission.refusal.message);
+  if (!admission.admitted) throw new MemoryLimitRefusal(admission.refusal);
   if (![originalSize.w, originalSize.h, nextSource.width, nextSource.height].every(value => Number.isSafeInteger(value) && value > 0)
     || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes) || !Number.isSafeInteger(reservation.replay)
     || oldArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES
@@ -116,7 +118,15 @@ export async function executeReplaceContents({
     type ReplayOwner = ReturnType<typeof captureReplayOwner>;
     let redoOwner: ReplayOwner | null = null;
     let undoOwner: ReplayOwner | null = null;
+    // A step refused for want of room wrote nothing, so there is nothing to put back. Putting the pixels back asks for
+    // the same room: refused again, it would lock the photo.
+    let refusedUntouched = false;
+    const putBack = (restorePixels: () => void) => {
+      if (!refusedUntouched) restorePixels();
+      refusedUntouched = false;
+    };
     const restore = (snapshot: LayerResourceSnapshot | null, expectedLayer: Layer, owner: ReplayOwner | null): void => {
+      refusedUntouched = false;
       if (!snapshot) throw new Error(REPLACE_CONTENTS_COPY.historyRetired);
       if (!owner) throw new Error(REPLACE_CONTENTS_COPY.historyOwnerLost);
       const state = owner.state.deref();
@@ -143,7 +153,10 @@ export async function executeReplaceContents({
         historyBytes: state.history.estimatedMemoryBytes,
         additionalCommandHistoryBytes: 0,
       });
-      if (!replayAdmission.admitted) throw new Error(replayAdmission.refusal.message);
+      if (!replayAdmission.admitted) {
+        refusedUntouched = true;
+        throw new HistoryStepOverLimitError(replayAdmission.refusal);
+      }
       const assertReplayOwner = () => {
         const latest = useEditorStore.getState();
         if (compositorRef.current !== runtime || latest.document !== state.document || latest.history !== state.history
@@ -153,7 +166,16 @@ export async function executeReplaceContents({
           throw new Error(REPLACE_CONTENTS_COPY.historyOwnerChanged);
       };
       assertReplayOwner();
-      restoreMethod.call(runtime, snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+      try {
+        restoreMethod.call(runtime, snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+      } catch (error) {
+        if (!(error instanceof TextureRefusedError) && !graphicsMemoryJustRefused()) throw error;
+        assertReplayOwner();
+        // The checked restore lets go of the shown pixels only once the new ones are proven, so they should still be there.
+        const shown = snapshot === beforeSnapshot ? afterSnapshot : beforeSnapshot;
+        refusedUntouched = shown !== null && compareMethod.call(runtime, shown, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        throw error instanceof TextureRefusedError ? error : new TextureRefusedError('No graphics memory for the layer of this History step.');
+      }
       assertReplayOwner();
     };
     const verify = (snapshot: LayerResourceSnapshot | null): void => {
@@ -184,8 +206,8 @@ export async function executeReplaceContents({
         {
           onRetire: () => { beforeSnapshot = null; afterSnapshot = null; redoOwner = null; undoOwner = null; },
           resourceReplayRecovery: {
-            compensateRedo: () => restore(beforeSnapshot, target, redoOwner),
-            compensateUndo: () => restore(afterSnapshot, afterLayer, undoOwner),
+            compensateRedo: () => putBack(() => restore(beforeSnapshot, target, redoOwner)),
+            compensateUndo: () => putBack(() => restore(afterSnapshot, afterLayer, undoOwner)),
             verifyPublishedRedo: () => verify(afterSnapshot),
             verifyPublishedUndo: () => verify(beforeSnapshot),
           },

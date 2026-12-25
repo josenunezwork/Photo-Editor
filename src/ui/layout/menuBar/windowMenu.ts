@@ -21,19 +21,17 @@ import type { usePanelNavigation } from '@/ui/layout/usePanelNavigation';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
 export interface WindowMenuContext extends Pick<EditorState,
-  'activeEssentialPanel' | 'collapsedPanels' | 'experienceMode' | 'setAllPanelsCollapsed' | 'showPanels' | 'togglePanel'
+  'activeEssentialPanel' | 'experienceMode' | 'hiddenPanels' | 'hidePanel' | 'setAllPanelsCollapsed' | 'showPanels'
 > {
   actions: CanvasActions | null;
   allPanelsCollapsed: boolean;
   allPanelsExpanded: boolean;
   allPanelsItem: DropdownItem;
-  automationPanelCollapsed: boolean;
   automationPanelFocused: boolean;
   canResetWorkspace: boolean;
   copyWorkspaceSummary: () => void;
   essentialsFocusDock: boolean;
   goToPanel: ReturnType<typeof usePanelNavigation>;
-  hasCustomProSplit: boolean;
   hasDocument: boolean;
   legacyRunActive: boolean;
   openAgentRunWorkspace: () => void;
@@ -50,10 +48,10 @@ export interface WindowMenuContext extends Pick<EditorState,
  */
 export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
   const {
-    actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem, automationPanelCollapsed,
-    automationPanelFocused, canResetWorkspace, collapsedPanels, copyWorkspaceSummary, essentialsFocusDock, experienceMode,
-    goToPanel, hasCustomProSplit, hasDocument, legacyRunActive, openAgentRunWorkspace, openAutomationPanel,
-    openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels, togglePanel, windowMenuTriggerRef,
+    actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem,
+    automationPanelFocused, canResetWorkspace, copyWorkspaceSummary, essentialsFocusDock, experienceMode,
+    goToPanel, hasDocument, hiddenPanels, hidePanel, legacyRunActive, openAgentRunWorkspace, openAutomationPanel,
+    openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels, windowMenuTriggerRef,
   } = context;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
 
@@ -106,14 +104,19 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
       };
     }
 
+    const shown = showPanels && !hiddenPanels.includes('automation');
     return {
       commandAliasTitle: 'Toggle Automation Panel',
       commandId: 'editor.window.toggle-automation-panel',
-      ...(automationPanelCollapsed ? { actionKey: 'panel:automation' } : {}),
+      ...(shown ? {} : { actionKey: 'panel:automation' }),
       label: 'Automation',
-      checked: !automationPanelCollapsed,
+      checked: shown,
       standaloneToggle: true,
-      onSelect: () => automationPanelCollapsed ? openAutomationPanel(false) : dispatchAutomationPanelCommand('hide'),
+      onSelect: () => {
+        if (!shown) { openAutomationPanel(false); return; }
+        dispatchAutomationPanelCommand('hide');
+        hidePanel('automation');
+      },
     };
   };
 
@@ -200,32 +203,26 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
       };
     }
 
-    // The check means "visible now". The dock folds an open History while Color is open
-    // (PanelDock's colorPriority, off under a saved divider); showing it closes Color.
-    const folded = panel === 'history' && !collapsedPanels.history && !collapsedPanels.color && !hasCustomProSplit;
-    const visible = showPanels && !collapsedPanels[panel] && !folded;
+    // The tick says the panel is in the dock, open or folded into the strip; Go to Panel opens a folded one.
+    const shown = showPanels && !hiddenPanels.includes(panel);
     return {
       commandAliasTitle: 'Toggle ' + PANEL_DOCK_PANEL_LABELS[panel] + ' Panel',
       commandId: 'editor.window.toggle-' + panel + '-panel',
       // Showing a hidden panel and going to it are one act; hiding it is another.
-      ...(visible ? {} : { actionKey: 'panel:' + panel }),
+      ...(shown ? {} : { actionKey: 'panel:' + panel }),
       label: PANEL_DOCK_PANEL_LABELS[panel],
-      checked: visible,
+      checked: shown,
       standaloneToggle: true,
       onSelect: () => {
-        if (visible) {
-          togglePanel(panel);
-          return;
-        }
-        openProPanel(panel, false);
-        if (folded) togglePanel('color');
+        if (shown) hidePanel(panel);
+        else openProPanel(panel, false);
       },
     };
   };
 
   const setAllProPanelsCollapsed = (collapsed: boolean): void => {
     setAllPanelsCollapsed(collapsed);
-    dispatchAutomationPanelCommand(collapsed ? 'hide' : 'show');
+    if (collapsed || !hiddenPanels.includes('automation')) dispatchAutomationPanelCommand(collapsed ? 'hide' : 'show');
   };
 
   // Palette-only: the title (and command id) of the retired Focus Panel row,

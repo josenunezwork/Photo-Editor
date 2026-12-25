@@ -170,9 +170,9 @@ describe('manual layer duplication', () => {
     expect(showToast).toHaveBeenLastCalledWith(COPY.selectionMissesLayer, 'info');
   });
 
-  it('reviews clipping consequences, then closes automatically after one publication', () => {
+  it('closes the options review automatically after one publication', () => {
     const { source, result } = setup(true);
-    act(() => result.current.begin());
+    act(() => result.current.begin({ options: true }));
     expect(useEditorStore.getState().document?.layers).toHaveLength(2);
     const visit = result.current.review!.admission.visit;
     expect(result.current.review!.admission.sourceId).toBe(source.id);
@@ -185,19 +185,13 @@ describe('manual layer duplication', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 
-  it('preserves multiple selected roots through clipping review', () => {
-    const { source, result } = setup(true);
-    const other = createRasterLayer({ name: 'Other', width: 8, height: 8 });
-    const before = useEditorStore.getState().document!;
-    act(() => useEditorStore.getState().setDocument({ ...before, layers: [...before.layers, other] }));
-    act(() => useEditorStore.setState({ selectedLayerIds: [source.id, other.id] }));
+  it('copies a clipping base at once, above the layers clipped to it, so they keep their base', () => {
+    const { source, clip, result } = setup(true);
     act(() => requestLayerDuplicate());
-    const visit = result.current.review!.admission.visit;
-    act(() => result.current.confirm(visit, inspectLayerDuplicateSettlement));
     expect(result.current.review).toBeNull();
-    expect(useEditorStore.getState().selectedLayerIds).toHaveLength(2);
-    expect(useEditorStore.getState().document?.layers.map((layer) => layer.name)).toContain('Other copy');
-    expect(useEditorStore.getState().activeEditTarget?.layerId).toBe(useEditorStore.getState().activeLayerId);
+    const layers = useEditorStore.getState().document!.layers;
+    expect(layers.slice(0, 2)).toEqual([source, clip]);
+    expect(layers[2]).toMatchObject({ clipToBelow: false });
   });
 
   it('recognises its own copy of an adjusted, styled layer, whose effect and style ids are fresh', () => {

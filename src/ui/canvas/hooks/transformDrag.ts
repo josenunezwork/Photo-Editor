@@ -5,7 +5,7 @@
 import { layerContentSourceBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { layerContentSize, layerWithContentCorners } from '@/lib/layer/layerContentGeometry';
 import { mapBetweenFrames, mapPoint, mappedLayer } from '@/lib/layer/layerSetTransform';
-import { guideSnapLines, heldSnapGaps, heldSnapLines, layerSnapLines, nearestPull, nearestSnapShift, type SnapAxis, type SnapGap, type SnapLine } from '@/lib/layer/layerSnapLines';
+import { guideSnapLines, heldSnapGaps, heldSnapLines, nearestPull, nearestSnapShift, type SnapAxis, type SnapGap, type SnapLine } from '@/lib/layer/layerSnapLines';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
@@ -16,7 +16,7 @@ import {
   type LocalPoint, type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
 
-import { stillLayerBoxes } from './gestureGeometry';
+import { snapLinesPast } from './gestureGeometry';
 import type { TransformInteraction } from './interactionTypes';
 
 export interface TransformDragKeys {
@@ -33,9 +33,9 @@ export interface TransformSnapScene {
 }
 
 export function transformSnapScene(document: EditorDocument, movingIds: readonly string[], guides: readonly Guide[]): TransformSnapScene {
-  const boxes = stillLayerBoxes(document, (id) => movingIds.includes(id));
+  const { boxes, lines } = snapLinesPast(document, (id) => movingIds.includes(id));
   // Guides come first: someone put them there on purpose, so they win a tie.
-  return { boxes, lines: [...guideSnapLines(guides), ...layerSnapLines(document, boxes)] };
+  return { boxes, lines: [...guideSnapLines(guides), ...lines] };
 }
 
 export interface TransformStep {

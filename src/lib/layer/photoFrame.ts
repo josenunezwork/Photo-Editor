@@ -56,6 +56,15 @@ export function photoFrameHolding(layers: readonly Layer[], layer: Layer | null 
   return isPhotoFrame(frame) ? frame : null;
 }
 
+/** The one photo these layers are, by itself or with the frame it is in, when it can fill another frame as it is. */
+export function photoForFrame(layers: readonly Layer[], ids: readonly string[]): Layer | null {
+  const held = layers.filter((layer) => ids.includes(layer.id));
+  const frame = held.find(isPhotoFrame);
+  const photo = frame ? photoInFrame(layers, frame) : held.find(isPhoto);
+  const alone = held.every((layer) => layer === photo || layer === frame);
+  return photo && alone && !photo.hasMask && isUpright(photo) ? photo : null;
+}
+
 /** A frame moves with what is in it, whichever of them was picked up. */
 export function withPhotoFrames(layers: readonly Layer[], ids: readonly string[]): readonly string[] {
   const all = new Set(ids);

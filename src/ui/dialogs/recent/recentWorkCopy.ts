@@ -23,7 +23,7 @@ export const RECENT_WORK_COPY = {
   /** Where a piece of work lives. */
   inProject: (name: string) => `In project ${name}`,
   onComputer: 'On this computer',
-  inBrowser: 'This browser only',
+  get inBrowser() { return savesGoStraightToDownloads() ? 'Only in this app' : 'This browser only'; },
   unsaved: 'Unsaved',
   openNow: 'Open now',
   restoreLabel: (name: string) => `Restore unsaved work on ${name}`,

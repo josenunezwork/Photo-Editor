@@ -76,62 +76,41 @@ export class FoldMotion extends Component<FoldMotionProps> {
   override render(): null { return null; }
 }
 
-interface PanelBodyMotionProps {
-  /** The panel's body, under a positioned section that clips it. */
-  readonly of: RefObject<HTMLElement | null>;
-  readonly open: boolean;
-}
-
-/** A panel's content inside a fold: it fades in as the panel opens and leaves a fading copy, scrolled as it was, as it folds. */
-export class PanelBodyMotion extends Component<PanelBodyMotionProps> {
-  override getSnapshotBeforeUpdate(previous: PanelBodyMotionProps): null {
-    const el = this.props.of.current;
-    if (!previous.open || this.props.open || !canPlay(el)) return null;
-    // A copy starts at the top of every scroller, and can only be scrolled once it is in the document.
-    const scrolled = [el, ...el.querySelectorAll('*')].map(node => node.scrollTop);
-    const ghost = leaveGhost(el);
-    if (ghost) [ghost, ...ghost.querySelectorAll('*')].forEach((node, index) => { if (scrolled[index]) node.scrollTop = scrolled[index]; });
-    return null;
-  }
-
-  override componentDidUpdate(previous: PanelBodyMotionProps): void {
-    const el = this.props.of.current;
-    if (!previous.open && this.props.open && canPlay(el)) play(el, [{ opacity: 0 }, { opacity: 1 }], MOTION_MS.move, MOTION_EASE.out);
-  }
-
-  override render(): null { return null; }
-}
-
 interface DockFoldMotionProps {
-  /** The grid whose rows are groups (`[data-pro-dock-group]`) of folding panels (their `section` children). */
+  /** The column whose children (`[data-dock-item]`) are the open panels and the divider between their two groups. */
   readonly of: RefObject<HTMLElement | null>;
-  /** Changes when a panel folds, opens or the divider is put back. Any other new layout is simply made. */
+  /** The open panels. One that goes leaves a fading copy. */
+  readonly open: readonly string[];
+  /** Changes when a panel folds, opens or moves, or the divider is put back. Any other new layout is simply made. */
   readonly change: string;
 }
 
-interface DockLayout { readonly rows: string; readonly heights: ReadonlyMap<HTMLElement, number>; readonly scrolls: ReadonlyMap<HTMLElement, number> }
+interface DockItem { readonly el: HTMLElement; readonly top: number; readonly height: number; readonly margin: number }
+interface DockLayout { readonly items: ReadonlyMap<string, DockItem>; readonly scrolls: ReadonlyMap<HTMLElement, number> }
 
-function dockLayout(dock: HTMLElement): DockLayout {
-  const groups = Array.from(dock.querySelectorAll<HTMLElement>(':scope > [data-pro-dock-group]'));
+function dockLayout(column: HTMLElement): DockLayout {
   return {
-    rows: getComputedStyle(dock).gridTemplateRows,
-    heights: new Map(groups.flatMap(group => Array.from(group.querySelectorAll<HTMLElement>(':scope > section')))
-      .map(section => [section, section.getBoundingClientRect().height])),
-    scrolls: new Map([...groups, ...dock.querySelectorAll<HTMLElement>('[data-pro-dock-scroll]')].map(box => [box, box.scrollTop])),
+    items: new Map(Array.from(column.querySelectorAll<HTMLElement>(':scope > [data-dock-item]')).map((el) => {
+      const { top, height } = el.getBoundingClientRect();
+      return [el.dataset.dockItem ?? '', { el, top, height, margin: parseFloat(getComputedStyle(el).marginTop) || 0 }];
+    })),
+    scrolls: new Map([column, ...column.querySelectorAll<HTMLElement>('[data-pro-dock-scroll]')].map(box => [box, box.scrollTop])),
   };
 }
 
-/** Whether `dock` is partway through a fold; `then` runs once it has ended, and not if another fold takes over. */
-export function afterDockFold(dock: HTMLElement, then: () => void): boolean {
-  const fold = running.get(dock);
-  if (fold?.playState !== 'running') return false;
-  void fold.finished.then(then, () => undefined);
-  return true;
+/** A copy starts at the top of every scroller, and can only be scrolled once it is in the document. */
+function leaveScrolledGhost(el: HTMLElement): void {
+  const scrolled = [el, ...el.querySelectorAll('*')].map(node => node.scrollTop);
+  const ghost = leaveGhost(el);
+  // Under the panels closing over it, or its words would be printed across theirs.
+  if (ghost) ghost.style.zIndex = '-1';
+  if (ghost) [ghost, ...ghost.querySelectorAll('*')].forEach((node, index) => { if (scrolled[index]) node.scrollTop = scrolled[index]; });
 }
 
 /**
- * Folds a whole dock on one clock. One panel opening resizes its neighbours, both groups and the divider, so every
- * height runs together and the column always adds up. The play waits for a microtask: the dock settles its layout
+ * Folds a whole dock on one clock. One panel opening resizes its neighbours, so every height runs together and the
+ * column always adds up; a panel that has gone leaves its height to close above the next one. A panel dragged elsewhere
+ * changes no height, so then the panels travel instead. The play waits for a microtask: the dock settles its layout
  * over several commits before it paints, and the fold runs from the first of them to the last.
  */
 export class DockFoldMotion extends Component<DockFoldMotionProps> {
@@ -139,16 +118,22 @@ export class DockFoldMotion extends Component<DockFoldMotionProps> {
   private frame = 0;
 
   override getSnapshotBeforeUpdate(previous: DockFoldMotionProps): null {
-    const dock = this.props.of.current;
-    if (previous.change === this.props.change || this.from || !canPlay(dock)) return null;
-    this.from = dockLayout(dock);
+    const column = this.props.of.current;
+    if (previous.change === this.props.change || !canPlay(column)) return null;
+    const first = this.from === null;
+    const from = this.from ?? dockLayout(column);
+    for (const id of previous.open) {
+      const item = this.props.open.includes(id) ? undefined : from.items.get(id);
+      if (item?.el.isConnected) leaveScrolledGhost(item.el);
+    }
+    if (!first) return null;
+    this.from = from;
     // The dock's own effects measure the layout next, and must read it at rest, not partway through the last fold.
     cancelAnimationFrame(this.frame);
-    for (const el of [dock, ...this.from.heights.keys()]) running.get(el)?.cancel();
+    for (const { el } of from.items.values()) running.get(el)?.cancel();
     queueMicrotask(() => {
-      const from = this.from;
       this.from = null;
-      if (from && dock.isConnected) this.play(dock, from);
+      if (column.isConnected) this.play(column, from);
     });
     return null;
   }
@@ -157,26 +142,50 @@ export class DockFoldMotion extends Component<DockFoldMotionProps> {
 
   override componentWillUnmount(): void { cancelAnimationFrame(this.frame); }
 
-  private play(dock: HTMLElement, from: DockLayout): void {
-    const to = dockLayout(dock);
-    if (from.rows !== to.rows) play(dock, [{ gridTemplateRows: from.rows }, { gridTemplateRows: to.rows }], MOTION_MS.move, MOTION_EASE.out);
-    for (const [section, end] of to.heights) {
-      // Held for every panel, moved or not: a flexible one would stretch into the room the others have not reached yet.
-      const held = { minHeight: '0px', flexGrow: 0, flexShrink: 0, flexBasis: 'auto' };
-      play(section, [{ ...held, height: `${String(from.heights.get(section) ?? end)}px` }, { ...held, height: `${String(end)}px` }], MOTION_MS.move, MOTION_EASE.out);
+  private play(column: HTMLElement, from: DockLayout): void {
+    const to = dockLayout(column);
+    const stayed = (one: DockLayout, other: DockLayout) => [...one.items.keys()].filter(id => id !== 'divider' && other.items.has(id));
+    if (!sameOrder(stayed(from, to), stayed(to, from))) {
+      const travels = [...to.items].map(([id, { el, top }]) => ({ el, by: (from.items.get(id)?.top ?? top) - top }));
+      const farthest = Math.max(...travels.map(({ by }) => Math.abs(by)));
+      for (const { el, by } of travels) {
+        if (Math.abs(by) < 1) continue;
+        const over = { zIndex: Math.abs(by) === farthest ? 1 : 0 };
+        play(el, [{ ...over, transform: `translateY(${String(by)}px)` }, { ...over, transform: 'none' }], MOTION_MS.move, MOTION_EASE.out);
+      }
+      return;
     }
-    // A group still short of its final length would clamp the place it was scrolled to, and a list that follows its
-    // newest row (History) would chase it through heights it only passes: the lists of the upper group stand where they will end.
+    // What a panel that has gone took up, given to the next item still there as the room above it.
+    const closing = new Map<string, number>();
+    let gone = 0;
+    for (const [id, { height, margin }] of from.items) {
+      if (!to.items.has(id)) gone += height + margin;
+      else if (gone) { closing.set(id, gone); gone = 0; }
+    }
+    for (const [id, { el, height, margin }] of to.items) {
+      const was = from.items.get(id);
+      // Held for every panel, resized or not: a flexible one would stretch into the room the others have not reached yet.
+      const held = { minHeight: '0px', flexGrow: 0, flexShrink: 0, flexBasis: 'auto' };
+      play(el, [
+        { ...held, height: `${String(was?.height ?? 0)}px`, marginTop: `${String(was ? was.margin + (closing.get(id) ?? 0) : 0)}px` },
+        { ...held, height: `${String(height)}px`, marginTop: `${String(margin)}px` },
+      ], MOTION_MS.move, MOTION_EASE.out);
+      const body = was ? null : el.querySelector('[data-pro-dock-scroll]');
+      if (body) play(body, [{ opacity: 0 }, { opacity: 1 }], MOTION_MS.move, MOTION_EASE.out);
+    }
+    // A list that follows its newest row (History) would chase it through heights it only passes, so lists stand where
+    // they will end; only Adjust and the column travel from the place they were scrolled to.
     const scrolls = [...to.scrolls];
     const drawn = new Map<HTMLElement, number>();
-    const clock = running.get([...to.heights.keys()][0] ?? dock);
+    const first = [...to.items.values()][0];
+    const clock = first && running.get(first.el);
     if (!clock) return;
     const follow = () => {
       const progress = clock.playState === 'running' ? clock.effect?.getComputedTiming().progress ?? 1 : 1;
       for (const [box, end] of scrolls) {
         // A hand on the wheel has taken this one over.
         if (Math.abs((drawn.get(box) ?? box.scrollTop) - box.scrollTop) > 1) continue;
-        const start = box.matches('[data-pro-dock-group], [data-pro-dock-scroll="inspector"]') ? from.scrolls.get(box) ?? end : end;
+        const start = box === column || box.matches('[data-dock-panel="properties"] > *') ? from.scrolls.get(box) ?? end : end;
         box.scrollTop = start + (end - start) * progress;
         drawn.set(box, box.scrollTop);
       }

@@ -1,71 +1,21 @@
-import { LayerStackStatusMeta, LayerStackSummaryCopyMeta, layerStackStats } from '@/lib/layer/layerStackSummary';
+import { LayerStackSummaryCopyMeta, layerStackStats } from '@/lib/layer/layerStackSummary';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Layer } from '@/model/Layer';
 
-
-export function layerStackStatusMeta(layers: readonly Layer[]): LayerStackStatusMeta {
+/** What is in the stack, in one line. */
+export function layerStackStatusText(layers: readonly Layer[]): string {
+  if (layers.length === 0) return 'No layers in this document';
   const stats = layerStackStats(layers);
-  const totalCount = Math.max(0, layers.length);
-
-  if (totalCount === 0) {
-    return {
-      ariaLabel: 'Layer stack status: no layers',
-      chips: [
-        { id: 'visible', label: 'Visible', tooltip: 'No visible layers', value: '0/0' },
-        { id: 'hidden', label: 'Hidden', tooltip: 'No hidden layers', value: '0' },
-        { id: 'groups', label: 'Groups', tooltip: 'No groups', value: '0' },
-        { id: 'text', label: 'Text', tooltip: 'No text layers', value: '0' },
-      ],
-      tooltip: 'No layers in this document',
-    };
-  }
-
-  const visibleValue = stats.visibleCount.toString() + '/' + totalCount.toString();
-  const tooltipParts = [
-    countNoun(totalCount, 'layer'),
-    countNoun(stats.visibleCount, 'visible layer'),
-    countNoun(stats.hiddenCount, 'hidden layer'),
-    countNoun(stats.lockedCount, 'locked layer'),
-    countNoun(stats.groupCount, 'group'),
-    countNoun(stats.collapsedGroupCount, 'collapsed group'),
-    countNoun(stats.textCount, 'text layer'),
-    countNoun(stats.adjustmentCount, 'adjustment layer'),
-  ];
-
-  return {
-    ariaLabel: 'Layer stack status: ' + visibleValue + ' visible, ' +
-      stats.hiddenCount.toString() + ' hidden, ' +
-      countNoun(stats.groupCount, 'group') + ', ' +
-      countNoun(stats.textCount, 'text layer'),
-    chips: [
-      {
-        id: 'visible',
-        label: 'Visible',
-        tooltip: countNoun(stats.visibleCount, 'visible layer') + ' out of ' + countNoun(totalCount, 'layer') + '.',
-        value: visibleValue,
-      },
-      {
-        id: 'hidden',
-        label: 'Hidden',
-        tooltip: countNoun(stats.hiddenCount, 'hidden layer') + '.',
-        value: stats.hiddenCount.toString(),
-      },
-      {
-        id: 'groups',
-        label: 'Groups',
-        tooltip: countNoun(stats.groupCount, 'group') + ', ' + countNoun(stats.collapsedGroupCount, 'collapsed group') + '.',
-        value: stats.groupCount.toString(),
-      },
-      {
-        id: 'text',
-        label: 'Text',
-        tooltip: countNoun(stats.textCount, 'text layer') + '.',
-        value: stats.textCount.toString(),
-      },
-    ],
-    tooltip: 'Layer stack: ' + tooltipParts.join(', ') + '.',
-  };
+  return [
+    countNoun(layers.length, 'layer'),
+    ...(stats.hiddenCount > 0 ? [stats.hiddenCount.toString() + ' hidden'] : []),
+    ...(stats.lockedCount > 0 ? [stats.lockedCount.toString() + ' locked'] : []),
+    ...(stats.groupCount > 0 ? [countNoun(stats.groupCount, 'group')] : []),
+    ...(stats.textCount > 0 ? [countNoun(stats.textCount, 'text layer')] : []),
+    ...(stats.adjustmentCount > 0 ? [countNoun(stats.adjustmentCount, 'adjustment layer')] : []),
+  ].join(', ');
 }
+
 export function layerStackSummaryCopyMeta(hasDocument: boolean, filtered = false): LayerStackSummaryCopyMeta {
   if (!hasDocument) {
     return {

@@ -8,6 +8,8 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, RADIX_FOCUS_GUARD_SELECTOR } from '
 import { arrowText } from '@/lib/shell/copyFormat';
 import type { MaskReuseWorkspaceProps } from '@/ui/panels/mask-reuse-lazy/MaskReuseWorkspace';
 import { MASK_REUSE_LAUNCH_COPY as COPY } from './maskReuseCopy';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import type { ShowNotification } from '@/lib/platform/notifications';
 
 type Context = ReturnType<typeof useEditorStore.getState>;
 export interface MaskReuseReview {
@@ -19,7 +21,6 @@ export interface MaskReuseReview {
   readonly sourcePath: string;
   readonly sourceEnabled: boolean;
   readonly message: string | null;
-  readonly destinationPath: string | null;
 }
 interface Owner {
   document: WeakRef<Document>;
@@ -86,8 +87,9 @@ function current(owner: Owner | null, state: Context): boolean {
     && owner.redo.every((command, index) => state.history.redoStack[index] === command.deref());
 }
 function sameFields<T extends object>(before: T, after: T, changed: readonly (keyof T)[]): boolean {
-  const keys = Object.keys(before) as (keyof T)[];
-  return keys.length === Object.keys(after).length && keys.every((key) => changed.includes(key) || before[key] === after[key]);
+  // Both sides' keys: a field written as undefined where there was none is no change.
+  const keys = Object.keys({ ...before, ...after }) as (keyof T)[];
+  return keys.every((key) => changed.includes(key) || before[key] === after[key]);
 }
 function freshHistory(before: HistoryState, after: HistoryState, label: string): boolean {
   const newest = after.undoStack[after.undoStack.length - 1];
@@ -129,7 +131,8 @@ function visible(panel: HTMLElement): boolean {
 }
 
 /** One visit owns weak native witnesses. Any foreign edge permanently consumes continuation. */
-export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRef: RefObject<HTMLDivElement>) {
+export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRef: RefObject<HTMLDivElement>,
+  notify: ShowNotification | undefined) {
   const [presentation, setPresentation] = useState<Presentation | null>(null);
   const visitRef = useRef<Visit | null>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
@@ -215,7 +218,7 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
     if (!owner) return;
     const visit: Visit = {
       review: { visit: {}, phase: 'source', documentName: state.document.name, sourceId: source.id,
-        sourceName: source.name, sourcePath: sourcePath(state.document, source), sourceEnabled: source.maskEnabled, message: null, destinationPath: null },
+        sourceName: source.name, sourcePath: sourcePath(state.document, source), sourceEnabled: source.maskEnabled, message: null },
       owner, departed: false, selectionAbort: new AbortController(), dispatch: null, content: null, opener: new WeakRef(opener),
       drain: () => undefined, dispose: () => undefined,
     };
@@ -270,8 +273,9 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
         || target === opener || target.matches(RADIX_FOCUS_GUARD_SELECTOR) || visit.content?.deref()?.contains(target))) return;
       retire(visit);
     };
-    const visibility = () => { if (dom.visibilityState !== 'visible') retire(visit); };
-    const blur = () => retire(visit);
+    // Once shown, another window leaves the chosen layer as it is; the store watch still ends it when the photo moves on.
+    const visibility = () => { if (!visit.content && dom.visibilityState !== 'visible') retire(visit); };
+    const blur = () => { if (!visit.content) retire(visit); };
     dom.addEventListener('pointerdown', gesture, true);
     dom.addEventListener('keydown', gesture, true);
     dom.addEventListener('focusin', focus, true);
@@ -336,7 +340,7 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
           if (after.layers.length !== document.layers.length || !after.layers.every((layer, index) => {
             const prior = document.layers[index];
             return prior.id === before.activeLayerId ? layer !== prior && layer.hasMask && layer.maskEnabled && layer.maskLinked
-              && sameFields(prior, layer, ['hasMask', 'maskEnabled', 'maskLinked']) : layer === prior;
+              && sameFields(prior, layer, ['hasMask', 'maskEnabled', 'maskLinked', 'maskProperties']) : layer === prior;
           })) return false;
         }
         trace.published = after; trace.step = 1;
@@ -376,7 +380,7 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
     const visit = admitted('source');
     if (visit && await runCommand(visit, 'selection')) publish(visit, { phase: 'destination', message: COPY.selectionMade });
   };
-  const addMask = async (destinationId: string, destinationPath: string) => {
+  const addMask = async (destinationId: string) => {
     const visit = admitted('destination');
     if (!visit) return;
     const before = useEditorStore.getState(), document = before.document, owner = visit.owner;
@@ -411,7 +415,10 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
     }
     visit.owner = capture(after);
     if (!current(visit.owner, useEditorStore.getState())) { retire(visit); return; }
-    if (await runCommand(visit, 'mask')) publish(visit, { phase: 'complete', destinationPath, message: COPY.complete });
+    if (!await runCommand(visit, 'mask')) return;
+    visit.review = { ...visit.review, phase: 'complete' };
+    showDocumentEditSuccess(notify, COPY.complete, before);
+    close(true);
   };
   const bindContent = (node: HTMLElement | null) => {
     const visit = visitRef.current;

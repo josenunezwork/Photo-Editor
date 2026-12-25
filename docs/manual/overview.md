@@ -209,8 +209,8 @@ With the hub closed and a document open, the window is laid out top to bottom:
   exact panel context each one had. In Essentials the selected panel gets its own scroll area for
   the full dock height, and panel
   searches and drafts stay mounted while you switch tabs; **Window ▸ Panels ▸ Layers**
-  (and the matching entries for Adjust, History, and Color) selects that tab and restores the dock if it was hidden. In Pro the accordion
-  lists Automation (collapsed by default), Scopes, and Navigator after the four core panels;
+  (and the matching entries for Adjust, History, and Color) selects that tab and restores the dock if it was hidden. In Pro a row of
+  glyphs at the foot of the dock lists every panel, open or folded, and headers drag to reorder;
   **Window ▸ Go to Panel** moves keyboard focus to a panel header while preserving other open panels,
   and Search Commands' **Focus … Panel** commands expand one panel while collapsing the other visible ones — Option-clicking a panel header does the same, including the **Automation** header, which
   previously ignored the gesture. Panel headers stay pinned while you scroll their body. Go to Panel and Focus

@@ -29,12 +29,18 @@ export function ExtractedPaletteLauncher({ workflow, onOutcome }: {
         {snapshot?.review ? <button aria-disabled={!canRecalculate || undefined} className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto'}
           onClick={() => { if (canRecalculate) controller.recalculate(); }} type="button">{COPY.recalculate}</button> : null}
         <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={controller.close} ref={cancelRef} type="button">
-          {snapshot?.phase === 'settled' ? COPY.close : COPY.cancel}
+          {COPY.cancel}
         </button>
         {snapshot?.review ? <>
           <button aria-disabled={!canAdd || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS
             + ' aria-disabled:hover:ring-0'}
-            onClick={() => { if (canAdd) { const outcome = controller.apply(); if (outcome) onOutcome(outcome); } }} type="button">{COPY.add}</button>
+            onClick={() => {
+              const outcome = canAdd ? controller.apply() : null;
+              if (!outcome) return;
+              // The colors show in Saved and the notice says how many; only an unproved save keeps the box open.
+              if (outcome.status !== 'unconfirmed') controller.close();
+              onOutcome(outcome);
+            }} type="button">{COPY.add}</button>
         </> : null}
       </div>
     </div>

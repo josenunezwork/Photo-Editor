@@ -24,7 +24,6 @@ import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
-import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
 import { canDragFileOut } from '@/lib/export/dragOut';
 import { exportFileNameDraft, offeredExportFormat, saveTextFile, type ExportFormat } from '@/lib/export/exportFormats';
@@ -34,7 +33,6 @@ import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 import type { ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
 import type { GuideLine } from '@/lib/shell/guideLayout';
 import { NEW_GUIDE_ERROR_COPY } from '@/ui/dialogs/newGuideDialogCopy';
-import { flattenImageSummary } from '@/lib/flattenImage';
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { historySummaryPayload } from '@/lib/history/historySummary';
@@ -67,12 +65,14 @@ import { colorCssTokenText, type ToolbarColorTarget } from '@/lib/shell/toolbarC
 import { documentStatusCopyText } from '@/lib/document/documentStats';
 import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { croppedLayerRefusal, layerAlignTargetBounds, layerSetMoveEndRefusal, type LayerCommandBlock } from '@/lib/layer/layerAlign';
-import { layerDeleteSummary } from '@/lib/layer/layerDelete';
+import { layerUngroupLosses } from '@/lib/layer/layerUngroupLoss';
+import { layersDeletedText } from '@/lib/shell/layersDeletedText';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
-import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
+import { layerMergeDownActionMeta } from '@/lib/layer/layerMerge';
 import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
@@ -82,7 +82,6 @@ import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/adjustPanelState';
 import { getOpDefinition, opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
-import { getLayerAndDescendantIds } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, DEFAULT_TEXT_CONTENT, findLayerById, textLayerNameDraft, type LayerColorLabel, type TextContent } from '@/model/Layer';
 // IMP30 Lane A — the Agent workspace's open/close state. Deliberately a tiny
@@ -129,10 +128,12 @@ import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/shell/navigator';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
+import { includeAutomationInWorkspaceReset } from '@/ui/layout/menuBar/workspaceResetWithAutomation';
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
+import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,
@@ -149,7 +150,7 @@ import { rememberDialogOpener, withRememberedDialogOpener } from '@/ui/primitive
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableSurface, SeparateSuspense } from './LazySurfaceBoundary';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
-import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
+import { closeLayerUngroupQuestion, ungroupOrAsk, useLayerUngroupQuestion } from '@/ui/dialogs/layerUngroupQuestion';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
 import { usePaletteHeadStart } from './menuBar/usePaletteHeadStart';
@@ -177,15 +178,14 @@ import type { LayerFill, NewDocumentFill } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
-import { countNoun } from '@/lib/shell/copyFormat';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { useOpenDocumentsLauncher } from './useOpenDocumentsLauncher';
 import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './OpenDocumentsLoadBoundary';
 import { usePanelNavigation } from './usePanelNavigation';
 import {
-  AboutDialog, BrandKitsDialog, CanvasSizeDialog, ClearHistoryDialog, ColorRangeDialog, CommandPalette, DocumentInfoDialog,
+  AboutDialog, BadgePanel, BrandKitsDialog, CanvasSizeDialog, ClearHistoryDialog, ColorRangeDialog, CommandPalette, DocumentInfoDialog,
   DocumentSizeDialog, DuplicateLayerDialog, EditorHandoffFallbackDialog, ExportDialog, FilterDialog, FilterPreviewHost,
-  LayerMaskReviewDialogHost, LayerUngroupDialogHost, LayeredExportDialog, MarketplaceBatchDialog, MaskCommandDialog,
+  LayerMaskReviewDialogHost, LayeredExportDialog, MarketplaceBatchDialog, MaskCommandDialog,
   NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PasteAdjustmentsDialog, PreferencesDialog, RecentFilesDialog,
   RenameLayerDialog, RotateImageDialog, SaveProjectAsDialog, SavedSelectionDialog, ShortcutsDialog, SizeOnlyDialog,
   TextLayerDialog, TrimDialog, prefetchMenuBarDialogs,
@@ -323,45 +323,6 @@ function projectFileNameDraft(documentName: string): string {
   return /\.gimpshop$/i.test(trimmed) ? trimmed : trimmed + '.gimpshop';
 }
 
-function includeAutomationInWorkspaceReset(
-  summary: WorkspaceResetSummary | null,
-  automationPanelCollapsed: boolean,
-): WorkspaceResetSummary | null {
-  if (automationPanelCollapsed) {
-    return summary;
-  }
-
-  if (summary) {
-    return {
-      ...summary,
-      body: summary.body.replace(
-        ' The current document, layers, and history stay unchanged.',
-        ' This will also collapse the Automation panel. The current document, layers, and history stay unchanged.',
-      ),
-    };
-  }
-
-  return {
-    body: 'Reset workspace layout? This will collapse the Automation panel. The current document, layers, and history stay unchanged.',
-    collapsedPanelCount: 0,
-    collapsedPanelLabels: [],
-    confirmLabel: 'Reset Workspace',
-    expandedPanelCount: 0,
-    expandedPanelLabels: [],
-    restoresPanelDock: false,
-    restoresPanelWidth: false,
-    restoresPerfHud: false,
-    restoresPixelGrid: false,
-    restoresRulers: false,
-    restoresGuides: false,
-    restoresGuideSnapping: false,
-    restoresEssentialPanel: false,
-    restoresEffectComparison: false,
-    restoresEffectComparisonSplit: false,
-    title: 'Reset Workspace',
-  };
-}
-
 // ── 3. Command and rendering closure ─────────────────────────────────────────
 
 /**
@@ -421,7 +382,6 @@ export function MenuBar() {
   const addGroup = useEditorStore((state) => state.addGroup);
   const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
-  const setActiveLayer = useEditorStore((state) => state.setActiveLayer);
   const moveActiveLayer = useEditorStore((state) => state.moveActiveLayer);
   const moveActiveLayerToBoundary = useEditorStore((state) => state.moveActiveLayerToBoundary);
   const setLayerVisibility = useEditorStore((state) => state.setLayerVisibility);
@@ -496,7 +456,9 @@ export function MenuBar() {
   const togglePanels = useEditorStore((state) => state.togglePanels);
   const resetWorkspace = useEditorStore((state) => state.resetWorkspace);
   const setAllPanelsCollapsed = useEditorStore((state) => state.setAllPanelsCollapsed);
-  const togglePanel = useEditorStore((state) => state.togglePanel);
+  const hidePanel = useEditorStore((state) => state.hidePanel);
+  const hiddenPanels = useEditorStore((state) => state.hiddenPanels);
+  const panelOrder = useEditorStore((state) => state.panelOrder);
   const appearance = useEditorStore((state) => state.appearance);
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const setAppearanceTheme = useEditorStore((state) => state.setAppearanceTheme);
@@ -521,20 +483,11 @@ export function MenuBar() {
   // SavedSelectionDialog owns its open state in the store; the lazy dialog
   // group's mount gate must see it open even though no MenuBar callback runs.
   const savedSelectionDialogMode = useEditorStore((state) => state.savedSelectionDialog);
+  const badgePanelOpen = useBadgePanelStore((state) => state.open);
   const colorRangeDialogOpen = useColorRangeDialogStore((state) => state.open);
-  const layerUngroupReviewOpen = useLayerUngroupReviewStore((state) => state.review !== null);
+  const ungroupAsked = useLayerUngroupQuestion((state) => state.asked);
   const layerMaskReviewVisit = useLayerMaskReviewStore((state) => state.review?.visit ?? null);
-  const layerUngroupHostAliveRef = useRef(false);
-  useEffect(() => {
-    layerUngroupHostAliveRef.current = true;
-    return () => {
-      layerUngroupHostAliveRef.current = false;
-      const visit = useLayerUngroupReviewStore.getState().review;
-      queueMicrotask(() => {
-        if (!layerUngroupHostAliveRef.current && useLayerUngroupReviewStore.getState().review === visit) closeLayerUngroupReview();
-      });
-    };
-  }, []);
+  useEffect(() => closeLayerUngroupQuestion, []);
 
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [hasCustomProSplit, setHasCustomProSplit] = useState(hasSavedProPanelDockSplit);
@@ -561,6 +514,7 @@ export function MenuBar() {
   // Same latch for the `menuBarDialogs` group.
   const [menuDialogsMounted, setMenuDialogsMounted] = useState(false);
   const [rareDialogsMounted, setRareDialogsMounted] = useState(false);
+  const [badgePanelMounted, setBadgePanelMounted] = useState(false);
   const [colorRangeDialogMounted, setColorRangeDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [trimDialogOpen, setTrimDialogOpen] = useState(false);
@@ -614,16 +568,11 @@ export function MenuBar() {
   const clearHistoryWorkflow = useHistoryClearWorkflow();
   const openClearHistoryReview = clearHistoryWorkflow.begin;
   const [clearRecentDialogOpen, setClearRecentDialogOpen] = useState(false);
-  const [cropToSelectionDialogOpen, setCropToSelectionDialogOpen] = useState(false);
-  const [flattenImageDialogOpen, setFlattenImageDialogOpen] = useState(false);
   const [pendingResetWorkspace, setPendingResetWorkspace] = useState<WorkspaceResetSummary | null>(null);
   const [handoffFallbackText, setHandoffFallbackText] = useState<string | null>(null);
   // A clipboard result may change the fallback only while its copy intent is current.
   const handoffCopyGenerationRef = useRef(0);
   useEffect(() => () => { handoffCopyGenerationRef.current += 1; }, []);
-  const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
-  const [deleteLayerUsesSelection, setDeleteLayerUsesSelection] = useState(false);
-  const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
   const [newWidth, setNewWidth] = useState(1600);
   const [newHeight, setNewHeight] = useState(1000);
   const [newDpi, setNewDpi] = useState(72);
@@ -726,12 +675,16 @@ export function MenuBar() {
     || canvasDialogOpen || trimDialogOpen || rotateDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
     || colorRangeDialogOpen || recentDialogOpen || filterDialog !== null
     || savedSelectionDialogMode !== null || saveAsDialogOpen
-    || shortcutsDialogOpen || layerUngroupReviewOpen;
+    || shortcutsDialogOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
   // The first-use dialogs outside the group (About, Preferences, the handoff fallback) have their own latch, so
   // opening one never loads the group and opening the group never fetches them.
   const rareDialogOpenRequested = handoffFallbackText !== null || preferencesDialogOpen || accountsRequest > 0 || aboutDialogOpen || documentInfoOpen;
   const rareDialogsVisible = rareDialogsMounted || rareDialogOpenRequested;
+
+  useEffect(() => {
+    if (badgePanelOpen) setBadgePanelMounted(true);
+  }, [badgePanelOpen]);
 
   useEffect(() => {
     if (colorRangeDialogOpen) setColorRangeDialogMounted(true);
@@ -950,60 +903,28 @@ export function MenuBar() {
   const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
     () => includeAutomationInWorkspaceReset(
-      workspaceResetSummary({ activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, hasCustomProSplit, panelWidth, showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
+      workspaceResetSummary({ activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, hasCustomProSplit, hiddenPanels, panelOrder, panelWidth, showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
       automationPanelCollapsed,
     ),
-    [activeEssentialPanel, automationPanelCollapsed, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, hasCustomProSplit, panelWidth, showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
+    [activeEssentialPanel, automationPanelCollapsed, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, hasCustomProSplit, hiddenPanels, panelOrder, panelWidth, showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
   );
   const canResetWorkspace = currentWorkspaceResetSummary !== null;
   const pendingClearRecent = useMemo(
     () => (clearRecentDialogOpen ? recentFilesClearSummary(recentFiles) : null),
     [clearRecentDialogOpen, recentFiles],
   );
-  const pendingDeleteLayer = useMemo(() => {
-    const summary = layerDeleteSummary(document, deleteLayerId);
-
-    if (!deleteLayerUsesSelection || !summary || !document || !deleteLayerId || !selectedLayerIds.includes(deleteLayerId) || selectedLayerIds.length <= 1) {
-      return summary;
-    }
-
-    const rootIds = normalizeLayerOperationIds(document, selectedLayerIds, 'structural');
-    const affectedIds = new Set<string>();
-
-    for (const rootId of rootIds) {
-      for (const layerId of getLayerAndDescendantIds(document, rootId)) {
-        affectedIds.add(layerId);
-      }
-    }
-
-    const nestedCount = Math.max(0, affectedIds.size - selectedLayerIds.length);
-    return {
-      ...summary,
-      body: 'Delete ' + countNoun(selectedLayerIds.length, 'selected layer')
-        + (nestedCount > 0 ? ' and ' + countNoun(nestedCount, 'nested layer') : '')
-        + '? This can be undone from History.',
-      confirmLabel: 'Delete Layers',
-      title: 'Delete Selected Layers',
-      totalLayerCount: affectedIds.size,
-    };
-  }, [deleteLayerId, deleteLayerUsesSelection, document, selectedLayerIds]);
-  const pendingMergeDown = useMemo(() => layerMergeDownSummary(document, mergeDownLayerId), [document, mergeDownLayerId]);
-  const pendingCropToSelection = useMemo(
-    () => (cropToSelectionDialogOpen ? cropToSelectionSummary(document) : null),
-    [cropToSelectionDialogOpen, document],
-  );
-  const pendingFlattenImage = useMemo(
-    () => (flattenImageDialogOpen ? flattenImageSummary(document) : null),
-    [document, flattenImageDialogOpen],
-  );
+  const ungroupLosses = useMemo(() => (ungroupAsked && document?.id === ungroupAsked.documentId
+    ? layerUngroupLosses(document, ungroupAsked.groupId) : null), [document, ungroupAsked]);
+  // The photo or the group went while the question stood: it must not come back with a later Undo.
+  useEffect(() => { if (ungroupAsked && !ungroupLosses) closeLayerUngroupQuestion(); }, [ungroupAsked, ungroupLosses]);
   const visiblePanelIds = visiblePanelDockPanelIds(experienceMode);
   const essentialsFocusDock = experienceMode === 'essentials';
   const allPanelsCollapsed = !essentialsFocusDock
     && automationPanelCollapsed
     && visiblePanelIds.every((panel) => collapsedPanels[panel]);
   const allPanelsExpanded = !essentialsFocusDock
-    && !automationPanelCollapsed
-    && visiblePanelIds.every((panel) => !collapsedPanels[panel]);
+    && (!automationPanelCollapsed || hiddenPanels.includes('automation'))
+    && visiblePanelIds.every((panel) => !collapsedPanels[panel] || hiddenPanels.includes(panel));
   const automationPanelFocused = experienceMode === 'pro'
     && showPanels
     && !automationPanelCollapsed
@@ -1101,33 +1022,19 @@ export function MenuBar() {
   const openLayerViaCopy = useCallback(() => beginLayerDuplicate(), [beginLayerDuplicate]);
   const openDuplicateLayerOptionsDialog = useCallback(() => beginLayerDuplicate({ options: true }), [beginLayerDuplicate]);
 
-  const openDeleteLayerDialog = useCallback(() => {
-    const currentDocument = useEditorStore.getState().document;
-    const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
-
-    if (!layer) {
-      return;
-    }
-
+  // Asks nothing, like the bin in Layers: a delete is always the newest History step, so one Undo brings it back.
+  const deleteLayers = useCallback((wholeSelection: boolean) => {
+    const before = useEditorStore.getState();
+    const layer = activeLayerOf(before.document);
+    if (!before.document || !layer || (wholeSelection && before.selectedLayerIds.length <= 1)) return;
     closeLayerMaskReview();
-    setMergeDownLayerId(null);
-    setDeleteLayerUsesSelection(false);
-    setDeleteLayerId(layer.id);
-  }, []);
-
-  const openDeleteSelectedLayersDialog = useCallback(() => {
-    const current = useEditorStore.getState();
-    const layerId = current.document?.activeLayerId ?? null;
-
-    if (!layerId || current.selectedLayerIds.length <= 1) {
-      return;
-    }
-
-    closeLayerMaskReview();
-    setMergeDownLayerId(null);
-    setDeleteLayerUsesSelection(true);
-    setDeleteLayerId(layerId);
-  }, []);
+    deleteActiveLayer(wholeSelection);
+    const left = useEditorStore.getState().document?.layers.length ?? 0;
+    const picked = wholeSelection ? normalizeLayerOperationIds(before.document, before.selectedLayerIds, 'structural').length : 1;
+    showDocumentEditSuccess(actions?.showToast, layersDeletedText(layer.name, picked, before.document.layers.length - left), before);
+  }, [actions?.showToast, deleteActiveLayer]);
+  const deleteLayer = useCallback(() => deleteLayers(false), [deleteLayers]);
+  const deleteSelectedLayers = useCallback(() => deleteLayers(true), [deleteLayers]);
 
   const openApplyLayerMaskDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
@@ -1137,8 +1044,6 @@ export function MenuBar() {
       return;
     }
 
-    setDeleteLayerId(null);
-    setMergeDownLayerId(null);
     requestLayerMaskReview('apply', layer.id, undefined, actions?.showToast);
   }, [actions?.showToast]);
 
@@ -1150,19 +1055,10 @@ export function MenuBar() {
       return;
     }
 
-    setDeleteLayerId(null);
-    setMergeDownLayerId(null);
     requestLayerMaskReview('delete', layer.id, undefined, actions?.showToast);
   }, [actions?.showToast]);
 
-  const openCropToSelectionDialog = useCallback(() => {
-    if (!cropToSelectionSummary(useEditorStore.getState().document)) {
-      actions?.cropToSelection();
-      return;
-    }
-
-    setCropToSelectionDialogOpen(true);
-  }, [actions]);
+  const cropToSelection = useCallback(() => { actions?.cropToSelection(); }, [actions]);
 
   const openClearRecentDialog = useCallback(() => {
     if (useEditorStore.getState().recentFiles.length === 0) {
@@ -1183,6 +1079,8 @@ export function MenuBar() {
         compareEffectsSplit: state.compareEffectsSplit,
         experienceMode: state.experienceMode,
         hasCustomProSplit: hasSavedProPanelDockSplit(),
+        hiddenPanels: state.hiddenPanels,
+        panelOrder: state.panelOrder,
         panelWidth: state.panelWidth,
         showAnnotations: state.showAnnotations,
         showPanels: state.showPanels,
@@ -1202,53 +1100,15 @@ export function MenuBar() {
     setPendingResetWorkspace(summary);
   }, []);
 
-  const openFlattenImageDialog = useCallback(() => {
-    setFlattenImageDialogOpen(true);
-  }, []);
+  const flattenImage = useCallback(() => { actions?.flattenImage(); }, [actions]);
 
-  const openMergeDownDialog = useCallback(() => {
+  const mergeDownOrSelection = useCallback(() => {
     const { document: currentDocument, selectedLayerIds: selectedIds } = useEditorStore.getState();
-    const activeLayerId = currentDocument?.activeLayerId ?? null;
-
+    closeLayerMaskReview();
     if (currentDocument && layerMergeKeyMergesSelection(currentDocument, normalizeLayerOperationIds(currentDocument, selectedIds, 'structural'))) {
       actions?.mergeLayers('selected');
-      return;
-    }
-
-    if (!layerMergeDownSummary(currentDocument, activeLayerId)) {
-      actions?.mergeDown();
-      return;
-    }
-
-    setDeleteLayerId(null);
-    closeLayerMaskReview();
-    setMergeDownLayerId(activeLayerId);
+    } else actions?.mergeDown();
   }, [actions]);
-
-  const confirmDeleteLayer = () => {
-    if (!pendingDeleteLayer) {
-      return;
-    }
-
-    deleteActiveLayer(deleteLayerUsesSelection);
-    setDeleteLayerUsesSelection(false);
-    setDeleteLayerId(null);
-  };
-
-  const confirmMergeDown = () => {
-    if (!pendingMergeDown) {
-      return;
-    }
-
-    setActiveLayer(pendingMergeDown.activeLayerId);
-    actions?.mergeDown();
-    setMergeDownLayerId(null);
-  };
-
-  const confirmCropToSelection = () => {
-    actions?.cropToSelection();
-    setCropToSelectionDialogOpen(false);
-  };
 
   const confirmClearRecent = async () => {
     const cleared = await clearRecentFiles();
@@ -1261,11 +1121,6 @@ export function MenuBar() {
   const confirmResetWorkspace = () => {
     resetWorkspace();
     setPendingResetWorkspace(null);
-  };
-
-  const confirmFlattenImage = () => {
-    actions?.flattenImage();
-    setFlattenImageDialogOpen(false);
   };
 
   const openTextLayerDialog = useCallback(() => {
@@ -1751,6 +1606,8 @@ export function MenuBar() {
         compareEffectsPeek: state.compareEffectsPeek,
         compareEffectsSplit: state.compareEffectsSplit,
         experienceMode: state.experienceMode,
+        hiddenPanels: state.hiddenPanels,
+        panelOrder: state.panelOrder,
         panelWidth: state.panelWidth,
         showPanels: state.showPanels,
         showPixelGrid: state.showPixelGrid,
@@ -1898,6 +1755,8 @@ export function MenuBar() {
       compareEffectsPeek: state.compareEffectsPeek,
       compareEffectsSplit: state.compareEffectsSplit,
       experienceMode: state.experienceMode,
+      hiddenPanels: state.hiddenPanels,
+      panelOrder: state.panelOrder,
       panelWidth: state.panelWidth,
       showPanels: state.showPanels,
       showPixelGrid: state.showPixelGrid,
@@ -2006,10 +1865,10 @@ export function MenuBar() {
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
       quickExport: () => { void quickExportLast(); },
-      openMergeDown: openMergeDownDialog,
+      openMergeDown: mergeDownOrSelection,
       openUngroupLayer: () => {
         const layer = activeLayerOf(useEditorStore.getState().document);
-        if (layer?.type === 'group') requestLayerUngroupReview(layer.id);
+        if (layer?.type === 'group') ungroupOrAsk(layer.id);
       },
       openImageSize: () => setScaleDialogOpen(true),
       openCanvasSize: () => setCanvasDialogOpen(true),
@@ -2020,7 +1879,7 @@ export function MenuBar() {
         else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
       },
     }),
-    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, quickExportLast, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -2228,7 +2087,7 @@ export function MenuBar() {
         shortcut: mergeKeyMergesSelection ? undefined : SHORTCUTS.mergeDown,
         disabled: !canMergeDown,
         disabledReason: mergeDownMeta.disabledReason,
-        onSelect: openMergeDownDialog,
+        onSelect: mergeDownOrSelection,
       },
       {
         commandId: 'editor.layer.merge-layers',
@@ -2353,8 +2212,8 @@ export function MenuBar() {
           ...menuFamily('Fill & Retouch', [
             { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
             { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
-            { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
-          ], !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : MASK_COMMAND_COPY.noSelection),
+            { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
+          ], !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : MASK_COMMAND_COPY.noSelection),
           { label: '-' },
           {
             label: 'Color Palette',
@@ -2479,8 +2338,8 @@ export function MenuBar() {
       imageMenu({
         actions, activeLayer, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
         bakedFilterAvailability, bakedFilterRefusal, canAddEffect, canCutPixels, flipDocument, hasDocument,
-        hasMatchColorReference, hasRasterBelow, hasSelection, menuEffectPreview, openCropToSelectionDialog,
-        openFilterDialog, openFlattenImageDialog, opItemsForCategories, paletteDisabledReason, rotateDocument,
+        hasMatchColorReference, hasRasterBelow, hasSelection, menuEffectPreview, cropToSelection,
+        openFilterDialog, flattenImage, opItemsForCategories, paletteDisabledReason, rotateDocument,
         setCanvasDialogOpen, setCasDialogOpen, setRotateDialogOpen, setScaleDialogOpen, setTrimDialogOpen,
       }),
       {
@@ -2498,6 +2357,7 @@ export function MenuBar() {
             ],
           },
           { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
+          { label: 'Add Badge…', opensDialog: true, disabled: !hasDocument, onSelect: () => useBadgePanelStore.getState().setOpen(true) },
           ...photoFrameRows({ hasDocument, hasPhotoLayout, noDocumentReason, openPhotoLayout }),
           { label: '-' },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
@@ -2510,7 +2370,7 @@ export function MenuBar() {
               { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
             ],
           },
-          { label: 'Delete Layer', sideEffect: 'destructive', tone: 'danger', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
+          { label: 'Delete Layer', sideEffect: 'destructive', tone: 'danger', disabled: !hasActiveLayer, onSelect: deleteLayer },
           { label: '-' },
           { label: 'Masks', children: maskRows },
           // Only an adjustment layer has more than one choice here; any other layer gets the clipping toggle itself.
@@ -2680,7 +2540,7 @@ export function MenuBar() {
                 onSelect: () => groupActiveLayer(),
               },
               { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: activeLayer?.type !== 'group' || ungroupLockedReason !== undefined,
-                ...(activeLayer?.type === 'group' && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
+                ...(activeLayer?.type === 'group' && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: () => activeLayer && ungroupOrAsk(activeLayer.id) },
               {
                 label: collapseAllGroupsMeta.label,
                 sideEffect: 'view',
@@ -2725,7 +2585,7 @@ export function MenuBar() {
                 tone: 'danger',
                 disabled: selectedLayerIds.length <= 1,
                 disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
-                onSelect: openDeleteSelectedLayersDialog,
+                onSelect: deleteSelectedLayers,
               },
               {
                 commandId: 'editor.layer.toggle-selected-layers',
@@ -2986,10 +2846,10 @@ export function MenuBar() {
         twoUpPossible, zenMode,
       }),
       windowMenu({
-        actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem, automationPanelCollapsed,
-        automationPanelFocused, canResetWorkspace, collapsedPanels, copyWorkspaceSummary, essentialsFocusDock,
-        experienceMode, goToPanel, hasCustomProSplit, hasDocument, legacyRunActive, openAgentRunWorkspace,
-        openAutomationPanel, openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels, togglePanel,
+        actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem,
+        automationPanelFocused, canResetWorkspace, copyWorkspaceSummary, essentialsFocusDock,
+        experienceMode, goToPanel, hasDocument, hiddenPanels, hidePanel, legacyRunActive, openAgentRunWorkspace,
+        openAutomationPanel, openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels,
         windowMenuTriggerRef,
       }),
       {
@@ -3038,7 +2898,7 @@ export function MenuBar() {
     actions, canCopyAdjustments, copiedAdjustments, otherPhotoCount, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
-    automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
+    automationPanelFocused, legacyRunActive, canAddEffect,
     canAlignLayer, turnSet, turnSetReason, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
     canCropPixelLayerToSelection, canCutPixels,
@@ -3046,7 +2906,7 @@ export function MenuBar() {
     canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
     canRedo, canRedoStep, canReselect, canTextToSelection, canUndo, canUndoStep, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
-    clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, collapsedPanels, compareEffectsEnabled,
+    clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, compareEffectsEnabled,
     copyActiveLayerHandoff, copyActiveLayerStatus, copyActiveTextLayer, copyAutomationRecipePack,
     copyColorCssTokens, copyContrastSummary, copyDocumentStatus, copyEditorHandoffPack, copyHistorySummary,
     copyLastPickedColor, copyLayerStackSummary, copyLlmAutomationPrompt, copyNavigatorViewSummary,
@@ -3055,12 +2915,12 @@ export function MenuBar() {
     downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
-    focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection,
+    focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hiddenPanels, hidePanel, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, recentFilters, lastPickDisabledReason, lastPickedColor,
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
-    colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
-    openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
-    openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewFromPhotos, openPhotoLayout, hasPhotoLayout, openNewGroupDialog, openFilterDialog,
+    colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, cropToSelection,
+    deleteLayer, openDeleteLayerMaskDialog, deleteSelectedLayers, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
+    openExportDialog, quickExportLast, openLayeredExport, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromPhotos, openPhotoLayout, hasPhotoLayout, openNewGroupDialog, openFilterDialog,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
     showOpenDocuments,
@@ -3076,7 +2936,7 @@ export function MenuBar() {
     setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers,
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
-    toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
+    toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanels, togglePerfHud, togglePixelGrid,
     toggleRulers, twoUpOpen, twoUpPossible, undoLabel, undoNewest, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
     hubOpen, hubFileCommands, projectUndoMenu, projectUndoName, projectRedoName,
   ]);
@@ -3553,7 +3413,6 @@ export function MenuBar() {
           `menuDialogsVisible` above states the mount-and-latch rule. */}
       {menuDialogsVisible ? (
         <SeparateSuspense>
-          <LayerUngroupDialogHost loadOpen={layerUngroupReviewOpen} onLoadClose={closeLayerUngroupReview} />
           <DocumentSizeDialog
             actionLabel="Create Canvas"
             fill={fill}
@@ -3728,6 +3587,7 @@ export function MenuBar() {
           <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
         </SeparateSuspense>
       ) : null}
+      {badgePanelOpen || badgePanelMounted ? <BadgePanel onOpenChange={useBadgePanelStore.getState().setOpen} open={badgePanelOpen && hasDocument} /> : null}
       {rareDialogsVisible ? (
         <SeparateSuspense>
           <EditorHandoffFallbackDialog
@@ -3783,70 +3643,23 @@ export function MenuBar() {
           visit={clearHistoryWorkflow.loadFailure.visit}
         />
       ) : null}
+      <ConfirmDialog
+        body={ungroupLosses?.join(' ') ?? ''}
+        confirmLabel="Ungroup"
+        onConfirm={() => { if (ungroupAsked && ungroupLosses) useEditorStore.getState().ungroupLayer(ungroupAsked.groupId); }}
+        onOpenChange={(open) => { if (!open) closeLayerUngroupQuestion(); }}
+        open={Boolean(ungroupLosses)}
+        returnFocusFallback={() => globalThis.document.querySelector<HTMLElement>('[data-layer-id][tabindex="0"]')}
+        title={'Ungroup “' + (findLayerById(document?.layers, ungroupAsked?.groupId)?.name ?? '') + '”?'}
+        tone="warn"
+      />
       {copiedAdjustments ? (
         <Suspense fallback={null}><PasteAdjustmentsDialog loadOpen={pasteAdjustmentsOpen} onLoadClose={closePasteAdjustments} /></Suspense>
-      ) : null}
-      {pendingDeleteLayer ? (
-        <ConfirmDialog
-          body={pendingDeleteLayer.body}
-          confirmLabel={pendingDeleteLayer.confirmLabel}
-          onConfirm={confirmDeleteLayer}
-          onOpenChange={(open) => {
-            if (!open) {
-              setDeleteLayerUsesSelection(false);
-              setDeleteLayerId(null);
-            }
-          }}
-          open={true}
-          title={pendingDeleteLayer.title}
-        />
       ) : null}
       <LayerMaskReviewLoadBoundary visit={layerMaskReviewVisit}>
         <Suspense fallback={null}><LayerMaskReviewDialogHost loadOpen={layerMaskReviewVisit !== null} onLoadClose={closeLayerMaskReview} /></Suspense>
       </LayerMaskReviewLoadBoundary>
       <LayerMaskReviewLoadFailureNotice />
-      {pendingMergeDown ? (
-        <ConfirmDialog
-          body={pendingMergeDown.body}
-          confirmLabel={pendingMergeDown.confirmLabel}
-          onConfirm={confirmMergeDown}
-          onOpenChange={(open) => {
-            if (!open) {
-              setMergeDownLayerId(null);
-            }
-          }}
-          open={true}
-          title={pendingMergeDown.title}
-        />
-      ) : null}
-      {pendingCropToSelection ? (
-        <ConfirmDialog
-          body={pendingCropToSelection.body}
-          confirmLabel={pendingCropToSelection.confirmLabel}
-          onConfirm={confirmCropToSelection}
-          onOpenChange={(open) => {
-            if (!open) {
-              setCropToSelectionDialogOpen(false);
-            }
-          }}
-          open={true}
-          title={pendingCropToSelection.title}
-        />
-      ) : null}
-      {pendingFlattenImage ? (
-        <ConfirmDialog
-          body={pendingFlattenImage.body}
-          confirmLabel={pendingFlattenImage.confirmLabel}
-          onConfirm={confirmFlattenImage}
-          onOpenChange={(open) => {
-            if (!open) {
-              setFlattenImageDialogOpen(false);
-            }
-          }}
-          open={true}
-          title={pendingFlattenImage.title}
-        />
-      ) : null}
       {smartObjectCommitReview?.sourceChanged ? (
         <ConfirmDialog
           key="smart-object-source-conflict"

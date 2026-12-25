@@ -57,6 +57,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.layer.new-rounded-frame': g.NewFrame,
   'editor.layer.new-circle-frame': g.NewFrame,
   'editor.layer.change-photo-layout': g.NewFromPhotos,
+  'editor.layer.add-badge': g.Badge,
   'editor.layer.add-text-layer': g.NewText,
   'editor.layer.duplicate-layer': g.DuplicateLayer,
   'editor.layer.layer-via-copy': g.SelectionToLayer,

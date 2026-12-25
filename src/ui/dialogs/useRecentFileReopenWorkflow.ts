@@ -11,7 +11,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import type { LibraryDocumentFolderSource } from '@/lib/library/types';
-import { ensureReadPermission, isFsAccessAbort } from '@/lib/platform/fsAccess';
+import { askReadPermission, isFsAccessAbort } from '@/lib/platform/fsAccess';
+import { beginOpening } from '@/lib/platform/openingWait';
 import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 
@@ -104,9 +105,14 @@ export function useRecentFileReopenWorkflow({
     try {
       let file: File;
       if (handle) {
-        const granted = await ensureReadPermission(handle);
+        const answer = await askReadPermission(handle);
         if (!isCurrent()) return;
-        if (!granted) {
+        if (answer === 'cancelled') {
+          targetRef.current = null;
+          setAttempt(null);
+          return;
+        }
+        if (answer === 'refused') {
           setAttempt({ entry: target.entry, phase: 'access-refused' });
           return;
         }
@@ -114,7 +120,12 @@ export function useRecentFileReopenWorkflow({
         phase = 'reading';
         setAttempt({ entry: target.entry, phase });
         if (!isCurrent()) return;
-        file = await handle.getFile();
+        const opening = beginOpening(target.entry.name, 'reading');
+        try {
+          file = await opening.race(handle.getFile());
+        } finally {
+          opening.end();
+        }
       } else {
         const read = await readLinkedFile(link, { prompt: false });
         if (!isCurrent()) return;

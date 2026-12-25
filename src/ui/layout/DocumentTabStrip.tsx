@@ -535,6 +535,7 @@ export function DocumentTabStrip() {
                 id={`document-tab-${tab.id}`}
                 onClick={(event) => {
                   if (tabDrag.swallowsClick(event.detail) || transitionBusy) return;
+                  actions?.applyOpenText?.();
                   if (actions) void runStripOperation(() => recovery.run('switch', tab.id, (observer) => actions.switchDocumentTab(tab.id, observer)), event.currentTarget);
                 }}
                 ref={(node) => {

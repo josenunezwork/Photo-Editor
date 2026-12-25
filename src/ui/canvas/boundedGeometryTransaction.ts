@@ -23,6 +23,7 @@ import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage }
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from './documentEditNotifications';
 import { type GeometryCompanion } from './geometryCompanion';
@@ -38,6 +39,12 @@ import {
   geometryEditAllocationMessage,
   geometryEditRestoringMessage,
 } from './geometryEditResultCopy';
+
+/** Only Image Size and Canvas Size can take the advice to choose a smaller size; a turn or a crop needs the room itself. */
+function allocationReason({ kind }: DocumentGeometryPlan['operation'], { width, height }: GeometryTextureAllocationError): string {
+  const reason = geometryEditAllocationMessage(width, height);
+  return kind === 'scale-image' || kind === 'resize-canvas' ? reason : pixelFailureReason(reason);
+}
 
 export const GEOMETRY_PROGRESS_DELAY_MS = 400;
 
@@ -98,8 +105,8 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     || host.currentRuntime() !== host.runtime) return;
   try { adapter.validateTargets([...work.afterPlan, { layerId: 'geometry-composite-probe', source: true, mask: false, width: host.plan.outputSize.w, height: host.plan.outputSize.h }]); }
   catch (error) {
-    host.toast(error instanceof GeometryTextureAllocationError ? geometryEditAllocationMessage(error.width, error.height)
-      : geometryEditFailedMessage(host.plan.operation), 'error');
+    host.toast(error instanceof GeometryTextureAllocationError ? allocationReason(host.plan.operation, error)
+      : pixelFailureReason(geometryEditFailedMessage(host.plan.operation)), 'error');
     return;
   }
   const rawAfter = materializeDocumentGeometryPlan(host.plan, before);
@@ -367,7 +374,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
           label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
         });
       } else {
-        host.toast(controller.signal.aborted ? geometryEditCancelledMessage(host.plan.operation) : geometryEditFailedMessage(host.plan.operation), controller.signal.aborted ? 'info' : 'error');
+        host.toast(controller.signal.aborted ? geometryEditCancelledMessage(host.plan.operation) : pixelFailureReason(geometryEditFailedMessage(host.plan.operation)), controller.signal.aborted ? 'info' : 'error');
       }
     } catch {
       initial.quarantineDocumentIsolation(token, 'restore-integrity-failed');

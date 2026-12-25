@@ -1,6 +1,7 @@
 import { useWaitStage } from '@/ui/primitives/Waiting';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
+import { useOpeningWait } from '@/ui/primitives/useOpeningWait';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
 import {
@@ -50,6 +51,7 @@ export function HubOpeningPhoto({ photo }: Readonly<{ photo: HubOpeningPhotoStat
   const [natural, setNatural] = useState<readonly [number, number] | null>(null);
   // A photo still decoding when the quiet stage ends (a large JPEG) shows its line alone, so the open never looks stalled.
   const stage = useWaitStage();
+  const waitShown = useOpeningWait() !== null;
   const rootRef = useRef<HTMLDivElement>(null);
   const edges = getEditorCanvasEdges();
   const box = hubOpeningPhotoBox(windowWidth, windowHeight, edges);
@@ -116,7 +118,8 @@ export function HubOpeningPhoto({ photo }: Readonly<{ photo: HubOpeningPhotoStat
         role="status"
         style={{ left: box.left, width: box.width, top: lineTop }}
       >
-        {stage === 'long' ? HUB_OPENING_PHOTO_COPY.stillOpening(photo.name) : HUB_OPENING_PHOTO_COPY.opening(photo.name)}
+        {/* A long wait is told, with its Cancel, by the opening card. */}
+        {waitShown ? null : HUB_OPENING_PHOTO_COPY.opening(photo.name)}
       </p>
     </div>
   );

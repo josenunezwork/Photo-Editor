@@ -748,6 +748,29 @@ export function redoCommand(history: HistoryState): {
   };
 }
 
+/**
+ * The timeline without its oldest `undoSteps` and its furthest `undoneSteps`, and the steps to release once it is
+ * published. Every step that stays still leads to the photo it led to before.
+ */
+export function detachOldestSteps(history: HistoryState, undoSteps: number, undoneSteps: number): {
+  history: HistoryState; retiredCommands: readonly Command[];
+} {
+  const undoStack = history.undoStack.slice(undoSteps);
+  const redoStack = history.redoStack.slice(undoneSteps);
+  const retained = new Set<Command>([...undoStack, ...redoStack]);
+  const evicted = uniqueDetachedCommands(history.undoStack.slice(0, undoSteps), retained);
+  const discarded = uniqueDetachedCommands(history.redoStack.slice(0, undoneSteps), retained);
+  for (const entry of evicted) commandEligibleForBottomEviction.add(entry);
+  for (const entry of discarded) {
+    commandCurrentlyUndone.add(entry);
+    commandEligibleForBottomEviction.delete(entry);
+  }
+  const next: HistoryState = { ...history, undoStack, redoStack, estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack) };
+  if (undoSteps > 0) mintHistoryBaselineToken(next);
+  else carryHistoryBaselineToken(history, next);
+  return { history: next, retiredCommands: [...evicted, ...discarded] };
+}
+
 export function clearHistory(history: HistoryState): HistoryState {
   const cleared = detachHistory(history);
   disposeHistoryResources(history);

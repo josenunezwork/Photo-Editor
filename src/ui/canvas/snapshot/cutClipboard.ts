@@ -14,6 +14,7 @@ import { layerSourceSize, type Layer } from '@/model/Layer';
 import { selectionSourceRect } from '@/ui/canvas/pixelOps/coverage';
 
 import { selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from './exportRegions';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 
 export type CutClipboardResult =
   | { readonly copied: true; readonly scale: ClipboardImageScale }
@@ -53,9 +54,8 @@ export async function copyLayerPixelsForCut({ compositor, document, layer, reque
         ? compositor.readLayerRegionPixelsSrgbAsync(layer, readRect)
         : compositor.readLayerPixelsSrgbAsync(layer));
       if (!stillCurrent()) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.changedBefore);
-      const pixels = sourcePixels
-        ? selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, selection, { x, y })
-        : null;
+      if (!sourcePixels) throw new ImageCopyRefusal(pixelFailureReason(CLIPBOARD_CUT_COPY.notCopied));
+      const pixels = selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, selection, { x, y });
       if (!pixels || !hasVisiblePixels(pixels.data)) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.empty);
 
       const { scale } = checkedClipboardImageTargetDimensions(pixels.width, pixels.height, requestedScale);
@@ -68,6 +68,6 @@ export async function copyLayerPixelsForCut({ compositor, document, layer, reque
     return stillCurrent() ? { copied: true, scale: (await prepared).scale } : refused(CLIPBOARD_CUT_COPY.changedAfter);
   } catch (error) {
     if (error instanceof ImageCopyRefusal) return refused(error.message);
-    return refused(clipboardErrorMessage(error, CLIPBOARD_CUT_COPY.notCopied), 'error');
+    return refused(clipboardErrorMessage(error, pixelFailureReason(CLIPBOARD_CUT_COPY.notCopied)), 'error');
   }
 }

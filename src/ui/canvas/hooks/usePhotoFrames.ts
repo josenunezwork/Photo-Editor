@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent, type RefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
-import { photoFrameAt, photoFrameHolding, photoInFrame } from '@/lib/layer/photoFrame';
+import { emptyPhotoFrames, photoFrameAt, photoFrameHolding, photoInFrame } from '@/lib/layer/photoFrame';
+import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { Point } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
@@ -10,6 +11,7 @@ import { pointAtPhotoFrame } from '@/ui/canvas/photoFrameTarget';
 
 import type { DocumentIOActions } from './documentIoContracts';
 import { layersAtDocumentPoint } from './gestureGeometry';
+import { useWindowFileDrop } from './useWindowFileDrop';
 
 interface PhotoFramePorts extends Pick<DocumentIOActions, 'handleCanvasDrop' | 'placeFiles'> {
   readonly compositorRef: RefObject<Compositor | null>;
@@ -17,8 +19,6 @@ interface PhotoFramePorts extends Pick<DocumentIOActions, 'handleCanvasDrop' | '
   readonly createNewDocument: (request: { width: number; height: number; dpi: number; fill: 'transparent' }) => Promise<void>;
   readonly placeFilePicker: () => void;
 }
-
-type DropHandles = Parameters<DocumentIOActions['handleCanvasDrop']>[1];
 
 /** The canvas's side of photo frames: what a drop, a double-click and the New from Photos dialog do with them. */
 export function usePhotoFrames(ports: PhotoFramePorts) {
@@ -48,7 +48,11 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
     setOverFrame(under ? under.photo ? 'replace' : 'fill' : null);
   }, [frameUnder]);
 
-  const dropFiles = useCallback((files: File[], handles: DropHandles, event: DragEvent): void => {
+  const dropFiles = useCallback((event: DragEvent): void => {
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    const handles = Array.from(event.dataTransfer?.items ?? [])
+      .filter((item) => item.kind === 'file')
+      .map((item) => getHandleFromDataTransferItem(item));
     pointAtPhotoFrame(null);
     setOverFrame(null);
     const under = files.length === 1 && !event.altKey ? frameUnder(event) : null;
@@ -56,17 +60,18 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
   }, [frameUnder]);
 
   /** With the Move tool: into a frame, to move and size its photo, or, when it is empty, to choose one. */
-  const openFrameAt = useCallback((event: { readonly clientX: number; readonly clientY: number }): boolean => {
+  const openFrameAt = useCallback((event: MouseEvent): void => {
+    if (event.defaultPrevented) return;
     const store = useEditorStore.getState();
     const point = documentPoint(event);
-    if (store.activeTool !== 'move' || !store.document || !point) return false;
+    if (store.activeTool !== 'move' || !store.document || !point) return;
     const frame = photoFrameHolding(store.document.layers, layersAtDocumentPoint(store.document, point, store.viewport.zoom)[0]);
-    if (!frame) return false;
+    if (!frame) return;
+    event.preventDefault();
     const photo = photoInFrame(store.document.layers, frame);
     store.setActiveLayer(photo?.id ?? frame.id);
     if (photo) store.setActiveTool('transform');
     else portsRef.current.placeFilePicker();
-    return true;
   }, [documentPoint]);
 
   const photoLayouts = useMemo<PhotoLayoutActions>(() => ({
@@ -93,5 +98,14 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
     setOverFrame(null);
   }, []);
 
-  return { dropFiles, leaveFrames, openFrameAt, overFrame, photoLayouts, trackFileOverFrame };
+  const fileDrag = useWindowFileDrop(dropFiles);
+  const frameDropEvents = useMemo(() => ({
+    onDragLeave: (event: ReactDragEvent) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) leaveFrames(); },
+    onDragOver: (event: ReactDragEvent) => trackFileOverFrame(event.nativeEvent),
+    onDrop: (event: ReactDragEvent) => { event.preventDefault(); dropFiles(event.nativeEvent); },
+  }), [dropFiles, leaveFrames, trackFileOverFrame]);
+  /** What the drop notice says of frames; undefined while no file is held. */
+  const framesUnderDrag = fileDrag ? { over: overFrame, empty: emptyPhotoFrames(useEditorStore.getState().document).length } : undefined;
+
+  return { fileDrag, frameDropEvents, framesUnderDrag, openFrameAt, photoLayouts };
 }
