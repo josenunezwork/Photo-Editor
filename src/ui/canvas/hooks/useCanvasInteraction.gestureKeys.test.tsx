@@ -12,7 +12,7 @@ import { TOOL_DEFINITIONS, type ToolId } from '@/model/toolRegistry';
 import { canvasDraftRedoLabel, canvasDraftUndoLabel, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { type LayerResourceBridge, useEditorStore, type EditorState } from '@/state/editorStore';
 import { expectEscapeLeavesNoTrace, seedRedoStep } from '@/test/cancelledGesture';
-import type { CanvasInteraction } from './interactionTypes';
+import type { CanvasInteraction, TransformInteraction } from './interactionTypes';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
 } from './useCanvasInteraction';
@@ -198,6 +198,25 @@ describe('Backspace in a polygon lasso draft', () => {
 });
 
 describe('Text tool placement drag', () => {
+  it('a click on a mark of the frame round the words starts new text there', () => {
+    const begin = vi.fn();
+    openCanvas('text');
+    cleanup();
+    const before = useEditorStore.getState().document!;
+    const at = { x: 10, y: 60 };
+    const frame = corners.map(([x, y]) => ({ x, y })) as unknown as TransformInteraction['corners'];
+    const pressed: TransformInteraction = {
+      type: 'transform', mode: 'rotate', distort: false, layerId: before.activeLayerId!, before, start: at, current: at,
+      startRotation: 0, rotation: 0, startCorners: frame, corners: frame, handleIndex: 3, pendingPressClient: at,
+    };
+    render(<Canvas beginInlineTextPlacement={begin} initialInteraction={pressed} />);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    canvas.hasPointerCapture = () => false;
+    pointer(canvas, 'pointerup', [10, 60]);
+    expect(begin).toHaveBeenCalledWith({ ...at, w: 0, h: 0 }, false);
+    expect(undoLabels()).toEqual([]);
+  });
+
   it('Escape mid-drag cancels the box, and the release opens nothing', () => {
     const begin = vi.fn();
     const canvas = openCanvas('text', begin);
