@@ -52,15 +52,9 @@ export function useWandSelectionWork({
       secondFrame: null as number | null,
       settled: false,
       timer: null as number | null,
+      dropOnLeaving: () => { onCancel(); finish(); },
     };
-    deferHeavyWorkRef.current.add(entry);
-    setBusyLabel(label);
-    setCancellableBusyWork({
-      cancel: onCancel,
-      label,
-      owner: entry,
-    });
-    return () => {
+    const finish = () => {
       if (entry.settled) {
         return;
       }
@@ -70,6 +64,14 @@ export function useWandSelectionWork({
       setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
       setCancellableBusyWork((current) => current?.owner === entry ? null : current);
     };
+    deferHeavyWorkRef.current.add(entry);
+    setBusyLabel(label);
+    setCancellableBusyWork({
+      cancel: onCancel,
+      label,
+      owner: entry,
+    });
+    return finish;
   }, [deferHeavyWorkRef, setBusyLabel, setCancellableBusyWork]);
 
   const computeColorRangeSelectionAsync = useCallback(async (

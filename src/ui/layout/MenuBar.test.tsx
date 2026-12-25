@@ -10,7 +10,7 @@ import { savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { firstActiveResultIndex, rankPaletteCommands } from '@/lib/command/commandPalette';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
@@ -1475,6 +1475,9 @@ describe('Agent Run topbar shortcut', () => {
 });
 
 describe('recent file clearing', () => {
+  // The first import of every menu dialog can outlast a query's own wait; the test is about the answer, not the load.
+  beforeAll(async () => { await import('@/ui/dialogs/menuBarDialogs'); });
+
   it('keeps the confirmation open and preserves the retry path when durable recent assets cannot be erased', async () => {
     const originalClearRecentFiles = useEditorStore.getState().clearRecentFiles;
     const clearRecentFiles = vi.fn(async () => false);

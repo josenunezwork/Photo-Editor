@@ -289,7 +289,7 @@ export const TAKES = {
       await s.click(s.anchor('history-record'), 700);
       await s.pause(900);
       await s.mark('edit');
-      await s.click(s.role('button', 'Brightness-Contrast'), 900);
+      await s.click(s.role('button', 'Add Brightness-Contrast'), 900);
       await s.pause(700);
       await s.slide(s.role('slider', 'Brightness'), [0.6, 0.55], 900, 200);
       await s.slide(s.role('slider', 'Contrast'), [0.6, 0.54], 900, 200);

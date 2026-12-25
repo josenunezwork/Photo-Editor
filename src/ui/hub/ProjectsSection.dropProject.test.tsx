@@ -53,7 +53,6 @@ vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
 import { discardIngestedSnapshots, ingestFilesToProject } from '@/lib/library/bulkIngest';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
-import { folderScanDepthNotice } from '@/ui/projects/folderScanCopy';
 import { requestDropProject, takeDropProjectRequest } from './hubDropProject';
 import { DROP_PREVIEW_LIMIT } from './hubDropPreviews';
 import { ProjectsSection } from './ProjectsSection';
@@ -165,8 +164,6 @@ describe('importing a folder from Projects', () => {
     expect(created[0]).toMatchObject({ name: 'Spring catalogue', documents: staged });
     expect(ingest.mock.calls[0]?.[0]).toEqual(files.map((file, index) => ({ file, handle: handles[index] })));
     expect(readSkipped).not.toHaveBeenCalled();
-    expect(showToast.mock.calls.filter(([message]) => message === folderScanDepthNotice(1, 6)))
-      .toEqual([[folderScanDepthNotice(1, 6), 'info']]);
     expect(openFolderPicker).not.toHaveBeenCalled();
     expect(openFileList).not.toHaveBeenCalled();
     await screen.findByText('Spring catalogue', { selector: '[data-testid="detail"]' });

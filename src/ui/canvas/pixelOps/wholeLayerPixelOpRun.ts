@@ -31,6 +31,7 @@ interface WholeLayerBusyEntry {
   secondFrame: number | null;
   settled: boolean;
   timer: number | null;
+  dropOnLeaving?: () => void;
 }
 
 /** What `CanvasView` lends a whole-layer worker job once it is admitted. */
