@@ -23,9 +23,13 @@ import { BadgeDrawing } from './BadgeDrawing';
 import { useBadgePanelStore } from './badgePanelStore';
 import { badgeForWords, badgeHolds, layOutBadge, makeBadge, ownBadgeWords, type BadgeRequest, type LaidOutBadge } from './makeBadge';
 
-const TILE = { w: 104, h: 84 };
+/** Drawn at four times the tile's size: type sizes are whole numbers, and small ones would crowd the badge's ends. */
+const TILE = { w: 416, h: 336 };
 /** The badge measure on a tile, where a badge is drawn as large as its tile allows. */
-const TILE_MEASURE = 54;
+const TILE_MEASURE = 216;
+/** A label's least size on a tile, as a share of the design's usual one: longer words run out at the tile's edge. */
+const LEAST_ON_TILE = 0.75;
+const TILE_EDGE = 24;
 const PICTURE_EDGE = 256;
 /** Room kept between a label and the photo's edge, as a share of its short side. */
 const EDGE_SHARE = 0.04;
@@ -49,10 +53,13 @@ function BadgeTile({ buttonRef, onPlace, onShow, request }: {
   buttonRef?: Ref<HTMLButtonElement>; onPlace: () => void; onShow: (shown: boolean) => void; request: Omit<BadgeRequest, 'frame' | 'measure'>;
 }) {
   const { design } = request;
-  const badge = layOutBadge({ ...request, place: { corner: design.seat === 'corner' ? 'top-right' : 'top-left' }, frame: TILE, measure: Math.min(TILE_MEASURE, TILE.w * 0.88 / design.w) });
+  const fitting = ({ w }: BadgeDesign) => Math.min(TILE_MEASURE, TILE.w * 0.88 / w);
+  const usual = BADGE_DESIGNS.find(({ id }) => id === design.id) ?? design;
+  const measure = Math.max(fitting(design), fitting(usual) * LEAST_ON_TILE);
+  const badge = layOutBadge({ ...request, place: { corner: design.seat === 'corner' ? 'top-right' : 'top-left' }, frame: TILE, measure });
   const { h, w, x, y } = badge.seat.box;
   // Free ones stand in the middle of the tile; one that belongs to an edge stands against the tile's.
-  const shift = { x: design.seat === 'inset' || design.seat === 'top' ? (TILE.w - w) / 2 - x : 0, y: design.seat === 'inset' || design.seat === 'side' ? (TILE.h - h) / 2 - y : 0 };
+  const shift = { x: design.seat === 'inset' || design.seat === 'top' ? Math.max(TILE_EDGE, (TILE.w - w) / 2) - x : 0, y: design.seat === 'inset' || design.seat === 'side' ? (TILE.h - h) / 2 - y : 0 };
   return (
     <Tooltip content={design.name} side="bottom">
       <button
