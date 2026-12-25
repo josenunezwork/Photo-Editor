@@ -47,4 +47,13 @@ describe('paint coverage of a marked thing', () => {
     expect(alpha(80, 80)).toBe(255);
     expect(alpha(80, 115)).toBe(0);
   });
+
+  it('paints the shaded folds and the pale flecks of a cloth whole', () => {
+    // Sage cloth: one half in shade, where threads differ by a few steps only, the other with pale flecks as bright as the cloth gets.
+    const SAGE: Rgb = [168, 178, 146];
+    const alpha = cover(photo((x, y) => x < 30 || x >= 130 || y < 30 || y >= 130 ? [214, 210, 208]
+      : x < 80 ? (x + y) % 3 ? [58, 66, 48] : [62, 68, 53]
+      : Math.hypot(x % 16 - 8, y % 16 - 8) < 3 ? [206, 206, 204] : SAGE), mark((x, y) => x >= 30 && x < 130 && y >= 30 && y < 130));
+    for (let y = 36; y < 124; y++) for (let x = 36; x < 124; x++) expect(alpha(x, y), `${x},${y}`).toBe(255);
+  });
 });
