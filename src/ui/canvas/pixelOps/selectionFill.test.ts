@@ -76,6 +76,19 @@ describe('selection fill region', () => {
     expect(prepareSelectionFill(layer, photo(() => 0), part, 'texture', () => null)).toHaveProperty('skip');
   });
 
+  it.each([['turned', { rotation: 0.2 }], ['at a part of a pixel', { offset: { x: 0.5, y: 0.5 } }]])('fills a clear layer %s at the lower right of the photo', (_how, place) => {
+    const clear = createRasterLayer({ name: 'Clear', width: W, height: H, ...place });
+    const part = selection((x, y) => Number(box(x, y, 130, 100, 175, 140)));
+    // The canvas answers nothing at all when any part of what is asked for lies outside the photo.
+    const p = prepared(prepareSelectionFill(clear, photo(() => 0), part, 'texture', ({ x, y, w, h }) => {
+      if (x < 0 || y < 0 || x + w > W || y + h > H) return null;
+      const data = new Uint8Array(w * h * 4);
+      for (let n = 0; n < w * h; n += 1) data.set([x + n % w, y + Math.floor(n / w), 100, 255], n * 4);
+      return { data, width: w, height: h };
+    }));
+    expect([FILL_KNOWN, FILL_HOLE].every((state) => p.state.includes(state))).toBe(true);
+  });
+
   it('copies from see-through pixels when the photo has no solid ones', () => {
     const p = prepared(prepareSelectionFill(layer, photo(() => 120), selection((x, y) => Number(box(x, y, 80, 60, 120, 100))), 'texture'));
     expect(p.state.includes(FILL_KNOWN)).toBe(true);
