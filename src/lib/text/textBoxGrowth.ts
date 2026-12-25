@@ -33,7 +33,9 @@ export interface TextEdges { readonly left: number; readonly top: number; readon
  */
 export function textWrappedAtEdge(text: TextContent, edges: TextEdges | undefined): TextContent {
   if (!edges || text.boxWidth !== undefined || !text.content) return text;
-  const { align, x } = text;
+  const { x } = text;
+  // A justified line hangs from its left end until it has a box to fill.
+  const align = text.align === 'justify' ? 'left' : text.align;
   const toRight = edges.right - x, toLeft = x - edges.left, all = edges.right - edges.left;
   const room = align === 'left' ? toRight : align === 'right' ? toLeft : 2 * Math.min(toLeft, toRight);
   try {
