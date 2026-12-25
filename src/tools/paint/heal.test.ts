@@ -330,6 +330,16 @@ describe('spotHeal', () => {
     expect(findSpotUnderBrush(soft(0), { x: 122, y: 119 }, 24, () => true)).toBeNull();
   });
 
+  it('covers nothing on the far side of a click whose soft spot reaches as far as is looked', () => {
+    const soft = image(120, 120, (x, y) => {
+      const value = Math.floor(180 - Math.max(0, 1 - Math.hypot(x + 0.5 - 67.5, y + 0.5 - 60.5) / 30) * 100);
+      return [value, value, value, 255];
+    });
+    const spot = findSpotUnderBrush(soft, { x: 60.5, y: 60.5 }, 10, () => true)!;
+    expect(spot.coverageAt(90, 60)).toBe(1);
+    for (let y = 0; y < 120; y += 1) for (let x = 0; x < 28; x += 1) expect(spot.coverageAt(x, y)).toBe(0);
+  });
+
   describe('healing edge capacity', () => {
     it.each([
       [{ x: 16.75, y: 500 }, 25],
