@@ -4973,6 +4973,7 @@ export function CanvasView() {
         ...checkpointPixels(compositor),
         onLostMasks: (settled) => { reportLostMasks(settled, 'noticed', showToast); },
         onTabSaved: (tabId) => { savedTabIds.push(tabId); },
+        takePicture: async (tab, saved) => (await import('./snapshot/recoveryPicture')).takeRecoveryPicture(compositor, tab, saved),
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
             const paging = await import('./hooks/documentTabPaging');

@@ -17,7 +17,9 @@ export interface RecentPhotoWork extends WorkBase { readonly kind: 'photo'; read
 /** A project nobody has opened a photo of yet: just imported, or worked on as a whole. */
 export interface RecentProjectWork extends WorkBase { readonly kind: 'project'; readonly project: LibraryProject }
 /** Edits with no save behind them: a recovery copy of an earlier session, or a tab that is open now. */
-export interface RecentUnsavedWork extends WorkBase { readonly kind: 'unsaved'; readonly tab?: DocumentTabSummary; readonly under?: RecentUnder }
+export interface RecentUnsavedWork extends WorkBase { readonly kind: 'unsaved'; readonly tab?: DocumentTabSummary; readonly under?: RecentUnder;
+  /** The recovery copy's own picture, and the project its photo is in. */
+  readonly picture?: string; readonly projectName?: string; readonly photo?: Readonly<{ projectId: string; refId: string }> }
 export type RecentWork = RecentFileWork | RecentPhotoWork | RecentProjectWork | RecentUnsavedWork;
 /** The earlier state a piece of work was made from. It is reached from that card and has no card of its own. */
 export type RecentUnder = RecentFileWork | RecentPhotoWork | { readonly kind: 'original'; readonly ref: LibraryDocumentRef };
@@ -82,6 +84,14 @@ function unsavedTab(work: RecentFileWork, photos: readonly RecentPhotoWork[], ta
   return edited.length === 1 ? edited[0] : undefined;
 }
 
+const originalUnder = (ref: LibraryDocumentRef): RecentUnder | undefined =>
+  (ref.originalHandle || ref.originalFolder ? { kind: 'original', ref } : undefined);
+
+/** A project photo as a piece of work, for a place that lists photos nobody has opened lately too. */
+export function projectPhotoWork(project: LibraryProject, ref: LibraryDocumentRef): RecentPhotoWork {
+  return withUnder<RecentPhotoWork>({ kind: 'photo', id: `photo:${project.id}:${ref.id}`, name: ref.title, at: photoWorkedAt(ref) ?? ref.addedAt, project, ref }, originalUnder(ref));
+}
+
 function openedTab({ entry }: RecentFileWork, tabs: readonly DocumentTabSummary[]): DocumentTabSummary | undefined {
   const origin = entry.kind === 'project' ? 'project' : 'opened-file';
   const opened = entry.kind === 'export' ? [] : tabs.filter(tab => tab.kind === 'document' && tab.origin?.kind === origin && tab.origin.name === entry.name);
@@ -127,8 +137,7 @@ export function recentWork(
     const tab = openedTab(work, tabs);
     return withUnder(tab ? { ...work, tab } : work, originals.get(work.id));
   });
-  photos = photos.map(photo => withUnder(photo, originals.get(photo.id)
-    ?? (photo.ref.originalHandle || photo.ref.originalFolder ? { kind: 'original', ref: photo.ref } : undefined)));
+  photos = photos.map(photo => withUnder(photo, originals.get(photo.id) ?? originalUnder(photo.ref)));
 
   const covered = new Set<string>();
   const unsaved: RecentUnsavedWork[] = [];
@@ -140,7 +149,10 @@ export function recentWork(
     const saved = photo ?? (link ? undefined
       : files.find(work => work.entry.kind !== 'export' && !covered.has(work.id) && sameName(work.name, copy.name) && work.at <= copy.savedAt));
     if (saved) covered.add(saved.id);
-    unsaved.push(withUnder({ kind: 'unsaved', id: `unsaved:${copy.key}`, name: copy.name.trim() || 'Untitled', at: copy.savedAt }, saved));
+    // A restore reconnects the photo only to a project that still holds it, so only that one is named.
+    const project = link && projects.find(item => item.id === link.projectId && item.deletedAt === undefined && item.documents.some(ref => ref.id === link.refId));
+    unsaved.push(withUnder({ kind: 'unsaved', id: `unsaved:${copy.key}`, name: copy.name.trim() || 'Untitled', at: copy.savedAt,
+      ...(copy.picture ? { picture: copy.picture } : {}), ...(project ? { projectName: project.name, photo: { projectId: project.id, refId: link.refId } } : {}) }, saved));
   }
   for (const work of files) {
     const tab = covered.has(work.id) ? undefined : unsavedTab(work, photos, tabs);
@@ -159,7 +171,7 @@ export function filterRecentWork(works: readonly RecentWork[], query: string): r
   return works.filter((work) => {
     const under = work.kind === 'project' ? undefined : work.under;
     const kind = work.kind === 'file' ? work.entry.kind : work.kind === 'photo' ? 'image' : work.kind;
-    return [work.name, under ? recentUnderName(under) : '', work.kind === 'photo' ? work.project.name : ''].some(name => name.toLowerCase().includes(words))
+    return [work.name, under ? recentUnderName(under) : '', work.kind === 'photo' ? work.project.name : work.kind === 'unsaved' ? work.projectName ?? '' : ''].some(name => name.toLowerCase().includes(words))
       || kind.startsWith(words);
   });
 }

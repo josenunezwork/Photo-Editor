@@ -5,10 +5,11 @@ import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import {
-  clearRecoverySession, confirmUnchangedRecoveryCheckpoint, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions,
+  clearRecoverySession, confirmUnchangedRecoveryCheckpoint, keepRecoveryPicture, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions,
   type TiledRecoverySaveStatus,
 } from '@/lib/platform/lazySessionRecovery';
 import { storedAdjustmentAreas } from '@/model/AdjustmentArea';
+import type { Document } from '@/model/Document';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 import { viewportToSave } from '@/state/slices/viewportSlice';
@@ -31,6 +32,8 @@ type Pixels = Pick<
   readonly masks: LayerMaskStore;
   readonly onLostMasks: (settled: SettledMasks) => void;
   readonly onTabSaved?: (tabId: string) => void;
+  /** The tab's photo as a small stored picture; asked for once its pixels are safely written. */
+  readonly takePicture?: (tab: DocumentTabSession, document: Document) => Promise<string | null>;
   prepareDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
   releaseDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
 };
@@ -67,7 +70,7 @@ function isQuotaError(error: unknown): boolean {
 }
 
 /** A tab is protected only while its document, saved selections and project link still match the stored write. */
-async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { masks, onLostMasks, onTabSaved: _onTabSaved, ...pixels }: Pixels) {
+async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { masks, onLostMasks, onTabSaved: _onTabSaved, takePicture, ...pixels }: Pixels) {
   const session = tab.session;
   // Project Keep can expose a tentative document while its Library write is pending.
   if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, current: () => false };
@@ -103,6 +106,8 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
       document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: current, tabId: tab.id, viewport: viewportToSave(session),
       projectLink, ...storedAdjustmentAreas(stored.document), ...pixels,
     });
+    // Not waited for: the copy is whole without it.
+    if (result.status === 'saved') void takePicture?.(tab, document).then(picture => picture && current() ? keepRecoveryPicture(tab.id, document, picture) : undefined).catch(() => undefined);
     return settled(result.status);
   } catch (error) {
     // CanvasView throws TAB_TRANSITION_WAIT_MESSAGE when a photo switch is mid-flight; that transient wait
