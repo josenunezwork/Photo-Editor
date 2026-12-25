@@ -310,6 +310,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
+  'menu-rare-another-size': [
+    'src/lib/document/sameInAnotherSize.ts',
+    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
+    'src/ui/canvas/another-size-lazy/anotherSize.ts',
+    'src/ui/canvas/another-size-lazy/copy.ts',
+  ],
   'menu-rare-whats-new': [
     'src/ui/whatsNew/WhatsNewDialog.tsx',
     'src/ui/whatsNew/tryWhatsNew.ts',
