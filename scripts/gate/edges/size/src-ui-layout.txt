@@ -1,3 +1,3 @@
 2512 src/ui/layout/AppShell.tsx
 2981 src/ui/layout/ToolOptionsBar.tsx
-3748 src/ui/layout/MenuBar.tsx
+3621 src/ui/layout/MenuBar.tsx
