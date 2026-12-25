@@ -40,7 +40,8 @@ export const AGENT_EFFECT_OPS_V1 = Object.freeze(OP_DEFINITIONS
   // Gradient Map is a local-authored ramp. The agent may still add, toggle,
   // remove, or set node opacity for the default node; its `gradient` payload
   // remains deliberately unparsable by the generic scalar grammar below.
-  .filter((definition) => definition.type !== '3d-lut'
+  // A step that finds its own area (Smooth Skin) would cover the whole photo, here and in a replayed recording.
+  .filter((definition) => definition.type !== '3d-lut' && !definition.findsItsArea
     && !opUsesSeed(definition)
     && (definition.type === 'gradient-map' || definition.params.every(supportsParam)))
   .map((definition) => definition.type)) as readonly AdjustmentOpType[];

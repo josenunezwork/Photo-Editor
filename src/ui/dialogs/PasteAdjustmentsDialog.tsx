@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { clsx } from 'clsx';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
+import { fittedLeftOutText } from '@/lib/effect/fittedSteps';
 import { ADJUSTMENT_PARTS, adjustmentPartOf, type AdjustmentPart } from '@/lib/effect/copiedAdjustments';
 import type { Document } from '@/model/Document';
 import { closePasteAdjustments, useAdjustmentClipboardStore, type CopiedAdjustment, type CopiedAdjustments, type PasteAdjustmentsRequest } from '@/state/adjustmentClipboardStore';
@@ -190,6 +191,7 @@ function PasteAdjustmentsBody({ copied, onClose, open, request }: { copied: Copi
             <Checkbox checked={added.has(item)} description={boundReasonText(item.bound!, copied.photoName)} key={item.node.id} label={item.label}
               onChange={() => setAdded((current) => toggled(current, item))} />
           ))}
+          {copied.leftBehind ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{fittedLeftOutText(copied.leftBehind)}.</p> : null}
         </fieldset>
         <fieldset>
           <legend className="sr-only">{COPY.photos}</legend>

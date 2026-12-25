@@ -12,6 +12,7 @@ import {
 } from '@/model/AdjustmentNode';
 import { adjustmentAreaKey } from '@/model/AdjustmentArea';
 import { createId } from '@/model/Layer';
+import { SMOOTH_SKIN_DEFAULTS } from './smoothSkin';
 import { isRecord } from '@/lib/guards';
 
 export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel' | 'Stylize' | 'Distort';
@@ -115,6 +116,11 @@ export interface OpDefinition {
    * (`opVersionedParam`), and `src/lib/automation/hiddenOpSettings.routes.test.ts` fails when one does not.
    */
   versionedParams?: Readonly<Record<string, number>>;
+  /**
+   * It looks for its own area on the photo (Smooth Skin: the skin), so a node of it fits that photo only. Nothing
+   * carries it to another one: Looks, copied adjustments, recordings and agents leave it out.
+   */
+  findsItsArea?: true;
 }
 
 export const CURVE_CHANNELS: CurveChannel[] = ['value', 'red', 'green', 'blue', 'alpha'];
@@ -746,6 +752,15 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 6, step: 1, suffix: ' px', defaultValue: 4 },
     ],
   },
+  'smooth-skin': {
+    label: 'Smooth Skin',
+    category: 'Blur',
+    findsItsArea: true,
+    params: [
+      { name: 'amount', label: 'Smoothing', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: SMOOTH_SKIN_DEFAULTS.amount },
+      { name: 'spotSize', label: 'Spot size', kind: 'slider', min: 2, max: 200, step: 1, suffix: ' px', defaultValue: SMOOTH_SKIN_DEFAULTS.spotSize },
+    ],
+  },
   'tilt-shift': {
     label: 'Tilt-Shift',
     category: 'Blur',
@@ -890,6 +905,11 @@ export function opDefinitionsByCategory(): Array<{ category: OpCategory; ops: Op
 // param-driven detection below so newly-added ops that *declare* a seed param randomize
 // automatically, while these three keep their existing per-instance randomization.
 const SEED_INJECTED_OPS = new Set<AdjustmentOpType>(['film-grain', 'clouds', 'glitch', 'spread']);
+
+/** See `OpDefinition.findsItsArea`. */
+export function opFindsItsArea(type: string): boolean {
+  return hasOp(type) && getOpDefinition(type).findsItsArea === true;
+}
 
 /** Whether a fresh instance of this op should spawn with a random seed for per-instance variety. */
 export function opUsesSeed(definition: OpDefinition): boolean {

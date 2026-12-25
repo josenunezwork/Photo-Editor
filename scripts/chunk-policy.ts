@@ -140,6 +140,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/shop-ready-lazy/shopReadyCopy.ts',
     'src/ui/canvas/shop-ready-lazy/shopReadyRun.ts',
   ],
+  'menu-rare-smooth-skin': [
+    'src/ui/canvas/smooth-skin-lazy/findSkin.ts',
+    'src/ui/canvas/smooth-skin-lazy/skinArea.ts',
+    'src/ui/canvas/smooth-skin-lazy/smoothSkinCopy.ts',
+    'src/ui/canvas/smooth-skin-lazy/smoothSkinRun.ts',
+  ],
   'menu-rare-shop-ready-project': [
     'src/ui/projects/shop-ready-lazy/ProjectShopReadyDialog.tsx',
     'src/ui/projects/shop-ready-lazy/offscreenShopReady.ts',
@@ -443,6 +449,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/rimPainter.ts',
   'src/engine/shapeEffectRoom.ts',
   'src/engine/stylePartOnPhoto.ts',
+  'src/engine/ops/guidedPasses.ts',
   'src/engine/shaders/ops/edgeSafeDetail.ts',
   'src/lib/layer/placedCopySize.ts',
 ] as const);
@@ -527,6 +534,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
+  'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   'src/engine/gl/rasterTileRects.ts',
   'src/engine/gl/rawTextureLimits.ts',

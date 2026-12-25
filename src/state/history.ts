@@ -174,6 +174,7 @@ const ADJUSTMENT_LABEL_TERMS = [
   'film grain',
   'kaleidoscope',
   'tilt-shift',
+  'smooth skin',
   'scanlines',
   'high pass',
   'clouds',

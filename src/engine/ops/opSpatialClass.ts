@@ -6,6 +6,7 @@ import { gaussianPyramidPlan } from './gaussianPyramid';
 import { shadowsHighlightsRadius } from './shadowsHighlights';
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { usesEdgeSafeDetail } from './registry';
+import { smoothSkinFineSigma, smoothSkinSpotSigma } from './smoothSkin';
 
 /**
  * Spatial-reach classification for every adjustment op, consumed by the
@@ -196,6 +197,11 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
     // The guided filter blurs twice (moments, then coefficients) and the rule reads the 3x3 neighbours.
     const sigma = clarityGuideSigma(radius);
     return 2 * gaussianPad(sigma, sigma, layerSize) + 1;
+  }),
+  'smooth-skin': around((node, layerSize) => {
+    const spot = smoothSkinSpotSigma(node);
+    const fine = smoothSkinFineSigma(node);
+    return Math.max(2 * gaussianPad(spot, spot, layerSize), gaussianPad(fine, fine, layerSize)); // the guided filter blurs twice
   }),
 
   // Warp-domain / image-proportional ops.

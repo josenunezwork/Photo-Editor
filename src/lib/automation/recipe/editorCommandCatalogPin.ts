@@ -145,6 +145,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Filter', id: 'editor.filter.scanlines-crt', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Scanlines (CRT)' },
   { group: 'Filter', id: 'editor.filter.sharpen', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Sharpen' },
   { group: 'Filter', id: 'editor.filter.sketch', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Sketch' },
+  { group: 'Filter', id: 'editor.filter.smooth-skin', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Smooth Skin' },
   { group: 'Filter', id: 'editor.filter.spread', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Spread' },
   { group: 'Filter', id: 'editor.filter.tilt-shift', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Tilt-Shift' },
   { group: 'Filter', id: 'editor.filter.twirl', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Twirl' },

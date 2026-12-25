@@ -220,7 +220,7 @@ brings the selection back; **Select ▸ Reselect** (**Shift+Cmd/Ctrl+D**) brings
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels
   Adjustment Layer**, **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**,
   and **New White Balance Adjustment Layer** directly.
-- Any of the 61 operations in the searchable list can become an adjustment layer from the Adjust panel's
+- Any of the 62 operations in the searchable list can become an adjustment layer from the Adjust panel's
   Add popover — press the layer-stack icon on a picture (tooltip *"Add {Operation} as
   adjustment layer"*), or press **Shift+Enter** with the row active. The 62nd registry node, **3D
   LUT**, is imported onto the selected non-group layer through a separate button and has no search
@@ -422,6 +422,7 @@ trying again.
 | Motion Blur | Smear detail along an angle to suggest camera movement or speed. | Distance (0..100 px, default 20); Angle (−180..180°, default 0) |
 | Radial Blur | Blur around a center point with spin or zoom for rotation or dolly motion. | Mode (Spin / Zoom, default Spin); Amount (0..100, default 20); Center X, Center Y (0..1, default 0.5) |
 | Tilt-Shift | Blur outside a focus band for miniature and depth-of-field looks. | Blur (0..40, default 14); Focus center (0..1, default 0.5); Focus width (0.02..1, default 0.22); Orientation (Horizontal / Vertical) |
+| Smooth Skin | Even out blotches, redness and shine on skin and keep the pores. | Smoothing (0..1, default 0.5); Spot size (2..200 px, set from the face it finds) |
 
 ### Sharpen (3)
 
