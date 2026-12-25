@@ -308,7 +308,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return 'Unlock the active raster layer first';
     }
     if (title === 'Match Color to Layer Below' && !hasRasterBelow) {
-      return 'No raster layer below to match color from';
+      return 'No photo layer below to match color from';
     }
     return 'Select an unlocked pixel layer first';
   }

@@ -38,6 +38,11 @@ function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | nul
   actions?.showToast(geometryEditNotReadyMessage, 'refused');
 }
 
+/** Words and drawn shapes, a contact shadow among them, have no photo colors to match. */
+export function hasPhotoColors(layer: Layer): boolean {
+  return layer.type === 'raster' && !layer.text && !layer.vector;
+}
+
 export interface ImageMenuContext extends Pick<EditorState,
   'applyAutoColor' | 'applyAutoContrast' | 'applyAutoLevels' | 'applyAutoWhiteBalance' | 'flipDocument' | 'rotateDocument'
 > {

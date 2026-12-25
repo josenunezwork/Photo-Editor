@@ -290,8 +290,8 @@ export async function ingestFilesToProject(
   let alreadyInProject = 0;
   let stopped = false;
   let storageFull: string | undefined;
-  /** The latest date this batch stamped on a row, so the dates it stamps follow row order. */
-  let lastStampedAt = Number.NEGATIVE_INFINITY;
+  /** The one date this batch stamps on its rows. */
+  let batchAddedAt: number | null = null;
 
   const write = (refs: readonly LibraryDocumentRef[]) => (deps.addDocumentsToProject
     ? deps.addDocumentsToProject(projectId, refs)
@@ -412,14 +412,13 @@ export async function ingestFilesToProject(
           alreadyInProject += 1;
           if (outcome.edited) editedSources.push(source);
         } else {
-          // A later file can finish reading before an earlier one. Rows are stored in input order, so
-          // a date stamped by this batch always follows the row before it, even within one millisecond,
-          // and "newest first" is exactly the reverse of input order; a date the source carries (a
-          // project archive's) is kept as it is.
+          // One import is one moment: every row this batch dates carries the same date, and rows are stored in input
+          // order, so "newest first" shows the latest import first and inside it the order the photos came in. A date
+          // the source carries (a project archive's) is kept as it is.
           let ref = outcome.ref;
           if (source.addedAt === undefined) {
-            if (ref.addedAt <= lastStampedAt) ref = { ...ref, addedAt: lastStampedAt + 1 };
-            lastStampedAt = ref.addedAt;
+            batchAddedAt ??= ref.addedAt;
+            ref = { ...ref, addedAt: batchAddedAt };
           }
           pending.push({ name: source.file.name, ref, ...(outcome.receipt ? { receipt: outcome.receipt } : {}) });
           kept = true;
