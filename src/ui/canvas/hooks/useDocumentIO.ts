@@ -15,13 +15,14 @@ import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
-import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
+import { cellPlacement, centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal } from './fileOpenRefusal';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { beginPlacedSet, placedSetStep, settlePlacedSet } from './placedSet';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
@@ -756,7 +757,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const { viewport, canvasSize } = useEditorStore.getState();
       const placement = options.pasted
         ? pastePlacement({ document: currentDocument, image: layer.size, viewport, canvasSize, copied: lastCopiedRegion() })
-        : centredPlacement(currentDocument, layer.size, undefined, options.placeWithin);
+        : options.placedSet ? cellPlacement(layer.size, options.placedSet.cells[options.placedSet.index]!)
+          : centredPlacement(currentDocument, layer.size, undefined, options.placeWithin);
       layers.splice(insertIndex, 0, {
         ...layer,
         parentId,
@@ -777,13 +779,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         else if (scaledPercent !== null) showToast(CLIPBOARD_PASTE_COPY.scaled(scaledPercent), 'info');
       });
       let commitWitness: ReturnType<typeof commitDocumentChange>;
+      const step = placedSetStep(options.placedSet);
       try {
         commitWitness = commitDocumentChange(
-          options.pasted ? 'Paste image' : 'Place image',
+          options.pasted ? 'Paste image' : step.label,
           currentDocument,
           replaceLayers(currentDocument, layers, layer.id),
-          { consumesFreshCanvas: true },
+          { consumesFreshCanvas: true, ...step.history },
         );
+        options.placedSet?.layerIds.push(layer.id);
       } catch (error) {
         compositor.disposeLayerResource(layer.id);
         throw error;
@@ -4950,9 +4954,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     // With no document to place into, several files open as tabs, as File > Open would.
     if (mode === 'place' && useEditorStore.getState().document) {
       // Place as Layer with several files places each into the document that
-      // was active when they were picked, as its own History step, and never
-      // opens a tab. Refused and failed files share one notice at the end.
-      const targetId = useEditorStore.getState().document?.id;
+      // was active when they were picked, side by side in one History step, and
+      // never opens a tab. Refused and failed files share one notice at the end.
+      const start = useEditorStore.getState().document!;
+      const targetId = start.id;
       // A photo still loading its full pixels refuses edits: say so once, not per file.
       const blocked = fullResolutionBlockReason(targetId);
       if (blocked) {
@@ -4960,14 +4965,18 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return;
       }
       const failures = refused;
+      const placedSet = openable.length > 1 ? beginPlacedSet(start, openable.length) : undefined;
       let index = 0;
       for (; index < openable.length; index += 1) {
         if (useEditorStore.getState().document?.id !== targetId) break;
         const file = openable[index]!;
+        if (placedSet) placedSet.index = index;
         await openFileByMode(file, 'place', {
+          placedSet,
           onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
         });
       }
+      if (placedSet) settlePlacedSet(placedSet);
       const unplaced = openable.slice(index).map((file) => file.name);
       const notice = [
         ...(failures.length > 0 ? [openBatchFailureMessage(failures)] : []),
