@@ -147,7 +147,7 @@ import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelColumnId, PanelDockPanelId } from '@/lib/shell/panelDock';
 import { mergeEditorStoreSlices, type EditorStoreCore } from './editorStoreSlices';
-import { createParkedTabCommands, type ParkedTabCommands } from './parkedTabCommands';
+import { createParkedTabCommands, withSizeLinkKept, type ParkedTabCommands } from './parkedTabCommands';
 import { noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -3934,19 +3934,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   /**
-   * Publishes a document that differs only in which groups are folded or which layers are shown: no History. It keeps
+   * Publishes a document that differs only in folded groups, shown layers or its other sizes: no History. It keeps
    * the checkpoint of `before`, without which the next Undo or Redo of a retained-pixel command refuses to run.
    */
   const publishViewedDocument = (before: Document, document: Document, patch?: Pick<EditorState, 'dirty'>): void => {
     set((state) => {
       if (state.document !== before) return state;
       recordIsolationDocument(state, undefined, document);
-      linkDocumentHistoryCheckpoint(before, document);
-      linkPublishedDocumentPair(before, document);
-      const command = publishedCommandsByDocument.get(before) ?? commandsUnderViewChange.get(before);
-      if (command) commandsUnderViewChange.set(document, command);
+      carryHistoryOver(before, document);
       return { document, ...patch };
     });
+  };
+  const carryHistoryOver = (before: Document, document: Document): void => {
+    linkDocumentHistoryCheckpoint(before, document);
+    linkPublishedDocumentPair(before, document);
+    const command = publishedCommandsByDocument.get(before) ?? commandsUnderViewChange.get(before);
+    if (command) commandsUnderViewChange.set(document, command);
   };
 
   const setGroupsCollapsed = (collapsedAfter: (group: Layer) => boolean): void => {
@@ -3996,7 +3999,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       viewHeldForRelease = { command, history, before, replayed: state.document };
       return;
     }
-    const document = groupFolds.keep(command, layerVisibility.keep(command, before, state.document));
+    const document = withSizeLinkKept(command, before, groupFolds.keep(command, layerVisibility.keep(command, before, state.document)));
     const dirty = state.dirty && !(layerVisibility.hasChanged(document.id) && cleanHistory.isCleanShowing(history, document));
     if (document === state.document) {
       if (dirty !== state.dirty) set({ dirty });
@@ -8381,6 +8384,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       recordUndo: (command, previous, next) => cleanHistory.replay(previous, next, command, 'undo'),
       park: (session) => { get().parkDocumentSession(session); },
       settle: disposeRetiredHistoryAfterPublish,
+      shown: () => get().document,
+      publishUnseen: (before, after, dirty) => {
+        assertDocumentMutationAllowed();
+        publishViewedDocument(before, after, { dirty: dirty || get().dirty });
+      },
+      carryHistory: carryHistoryOver,
     }), createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
       set,
       get,
