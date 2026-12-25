@@ -22,13 +22,14 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { fileInSize, lookAtPicture, pictureInSize, type PictureInHand } from './anotherSize';
 import { ANOTHER_SIZE_COPY as COPY } from './copy';
 
-interface NamedSize extends FrameSize { readonly name: string }
+/** `dpi` is for a size that is printed; the others keep the picture's own. */
+interface NamedSize extends FrameSize { readonly name: string; readonly dpi?: number }
 
 const SIZES: readonly NamedSize[] = [
   { name: 'Square', width: 1080, height: 1080 }, { name: 'Portrait', width: 1080, height: 1350 },
   { name: 'Story', width: 1080, height: 1920 }, { name: 'Banner', width: 1600, height: 600 },
-  { name: 'Wide', width: 1920, height: 1080 }, { name: 'Postcard', width: 1800, height: 1200 },
-  { name: 'Letter', width: 2550, height: 3300 }, { name: 'A4', width: 2480, height: 3508 },
+  { name: 'Wide', width: 1920, height: 1080 }, { name: 'Postcard', width: 1800, height: 1200, dpi: 300 },
+  { name: 'Letter', width: 2550, height: 3300, dpi: 300 }, { name: 'A4', width: 2480, height: 3508, dpi: 300 },
 ];
 const PREVIEW = { width: 132, height: 116 };
 const PREVIEW_SHARP = 2;

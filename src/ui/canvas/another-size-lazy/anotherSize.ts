@@ -12,7 +12,6 @@ import type { Document } from '@/model/Document';
 import { createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
-import { viewportToSave } from '@/state/slices/viewportSlice';
 import { planUniformTextScale } from '@/state/textUniformScale';
 import { CANVAS_FILL_LAYER_NAME } from '@/ui/canvas/geometryCompanion';
 import { deepSaveOptions } from '@/ui/canvas/hooks/documentDepth';
@@ -175,7 +174,7 @@ function movedMask({ data, height, width }: Pixels, map: LayerSetMap, target: Fr
 }
 
 /** The picture in one size, as the project file its tab opens from. Everything is read now, while the picture is the open one. */
-export async function fileInSize(compositor: Compositor, tabId: string, picture: PictureInHand, target: FrameSize, fit: GroundFit, name: string): Promise<File> {
+export async function fileInSize(compositor: Compositor, tabId: string, picture: PictureInHand, target: FrameSize & { readonly dpi?: number }, fit: GroundFit, name: string): Promise<File> {
   const isCurrent = () => useEditorStore.getState().document === picture.document;
   const settled = await settleMissingMasks({ document: picture.document, tabId, masks: compositor, isCurrent });
   if (settled.unreadable.length > 0) throw new Error('A layer mask could not be read.');
@@ -196,8 +195,8 @@ export async function fileInSize(compositor: Compositor, tabId: string, picture:
   const own = (layer: Layer) => layer.id === ground?.id || drawn.has(layer.id);
   const canvas = { w: target.width, h: target.height };
   const archive = await createGimpshopArchive({
-    document: { ...made.document, name, layers },
-    viewport: viewportToSave(useEditorStore.getState().captureDocumentSession()),
+    document: { ...made.document, name, layers, ...(target.dpi ? { dpi: target.dpi } : {}) },
+    viewport: { ...useEditorStore.getState().viewport, fit: true },
     readLayerPixels: (layer) => (layer.id === ground?.id ? { width: 1, height: 1, data: Uint8Array.of(...fill!, 255) }
       : drawn.get(layer.id)?.pixels() ?? compositor.readLayerPixelsSrgb(layer)),
     readMaskPixels: (layer) => {
