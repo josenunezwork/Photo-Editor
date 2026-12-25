@@ -6,6 +6,7 @@ import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
 import { createHistoryState } from '@/state/history';
+import { keepPixelBounds } from '../keptPixelBounds';
 import { historyCopiesNotice } from './documentHistoryCopies';
 import { copyLayersIntoOpenPhoto } from './copyLayersBetweenPhotos';
 import { captureDocumentTabPreview, acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes } from './documentTabPaging';
@@ -24,7 +25,10 @@ function renderer() {
       resident.delete(id); cold.add(id); return true;
     }),
     isLayerResourcePaged: (id: string) => cold.has(id),
-    getTexture: (id: string) => resident.has(id) ? { width: 16, height: 16, internalFormat: 0x881a } : null,
+    getTexture: (id: string) => {
+      if (cold.has(id)) throw new Error('Load the local photo page before reading its pixels.');
+      return resident.has(id) ? { width: 16, height: 16, internalFormat: 0x881a } : null;
+    },
     getMask: () => null,
   };
   const prepareForDocumentPaging = vi.fn();
@@ -239,6 +243,20 @@ it('pages and restores History-owned GPU snapshots alongside the photo', async (
   await hydrateDocumentResources(fake.renderer, document);
   expect(fake.cold.size).toBe(0);
   expect(fake.resident.has('crop-before')).toBe(true);
+});
+
+it('still says where a layer lies while its photo is put aside', async () => {
+  const fake = renderer();
+  const document = createBlankDocument(6000, 4000);
+  const layer = document.layers[0]!;
+  useEditorStore.getState().setDocument(document);
+  fake.resident.add(layer.id);
+  const lastBox = { x: 40, y: 30, w: 200, h: 100 };
+  Object.assign(fake.renderer, { readLayerPixelBounds: () => lastBox });
+  const readPixelBounds = keepPixelBounds(fake.renderer, () => true);
+  await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
+  expect(fake.cold.has(layer.id)).toBe(true);
+  expect(readPixelBounds(layer)).toBe(lastBox);
 });
 
 it('releases group effect caches without requiring an unmasked group to own a source texture', async () => {
