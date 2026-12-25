@@ -10,6 +10,8 @@ import { findArchivedHeadVersion, planProjectHeadRevert, projectRevertLinkHoldsO
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
+import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import type { CopiedAdjustment } from '@/state/adjustmentClipboardStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -21,6 +23,7 @@ import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { projectLinkedFailureMessage } from '@/ui/projects/projectLinkedCopy';
 import { refreshProjectPhotoCache, saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
+import { createOffscreenPhotos, opensOffscreen, type OffscreenPhotos } from './offscreenGiveEdit';
 
 export type GiveEditActions = Pick<CanvasActions, 'captureLibrarySnapshot' | 'snapshotComposite' | 'switchDocumentTab'
   | 'withTransientImageDocument' | 'withTransientLibrarySnapshotDocument'>;
@@ -49,6 +52,24 @@ export interface GiveEditRun {
   readonly onDone: (done: number) => void;
 }
 
+function withEdit(document: Document, items: readonly CopiedAdjustment[]): Document {
+  const edited = documentWithAdjustments(document, items);
+  if (!edited.ok) throw new PhotoRefused(edited.reason === 'already' ? COPY.already : edited.reason === 'lut' ? COPY.lut : COPY.noPicture);
+  return edited.document;
+}
+
+/** The save's own words go into the one notice of the whole run. */
+const quietly = (run: GiveEditRun, notes: Set<string>) => ({ ...run.actions, showToast: (message: string) => { notes.add(message); } });
+
+/** Edits a photo that is in no tab on a canvas of its own, so the editor and the page stay calm and the next photo may begin while this one is stored. */
+async function editOffscreen(run: GiveEditRun, photos: OffscreenPhotos, ref: LibraryDocumentRef, file: File | null, notes: Set<string>): Promise<LibraryDocumentRef> {
+  const opened = await photos.open(ref, file);
+  let photo;
+  try { photo = opened.take(withEdit(opened.document, run.items)); } finally { opened.release(); }
+  return saveProjectEdit(run.project.id, ref, photo.document, quietly(run, notes), 'editable',
+    { photo, expectedHead: projectPhotoHead(ref) ?? undefined, assertMaySave: () => !run.signal.aborted });
+}
+
 /** Edits the photo in the editor's hands and saves it as the project's new version. The version before stays stored. */
 async function editAndSave(run: GiveEditRun, ref: LibraryDocumentRef, notes: Set<string>, isolationToken?: DocumentIsolationToken): Promise<LibraryDocumentRef> {
   const opened = useEditorStore.getState().document;
@@ -57,15 +78,12 @@ async function editAndSave(run: GiveEditRun, ref: LibraryDocumentRef, notes: Set
   const store = useEditorStore.getState();
   const before = store.document;
   if (before?.id !== opened.id) throw new PhotoRefused(COPY.missing);
-  const edited = documentWithAdjustments(before, run.items);
-  if (!edited.ok) throw new PhotoRefused(edited.reason === 'already' ? COPY.already : edited.reason === 'lut' ? COPY.lut : COPY.noPicture);
-  store.commitDocumentChange(COPY.step, before, edited.document, isolationToken ? { isolationToken } : undefined);
+  store.commitDocumentChange(COPY.step, before, withEdit(before, run.items), isolationToken ? { isolationToken } : undefined);
   const after = useEditorStore.getState().document;
   if (!after || after === before) throw new PhotoRefused(COPY.missing);
   const command = store.history === useEditorStore.getState().history ? undefined : useEditorStore.getState().history.undoStack.at(-1);
   try {
-    // One notice tells of the whole run, so the save's own words go into it.
-    return await saveProjectEdit(run.project.id, ref, after, { ...run.actions, showToast: (message: string) => { notes.add(message); } }, 'editable',
+    return await saveProjectEdit(run.project.id, ref, after, quietly(run, notes), 'editable',
       // A photo in a tab is held to the version that tab opened: an older one must not go over a newer.
       isolationToken ? { expectedHead: projectPhotoHead(ref) ?? undefined } : {});
   } catch (error) {
@@ -76,26 +94,29 @@ async function editAndSave(run: GiveEditRun, ref: LibraryDocumentRef, notes: Set
 }
 
 /** Everything Undo needs is read before the save: the save replaces the stored small picture. */
-async function giveToPhoto(run: GiveEditRun, ref: LibraryDocumentRef, steps: Map<string, OpenPhotoStep>, notes: Set<string>): Promise<ProjectHeadRevertReceipt> {
+async function giveToPhoto(run: GiveEditRun, { inEditor, readFile, offscreen }: GiveEditPlaces, ref: LibraryDocumentRef, steps: Map<string, OpenPhotoStep>, notes: Set<string>): Promise<ProjectHeadRevertReceipt> {
   const { actions, project } = run;
   const beforeThumbnail = await libraryThumbnailDataUrl(ref.thumbnail);
   const { tabs, activeTabId } = useDocumentTabsStore.getState();
   const open = projectEditorSession(project.id, ref.id, tabs, activeTabId, useEditorStore.getState().document);
-  const linked = ref.source.kind === 'handle' || ref.source.kind === 'folder' ? await readLinkedFile(ref.source, { prompt: true }) : null;
+  const { source } = ref;
+  const linked = source.kind === 'handle' || source.kind === 'folder' ? await readFile(() => readLinkedFile(source, { prompt: true })) : null;
   if (linked && !linked.ok) throw new PhotoRefused(COPY.unreadable);
   const hub = { isolateDocument: true, preserveHubOnOpen: true } as const;
   let saved: LibraryDocumentRef;
   if (open) {
-    await actions.switchDocumentTab(open.tabId);
-    if (useEditorStore.getState().document !== open.document) throw new PhotoRefused(COPY.unsaved);
-    saved = await editAndSave(run, ref, notes);
-    const command = useEditorStore.getState().history.undoStack.at(-1);
-    if (command?.label === COPY.step) steps.set(ref.id, { tabId: open.tabId, command });
-  } else if (linked?.ok) {
-    saved = await actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, ref, notes, lease.mutationAuthority.isolationToken), hub);
-  } else if (ref.source.kind === 'snapshot') {
-    saved = await actions.withTransientLibrarySnapshotDocument({ tileDocumentId: ref.source.tileDocumentId, title: ref.title },
-      (lease) => editAndSave(run, ref, notes, lease.mutationAuthority.isolationToken), hub);
+    saved = await inEditor(async () => {
+      await actions.switchDocumentTab(open.tabId);
+      if (useEditorStore.getState().document !== open.document) throw new PhotoRefused(COPY.unsaved);
+      const kept = await editAndSave(run, ref, notes);
+      const command = useEditorStore.getState().history.undoStack.at(-1);
+      if (command?.label === COPY.step) steps.set(ref.id, { tabId: open.tabId, command });
+      return kept;
+    });
+  } else if (linked?.ok && !opensOffscreen(linked.file)) {
+    saved = await inEditor(() => actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, ref, notes, lease.mutationAuthority.isolationToken), hub));
+  } else if (linked?.ok || source.kind === 'snapshot') {
+    saved = await editOffscreen(run, await offscreen(), ref, linked?.ok ? linked.file : null, notes);
   } else throw new PhotoRefused(COPY.placeholder);
 
   if (saved.source.kind !== 'snapshot') throw new Error(COPY.missing);
@@ -139,30 +160,81 @@ async function takeBackInTab({ command, tabId }: OpenPhotoStep, project: Library
   if (document && ref) recordProjectDocumentCommit(document, project, ref, 'restore');
 }
 
-/** Gives the edit to one photo after another. Each is stored before the next begins, so Stop keeps what is done. */
-export async function giveEditToPhotos(run: GiveEditRun): Promise<GiveEditResult> {
-  const given: ProjectHeadRevertReceipt[] = [];
+/** Where the photos of one run are worked on. */
+interface GiveEditPlaces {
+  /** One at a time, with the page on screen held still: the editor has one photo in its hands. */
+  readonly inEditor: <T>(work: () => Promise<T>) => Promise<T>;
+  /** One at a time: a file may need the person's permission. */
+  readonly readFile: <T>(read: () => Promise<T>) => Promise<T>;
+  readonly offscreen: () => Promise<OffscreenPhotos>;
+}
+
+const PHOTOS_AT_ONCE = 3;
+/** The pixels that may wait in memory for their save, counting the layers and the finished picture: about 640 MB. */
+const PIXELS_AT_ONCE = 160_000_000;
+
+const pixelsOf = (ref: LibraryDocumentRef | undefined): number => (ref ? ref.width * ref.height * (Math.max(1, ref.layerCount) + 1) : 0);
+
+/** Runs what it is given one after another. */
+function oneAtATime(): <T>(work: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve();
+  return (work) => {
+    const next = last.then(work);
+    last = next.catch(() => undefined);
+    return next;
+  };
+}
+
+/** Gives the edit to a few photos at a time. Each is stored on its own; Stop keeps the stored ones and drops the rest. */
+export async function giveEditToPhotos(run: GiveEditRun, createOffscreen: () => Promise<OffscreenPhotos> = createOffscreenPhotos): Promise<GiveEditResult> {
+  const given = new Map<string, ProjectHeadRevertReceipt>();
   const steps = new Map<string, OpenPhotoStep>();
   const notes = new Set<string>();
-  const refused: { title: string; reason: string }[] = [];
+  const refused = new Map<string, { title: string; reason: string }>();
+  let opened: Promise<OffscreenPhotos> | null = null;
+  const editorTurn = oneAtATime();
+  const places: GiveEditPlaces = {
+    readFile: oneAtATime(),
+    offscreen: () => (opened ??= createOffscreen()),
+    inEditor: (work) => editorTurn(async () => {
+      const endCalm = beginHubKeep();
+      try { return await automationExecutionGate.runExclusive(work); } finally { endCalm(); }
+    }),
+  };
   const homeTabId = useDocumentTabsStore.getState().activeTabId;
-  for (const [index, photoId] of run.photoIds.entries()) {
-    if (run.signal.aborted) break;
+  let done = 0;
+  const giveTo = async (photoId: string) => {
     let title = '';
     try {
       const ref = refOf(await loadProjectStrict(run.project.id), run.project, photoId);
       if (!ref) throw new PhotoRefused(COPY.missing);
       ({ title } = ref);
-      const receipt = await withProjectPhotoWrite(run.project.id, photoId, () => automationExecutionGate.runExclusive(() => giveToPhoto(run, ref, steps, notes)));
+      const receipt = await withProjectPhotoWrite(run.project.id, photoId, () => giveToPhoto(run, places, ref, steps, notes));
       if (typeof receipt === 'string') throw new PhotoRefused(COPY.busy);
-      given.push(receipt);
+      given.set(photoId, receipt);
     } catch (error) {
-      refused.push({ title, reason: error instanceof PhotoRefused ? error.message : projectLinkedFailureMessage(error, COPY.notSaved) });
+      // Dropped by Stop, not refused.
+      if (run.signal.aborted) return;
+      refused.set(photoId, { title, reason: error instanceof PhotoRefused ? error.message : projectLinkedFailureMessage(error, COPY.notSaved) });
     }
-    run.onDone(index + 1);
+    done += 1;
+    run.onDone(done);
+  };
+  const sizes = new Map((await loadProjectStrict(run.project.id))?.documents.map((ref) => [ref.id, pixelsOf(ref)]));
+  const working = new Map<Promise<void>, number>();
+  const inMemory = () => [...working.values()].reduce((sum, pixels) => sum + pixels, 0);
+  for (const photoId of run.photoIds) {
+    const pixels = sizes.get(photoId) ?? 0;
+    while (working.size > 0 && (working.size >= PHOTOS_AT_ONCE || inMemory() + pixels > PIXELS_AT_ONCE)) await Promise.race(working.keys());
+    if (run.signal.aborted) break;
+    const work = giveTo(photoId).finally(() => working.delete(work));
+    working.set(work, pixels);
   }
+  await Promise.all(working.keys());
+  await (opened as Promise<OffscreenPhotos> | null)?.then((photos) => { photos.dispose(); }, () => undefined);
   await backToTab(homeTabId, run.actions);
-  return { given, refused, steps, notes };
+  const inOrder = <T>(byPhoto: ReadonlyMap<string, T>): T[] => run.photoIds.flatMap((id) => byPhoto.get(id) ?? []);
+  return { given: inOrder(given), refused: inOrder(refused), steps, notes };
 }
 
 /** Where one photo stood when Undo left it, which is what Redo starts from. */

@@ -12,12 +12,16 @@ import { makeSingleLayerDocument } from '@/test/factories';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { giveEditChange, giveEditToPhotos, type GiveEditActions } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
+import type { OffscreenPhotos } from './offscreenGiveEdit';
 
-// The real Library and the real save; only the editor's way of opening a stored photo is stood in for.
+vi.mock('./offscreenGiveEdit', () => ({ opensOffscreen: () => true, createOffscreenPhotos: vi.fn() }));
+
+// The real Library and the real save; only the canvas a photo is drawn on is stood in for.
 const editor = useEditorStore.getState(), library = useLibraryStore.getState(), tabs = useDocumentTabsStore.getState();
 const thumbnail = 'data:image/png;base64,YQ==';
 let stored: Map<string, Document>;
 let actions: GiveEditActions;
+let offscreen: OffscreenPhotos;
 
 const photo = (id: string, source: LibraryDocumentRef['source'] = { kind: 'snapshot', tileDocumentId: `tiles-${id}`, fidelity: 'editable' }): LibraryDocumentRef =>
   ({ id, title: `${id}.jpg`, width: 2, height: 2, layerCount: 1, addedAt: 1, thumbnail, source, revisionAtAdd: 0 });
@@ -42,17 +46,20 @@ beforeEach(async () => {
     }),
     switchDocumentTab: vi.fn(),
     withTransientImageDocument: vi.fn(),
-    withTransientLibrarySnapshotDocument: vi.fn(async ({ tileDocumentId }: { tileDocumentId: string }, run: (lease: unknown) => Promise<unknown>) => {
-      const document = stored.get(tileDocumentId);
-      if (!document) throw new Error('The stored photo is gone.');
-      useEditorStore.setState({ document });
-      const isolationToken = useEditorStore.getState().acquireDocumentIsolation(document.id);
-      try { return await run({ mutationAuthority: { isolationToken } }); } finally {
-        useEditorStore.getState().releaseDocumentIsolation(isolationToken, () => true);
-        useEditorStore.setState({ document: null });
-      }
-    }),
+    withTransientLibrarySnapshotDocument: vi.fn(),
   } as unknown as GiveEditActions;
+  offscreen = {
+    open: async ({ source }) => {
+      const document = stored.get((source as { tileDocumentId: string }).tileDocumentId);
+      if (!document) throw new Error('The stored photo is gone.');
+      return { document, release: vi.fn(), take: (edited) => ({ document: edited, thumbnail: async () => thumbnail, store: async () => {
+        saves += 1;
+        stored.set(`given-${String(saves)}`, edited);
+        return { tileDocumentId: `given-${String(saves)}`, fidelity: 'editable', estimatedBytes: 16 } as never;
+      } }) };
+    },
+    dispose: vi.fn(),
+  };
   const project: LibraryProject = { id: 'p', name: 'Set', createdAt: 1, updatedAt: 1, documents: [photo('a'), photo('b'), photo('c')] };
   await saveProject(project);
   useLibraryStore.setState({ projects: [(await loadProjectStrict('p'))!] });
@@ -64,7 +71,7 @@ afterEach(() => {
 
 const heads = async () => (await loadProjectStrict('p'))!.documents.map(({ source }) => (source.kind === 'snapshot' ? source.tileDocumentId : source.kind));
 const give = (photoIds: string[], signal = new AbortController().signal, onDone = vi.fn()) =>
-  giveEditToPhotos({ project: { id: 'p', createdAt: 1 }, photoIds, items: items(), actions, signal, onDone });
+  giveEditToPhotos({ project: { id: 'p', createdAt: 1 }, photoIds, items: items(), actions, signal, onDone }, async () => offscreen);
 
 it('gives every photo the edit as a new version and keeps the earlier one', async () => {
   const { given, refused } = await give(['b', 'c']);
@@ -131,9 +138,12 @@ it('never saves an older photo from a tab over a newer one in the project', asyn
   expect(useEditorStore.getState().document!.layers).toEqual(document.layers);
 });
 
-it('stops between two photos and keeps what is done', async () => {
+it('keeps what is stored when it is stopped, and drops the photos still under way', async () => {
   const abort = new AbortController();
-  const { given } = await give(['b', 'c'], abort.signal, vi.fn(() => abort.abort()));
-  expect(given.map(({ refId }) => refId)).toEqual(['b']);
-  expect(await heads()).toEqual(['tiles-a', 'given-1', 'tiles-c']);
+  const { given, refused } = await give(['b', 'c'], abort.signal, vi.fn(() => abort.abort()));
+  expect(refused).toEqual([]);
+  const now = await heads();
+  expect(given.map(({ refId }) => refId)).toEqual(['b', 'c'].filter((_, index) => now[index + 1]!.startsWith('given-')));
+  expect(given).toHaveLength(1);
+  expect(offscreen.dispose).toHaveBeenCalledOnce();
 });
