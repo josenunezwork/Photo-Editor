@@ -40,6 +40,8 @@ export interface RecoveryReviewRow {
   mayMissLatestEdits: boolean;
   /** Written after its document was last saved, so it holds unsaved work. */
   newerThanSave: boolean;
+  /** The work as it looked, when the copy kept a picture. */
+  picture?: string;
   selected: boolean;
   refreshIdentity: string | null;
 }
@@ -61,8 +63,8 @@ const CLOSED_REVIEW: ReviewState = { open: false, phase: 'ready', inventory: 'un
  * back a direct restore; `single` names the one checkpoint when exactly one was offered.
  */
 type StartupNotice =
-  /** `lost` is said beside what can be restored, never in its place; with nothing to restore it is the `message`. */
-  | { kind: 'read'; visit: object; single: { name: string } | null; message: string; lost: string | null; missing: string[] }
+  /** `count` is how many copies were offered. `lost` is said beside what can be restored, never in its place; with nothing to restore it is the `message`. */
+  | { kind: 'read'; visit: object; count: number; single: { name: string } | null; message: string; lost: string | null; missing: string[] }
   | { kind: 'unavailable' | 'unconfirmed'; visit: object };
 
 function startupMessage(notice: StartupNotice): string {
@@ -70,10 +72,11 @@ function startupMessage(notice: StartupNotice): string {
 }
 
 function startupActionLabel(notice: StartupNotice): string {
-  return notice.kind === 'read' && notice.single !== null ? noticeCopy.restore : noticeCopy.review;
+  if (notice.kind !== 'read' || notice.count === 0) return noticeCopy.review;
+  return notice.count === 1 ? noticeCopy.restore : noticeCopy.restoreAll;
 }
 
-/** The presented startup notice offers Restore or Review, optional single-copy Review, and Dismiss. */
+/** The presented startup notice offers Restore (All) with Review beside it, or Review alone when nothing can be restored, and Dismiss. */
 export interface RecoveryStartupNoticeView {
   kind: StartupNotice['kind'];
   message: string;
@@ -145,10 +148,20 @@ function rowsFor(
       mayMissLatestEdits: expectedCheckpoints !== undefined
         && (checkpoint.checkpointId === null || !expectedCheckpoints.includes(checkpoint.checkpointId)),
       newerThanSave: recoveryCopyNewerThanSave(session),
+      ...(isTiledRecoverySession(session) && session.picture ? { picture: session.picture } : {}),
       selected: selected.has(key),
       refreshIdentity: modernIdentity !== null && identityCounts.get(modernIdentity) === 1 ? modernIdentity : null,
     };
   });
+}
+
+/**
+ * Copies are listed newest first and opened oldest first: the last one opened is the photo in front, which is then the one
+ * last worked on. When they may not all find a tab, the newest go first instead, because the ones left over keep waiting.
+ */
+function restoreOrder(sessions: readonly StoredSession[]): StoredSession[] {
+  const allFit = useDocumentTabsStore.getState().tabs.length + sessions.length <= MAX_DOCUMENT_TABS;
+  return allFit ? [...sessions].sort((a, b) => a.savedAt - b.savedAt) : [...sessions];
 }
 
 /** Owns recovery presentation; native restore retains its existing Canvas transaction order. */
@@ -315,7 +328,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
           rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies)
             : !single && eligible.some(recoveryCopyNewerThanSave) ? noticeCopy.newerCopies : '',
         ].filter(Boolean).join(' ');
-        presentStartup({ kind: 'read', visit: request, single, message: message(), lost: eligible.length > 0 ? lost : null, missing });
+        presentStartup({ kind: 'read', visit: request, count: eligible.length, single, message: message(), lost: eligible.length > 0 ? lost : null, missing });
         // The Hub keeps the notice up while the person edits the Library: deleting or re-saving the
         // project photo updates the line without a reload.
         const follow = () => {
@@ -464,7 +477,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       ? { ...current, restoreBatch: { ...current.restoreBatch, stopRequested: true } } : current);
   }, []);
 
-  /** `quiet` keeps the review closed: the startup notice's direct restore of its one checkpoint. */
+  /** `quiet` keeps the review closed: the restore of one copy, from the startup notice or chosen by its picture. */
   const run = useCallback(async (kind: 'restore' | 'restore-selected', visit: object | null, quiet = false) => {
     if (controllerRef.current.operation || controllerRef.current.deletion || controllerRef.current.inventory !== 'read' || !visit || controllerRef.current.request !== visit || !controllerRef.current.lifetime) return;
     const lifetime = controllerRef.current.lifetime;
@@ -474,8 +487,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     // A restore consumes the offered copies (the notice's direct restore included): the line stops following the Library.
     stopNewerWatch();
     const reviewOrder = controllerRef.current.offered.map(checkpointKey);
-    const sessions = controllerRef.current.offered.filter((session) => eligible(session)
-      && (kind !== 'restore-selected' || controllerRef.current.selected.has(checkpointKey(session))));
+    const sessions = restoreOrder(controllerRef.current.offered.filter((session) => eligible(session)
+      && (kind !== 'restore-selected' || controllerRef.current.selected.has(checkpointKey(session)))));
     const attempted = new Set(sessions.map(checkpointKey));
     const selected = kind === 'restore' ? new Set(attempted) : new Set(controllerRef.current.selected);
     const pendingRows = rowsFor(controllerRef.current.offered.filter(eligible), selected);
@@ -488,7 +501,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     }
     const batch = { identity: operation, stopRequested: false };
     controllerRef.current.restoreBatch = batch;
-    const batchRows = rowsFor(sessions).map(({ key, summary, age }) => ({ key, summary, age }));
+    const batchRows = rowsFor(sessions).map(({ key, summary, age, picture }) => ({ key, summary, age, picture }));
     const canPresent = () => controllerRef.current.lifetime === lifetime
       && controllerRef.current.request === request && controllerRef.current.operation === operation;
     let lastProgress: readonly RecoveryRestoreStatus[] = [];
@@ -571,14 +584,19 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     }
   }, [close, eligible, setStartupNotice, stopNewerWatch]);
 
-  // Restore from the notice: exactly one offered checkpoint restores directly through the review's
-  // own restore (same confirmations, toast and cleanup); otherwise the review opens.
+  // Restore from the notice: what it offered restores through the review's own restore (same confirmations, toast and
+  // cleanup). Several show the review's progress over the editor, because each one takes the front as it opens and would
+  // pull the photo from under a hand; it closes by itself. With nothing to restore the review opens.
   controllerRef.current.noticeRestore = () => {
     const controller = controllerRef.current;
     const notice = controller.startupNotice;
     if (controller.operation) return;
-    if (notice?.kind === 'read' && notice.single && controller.request === notice.visit && controller.offered.length === 1) {
-      void run('restore', notice.visit, true);
+    if (notice?.kind === 'read' && notice.count > 0 && controller.request === notice.visit && controller.offered.length === notice.count) {
+      if (notice.count > 1) {
+        forgetRecoveryDeparture(notice.missing);
+        setStartupNotice(null);
+      }
+      void run('restore', notice.visit, notice.count === 1);
       return;
     }
     void review();
@@ -640,7 +658,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     actionLabel: startupActionLabel(startupNotice),
     busy: state.phase !== 'ready',
     onRestore: () => controllerRef.current.noticeRestore(),
-    ...(single !== null ? { onReview: () => { void review(); } } : {}),
+    ...(startupNotice.kind === 'read' && startupNotice.count > 0 ? { onReview: () => { void review(); } } : {}),
     onDismiss: dismissNotice,
   } : null;
 

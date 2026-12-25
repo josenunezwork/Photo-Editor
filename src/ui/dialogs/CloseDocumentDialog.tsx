@@ -72,6 +72,9 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
   const lastSavePrimaryRef = useRef(false);
   if (request) lastSavePrimaryRef.current = Boolean(request.saveToProject) || request.canSave || request.canSwitchToSave === true || request.canSaveCopy !== false;
   const savePrimary = lastSavePrimaryRef.current;
+  // Nobody asked to close here: another photo was wanted and there was no room to set this one aside.
+  const lastPressureRef = useRef(false);
+  if (request) lastPressureRef.current = request.storagePressure === true;
   const primaryClass = `${CONFIRM_ACTION_BUTTON_CLASS} shrink-0 whitespace-nowrap`;
   const discardButton = (
     <button
@@ -98,6 +101,12 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
         >
           {request?.storagePressure ? DOCUMENT_PAGING_COPY.keepWorking : CLOSE_DOCUMENT_DIALOG_COPY.cancel}
         </button>
+        {/* The project may live in the same full storage; a file does not. */}
+        {request?.storagePressure && request.saveToProject && request.canSaveCopy ? (
+          <button className={`${CONFIRM_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`} onClick={() => request.resolve('save-copy')} type="button">
+            {closeCopyDelivered(request.feedback) ? CLOSE_DOCUMENT_DIALOG_COPY.saveAnotherCopy : CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
+          </button>
+        ) : null}
         {request?.saveToProject ? (
           <button className={primaryClass} onClick={() => request.resolve('save-to-project')} type="button">
             {CLOSE_DOCUMENT_DIALOG_COPY.saveAndClose}
@@ -140,7 +149,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
       // The header × cancels, like Escape: it never discards.
       showCloseButton
       subtitle={title}
-      title={CLOSE_DOCUMENT_DIALOG_COPY.title}
+      title={lastPressureRef.current ? DOCUMENT_PAGING_COPY.title : CLOSE_DOCUMENT_DIALOG_COPY.title}
       tone="danger"
     >
       {null}
