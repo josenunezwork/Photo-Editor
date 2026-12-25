@@ -34,6 +34,7 @@ const { ASK_AREA_CONTEXT_EVENT, resetAskAreaMenuForTests } = await import('./ask
 const { beginAskAreaPendingRequest, getAskAreaRawState, clearAskMarkedArea, resetAskAreaState, resolveActiveAskArea, setAskAreaToolMode, setAskMarkedArea, subscribeAskAreaPendingRequestComplete } = await import('./askAreaState');
 const { prefetchAskAreaSelector, resetAskAreaSelectorPrefetchForTests } = await import('./askAreaSegmentation');
 const { holdSendForWaitingMark } = await import('./askAreaFinderQuestion');
+const { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } = await import('./askAreaSelectorDownload');
 const { resetAskObjectSelectorForTests } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
 const { promptObjectModelAllowed } = await import('@/lib/segmentation/promptObjectModelChoice');
 
@@ -359,6 +360,19 @@ it('sending past the open question stops the waiting click too', async () => {
   await settle();
   expect(activeArea().hasArea).toBe(false);
   expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+it('says Downloading only while bytes are on their way', () => {
+  const said = (loaded: number) => {
+    act(() => noteAskAreaSelectorProgress(said, { loaded, total: 100 }, vi.fn()));
+    return document.querySelector('[data-ask-area-hint]')?.textContent;
+  };
+  try {
+    // Files that were on this device all along, then a download with its last byte.
+    expect(said(100)).toBeUndefined();
+    expect(said(40)).toBe('Downloading the object finder · 40%');
+    expect(said(100)).toBe('Getting the object finder ready…');
+  } finally { act(() => endAskAreaSelectorDownload(said)); }
 });
 
 // Last: the client remembers a computer that cannot run the model.
