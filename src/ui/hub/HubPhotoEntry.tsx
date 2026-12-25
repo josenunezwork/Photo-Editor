@@ -18,6 +18,7 @@ import { PHOTOS_IMPORT_COPY, photosImportNotice, START_SECTION_COPY } from './st
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Spot } from '@/ui/primitives/Spot';
+import { WhatsNewLine } from '@/ui/whatsNew/WhatsNewLine';
 
 /** The owner's further ways to start, each placed beside this entry's own rows in the More menu. */
 export interface HubMoreItems {
@@ -211,6 +212,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         </div>
       </div>
 
+      <div className={clsx('mx-auto mt-1 flex justify-end', column)}><WhatsNewLine /></div>
       {recent ? <div className="mt-6 space-y-7">{recent}</div> : (
         <section aria-label={FIRST_RUN_COPY.sampleRow} className={`mx-auto mt-7 ${column}`} data-start-sample-row="true">
           <h3 className={`mb-3 ${DIALOG_SECTION_LABEL_CLASS}`}>{FIRST_RUN_COPY.sampleRow}</h3>
