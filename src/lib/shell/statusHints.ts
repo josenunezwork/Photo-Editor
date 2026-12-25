@@ -7,6 +7,8 @@ type StatusHintLayerType = 'adjustment' | 'group' | 'raster';
 
 export interface StatusHintLayer {
   locked: boolean;
+  /** Its clear areas are locked: what would erase paints the background color. */
+  transparencyLocked?: boolean;
   type: StatusHintLayerType;
   /**
    * Whether the layer carries vector content. `type` cannot answer this: a text

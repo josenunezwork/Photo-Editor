@@ -148,6 +148,8 @@ export function LevelsHandleMark({ tone, untouched }: { tone: 'black' | 'middle'
   const ink = tone === 'black' ? 'white' : 'black';
   return (
     <svg aria-hidden="true" className="h-4 w-[11px]" viewBox="0 0 11 16">
+      <path className="tone-handle-ring" d={HANDLE_SHAPE} />
+      <path className="tone-handle-ring" d={HANDLE_SHAPE} data-gap="" />
       <path d={HANDLE_SHAPE} fill={tone === 'black' ? 'black' : 'white'} />
       {tone === 'middle' ? <path d={HANDLE_LEFT_HALF} fill="black" /> : null}
       <path className="tone-handle-edge" d={HANDLE_SHAPE} />

@@ -1,7 +1,7 @@
 import type { TextFormatPatch, TextRunFormatChange } from '@/lib/text/textRunFormatting';
 
 export const TEXT_FORMAT_NUMBERS = {
-  fontSize: { min: 6, max: 400, fallback: 48, step: 1 },
+  fontSize: { min: 6, max: 2000, fallback: 48, step: 1 },
   fontWeight: { min: 1, max: 1000, fallback: 400, step: 1 },
   fontStretch: { min: 50, max: 200, fallback: 100, step: 1 },
   letterSpacing: { min: -20, max: 80, fallback: 0, step: 0.5 },

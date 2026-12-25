@@ -27,6 +27,9 @@ export const PROJECT_STATUS_BAND_COPY = {
   alsoWaitingSection: 'Also waiting',
   noLook: (count: number) => `${countNoun(count, 'photo')} · no look yet`,
   noLookYet: 'No look yet',
+  /** In place of "no look yet" once the person has edited photos themselves; all of them, then some. */
+  editedAll: (count: number) => `${countNoun(count, 'photo')} edited, not exported yet`,
+  editedSome: (count: number, all: number) => `${countText(count)} of ${countNoun(all, 'photo')} edited`,
   /** The band's step before any look: the header button's own name, since it opens the same dialog. */
   openLooks: PROJECT_LOOKS_LAUNCH,
   showProposal: 'Suggest a Look',

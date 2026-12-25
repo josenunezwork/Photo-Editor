@@ -1,7 +1,7 @@
 import type { Document } from '@/model/Document';
-import { findLayerById, isDefaultBlendIf, type Layer } from '@/model/Layer';
+import { isDefaultBlendIf, type Layer } from '@/model/Layer';
 import { layerCanBeClippingBase } from '@/model/LayerClipping';
-import { layerHasLockedAncestry } from './layerTransform';
+import { locksOn } from './layerLocks';
 
 /** Merging into a layer that is already a merge keeps its name, instead of "Sky merged merged". */
 export function mergedNameFor(lowerName: string): string {
@@ -31,19 +31,8 @@ function lowerLayerForMerge(document: Document, activeLayer: Layer, activeIndex:
  * the new layer and is removed, which Delete already allows.
  */
 export function layerMergeDownLockReason(document: Pick<Document, 'layers'>, lowerLayer: Layer): string | null {
-  return layerHasLockedAncestry(document, lowerLayer) ? 'Unlock ' + quoted(lockedOwnerName(document, lowerLayer)) + ' first' : null;
-}
-
-/** The layer itself when it is locked, else its nearest locked group. */
-function lockedOwnerName(document: Pick<Document, 'layers'>, layer: Layer): string {
-  const seen = new Set<string>();
-  let current: Layer | null = layer;
-  while (current && !seen.has(current.id)) {
-    if (current.locked) return current.name;
-    seen.add(current.id);
-    current = current.parentId ? findLayerById(document.layers, current.parentId) ?? null : null;
-  }
-  return layer.name;
+  const lock = locksOn(document, lowerLayer)[0];
+  return lock ? 'Unlock ' + quoted(lock.name) + ' first' : null;
 }
 
 /**

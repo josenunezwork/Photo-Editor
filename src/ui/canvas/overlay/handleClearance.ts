@@ -72,6 +72,45 @@ export function pointerZone(pointer: LocalPoint): CanvasSeatRect {
   return boxAround(pointer, POINTER_REACH);
 }
 
+/** A bar may lap over the outermost edge of a grab zone: the handle as drawn and most of its zone stay free. */
+const BAR_LAP = 3;
+/** Air a bar keeps to the control beside it. */
+const BAR_AIR = 6;
+/** A bar's 36 px and its air: where the next row starts. */
+const BAR_ROW = 44;
+
+function grown({ left, right, top, bottom }: CanvasSeatRect, by: number): CanvasSeatRect {
+  return { left: left - by, right: right + by, top: top - by, bottom: bottom + by };
+}
+
+/**
+ * How far a bar moves so that no handle lies under it: along its row to the
+ * nearest free place, else one row further into the canvas. Null when neither
+ * row has room.
+ */
+export function stepBeside(
+  bar: CanvasSeatRect,
+  handles: readonly CanvasSeatRect[],
+  controls: readonly CanvasSeatRect[],
+  canvas: CanvasSeatRect,
+): LocalPoint | null {
+  const grips = handles.map((zone) => grown(zone, -BAR_LAP));
+  if (!grips.some((zone) => boxesOverlap(bar, zone))) return { x: 0, y: 0 };
+  const taken = controls.map((box) => grown(box, BAR_AIR));
+  const width = bar.right - bar.left;
+  const inward = bar.top + bar.bottom > canvas.top + canvas.bottom ? -BAR_ROW : BAR_ROW;
+  for (const y of [0, inward]) {
+    const at = (left: number): CanvasSeatRect => ({ left, right: left + width, top: bar.top + y, bottom: bar.bottom + y });
+    const beside = [...handles, ...taken].flatMap(({ left, right }) => [Math.ceil(right), Math.floor(left - width)]);
+    const place = [bar.left, ...beside]
+      .filter((left) => left >= canvas.left + LABEL_EDGE_INSET && left + width <= canvas.right - LABEL_EDGE_INSET)
+      .sort((a, b) => Math.abs(a - bar.left) - Math.abs(b - bar.left))
+      .find((left) => ![...grips, ...taken].some((zone) => boxesOverlap(at(left), zone)));
+    if (place !== undefined) return { x: place - bar.left, y };
+  }
+  return null;
+}
+
 /** The first candidate that is on the canvas and clear of everything; failing that, the one that covers least. */
 function bestSeat(candidates: readonly LocalPoint[], size: LabelSize, bounds: CanvasSeatRect, avoid: readonly CanvasSeatRect[]): LocalPoint {
   const maxX = Math.max(bounds.left, bounds.right - size.width);

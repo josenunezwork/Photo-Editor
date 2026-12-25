@@ -5,6 +5,7 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import { deltaE2000Srgb8, encodeLinear, linearLuma709, linearRgbToOklab, oklabToLinearRgb, SRGB8_TO_LINEAR, srgbLuma709 } from '@/lib/marketplace/color';
 import { bracketDiamond } from '@/lib/automation/generalImage/perceptualBracket';
+import { markedPaintCoverage } from './recolorCoverage';
 import { SUBJECT_NOUN_RE, SUBJECT_POSITION_RE } from './subjectNouns';
 
 type Hsl = readonly [hue: number, saturation: number, lightness: number];
@@ -36,10 +37,21 @@ function saturationOf(max: number, min: number): number {
   return max === min ? 0 : (max - min) / (255 - Math.abs(max + min - 255));
 }
 
+/**
+ * Names that ask for another colour on a thing than behind one. A backdrop is flat, so its navy is bright enough to
+ * read as blue and its cream all but white; on cloth or glaze the light and the shade do that, and the same values
+ * print as royal blue and grey. Every other name is shared with the backgrounds.
+ */
+const PAINT_COLORS: Readonly<Record<string, Rgb>> = {
+  navy: [31, 45, 82], 'navy blue': [31, 45, 82], burgundy: [116, 28, 48], maroon: [110, 26, 34],
+  olive: [106, 107, 54], 'olive green': [106, 107, 54], teal: [16, 118, 120], cream: [247, 233, 210],
+  'forest green': [38, 82, 52], mustard: [206, 158, 44], terracotta: [190, 98, 68], sage: [150, 166, 136], 'sage green': [150, 166, 136],
+};
+
 function colorRgb(words: string): Rgb | null {
   const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/u.exec(words);
   const rgb = hex ? [Number.parseInt(hex[1]!, 16), Number.parseInt(hex[2]!, 16), Number.parseInt(hex[3]!, 16)] as const
-    : words === 'forest green' ? [45, 81, 53] as const
+    : Object.hasOwn(PAINT_COLORS, words) ? PAINT_COLORS[words]
     : resolveBackgroundColourName(words)?.rgb;
   return !rgb || /^(?:transparent|clear|alpha|png|plain|studio|clean studio)$/u.test(words) ? null : rgb;
 }
@@ -461,6 +473,8 @@ function histogramPercentile(histogram: Float64Array, total: number, share: numb
   return histogram.length - 1;
 }
 
+type FinishPaint = Readonly<{ rgb: Rgb; referenceLumaPermille: number; sourceFinishRgb24?: number; finishLayers?: 1 }>;
+
 /**
  * The recolour swatch and reference luma for painting a finish whose `reference` luma lands on `target` and whose
  * bright side is `highLuma`. The recolour maps luma piecewise through knots at 0, ½ and 1 so that the reference prints
@@ -468,7 +482,7 @@ function histogramPercentile(histogram: Float64Array, total: number, share: numb
  * leave a flat cut-out; then the reference moves to the middle knot, where the map keeps the same slope below it and
  * rolls the bright side off toward white instead of clipping it.
  */
-function finishPaint(target: Rgb, reference: number, highLuma: number): Readonly<{ rgb: Rgb; referenceLumaPermille: number; sourceFinishRgb24?: number }> {
+function finishPaint(target: Rgb, reference: number, highLuma: number): FinishPaint {
   const lightNeutral = Math.max(...target) - Math.min(...target) <= NEUTRAL_CHROMA && srgbLuma709(...target) >= 200;
   const permille = (luma: number) => Math.max(1, Math.min(1000, Math.round(luma / 255 * 1000)));
   if (lightNeutral && reference < LIGHT_PAINT_MIN_LIT_LUMA) {
@@ -488,6 +502,26 @@ function finishPaint(target: Rgb, reference: number, highLuma: number): Readonly
   }
   const slope = 127.5 / Math.max(1, reference);
   return { rgb: [byte(rgb[0] * slope), byte(rgb[1] * slope), byte(rgb[2] * slope)], referenceLumaPermille: 500 };
+}
+
+/** How far from the lit tone toward the mean a light colour lands. */
+const LIGHT_PAINT_MEAN_SHARE = 0.6;
+
+/**
+ * The paint for a thing the person marked and named a colour for. A name means the colour its lit side shows: with a
+ * dark colour on the mean tone the lit half prints brighter, and navy is royal blue. A light colour goes the other way
+ * (its shade prints cream as grey), so it lands nearer the mean and the bright side rolls off toward white.
+ */
+function markedFinishPaint(target: Rgb, meanLuma: number, litLuma: number, highLuma: number): FinishPaint {
+  const light = Math.max(0, Math.min(1, (srgbLuma709(...target) - 90) / 110));
+  const reference = litLuma + (meanLuma - litLuma) * light * LIGHT_PAINT_MEAN_SHARE;
+  if (light > 0 && Math.max(...target) * highLuma > 255 * reference) {
+    // The bright side would print past white: keep the shades' ratio in linear light and lay the light on top as gloss.
+    const grey = byte(reference), scale = Math.min(1, PAINT_LIT_MAX / Math.max(...target));
+    return { rgb: [byte(target[0] * scale), byte(target[1] * scale), byte(target[2] * scale)],
+      referenceLumaPermille: Math.max(1, Math.round(reference / 255 * 1000)), sourceFinishRgb24: (grey << 16) | (grey << 8) | grey, finishLayers: 1 };
+  }
+  return finishPaint(target, reference, highLuma);
 }
 
 /**
@@ -747,8 +781,14 @@ export function prepareSubjectRecolor(
       left = Math.min(left, x); right = Math.max(right, x + 1);
       top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
     }
-    const mask = protectAmbiguous ? alpha8 : alpha8.slice();
-    if (!protectAmbiguous) {
+    const litLuma = histogramPercentile(finishHistogram, finishWeight, NEUTRAL_FINISH_LIT_PERCENTILE);
+    const meanHue = (sourceHue + sumHue / sumWeight + 360) % 360;
+    const fitted = pointedMark ? markedPaintCoverage(sample, subject, (r, g, b) => {
+      const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
+      return chroma < 8 ? 0 : Math.abs(hueDifference(hueOf(r, g, b, max, chroma), meanHue)) * Math.min(1, (chroma - 8) / 16);
+    }, finishLuma / finishWeight, litLuma) : null;
+    const mask = fitted ?? (protectAmbiguous ? alpha8 : alpha8.slice());
+    if (!fitted && !protectAmbiguous) {
       const radius = Math.max(2, Math.min(4, Math.round(Math.max(width, height) / 750)));
       for (let i = 0; i < subject.length; i++) {
         if (alpha8[i] || !inScope(i)) continue;
@@ -760,8 +800,8 @@ export function prepareSubjectRecolor(
     const finishReference = finishLuma / finishWeight;
     const target = request.destinationRgb;
     const highLuma = histogramPercentile(finishHistogram, finishWeight, FINISH_HIGH_PERCENTILE);
-    const paint = finishPaint(target, finishReference, highLuma);
-    if (pointedMark && srgbLuma709(...target) < 200) fadePaintFromLight(sample, mask);
+    const paint = pointedMark ? markedFinishPaint(target, finishReference, litLuma, highLuma) : finishPaint(target, finishReference, highLuma);
+    if (!fitted && pointedMark && srgbLuma709(...target) < 200) fadePaintFromLight(sample, mask);
     const bounds = { left, top, right, bottom };
     const reference = hasBlockedFinish(sample, mask, bounds)
       ? diffuseFinishReference(sample, mask, bounds, finishReference) : null;
@@ -777,6 +817,7 @@ export function prepareSubjectRecolor(
       referenceLumaPermille: useRatio ? Math.max(1, Math.round(finishReference / 255 * 1000)) : paint.referenceLumaPermille,
       amountPermille: 1000,
       ...(ratioFinish !== undefined ? { sourceFinishRgb24: ratioFinish } : {}),
+      ...(!useRatio && paint.finishLayers ? { finishLayers: paint.finishLayers } : {}),
     } };
   }
   const operation = { ...COLOR_NEUTRAL, kind: 'color-range' as const };

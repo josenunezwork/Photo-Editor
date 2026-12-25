@@ -8,11 +8,13 @@
  */
 .tone-graph [data-curve-point-id]{outline:none}
 .tone-point{pointer-events:none}
-.tone-body{fill:color-mix(in srgb,white 88%,black);stroke:var(--bg-panel);stroke-width:1.5;filter:drop-shadow(0 1px 1px rgb(0 0 0/.35));transition:fill var(--mo-hover),transform var(--mo-press) var(--ease-out)}
+/* A dark rim, not the panel's color: on the light graph a light rim leaves a pale point on a pale ground. Inside its ring the point needs none. */
+.tone-body{fill:color-mix(in srgb,white 88%,var(--bg-panel));stroke:black;stroke-opacity:.6;stroke-width:1.5;filter:drop-shadow(0 1px 1px rgb(0 0 0/.35));transition:fill var(--mo-hover),transform var(--mo-press) var(--ease-out)}
 .tone-mark{fill:none;stroke:black;stroke-opacity:.6;stroke-linecap:round;transition:transform var(--mo-press) var(--ease-out),stroke-opacity var(--mo-press)}
 .tone-mark[data-dot]{stroke-opacity:.8}
 .tone-ring{fill:none;opacity:0;transform:scale(.6);transition:opacity var(--mo-press),transform var(--mo-swap) var(--ease-out)}
 .tone-point[data-curve-point-dot=selected] .tone-ring{opacity:1;transform:none}
+.tone-point[data-curve-point-dot=selected]:not([data-leaving]) .tone-body,html:not([data-mo-quiet]) [data-curve-point-id]:focus-visible+.tone-point .tone-body{stroke:var(--bg-panel);stroke-opacity:1}
 .tone-point[data-curve-point-dot=selected] .tone-body,[data-curve-point-id]:hover+.tone-point .tone-body{fill:white;transform:scale(1.12)}
 .tone-point[data-held] .tone-body{transform:scale(.94)}
 .tone-point[data-held] .tone-mark{stroke-opacity:.9;transform:scale(1.2)}
@@ -49,7 +51,10 @@ html:not([data-mo-quiet]) [data-curve-point-id]:focus-visible+.tone-point .tone-
 .tone-handle[data-held] svg{transform:scale(.86,1.1)}
 .tone-handle-edge{fill:none;stroke:var(--text-secondary);transition:stroke var(--mo-hover)}
 .tone-handle:is(:hover,[data-held]) .tone-handle-edge{stroke:var(--text-primary)}
-html:not([data-mo-quiet]) .tone-handle:focus-visible .tone-handle-edge,[data-mo-keys]:not([data-mo-quiet]) .tone-handle:focus .tone-handle-edge{stroke:var(--accent-hover);stroke-width:2.5}
+/* The slider's focus ring in the handle's own shape: a gap, then the line. A thicker edge is lost on the black handle. */
+.tone-handle-ring{fill:none;stroke:var(--accent-hover);stroke-width:8;stroke-linejoin:round;opacity:0;transition:opacity var(--mo-press)}
+.tone-handle-ring[data-gap]{stroke:var(--bg-panel);stroke-width:4}
+html:not([data-mo-quiet]) .tone-handle:focus-visible .tone-handle-ring,[data-mo-keys]:not([data-mo-quiet]) .tone-handle:focus .tone-handle-ring{opacity:1}
 
 /* A dot under a channel that has been changed. */
 .tone-channel-mark{transform-box:fill-box;transform-origin:center;opacity:0;transform:scale(0);transition:opacity var(--mo-hover),transform var(--mo-move) var(--ease-out)}
