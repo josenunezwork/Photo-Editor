@@ -664,7 +664,7 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | Swap colors | X |
 | Reset colors | D |
 
-Brush size steps adapt to the current size: 1 px below 32, 5 px from 32 to 95, 10 px from 96, 20 px from 200 and 50 px from 500,
+Brush size steps adapt to the current size: 1 px below 10, 2 px from 10, 5 px from 30, 10 px from 100, 20 px from 200 and 50 px from 500,
 clamped to 1–1000. Hardness moves in 5% steps, clamped to 0–100.
 
 **Ctrl+Alt+drag** (Control+Option on a Mac; Alt with the right button also works) changes the brush on

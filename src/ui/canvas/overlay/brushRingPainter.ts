@@ -1,11 +1,12 @@
 /** Everything a brush tool shows at the pointer, or in the middle of the photo while the ring answers a new size off it. */
-import { brushRingMetrics, type BrushRingMark } from '@/lib/shell/brushCursorRing';
+import { brushInHand, brushRingMetrics, type BrushRingMark } from '@/lib/shell/brushCursorRing';
 import type { Document } from '@/model/Document';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { BrushTip } from '@/tools/paint/brushTip';
 import { mirrorPoints } from '@/tools/paint/symmetry';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import {
-  brushFalloffInk, brushRingCorner, drawBrushFalloff, drawBrushRing, drawBrushSign, drawBrushTrail, type BrushRingState,
+  BRUSH_RING_LIGHT, BRUSH_RING_MIN_RADIUS, brushFalloffInk, brushRingCorner, drawBrushFalloff, drawBrushRing, drawBrushSign, drawBrushTip, drawBrushTrail, type BrushRingState,
 } from '@/ui/canvas/overlay/brushRingShapes';
 import { inkAlpha, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { drawLiquifyRingMarks } from '@/ui/canvas/overlay/overlayPainters';
@@ -26,7 +27,8 @@ interface View {
 export interface BrushRingFrame {
   readonly activeTool: ToolId;
   readonly toolOptions: ToolOptionsState;
-  readonly tip: Parameters<typeof brushRingMetrics>[3];
+  /** The image tip in hand, when it has one fixed angle. */
+  readonly tip: BrushTip | null;
   readonly document: Pick<Document, 'width' | 'height'>;
   readonly viewport: View;
   readonly toScreen: (point: LocalPoint) => LocalPoint;
@@ -36,6 +38,8 @@ export interface BrushRingFrame {
   readonly controlsHeight: number;
   readonly quickMaskActive: boolean;
   readonly foregroundColor: string;
+  /** The tool is up and its paint would show in the foreground color: not on a mask, and not during a stroke, which shows itself. */
+  readonly hintsPaint: boolean;
   readonly canvasInk: CanvasInk;
   /** Null with the pointer off the canvas. */
   readonly pointer: LocalPoint | null;
@@ -48,6 +52,9 @@ export interface BrushRingFrame {
   readonly answerLevel: number;
   readonly drawPlate: (text: string, anchor: LocalPoint) => void;
 }
+
+/** How much of the resize drag's fill a resting brush shows: enough to name the color, not to hide the photo. */
+const PAINT_HINT = 0.55;
 
 /** Room a value plate needs beyond its anchor. */
 const PLATE_WIDTH = 90;
@@ -86,10 +93,20 @@ export function paintBrushRing(context: CanvasRenderingContext2D, frame: BrushRi
   const answerAlpha = dragging ? 1 : frame.answerLevel;
   const ringAlpha = ringHeld ? 1 : answerAlpha;
 
-  if (adjusting) {
-    context.globalAlpha = answerAlpha;
-    const laysPaint = mirrors && activeTool !== 'eraser';
-    drawBrushFalloff(context, cursor, metrics, adjusting, brushFalloffInk(laysPaint ? frame.foregroundColor : null));
+  const laysPaint = mirrors && activeTool !== 'eraser';
+  const hinting = laysPaint && frame.hintsPaint && ringHeld;
+  if ((adjusting || hinting) && metrics.outerRadius >= BRUSH_RING_MIN_RADIUS) {
+    const paint = laysPaint ? frame.foregroundColor : null;
+    // As the answer leaves, its fill sinks to the hint and stays there.
+    const strength = Math.max(adjusting ? answerAlpha : 0, hinting ? PAINT_HINT : 0);
+    context.globalAlpha = 1;
+    if (frame.tip) {
+      const degrees = activeTool === 'eraser' ? toolOptions.eraserTipAngle : toolOptions.brushTipAngle;
+      drawBrushTip(context, cursor, metrics.outerRadius, frame.tip, degrees, paint ?? BRUSH_RING_LIGHT, 0.4 * strength);
+    } else {
+      const hardness = brushInHand(activeTool, toolOptions)?.hardness ?? 100;
+      drawBrushFalloff(context, cursor, metrics, adjusting ?? { hardness, linear: false }, brushFalloffInk(paint, strength));
+    }
   }
   context.globalAlpha = ringAlpha;
   if (trail) drawBrushTrail(context, cursor, frame.toScreen(trail), light);

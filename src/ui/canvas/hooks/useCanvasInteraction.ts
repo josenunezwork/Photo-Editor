@@ -1493,7 +1493,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             backupId,
             rects,
             label,
-            commitRegionTileCommand,
+            // Named before the commit, not once it is over: the line's start watches the store, and drops out at a
+            // document change nobody announced.
+            (...commit: Parameters<typeof commitRegionTileCommand>) => {
+              straightPaintGesture?.publishing(pointerId);
+              return commitRegionTileCommand(...commit);
+            },
             {
               consumesFreshCanvas: target.kind === 'layer' && eraserLeavesVisibleContent,
               coalesceKey: `brush-gesture:${backupId}`,
@@ -1501,12 +1506,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             () => {
               strokeRef.current = null;
             },
-            (witness) => {
-              if (witness) {
-                straightPaintGesture?.publishing(pointerId);
-              }
-              straightPaintGesture?.settle(pointerId, witness, endpoint);
-            },
+            (witness) => straightPaintGesture?.settle(pointerId, witness, endpoint),
           )
         ) {
           return;
