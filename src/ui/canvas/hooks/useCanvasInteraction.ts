@@ -4485,11 +4485,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     else bridge?.restoreLayer(stroke.backupId, stroke.layerId);
     bridge?.disposeBackup(stroke.backupId);
     strokeRef.current = null;
+    letGoStrokeSettings();
     dirtyRef.current = true;
     const container = containerRef.current;
     if (container?.hasPointerCapture(stroke.pointerId)) container.releasePointerCapture(stroke.pointerId);
     return true;
-  }, [containerRef, dirtyRef, retireGradientGesture, straightPaintGesture, strokeRef]);
+  }, [containerRef, dirtyRef, letGoStrokeSettings, retireGradientGesture, straightPaintGesture, strokeRef]);
 
   // A stroke whose pointer is still down. A released heal still waiting on its
   // dabs already owns its History entry, so it is not live.

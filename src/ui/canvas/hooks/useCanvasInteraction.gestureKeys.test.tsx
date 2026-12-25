@@ -23,6 +23,10 @@ import { onGuideEditRequest } from '@/ui/canvas/overlay/guideEditRequest';
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso
 // draft, a Text tool placement drag, and a Move tool drag.
 
+const noStraightLine: NonNullable<CanvasInteractionPorts['straightPaintGesture']> = {
+  prepare: () => null, move: vi.fn(), publishing: vi.fn(), settle: vi.fn(), retire: () => false, leave: vi.fn(), shift: vi.fn(),
+};
+
 function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, geometry = vi.fn(), guides = false, initialInteraction = null, openImage = async () => undefined, rulers = guides, snap = false, showToast = vi.fn() }: {
   readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
   readonly compositor?: Compositor | null;
@@ -58,6 +62,8 @@ function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, g
     executeManualDocumentGeometry: geometry, commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
     setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor,
     recordPickedColor: editor.recordPickedColor, activeRasterLayer: activeLayerOf,
+    // The app always passes one, and a mouse stroke then ends by another route than a finger's.
+    straightPaintGesture: noStraightLine,
     cropPreviewCompletionRef: cropCompletion ?? {
       current: {
         apply: () => {
@@ -306,7 +312,7 @@ describe('Keys pressed while a stroke is still being painted', () => {
   function startStroke(tool: (typeof strokeTools)[number]) {
     const canvas = openCanvas(tool, undefined, tool === 'smudge' ? smudgeCompositor() : undefined);
     const bridge = bridgeRecorder();
-    useEditorStore.setState({ resourceBridge: bridge, toolOptions: { ...useEditorStore.getState().toolOptions, brushSmoothing: 0 } });
+    act(() => { useEditorStore.setState({ resourceBridge: bridge, toolOptions: { ...useEditorStore.getState().toolOptions, brushSmoothing: 0 } }); });
     const before = useEditorStore.getState().document;
     pointer(canvas, 'pointerdown', [20, 20]);
     pointer(canvas, 'pointermove', [40, 30]);
