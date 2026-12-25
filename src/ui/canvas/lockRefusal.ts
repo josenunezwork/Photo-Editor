@@ -13,6 +13,7 @@ export const lockRefusalCopy = {
   inGroup: (name: string, group: string) => `“${name}” is in a locked group, “${group}”.`,
   holds: (name: string, inside: string) => `“${name}” holds a locked layer, “${inside}”.`,
   transparentPixels: (name: string) => `The transparent pixels of “${name}” are locked.`,
+  photoStays: 'Click the photo first, then drag to move it.',
   unlock: 'Unlock',
   unlockGroup: 'Unlock Group',
 } as const;

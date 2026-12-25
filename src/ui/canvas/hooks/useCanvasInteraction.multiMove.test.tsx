@@ -171,6 +171,36 @@ describe('Move tool with several layers selected', () => {
     expect(offsetOf('c')).toEqual({ x: 205, y: 200 });
     expect(undoLabels()).toEqual(['Move layer']);
   });
+
+  it('keeps only the layer a click lands on, so Delete takes that one', () => {
+    const { canvas } = open([raster('a', 10, 10), raster('b', 100, 100), raster('c', 200, 200)], ['a', 'b'], 'a');
+    const click = (init: MouseEventInit = {}) => {
+      pointer(canvas, 'pointerdown', { x: 110, y: 110 }, init);
+      pointer(canvas, 'pointerup', { x: 110, y: 110 }, init);
+    };
+
+    click({ shiftKey: true });
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(['a', 'b']);
+    click();
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(['b']);
+    expect(undoLabels()).toEqual([]);
+  });
+
+  it('leaves the photo under a mark in place when a drag misses the mark, until a click picks the photo', () => {
+    const photo = createRasterLayer({ id: 'photo', name: 'photo', width: 300, height: 300 });
+    const { canvas } = open([photo, raster('mark', 10, 10)], ['mark'], 'mark');
+
+    drag(canvas, { x: 60, y: 20 }, { x: 120, y: 90 });
+    expect(offsetOf('photo')).toEqual({ x: 0, y: 0 });
+    expect(useEditorStore.getState().document?.activeLayerId).toBe('mark');
+    expect(showToast).toHaveBeenCalledOnce();
+
+    pointer(canvas, 'pointerdown', { x: 200, y: 200 });
+    pointer(canvas, 'pointerup', { x: 200, y: 200 });
+    drag(canvas, { x: 200, y: 200 }, { x: 220, y: 210 });
+    expect(offsetOf('photo')).toEqual({ x: 20, y: 10 });
+    expect(undoLabels()).toEqual(['Move layer']);
+  });
 });
 
 describe('Move tool guide snapping by the visible box', () => {

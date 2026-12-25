@@ -174,11 +174,11 @@ export function previewInSize({ document: source }: PictureInHand, { document, p
   }) };
 }
 
-/** A shape's outline at the size it is drawn at, so its edges are clean rather than stretched pixels. */
-function vectorAt(content: VectorContent, across: number, down: number): VectorContent | null {
+/** A shape's outline at the size it is drawn at, and `x`, `y` further in, so its edges are clean rather than stretched pixels. */
+function vectorAt(content: VectorContent, across: number, down: number, x: number, y: number): VectorContent | null {
   const even = Math.abs(across - down) <= 1e-3 * across;
   if (!even && content.shapes.some(({ stroke }) => stroke.enabled && stroke.width > 0)) return null;
-  const at = <P extends { x: number; y: number }>(point: P): P => ({ ...point, x: point.x * across, y: point.y * down });
+  const at = <P extends { x: number; y: number }>(point: P): P => ({ ...point, x: point.x * across + x, y: point.y * down + y });
   return { ...content, shapes: content.shapes.map((shape) => ({
     ...shape,
     path: { ...shape.path, subpaths: shape.path.subpaths.map((subpath) => ({ ...subpath, anchors: subpath.anchors.map((anchor) => ({
@@ -201,11 +201,13 @@ function redrawn(before: Layer, after: Layer, layers: readonly Layer[], map: Lay
   }
   if (!before.vector || before.hasMask || before.quad || before.rotation) return null;
   const source = layerSourceSize(before);
-  const width = Math.ceil(after.size.w), height = Math.ceil(after.size.h);
+  // Laid on whole pixels: a layer between two would blur an edge that falls on one.
+  const x = Math.floor(after.offset.x), y = Math.floor(after.offset.y), inX = after.offset.x - x, inY = after.offset.y - y;
+  const width = Math.ceil(inX + after.size.w), height = Math.ceil(inY + after.size.h);
   if (width < 1 || height < 1 || width > max || height > max) return null;
-  const vector = vectorAt(before.vector, after.size.w / source.w, after.size.h / source.h);
+  const vector = vectorAt(before.vector, after.size.w / source.w, after.size.h / source.h, inX, inY);
   return vector && {
-    layer: { ...after, vector, sourceSize: { w: width, h: height }, size: { w: width, h: height } },
+    layer: { ...after, vector, offset: { x, y }, sourceSize: { w: width, h: height }, size: { w: width, h: height } },
     pixels: () => ({ width, height, data: new Uint8Array(renderVectorToPixels(vector, width, height)) }),
   };
 }
