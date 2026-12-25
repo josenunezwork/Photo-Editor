@@ -56,7 +56,19 @@ const COLOR_COST = 0.5;
 const STEP_COST = 0.012;
 /** What is to stay starts this far behind: without an edge in between, everything in the ring goes with the stroke. */
 const HOLD_BACK = 1.4;
-/** The hand slips now and then: under its line, color this much more at home in what is to stay is no start. */
+/**
+ * A stroke belongs to the thing it began on, which its first stretch shows, in ring radii. Where the line then runs over
+ * color more at home in what is to stay and comes back within the slip, that is a neighbour the hand only crossed. Where
+ * it stays longer than it needs to overshoot, or does not come back, the person means that too: hair first, then the shirt.
+ */
+const BEGINNING = 1;
+const SLIP = 12;
+const OVERSHOOT = 0.6;
+const FOREIGN = 0.4;
+/** How much a neighbour's color differs from what the hand came from. Less is the same thing in another light. In ΔE. */
+const OTHER_THING = 12;
+const CAME_FROM = 8;
+/** Under the rest of the line, color this much more at home in what is to stay is no start either. */
 const SLIPPED = 0.22;
 const BUCKETS_PER_COST = 24;
 const FARTHEST = 40;
@@ -151,22 +163,56 @@ function readMap({ photo, rect, radius, covered, keptBefore, keeps, settled }: M
   return { x: x0, y: y0, w, h, cell, lab, mean, covered: inRing, opposed };
 }
 
-/** The cells the hand passed over the middle of. */
-function middleCells({ x, y, w, h, cell }: Map, path: readonly MendPoint[], radius: number): Uint8Array {
+/** The line of the hand in steps of a cell: in cells of the map, and how far along it is, in ring radii. */
+function alongPath({ x, y, cell }: Map, path: readonly MendPoint[], radius: number): readonly (MendPoint & { readonly far: number })[] {
+  const steps: (MendPoint & { readonly far: number })[] = [];
+  let far = 0;
+  path.forEach((point, index) => {
+    const from = path[index - 1] ?? point, length = Math.hypot(point.x - from.x, point.y - from.y), count = Math.max(1, Math.ceil(length / cell));
+    for (let step = 1; step <= count; step += 1) {
+      steps.push({
+        x: (from.x + (point.x - from.x) * step / count - x) / cell - 0.5, y: (from.y + (point.y - from.y) * step / count - y) / cell - 0.5,
+        far: (far + length * step / count) / radius,
+      });
+    }
+    far += length;
+  });
+  return steps;
+}
+
+/** The cells round some steps of that line, which surely lie on what the person means. */
+function middleCells({ w, h, cell }: Map, steps: readonly MendPoint[], radius: number): Uint8Array {
   const middle = new Uint8Array(w * h), reach = Math.max(0.75, radius * SURE_MIDDLE / cell);
-  const mark = (px: number, py: number) => {
-    const cx = (px - x) / cell - 0.5, cy = (py - y) / cell - 0.5;
+  for (const { x: cx, y: cy } of steps) {
     for (let ny = Math.max(0, Math.ceil(cy - reach)); ny <= Math.min(h - 1, cy + reach); ny += 1) {
       for (let nx = Math.max(0, Math.ceil(cx - reach)); nx <= Math.min(w - 1, cx + reach); nx += 1) {
         if ((nx - cx) ** 2 + (ny - cy) ** 2 <= reach * reach) middle[ny * w + nx] = 1;
       }
     }
-  };
-  path.forEach((point, index) => {
-    const from = path[index - 1] ?? point, steps = Math.max(1, Math.ceil(Math.hypot(point.x - from.x, point.y - from.y) / cell));
-    for (let step = 1; step <= steps; step += 1) mark(from.x + (point.x - from.x) * step / steps, from.y + (point.y - from.y) * step / steps);
-  });
+  }
   return middle;
+}
+
+/** The steps of the line without the neighbours it only crossed. `isForeign` says whether a cell looks like what is to stay. */
+function withoutSlips<Step extends MendPoint & { readonly far: number }>(
+  steps: readonly Step[], isForeign: (step: Step) => boolean, colorOf: (some: readonly Step[]) => readonly [number, number, number],
+): Step[] {
+  const kept: Step[] = [];
+  let run: Step[] = [];
+  const settle = (most: number) => {
+    if (run.length === 0) return;
+    const long = run.at(-1)!.far - run[0]!.far;
+    const [l, a, b] = colorOf(run), [ownL, ownA, ownB] = colorOf(kept.slice(-CAME_FROM));
+    if (long > most || Math.hypot(l - ownL, a - ownA, b - ownB) < OTHER_THING) kept.push(...run);
+    run = [];
+  };
+  for (const step of steps) {
+    if (step.far > BEGINNING && isForeign(step)) { run.push(step); continue; }
+    settle(SLIP);
+    kept.push(step);
+  }
+  settle(OVERSHOOT);
+  return kept;
 }
 
 /** The cheapest way to every cell from the marked ones. */
@@ -199,16 +245,35 @@ function spread({ w, h, lab }: Map, from: Uint8Array, start: number, unlike: Flo
 /** 1 for each cell that goes the way of the stroke. */
 function decide(map: Map, path: readonly MendPoint[], radius: number): Uint8Array {
   const { covered, lab, opposed, w, h } = map, size = w * h;
-  const middle = middleCells(map, path, radius);
-  const drawn = new Float32Array(BINS), already = new Float32Array(BINS), staying = new Float32Array(BINS);
-  const bins = new Int32Array(size);
+  const already = new Float32Array(BINS), staying = new Float32Array(BINS), bins = new Int32Array(size);
   for (let at = 0; at < size; at += 1) {
     const bin = bins[at] = binOf(lab, at * 3);
-    if (middle[at]) drawn[bin] = drawn[bin]! + 1;
     if (opposed[at]! < 0.1) already[bin] = already[bin]! + 1;
     else if (covered[at]! <= 0.02 && opposed[at]! > 0.9) staying[bin] = staying[bin]! + 1;
   }
-  const drawnShare = colorShares(drawn), alreadyShare = colorShares(already), stayingShare = colorShares(staying);
+  const alreadyShare = colorShares(already), stayingShare = colorShares(staying);
+  const sharesUnder = (cells: Uint8Array) => {
+    const under = new Float32Array(BINS);
+    for (let at = 0; at < size; at += 1) if (cells[at]) under[bins[at]!] = under[bins[at]!]! + 1;
+    return colorShares(under);
+  };
+  const line = alongPath(map, path, radius);
+  const beganShare = sharesUnder(middleCells(map, line.filter(({ far }) => far <= BEGINNING), radius));
+  const cellUnder = (step: MendPoint) => {
+    const x = Math.round(step.x), y = Math.round(step.y);
+    return x < 0 || y < 0 || x >= w || y >= h ? -1 : y * w + x;
+  };
+  const middle = middleCells(map, withoutSlips(line, (step) => {
+    const at = cellUnder(step);
+    if (at < 0) return false;
+    const bin = bins[at]!, mine = 0.65 * beganShare[bin]! + 0.35 * alreadyShare[bin]!, other = stayingShare[bin]!;
+    return mine + 1e-4 < FOREIGN * (mine + other + 2e-4);
+  }, (some) => {
+    const cells = some.map(cellUnder).filter((at) => at >= 0), share = 1 / Math.max(1, cells.length);
+    const mean = (channel: number) => cells.reduce((sum, at) => sum + lab[at * 3 + channel]! * share, 0);
+    return [mean(0), mean(1), mean(2)];
+  }), radius);
+  const drawnShare = sharesUnder(middle);
   const own = (bin: number) => 0.65 * drawnShare[bin]! + 0.35 * alreadyShare[bin]!;
   const stays = new Uint8Array(size), unlikeStroke = new Float32Array(size), unlikeStaying = new Float32Array(size);
   let anything = false, meant = false;
