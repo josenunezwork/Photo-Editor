@@ -33,6 +33,8 @@ const THIN_AND_ROUND = 1;
 const LEAST_ROUND = 0.35, SMALL_SHARE = 3e-4, SMALL_ROUND = 0.8, SMALL_THIN = 0.84, SMALL_LEAST = 0.55;
 /** A hole through a solid part is small beside the product; a white sticker is not. */
 const SOLID_THIN = 0.45, MOST_OF_PRODUCT = 0.05;
+/** A white plate in a dark rim or a round white badge looks just like a ring: a disc from this share of the product up, or any opening that is most of it, is doubted. */
+const DISC = 0.88, DISC_SHARE = 0.015, GREAT_SHARE = 0.3;
 /** A four-sided patch is a label or a window unless nearly all of its rim is thin, as in a ladder; a small one is a glint. */
 const FOUR_SIDED = 0.86, SMALL_FOUR_SIDED = 0.92, UPRIGHT = 0.88, LADDER_THIN = 0.8;
 /** Colour distance to the backdrop across the thin part. */
@@ -46,7 +48,7 @@ export interface SubjectOpening {
   /** Its pixels, as indices into the photo it was found on. */
   readonly cells: readonly number[];
   readonly box: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
-  /** It could be a pale part of the product: its ground is in shade, or it is four-sided, as a blank panel in a frame is. */
+  /** It could be a pale part of the product: its ground is in shade, it is four-sided as a blank panel in a frame is, or a large disc as a plate is. */
   readonly doubtful: boolean;
 }
 
@@ -173,7 +175,7 @@ export function findSubjectOpenings(mask: Uint8Array, { width: w, height: h, dat
     const panel = (four >= FOUR_SIDED && four < PLAIN_SHAPE) || (size > (x1 - x0 + 1) * (y1 - y0 + 1) * UPRIGHT && size >= n * SMALL_SHARE);
     if (panel && thinness < LADDER_THIN) continue;
     if (size < n * SMALL_SHARE && four >= SMALL_FOUR_SIDED && four < PLAIN_SHAPE) continue;
-    found.push({ cells, box, doubtful: !flat || panel });
+    found.push({ cells, box, doubtful: !flat || panel || size > product * (round >= DISC ? DISC_SHARE : GREAT_SHARE) });
   }
   return found;
 }

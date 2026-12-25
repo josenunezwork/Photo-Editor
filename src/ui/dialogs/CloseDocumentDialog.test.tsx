@@ -130,7 +130,7 @@ describe('CloseDocumentDialog', () => {
     expect(dialog.querySelector('[data-close-document-thumb]')).not.toBeNull();
     expect(screen.getByText('Beach')).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
-    await user.click(screen.getByRole('button', { name: 'Close Close Photo dialog' }));
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }));
     expect(resolve).toHaveBeenCalledExactlyOnceWith('cancel');
   });
 

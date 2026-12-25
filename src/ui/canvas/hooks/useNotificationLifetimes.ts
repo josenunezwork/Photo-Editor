@@ -11,6 +11,10 @@ import {
   useServiceWorkerUpdateStore,
 } from '@/lib/platform/swUpdate';
 import { useEditorStore } from '@/state/editorStore';
+import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
+
+/** Sooner than a person can answer a refusal: a History step this close belongs to the same press, so the card stays. */
+const SAME_PRESS_MS = 400;
 
 export function useNotificationLifetimes(
   { documentId, inlineTextDraft, inlineTextDraftLocked, annotationPlacement, pixelProvenancePlacement }: {
@@ -33,11 +37,25 @@ export function useNotificationLifetimes(
       const next = current.filter((notice) => {
         if (notificationWasUndone(notice, redoStack)) return false;
         if (notice.subject.kind === 'document' && notice.subject.documentId === activeDocumentId
-          && (notice.untilNextEdit || notificationWasSuperseded(notice, undoStack))) {
+          && (notice.untilNextEdit || notificationWasSuperseded(notice, undoStack)
+            // "Unlock the layer first" is answered, or no longer the matter, once the photo takes another step.
+            || (notice.tone === 'refused' && notice.ending.kind === 'timed' && Date.now() - notice.createdAt > SAME_PRESS_MS))) {
           return false;
         }
         return true;
       });
+      return next.length === current.length ? current : next;
+    });
+  }), [setToasts]);
+
+  // An eye in Layers writes no History step, so "the layer is hidden", with its Show Layer button, ends here.
+  useEffect(() => useEditorStore.subscribe((state, previous) => {
+    const layers = state.document?.layers, before = previous.document?.layers;
+    if (!layers || !before || layers === before || state.document?.id !== previous.document?.id) return;
+    const wasHidden = new Set(before.filter((layer) => !layer.visible).map((layer) => layer.id));
+    if (wasHidden.size === 0 || !layers.some((layer) => layer.visible && wasHidden.has(layer.id))) return;
+    setToasts((current) => {
+      const next = current.filter((notice) => notice.message !== HIDDEN_DRAWABLE_EDIT_NOTICE);
       return next.length === current.length ? current : next;
     });
   }), [setToasts]);

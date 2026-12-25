@@ -14,7 +14,8 @@ export function keepNoticesClearOfBars(seat: HTMLElement): () => void {
 
   const place = () => {
     frame = 0;
-    const cards = [...seat.children].filter((card) => !card.matches('.sr-only, .mo-ghost')).map((card) => card.getBoundingClientRect()).filter((card) => card.height > 0);
+    // The stack around the cards has no box of its own (`contents`), so the cards inside it are measured.
+    const cards = [...seat.children].flatMap((child) => child.matches('.contents') ? [...child.children] : [child]).filter((card) => !card.matches('.sr-only, .mo-ghost')).map((card) => card.getBoundingClientRect()).filter((card) => card.height > 0);
     let next = 0;
     // Projects has its own foot-of-page seat, over a canvas that keeps its bars.
     if (cards.length > 0 && page.dataset.hubOpen !== 'true') {

@@ -42,7 +42,7 @@ describe('the Library load-failure pane', () => {
       'Another GIMPshop Web tab has the library database open. Close that tab, then try again.',
     );
     expect(PROJECTS_SECTION_COPY.loadErrorBody('unknown')).toBe(
-      'Reload the page, then choose Try Again.',
+      'Reload the page, then choose Try Again. If that fails too, quit your browser and open it again.',
     );
   });
 

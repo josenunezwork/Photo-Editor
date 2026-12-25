@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode, type RefObject } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronRight } from 'lucide-react';
@@ -10,6 +10,7 @@ import { MENU_PREVIEW_COPY } from '@/lib/shell/menuEffectPreviewCopy';
 import { Tooltip } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
 import { escapeClearsFilter, MENU_FILTER_ROWS, MenuFilterEmpty, MenuFilterLine, menuFilterFind, menuFilterWords, useMenuFilter, type MenuFilter } from './menuFilter';
+import { MENU_FILTER_COPY } from './menuFilterCopy';
 import { MENU_REASON_LENGTH, MenuCheck, MenuIcon, MenuKeys, MenuPicture, MenuReason, MenuReasonTip } from './menuParts';
 import {
   MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
@@ -377,6 +378,8 @@ interface DropdownProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onHorizontalExit?: (direction: -1 | 1) => void;
+  /** Where a filter that finds nothing leads: a row that looks for the same words in every command. */
+  onSearchAll?: (words: string) => void;
   triggerRole?: 'menuitem';
   modal?: boolean;
   triggerDisabled?: boolean;
@@ -437,6 +440,7 @@ const DropdownShell = memo(function DropdownShell({
   open,
   onOpenChange,
   onHorizontalExit,
+  onSearchAll,
   triggerRole,
   modal,
   store,
@@ -451,9 +455,13 @@ const DropdownShell = memo(function DropdownShell({
   // be taught the exception.
   const suppressCloseAutoFocusRef = useRef(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  // State too: the rows' own effects run before this element's ref is attached, so a filter that read only the ref found
+  // nothing to listen on. Development hid that, because StrictMode runs the effects twice.
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
   const filterRef = useRef<MenuFilter | null>(null);
   const attachContent = useCallback((node: HTMLDivElement | null) => {
     contentRef.current = node;
+    setContent(node);
     if (node) takeOverFromMenu(node);
   }, []);
   const triggerNode = (
@@ -543,11 +551,12 @@ const DropdownShell = memo(function DropdownShell({
           sideOffset={4}
         >
           <DropdownStoreItems
-            contentRef={contentRef}
+            content={content}
             filterRef={filterRef}
             onManagedFocusSelect={() => {
               suppressCloseAutoFocusRef.current = true;
             }}
+            onSearchAll={onSearchAll}
             store={store}
           />
         </DropdownMenu.Content>
@@ -563,15 +572,16 @@ const readyRows = (surface: HTMLElement) => {
   return ready.length > 0 ? ready : rows;
 };
 
-function DropdownStoreItems({ contentRef, filterRef, onManagedFocusSelect, store }: {
-  contentRef: RefObject<HTMLDivElement | null>;
+function DropdownStoreItems({ content, filterRef, onManagedFocusSelect, onSearchAll, store }: {
+  content: HTMLDivElement | null;
   filterRef: MutableRefObject<MenuFilter | null>;
   onManagedFocusSelect: () => void;
+  onSearchAll: DropdownProps['onSearchAll'];
   store: DropdownItemsStore;
 }) {
   const { beforeSelect, items } = useSyncExternalStore(store.subscribe, store.get);
   const long = items.filter((item) => item.label !== '-').length > MENU_FILTER_ROWS;
-  const filter = useMenuFilter({ active: long, rows: readyRows, surface: () => contentRef.current });
+  const filter = useMenuFilter({ active: long && content !== null, rows: readyRows, surface: () => content });
   useLayoutEffect(() => {
     filterRef.current = filter;
     return () => { filterRef.current = null; };
@@ -585,7 +595,16 @@ function DropdownStoreItems({ contentRef, filterRef, onManagedFocusSelect, store
     <>
       <MenuFilterLine count={found.length} filter={filter} />
       {words.length === 0 ? <DropdownItems beforeSelect={beforeSelect} items={items} onManagedFocusSelect={onManagedFocusSelect} />
-        : found.length === 0 ? <MenuFilterEmpty />
+        : found.length === 0 ? (
+          <>
+            <MenuFilterEmpty />
+            {onSearchAll ? (
+              <DropdownMenu.Item className={MENU_ROW_CLASS} onSelect={() => { onManagedFocusSelect(); onSearchAll(filter.query.trim()); }}>
+                <span className="min-w-0 truncate">{MENU_FILTER_COPY.searchAll(filter.query.trim())}</span>
+              </DropdownMenu.Item>
+            ) : null}
+          </>
+        )
           : found.map(({ item, trail }, index) => (
             <PreviewableDropdownItem
               beforeSelect={beforeSelect}

@@ -27,7 +27,6 @@ import {
   rewriteServiceWorkerVersion,
   stampServiceWorker,
   standalonePrecachePaths,
-  filesHeldBefore,
   offlinePreloadPlugin,
 } from './sw-build';
 import { runInNewContext } from 'node:vm';
@@ -766,22 +765,52 @@ describe('Vite preload integration', () => {
     if (typeof plugin.config !== 'function' || typeof plugin.generateBundle !== 'function') throw new Error('Expected build hooks');
     const config = await Reflect.apply(plugin.config, {}, [{}, { command: 'build', mode: 'production' }]);
     const resolve = config.build.modulePreload.resolveDependencies;
-    Reflect.apply(plugin.generateBundle, {}, [{}, { leaf: { type: 'chunk', fileName: 'agent-lazy/leaf.js', imports: [], dynamicImports: [], isEntry: false } }]);
+    Reflect.apply(plugin.generateBundle, {}, [{}, { leaf: { type: 'chunk', fileName: 'agent-lazy/leaf.js', imports: [], dynamicImports: [], isEntry: false, code: '' } }]);
     expect(resolve('agent-lazy/leaf.js', [], { hostType: 'js' })).toEqual(['agent-lazy/leaf.js']);
-    expect(resolve('agent-lazy/leaf.js', ['agent-lazy/leaf.js', 'assets/shared.js'], { hostType: 'js' })).toEqual(['agent-lazy/leaf.js', 'assets/shared.js']);
+    expect(resolve('agent-lazy/leaf.js', ['agent-lazy/leaf.js', 'assets/shared.js'], { hostType: 'js' })).toEqual(['agent-lazy/leaf.js']);
+    expect(resolve('agent-lazy/leaf.js', ['agent-lazy/leaf.js', 'assets/shared.js'], { hostType: 'html' })).toEqual(['agent-lazy/leaf.js', 'assets/shared.js']);
     expect(resolve('removed-css.js', [], { hostType: 'js' })).toEqual([]);
     expect(resolve('agent-lazy/leaf.js', [], { hostType: 'html' })).toEqual([]);
   });
 
-  it('leaves out only files that every page and worker running the caller has loaded already', () => {
-    const chunk = (fileName: string, imports: string[], dynamicImports: string[] = [], isEntry = false) => ({ fileName, imports, dynamicImports, isEntry });
-    const held = filesHeldBefore([
-      chunk('page.js', ['boot.js', 'core.js'], ['panel.js'], true), chunk('worker.js', ['core.js'], ['shared.js'], true),
-      chunk('boot.js', []), chunk('core.js', []), chunk('parts.js', []), chunk('panel.js', ['parts.js'], ['shared.js', 'late.js']),
-      chunk('shared.js', [], ['late.js']), chunk('late.js', ['boot.js', 'parts.js']),
-    ]);
-    expect([...held.get('panel.js')!].sort()).toEqual(['boot.js', 'core.js', 'page.js', 'panel.js', 'parts.js']);
-    expect([...held.get('shared.js')!].sort()).toEqual(['core.js', 'shared.js']);
+  it('finds every file a lazy part needs: a page in one table, a worker in the files themselves', async () => {
+    const chunk = (fileName: string, imports: string[], dynamicImports: string[] = [], facadeModuleId: string | null = null) => ({
+      type: 'chunk', fileName, imports, dynamicImports, facadeModuleId, isEntry: facadeModuleId !== null, map: { mappings: 'AAAA' },
+      code: imports.map((name) => `import{a}from"../${name}";`).join('') + 'import("../lazy/other.js");',
+    });
+    const page = chunk('assets/page.js', ['assets/boot.js'], ['lazy/panel.js', 'lazy/alone.js'], '/repo/index.html');
+    const chunks = [
+      page, chunk('assets/worker.js', [], ['lazy/panel.js'], '/repo/codec.worker.ts'), chunk('assets/boot.js', []), chunk('assets/core.js', []),
+      chunk('lazy/panel.js', ['assets/core.js', 'lazy/parts.js']), chunk('lazy/parts.js', ['assets/core.js']), chunk('lazy/alone.js', ['assets/boot.js']),
+    ];
+    const plugin = offlinePreloadPlugin();
+    if (typeof plugin.generateBundle !== 'function') throw new Error('Expected a build hook');
+    Reflect.apply(plugin.generateBundle, {}, [{}, Object.fromEntries(chunks.map((entry) => [entry.fileName, entry]))]);
+    // The panel's own import of core comes along with its parts, so it is not written.
+    expect(page.code).toMatch(/^globalThis\.gimpshopLazyFiles\("assets\/core;lazy\/panel,2;lazy\/parts,0",new URL\("\.\.\/",import\.meta\.url\)\.href\);\nimport/u);
+    expect(page.map.mappings).toBe(';AAAA');
+    expect(() => Reflect.apply(plugin.generateBundle as () => void, {}, [{}, { odd: { ...chunk('odd.js', ['lazy/parts.js']), code: '' } }])).toThrow('odd.js');
+
+    const url = (name: string) => `https://editor.test/${name}`;
+    const load = async (files: readonly string[]) => [...files].sort();
+    const refuse = (error: unknown) => Promise.reject(error);
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (from: string) => {
+      asked.push(from);
+      return new Response(chunks.find(({ fileName }) => url(fileName) === from)?.code, { headers: { 'content-type': 'text/javascript' } });
+    });
+    const needed = ['assets/core.js', 'lazy/panel.js', 'lazy/parts.js'].map(url);
+    const importLine = /\b(?:from|import)\s*"(\.{1,2}\/[^"]+\.js)"/gu;
+    try {
+      for (const scope of [undefined, {}]) {
+        vi.resetModules();
+        vi.stubGlobal('document', scope);
+        const { loadWithCachedPreload, takeLazyFileTable } = await import('@/lib/platform/swPreload');
+        if (scope) takeLazyFileTable(/"([^"]+)"/u.exec(page.code)![1], url(''));
+        await expect(loadWithCachedPreload(load, [url('lazy/panel.js')], refuse, importLine)).resolves.toEqual(needed);
+        expect(asked.splice(0).sort()).toEqual(needed);
+      }
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('never calls the preload or import on a cache miss, and permits cached and online loads', async () => {
@@ -844,7 +873,7 @@ describe('Vite preload integration', () => {
     expect(await invoke('export const normal = 1;', 'normal.ts')).toBeUndefined();
     const result = await invoke('export const __vitePreload = function(load) { return load(); }', '\0vite/preload-helper.js');
     expect(result.code).toContain('const vitePreload = function(load) { return load(); }');
-    expect(result.code).toContain("loadWithCachedPreload(() => typeof document === 'undefined' ? load() : vitePreload(load, deps, importer)");
+    expect(result.code).toContain("loadWithCachedPreload((files) => typeof document === 'undefined' ? load() : vitePreload(load, files, importer)");
     expect(result.code).toContain('(deps || []).map');
     expect(result.code).toContain("error => typeof document === 'undefined' ? Promise.reject(error) : vitePreload(() => Promise.reject(error), [], importer)");
     expect(() => invoke('changed helper', '\0vite/preload-helper.js')).toThrow('Vite preload helper changed');

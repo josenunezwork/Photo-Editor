@@ -157,9 +157,10 @@ const sheetSections = (context: ShortcutContext) => displayShortcutSections(shor
  * `context` pins the screen (Quick Look opens the sheet itself, over its own dialog); otherwise the sheet reads which
  * screen the keyboard is in at the moment it opens, so "?" lists the keys that work there.
  */
-export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
+export function ShortcutsDialog({ open, onOpenChange, onSearchAll, context: pinned }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onSearchAll?: (words: string) => void;
   context?: ShortcutContext;
 }) {
   const hubOpen = useEditorStore((state) => state.hubOpen);
@@ -387,6 +388,15 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
             action={
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {elsewhereButtons(SHORTCUT_SHEET_COPY.showElsewhere)}
+                {onSearchAll ? (
+                  <button
+                    className={EMPTY_STATE_BUTTON_CLASS}
+                    onClick={() => { onOpenChange(false); onSearchAll(shortcutSearch.trim()); }}
+                    type="button"
+                  >
+                    {SHORTCUT_SHEET_COPY.searchAll(shortcutSearch.trim())}
+                  </button>
+                ) : null}
                 <button
                   className={EMPTY_STATE_BUTTON_CLASS}
                   onClick={clearShortcutSearch}

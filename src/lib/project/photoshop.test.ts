@@ -1221,6 +1221,33 @@ describe('Photoshop PSD common-subset export', () => {
       .toEqual(['Plain', 'Warped']);
   });
 
+  it('writes a scaled, adjusted, masked layer the way it is drawn, at its place in the picture', () => {
+    const raster = createRasterLayer({ height: 8, id: 'placed', name: 'Placed', width: 8 });
+    const placed = { ...raster, size: { w: 2, h: 2 }, offset: { x: 1, y: 1 }, hasMask: true, opacity: 0.5 };
+    const document = createDocument({ height: 4, layers: [placed], name: 'Placed', width: 4 });
+    const drawnParts: (typeof document)[] = [];
+    const result = createPhotoshopDocument({
+      document,
+      readLayerPixels: () => { throw new Error('The stored pixels are not what is shown.'); },
+      drawLayer: (part) => {
+        drawnParts.push(part);
+        const drawn = pixels(part.width, part.height, 200);
+        // The mask lets half of the first pixel through.
+        for (let at = 3; at < drawn.data.length; at += 4) drawn.data[at] = part.layers[0]!.hasMask && at === 3 ? 128 : 255;
+        return drawn;
+      },
+    });
+    const [layer] = readPsd(result.data, { skipThumbnail: true, useImageData: true }).children ?? [];
+
+    expect(drawnParts.map((part) => [part.width, part.height, part.layers[0]?.opacity, part.layers[0]?.offset])).toEqual([
+      [2, 2, 1, { x: 0, y: 0 }], [2, 2, 1, { x: 0, y: 0 }],
+    ]);
+    expect(layer).toMatchObject({ left: 1, top: 1, imageData: { width: 2, height: 2 }, mask: { left: 1, top: 1 } });
+    expect(layer?.opacity).toBeCloseTo(0.5, 2);
+    expect([0, 4].map((at) => layer?.mask?.imageData?.data[at])).toEqual([128, 255]);
+    expect(warningCodes(result.warnings)).not.toContain('display-transform-not-exported');
+  });
+
   it('exports native bottom-first overlaps and nested clipping directly in PSD order', () => {
     const bottom=createRasterLayer({id:'red',name:'Red underneath',width:1,height:1});
     const top=createRasterLayer({id:'blue',name:'Blue on top',width:1,height:1,clipToBelow:true});

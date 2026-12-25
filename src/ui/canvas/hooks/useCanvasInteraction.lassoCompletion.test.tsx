@@ -23,6 +23,8 @@ import {
 } from './useCanvasInteraction';
 
 let liveInteractionRef: ReturnType<typeof useCanvasInteractionState>['interactionRef'];
+/** What going to another photo does to an open trace. */
+let leavePhoto: () => void;
 const polygonTrace = () => {
   const live = liveInteractionRef.current;
   if (live?.type !== 'lasso') throw new Error('No polygon trace');
@@ -53,6 +55,7 @@ function Canvas({ compositor = null }: { readonly compositor?: Compositor | null
   const handlers = useCanvasInteraction(ports);
   const draft = state.interaction;
   liveInteractionRef = state.interactionRef;
+  leavePhoto = handlers.closeOpenLassoTrace;
   const vertexCount = draft?.type === 'lasso' ? draft.points.length : draft?.type === 'magneticLasso' ? draft.anchors.length : 0;
   const livePathCount = draft?.type === 'magneticLasso' ? draft.livePath.length : 0;
   return (
@@ -479,6 +482,19 @@ describe('anchored lasso completion', () => {
       rafSpy.mockRestore();
       cafSpy.mockRestore();
     }
+  });
+
+  it('leaves the selection alone when the photo is left with one Magnetic Lasso anchor set', () => {
+    const { canvas } = openEditor('magneticLasso');
+    const selection = rasterizePolygon([{ x: 60, y: 60 }, { x: 90, y: 60 }, { x: 90, y: 90 }, { x: 60, y: 90 }], { width: 100, height: 100 });
+    act(() => useEditorStore.getState().setSelectionDirect(selection));
+    click(canvas, [20, 40]);
+    // The pointer goes up to the photo tabs, and the live edge follows it.
+    const trace = liveInteractionRef.current;
+    if (trace?.type !== 'magneticLasso') throw new Error('No magnetic trace');
+    liveInteractionRef.current = { ...trace, livePath: [{ x: 20, y: 40 }, { x: 35, y: 20 }, { x: 50, y: 0 }] };
+    act(() => leavePhoto());
+    expect(useEditorStore.getState().document?.selection?.data).toEqual(selection.data);
   });
 
   it('clears prior Shift add-mode when Backspace abandons the single remaining Magnetic Lasso anchor', () => {

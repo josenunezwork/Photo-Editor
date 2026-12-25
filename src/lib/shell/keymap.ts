@@ -16,6 +16,7 @@ import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selec
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
 import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
+import { commandForKey } from './commandKeys';
 import { toggleSelectionEdges } from './selectionEdges';
 import { SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
@@ -25,7 +26,7 @@ import { repeatLastFilter } from './repeatLastFilter';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
-import { redoCanvasDraft, undoCanvasDraft } from './canvasDraftUndo';
+import { canvasPathIsOpen, redoCanvasDraft, undoCanvasDraft } from './canvasDraftUndo';
 import { HUB_KEEP_WAIT, hubKeepRunning } from './agentWorkspaceLayout';
 import { toolDefinition, toolHasFamily, toolIdForKey, toolRailSlots } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
@@ -35,6 +36,7 @@ import {
   documentHistoryShortcut,
   editorKeymapAllowedInHub,
   historyChordSurvivesPopover,
+  isCommandPaletteChord,
   isCommandPaletteShortcut,
   isDocumentNavigationBoundary,
   isGridNavigationBoundary,
@@ -43,6 +45,7 @@ import {
   isStandardEditableTarget,
   shouldIgnoreGlobalEditorKeymapEvent,
 } from './shortcutBoundaries';
+import { leaveMenuForSearch } from './searchFromMenu';
 
 // The global editor keymap: one window listener and its ordered dispatch, plus the tool, layer
 // and brush key helpers it calls. The strings it publishes live in `shortcutLabels.ts`, a
@@ -109,7 +112,10 @@ interface KeymapDialogs {
   openNewLayer: () => void;
   openExport: () => void;
   openSaveAs?: () => void;
-  quickExport?: () => void;
+  /** Runs a menu command by its id, or says why it cannot run. */
+  runCommand?: (id: string) => void;
+  /** Fills with the foreground or background color and keeps the layer's transparency. */
+  fillKeepingTransparency?: (color: 'background' | 'foreground') => void;
   openMergeDown: () => void;
   openFill?: () => void;
   cutToNewLayer?: () => void;
@@ -160,7 +166,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         actions?.showToast?.(HUB_KEEP_WAIT, 'info');
         return true;
       };
-      if (isCommandPaletteShortcut(event)) {
+      if (isCommandPaletteShortcut(event) || (isCommandPaletteChord(event) && leaveMenuForSearch(event))) {
         if (refusedDuringKeep()) return;
         dialogs.toggleCommandPalette();
         event.preventDefault();
@@ -280,9 +286,25 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       }
 
       // Photoshop's two keys for Edit ▸ Fill. Shift+F5 would reload the page.
-      if (event.shiftKey && !command && !event.altKey && ['Backspace', 'Delete', 'F5'].includes(event.key)) {
-        if (hasDocument && admitEdit() && !event.repeat) dialogs.openFill?.();
-        event.preventDefault();
+      if (event.shiftKey && !(command && event.altKey) && ['Backspace', 'Delete', 'F5'].includes(event.key) && !(event.key === 'F5' && (command || event.altKey))) {
+        const fill = () => {
+          if (canvasPathIsOpen() || !admitEdit()) return;
+          if (command || event.altKey) dialogs.fillKeepingTransparency?.(command ? 'background' : 'foreground');
+          else dialogs.openFill?.();
+        };
+        if (event.key === 'F5') event.preventDefault();
+        if (hasDocument && !event.repeat) unlessCanvasTakes(event, fill);
+        return;
+      }
+
+      const menuCommand = commandForKey(event);
+      if (menuCommand) {
+        const run = () => dialogs.runCommand?.(menuCommand);
+        if (event.key !== 'Enter') event.preventDefault();
+        if (hasDocument && !event.repeat) {
+          if (event.key === 'Enter') unlessCanvasTakes(event, run);
+          else run();
+        }
         return;
       }
 
@@ -437,12 +459,9 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             return;
           }
 
-          // Cmd+Alt+Shift+E repeats the last export. `code` is checked as well because
-          // Option+E is a dead key on macOS layouts, so `key` is not reliably 'e' there.
-          if (key === 'e' || event.code === 'KeyE') {
-            if (hasDocument) {
-              dialogs.quickExport?.();
-            }
+          // Photoshop's New Layer without its dialog.
+          if (optionChordLetter(event) === 'n') {
+            if (hasDocument && !event.repeat && admitEdit()) store.addLayer();
             event.preventDefault();
             return;
           }
@@ -676,6 +695,16 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             }
             event.preventDefault();
           }
+          // Photoshop's Option+, and Option+. go to the bottom and the top layer.
+          const end = event.code === 'Comma' ? 0 : event.code === 'Period' ? -1 : null;
+          const last = end === null ? undefined : store.document?.layers.at(end);
+          if (last) {
+            if (admitEdit()) store.setActiveLayer(last.id);
+            event.preventDefault();
+          }
+        } else if (bracketDirection(event) !== null) {
+          if (store.document) extendLayerSelection(store, bracketDirection(event)!);
+          event.preventDefault();
         } else {
           const mode = blendModeForLetter(optionChordLetter(event));
           if (mode && !event.repeat && setBlendModeKey(store, mode, admitEdit)) event.preventDefault();
@@ -1006,6 +1035,25 @@ function optionChordLetter(event: Pick<KeyboardEvent, 'code' | 'key'>): string {
   if (/^[a-z]$/.test(key)) return key;
 
   return /^Key([A-Z])$/.exec(event.code)?.[1]?.toLowerCase() ?? key;
+}
+
+/**
+ * Runs once every listener has had the key. An open path takes back a point on Shift+Backspace, a picked guide goes with
+ * it, and a frame is applied on Enter; the canvas listens after the key map whenever it registers again.
+ */
+function unlessCanvasTakes(event: KeyboardEvent, run: () => void): void {
+  const claimed = event.key === 'F5' ? () => false : () => event.defaultPrevented;
+  window.setTimeout(() => { if (!claimed()) run(); }, 0);
+}
+
+/** Adds the next layer below or above the selected ones to the selection; the active layer stays the active one. */
+function extendLayerSelection(store: ReturnType<typeof useEditorStore.getState>, direction: -1 | 1): void {
+  const { document, selectedLayerIds } = store;
+  if (!document?.activeLayerId) return;
+  const ids = document.layers.map((layer) => layer.id);
+  const places = [document.activeLayerId, ...selectedLayerIds].map((id) => ids.indexOf(id)).filter((place) => place >= 0);
+  const next = ids[(direction > 0 ? Math.max(...places) : Math.min(...places)) + direction];
+  if (next) store.setLayerSelection([...new Set([document.activeLayerId, ...selectedLayerIds, next])], document.activeLayerId);
 }
 
 /** Return the id of the layer one step below (-1) or above (+1) the active layer in stack order. */

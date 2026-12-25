@@ -16,7 +16,7 @@ import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import {
   healLayerIsPlain, largestFittingHealDiameter, partFitsWhenMoved, rectOnImage, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_REDUCTION,
-  spotHealAutomaticSearchPlan, spotHealDabRect, spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect,
+  spotHealAutomaticSearchPlan, spotHealDabRect, spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceFits,
   turnedHealDabGeometry,
 } from '@/ui/canvas/lazyCanvasEditing';
 import type { SpotHealSource } from '@/tools/paint/spotHeal';
@@ -122,12 +122,6 @@ export function sampleAllLayersAction(document: EditorDocument): ToastAction | u
   };
 }
 
-/**
- * From this radius on, a source this unlike the spot's surroundings is refused: over print, a face or a product's
- * edge it would smear. Smaller dabs keep whatever they find, as they always did.
- */
-const LARGE_HEAL_RADIUS = 40;
-const LARGE_HEAL_WORST_SCORE = 10_000;
 /** The widest dabs look less far, or reading their surroundings alone would take longer than a click may. */
 const WIDEST_HEAL_REACH = 3.2;
 
@@ -172,11 +166,11 @@ export function healDabGeometry(
     searchTarget,
     reduction,
     sourceFrom: (found: SpotHealSource): HealSourcePlace | null => {
-      if (diameter / 2 >= LARGE_HEAL_RADIUS && found.score > LARGE_HEAL_WORST_SCORE) return null;
+      if (!spotHealSourceFits(found, diameter / 2)) return null;
       const at = reduction === 1 ? { x: scored.x + found.x, y: scored.y + found.y }
         : { x: center.x + (found.x - Math.round(searchTarget.x)) * reduction, y: center.y + (found.y - Math.round(searchTarget.y)) * reduction };
       const rect = spotHealDabRect({ center: at, width, height }, diameter);
-      return rect && { rect };
+      return rect && { rect, score: found.score };
     },
   } : null;
 }

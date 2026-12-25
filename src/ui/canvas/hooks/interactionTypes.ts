@@ -8,6 +8,7 @@ import type { ToolOptionsState, Viewport } from '@/model/EditorValueTypes';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
+import type { HealScratchStroke } from '@/ui/canvas/pixelOps/healScratchStroke';
 import type { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import type { Layer, TextContent } from '@/model/Layer';
@@ -102,6 +103,8 @@ export interface HealSession {
   pixels: HealStrokePixels;
   /** Document-composite pixels cached for `Sample: Merged` so consecutive dabs reuse composite tiles. */
   mergedPixels?: HealStrokePixels;
+  /** What an automatic stroke on this layer keeps so that a scratch can be healed again as one piece. */
+  scratch?: HealScratchStroke;
   /** Sampled healing: picked source minus pressed point, Fixed or Aligned, in document pixels. */
   sourceOffset: LocalPoint | null;
   /** Newest point the stroke was given, in document pixels: where a Shift-click line starts next. */

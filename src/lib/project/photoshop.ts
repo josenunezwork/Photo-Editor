@@ -4,6 +4,7 @@ import { importPhotoshopLevels, photoshopAdjustmentImportCopy } from './photosho
 import { beginPsdInflate } from './psdCompressionAdapter';
 import { photoshopExportCopy } from './photoshopCopy';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
+import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
 import {
@@ -173,6 +174,8 @@ export interface ParsedPhotoshopDocument {
 export interface PhotoshopExportOptions {
   compress?: boolean;
   document: Document;
+  /** Draws one layer as it stands in the picture. Without it, a scaled, turned or adjusted layer is written as its stored pixels. */
+  drawLayer?: DrawPhotoshopLayer;
   maxOutputBytes?: number;
   maxWorkingSetBytes?: number;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
@@ -255,6 +258,7 @@ interface ImportContext {
 interface ExportContext {
   childrenByParent: Map<string | null, Layer[]>;
   document: Document;
+  drawLayer?: DrawPhotoshopLayer;
   exportedLayerIds: Set<string>;
   numericIdByLayerId: Map<string, number>;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
@@ -1025,6 +1029,7 @@ export function parsePhotoshopBuffer(
 export function createPhotoshopDocument({
   compress = false,
   document,
+  drawLayer,
   maxOutputBytes = MAX_PHOTOSHOP_FILE_BYTES,
   maxWorkingSetBytes = MAX_PHOTOSHOP_EXPORT_WORKING_SET_BYTES,
   readLayerPixels,
@@ -1044,6 +1049,7 @@ export function createPhotoshopDocument({
     Boolean(readMaskPixels),
     Boolean(readMergedPixels),
     workingSetLimit,
+    Boolean(drawLayer),
   );
   const warnings: PhotoshopWarning[] = [];
   const numericIdByLayerId = new Map(document.layers.map((layer, index) => [layer.id, index + 1]));
@@ -1052,6 +1058,7 @@ export function createPhotoshopDocument({
   const context: ExportContext = {
     childrenByParent,
     document,
+    drawLayer,
     exportedLayerIds: new Set(),
     numericIdByLayerId,
     readLayerPixels,
@@ -1159,6 +1166,7 @@ function assertPhotoshopExportWorkingSet(
   includeMaskReadbacks: boolean,
   includeCompositeReadback: boolean,
   limit: number,
+  drawsLayers: boolean,
 ): void {
   const documentBytes = checkedRgba8BufferByteLength(
     document.width,
@@ -1178,7 +1186,7 @@ function assertPhotoshopExportWorkingSet(
       continue;
     }
 
-    const sourceSize = layerSourceSize(layer);
+    const sourceSize = (drawsLayers ? photoshopLayerFrame(document, layer) : null) ?? layerSourceSize(layer);
     const sourceBytes = checkedRgba8BufferByteLength(
       sourceSize.w,
       sourceSize.h,
@@ -2971,24 +2979,31 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       continue;
     }
 
-    const sourceSize = layerSourceSize(layer);
-    const pixels = context.readLayerPixels(layer);
+    const shown = context.drawLayer ? drawShownPhotoshopLayer(context.document, layer, context.drawLayer) : null;
+    // What is written: the layer as drawn, or as it is stored.
+    const written = shown?.layer ?? layer;
+    const sourceSize = layerSourceSize(written);
+    const pixels = shown ? shown.pixels : context.readLayerPixels(layer);
 
     if (!pixels) {
       throw new Error(`Unable to read pixels for PSD layer "${layer.name}".`);
     }
 
     const imageData = exportPixelData(pixels, sourceSize.w, sourceSize.h, `PSD layer "${layer.name}"`);
-    const left = exportedCoordinate(layer.offset.x, 'left', context.warnings, layer);
-    const top = exportedCoordinate(layer.offset.y, 'top', context.warnings, layer);
+    const left = exportedCoordinate(written.offset.x, 'left', context.warnings, layer);
+    const top = exportedCoordinate(written.offset.y, 'top', context.warnings, layer);
     const exported: PsdLayer = { ...common, imageData, left, top };
+
+    if (shown) {
+      addWarning(context.warnings, 'layer-drawn-as-shown', photoshopExportCopy.drawnAsShown, 'lossy', layer);
+    }
 
     if (isSmartObjectLayer(layer)) {
       addWarning(context.warnings, 'smart-object-rasterized-on-export', photoshopExportCopy.smartObjectRasterized, 'lossy', layer);
     }
 
     if (layer.hasMask) {
-      const maskPixels = context.readMaskPixels?.(layer) ?? null;
+      const maskPixels = (shown ? shown.mask : context.readMaskPixels?.(layer)) ?? null;
 
       if (maskPixels) {
         const maskData = exportPixelData(maskPixels, maskPixels.width, maskPixels.height, `PSD mask "${layer.name}"`);
@@ -3001,7 +3016,7 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
           positionRelativeToLayer: false,
           top,
         };
-        if (hasNonDefaultMaskProperties(layer.maskProperties)) {
+        if (hasNonDefaultMaskProperties(written.maskProperties)) {
           addWarning(
             context.warnings,
             'mask-properties-not-exported',
@@ -3016,7 +3031,7 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
     }
 
     if (layer.text) {
-      const editableText = exportPhotoshopPointText(layer);
+      const editableText = shown ? null : exportPhotoshopPointText(layer);
       if (editableText) {
         exported.text = editableText;
         addWarning(context.warnings, 'text-layout-approximated-on-export', 'Plain point text is editable in the PSD and retains its raster preview; font substitution or text redraw in another application may change its layout.', 'lossy', layer);
@@ -3029,20 +3044,20 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       addWarning(context.warnings, 'vector-rasterized-on-export', 'Editable editor vector shapes are exported only through their raster source; PSD path metadata is intentionally omitted.', 'lossy', layer);
     }
 
-    if (layer.effects.some((effect) => effect.enabled)) {
+    if (written.effects.some((effect) => effect.enabled)) {
       addWarning(context.warnings, 'adjustments-not-exported', 'Non-destructive editor effects are not written as Photoshop adjustments.', 'lossy', layer);
     }
 
 
     if (
-      Math.abs(layer.rotation) > 1e-6
-      || Math.abs(layer.size.w - sourceSize.w) > 1e-6
-      || Math.abs(layer.size.h - sourceSize.h) > 1e-6
+      Math.abs(written.rotation) > 1e-6
+      || Math.abs(written.size.w - sourceSize.w) > 1e-6
+      || Math.abs(written.size.h - sourceSize.h) > 1e-6
     ) {
       addWarning(context.warnings, 'display-transform-not-exported', 'Non-destructive scale or rotation has no common raster-layer PSD representation; source pixels and position were exported without that transform.', 'lossy', layer);
     }
 
-    if (layer.quad) {
+    if (written.quad) {
       addWarning(context.warnings, 'perspective-not-exported', 'A non-destructive perspective transform has no raster-layer PSD representation; the flattened composite stays correct but the warp is no longer editable.', 'lossy', layer);
     }
 
@@ -3054,33 +3069,6 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
 }
 
 // ── 8. Pixel and Document Metadata ────────────────────────────────────────────
-
-function hasNonDefaultMaskProperties(maskProperties: Layer['maskProperties']): boolean {
-  if (!maskProperties) {
-    return false;
-  }
-
-  if (maskProperties.inverted === true) {
-    return true;
-  }
-
-  if (typeof maskProperties.feather === 'number' && Number.isFinite(maskProperties.feather) && maskProperties.feather > 1e-6) {
-    return true;
-  }
-
-  if (typeof maskProperties.density === 'number' && Number.isFinite(maskProperties.density) && maskProperties.density < 1 - 1e-6) {
-    return true;
-  }
-
-  const offset = maskProperties.offset;
-  return Boolean(
-    offset
-    && (
-      (Number.isFinite(offset.x) && Math.abs(offset.x) > 1e-6)
-      || (Number.isFinite(offset.y) && Math.abs(offset.y) > 1e-6)
-    ),
-  );
-}
 
 function exportPixelData(
   pixels: ReadbackPixels,

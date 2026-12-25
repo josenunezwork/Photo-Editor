@@ -7,8 +7,9 @@ import { createMatchColorCube, type ColorImage } from '@/lib/matchColor';
 import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
 import { createId } from '@/model/Layer';
 import { createLutAsset, type LutAsset } from '@/model/LutAsset';
+import { useEditorStore } from '@/state/editorStore';
 import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
-import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
+import { sampleSeenThroughMask, type MatchColorReference, type MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { Dialog, DraftNumberInput, Select, Slider } from '@/ui/primitives';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
@@ -93,7 +94,9 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
   const [sourceKey, setSourceKey] = useState(() => (
     review.references.length === 1 ? review.references[0]?.key ?? '' : ''
   ));
-  const [strength, setStrength] = useState(100);
+  // A full match paints a cut-out product in the room's colors; half keeps it recognisable.
+  const startStrength = review.target.hasMask && review.target.maskEnabled ? 50 : 100;
+  const [strength, setStrength] = useState(startStrength);
   const [loaded, setLoaded] = useState<LoadedMatch | null>(null);
   const [shown, setShown] = useState<{ asset: LutAsset; strength: number } | null>(null);
   const [feedback, setFeedback] = useState('');
@@ -116,20 +119,25 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
     void (async () => {
       try {
         const samples = await sample(review, selected, abort.signal);
+        const { resourceBridge } = useEditorStore.getState();
+        const [target, reference] = samples ? await Promise.all([
+          sampleSeenThroughMask(samples.target, review.target, resourceBridge, abort.signal),
+          selected.kind === 'layer' ? sampleSeenThroughMask(samples.reference, selected.layer, resourceBridge, abort.signal) : samples.reference,
+        ]) : [null, null];
         if (abort.signal.aborted) return;
-        if (!samples) {
+        if (!target || !reference) {
           setFeedback(COPY.unavailable);
           return;
         }
-        const cube = createMatchColorCube(samples.target, samples.reference, COPY.assetTitle(selected.name));
+        const cube = createMatchColorCube(target, reference, COPY.assetTitle(selected.name));
         const nextAsset = await createLutAsset(createId('match-lut'), cube);
         if (abort.signal.aborted) return;
         setFeedback('');
         setLoaded({
           reference: selected,
           asset: nextAsset,
-          targetSwatches: extractColorSwatches(samples.target),
-          referenceSwatches: extractColorSwatches(samples.reference),
+          targetSwatches: extractColorSwatches(target),
+          referenceSwatches: extractColorSwatches(reference),
         });
       } catch {
         if (!abort.signal.aborted) setFeedback(COPY.unavailable);
@@ -187,7 +195,8 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
         affectedEffectNodeIds: [node.id],
         presentation: {
           previewAtViewport: true,
-          visualLabel: COPY.history,
+          // No pill over the photo: its coral spark is Ask's, and this dialog already says what is shown.
+          visualLabel: '',
           announceShown: COPY.previewShown,
           announceCleared: '',
         },
@@ -220,7 +229,9 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
   const statusText = feedback || keepReason;
   const isErrorFeedback = feedback === COPY.unavailable || feedback === COPY.changed || feedback === COPY.occupied;
   const hasSwatches = Boolean(activeLoaded && activeLoaded.targetSwatches.length > 0 && activeLoaded.referenceSwatches.length > 0);
-  const targetLabel = review.source?.name?.trim() || review.target?.name?.trim() || 'This photo';
+  // With more than one layer the photo's name would not say which of them changes.
+  const [photoName, layerName] = [review.source?.name?.trim(), review.target?.name?.trim()];
+  const targetLabel = (review.source?.layers.length > 1 ? layerName || photoName : photoName || layerName) || 'This photo';
 
   function changeStrength(next: number) {
     if (next === strength) return;
@@ -255,7 +266,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
       onOpenChange={open => { if (!open) close(); }}
       footer={
         <>
-          <button aria-disabled={strength === 100 || undefined} className={DIALOG_RESET_BUTTON_CLASS} onClick={() => changeStrength(100)} type="button">{COPY.reset}</button>
+          <button aria-disabled={strength === startStrength || undefined} className={DIALOG_RESET_BUTTON_CLASS} onClick={() => changeStrength(startStrength)} type="button">{COPY.reset}</button>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{COPY.cancel}</button>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!canKeep} aria-describedby={keepReason ? KEEP_REASON_ID : undefined} onClick={keepMatch} type="button">{COPY.keep}</button>
         </>
@@ -349,11 +360,11 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
           <Slider
             disabled={!asset}
             label={COPY.strength}
-            defaultValue={100}
+            defaultValue={startStrength}
             max={100}
             min={0}
             onChange={changeStrength}
-            onThumbDoubleClick={() => changeStrength(100)}
+            onThumbDoubleClick={() => changeStrength(startStrength)}
             value={strength}
             valueText={`${strength}%`}
           />

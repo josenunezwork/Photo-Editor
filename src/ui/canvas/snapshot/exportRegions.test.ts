@@ -273,7 +273,7 @@ describe('document and selection export scopes', () => {
 });
 
 describe('active-layer export scope', () => {
-  it('isolates, unclamps, and re-roots one raster layer before cropping to opaque pixels', () => {
+  it('isolates, shows, unclamps, and re-roots one hidden raster layer before cropping to opaque pixels', () => {
     const parent = createGroupLayer({ id: 'parent', name: 'Parent', width: 3, height: 2 });
     const clippingBase = createRasterLayer({
       id: 'clipping-base',
@@ -289,6 +289,7 @@ describe('active-layer export scope', () => {
       height: 2,
       parentId: parent.id,
       clipToBelow: true,
+      visible: false,
     });
     const unrelated = createRasterLayer({ id: 'unrelated', name: 'Unrelated', width: 3, height: 2 });
     const selection = selectionWith(3, 2, { 0: 1 });
@@ -336,7 +337,7 @@ describe('active-layer export scope', () => {
     expect(isolated).toBeDefined();
     if (!isolated) return;
     expect(isolated.layers.map((layer) => layer.id)).toEqual([active.id]);
-    expect(isolated.layers[0]).toMatchObject({ id: active.id, clipToBelow: false, parentId: null });
+    expect(isolated.layers[0]).toMatchObject({ id: active.id, clipToBelow: false, parentId: null, visible: true });
     expect(isolated.activeLayerId).toBe(active.id);
     expect(isolated.selection).toBeNull();
     expect(isolated.revision).toBe(document.revision + 1_000_013);

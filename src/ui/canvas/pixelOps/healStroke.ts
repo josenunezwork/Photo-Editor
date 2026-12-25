@@ -57,16 +57,25 @@ function postHealDab(run: () => void): void {
   channel.port2.postMessage(null);
 }
 
+/** One dab, stopping wherever the page may draw before it goes on. `stopped`: the layer can no longer be healed. */
+export type HealDab = Generator<void, 'done' | 'refused' | 'stopped'>;
+
 /** Each dab reads the previous dab's live pixels. Yield between them so input and painting can run. */
 export class HealStrokeDabs {
   private points: HealPoint[] = [];
   private next = 0;
   private started = false;
+  /** A large dab that is still under way: it is done in several tasks. */
+  private current: HealDab | null = null;
+  private currentIsPress = false;
   private closed = false;
   private complete: (() => void) | null = null;
+  private again: ((signal: AbortSignal) => Promise<void> | null) | null = null;
+  /** Set while `again` works on a stroke whose dabs are all done. */
+  private working: AbortController | null = null;
 
   constructor(
-    private readonly apply: (point: HealPoint) => void,
+    private readonly apply: (point: HealPoint) => HealDab | void,
     private readonly rollback: () => void,
     private readonly post = postHealDab,
   ) {}
@@ -75,39 +84,71 @@ export class HealStrokeDabs {
   get first(): boolean { return !this.started; }
 
   get pending(): boolean {
-    return this.next < this.points.length;
+    return this.current !== null || this.next < this.points.length;
+  }
+
+  /** Starts the dab under the press at once and returns how it ended, or null when the rest of it follows in later tasks. */
+  press(dab: HealDab): 'done' | 'refused' | 'stopped' | null {
+    const step = dab.next();
+    if (step.done) return step.value;
+    this.current = dab;
+    this.currentIsPress = true;
+    this.post(this.run);
+    return null;
   }
 
   append(point: HealPoint): void {
     if (this.closed || this.complete) return;
     this.started = true;
     this.points.push(point);
-    if (this.points.length === 1) this.post(this.run);
+    if (this.points.length === 1 && !this.current) this.post(this.run);
   }
 
-  release(complete: () => void): void {
+  /**
+   * `again` may go over the finished stroke once more before it is published; null when the dabs stand as they are.
+   * If it fails, the whole stroke is taken back. Whoever cannot wait for it gets the stroke as the dabs left it.
+   */
+  release(complete: () => void, again?: (signal: AbortSignal) => Promise<void> | null): void {
     if (this.closed || this.complete) return;
     this.complete = complete;
+    this.again = again ?? null;
     if (!this.pending) this.finish();
   }
 
   /** History and a new press must see the previous released gesture settled first. */
   settleSync(): void {
     if (!this.complete) return;
-    while (this.pending) this.applyNext();
-    this.finish();
+    this.again = null;
+    while (this.pending) this.advance();
+    if (this.closed) return;
+    this.publish();
   }
 
   cancel(): void {
     this.closed = true;
+    this.working?.abort();
+    this.working = null;
+    this.again = null;
     this.points = [];
     this.next = 0;
+    this.current = null;
     this.complete = null;
   }
 
-  private applyNext(): void {
+  private advance(): void {
     try {
-      this.apply(this.points[this.next++]!);
+      if (!this.current) {
+        this.currentIsPress = false;
+        this.current = this.apply(this.points[this.next++]!) ?? null;
+        if (!this.current) return;
+      }
+      const step = this.current.next();
+      if (!step.done || this.closed) return;
+      this.current = null;
+      if (this.currentIsPress && step.value === 'stopped') {
+        this.cancel();
+        this.rollback();
+      }
     } catch (error) {
       this.cancel();
       this.rollback();
@@ -117,20 +158,35 @@ export class HealStrokeDabs {
 
   private readonly run = () => {
     if (!this.pending) return;
-    this.applyNext();
+    this.advance();
+    if (this.closed) return;
     if (this.pending) this.post(this.run);
     else this.finish();
   };
 
   private finish(): void {
-    const complete = this.complete;
-    if (complete) {
-      this.cancel();
-      complete();
-    } else {
+    if (!this.complete) {
       this.points = [];
       this.next = 0;
+      return;
     }
+    const working = new AbortController();
+    const work = this.again?.(working.signal);
+    if (!work) { this.publish(); return; }
+    this.working = working;
+    work.then(() => {
+      if (!working.signal.aborted) this.publish();
+    }, () => {
+      if (working.signal.aborted) return;
+      this.cancel();
+      this.rollback();
+    });
+  }
+
+  private publish(): void {
+    const complete = this.complete;
+    this.cancel();
+    complete?.();
   }
 }
 

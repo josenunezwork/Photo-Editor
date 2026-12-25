@@ -178,6 +178,8 @@ export interface LayerRowMetaTextOptions {
    * `false` to keep the words.
    */
   omitIconWords?: boolean;
+  /** The name printed above the line: an adjustment's kind is left out when the name is that very word. */
+  sayUnlessNamed?: string;
   /**
    * Return '' for a layer with nothing unusual to say, instead of naming its blend mode, so the Layers row can leave
    * the line out. The status bar always prints a value and does not pass this.
@@ -229,7 +231,9 @@ export function layerRowMetaText(
     if (layer.type === 'adjustment') {
       // The row names which adjustment it is; dialogs, the tooltip and the
       // status bar's type label keep "Adjustment layer".
-      parts.push((omitDefaults ? adjustmentRowName(layer) : null) ?? 'Adjustment');
+      const adjustment = (omitDefaults ? adjustmentRowName(layer) : null) ?? 'Adjustment';
+      // "Curves" or "Curves 2" says it already.
+      if (options?.sayUnlessNamed?.replace(/ \d+$/, '') !== adjustment) parts.push(adjustment);
 
       if (layer.adjustmentScope === 'group') {
         parts.push('Parent group');

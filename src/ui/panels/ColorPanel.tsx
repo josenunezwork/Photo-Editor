@@ -1,6 +1,7 @@
-import { forwardRef, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
+import { createContext, forwardRef, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { clsx } from 'clsx';
+import { useShallow } from 'zustand/react/shallow';
 import { ArrowLeftRight, MoreHorizontal, Pin, RefreshCw, X } from 'lucide-react';
 import { ColorsFromPhoto, Harmony, SaveColor } from '@/ui/icons/glyphs/correct';
 import { Tints } from '@/ui/icons/glyphs/color';
@@ -10,7 +11,7 @@ import { Contrast } from '@/ui/icons/moreIcons';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Pipette } from '@/ui/icons/toolIcons';
 
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions, useInlineTextScope } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
 import { maskInkColor, maskPaintActive, paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
@@ -36,6 +37,7 @@ import {
   unitFromOffset,
 } from '@/lib/color/colorPickerControls';
 import { colorToneSwatches } from '@/lib/color/colorTones';
+import { useSavedColorNames } from '@/lib/shell/savedColorNames';
 import { clearTriedColor, tryColor, useTriedColor } from '@/lib/shell/triedColor';
 import type { ColorSamplerDocumentContext, ColorSamplerReadout, PinnedColorSampler } from '@/lib/color/colorSamplers';
 import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
@@ -70,6 +72,8 @@ import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '
 import { isPartialColorText, parseColorText } from '@/lib/color/colorText';
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
+import { carrySwatch, colorSelected, layersASwatchColors, swatchHint, useMarkedInContentField } from '@/ui/panels/color/colorSelectedLayers';
+import { SavedColorName } from '@/ui/panels/color/SavedColorName';
 import { SampleColorActions } from '@/ui/panels/color/SampleColorActions';
 import { CapturedColorComparisonLauncher } from '@/ui/panels/color/CapturedColorComparisonLauncher';
 import { PALETTE_REVIEW_COPY, paletteOutcomeMessage, pickerCaptureDescription } from '@/ui/panels/color/paletteReviewCopy';
@@ -208,6 +212,17 @@ function ColorPanelBody() {
   const resetColors = useEditorStore((state) => state.resetColors);
   const activeColor = activeColorTarget === 'foreground' ? foregroundColor : backgroundColor;
   const setActiveColor = activeColorTarget === 'foreground' ? setForegroundColor : setBackgroundColor;
+  const swatchLayers = useEditorStore(useShallow(layersASwatchColors));
+  const markedInField = useMarkedInContentField(swatchLayers);
+  const wordsMarked = Boolean(useInlineTextScope()?.range) || markedInField;
+  const swatchUse = useMemo<SwatchUse>(() => ({
+    drag: (color) => carrySwatch(color, actions), hint: swatchHint(swatchLayers, activeColorTarget, wordsMarked),
+  }), [actions, activeColorTarget, swatchLayers, wordsMarked]);
+  // A swatch also colors the selected text and shapes; the color field, the sliders and the hex stay the paint's own.
+  const pressSwatch = (color: string) => {
+    if (activeColorTarget === 'foreground') colorSelected(color, actions);
+    setActiveColor(color);
+  };
   const parsedHexDraft = parseColorText(hexDraft);
   const hexInvalid = hexDraft.trim().length > 0 && parsedHexDraft === null && (hexTried || !isPartialColorText(hexDraft));
   const hsv = effectiveColorEntryHsv(activeColor, colorEntry.hints[activeColorTarget]);
@@ -574,18 +589,18 @@ function ColorPanelBody() {
       onCopy={() => void copyRecentPalette()}
       onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
       onSaveAll={saveRecentPalette}
-      onSelect={setActiveColor}
+      onSelect={pressSwatch}
       target={activeColorTarget}
     />
   );
   const swatchGrid = (
-    <>
+    <SwatchUseContext.Provider value={swatchUse}>
       {documentColors.length > 0 ? (
         <ColorSwatchGrid
           activeColor={activeColor}
           colors={documentColors}
           label={colorPickerCopy.document}
-          onSelect={setActiveColor}
+          onSelect={pressSwatch}
           sourceLabel={() => 'photo color'}
           target={activeColorTarget}
         />
@@ -595,7 +610,7 @@ function ColorPanelBody() {
         activeColor={activeColor}
         colors={COLOR_SWATCHES}
         label="Swatches"
-        onSelect={setActiveColor}
+        onSelect={pressSwatch}
         target={activeColorTarget}
       />
       {brandColors.length > 0 ? (
@@ -603,12 +618,12 @@ function ColorPanelBody() {
           activeColor={activeColor}
           colors={brandColors.map((color) => color.hex)}
           label={colorPickerCopy.brandKits}
-          onSelect={setActiveColor}
+          onSelect={pressSwatch}
           sourceLabel={(color) => (brandColors.find((entry) => entry.hex === color)?.kit ?? '') + ' color'}
           target={activeColorTarget}
         />
       ) : null}
-    </>
+    </SwatchUseContext.Provider>
   );
   const paletteOutcome = (
     <p aria-live="polite" aria-atomic="true"
@@ -618,7 +633,7 @@ function ColorPanelBody() {
     </p>
   );
   const paletteSections = (
-    <>
+    <SwatchUseContext.Provider value={swatchUse}>
       <SavedColorGrid
         activeColor={activeColor}
         canExtract={hasDocument && extractedPalette.available}
@@ -630,8 +645,9 @@ function ColorPanelBody() {
         onDelete={removeSavedColor}
         onExtract={extractedPalette.controller.open}
         onMove={moveSavedColor}
+        onNameUnsaved={() => actions?.showToast('This browser did not store the name. It lasts until the tab closes.', 'error')}
         onPaste={() => void pasteSavedPalette()}
-        onSelect={setActiveColor}
+        onSelect={pressSwatch}
         onSort={sortSavedPalette}
         onUndo={undoSavedPalette}
         target={activeColorTarget}
@@ -643,10 +659,10 @@ function ColorPanelBody() {
         onCopyAll={(kind, colors) => void copyGeneratedPalette(kind, colors)}
         onCopyCssTokens={(kind, colors) => void copyGeneratedPaletteCssTokens(kind, colors)}
         onSaveAll={saveGeneratedPalette}
-        onSelect={setActiveColor}
+        onSelect={pressSwatch}
         target={activeColorTarget}
       />
-    </>
+    </SwatchUseContext.Provider>
   );
 
   const targetChips = <ColorTargetChips active={activeColorTarget} backgroundColor={backgroundColor} foregroundColor={foregroundColor} onSelect={selectColorTarget} />;
@@ -1632,6 +1648,7 @@ function SavedColorGrid({
   onDelete,
   onExtract,
   onMove,
+  onNameUnsaved,
   onPaste,
   onSelect,
   onSort,
@@ -1649,6 +1666,7 @@ function SavedColorGrid({
   onDelete: (color: string) => { evicted: readonly string[] };
   onExtract: (element: HTMLButtonElement) => void;
   onMove: (color: string, index: number) => boolean;
+  onNameUnsaved: () => void;
   onPaste: () => void;
   onSelect: (color: string) => void;
   onSort: () => void;
@@ -1656,6 +1674,7 @@ function SavedColorGrid({
   target: ColorTarget;
   undoAvailable: boolean;
 }) {
+  const names = useSavedColorNames();
   const undoButtonRef = useRef<HTMLButtonElement>(null);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const removeButtonRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -1831,7 +1850,7 @@ function SavedColorGrid({
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color, index) => {
-            const swatchLabel = colorSwatchLabel('saved color', color, target);
+            const swatchLabel = colorSwatchLabel('saved color' + (names[color] ? ' ' + names[color] : ''), color, target);
             const isRoving = color === roving.rovingKey;
 
             return (
@@ -1847,12 +1866,7 @@ function SavedColorGrid({
                   event.dataTransfer.dropEffect = 'move';
                   setDropOn(color);
                 }}
-                onDragStart={(event) => {
-                  event.dataTransfer.effectAllowed = 'move';
-                  // A private type: no other drop target in the editor may take a swatch for a file or a layer.
-                  event.dataTransfer.setData('application/x-gimpshop-swatch', color);
-                  setDragged(color);
-                }}
+                onDragStart={() => setDragged(color)}
                 onDrop={(event) => {
                   if (dragged === null) return;
                   event.preventDefault();
@@ -1860,7 +1874,7 @@ function SavedColorGrid({
                   endSwatchDrag();
                 }}
               >
-                <SwatchTooltip activeColor={activeColor} color={color}>
+                <SwatchTooltip activeColor={activeColor} color={color} name={names[color]}>
                   <ColorSwatch
                     active={color === activeColor}
                     color={color}
@@ -1922,6 +1936,7 @@ function SavedColorGrid({
         <p className="text-[11px] leading-4 text-muted">{SAVED_PALETTE_EMPTY}</p>
       )}
       <span className="sr-only" id={moveHintId}>{SAVED_PALETTE_MOVE_COPY.hint}</span>
+      {activeSaved ? <SavedColorName color={activeColor} key={activeColor} onUnsaved={onNameUnsaved} /> : null}
       <span aria-live="polite" className="sr-only">{moveNotice}</span>
     </div>
   );
@@ -2043,17 +2058,23 @@ function ColorSetMenu({ items, label }: { items: DropdownItem[]; label: string }
   );
 }
 
+interface SwatchUse { readonly drag: (color: string) => void; readonly hint: string }
+/** What a press on a swatch does now, and where a drag of one may land. */
+const SwatchUseContext = createContext<SwatchUse | null>(null);
+
 /** Names a swatch and lays it beside the color it would replace, which may be scrolled out of sight. */
-function SwatchTooltip({ activeColor, children, color }: { activeColor: string; children: ReactElement; color: string }) {
+function SwatchTooltip({ activeColor, children, color, name }: { activeColor: string; children: ReactElement; color: string; name?: string }) {
+  const use = useContext(SwatchUseContext);
   return (
     <Tooltip
+      detail={use?.hint}
       content={(
         <span className="flex items-center gap-1.5">
           <span aria-hidden="true" className="flex h-3.5 w-7 shrink-0 overflow-hidden rounded-sm shadow-[0_0_0_1px_var(--control-edge)]">
             <span className="flex-1" style={{ backgroundColor: activeColor }} />
             <span className="flex-1" style={{ backgroundColor: color }} />
           </span>
-          <span className="font-medium">{colorName(color)}</span>
+          <span className="font-medium">{name ?? colorName(color)}</span>
           <span className="numeric text-secondary">{color.toUpperCase()}</span>
         </span>
       )}
@@ -2077,6 +2098,7 @@ const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function Col
   { active, 'aria-describedby': tooltipId, color, describedBy, label, onClick, onSelect, ...trigger },
   ref,
 ) {
+  const use = useContext(SwatchUseContext);
   return (
     <button
       {...trigger}
@@ -2088,6 +2110,13 @@ const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function Col
         active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-[var(--control-edge)] hover:shadow-[0_0_0_1px_var(--border-control)]',
       )}
       data-try-color={color}
+      draggable={use !== null}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = 'copyMove';
+        // A private type: no other drop target in the editor may take a swatch for a file or a layer.
+        event.dataTransfer.setData('application/x-gimpshop-swatch', color);
+        use?.drag(color);
+      }}
       onClick={(event) => { onClick?.(event); onSelect(); }}
       ref={ref}
       style={{ backgroundColor: color }}

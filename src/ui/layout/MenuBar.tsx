@@ -155,6 +155,7 @@ import { closeLayerUngroupQuestion, ungroupOrAsk, useLayerUngroupQuestion } from
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
 import { usePaletteFocusReturn } from './menuBar/usePaletteFocusReturn';
+import { keepWordsForSearch } from '@/lib/shell/searchFromMenu';
 import { usePaletteHeadStart } from './menuBar/usePaletteHeadStart';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
@@ -197,6 +198,8 @@ import { menuCommandTitle, menuLeafPaletteId } from './menuBar/menuCommandTitle'
 import { selectMenu } from './menuBar/selectMenu';
 import { viewMenu } from './menuBar/viewMenu';
 import { cutSelectionToLayer, FillDialogMount, openFillDialog, withSelectionEdges } from './fillAndCut';
+import { fillKeepingTransparency } from './fillKeepingTransparency';
+import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { windowMenu } from './menuBar/windowMenu';
 import { filterMenu } from './menuBar/filterMenu';
@@ -487,6 +490,7 @@ export function MenuBar() {
   const [hasCustomProSplit, setHasCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const paletteTypedAhead = usePaletteHeadStart(commandPaletteOpen);
+  const searchAllCommands = useCallback((words: string) => { keepWordsForSearch(words); setCommandPaletteOpen(true); }, []);
   const { visit: openDocumentsVisit, showOpenDocuments, closeOpenDocuments,
     loadFailed: openDocumentsLoadFailed, failOpenDocumentsLoad, dismissOpenDocumentsLoadFailure } = useOpenDocumentsLauncher();
   const commandPaletteSearchRef = useRef<CommandPaletteSearchSnapshot | null>(null);
@@ -1734,7 +1738,12 @@ export function MenuBar() {
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
       openSaveAs: openSaveAsDialog,
-      quickExport: () => { void quickExportLast(); },
+      runCommand: (id: string) => {
+        const command = commandRegistry.getCommands().find((entry) => entry.id === id);
+        if (command?.enabled) void Promise.resolve(command.run()).catch(() => undefined);
+        else if (command?.disabledReason) actions?.showToast(command.disabledReason, 'info');
+      },
+      fillKeepingTransparency: (color: 'background' | 'foreground') => { void fillKeepingTransparency(color, actions?.showToast); },
       openMergeDown: mergeDownOrSelection,
       openFill: () => openFillDialog(actions?.showToast),
       cutToNewLayer: () => cutSelectionToLayer(actions?.showToast),
@@ -1751,7 +1760,7 @@ export function MenuBar() {
         else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
       },
     }),
-    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, openSaveAsDialog, quickExportLast, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, openSaveAsDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -1945,7 +1954,7 @@ export function MenuBar() {
         : !activeLayer
         ? 'Select a layer first'
         : !activeLayer.clipToBelow && !activeLayerCanClip
-          ? 'Place the layer above a raster layer or group first'
+          ? 'Needs a pixel layer or group below it'
           : undefined,
       label: activeLayer?.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
       shortcut: SHORTCUTS.toggleClippingMask,
@@ -2730,7 +2739,8 @@ export function MenuBar() {
     ];
 
     const withMenuMetadata = (menuLabel: string, items: DropdownItem[]): DropdownItem[] => mapDropdownItems(items, (row) => {
-        const item = foldRefusedSubmenu(row);
+        const folded = foldRefusedSubmenu(row);
+        const item = folded.shortcut || !folded.onSelect ? folded : { ...folded, shortcut: commandKeyLabel(menuLeafPaletteId(menuLabel, folded)) };
         /*
          * Record the menu's trigger at OPEN INTENT, before Radix closes the menu.
          *
@@ -3250,6 +3260,7 @@ export function MenuBar() {
                 label={menu.label}
                 onHorizontalExit={handleMenuHorizontalExit}
                 onOpenChange={handleMenuOpenChange}
+                onSearchAll={searchAllCommands}
                 onTriggerFocus={handleMenuTriggerFocus}
                 onTriggerKeyDown={handleMenuTriggerKeyDown}
                 onTriggerPointerEnter={handleMenuTriggerPointerEnter}
@@ -3452,7 +3463,7 @@ export function MenuBar() {
             replacesOpenedFile={hasOpenedProjectFile}
             copyReason={detachedProjectName ? PROJECT_LINKED_COPY.photoRemoved(detachedProjectName) : undefined}
           />
-          <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
+          <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} onSearchAll={searchAllCommands} />
         </SeparateSuspense>
       ) : null}
       {badgePanelOpen || badgePanelMounted ? <BadgePanel onOpenChange={useBadgePanelStore.getState().setOpen} open={badgePanelOpen && hasDocument} /> : null}

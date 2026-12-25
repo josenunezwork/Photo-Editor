@@ -1,5 +1,20 @@
 export const PROJECT_GRID_VIEW_STORAGE_PREFIX = 'gimpshop.projectGrid.v1:';
 
+/** Up to here only the page's head has moved away (stage row, status band, half a row of photos): nobody scrolled to a place. */
+const HEAD_ONLY_SCROLL = 240;
+/** The project last left by opening one of its photos. In memory only: a new visit to the app starts without it. */
+let leftForPhoto: string | null = null;
+
+export function rememberLeftForPhoto(projectId: string | null): void {
+  leftForPhoto = projectId;
+}
+
+/** Back from a photo the page stands exactly where it was; on any other arrival a small scroll does not hide its head. */
+export function arrivalScrollTop(projectId: string, saved: unknown): number {
+  if (typeof saved !== 'number' || !Number.isFinite(saved)) return 0;
+  return leftForPhoto !== projectId && saved < HEAD_ONLY_SCROLL ? 0 : Math.max(0, saved);
+}
+
 /**
  * Boot-safe read of the saved grid scroll offset without importing the full
  * project grid query or library models into the startup bundle.
@@ -8,8 +23,7 @@ export function readProjectGridScrollTop(projectId: string): number {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(PROJECT_GRID_VIEW_STORAGE_PREFIX + projectId) ?? 'null');
     if (!value || typeof value !== 'object') return 0;
-    const saved = (value as Record<string, unknown>).scrollTop;
-    return typeof saved === 'number' && Number.isFinite(saved) ? Math.max(0, saved) : 0;
+    return arrivalScrollTop(projectId, (value as Record<string, unknown>).scrollTop);
   } catch {
     return 0;
   }

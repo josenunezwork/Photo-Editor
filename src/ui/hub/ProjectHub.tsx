@@ -30,6 +30,7 @@ import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projec
 import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultGroup, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchRecent, type HubSearchResult } from '@/lib/library/hubSearch';
+import { isPhotoSavedAlone } from '@/lib/library/photoSavedAlone';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { askSetKeepFocusOwed } from '@/ui/projects/askSetKeepFocus';
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
@@ -808,7 +809,9 @@ export function ProjectHub(props: ProjectHubProps) {
     if (useLibraryStore.getState().hubSection === 'recents') desktopRailRefs.current.get('recents')?.focus({ preventScroll: true });
   };
 
-  const ownProjects = useStartRecentProjects();
+  const recentProjects = useStartRecentProjects();
+  const ownProjects = useMemo(() => recentProjects.filter(project => !isPhotoSavedAlone(project) || !ownRecents.some(work =>
+    (work.kind === 'photo' ? work.project.id : work.kind === 'unsaved' ? work.photo?.projectId : null) === project.id)), [ownRecents, recentProjects]);
   const showAllProjects = () => {
     selectHubProject(null);
     navigate('projects');
