@@ -7613,6 +7613,7 @@ export function CanvasView() {
       copyShownPhoto: () => (compositorRef.current?.isContextLost() === false ? copyShownPhoto(canvasRef, dirtyRef, renderNowRef.current) : null),
       drawPhotoPart: async (document, asked, scale, isWanted) => (await import('./photoVersionPictures')).drawPhotoPart(otherPhotoPorts, document, asked, scale, () => isWanted() && !sourceDocumentEditIsActive()),
       drawPhotoVersions: async (versions, longEdge) => (await import('./photoVersionPictures')).drawPhotoVersions(otherPhotoPorts, versions, longEdge),
+      measurePhoto: async (photo, work) => (await import('./photoVersionPictures')).measurePhoto(otherPhotoPorts, photo, work),
       refreshTabPictures: async (tabIds) => (await import('./photoVersionPictures')).refreshTabPictures(otherPhotoPorts, tabIds),
       previewAskSetLook: async (document, look, mode) => {
         const renderer = compositorRef.current;

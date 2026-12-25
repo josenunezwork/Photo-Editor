@@ -8,7 +8,7 @@ import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest } from '@/mo
 import type { CopiedAdjustment, CopiedAdjustments, PhotoBoundReason } from '@/state/adjustmentClipboardStore';
 import { insertionIndexAboveActive } from '@/state/layerStateHelpers';
 import { fittedStepLabels } from './fittedSteps';
-import { measuredOnPhotoLabel } from './measuredOnPhoto';
+import { measurementOf } from './measuredOnPhoto';
 
 /** The parts of an edit a person can leave out of a paste, in the order they are listed. */
 export type AdjustmentPart = 'light' | 'color' | 'sharpness' | 'effects';
@@ -63,11 +63,12 @@ function copyLayer(document: Document, layer: Layer): CopiedAdjustment[] {
   const { blendIf, blendMode, clipToBelow, id, name, opacity } = layer;
   const isMasked = layer.type === 'adjustment' && layer.hasMask && layer.maskEnabled;
   return layer.effects.filter((node) => node.enabled && hasOp(node.type) && !opFindsItsArea(node.type)).map((node) => {
-    const measured = measuredOnPhotoLabel(node);
+    const measured = measurementOf(node);
     const bound: PhotoBoundReason | null = node.area ? 'area' : isMasked ? 'mask' : measured ? 'measured' : isPlacedByHand(node) ? 'placed' : null;
     const lut = typeof node.params.assetId === 'string' ? document.lutAssets[node.params.assetId] : undefined;
     return {
-      node: withoutAdjustmentArea(node), label: measured ?? opDisplayLabel(node.type), bound,
+      node: withoutAdjustmentArea(node), label: measured?.label ?? opDisplayLabel(node.type), bound,
+      ...(bound === 'measured' && measured?.command ? { measuredBy: measured.command } : {}),
       layer: layer.type === 'adjustment' ? { id, name, opacity, blendMode, clipToBelow, ...(blendIf ? { blendIf } : {}) } : null,
       ...(lut ? { lut } : {}),
     };
@@ -104,7 +105,8 @@ function isEarlierPaste(layer: Layer, pasted: Layer): boolean {
 }
 
 export type AdjustmentsPasted =
-  | { readonly ok: true; readonly document: Document }
+  /** `nodes`: each item as it stands in the document. */
+  | { readonly ok: true; readonly document: Document; readonly nodes: ReadonlyMap<CopiedAdjustment, AdjustmentNode> }
   | { readonly ok: false; readonly reason: 'no-picture' | 'group' | 'already' | 'lut' };
 
 /**
@@ -158,5 +160,5 @@ export function documentWithAdjustments(document: Document, items: readonly Copi
     stack.splice(insertionIndexAboveActive({ ...next, layers: stack, activeLayerId: target.id }, target.parentId), 0, ...layers);
     next = replaceLayers({ ...next, lutAssets }, stack, stack.some(({ id }) => id === document.activeLayerId) ? document.activeLayerId : target.id);
   }
-  return { ok: true, document: next };
+  return { ok: true, document: next, nodes };
 }

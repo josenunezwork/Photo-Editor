@@ -1,6 +1,8 @@
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
+import { histogramFromPixels } from '@/engine/histogram';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import type { Document } from '@/model/Document';
+import type { HistogramData } from '@/model/Histogram';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { acquireDocumentResourceVisit, captureDocumentTabPreview, loadDocumentAhead, pageInactiveDocument, photosFitTogether } from './hooks/documentTabPaging';
@@ -59,6 +61,18 @@ export async function drawPhotoVersions(ports: OtherPhotoPorts, versions: readon
       sampler.dispose();
     }
   });
+}
+
+/** The tones that reach the adjustment `nodeId` in `version`, with all that lies under it at work. Null when they cannot be read. */
+export type ReadTonesUnder = (version: Document, nodeId: string) => Promise<HistogramData | null>;
+
+/** Loads one open photo once for all the tones `work` reads in versions of it. Null when it cannot be read now. */
+export async function measurePhoto<T>(ports: OtherPhotoPorts, document: Document, work: (tonesUnder: ReadTonesUnder) => Promise<T>): Promise<T | null> {
+  return visitPhoto(ports, document, (renderer) => work(async (version, nodeId) => {
+    const layer = version.layers.find(({ effects }) => effects.some(({ id }) => id === nodeId));
+    const pixels = layer && await renderer.captureCurveInputAsync(version, layer.id, nodeId);
+    return pixels ? histogramFromPixels(pixels.data, 256) : null;
+  }));
 }
 
 function fitsBesideOpenPhoto(document: Document): boolean {

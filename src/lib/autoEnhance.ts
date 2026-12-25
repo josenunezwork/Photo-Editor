@@ -1,5 +1,5 @@
 import { defaultLevelsChannel, defaultLevelsMap } from '@/engine/ops/registry';
-import type { LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
+import type { AdjustmentNode, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 import type { HistogramData } from '@/model/Histogram';
 
 /**
@@ -128,4 +128,15 @@ export function autoContrastMap(histogram: HistogramData, clip = 0.004): LevelsM
 export function autoWhiteBalanceGains(histogram: HistogramData): { rr: number; gg: number; bb: number } {
   const [rr, gg, bb] = neutralGains(histogram);
   return { rr, gg, bb };
+}
+
+export type AutoEnhanceCommandLabel = 'Auto Levels' | 'Auto Color' | 'Auto Contrast' | 'Auto White Balance';
+
+/** What an Auto command sets for a photo with these tones. Null when it finds nothing to correct: an adjustment that changes nothing would pass for an answer. */
+export function autoCommandParams(command: AutoEnhanceCommandLabel, histogram: HistogramData): AdjustmentNode['params'] | null {
+  if (command === 'Auto White Balance') {
+    const gains = autoWhiteBalanceGains(histogram);
+    return histogram.neutral && Object.values(gains).every((gain) => Math.abs(gain - 1) < 0.01) ? null : gains;
+  }
+  return { levels: (command === 'Auto Levels' ? autoLevelsMap : command === 'Auto Color' ? autoColorMap : autoContrastMap)(histogram) };
 }
