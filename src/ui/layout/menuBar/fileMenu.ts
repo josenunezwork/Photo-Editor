@@ -129,7 +129,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         onSelect: openExportDialog,
       },
       { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
-      { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
+      { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => { if (actions?.finishInlineText?.() !== false) void actions?.quickExportPng(); } },
       {
         label: 'Export Layered File',
         children: [
