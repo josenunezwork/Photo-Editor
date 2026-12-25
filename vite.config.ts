@@ -607,6 +607,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2EdgeRefine.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ClickNudge.ts' },
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts' },
+  { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/photoThingsLook.ts' },
+  { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/photoPeople.ts' },
+  { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/lib/segmentation/photoThings.ts' },
   // Shared by three on-demand features; in `look-photo-analysis` every install carried it for the hash compare alone.
   { chunk: 'menu-rare-photo-measurements', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoHashDistance.ts' },
@@ -1939,8 +1942,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/creative/partner/AskSetScopeLine.tsx',
     'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx',
     'src/ui/automation/agentRun/creative/partner/askProjectRestState.ts',
-    'src/ui/automation/agentRun/creative/partner/area/AskAreaPhotoTag.tsx',
-    'src/ui/automation/agentRun/creative/partner/area/askAreaAnchor.ts',
+    'src/ui/automation/agentRun/creative/partner/area/AskAreaPhotoTag.tsx', 'src/ui/automation/agentRun/creative/partner/area/AskAreaThingsRow.tsx', 'src/ui/automation/agentRun/creative/partner/area/askAreaThings.ts',
+    'src/ui/automation/agentRun/creative/partner/area/askAreaAnchor.ts', 'src/ui/automation/agentRun/creative/partner/area/useAskAreaThingsLook.ts',
     // The engine door's body, its view and the worker's abilities: drawn when a person opens the door or a status
     // shows the engine needs something; GeneralImageConnectionStatus, GeneralImageReconnect and GeneralImageSetup
     // reach it through `import()`.
