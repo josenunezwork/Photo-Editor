@@ -8,6 +8,8 @@ import { createContext, Fragment, Suspense, useCallback, useContext, useEffect, 
 import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeftRight, Bold, Check, ChevronDown, Copy, Italic, Plus, RotateCcw, Upload } from 'lucide-react';
 import { NewLayer } from '@/ui/icons/glyphs/layer';
+import { FindSpecks } from '@/ui/icons/glyphs/extra-slim-options';
+import { openFindSpecks } from '@/ui/canvas/findSpecksState';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
@@ -795,6 +797,9 @@ export function ToolOptionsBar() {
               onValueChange={(value) => updateToolOptions({ cloneSampleMerged: value === 'merged' })}
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
             />,
+          ) : null}
+          {activeTool === 'heal' && !quickMaskPausesTool ? (
+            <GlyphAction detail={toolOptionsBarCopy.findSpecksTooltip} glyph={FindSpecks} label={toolOptionsBarCopy.findSpecksLabel} onPress={openFindSpecks} />
           ) : null}
           {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool && activeLayer?.name !== toolOptionsBarCopy.retouchLayerName ? group('paint-retouch-layer',
             <GlyphAction detail={toolOptionsBarCopy.retouchLayerTooltip} glyph={NewLayer} label={toolOptionsBarCopy.retouchLayerAction} onPress={startRetouchLayer} />,

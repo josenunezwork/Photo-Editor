@@ -45,8 +45,8 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-export async function startDevServer(repoRoot: string, log: (line: string) => void = () => undefined, env: Readonly<Record<string, string>> = {}): Promise<DevServer> {
-  const port = await freeLoopbackPort();
+export async function startDevServer(repoRoot: string, log: (line: string) => void = () => undefined, env: Readonly<Record<string, string>> = {}, fixedPort?: number): Promise<DevServer> {
+  const port = fixedPort ?? await freeLoopbackPort();
   const { command, args } = devServerCommand(port);
   const child = spawn(command, args, { cwd: repoRoot, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none', ...env } });
   let output = '';

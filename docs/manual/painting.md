@@ -542,7 +542,7 @@ The membrane uses signed linear-light corrections while source texture stays at 
 Use similar surrounding tone; hard edges may need a different source or Clone.
 
 The Size control, status chip and cursor all show the actual repair diameter, up to 192 px.
-Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced, and has no Hardness slider; spacing is fixed for continuous overlap.
+The ring need not be larger than the mark: a click that covers a good part of a small spot repairs all of it, a little past the ring if need be. Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced, and has no Hardness slider; spacing is fixed for continuous overlap.
 
 One completed stroke commits one **Healing brush** History entry. Undo restores the exact original
 tiles, including overlapping dabs. A canceled stroke restores its tiles without writing History.

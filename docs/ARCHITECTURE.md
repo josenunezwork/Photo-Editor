@@ -1748,6 +1748,9 @@ Compositor.uploadPixelsToLayer and commit a single undoable resource command.
   tracks the widest image the carve ever holds. Bounding the source alone left an enlargement
   unbounded: a 1000x1000 source grown to 4096x1000 sat under a 1000px source cap yet reached ~1e10
   elementary iterations inside one synchronous, uncancellable callback.
+- **Find Specks** (`src/lib/specks/`) finds dust and small scratches (`findSpecks.ts`) and fills them with the
+  Content-Aware Fill (`cleanSpecks.ts`), both in a worker; `src/ui/canvas/find-specks-lazy/` draws the rings and
+  commits one History step that leaves every stored value outside the marks alone.
 - **Selection fills** (`src/lib/fill/`) power Content-Aware Fill (`textureFill.ts`) and Smooth Fill
   (`smoothFill.ts`). Both finish at full size in a worker of their own. `prepareSelectionFill` crops the
   layer and marks each pixel known, hole or ignored; `applySelectionFill` blends the answer in by selection

@@ -6,6 +6,8 @@ export const SameSpotSource = glyph('same-spot-source', disc(3.75, 8, 2) + 'M6.7
 export const AlignedSource = glyph('aligned-source', disc(3.75, 3.75, 2) + disc(3.75, 12.25, 2) + 'M7 3.75H9M7 12.25H9', disc(12.25, 3.75, 2) + disc(12.25, 12.25, 2));
 const PLASTER = 'M2.8 7L7 2.8A2.25 2.25 0 0 1 10.2 6L6 10.2A2.25 2.25 0 0 1 2.8 7Z';
 export const HealSpot = glyph('heal-spot', PLASTER + TICK);
+/** A glass over one speck. */
+export const FindSpecks = glyph('find-specks', disc(6.75, 6.75, 4.5) + 'M10.25 10.25L13.75 13.75', disc(6.75, 6.75, 1.25));
 export const HealSampled = glyph('heal-sampled', PLASTER + disc(12, 12, 2));
 
 export const Blur = glyph('blur', DROP);

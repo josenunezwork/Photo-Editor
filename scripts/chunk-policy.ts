@@ -222,6 +222,15 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
     'src/ui/canvas/pixelOps/matchColorRun.ts',
   ],
+  'menu-rare-find-specks': [
+    'src/lib/specks/speckAmount.ts',
+    'src/lib/specks/speckPatches.ts',
+    'src/ui/canvas/find-specks-lazy/FindSpecks.tsx',
+    'src/ui/canvas/find-specks-lazy/commitCleanedSpecks.ts',
+    'src/ui/canvas/find-specks-lazy/findSpecksCopy.ts',
+    'src/ui/canvas/find-specks-lazy/speckRings.ts',
+    'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
+  ],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
 } as const);
 
@@ -1093,7 +1102,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/useExportPreviewEncodes.ts',
   'src/ui/dialogs/ExportPreviewDivider.tsx',
   'src/ui/dialogs/exportPreviewState.ts',
-  'src/ui/dialogs/useExportFormatSizes.ts',
+  'src/ui/dialogs/useExportChoiceSizes.ts',
+  'src/ui/dialogs/exportChoiceFile.ts',
   'src/ui/dialogs/useExportPreviewDetail.ts',
   'src/ui/dialogs/useExportDeliveryReceipt.ts',
   'src/ui/dialogs/exportDeliveryReceiptModel.ts',
