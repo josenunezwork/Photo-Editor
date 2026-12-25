@@ -3,10 +3,11 @@
  * load with the editor's bars and panels: once the Hub is idle, or as soon as someone points at a photo. Once loaded they
  * draw in the same frame as their host, as if imported.
  */
-import { Suspense, useRef, type ComponentProps } from 'react';
+import { Suspense, useEffect, useRef, type ComponentProps } from 'react';
 
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
 import { useShopReadyRequests } from '@/lib/shell/shopReadyState';
+import { registerSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import { useEditorStore } from '@/state/editorStore';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { editingTools, importEditorChrome } from '@/ui/layout/editorChromeImport';
@@ -46,6 +47,7 @@ export function SelectionBar(props: ComponentProps<typeof Selection>) {
 export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const strip = useOnceNeeded(props.visible);
   const shopReady = useShopReadyRequests() > 0;
+  useEffect(() => registerSmoothSkin(() => { void import('@/ui/canvas/smooth-skin-lazy/smoothSkinRun').then((module) => module.addSmoothSkin()); }), []);
   return (
     <>
       {strip ? <Suspense fallback={null}><NextSteps {...props} /></Suspense> : null}

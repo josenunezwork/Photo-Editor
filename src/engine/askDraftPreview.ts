@@ -21,6 +21,7 @@ const PIXEL_PARAMS: Partial<Record<AdjustmentNode['type'], readonly string[]>> =
   pixelize: ['sizeX', 'sizeY', 'offsetX', 'offsetY'],
   'high-pass': ['radius'],
   clarity: ['radius'],
+  'smooth-skin': ['spotSize'],
   spread: ['amountX', 'amountY'],
   halftone: ['dotSize'],
   'oil-paint': ['radius'],

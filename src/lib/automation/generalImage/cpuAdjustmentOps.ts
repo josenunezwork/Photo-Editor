@@ -60,6 +60,7 @@ const CPU_ADJUSTMENT_OPS = {
   'film-grain': false,
   kaleidoscope: false,
   'oil-paint': false,
+  'smooth-skin': false,
   'tilt-shift': false,
   scanlines: false,
   'high-pass': false,

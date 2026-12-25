@@ -28,6 +28,7 @@ const SEARCH_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.image.gradient-map': toolIcons.gradient,
   'editor.image.surface-blur': Blur,
   'editor.filter.gaussian-blur': Blur,
+  'editor.filter.smooth-skin': Blur,
   'editor.filter.box-blur': Blur,
   'editor.filter.sharpen': g.Sharpen,
   'editor.filter.unsharp-mask': g.Sharpen,

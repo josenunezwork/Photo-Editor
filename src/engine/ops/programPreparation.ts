@@ -18,7 +18,9 @@ import {
 } from '@/engine/shaders/ops/edgeSafeDetail';
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { usesChannelBoundSelectiveColor, usesEdgeSafeDetail } from './registry';
+import { smoothSkinFineSigma, smoothSkinSpotSigma } from './smoothSkin';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
+import { smoothSkinCoefficientsFragmentShader, smoothSkinFragmentShader, smoothSkinPackFragmentShader } from '@/engine/shaders/ops/smoothSkin';
 
 export interface ProgramRecipe { key: string; fragment: string }
 const recipe = (key: string, fragment: string): ProgramRecipe => ({ key, fragment });
@@ -101,6 +103,8 @@ export function programsForNode(node: AdjustmentNode, width: number, height: num
       ? [recipe('edge-safe-guide-pack', edgeSafeGuidePackFragmentShader), ...gaussian(clarityGuideSigma(n('radius', 40))),
         recipe('edge-safe-guide-coefficients', edgeSafeGuideCoefficientsFragmentShader), recipe('edge-safe-detail', edgeSafeDetailFragmentShader)]
       : [...gaussian(Math.max(1, n('radius', 40))), recipe('clarity', blur.clarityFragmentShader)];
+    case 'smooth-skin': return [recipe('smooth-skin-pack', smoothSkinPackFragmentShader), ...gaussian(smoothSkinSpotSigma(node)), ...gaussian(smoothSkinFineSigma(node)),
+      recipe('smooth-skin-coefficients', smoothSkinCoefficientsFragmentShader), recipe('smooth-skin', smoothSkinFragmentShader)];
     case 'glow': return [recipe('bright-pass', stylize.brightPassFragmentShader), ...gaussian(n('radius', 8)), recipe('glow-composite', composite.glowCompositeFragmentShader)];
     case 'high-pass': return [...gaussian(Math.max(0.5, n('radius', 10))), recipe('high-pass', blur.highPassFragmentShader)];
     case 'tilt-shift': return n('blur', 14) < 0.5 ? [] : [...gaussian(n('blur', 14)), recipe('tilt-shift', blur.tiltShiftCompositeFragmentShader)];

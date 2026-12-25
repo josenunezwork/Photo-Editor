@@ -35,7 +35,8 @@ export function menuEffectPreviewPreset(
   captureHistogram: () => HistogramData | null | undefined,
 ): OpPreset | null {
   const node = createNewAdjustmentNode('type' in source ? source.type : source.auto === 'white-balance' ? 'channel-mixer' : 'levels');
-  if (node.type === '3d-lut') return null;
+  // Smooth Skin is not known before the skin is found, so a pointer passing over it shows nothing.
+  if (node.type === '3d-lut' || node.type === 'smooth-skin') return null;
   if ('auto' in source) {
     const histogram = captureHistogram();
     if (!histogram?.sampleCount) return null;

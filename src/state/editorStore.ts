@@ -129,6 +129,7 @@ import {
 } from './effectStateHelpers';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
+import { requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import {
   autoEnhanceHistogramRefusalMessage,
   type AutoEnhanceCommandLabel,
@@ -6966,6 +6967,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }));
     },
     addEffectToActiveLayer: (type) => {
+      // It looks for the skin first, and adds itself there.
+      if (type === 'smooth-skin') return requestSmoothSkin();
       flushPendingRasterCommit();
       const before = get().document;
       const layer = activeLayerOf(before);

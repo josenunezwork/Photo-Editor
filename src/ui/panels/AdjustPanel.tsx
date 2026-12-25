@@ -3948,6 +3948,8 @@ function NodeEditor({
   if (!hasOp(node.type)) return null;
   const definition = getOpDefinition(node.type);
   const rangeLayout = rangeAdjustmentLayout(node, definition);
+  // Measured from the face when Smooth Skin is added, so few people need it.
+  const foldedParam = node.type === 'smooth-skin' ? 'spotSize' : 'space';
 
   return (
     <div className="min-h-0"
@@ -3975,7 +3977,7 @@ function NodeEditor({
             node={node}
             openColorReview={openColorReview}
             setParam={setParam}
-            skip="space"
+            skip={foldedParam}
             specs={definition.params}
           />
         )}
@@ -3983,7 +3985,7 @@ function NodeEditor({
       <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
         <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
           setEffectOpacity={setEffectOpacity} />
-        {definition.params.filter(spec => spec.name === 'space').map(spec => <ParamControl
+        {definition.params.filter(spec => spec.name === foldedParam).map(spec => <ParamControl
           createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
           setParam={setParam} spec={spec} />)}
       </AdjustmentDisclosure>

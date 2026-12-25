@@ -27,6 +27,7 @@ export const EFFECT_STRENGTH_CONTROLS: Partial<Record<AdjustmentOpType, EffectSt
   'brightness-contrast': { params: ['contrast'], min: 0, max: 1, step: 0.1, preserveSign: true },
   vibrance: { params: ['vibrance'], min: 0, max: 1, step: 0.1, preserveSign: true },
   clarity: { params: ['amount'], min: 0, max: 1, step: 0.1, preserveSign: true },
+  'smooth-skin': { params: ['amount'], min: 0, max: 1, step: 0.1 },
   'noise-rgb': { params: ['red', 'green', 'blue'], label: 'Amount', min: 0, max: 1, step: 0.05 },
   'noise-hsv': { params: ['valueDistance'], min: 0, max: 1, step: 0.05 },
   spread: { params: ['amountX', 'amountY'], label: 'Amount', min: 0, max: 50, step: 1, suffix: ' px' },

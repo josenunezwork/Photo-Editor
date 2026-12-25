@@ -38,6 +38,7 @@ function pictureParams(type: AdjustmentOpType, span: number): Params | undefined
     case 'sharpen': return { stdDev: share(0.006), scale: 2 };
     case 'high-pass': return { radius: share(0.02) };
     case 'clarity': return { amount: 0.7, radius: share(0.03) };
+    case 'smooth-skin': return { amount: 1, spotSize: share(0.05) };
     case 'spread': return { amountX: share(0.014), amountY: share(0.014) };
     case 'pixelize': return { sizeX: share(1 / 26), sizeY: share(1 / 26) };
     case 'halftone': return { dotSize: share(1 / 44) };
