@@ -7,7 +7,7 @@ out again, see [Save and export](saving-and-export.md).
 
 - **Drop it** anywhere on the start page. One photo opens in the editor; several together, or a folder, become a
   [project](project-hub.md).
-- **File ▸ Open…** (⌘O), or **Choose Photos…** on the start page.
+- **File ▸ Open…** (⌘O), or **Choose Photos…** on the start page. Each photo gets a tab of its own.
 - **Paste** a picture you copied somewhere else, with ⌘V.
 - **File ▸ Open Recent…** lists what you worked on, newest first.
 - **File ▸ Open Folder in Tabs…** opens everything in a folder.
