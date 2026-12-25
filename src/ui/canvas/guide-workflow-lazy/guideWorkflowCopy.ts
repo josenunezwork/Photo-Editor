@@ -13,7 +13,7 @@ export const GUIDE_WORKFLOW_COPY = {
   rulerHint: 'No guides yet. Add one here or drag from a ruler.',
   added: 'Guide added at the center. Enter a position to move it.',
   positionX: 'X position in pixels', positionY: 'Y position in pixels', positionXShort: 'X position', positionYShort: 'Y position',
-  move: 'Move Guide', delete: 'Delete…', deleteLabel: 'Delete This Guide…', confirmDelete: 'Delete Guide', cancelDelete: 'Cancel', cancelDeleteLabel: 'Cancel Deletion',
+  move: 'Move Guide', delete: 'Delete', deleteLabel: 'Delete This Guide',
   locate: 'Locate', locateLabel: 'Locate on Canvas', show: 'Show Guides', hidden: 'Guides are hidden. Choose Show Guides before locating a guide.',
   review: 'Review Current Guides',
   applied: 'Guide moved. Undo reverses it.',
@@ -39,4 +39,3 @@ export function guidePageText(page: number, pages: number): string {
   return 'Page ' + (page + 1).toString() + ' of ' + pages.toString();
 }
 export function guideBoundsText(max: number): string { return '0–' + max.toString() + ' px'; }
-export function guideDeleteText(row: GuideRow): string { return 'Delete ' + guideRowText(row) + '?'; }

@@ -96,7 +96,7 @@ export function useExtractedPaletteWorkflow() {
         const surface = content?.closest(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR);
         return target instanceof Node && (target === opener || content?.contains(target) || surface?.contains(target));
       };
-      const presented = () => dom.visibilityState === 'visible' && visible(opener)
+      const presented = () => (visit.snapshot.review !== null || dom.visibilityState === 'visible') && visible(opener)
         && [...dom.querySelectorAll(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)].every(ownsSurface);
       const process = (records: MutationRecord[]) => {
         if (visit.departed) return;
@@ -152,14 +152,16 @@ export function useExtractedPaletteWorkflow() {
           || target.matches(RADIX_FOCUS_GUARD_SELECTOR) || ownsInteraction(target))) return;
         retire(visit);
       };
-      const visibility = () => { if (dom.visibilityState !== 'visible') retire(visit); };
-      const leave = () => retire(visit);
+      // Once shown, another window leaves the box as it is; the store watch still ends it when the photo moves on.
+      const visibility = () => { if (!visit.snapshot.review && dom.visibilityState !== 'visible') retire(visit); };
+      const leave = () => { if (!visit.snapshot.review) retire(visit); };
+      const gone = () => retire(visit);
       dom.addEventListener('pointerdown', gesture, true);
       dom.addEventListener('keydown', gesture, true);
       dom.addEventListener('focusin', focus, true);
       dom.addEventListener('visibilitychange', visibility);
       dom.defaultView?.addEventListener('blur', leave);
-      dom.defaultView?.addEventListener('pagehide', leave);
+      dom.defaultView?.addEventListener('pagehide', gone);
       visit.dispose = () => {
         unsubscribe(); observer.disconnect();
         dom.removeEventListener('pointerdown', gesture, true);
@@ -167,7 +169,7 @@ export function useExtractedPaletteWorkflow() {
         dom.removeEventListener('focusin', focus, true);
         dom.removeEventListener('visibilitychange', visibility);
         dom.defaultView?.removeEventListener('blur', leave);
-        dom.defaultView?.removeEventListener('pagehide', leave);
+        dom.defaultView?.removeEventListener('pagehide', gone);
         visit.drain = () => undefined; visit.dispose = () => undefined;
       };
       if (!presented()) retire(visit);

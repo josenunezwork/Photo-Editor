@@ -103,7 +103,7 @@ function ownSurface(visit: VectorGeometryVisit): HTMLElement | null {
 
 function presented(visit: VectorGeometryVisit, records: MutationRecord[] = []): boolean {
   const canvas = visit.canvas.deref();
-  if (!canvas?.isConnected || globalThis.document.visibilityState !== 'visible'
+  if (!canvas?.isConnected || (!visit.presented && globalThis.document.visibilityState !== 'visible')
     || PREVIEW_ATTRIBUTES.some(name => canvas.getAttribute(name) === 'true')
     || canvas.querySelector('[data-inline-text-editor="true"], [data-crop-preview="true"]')
     || records.some(record => record.target === canvas && PREVIEW_ATTRIBUTES.includes(record.attributeName ?? '') && record.oldValue === 'true'
@@ -206,14 +206,16 @@ export function useVectorAnchorGeometryWorkflow(editIsActive?: () => boolean) {
       else if (!visit.busy) available(visit);
     });
     const leave = () => retire();
-    const visibility = () => { if (globalThis.document.visibilityState !== 'visible') retire(); };
+    // Once shown, another window leaves the box as it is; the store watch still ends it when the photo moves on.
+    const away = () => { if (!visit.presented) retire(); };
+    const visibility = () => { if (!visit.presented && globalThis.document.visibilityState !== 'visible') retire(); };
     // Loading focus departure retires the visit even if focus returns before the import settles.
     const loadingDeparture = (event: FocusEvent) => {
       if (!visit.presented && event.target === visit.opener.deref()) retire();
     };
     const stop = () => {
       observer.disconnect();
-      window.removeEventListener('blur', leave); window.removeEventListener('pagehide', leave);
+      window.removeEventListener('blur', away); window.removeEventListener('pagehide', leave);
       globalThis.document.removeEventListener('visibilitychange', visibility);
       visit.canvas.deref()?.removeEventListener('pointerdown', leave, true);
       globalThis.document.removeEventListener('focusout', loadingDeparture, true);
@@ -221,7 +223,7 @@ export function useVectorAnchorGeometryWorkflow(editIsActive?: () => boolean) {
     observationRef.current = { observer, stop };
     observer.observe(globalThis.document.body, { subtree: true, childList: true, attributes: true, attributeOldValue: true,
       attributeFilter: [...PREVIEW_ATTRIBUTES, 'hidden', 'style', 'inert', 'aria-hidden', 'data-state'] });
-    window.addEventListener('blur', leave); window.addEventListener('pagehide', leave);
+    window.addEventListener('blur', away); window.addEventListener('pagehide', leave);
     globalThis.document.addEventListener('visibilitychange', visibility);
     // Capture precedes native ruler admission, including gestures that cancel without store publication.
     visit.canvas.deref()?.addEventListener('pointerdown', leave, true);

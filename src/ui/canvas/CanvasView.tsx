@@ -244,7 +244,7 @@ import {
 } from '@/lib/shell/hubOpenTransition';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import type { RestoredProjectDetails } from '@/lib/project/projectArchive';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { watchDevicePixelRatio } from '@/lib/shell/devicePixelRatioWatch';
@@ -268,11 +268,7 @@ import { brushRingMetrics, brushInHand, brushRingMark } from '@/lib/shell/brushC
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, numberText } from '@/lib/shell/copyFormat';
-import {
-  prepareRemoveBackgroundReview,
-  removeBackgroundReviewIsCurrent,
-  type RemoveBackgroundReviewBinding,
-} from './pixelOps/localSegmentationRemoveBackground';
+import { prepareRemoveBackgroundReview } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { checkedRgba8BufferByteLength, MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
@@ -877,7 +873,6 @@ export function CanvasView() {
   const [creativePartnerRegionReview, setCreativePartnerRegionReview] = useState<RegionReviewControllerV1 | null>(null);
   const [CreativePartnerRegionOverlay, setCreativePartnerRegionOverlay] = useState<typeof import('@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay').RegionMaskOverlay | null>(null);
   const [circleItRegion, setCircleItRegion] = useState<CircleItRegionSourceV1 | null>(null);
-  const [removeBackgroundReview, setRemoveBackgroundReview] = useState<RemoveBackgroundReviewBinding | null>(null);
   const localSegmentationCaptureSequenceRef = useRef(0);
   useEffect(() => () => {
     for (const entry of reviewedExportsRef.current.values()) if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
@@ -1305,9 +1300,7 @@ export function CanvasView() {
     localSegmentationCaptureSequenceRef.current += 1;
     setLocalSegmentationSelection(null);
     setSamSelectionOpen(false);
-    const review = removeBackgroundReview;
-    if (review && !removeBackgroundReviewIsCurrent(review, document, canvasGeneration, useEditorStore.getState().resourceBridge)) setRemoveBackgroundReview(null);
-  }, [canvasGeneration, document, removeBackgroundReview]);
+  }, [canvasGeneration, document]);
   const [toasts, setToasts] = useState<EditorNotification[]>([]);
   const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
   const [workBusyLabel, setBusyLabel] = useState<string | null>(null);
@@ -9018,15 +9011,26 @@ export function CanvasView() {
                 }
                 return false;
               }
-              showDocumentEditSuccess(showToast, `${label} applied as an editable selection.`, state);
+              if (next !== 'remove-background') showDocumentEditSuccess(showToast, `${label} applied as an editable selection.`, state);
               if (next === 'remove-background') {
+                const chosen = useEditorStore.getState().document;
                 void import('./photoMask').then(({ findPhotoMaskTarget }) => {
                   const now = useEditorStore.getState();
+                  if (now.document !== chosen) { showToast('The photo changed, so no mask was added. The subject is still selected.', 'info'); return; }
                   const target = now.document?.selection?.bounds ? findPhotoMaskTarget(now.document, now.document.selection, compositorRef.current, showToast) : undefined;
                   if (target === null) return;
-                  const prepared = prepareRemoveBackgroundReview(now.document, canvasGeneration, now.resourceBridge, target);
-                  if (prepared.status === 'ready') setRemoveBackgroundReview(prepared.binding);
-                  else showToast(prepared.reason, 'info');
+                  const prepared = prepareRemoveBackgroundReview(now.document, now.resourceBridge, target);
+                  if (prepared.status !== 'ready') { showToast(prepared.reason, 'info'); return; }
+                  const { binding } = prepared;
+                  // Asks nothing more: the mask hides pixels without removing them, and one Undo takes it off.
+                  try {
+                    now.assertDocumentTransitionIdle();
+                    now.replaceLayerBackground(binding.document, binding.resourceBridge, binding.selection, null, binding.target, BACKGROUND_REPLACEMENT_COPY.removeHistory);
+                  } catch { /* The published mask, not a returned exception, settles the outcome below. */ }
+                  const masked = useEditorStore.getState().document;
+                  if (masked !== binding.document && masked?.layers.some((layer) => layer.id === binding.target.layer.id && layer.hasMask)) {
+                    showDocumentEditSuccess(showToast, 'Background hidden with a layer mask.', now);
+                  } else showToast('The layer mask could not be added. The subject is still selected.', 'error');
                 }).catch(() => showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'));
               }
               return true;
@@ -9051,53 +9055,6 @@ export function CanvasView() {
           }}
         />
       ) : null}
-      <Dialog
-        description="This adds a reversible layer mask from the reviewed subject selection. The original pixels stay editable, and Undo restores the layer exactly."
-        onOpenChange={(open) => { if (!open) setRemoveBackgroundReview(null); }}
-        open={removeBackgroundReview !== null}
-        title="Remove Background"
-      >
-        <p className="text-[12px] leading-5 text-secondary">Keep the subject and hide the rest of the photo with a layer mask?</p>
-        <div className={DIALOG_FOOTER_CLASS}>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setRemoveBackgroundReview(null)} type="button">Cancel</button>
-          <button
-            className={DIALOG_SUBMIT_BUTTON_CLASS}
-            onClick={() => {
-              const binding = removeBackgroundReview;
-              const state = useEditorStore.getState();
-              if (!binding || !removeBackgroundReviewIsCurrent(binding, state.document, canvasGeneration, state.resourceBridge)) {
-                setRemoveBackgroundReview(null);
-                showToast('The photo, layer or selection changed. Select the subject again, then remove the background.', 'info');
-                return;
-              }
-              try {
-                // A save or tab transition owns the document mutation gate.
-                // Keep this reviewed confirmation available while it settles.
-                state.assertDocumentTransitionIdle();
-                state.replaceLayerBackground(binding.document, binding.resourceBridge, binding.selection, null, binding.target, BACKGROUND_REPLACEMENT_COPY.removeHistory);
-              } catch (error) {
-                if (error instanceof Error && error.message === 'A document tab is still loading; wait before changing the editor document.') {
-                  showToast('A document tab is still loading. Wait before turning this reviewed selection into a mask.', 'info');
-                  return;
-                }
-                showToast('The layer mask could not be added. Check Layers, then try again.', 'error');
-                return;
-              }
-              const published = useEditorStore.getState().document;
-              if (published?.layers.some((layer) => layer.id === binding.target.layer.id && layer.hasMask)) {
-                setRemoveBackgroundReview(null);
-                showDocumentEditSuccess(showToast, 'Added a reversible background-removal mask from the reviewed Subject selection.', state);
-              } else {
-                setRemoveBackgroundReview(null);
-                showToast('The layer mask could not be added. Check Layers, then try again.', 'error');
-              }
-            }}
-            type="button"
-          >
-            Add Layer Mask
-          </button>
-        </div>
-      </Dialog>
       <CloseDocumentDialog request={closeDocumentRequest} />
       <OversizedFileSeat />
       {backdropReview && (
