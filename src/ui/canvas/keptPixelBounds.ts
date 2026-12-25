@@ -9,7 +9,7 @@ const keptBy = new WeakMap<Compositor, Map<string, Known>>();
 /** False for a layer whose box is still to be measured, as when a photo comes to the front for the first time. */
 export function pixelBoundsAreKept(compositor: Compositor, layerId: string): boolean {
   const kept = keptBy.get(compositor)?.get(layerId);
-  return kept !== undefined && kept.revision === compositor.getSourceRevision(layerId);
+  return !!kept?.box && kept.revision === compositor.getSourceRevision(layerId);
 }
 
 /**

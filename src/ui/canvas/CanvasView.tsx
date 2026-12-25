@@ -275,6 +275,7 @@ import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
 import { EDIT_AFTER_LOST_CLICK_NOTICE, holdKeyForNextPhoto, isEditAfterLostClick, isPasteChord, notePhotoLeaving, PRESS_REFUSED_POLICY, pressKeyHeldForNextPhoto, pressRefusedNotice } from '@/ui/canvas/keyHeldForNextPhoto';
 import { graphicsCaughtUp, noteEngineCanvas } from '@/ui/canvas/hooks/graphicsCaughtUp';
+import { localSegmentationSourceNow, readLocalSegmentationSource } from '@/ui/canvas/localSegmentationSource';
 import { useWindowTitle } from '@/ui/canvas/hooks/useWindowTitle';
 import { closePressedMeanwhile, photoPressedMeanwhile } from '@/ui/canvas/photoPressedMeanwhile';
 import { closePhotoWhenFree, goToPhoto } from '@/ui/layout/stepPhoto';
@@ -6942,30 +6943,7 @@ export function CanvasView() {
     setSamSelectionOpen(true);
   }, [showToast]);
 
-  const captureLocalSegmentationSource = useCallback(() => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-    if (!compositor || !currentDocument) return null;
-    try {
-      const pixels = readPixelOnlyDocumentOutput(
-        'editor-composite-readback',
-        currentDocument,
-        (target) => compositor.readCompositePixelsSrgb(target),
-      );
-      if (pixels.width !== currentDocument.width || pixels.height !== currentDocument.height) return null;
-      return Object.freeze({
-        document: currentDocument,
-        documentId: currentDocument.id,
-        revision: currentDocument.revision,
-        generation: canvasGenerationRef.current,
-        width: pixels.width,
-        height: pixels.height,
-        rgba: new Uint8Array(pixels.data),
-      });
-    } catch {
-      return null;
-    }
-  }, []);
+  const captureLocalSegmentationSource = useCallback(() => readLocalSegmentationSource(compositorRef.current, () => canvasGenerationRef.current), []);
 
   /* ── CR7 Cut 2: Circle It ring assist ──────────────────────────────────────
    *
@@ -8792,6 +8770,7 @@ export function CanvasView() {
         <CircleItReviewMount
           announce={setTransientDocumentPreviewAnnouncement}
           captureSource={captureLocalSegmentationSource}
+          sourceNow={() => localSegmentationSourceNow(canvasGeneration)}
           featherRadius={toolOptions.featherRadius}
           onAccept={publishCircleItSelection}
           onCancel={disarmCircleIt}
