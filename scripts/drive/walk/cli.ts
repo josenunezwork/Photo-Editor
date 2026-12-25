@@ -14,7 +14,7 @@ import { shortenSteps } from './shorten';
 import { Dice, sayStep, walkSteps, type WalkStep } from './steps';
 import { Walker, type Broken, type WalkSetting } from './walker';
 
-const BUSY_LOAD = 60;
+const BUSY_LOAD = 40;
 /** One walk ends after this many steps, so that no document grows without end. */
 const STEPS_IN_A_WALK = 400;
 const SHORTEN_MS = 5 * 60_000;

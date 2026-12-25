@@ -84,15 +84,22 @@ export interface DriveBrowser {
   close(): Promise<void>;
 }
 
+/** Chrome answers questions about a site's caches only on a page of that site, so an empty one is served in the app's place. */
 async function cleanReusedProfile(page: Page, origin: string, log: (line: string) => void): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
+  const blank = `${origin}/__drive-clean-profile`;
   try {
+    // Before the page opens: a worker left behind would answer for it.
     await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'service_workers' });
-    const { caches } = await cdp.send('CacheStorage.requestCacheNames', { securityOrigin: origin });
-    const doomed = new Set(cachesToDelete(caches.map((cache) => cache.cacheName)));
-    for (const cache of caches) if (doomed.has(cache.cacheName)) await cdp.send('CacheStorage.deleteCache', { cacheId: cache.cacheId });
-    log(`profile cleaned: service workers unregistered, ${doomed.size.toString()} cache(s) deleted, ${(caches.length - doomed.size).toString()} kept`);
+    await page.route(blank, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+    await page.goto(blank);
+    const names = await page.evaluate(() => caches.keys());
+    const doomed = cachesToDelete(names);
+    await page.evaluate((list) => Promise.all(list.map((name) => caches.delete(name))), doomed);
+    log(`profile cleaned: service workers unregistered, ${doomed.length.toString()} cache(s) deleted, ${(names.length - doomed.length).toString()} kept`);
+    await page.goto('about:blank');
   } finally {
+    await page.unroute(blank).catch(() => undefined);
     await cdp.detach().catch(() => undefined);
   }
 }

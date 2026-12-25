@@ -48,7 +48,7 @@ written after every walk, so a run that is stopped keeps its findings, and the s
 A new fault is tried again and shortened for at most five minutes. Faults with the same message at the same place count as
 one. “Did not come back” means timing: replay it a few times, on a quiet Mac and on a busy one.
 
-The walk runs at low priority and waits while the one-minute load is above 60. One run uses one browser; run two at most.
+The walk runs at low priority and waits while the one-minute load is above 40. One run uses one browser; run two at most.
 
 ## What it cannot see
 
