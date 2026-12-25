@@ -625,6 +625,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneAnchors.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneCompactHardware.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/subjectBackgroundFill.ts' },
+  // Import-free. Ask, the image engine and the project screens read it, all on demand, and all load this chunk already.
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/tools/autoStraighten.ts' },
   // Module workers share pure leaves; no worker may import a DOM-owning editor or Ask barrel.
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/Layer.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/EmbeddedSource.ts' },

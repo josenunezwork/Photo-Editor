@@ -2,6 +2,7 @@ import { WaitLine } from '@/ui/primitives/Waiting';
 import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
+import { svgFileFromText } from '@/lib/image/imageFileSupport';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { readPointedLayerRow } from '@/lib/layer/pointedLayerRow';
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
@@ -27,6 +28,7 @@ import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
 import { revealAllOperation, turnCanvasOperation } from '@/lib/document/pastEdgesFrame';
 import type { TrimRect } from '@/lib/document/trimScan';
 import { useTransformSelectionOpen } from './transformSelectionState';
+import { closeFindSpecks, useFindSpecksOpen } from './findSpecksState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
@@ -543,6 +545,7 @@ const MaskViewNotice = retryableSurface(async () => ({ default: (await import('.
 const InstantEffectPill = retryableSurface(async () => ({ default: (await import('./overlay/InstantEffectPill')).InstantEffectPill }), 'Last Change', 'corner');
 const GeometryProgressDialog = retryableSurface(async () => ({ default: (await import('./GeometryProgressDialog')).GeometryProgressDialog }), 'Progress', 'corner');
 const TransformSelection = retryableSurface(async () => ({ default: (await import('./transform-selection-lazy/TransformSelection')).TransformSelection }), 'Transform Selection', 'corner');
+const FindSpecks = retryableSurface(async () => ({ default: (await import('./find-specks-lazy/FindSpecks')).FindSpecks }), 'Find Specks', 'corner');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'corner');
 const SubjectPartsReview = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }), 'Local Selection', 'corner');
 /*
@@ -685,9 +688,13 @@ async function readImageFileFromClipboard(): Promise<File | null> {
 
     if (type) {
       const blob = await item.getType(type);
-      const extension = type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
+      const extension = type.split('/')[1]?.replace('jpeg', 'jpg').replace('+xml', '') ?? 'png';
       return new File([blob], `${PASTED_IMAGE_NAME}.${extension}`, { type });
     }
+  }
+  for (const item of items) {
+    const drawing = item.types.includes('text/plain') ? svgFileFromText(await (await item.getType('text/plain')).text(), PASTED_IMAGE_NAME) : null;
+    if (drawing) return drawing;
   }
 
   return null;
@@ -870,6 +877,7 @@ export function CanvasView() {
   const consumedReviewedExportsRef = useRef(new Set<string>());
   const selectionRefinement = useSelectionRefinementWorkflow(compositorRef);
   const transformingSelection = useTransformSelectionOpen();
+  const findingSpecks = useFindSpecksOpen();
   const [localSegmentationSelection, setLocalSegmentationSelection] = useState<'subject' | 'background' | 'sky-estimate' | null>(null);
   const [samSelectionOpen, setSamSelectionOpen] = useState(false);
   // CR7 Cut 2 — Circle It's two pieces of canvas state: whether the ring is
@@ -4073,6 +4081,7 @@ export function CanvasView() {
         paintBrushRing(context, {
           activeTool, toolOptions, tip: brushCursorTip, document, viewport, toScreen, canvasBox,
           controlsHeight: canvasSize.fitInsets?.bottom ?? 0, quickMaskActive, foregroundColor, canvasInk,
+          hintsPaint: strokeRef.current === null && activeEditTarget?.kind !== 'mask',
           pointer: brushCursorRef.current, pressBlocked: pressBlockedRef.current, ringHidden: liveSignature.brushRingHidden,
           ringState: liveSignature.brushRingState, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawPointReadout,
         });
@@ -4805,6 +4814,7 @@ export function CanvasView() {
     exportFlattenedOpenRaster,
     exportOpenRaster,
     exportPhotoshop,
+    exportSvg,
     openImageInDocumentTab,
     openOpenRasterInDocumentTab,
     openPhotoshopInDocumentTab,
@@ -7737,6 +7747,7 @@ export function CanvasView() {
     showToast,
   });
 
+  const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   useAgentCanvasGateway({
     activeDocumentTabId,
     documentTabs,
@@ -7757,6 +7768,8 @@ export function CanvasView() {
       publishCreativeStudioSelection,
       releaseCreativeStudioReview,
       prepareAskSetPaging,
+      drawPhotoVersions: async (versions, longEdge) => (await import('./photoVersionPictures')).drawPhotoVersions(otherPhotoPorts, versions, longEdge),
+      refreshTabPictures: async (tabIds) => (await import('./photoVersionPictures')).refreshTabPictures(otherPhotoPorts, tabIds),
       previewAskSetLook: async (document, look, mode) => {
         const renderer = compositorRef.current;
         if (!renderer) throw new Error('Renderer unavailable');
@@ -7883,6 +7896,7 @@ export function CanvasView() {
       exportOpenRaster,
       exportFlattenedOpenRaster,
       exportPhotoshop,
+      exportSvg,
       exportComposite,
       exportCompositeWithMetadata,
       deepColorExportAvailable,
@@ -8555,6 +8569,10 @@ export function CanvasView() {
       <ZoomRegionOverlay preview={zoomRegionGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
+        band={straightPaintGesture.preview.endpoint ? {
+          radius: brushRingMetrics(activeTool, toolOptions, viewport.zoom)?.outerRadius ?? 0,
+          color: (activeTool === 'brush' || activeTool === 'pencil') && activeEditTarget?.kind !== 'mask' ? foregroundColor : null,
+        } : null}
         instructionsVisible={!hubOpen && drawsStraightLines(activeTool)} />
       {document && gradientLine && !hubOpen ? (
         <Suspense fallback={null}><GradientLineOverlayLazy
@@ -8844,7 +8862,7 @@ export function CanvasView() {
         observation={editorGuardObservation}
         ports={editorGuardPorts}
       /></Suspense> : null}
-      {!hubOpen && document ? <Suspense fallback={null}><ToolHintLazy /></Suspense> : null}
+      {!hubOpen && document && !findingSpecks ? <Suspense fallback={null}><ToolHintLazy /></Suspense> : null}
       <div
         className="pointer-events-none absolute z-page w-32 rounded border border-border bg-panel px-2 py-1 text-center text-[12px] leading-4 text-primary shadow-lg"
         data-heal-edge-readout
@@ -8893,7 +8911,11 @@ export function CanvasView() {
       {document && transformingSelection ? (
         <Suspense fallback={null}><TransformSelection barClassName={selectionBarClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
       ) : null}
-      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection
+      {document && findingSpecks ? (
+        <Suspense fallback={null}><FindSpecks barClassName={selectionBarClass} commitLayerTileCommand={commitLayerTileCommand} compositorRef={compositorRef} dirtyRef={dirtyRef}
+          editIsActive={sourceDocumentEditIsActive} onLoadClose={closeFindSpecks} showToast={showToast} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
+      ) : null}
+      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection && !findingSpecks
         // Ask puts its menu away during a drag; without this the bar would flash up in its place.
         && !(askOpen && interaction) ? (
         <SelectionBar className={selectionBarClass + ' ' + YIELDS_TO_ASK_TAG_CLASS} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}

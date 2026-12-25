@@ -198,11 +198,12 @@ export async function startEgressProxy(log: EgressLog, lookup?: LookupFunction):
  * Chromium flags that leave the proxy as the only way out. `<-loopback>` first drops Chrome's built-in bypass
  * list, which also covers link-local addresses; later rules win, so the four loopback forms then go direct.
  * The resolver rule fails any name looked up outside the proxy, and the WebRTC policy closes its direct UDP.
+ * With `onlyHost` (host:port) nothing else on this machine is reached either: a running image engine is one that spends.
  */
-export function egressArgs(port: number): string[] {
+export function egressArgs(port: number, onlyHost?: string): string[] {
   return [
     `--proxy-server=http://127.0.0.1:${port.toString()}`,
-    '--proxy-bypass-list=<-loopback>;localhost;*.localhost;127.0.0.1;[::1]',
+    `--proxy-bypass-list=<-loopback>;${onlyHost ?? 'localhost;*.localhost;127.0.0.1;[::1]'}`,
     '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE *.localhost , EXCLUDE 127.0.0.1 , EXCLUDE ::1 , EXCLUDE [::1]',
     '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     '--webrtc-ip-handling-policy=disable_non_proxied_udp',

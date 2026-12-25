@@ -12,7 +12,7 @@ import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { sameReadableText, type ReadableText } from '@/lib/text/readableText';
 import { textBoxGrownToWords } from '@/lib/text/textBoxGrowth';
 import { textInStyle, textStylePatchForPhoto, type PhotoForTextStyle, type TextInStyle } from '@/lib/text/textStyleOnPhoto';
-import { textStyleInUse, textStylePatchToToolOptions } from '@/lib/text/textStylePicker';
+import { textStyleInUse, textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
 import { TEXT_STYLE_PRESETS, type TextStylePatch, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { createTextDraftSession, dressTextDraft, redoTextDraft, resizeTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
 import { judgeTextInk, readableTextInk } from '@/lib/text/textInk';

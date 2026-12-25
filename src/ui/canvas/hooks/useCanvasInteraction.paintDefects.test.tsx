@@ -1780,10 +1780,10 @@ describe('edits that arrive while a drag is in flight, and edits stacked on one 
 
     send('pointerdown', 10, 32, 1);
     send('pointermove', 20, 32, 1);
-    pressBracket('BracketRight', 12);
+    pressBracket('BracketRight', 7);
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(20);
     send('pointermove', 40, 32, 1);
-    pressBracket('BracketLeft', 16);
+    pressBracket('BracketLeft', 11);
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(4);
     send('pointermove', 58, 32, 1);
     send('pointerup', 58, 32, 1);

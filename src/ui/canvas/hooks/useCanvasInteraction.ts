@@ -143,14 +143,16 @@ import {
 } from '@/tools/paint/brush';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
-import { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, reduceHealSearch, turnedHealCoverage, type HealSourcePlace } from '@/ui/canvas/pixelOps/healTurnedLayer';
+import { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, turnedHealCoverage } from '@/ui/canvas/pixelOps/healTurnedLayer';
 import { brushRingMetrics } from '@/lib/shell/brushCursorRing';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
 import { useCanvasDragUndo } from './useCanvasDragUndo';
 import { useHealWasmPreload } from './useHealWasmPreload';
-import { findSpotHealSource, spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
+import { spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
+import { calmHealRim } from '@/tools/paint/spotUnderBrush';
+import { aimHealDab } from '@/ui/canvas/pixelOps/healDabAim';
 import { applyLiquifyPath as applyLiquifyFieldPath } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothPath } from '@/tools/paint/strokeSmoothing';
 import {
@@ -1484,7 +1486,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             backupId,
             rects,
             label,
-            commitRegionTileCommand,
+            // Named before the commit, not once it is over: the line's start watches the store, and drops out at a
+            // document change nobody announced.
+            (...commit: Parameters<typeof commitRegionTileCommand>) => {
+              straightPaintGesture?.publishing(pointerId);
+              return commitRegionTileCommand(...commit);
+            },
             {
               consumesFreshCanvas: target.kind === 'layer' && eraserLeavesVisibleContent,
               coalesceKey: `brush-gesture:${backupId}`,
@@ -1493,12 +1500,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             () => {
               strokeRef.current = null;
             },
-            (witness) => {
-              if (witness) {
-                straightPaintGesture?.publishing(pointerId);
-              }
-              straightPaintGesture?.settle(pointerId, witness, endpoint);
-            },
+            (witness) => straightPaintGesture?.settle(pointerId, witness, endpoint),
           )
         ) {
           return;
@@ -2011,28 +2013,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       return false;
     }
-    const { targetCenter, targetRect } = geometry;
-    let cachedSearch: { rect: PixelRegionRect; pixels: ExportPixelBuffer } | null = null;
-    let sourcePlace: HealSourcePlace | null = geometry.kind === 'sampled' ? { rect: geometry.sourceRect, documentShift: geometry.documentShift } : null;
-    if (geometry.kind === 'automatic') {
-      const { plan, searchRect, searchTarget, reduction, sourceFrom } = geometry;
-      const searchPixels = sampleMerged
-        ? (session.mergedPixels?.read(searchRect) ?? compositor.readCompositeRegionPixelsSrgb(currentDocument, searchRect))
-        : session.pixels.read(searchRect);
-      const found = searchPixels ? findSpotHealSource(reduceHealSearch(searchPixels, reduction), searchTarget, { radius: plan.radius, maxSearchRadius: plan.maxSearchRadius }) : null;
-      if (!found || !searchPixels) {
-        const layerOnly = !sampleMerged && searchPixels && !spotHealSourceRegionIsOpaque(searchPixels);
-        queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal, layerOnly ? sampleAllLayersAction(currentDocument) : undefined);
-        return false;
-      }
-      cachedSearch = { rect: searchRect, pixels: searchPixels };
-      sourcePlace = sourceFrom(found);
-      cloneAlignedOffsetRef.current = null;
-    }
+    const readDocumentPixels = (rect: PixelRegionRect) =>
+      session.mergedPixels?.read(rect) ?? compositor.readCompositeRegionPixelsSrgb(currentDocument, rect);
+    const aim = aimHealDab({
+      geometry, geometryAt, diameter, layer: target.layer, docPoint, sampleMerged,
+      space: sampleMerged ? currentDocument : target,
+      firstDab: session.dabs.first,
+      read: sampleMerged ? readDocumentPixels : (rect) => session.pixels.read(rect),
+    });
+    const { targetCenter, targetRect } = aim.geometry;
+    const cachedSearch = aim.search;
+    const sourcePlace = aim.source;
     if (!sourcePlace) {
-      queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal);
+      const layerOnly = !sampleMerged && cachedSearch && !spotHealSourceRegionIsOpaque(cachedSearch.pixels);
+      queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal, layerOnly ? sampleAllLayersAction(currentDocument) : undefined);
       return false;
     }
+    if (geometry.kind === 'automatic') cloneAlignedOffsetRef.current = null;
     const sliceCachedSearch = (sub: PixelRegionRect): ExportPixelBuffer | null => {
       if (!cachedSearch) return null;
       const { rect, pixels } = cachedSearch;
@@ -2048,8 +2045,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const original = (!sampleMerged ? sliceCachedSearch(targetRect) : null)
       ?? session.pixels.read(targetRect);
     const { rect: sourceRect, documentShift } = sourcePlace;
-    const readDocument = (rect: PixelRegionRect) => sliceCachedSearch(rect)
-      ?? session.mergedPixels?.read(rect) ?? compositor.readCompositeRegionPixelsSrgb(currentDocument, rect);
+    const readDocument = (rect: PixelRegionRect) => sliceCachedSearch(rect) ?? readDocumentPixels(rect);
     const sourcePixels = sampleMerged ? readDocument(sourceRect) : sliceCachedSearch(sourceRect) ?? session.pixels.read(sourceRect);
     const source = sourcePixels && documentShift
       ? documentPixelsOnLayer(target.layer, targetRect, documentShift, sourcePixels, sourceRect) : sourcePixels;
@@ -2082,18 +2078,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? documentPixelsOnLayer(target.layer, targetRect, { x: 0, y: 0 }, backdropPixels, mergedTargetRect) : backdropPixels ?? original;
     const hard = Math.max(toolOptions.healAutomatic ? 0.8 : 0, Math.min(0.95, toolOptions.healHardness / 100));
     const coverage = plainLayer ? new Float32Array(targetRect.w * targetRect.h)
-      : turnedHealCoverage(target.layer, targetRect, docPoint, { radius, hard, opacity: toolOptions.brushOpacity / 100 }, currentDocument.selection);
+      : turnedHealCoverage(target.layer, targetRect, docPoint, { radius, hard, opacity: toolOptions.brushOpacity / 100 }, currentDocument.selection, aim.spotAt);
     if (plainLayer) for (let y = 0; y < targetRect.h; y += 1) for (let x = 0; x < targetRect.w; x += 1) {
       const dx = targetRect.x + x + 0.5 - targetCenter.x;
       const dy = targetRect.y + y + 0.5 - targetCenter.y;
       const distance = Math.hypot(dx, dy);
       const edge = radius * hard;
       const brush = distance >= radius ? 0 : distance <= edge || edge >= radius ? 1 : (radius - distance) / (radius - edge);
-      coverage[y * targetRect.w + x] = brush * (toolOptions.brushOpacity / 100) * selectionValue(currentDocument.selection, target.layer.offset.x + targetRect.x + x + 0.5, target.layer.offset.y + targetRect.y + y + 0.5);
+      coverage[y * targetRect.w + x] = Math.max(brush, brush < 1 ? aim.spotAt(x, y) : 0) * (toolOptions.brushOpacity / 100) * selectionValue(currentDocument.selection, target.layer.offset.x + targetRect.x + x + 0.5, target.layer.offset.y + targetRect.y + y + 0.5);
     }
     const holes = new Uint8Array(coverage.length);
     for (let i = 0; i < holes.length; i += 1) holes[i] = coverage[i]! > 0 ? 1 : 0;
-    const healed = healRegion(source.data, targetBackdrop.data, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
+    const rim = calmHealRim(source.data, targetBackdrop.data, holes, targetRect.w, targetRect.h, aim, geometry.kind === 'sampled');
+    const healed = healRegion(source.data, rim, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
     const expectedData = new Uint8Array(original.data);
     let changed = false;
     for (let i = 0; i < coverage.length; i += 1) {

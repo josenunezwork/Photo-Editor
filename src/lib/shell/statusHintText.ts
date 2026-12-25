@@ -138,6 +138,10 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     return 'Drag inside to move the outline, a handle to scale, outside to turn; Enter applies, Esc cancels.';
   }
 
+  if (context.findingSpecks) {
+    return 'Click a ring to leave that speck out; Enter cleans the rest, Esc closes.';
+  }
+
   // Quick mask changes what a stroke means, so it outranks every per-tool
   // branch below — including the unlocked-raster-layer guards, because a
   // rerouted stroke writes the selection mask and needs no layer at all.
@@ -173,9 +177,9 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     }
 
     const stroke = activeTool === 'eraser'
-      ? 'Drag to erase to transparent; Shift-click erases a line'
-      : 'Drag to paint pixels; Shift-click draws a line';
-    return stroke + ', Esc resets it; ' + sizes;
+      ? 'Drag to erase to transparent, Shift-click for a line'
+      : 'Drag to paint pixels, Shift-click for a line';
+    return stroke + '; Esc resets it; ' + sizes;
   }
 
   if (toolHasFamily(activeTool, 'effect-brush')) {

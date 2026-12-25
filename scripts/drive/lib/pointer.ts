@@ -4,8 +4,9 @@
 /** The part of Playwright's `page.mouse` the pointer uses. */
 export interface DriveMouse {
   move(x: number, y: number): Promise<void>;
-  down(): Promise<void>;
-  up(): Promise<void>;
+  /** `clickCount` 2 is the second press of a double click: without it the page hears two single clicks. */
+  down(options?: { clickCount?: number }): Promise<void>;
+  up(options?: { clickCount?: number }): Promise<void>;
 }
 
 export interface DriveClock {
@@ -45,13 +46,13 @@ export class Pointer {
     this.y = start.y;
   }
 
-  private async down(): Promise<void> {
+  private async down(clickCount = 1): Promise<void> {
     this.pressedAt = this.clock.now();
-    await this.mouse.down();
+    await this.mouse.down({ clickCount });
   }
 
-  private async up(): Promise<void> {
-    await this.mouse.up();
+  private async up(clickCount = 1): Promise<void> {
+    await this.mouse.up({ clickCount });
     this.releasedAt = this.clock.now();
   }
 
@@ -78,17 +79,17 @@ export class Pointer {
     await this.to(x, y, o.ms ?? 600);
     await this.clock.sleep(120);
     for (let count = 0; count < (o.double ? 2 : 1); count += 1) {
-      await this.press();
+      await this.press(count + 1);
       if (o.double && count === 0) await this.clock.sleep(60);
     }
     await this.clock.sleep(200);
   }
 
   /** One press where the pointer already is, at once: what a person's late click lands on. */
-  async press(): Promise<void> {
-    await this.down();
+  async press(clickCount = 1): Promise<void> {
+    await this.down(clickCount);
     await this.clock.sleep(60);
-    await this.up();
+    await this.up(clickCount);
   }
 
   /** Presses at the first point, moves through the rest over `ms` in all (in `steps` moves in all), releases at the last. */

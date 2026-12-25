@@ -12,10 +12,9 @@ import {
 import {
   countTextStylePresets,
   filterTextStylePresets,
-  textStylePatchMatchesToolOptions,
-  textStylePatchToToolOptions,
   textStylePresetSearchEmptyState,
 } from './textStylePicker';
+import { textStylePatchMatchesToolOptions, textStylePatchToToolOptions } from './textToolStyle';
 
 function createStorageMock(getItem: (key: string) => string | null, setItem: (key: string, value: string) => void): Storage {
   return {

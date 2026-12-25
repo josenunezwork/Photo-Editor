@@ -1,9 +1,8 @@
 export const EXPORT_ENCODING_COMPARISON_OWNER_COPY = {
   launch: 'Compare Formats…',
-  loading: 'Loading encoding comparison…',
-  failed: 'Compare Formats could not load. You can still export.',
-  retry: 'Retry Comparison',
-  validating: 'Checking the encoded preview format before comparison.',
-  mismatch: 'The preview came back in a different format, so it can’t be compared. Try again or choose another format.',
-  validationFailed: 'The preview’s format could not be checked, so it can’t be compared. Try again or choose another format.',
+  loading: 'Opening Compare Formats…',
+  failed: 'Compare Formats could not open. You can still export.',
+  retry: 'Try Again',
+  otherFormat: 'Choose PNG, JPEG or WebP first, then compare.',
+  unavailable: 'This photo is too large to compare here.',
 };
