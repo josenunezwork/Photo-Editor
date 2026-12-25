@@ -10,6 +10,7 @@ import { formatZoomPercent, VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN, viewportActual
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { useEditorStore } from '@/state/editorStore';
+import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
 import { useShallow } from 'zustand/react/shallow';
 import { fillViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
@@ -27,7 +28,7 @@ import { useZoomScrub } from './useZoomScrub';
  * The canvas's bottom-right view bar: the navigator, zoom out, the zoom figure and its presets, zoom in, Fit,
  * 100 %, Compare and Guides. Rulers and the pixel grid live in the View menu.
  *
- * View values arrive through store selectors. `useViewportZoomDraft` owns
+ * View values arrive through store selectors, and while another photo is on its way they are that photo's. `useViewportZoomDraft` owns
  * edited input lifetimes without capturing pan or replaying an older zoom.
  * CanvasView supplies a live, read-only check of pointer and preview ownership
  * for the optional guide workspace. The bar's own zoom shows in its field, so it
@@ -153,7 +154,7 @@ function zoomToSelection() {
 }
 
 /** Which named zoom the photo is at: Fit while the view follows the window, Fill, or a whole percent. */
-function zoomMark({ canvasSize, document, viewport, viewportFollowsCanvas }: ReturnType<typeof useEditorStore.getState>): string {
+function zoomMark({ canvasSize, document, viewport, viewportFollowsCanvas }: Pick<ReturnType<typeof useEditorStore.getState>, 'canvasSize' | 'document' | 'viewport' | 'viewportFollowsCanvas'>): string {
   if (!document) return '';
   if (viewportFollowsCanvas) return 'Fit';
   if (hasMeasuredCanvas(canvasSize) && Math.abs(fillViewport(document, canvasSize).zoom / viewport.zoom - 1) < 0.001) return 'Fill';
@@ -216,7 +217,9 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
     const meta = effectComparisonControlMeta(state.document, state.compareEffectsEnabled, SHORTCUTS.compareEffects);
     return [meta.disabled, meta.hudLabel, meta.hudTooltip] as const;
   }));
-  const zoom = useEditorStore((state) => state.viewport.zoom);
+  const arriving = useArrivingPhotoView();
+  const openZoom = useEditorStore((state) => state.viewport.zoom);
+  const zoom = arriving?.viewport.zoom ?? openZoom;
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
@@ -226,7 +229,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
   const stepViewportZoom = useCallback((direction: ZoomStepDirection) => {
     glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, direction));
   }, []);
-  const mark = useEditorStore(zoomMark);
+  const mark = useEditorStore((state) => zoomMark(arriving ? { ...arriving, canvasSize: state.canvasSize } : state));
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
   const presets = useMemo(() => zoomPresetItems(mark, hasSelection), [mark, hasSelection]);
   const navigator = useCanvasNavigator();
