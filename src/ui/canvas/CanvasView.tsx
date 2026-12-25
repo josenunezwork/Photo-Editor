@@ -3872,8 +3872,7 @@ export function CanvasView() {
           const zones = cropHandleZones(box);
           // The frame Crop starts with is up for as long as the tool is, so it leaves the zoom bar alone until it is dragged.
           const resting = redrawn !== null || cropFrameAtRest(interaction);
-          const avoid = claimHandles({ zones: resting ? [] : zones, drag: held && toScreen(held) });
-          if (resting) avoid.push(...zones);
+          const avoid = claimHandles({ zones, drag: held && toScreen(held), resting });
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);

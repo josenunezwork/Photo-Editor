@@ -16,9 +16,9 @@ const PAPER = { fill: 'var(--whats-new-ground)' } as const;
 
 type Move = 'from' | 'show' | 'gone' | 'draw' | 'grow';
 
-/** One moving part. `at` and `lasts` count beats; `dx` and `dy` are where it comes from. */
-function Part({ at = 0, children, dx = 0, dy = 0, lasts = 1, move = 'from' }: { at?: number; children: ReactNode; dx?: number; dy?: number; lasts?: number; move?: Move }) {
-  return <g className={`wn-${move}`} style={{ '--at': at, '--for': lasts, '--dx': `${dx.toString()}px`, '--dy': `${dy.toString()}px` } as CSSProperties}>{children}</g>;
+/** One moving part. `at` and `lasts` count beats; `dx`, `dy` and `turn` are where it comes from. */
+function Part({ at = 0, children, dx = 0, dy = 0, lasts = 1, move = 'from', turn = 0 }: { at?: number; children: ReactNode; dx?: number; dy?: number; lasts?: number; move?: Move; turn?: number }) {
+  return <g className={`wn-${move}`} style={{ '--at': at, '--for': lasts, '--dx': `${dx.toString()}px`, '--dy': `${dy.toString()}px`, '--turn': `${turn.toString()}deg` } as CSSProperties}>{children}</g>;
 }
 
 /** A line that is drawn from its start to its end. */
@@ -43,14 +43,14 @@ const Pointer = ({ x, y }: { x: number; y: number }) => <path d="M0 0v13l3.4-3 2
 export const HealPicture = () => (
   <>
     <Photo h={72} w={108} x={34} y={16} />
-    <circle cx={74} cy={38} r={3.5} strokeDasharray="1.8 2.6" />
-    <Part at={1.1} lasts={0.6} move="gone"><circle cx={74} cy={38} r={4.5} {...PAPER} /><circle cx={74} cy={38} r={4} {...MARK_FILL} /></Part>
-    <Part dx={46} dy={34}><circle cx={74} cy={38} r={11} {...MARK} /></Part>
-    <Part at={1.1} lasts={0.6} move="grow"><path d="M74 20.5v3M91.5 38h-3M74 55.5v-3M56.5 38h3" {...MARK} /></Part>
+    <circle cx={56} cy={38} r={3.5} strokeDasharray="1.8 2.6" />
+    <Part at={1.1} lasts={0.6} move="gone"><circle cx={56} cy={38} r={4.5} {...PAPER} /><circle cx={56} cy={38} r={4} {...MARK_FILL} /></Part>
+    <Part dx={46} dy={34}><circle cx={56} cy={38} r={11} {...MARK} /></Part>
+    <Part at={1.1} lasts={0.6} move="grow"><path d="M56 20.5v3M73.5 38h-3M56 55.5v-3M38.5 38h3" {...MARK} /></Part>
   </>
 );
 
-const SPECKS = [[56, 32], [83, 27], [70, 50], [102, 57], [124, 72], [52, 74]] as const;
+const SPECKS = [[56, 32], [83, 27], [70, 50], [106, 44], [126, 70], [52, 74]] as const;
 export const SpecksPicture = () => (
   <>
     <rect height={76} rx={5} width={116} x={30} y={14} />
@@ -72,13 +72,16 @@ export const MendPicture = () => (
   </>
 );
 
+const SEAL = `M${Array.from({ length: 32 }, (_, index) => {
+  const reach = index % 2 ? 24.4 : 28, turn = index * Math.PI / 16;
+  return `${(123 + reach * Math.cos(turn)).toFixed(1)} ${(39 + reach * Math.sin(turn)).toFixed(1)}`;
+}).join('L')}z`;
 export const BadgePicture = () => (
   <>
     <Photo h={72} hasSun={false} w={96} x={30} y={18} />
     <Part at={0.2} lasts={0.9} move="grow">
-      <path d="M126 9l5.6 4.6 7-1.7 3 6.6 7.2 1.5-.2 7.2 5.6 4.6-3.3 6.4 2.8 6.7-5.8 4.3-.5 7.2-7.1 1.2-3.6 6.3-6.8-2.4-6 4.1-5.2-5-7.2 1-2.3-6.9-6.8-2.6 1.2-7.1-5-5.2 4.3-5.8-2.1-6.9 6.2-3.6 1-7.2 7.2-.4 4-6z" transform="translate(-1 2) scale(.98)" {...PAPER} />
-      <path d="M126 9l5.6 4.6 7-1.7 3 6.6 7.2 1.5-.2 7.2 5.6 4.6-3.3 6.4 2.8 6.7-5.8 4.3-.5 7.2-7.1 1.2-3.6 6.3-6.8-2.4-6 4.1-5.2-5-7.2 1-2.3-6.9-6.8-2.6 1.2-7.1-5-5.2 4.3-5.8-2.1-6.9 6.2-3.6 1-7.2 7.2-.4 4-6z" transform="translate(-1 2) scale(.98)" {...MARK_TINT} />
-      <path d="M133 28l-14 18" {...MARK} /><circle cx={119} cy={31} r={3.4} {...MARK} /><circle cx={133} cy={43} r={3.4} {...MARK} />
+      <path d={SEAL} {...PAPER} /><path d={SEAL} {...MARK_TINT} />
+      <path d="M130 30l-14 18" {...MARK} /><circle cx={116} cy={33} r={3.6} {...MARK} /><circle cx={130} cy={45} r={3.6} {...MARK} />
     </Part>
   </>
 );
@@ -97,10 +100,10 @@ export const TextStylesPicture = () => (
 export const ArrowPicture = () => (
   <>
     <rect height={76} rx={5} width={116} x={30} y={14} />
-    <circle cx={110} cy={38} r={13} {...TINT} />
-    <path d="M110 25c1-4 4-6 8-6" />
-    <Drawn at={0.2} d="M50 76L92 48.5" lasts={1.2} width={2.4} />
-    <Part at={1.1} lasts={0.6} move="grow"><path d="M97 45l-14.5 2.3 7 10.7z" {...MARK_FILL} /></Part>
+    <circle cx={122} cy={37} r={13} {...TINT} />
+    <path d="M122 24c1-4 4-6 8-6M42 73h26M42 80h17" />
+    <Drawn at={0.2} d="M64 67L98 49.5" lasts={1.2} width={2.4} />
+    <Part at={1.1} lasts={0.6} move="grow"><path d="M108 44.3l-13.6.8 4.9 9.7z" {...MARK_FILL} /></Part>
   </>
 );
 
@@ -145,13 +148,15 @@ export const DragOutPicture = () => (
   </>
 );
 
-/** A word whose middle a person covers. */
+/** A word whose middle a person covers; its ends stay whole, so that it can be read. */
 export const PutBehindPicture = () => (
   <>
     <Photo h={84} hasSun={false} w={128} x={24} y={10} />
-    <Part at={0.2} dx={-26} lasts={1.4}><path d="M42 30h22M53 30v26M74 30v26h20M74 43h16M106 30l22 26M128 30l-22 26" strokeWidth={5} {...MARK} /></Part>
-    <path d="M62 94c0-20 8-28 24-28s24 8 24 28z" {...PAPER} /><path d="M62 94c0-20 8-28 24-28s24 8 24 28z" {...TINT} />
-    <circle cx={86} cy={48} r={15} {...PAPER} /><circle cx={86} cy={48} r={15} {...TINT} />
+    <Part at={0.2} dx={-12} lasts={1.4}>
+      <path d="M57 24.5c-1.5-3-4.5-4.5-8-4.5-5 0-8.5 2.4-8.5 6.2 0 8.6 17 3.2 17 11.9 0 3.7-3.6 5.9-8.7 5.9-4 0-7.2-1.7-8.8-4.8M67 44l10-24 10 24M70.5 36.5h13M97 20v24h14M135 20h-15v24h15M120 32h13" strokeWidth={4.5} {...MARK} />
+    </Part>
+    <path d="M64 94c0-20 8-28 24-28s24 8 24 28z" {...PAPER} /><path d="M64 94c0-20 8-28 24-28s24 8 24 28z" {...TINT} />
+    <circle cx={88} cy={49} r={14} {...PAPER} /><circle cx={88} cy={49} r={14} {...TINT} />
   </>
 );
 
@@ -172,29 +177,42 @@ export const AllFiltersPicture = () => (
 
 export const ShopReadyPicture = () => (
   <>
-    <Part at={0.2} lasts={0.9} move="grow"><rect height={84} rx={3} width={84} x={46} y={10} {...PAPER} /><rect height={84} rx={3} width={84} x={46} y={10} {...MARK} /></Part>
-    <Part at={1.1} lasts={0.7} move="show"><ellipse cx={88} cy={78} rx={27} ry={4} {...MARK_TINT} stroke="none" /></Part>
-    <path d="M70 32h30v36a9 9 0 0 1-9 9H79a9 9 0 0 1-9-9z" {...PAPER} /><path d="M70 32h30v36a9 9 0 0 1-9 9H79a9 9 0 0 1-9-9z" {...TINT} />
-    <path d="M100 42h5a9 9 0 0 1 0 18h-5" />
+    <rect height={60} rx={5} strokeDasharray="2.5 4" width={140} x={18} y={22} />
+    <Part at={0.2} lasts={0.8} move="gone"><rect height={60} rx={5} width={140} x={18} y={22} /></Part>
+    <Part at={0.5} lasts={0.9} move="grow"><rect height={84} rx={3} width={84} x={46} y={10} {...MARK} fill="var(--bg-panel-raised)" /></Part>
+    <Part at={1.4} lasts={0.6} move="show"><ellipse cx={85} cy={76} rx={31} ry={4.5} {...MARK_TINT} stroke="none" /></Part>
+    <Part at={0.2} lasts={1.1} turn={-16}>
+      <path d="M99 38h5a10 10 0 0 1 0 20h-5" />
+      <path d="M63 27h36v38a10 10 0 0 1-10 10H73a10 10 0 0 1-10-10z" {...PAPER} /><path d="M63 27h36v38a10 10 0 0 1-10 10H73a10 10 0 0 1-10-10z" {...TINT} />
+      <path d="M63 36h36" />
+    </Part>
   </>
 );
 
+/** The size that was typed, and the photo keeps to it. */
 export const LargestFilePicture = () => (
   <>
-    <Photo h={52} w={72} x={52} y={12} />
-    <path d="M40 82h96" />
-    <path d="M108 74v16" strokeDasharray="2.5 3" {...MARK} />
-    <Part at={0.2} dx={30} lasts={1.5}><circle cx={98} cy={82} r={6} {...PAPER} /><circle cx={98} cy={82} r={6} {...MARK_TINT} /></Part>
+    <Photo h={54} w={76} x={50} y={9} />
+    <rect height={22} rx={5} width={76} x={50} y={73} />
+    <Drawn at={0.1} d="M58.3 81.4a2.8 2.8 0 1 1 4.9 2l-5.1 5.1h5.8" lasts={0.6} width={1.8} />
+    <Drawn at={0.5} d="M69.5 88.5v-9l4.2 5.6 4.2-5.6v9" lasts={0.6} width={1.8} />
+    <Drawn at={0.9} d="M83 84h3.3a2.25 2.25 0 0 0 0-4.5H83v9h3.7a2.25 2.25 0 0 0 0-4.5" lasts={0.6} width={1.8} />
+    <Part at={1.5} lasts={0.6} move="grow"><circle cx={115} cy={84} r={6} {...MARK_FILL} /><path d="M112.4 84.2l1.9 1.9 3.4-3.8" stroke="var(--whats-new-ground)" strokeWidth={1.5} /></Part>
   </>
 );
 
+/** Each row fills the board: seven keys, or four between two of one and a half, or a long one between two keys and one of two. */
+const KEYS = [
+  ...[0, 1, 2, 3, 4, 5, 6].map((key) => [31 + key * 16.83, 28, 13]),
+  [31, 45.5, 21.4], ...[0, 1, 2, 3].map((key) => [56.25 + key * 16.83, 45.5, 13]), [123.6, 45.5, 21.4],
+  [31, 63, 29.8], [64.7, 63, 46.6], [115.2, 63, 13], [132, 63, 13],
+] as const;
 export const KeysPicture = () => (
   <>
     <rect height={62} rx={7} width={128} x={24} y={21} />
-    {[0, 1, 2, 3, 4, 5].map((key) => <rect height={14} key={key} rx={3} width={14} x={33 + key * 19} y={30} />)}
-    <rect height={14} rx={3} width={52} x={71} y={60} /><rect height={14} rx={3} width={14} x={128} y={60} />
-    <Part at={0.3} dy={-5} lasts={0.7}><rect height={14} rx={3} width={33} x={33} y={60} {...PAPER} /><rect height={14} rx={3} width={33} x={33} y={60} {...MARK_TINT} /></Part>
-    <Part at={0.9} dy={-5} lasts={0.7}><rect height={14} rx={3} width={14} x={90} y={30} {...PAPER} /><rect height={14} rx={3} width={14} x={90} y={30} {...MARK_TINT} /></Part>
+    {KEYS.map(([x, y, width]) => <rect height={13} key={`${x} ${y}`} rx={3} width={width} x={x} y={y} />)}
+    <Part at={0.3} dy={-5} lasts={0.7}><rect height={13} rx={3} width={29.8} x={31} y={63} {...PAPER} /><rect height={13} rx={3} width={29.8} x={31} y={63} {...MARK_TINT} /><path d="M45.9 65.4l-4.2 4.2h2.2v3.6h4v-3.6h2.2z" {...MARK} /></Part>
+    <Part at={0.9} dy={-5} lasts={0.7}><rect height={13} rx={3} width={13} x={89.9} y={45.5} {...PAPER} /><rect height={13} rx={3} width={13} x={89.9} y={45.5} {...MARK_TINT} /><path d="M94.4 52h2.1a1.5 1.5 0 0 0 0-3h-2.1v6h2.4a1.5 1.5 0 0 0 0-3" {...MARK} /></Part>
   </>
 );
 
