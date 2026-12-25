@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-11-25T18:39:20.018Z",
+  "generatedAt": "2026-12-25T11:20:32.597Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -11777,14 +11777,14 @@
           {
             "kind": "number",
             "integer": true,
-            "max": 20,
+            "max": 60,
             "min": 2,
             "name": "spacing"
           },
           {
             "kind": "number",
             "integer": false,
-            "max": 4,
+            "max": 10,
             "min": 0.5,
             "name": "lineWidth"
           }
@@ -11857,7 +11857,7 @@
           {
             "kind": "number",
             "integer": true,
-            "max": 30,
+            "max": 100,
             "min": 2,
             "name": "cellSize"
           }
@@ -11866,7 +11866,7 @@
           {
             "kind": "number",
             "integer": false,
-            "max": 5,
+            "max": 12,
             "min": 0.3,
             "name": "sigma"
           },
@@ -12055,7 +12055,7 @@
           {
             "kind": "number",
             "integer": false,
-            "max": 4,
+            "max": 12,
             "min": 0.5,
             "name": "dotRadius"
           },

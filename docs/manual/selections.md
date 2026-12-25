@@ -317,9 +317,13 @@ What each one does to the mask:
   edge-locked Gaussian at that radius. The result is a soft band roughly `2 × radius` wide
   straddling the old edge, and the band carries that radius as its feather value.
 
-For hair or fur, use **Refine Edge**: select so that the edge runs halfway through the strands, then set **Radius** to
-about the length of a strand, in pixels of the photo. An edge drawn inside the dense part leaves a gap between the
-body and the strands.
+For hair or fur, open **Refine Edge** and press **Hair Brush**. Paint over the hair, from the part that is already
+selected to just past the tips. The strands come out where you painted, and the rest of the edge stays as it is. `[` and `]`
+change the size of the brush. Option-paint (Alt on Windows) puts the edge back, and Undo takes back one stroke at a time.
+**Apply to Selection** or Enter keeps the result.
+
+The brush tells hair from background by their colors beside the paint, so it works best where the two differ. Where they
+look alike, take the wrong part back with Option.
 
 Grow, Shrink, and Border round the radius to a whole number of pixels. **Apply to Selection** needs a radius above 0; at 0 the panel says
 *Enter a radius above 0 px.*
