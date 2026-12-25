@@ -2,6 +2,8 @@ import type { Document } from '@/model/Document';
 import type { Layer, LayerStyle } from '@/model/Layer';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import { hasOp } from '@/engine/ops/registry';
+import { chosenBeforeOf } from '@/lib/effect/chosenBefore';
+import { openedPhotoOf } from '@/lib/effect/openedPhoto';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const DEFAULT_EFFECT_COMPARISON_SPLIT = 0.5;
@@ -14,6 +16,10 @@ export const CAPTURE_KEY_VERSION = 1;
 export interface EffectComparisonSummary {
   adjustmentLayerCount: number;
   affectedLayerCount: number;
+  /** Before is a picture of its own, the photo as opened or at a chosen step; otherwise the edited photo without its effects. */
+  asOpened: boolean;
+  /** The step of History a person chose as Before. */
+  beforeName?: string;
   available: boolean;
   effectCount: number;
   label: string;
@@ -236,6 +242,7 @@ export function effectComparisonSummary(document: Document | null): EffectCompar
     return {
       adjustmentLayerCount: 0,
       affectedLayerCount: 0,
+      asOpened: false,
       available: false,
       effectCount: 0,
       label: 'No visible live effects',
@@ -290,14 +297,23 @@ export function effectComparisonSummary(document: Document | null): EffectCompar
 
   const totalCount = effectCount + styleCount;
   const label = comparisonCountLabel(effectCount, styleCount);
-  const scope = totalCount > 0
+  const opened = openedPhotoOf(document.id);
+  const chosen = chosenBeforeOf(document.id);
+  const asOpened = chosen !== null || (opened !== null && opened.revision !== document.revision);
+  const scope = chosen
+    ? 'Before is the photo at “' + chosen.label + '”.'
+    : asOpened
+    ? 'Before is the photo as it was opened.'
+    : totalCount > 0
     ? 'Before leaves out ' + label.toLowerCase() + '. Pixel edits, masks, transforms, opacity, visibility, and blending remain visible.'
     : 'Add or enable an effect, layer style, or adjustment layer to compare.';
 
   return {
     adjustmentLayerCount,
     affectedLayerCount,
-    available: totalCount > 0,
+    asOpened,
+    ...(chosen ? { beforeName: chosen.label } : {}),
+    available: asOpened || totalCount > 0,
     effectCount,
     label,
     scope,
@@ -331,7 +347,7 @@ export function effectComparisonControlMeta(
   const entryDisabledReason = !document
     ? 'Open or create a document to compare effects'
     : !summary.available
-      ? 'Add or enable an effect, layer style, or adjustment layer to compare'
+      ? openedPhotoOf(document.id) ? 'Nothing has changed since the photo was opened' : 'Add or enable an effect, layer style, or adjustment layer to compare'
       : null;
   // Never strand an active comparison without an exit during a transient
   // document/eligibility race.

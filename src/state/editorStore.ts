@@ -6,7 +6,7 @@ import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
 import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
@@ -4087,7 +4087,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
   const runPointTextPlacement = (document: Document, layer: Layer, label: string,
     target: Readonly<{ x: number; y: number; w: number; h: number }>, operation: PointTextPlacementOperation): boolean => {
-    if (!layer.text || !get().resourceBridge || !pointTextPlacementEligibleV1(layer, layer.text, pointTextHasClippedDependentsV1(layer, document.layers))) return false;
+    if (!layer.text || !get().resourceBridge || !pointTextPlacementEligibleV1(layer, pointTextHasClippedDependentsV1(layer, document.layers))) return false;
     const source = get();
     const bridge = source.resourceBridge;
     const methods = bridge && { copy: bridge.copyLayerChecked, restore: bridge.restoreLayerChecked,
@@ -7467,7 +7467,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
 
           const sourceSize = layerSourceSize(current);
-          const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h);
+          const room = get().resourceBridge ? textBoxRoomV1(current, document.layers, document) : undefined;
+          const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
           return { ...current, text: 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next };
         }),
       );
@@ -7624,7 +7625,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
               ...(request.layout.caps !== undefined ? { caps: request.layout.caps } : {}),
               } : {}),
-            }, size.w, size.h) : keepTextLinesInPlace(layer.text, replayed.text);
+            }, size.w, size.h, get().resourceBridge ? textBoxRoomV1(layer, document.layers, document) : undefined) : keepTextLinesInPlace(layer.text, replayed.text);
             // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.
             const keptY = request.layout?.y;
             if (request.layout && get().resourceBridge) finalText = pointTextAtDraftOriginV1(layer, document.layers, finalText, request.layout);
