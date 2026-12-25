@@ -75,7 +75,7 @@ More: [The same on other photos](adjustments.md#the-same-on-other-photos).
 
 ## Repair an old photo
 
-1. **Edit ▸ Find Specks…** for dust, then `J` for scratches.
+1. **Edit ▸ Find Specks…** for dust, then `J` for scratches and folds: drag once along each.
 2. **Image ▸ Auto Color** against yellowing.
 3. **Image ▸ Repair & Detail ▸ Denoise…**, gently, if the grain of the paper shows.
 
