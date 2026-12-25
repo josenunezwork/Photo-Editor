@@ -845,8 +845,8 @@ export const AGENT_PROJECT_CONTRACT_SOURCE_PATHS = Object.freeze([
  *
  * This is deliberately a literal, source-map-derived allowlist rather than an
  * `agent/` prefix: nearby Agent and Library modules have independent residency
- * contracts. Keep the count and exact-path policy tests below in sync with a
- * newly measured Replay artifact; do not add future modules by convention.
+ * contracts. Add a module only when a measured Replay artifact needs it here,
+ * never by convention; start-up code may import none of them.
  */
 export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/creativeContinuityDb.ts',

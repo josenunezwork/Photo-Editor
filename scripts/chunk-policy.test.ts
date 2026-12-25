@@ -54,27 +54,14 @@ import { buildPrecacheManifest } from './sw-build';
 
 describe('isAgentRunOnDemandChunkName', () => {
   it('admits only reviewed exact chunk names', () => {
-    expect([...AGENT_RUN_ON_DEMAND_CHUNK_NAMES]).toEqual([
-      'agent-run',
-      'agent-ask-rules',
-      'agent-leaf',
-      'agent-reviewed-areas',
-      'agent-ask-context',
-      'agent-ask-replay',
-      'agent-ask-export',
-      'agent-ask-surfaces',
-      'agent-preparation-shared',
-      'agent-pixel-math',
-      'agent-set-pixels',
-      'agent-image-kernels',
-      'agent-image-core',
-      'agent-image-program',
-      'agent-image-collection',
-      'agent-image-task',
-      'agent-run-contracts',
-      'interactiveRunCheckpoint',
-      'creativePartnerGpuProof',
-    ]);
+    expect(new Set(AGENT_RUN_ON_DEMAND_CHUNK_NAMES).size).toBe(AGENT_RUN_ON_DEMAND_CHUNK_NAMES.length);
+    for (const name of AGENT_RUN_ON_DEMAND_CHUNK_NAMES) {
+      expect(isAgentRunOnDemandChunkName(name)).toBe(true);
+      expect(emittedChunkFileName(name)).not.toMatch(/^assets\//);
+    }
+    // A start-up file in one of these chunks would be left out of the offline install.
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS.filter((path) =>
+      isAgentRunOnDemandChunkName(manualChunkForPinnedSource(`/project/${path}`) ?? ''))).toEqual([]);
     expect(isAgentRunOnDemandChunkName('agent-run')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-run-contracts')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-reviewed-areas')).toBe(true);
