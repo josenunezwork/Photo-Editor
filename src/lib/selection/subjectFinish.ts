@@ -52,13 +52,25 @@ function holdsTableLine(mask: Uint8Array, width: number, height: number): boolea
 /** 'better' when the product in `seed` holds a real piece that `mask` lacks, and nearly all that `mask` has, or `mask` holds a table's line beside it; 'doubt' when that is so but not plain enough to overrule a sure answer. */
 function compare(mask: Uint8Array, width: number, height: number, seed: Uint8Array, w: number, h: number, sure: boolean): 'better' | 'doubt' | null {
   let area = 0, missing = 0, extra = 0;
+  const old = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i += 1) {
     const x = i % w, on = mask[Math.floor(((i - x) / w + 0.5) * height / h) * width + Math.floor((x + 0.5) * width / w)]! >= 128;
+    old[i] = Number(on);
     if (seed[i]) { area += 1; if (!on) missing += 1; } else if (on) extra += 1;
   }
   if (missing >= area * (sure ? SURE_ADDS : OUTLINE_ADDS) && extra <= area * (sure ? SURE_DROPS : OUTLINE_DROPS)) return 'better';
   if (missing <= area * LINE_LACKS && holdsTableLine(mask, width, height)) return 'better';
-  return missing >= area * OUTLINE_ADDS && extra <= area * OUTLINE_DROPS ? 'doubt' : null;
+  if (missing < area * OUTLINE_ADDS || extra > area * OUTLINE_DROPS) return null;
+  // An opening is no missing piece: only what lacks at the outside counts, where one gets to from the photo's edge.
+  const outside = Array.from({ length: w * h }, (_, i) => i).filter(i => !old[i] && (i < w || i >= w * (h - 1) || i % w === 0 || i % w === w - 1));
+  for (const i of outside) old[i] = 1;
+  let lacks = 0;
+  for (let k = 0; k < outside.length; k += 1) {
+    const i = outside[k]!, x = i % w;
+    if (seed[i]) lacks += 1;
+    for (const [j, inside] of [[i - 1, x > 0], [i + 1, x < w - 1], [i - w, i >= w], [i + w, i < w * (h - 1)]] as const) if (inside && !old[j]) { old[j] = 1; outside.push(j); }
+  }
+  return lacks >= area * OUTLINE_ADDS ? 'doubt' : null;
 }
 
 /**
