@@ -3906,8 +3906,8 @@ export function CanvasView() {
 
       // Committed vector geometry, drawn for the two tools that care about it.
       //
-      // Pen (P) shows it read-only, as orientation while you draw: v1 of the pen never edited
-      // committed anchors. Direct Selection (A) is the tool that does edit them (IMP33): it shows
+      // Pen (P) shows it because a press there works on it: an open end goes on, a point goes away,
+      // the outline takes a new one. Direct Selection (A) is the tool that moves them (IMP33): it shows
       // the same overlay plus its selection highlight, and during a drag the overlay renders the
       // interaction's previewContent — derived fresh from the pre-drag content every frame — so the
       // grabbed anchor visibly follows the pointer while the committed document stays untouched.

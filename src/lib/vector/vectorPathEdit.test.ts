@@ -7,9 +7,11 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { createRasterLayer } from '@/model/Layer';
 import { validateVectorContent, type VectorContent } from '@/model/VectorContent';
 
 import { anchorAt, deleteVectorAnchor, isReasonablePoint, moveVectorAnchor, moveVectorHandle, reconcileAnchorRef } from './vectorPathEdit';
+import { continuedPenDraft, continuedVectorContent, insertVectorAnchor } from './penOnPath';
 import { convertVectorAnchor, vectorSelectionSummary } from './vectorAnchorEdit';
 
 function content(closed: boolean, anchors: { x: number; y: number; hIn?: { x: number; y: number }; hOut?: { x: number; y: number } }[]): VectorContent {
@@ -221,5 +223,30 @@ describe('selection bookkeeping', () => {
     expect(reconcileAnchorRef(shorter, { ...REF, anchorIndex: 3 })).toBeNull();
     expect(reconcileAnchorRef(shorter, REF)).toEqual(REF);
     expect(reconcileAnchorRef(SQUARE, null)).toBeNull();
+  });
+});
+
+describe('the Pen on a drawn path', () => {
+  it('leaves a handle broken from its pair alone when it is dragged again', () => {
+    const broken = content(false, [{ x: 0, y: 0 }, { x: 50, y: 50, hIn: { x: 40, y: 50 }, hOut: { x: 50, y: 90 } }, { x: 100, y: 0 }]);
+    const moved = anchorAt(moveVectorHandle(broken, REF, 'hOut', { x: 90, y: 90 }, false), REF);
+    expect(moved).toMatchObject({ hIn: { x: 40, y: 50 }, hOut: { x: 90, y: 90 } });
+  });
+
+  it('goes on from the first point, keeps every older point as stored, and adds a point without moving the outline', () => {
+    const drawn = content(false, [{ x: 0.1, y: 0 }, { x: 50, y: 60, hIn: { x: 30, y: 60 }, hOut: { x: 70, y: 60 } }, { x: 100, y: 0 }]);
+    const layer = { ...createRasterLayer({ name: 'Path', width: 200, height: 200 }), offset: { x: 7.3, y: 11 }, rotation: 0.4, vector: drawn };
+    const before = drawn.shapes[0]!.path.subpaths[0]!.anchors;
+    const { anchors, continues } = continuedPenDraft(layer, { ...REF, anchorIndex: 0 })!;
+    expect(continuedVectorContent(layer, continues, null, anchors)).toBe(drawn);
+
+    const next = continuedVectorContent(layer, continues, null, [...anchors, { x: 7.3, y: 11 }])!.shapes[0]!.path.subpaths[0]!.anchors;
+    expect(next).toHaveLength(4);
+    expect(next.slice(1)).toEqual(before);
+
+    const added = insertVectorAnchor(drawn, { ...REF, anchorIndex: 0 }, 0.5).shapes[0]!.path.subpaths[0]!.anchors;
+    expect(added[1]!.x).toBeCloseTo((4 * 0.1 + 3 * 30 + 50) / 8, 9);
+    expect(added[1]!.y).toBeCloseTo((3 * 60 + 60) / 8, 9);
+    expect(added[2]).toMatchObject({ x: 50, y: 60, hOut: { x: 70, y: 60 } });
   });
 });

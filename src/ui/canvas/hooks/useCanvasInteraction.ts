@@ -82,6 +82,7 @@ import {
 } from '@/lib/vector/vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { DELETE_VECTOR_ANCHOR_BLOCKED, deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
+import { continuedPenDraft, continuedVectorContent, insertVectorAnchor, type PenOnPath } from '@/lib/vector/penOnPath';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import { toolHasFamily, type ToolId } from '@/model/toolRegistry';
 import { shortcutPlatform } from '@/lib/shell/shortcutLabels';
@@ -275,6 +276,7 @@ import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useC
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
+import { PEN_HOVER_CURSOR, penPathTarget } from './penPathTarget';
 import { showsPenPath, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRingShapes';
@@ -605,6 +607,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   /** The pointer rests where a selection-tool press would carry the outline. */
   const [selectionMoveHover, setSelectionMoveHover] = useState(false);
   const [vectorEditHover, setVectorEditHover] = useState(false);
+  const [penHover, setPenHover] = useState<PenOnPath['kind'] | null>(null);
   const modifierKeysRef = useRef<SelectionModifierKeys>({ shiftKey: false, altKey: false });
   const [modifierKeys, setModifierKeys] = useState<SelectionModifierKeys>({ shiftKey: false, altKey: false });
 
@@ -4052,6 +4055,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const commitPenPath = useCallback((session: PenInteraction) => {
     const path = penDraftToVectorPath(session.anchors, session.closed);
 
+    if (session.continues) {
+      const { layerId } = session.continues;
+      const live = () => useEditorStore.getState().document?.layers.find((layer) => layer.id === layerId) ?? null;
+      const before = live()?.vector;
+      const next = continuedVectorContent(live(), session.continues, path, session.anchors);
+      if (next) {
+        // Refused for want of memory, the drawn points stay on the canvas to be tried again.
+        if (next !== before) {
+          useEditorStore.getState().updateVectorContent(layerId, next, session.closed ? 'Close path' : 'Continue path');
+          if (live()?.vector === before) return;
+        }
+        retireSteppedDraft();
+        interactionRef.current = null;
+        setInteraction(null);
+        return;
+      }
+      // The path it went on from is gone, so what was drawn becomes a path of its own.
+    }
+
     if (!path) {
       retireSteppedDraft();
       interactionRef.current = null;
@@ -5433,6 +5455,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const existing = interaction?.type === 'pen' ? interaction : null;
       const first = existing?.anchors[0] ?? null;
 
+      // With no path in hand, a press on the active layer's own path works on it. Shift starts a new path there.
+      const target = existing || event.shiftKey ? null : penPathTarget(currentDocument, docPoint, viewport.zoom);
+      if (target?.layer.vector) {
+        const { layer: pathLayer, layer: { vector }, onPath } = target;
+        const store = useEditorStore.getState();
+        if (onPath.kind === 'add') {
+          store.updateVectorContent(pathLayer.id, insertVectorAnchor(vector, onPath.ref, onPath.t), 'Add anchor');
+        } else if (onPath.kind === 'remove') {
+          const next = deleteVectorAnchor(vector, onPath.ref);
+          if (next) store.updateVectorContent(pathLayer.id, next, 'Delete anchor');
+          else showToast(DELETE_VECTOR_ANCHOR_BLOCKED, 'info');
+        } else {
+          const draft = continuedPenDraft(pathLayer, onPath.ref);
+          if (draft) setInteraction({ type: 'pen', ...draft, closed: false, cursor: docPoint });
+        }
+        setPenHover(null);
+        return;
+      }
+
       // Clicking back onto the first anchor closes the subpath and commits it,
       // The target is a fixed reach in screen pixels, so it holds at any zoom.
       if (existing && first && penDraftCanClose(existing.anchors, docPoint, viewport.zoom)) {
@@ -5444,12 +5485,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // released in place it is a corner, dragged it gets new handles.
       const placed = existing?.anchors ?? [];
       const last = placed[placed.length - 1];
+      // The end a drawn path was taken up at keeps its curve, however often it is pressed.
+      if (existing?.continues?.startCount === placed.length && penDraftRetakesLast(placed, docPoint, viewport.zoom)) return;
       const anchors: PenDraftAnchor[] = last && penDraftRetakesLast(placed, docPoint, viewport.zoom)
         ? [...placed.slice(0, -1), { x: last.x, y: last.y }]
         : [...placed, last ? snapAngleEndpoint(last, docPoint, event.shiftKey) : { x: docPoint.x, y: docPoint.y }];
       setInteraction({
         type: 'pen',
         anchors,
+        continues: existing?.continues,
         closed: false,
         cursor: docPoint,
         drag: { pointerId: event.pointerId, anchorIndex: anchors.length - 1 },
@@ -6016,6 +6060,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         || hitCornerGrip(rectCornerGrips(vectorHoverLayer, vectorHoverLayer.vector, viewport.zoom), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) !== null
       : false;
     setVectorEditHover((current) => (current === overVectorAnchor ? current : overVectorAnchor));
+    setPenHover(activeTool === 'pen' && !interaction && event.buttons === 0 && !event.shiftKey
+      ? penPathTarget(document, docPoint, viewport.zoom)?.onPath.kind ?? null : null);
 
     if (areaPreviewOn && event.pointerType !== 'touch') {
       if (
@@ -7674,7 +7720,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [transformRotating]);
   const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass
     ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null)
-    ?? (interaction?.type === 'vectorEdit' ? 'cursor-grabbing' : activeTool === 'directSelect' && !interaction && vectorEditHover ? 'cursor-move' : null);
+    ?? (interaction?.type === 'vectorEdit' ? 'cursor-grabbing' : activeTool === 'directSelect' && !interaction && vectorEditHover ? 'cursor-move' : null)
+    ?? (activeTool === 'pen' && !interaction && penHover ? PEN_HOVER_CURSOR[penHover] : null);
   const storedCombineMode = activeTool === 'quickSelect' ? toolOptions.quickSelectMode : toolOptions.selectionMode;
   const selectionGestureView = {
     activeTool,
@@ -7731,6 +7778,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setTransformHoverCursor(null);
     setSelectionMoveHover(false);
     setVectorEditHover(false);
+    setPenHover(null);
     setCursor(null);
     hideWandPreview();
     placePressBlockReadout(null);

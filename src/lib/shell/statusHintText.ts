@@ -214,7 +214,7 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
   }
 
   if (activeTool === 'move') {
-    if (!canEditRasterLayer(context)) {
+    if (!context.transformsSet && !canEditRasterLayer(context)) {
       return 'Select an unlocked pixel layer to move it.';
     }
 

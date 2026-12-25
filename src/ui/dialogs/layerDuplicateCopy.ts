@@ -9,7 +9,7 @@ export const LAYER_DUPLICATE_HOST_COPY = {
 export const LAYER_DUPLICATE_COPY = {
   name: 'Name',
   undo: 'Undo',
-  created: (name: string) => `Created “${name}”.`,
+  created: (name: string, count = 1) => count > 1 ? `Duplicated ${count.toString()} layers.` : `Created “${name}”.`,
   selectionMissesLayer: 'The selection doesn’t cover this layer, so nothing was copied.',
   source: 'Source',
   inspect: 'Inspect Included Layers',
@@ -21,7 +21,6 @@ export const LAYER_DUPLICATE_COPY = {
   refreshBusy: 'Finish the active edit or recovery before reviewing the current layer.',
   activeOnly: 'Copies the named layer and any layers inside it.',
   selected: 'Copies the selected layers and any layers inside them.',
-  placement: 'The copy goes above the source’s clipping group. Its clipping relationships may change.',
   backingLimit: 'The layer copy was confirmed. Check the canvas to verify its appearance and masks.',
   retired: 'Something changed while this was open. Your name is kept. Choose Review Current Layer to see what will be copied.',
   unavailable: 'That layer is no longer available to inspect.',
