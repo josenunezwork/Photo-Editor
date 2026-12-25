@@ -21,5 +21,7 @@ Measured on holes cut into photos whose real content is known: the mean error fe
 and from 33.0 to 28.9 over 39 large ones. Ten small and six large ones came out worse. At 24 MP the time did not change:
 1.5 s of processor time for a person, 5.9 s for half of the photo.
 
-Find Specks and the heal tool's scratch strokes use the same core and get the same change. Left as before: a loop that
-cuts into a second object can still leave a scrap of it, and the result varies with the exact loop.
+Find Specks and the heal tool's repairs use the same core and get the same change. On regions of the shape the heal tool
+hands over, scratches stay level and large clicks come closer to the real content (mean error 20.9 to 19.2 for a ring of
+40 px, 27.2 to 25.4 for 70 px). Left as before: a loop that cuts into a second object can still leave a scrap of it, and
+the result varies with the exact loop.
