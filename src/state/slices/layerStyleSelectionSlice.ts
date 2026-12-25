@@ -3,9 +3,8 @@ import type { Document } from '@/model/Document';
 import { LAYER_STYLE_SELECTION_COMMAND_LABEL, layerStylePresetDefinitionMatches, projectLayerStyleSelection,
   resolveLayerStyleSelectionPreset, type LayerStyleSelectionChoice } from '@/lib/layer/layerStyleSelection';
 import { detachLayerStylePreset } from '@/lib/layer/layerStylePresetCapture';
-import { normalizeSelectedLayerIds, type LayerMutationState } from '@/state/layerStateHelpers';
+import { normalizeSelectedLayerIds, setDocumentForLayerMutation, type LayerMutationState } from '@/state/layerStateHelpers';
 import type { HistoryState } from '@/state/history';
-import { projectionKeepsLayerContext, sameIds } from '@/state/slices/layerAlignmentSlice';
 
 export interface LayerStyleSelectionRequest {
   readonly expectedDocument: Document;
@@ -34,6 +33,23 @@ export interface LayerStyleSelectionSlice {
 export interface LayerStyleSelectionSlicePorts<State extends LayerStyleSelectionSliceState> {
   get: () => State;
   commitDocumentChange(label: string, buildNext: (document: Document) => Document): void;
+}
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+/**
+ * The styles may change layer content but must not re-aim anything: if publishing `after` would move the active layer,
+ * selection, edit target or effect comparison state, the caller keeps the unchanged document.
+ */
+function projectionKeepsLayerContext(after: Document, state: LayerMutationState): boolean {
+  const context = setDocumentForLayerMutation(after, state);
+  return context.activeLayerId === state.activeLayerId && sameIds(context.selectedLayerIds, state.selectedLayerIds)
+    && context.activeEditTarget?.kind === state.activeEditTarget?.kind
+    && context.activeEditTarget?.layerId === state.activeEditTarget?.layerId
+    && context.selectedEffectId === state.selectedEffectId && context.effectSoloTarget === state.effectSoloTarget
+    && context.compareEffectsEnabled === state.compareEffectsEnabled && context.compareEffectsPeek === state.compareEffectsPeek;
 }
 
 /** A complete style append uses the native history port and has no pixel/resource hooks. */

@@ -1816,13 +1816,9 @@ Detached coordinates, weak owner witnesses and exact native publication/History 
 continued review. Native raster installation/rollback remains a separate, inherited boundary.
 The vector-anchor-geometry family has allfour routing consumers; costs are recorded in ADR0068.
 
-Selected-layer alignment builds detached scalar proposals over complete explicit membership, then
-uses an additive `layerAlignmentSlice` through `runDocumentCommand`. Native stored-box math and
-quad translation stay authoritative. All-or-none eligibility and exact successor comparison reject
-unrelated normalization; command witnesses admit normal History front trimming. The optional
-`layer-alignment` body has Vite, chunk-policy, SW and bundle routing. Review retains weak native
-witnesses, selected-member scalars and O(undo+redo) weak arrays; broad DOM observation/rendering
-costs are recorded in ADR0068.
+Align, distribute and one size for each selected layer are one pure model (`src/lib/layer/layerArrange.ts`)
+behind one set of controls (`MoveArrangeControls.tsx`), used by the Move row and the Layers panel. Every
+selected layer or group goes as one piece, judged by its visible artwork, in one History step.
 
 Jobs earliest-start review is an optional `agent-project` satellite. It resolves a fixed timestamp
 on explicit input and sends it through the existing `setJobNotBefore` action/outcome owner once.

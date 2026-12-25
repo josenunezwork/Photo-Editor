@@ -1,20 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ReactElement } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter,
   AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, BoxSelect, ChevronDown, Frame, Layers, type LucideIcon,
 } from 'lucide-react';
 
-import {
-  arrangeHistoryLabel, arrangeLayers, arrangeRefusal, arrangeUnits, type LayerArrangeKind, type LayerArrangeReference,
-} from '@/lib/layer/layerArrange';
-import type { Document } from '@/model/Document';
+import { arrangeRefusal, arrangeUnits, sharedSide, type LayerArrangeKind, type LayerArrangeReference } from '@/lib/layer/layerArrange';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useEditorStore } from '@/state/editorStore';
+import { arrangeSelectedLayers, sizeEachLayer } from '@/state/layerSetTransform';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { AlignLayers } from '@/ui/icons/glyphs/layer';
 import { Separator, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 
 import { moveArrangeCopy as COPY } from './moveArrangeCopy';
 import { GHOST_OPTION_BUTTON_CLASS } from './toolOptionsBarCopy';
@@ -55,14 +54,7 @@ export function useAlignReference(): [LayerArrangeReference, (reference: LayerAr
 function ArrangeButtons({ kinds, reference }: { kinds: readonly LayerArrangeKind[]; reference: LayerArrangeReference }) {
   const actions = useCanvasActions();
   const { document, selectedIds, units } = useSelectedUnits();
-  const run = (kind: LayerArrangeKind) => inlineTextDraftAdmission(actions).runEdit(() => {
-    const state = useEditorStore.getState();
-    const before: Document | null = state.document;
-    if (!before) return;
-    state.commitDocumentChange(
-      arrangeHistoryLabel(kind, state.selectedLayerIds.length), before, arrangeLayers(before, state.selectedLayerIds, kind, reference),
-    );
-  });
+  const run = (kind: LayerArrangeKind) => inlineTextDraftAdmission(actions).runEdit(() => { arrangeSelectedLayers(kind, reference); });
 
   return kinds.map((kind) => {
     const refusal = document ? arrangeRefusal(document, selectedIds, units, kind, reference) : 'no-layer';
@@ -124,22 +116,57 @@ export function MoveAlignControls(props: AlignReferenceProps) {
   );
 }
 
-/** The same controls behind one button, for a single layer. It stays open, so left and then top is two clicks. */
-export function MoveAlignMenu(props: AlignReferenceProps) {
-  const [open, setOpen] = useState(false);
+/**
+ * One width or height for each of the selected layers, so three logos get one height in one step. A figure shows when they
+ * share it; the one typed goes to all of them, each in its own shape.
+ */
+export function EachLayerSize() {
+  const actions = useCanvasActions();
+  const { document, selectedIds, units } = useSelectedUnits();
+  const typedIn = useRef(document);
+  const refusal = document ? arrangeRefusal(document, selectedIds, units, 'left', 'canvas') : 'no-layer';
+  const size = (side: 'w' | 'h', value: number) => inlineTextDraftAdmission(actions).runEdit(() => {
+    const state = useEditorStore.getState();
+    // The field commits as it loses focus, and by then the click that took the focus may have chosen other layers.
+    if (state.document === typedIn.current && state.selectedLayerIds === selectedIds) sizeEachLayer(side, value);
+  });
+
   return (
-    <Popover.Root onOpenChange={setOpen} open={open}>
-      <Tooltip content={COPY.menuLabel} open={open ? false : undefined} side="bottom">
-        <Popover.Trigger asChild>
-          <button
-            aria-label={COPY.menu}
-            className={GHOST_OPTION_BUTTON_CLASS + ' flex items-center gap-1' + (open ? ' bg-active text-primary' : '')}
-            type="button"
-          >
-            <AlignLayers aria-hidden="true" size={16} />
-            <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" />
-          </button>
-        </Popover.Trigger>
+    <div className="flex items-center gap-2">
+      <span className="text-[11px] text-secondary">{COPY.each}</span>
+      {(['w', 'h'] as const).map((side) => {
+        const shared = sharedSide(units, side);
+        return (
+          <div className="w-[88px] max-[1180px]:w-[80px] [&>label]:gap-1 [&>label>span]:min-w-0" key={side}>
+            <DraftNumberInput
+              aria-label={COPY.eachSides[side].name}
+              className="!pl-1"
+              disabled={refusal !== null}
+              disabledTooltip={refusal ? COPY.refusals[refusal] : undefined}
+              label={side.toUpperCase()}
+              min={1}
+              mixed={shared === null}
+              onCommit={(value) => size(side, value)}
+              onFocus={() => { typedIn.current = useEditorStore.getState().document; }}
+              tooltip={COPY.eachSides[side].tooltip}
+              unit="px"
+              value={Math.round((shared ?? units[0]?.box[side] ?? 0) * 10) / 10}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The same controls behind one button: the Move row's with a single layer, and the Layers panel's. It stays open, so left and then top is two clicks. */
+export function AlignPopover({ button, refusal, ...props }: AlignReferenceProps & { button: (open: boolean) => ReactElement; refusal?: string }) {
+  const [open, setOpen] = useState(false);
+  const several = useEditorStore((state) => state.selectedLayerIds.length > 1);
+  return (
+    <Popover.Root onOpenChange={(next) => setOpen(next && !refusal)} open={open}>
+      <Tooltip content={COPY.menuLabel} detail={refusal} open={open ? false : undefined} side="bottom">
+        <Popover.Trigger asChild>{button(open)}</Popover.Trigger>
       </Tooltip>
       <Popover.Portal>
         <Popover.Content
@@ -158,9 +185,24 @@ export function MoveAlignMenu(props: AlignReferenceProps) {
             <span className="mx-1 h-5"><Separator orientation="vertical" /></span>
             <ArrangeButtons kinds={DISTRIBUTE_KINDS} reference={props.reference} />
           </div>
+          {several ? <EachLayerSize /> : null}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+export function MoveAlignMenu(props: AlignReferenceProps) {
+  return (
+    <AlignPopover
+      {...props}
+      button={(open) => (
+        <button aria-label={COPY.menu} className={GHOST_OPTION_BUTTON_CLASS + ' flex items-center gap-1' + (open ? ' bg-active text-primary' : '')} type="button">
+          <AlignLayers aria-hidden="true" size={16} />
+          <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" />
+        </button>
+      )}
+    />
   );
 }
 
