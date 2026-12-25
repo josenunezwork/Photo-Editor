@@ -1,0 +1,68 @@
+import { freeExportName } from '@/lib/export/exportedNames';
+import { exportTargetFileName } from '@/lib/export/exportSizePresets';
+import {
+  quickExportSizeForTarget, saveLastExportPreset, type QuickExportFile, type QuickExportPreset, type QuickExportSize,
+} from '@/lib/export/quickPresets';
+import { exportBatchEncodingLabel, exportBatchOutcomeMessage } from './exportBatchCopy';
+import type { ExportFileDescriptor } from './exportFormatSetModel';
+import type { ExportRunRecord } from './exportWorkspaceModel';
+
+/** The size to use again. `askedScale`: what was asked before the format's longest side made it smaller for this one photo. */
+function sizeOf(target: ExportFileDescriptor, scope: ExportRunRecord['scope'], askedScale: number | undefined): QuickExportSize {
+  const scale = askedScale ?? target.scale;
+  const repeatLongEdge = scope === 'document' ? target.repeatLongEdge
+    : scale === 1 ? undefined : Math.max(target.width, target.height);
+  return quickExportSizeForTarget({ ...target, scale, repeatLongEdge });
+}
+
+/** Remembers a run as Last used with all its files, whichever of them were sent first or again; files left out are not repeated. */
+export function rememberExportRun(run: ExportRunRecord, documentName: string | undefined, replacementEpoch: number, askedScale?: number): void {
+  const targets = run.targets.filter((_, index) => run.files[index]?.decision !== 'omit');
+  const first = targets[0];
+  if (!first || run.completed === 0) return;
+  const scoped = run.scope !== 'document';
+  const files = targets.map((target): QuickExportFile => ({
+    format: target.format, quality: target.quality ?? run.quality, background: target.background, suffix: target.suffix,
+    size: sizeOf(target, run.scope, askedScale), ...(scoped ? { scopedScale: askedScale ?? target.scale } : {}),
+  }));
+  const { suffix: _suffix, ...main } = files[0]!;
+  const metadata = targets.find((target) => target.metadata)?.metadata;
+  saveLastExportPreset({
+    ...main, id: 'last-used', name: 'Last used', metadataPolicy: first.metadataPolicy ?? 'strip-location',
+    fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes,
+    scope: run.scope, bitDepth: first.bitDepth, ...(files.length > 1 ? { files } : {}),
+  }, run.documentId !== null && metadata ? { documentId: run.documentId, replacementEpoch, values: metadata } : undefined);
+}
+
+export interface RepeatedFile extends QuickExportFile { readonly scale: number }
+
+/** The files with their scale for this photo. Two sizes that come out the same on a small photo are one file. */
+export function repeatedExportFiles(preset: QuickExportPreset, scaleOf: (preset: QuickExportPreset) => number): RepeatedFile[] {
+  const files: RepeatedFile[] = [];
+  for (const file of preset.files ?? []) {
+    const scale = file.scopedScale ?? scaleOf({ ...preset, size: file.size });
+    if (!files.some((other) => other.format === file.format && Math.abs(other.scale - scale) < 0.0001)) files.push({ ...file, scale });
+  }
+  return files;
+}
+
+/** The distinct sizes among the files: each format comes in every size. */
+export function repeatedExportSizes(files: readonly RepeatedFile[]): RepeatedFile[] {
+  return files.filter((file, index) => files.findIndex((other) => Math.abs(other.scale - file.scale) < 0.0001) === index);
+}
+
+/** Quick Export of several files; null when only one is left. No file takes a name already exported. */
+export function planRepeatedExport(
+  preset: QuickExportPreset, scaleOf: (preset: QuickExportPreset) => number, name: string, taken: ReadonlyMap<string, string>,
+): { files: (RepeatedFile & { fileName: string })[]; progress: (sent: number) => string; outcome: (sent: number, reason?: string) => string } | null {
+  const files = repeatedExportFiles(preset, scaleOf);
+  if (files.length < 2) return null;
+  const sizes = repeatedExportSizes(files).length;
+  const named = (value: string) => files.map((file) => ({ ...file, fileName: exportTargetFileName(value, file.format, file, sizes) }));
+  const free = freeExportName(name, (value) => named(value).map(({ fileName }) => ({ fileName, width: 0, height: 0 })), taken);
+  return {
+    files: named(free),
+    progress: (sent) => exportBatchEncodingLabel(sent, files.length),
+    outcome: (sent, reason) => exportBatchOutcomeMessage(sent, files.length, reason),
+  };
+}

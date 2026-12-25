@@ -15,6 +15,11 @@ let active = false;
 /** The shortcut reuses local settings; every invocation still starts with the person's own gesture. */
 export async function runQuickExport(actions: CanvasActions, openSettings: () => void): Promise<void> {
   if (active) return;
+  active = true;
+  try { await repeatLastExport(actions, openSettings); } finally { active = false; }
+}
+
+async function repeatLastExport(actions: CanvasActions, openSettings: () => void): Promise<void> {
   const preset = loadLastExportPreset();
   if (!preset) { openSettings(); return; }
   const { document, documentReplacementEpoch } = useEditorStore.getState();
@@ -24,44 +29,63 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
     const layer = activeLayerOf(document);
     if (!layer || layer.type === 'adjustment') { openSettings(); return; }
   }
+  const sourceExpectation = { document: new WeakRef(document), replacementEpoch: documentReplacementEpoch, retired: false };
   const askedName = preset.sourceName === document.name ? preset.fileName : undefined;
-  const scale = preset.scopedScale ?? quickExportScale(preset, document.width, document.height);
+  const wanted = canonicalExportFileName(askedName ?? document.name, preset.format);
+  const scaleOf = (value: typeof preset) => value.scopedScale ?? quickExportScale(value, document.width, document.height);
+  // Only an export of several files needs the dialog's naming, which loads with the dialog.
+  const set = preset.files ? (await import('./lastExportFiles')).planRepeatedExport(preset, scaleOf, wanted, exportedNames()) : null;
   const size = preset.size.kind === 'square' ? { width: preset.size.pixels, height: preset.size.pixels }
-    : exportOutputDimensions(document.width, document.height, { scale });
+    : exportOutputDimensions(document.width, document.height, { scale: scaleOf(preset) });
   // A selection's or a layer's size is known only once it is read; its second file gets a number.
   const named = (preset.scope ?? 'document') === 'document' ? size : { width: 0, height: 0 };
-  const wanted = canonicalExportFileName(askedName ?? document.name, preset.format);
   const free = freeExportName(wanted, (name) => [{ fileName: name, ...named }], exportedNames());
-  const fileName = free === wanted ? askedName : free;
+  const files = set?.files ?? [{ ...preset, scale: scaleOf(preset), fileName: free === wanted ? askedName : free }];
+  const total = files.length;
+
+  let sent = 0;
   const replaceKey = exportReplaceKey(document.id);
-  const failed = { ...operationNotificationPolicy(document.id, 'error', exportOperation(document.id, { ...preset, fileName })), replaceKey };
-  active = true;
+  const operation = exportOperation(document.id, { ...preset, fileName: files[0]!.fileName });
+  const policy = (kind: 'error' | 'success') => ({ ...operationNotificationPolicy(document.id, kind, operation), replaceKey });
   const controller = new AbortController();
-  const timer = window.setTimeout(() => actions.showToast(QUICK_EXPORT_COPY.preparing, 'info', {
-    label: QUICK_EXPORT_COPY.cancel, run: () => controller.abort(),
-  }, undefined, { ...operationNotificationPolicy(document.id, 'info'), replaceKey }), 500);
+  let progressShown = false;
+  const showProgress = () => {
+    progressShown = true;
+    actions.showToast(set ? set.progress(sent) : QUICK_EXPORT_COPY.preparing, 'info', {
+      label: QUICK_EXPORT_COPY.cancel, run: () => controller.abort(),
+    }, undefined, { ...operationNotificationPolicy(document.id, 'info'), replaceKey });
+  };
+  const timer = window.setTimeout(showProgress, 500);
   try {
-    const result = await actions.exportCompositeWithMetadata({
-      fileName,
-      maxBytes: preset.maxBytes, format: preset.format, quality: preset.quality, background: preset.background,
-      metadataPolicy: preset.metadataPolicy,
-      metadata: loadLastExportMetadata({ documentId: document.id, replacementEpoch: documentReplacementEpoch }),
-      scope: preset.scope, bitDepth: preset.bitDepth,
-      scale,
-      ...(preset.size.kind === 'square' ? { squareSize: preset.size.pixels } : {}),
-      reduceToFit: true,
-      signal: controller.signal,
-      sourceExpectation: { document: new WeakRef(document), replacementEpoch: documentReplacementEpoch, retired: false },
-    });
-    if (result.status !== 'download-requested') {
-      const message = controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : result.reason ?? QUICK_EXPORT_COPY.failed;
-      const room = !controller.signal.aborted && result.storageFull ? { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage }
-        // Over the largest file size: Export opens with the same settings and finds the quality that fits this photo.
-        : !controller.signal.aborted && preset.maxBytes !== undefined ? { label: QUICK_EXPORT_COPY.openSettings, run: openSettings } : undefined;
-      actions.showToast(message, 'error', room, undefined, failed);
+    for (const file of files) {
+      if (progressShown && sent > 0) showProgress();
+      const result = await actions.exportCompositeWithMetadata({
+        fileName: file.fileName,
+        maxBytes: preset.maxBytes, format: file.format, quality: file.quality, background: file.background,
+        metadataPolicy: preset.metadataPolicy,
+        metadata: loadLastExportMetadata({ documentId: document.id, replacementEpoch: documentReplacementEpoch }),
+        scope: preset.scope, bitDepth: preset.bitDepth,
+        scale: file.scale,
+        ...(file.size.kind === 'square' ? { squareSize: file.size.pixels } : {}),
+        reduceToFit: true,
+        signal: controller.signal,
+        sourceExpectation,
+        // One notice for the set, below.
+        ...(set ? { outcomeShown: true as const } : {}),
+      });
+      if (result.status !== 'download-requested') {
+        const reason = controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : result.reason ?? QUICK_EXPORT_COPY.failed;
+        const room = !controller.signal.aborted && result.storageFull ? { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage }
+          // Over the largest file size: Export opens with the same settings and finds the quality that fits this photo.
+          : !controller.signal.aborted && preset.maxBytes !== undefined ? { label: QUICK_EXPORT_COPY.openSettings, run: openSettings } : undefined;
+        actions.showToast(set && sent > 0 ? set.outcome(sent, reason) : reason, 'error', room, undefined, policy('error'));
+        return;
+      }
+      sent += 1;
     }
+    if (set) actions.showToast(set.outcome(total), 'success', undefined, undefined, policy('success'));
   } catch {
     if (controller.signal.aborted) actions.showToast(QUICK_EXPORT_COPY.canceled, 'info', undefined, undefined, { ...operationNotificationPolicy(document.id, 'info'), replaceKey });
-    else actions.showToast(QUICK_EXPORT_COPY.failed, 'error', undefined, undefined, failed);
-  } finally { window.clearTimeout(timer); active = false; }
+    else actions.showToast(QUICK_EXPORT_COPY.failed, 'error', undefined, undefined, policy('error'));
+  } finally { window.clearTimeout(timer); }
 }

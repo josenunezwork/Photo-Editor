@@ -749,7 +749,8 @@ describe('ExportDialog', () => {
     renderExportDialog({ documentWidth: 16_384, documentHeight: 1_000, initialFormat: 'webp', initialQuality: 0.82 });
     const width = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value);
     expect(width).toBe(16_382);
-    expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.longEdge, 16_384, width, 'px'))).toBeTruthy();
+    expect(screen.getByText(EXPORT_FLOW_COPY.webpLongEdge(width))).toBeTruthy();
+    expect(quickPresetChips().value).not.toBe('');
   });
 
   it('keeps Export ready when two sizes both shrink to what WebP can hold, and says they became one', async () => {
@@ -761,7 +762,7 @@ describe('ExportDialog', () => {
     await selectValue(user, 'Export format', 'webp');
     const kept = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value);
     expect(kept).toBeGreaterThan(16_380);
-    expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.longEdge, 16_400, kept, 'px') + ' 2 sizes came out the same, so they are now one.')).toBeTruthy();
+    expect(screen.getByText(EXPORT_FLOW_COPY.webpLongEdge(kept) + ' 2 sizes came out the same, so they are now one.')).toBeTruthy();
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(2) }));
     expect(onSubmit).toHaveBeenCalledOnce();
   });
@@ -2469,6 +2470,7 @@ describe('Export for Web in Essentials', () => {
 
     // Clear remembered sizing so both independent setups begin at native size.
     localStorage.removeItem('gimpshop:export-last:png');
+    localStorage.removeItem('gimpshop:export-last-used:v1');
     // Same state, then the simple form: it says what it is not showing and exports the same request.
     user = userEvent.setup({ delay: null });
     renderExportDialog({ activeLayerExportable: true, activeLayerName: 'Hero', onSubmit: record });

@@ -24,7 +24,7 @@ import {
 import { EXPORT_SCALE_LIMITS, exportSizeLimits, largestExportSquare } from '@/lib/export/exportSizeLimits';
 import { exportEncodedSize, exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
 import { exportedNames, freeExportName } from '@/lib/export/exportedNames';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ExportBackground } from '@/lib/export/summary';
 import {
   clampExportScale,
@@ -76,7 +76,7 @@ import { ExportByteLimitPanel } from './ExportByteLimitPanel';
 import { ExportFormatSetPanel } from './ExportFormatSetPanel';
 import {
   buildExportFormatSetPlan, exportDeliveryFormats, exportFileSettings, exportFormatUsesQuality, freezeExportFileDescriptor,
-  supportsExportFormatSet, type ExportFileChoices, type ExportFormatSetChoice,
+  supportsExportFormatSet, type ExportCompanionFormat, type ExportFileChoices, type ExportFormatSetChoice,
 } from './exportFormatSetModel';
 import { EXPORT_FORMAT_SET_COPY, exportDeliveryFormatLabel } from './exportFormatSetCopy';
 import { exportByteLimitDraftFor, INITIAL_EXPORT_BYTE_LIMIT_DRAFT, parseExportByteLimit } from './exportByteLimitModel';
@@ -105,6 +105,7 @@ import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from './exportDeliveryReceiptOwner
 import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSummary } from './exportCompletionCopy';
 import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions, saveExportMoreOptions } from './exportMoreOptions';
 import { encodeExportChoice, EXPORT_PREVIEW_DETAIL_THRESHOLD, exportChoiceOptions, exportPresetOptions, quickPresetWorkspaceScale, type HeldPixels, type HeldSample } from './exportChoiceFile';
+import { rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
 import { useEditorStore } from '@/state/editorStore';
 import {
   loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets,
@@ -236,7 +237,7 @@ export function ExportDialog({
   const [namesTaken, setNamesTaken] = useState(exportedNames);
   const [squareSize, setSquareSize] = useState<number | undefined>();
   const [squareNotice, setSquareNotice] = useState<HeldClampNotice | null>(null);
-  const [limitNotice, setLimitNotice] = useState<HeldClampNotice | null>(null);
+  const [limitNotice, setLimitNotice] = useState<(HeldClampNotice & { askedScale?: number }) | null>(null);
   const sizeGuard = useDraftSubmitGuard();
   const [samplePreview, setSamplePreview] = useState<string | null>(null);
   const [deepRegion, setDeepRegion] = useState<string | null>(null);
@@ -401,7 +402,9 @@ export function ExportDialog({
     const scopedScale = scope === 'document' ? undefined : preset.scopedScale;
     const { documentWidth: width, documentHeight: height } = review.summary;
     const scale = scopedScale === undefined ? quickPresetWorkspaceScale(preset, width, height) : clampExportScale(scopedScale);
-    if (preset.id !== 'last-used') setFormatSet({ primary: preset.format, companions: [] });
+    const files = repeatedExportFiles(preset, (value) => quickPresetWorkspaceScale(value, width, height));
+    setFormatSet({ primary: preset.format, companions: files.map((file) => file.format)
+      .filter((format, index, all): format is ExportCompanionFormat => supportsExportFormatSet(format) && format !== preset.format && all.indexOf(format) === index) });
     onFormatChange(preset.format);
     onQualityChange(preset.quality);
     onBackgroundChange(preset.background);
@@ -410,7 +413,9 @@ export function ExportDialog({
     // A name typed during this visit stays; the opening one starts afresh.
     if (preset.sourceName === documentName && preset.fileName && (!nameTyped || openingSettingsPending)) onFileNameChange(preset.fileName);
     const repeatLongEdge = scope === 'document' && preset.size.kind === 'long-edge' ? preset.size.pixels : undefined;
-    setQueue(seedExportQueue([{ scale, suffix: '', repeatLongEdge }]));
+    setQueue(seedExportQueue(files.length > 1 ? repeatedExportSizes(files).map((file) => ({ scale: file.scale, suffix: file.suffix,
+      repeatLongEdge: scope === 'document' && file.size.kind === 'long-edge' ? file.size.pixels : undefined }))
+      : [{ scale, suffix: '', repeatLongEdge }]));
     setExportScope(scope);
     setScopeFallbackNotice(notice);
     if (preset.id === 'last-used') {
@@ -535,7 +540,10 @@ export function ExportDialog({
       const asked = past ? Math.round(longEdge * past.scale) : kept;
       const merged = queue.items.length - fitted.items.length;
       if (asked !== kept || merged > 0) {
-        const notice = heldClampNotice(EXPORT_FLOW_COPY.longEdge, Math.max(asked, kept + 1), kept, 'px');
+        const notice = { ...heldClampNotice(EXPORT_FLOW_COPY.longEdge, Math.max(asked, kept + 1), kept, 'px'), askedScale: past?.scale };
+        // Every other format would hold the size: say that it is WebP.
+        if (deliveryFormats.includes('webp') && past
+          && past.scale <= exportSizeLimits(scopedSourceWidth, scopedSourceHeight, [])!.maxScale) notice.text = EXPORT_FLOW_COPY.webpLongEdge(kept);
         setLimitNotice(merged > 0 ? { ...notice, text: notice.text + ' ' + exportSizesMerged(merged + 1) } : notice);
       }
       setQueue(fitted);
@@ -598,15 +606,20 @@ export function ExportDialog({
   const selectedDownloadTargets = formatPlan.selected;
   const selectedTargetCount = formatPlan.selectedCount;
   const selectedQuickPreset = quickPresets.find((preset) => preset.id === quickPresetId);
-  const singleQuickTarget = selectedDownloadTargets.length === 1 ? selectedDownloadTargets[0] : undefined;
-  const quickPresetDiffers = (preset: QuickExportPreset) => (
-    !singleQuickTarget || singleQuickTarget.format !== preset.format
-    || singleQuickTarget.background !== preset.background
-    || (singleQuickTarget.quality !== undefined && singleQuickTarget.quality !== preset.quality)
-    || metadataPolicy !== preset.metadataPolicy
-    || exportScope !== (preset.scope ?? 'document')
-    || !quickExportSizeMatches(preset.size, singleQuickTarget)
-  );
+  // A size the format cannot hold is still the size that was asked for, so its preset stays chosen.
+  const limitAskedScale = limitNote !== null && queue.items.length === 1 ? limitNotice?.askedScale : undefined;
+  const quickPresetDiffers = (preset: QuickExportPreset) => {
+    const files = preset.files ?? [preset];
+    return metadataPolicy !== preset.metadataPolicy || exportScope !== (preset.scope ?? 'document')
+      || selectedDownloadTargets.length !== files.length
+      || files.some((file, index) => {
+        const target = selectedDownloadTargets[index]!;
+        return target.format !== file.format || target.background !== file.background
+          || (target.quality !== undefined && target.quality !== file.quality)
+          || !(quickExportSizeMatches(file.size, target)
+            || (limitAskedScale !== undefined && quickExportSizeMatches(file.size, { ...target, scale: limitAskedScale })));
+      });
+  };
   // Settings that drift from the chosen preset but equal another one exactly name that preset, not "Modified
   // settings" (a fresh dialog in the 2026-12-13 real-app pass showed Modified over PNG at full size).
   const driftedFromQuickPreset = selectedQuickPreset !== undefined && quickPresetDiffers(selectedQuickPreset);
@@ -765,7 +778,7 @@ export function ExportDialog({
         }, draft && queue.items.length === 1 && squareSize === undefined ? draft.scale : activeTarget.scale) };
       }),
       // The presets write the whole photo; measured only while that is what the preview has read.
-      ...(exportScope === 'document' ? [...quickPresets, ...(lastPreset ? [{ ...lastPreset, id: 'last-used' }] : [])] : [])
+      ...(exportScope === 'document' ? [...quickPresets, ...(lastPreset && !lastPreset.files ? [{ ...lastPreset, id: 'last-used' }] : [])] : [])
         .map((preset) => ({ id: 'preset:' + preset.id, options: presetFileOptions(preset) })),
     ],
     measure: async (options, signal) => (await encodeChoice(options, signal, false))?.size ?? null,
@@ -1602,6 +1615,7 @@ export function ExportDialog({
         },
         signal: controller.signal,
       });
+      rememberExportRun(admitted, review.summary.documentName, review.expectation.replacementEpoch, limitAskedScale);
       if (!ownsRun()) return;
 
       const storageFullFile = admitted.files.find(
@@ -2108,6 +2122,7 @@ export function ExportDialog({
                   <ExportQuickPresetChips
                     active={activeQuickPresetId} disabled={exporting || !sourceCurrent} last={lastPreset}
                     dimensions={(preset) => {
+                      if (preset.files) return countNoun(preset.files.length, 'file');
                       const options = documentWidth && documentHeight ? presetFileOptions(preset) : null;
                       const size = options && exportEncodedSize(documentWidth!, documentHeight!, options);
                       return size && dimensionText(size.width, size.height, '');
