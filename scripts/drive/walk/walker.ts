@@ -38,6 +38,8 @@ export interface Broken {
 /** A page that answers nothing at all is given up after this long. */
 const GIVE_UP_MS = 30_000;
 const UNDO_CHECK_MS = 40_000;
+/** A check or a start does many things, each with a limit of its own; this one keeps a night from hanging on a page that answers none. */
+const GIVE_UP_CHECK_MS = 240_000;
 const SMALL = [[1600, 1200], [1200, 1600], [2400, 1350]] as const;
 const BIG = [[6000, 4000], [4000, 6000], [1600, 1200]] as const;
 
@@ -69,10 +71,10 @@ async function endBrowserOn(profile: string): Promise<void> {
   }
 }
 
-async function within<T>(work: Promise<T>, what: string): Promise<T> {
+async function within<T>(work: Promise<T>, what: string, atMostMs = GIVE_UP_MS): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
-    return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer: ${what}`)), GIVE_UP_MS); })]);
+    return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer: ${what}`)), atMostMs); })]);
   } finally {
     clearTimeout(timer);
   }
@@ -83,6 +85,11 @@ export class Walker {
   readonly played: PlayedStep[] = [];
   /** The last few looks at the window, oldest first. */
   readonly pictures: { readonly after: number; readonly jpeg: Buffer }[] = [];
+  /** The profile folder of the browser that is open: what a run that dies leaves behind. */
+  get profileDir(): string | null {
+    return this.browser?.profileDir ?? null;
+  }
+
   /** What a check could not do; not a fault. */
   readonly notes: string[] = [];
   private browser: DriveBrowser | null = null;
@@ -129,6 +136,16 @@ export class Walker {
 
   /** The app as a new person finds it, with a project of three photos open in three tabs. */
   async start(): Promise<void> {
+    try {
+      await within(this.arrange(), 'starting the app', GIVE_UP_CHECK_MS);
+    } catch (error) {
+      // The next start takes a new browser.
+      if (String(error).includes('no answer')) this.gone = true;
+      throw error;
+    }
+  }
+
+  private async arrange(): Promise<void> {
     if (this.gone || this.browser === null) {
       await this.close();
       await this.open();
@@ -196,11 +213,13 @@ export class Walker {
         else if (now.hub) await this.page.evaluate(() => window.__gimpshopDriver!.goto!('editor'));
         this.last = { ...await this.read(), errors: last.errors };
       }
-      if (step.do === 'checkUndo') found = await this.checkUndo();
-      else if (step.do === 'checkSaved') found = await this.checkSaved();
+      if (step.do === 'checkUndo') found = await within(this.checkUndo(), 'comparing Undo and Redo', GIVE_UP_CHECK_MS);
+      else if (step.do === 'checkSaved') found = await within(this.checkSaved(), 'comparing the saved photo', GIVE_UP_CHECK_MS);
       else done = await within(perform(this.hand!, step), `the step ${step.do}`);
       if (done.ignored !== undefined) found.push({ kind: 'ignored', message: done.ignored, place: step.do });
-      if (next?.hurry !== true) found.push(...await this.look(done.step));
+      // What a check or an ignored click shows is gone once the walk looks and goes on.
+      if (found.length > 0) await this.keepPicture();
+      if (next?.hurry !== true) found.push(...await within(this.look(done.step), 'looking at the photo', 90_000));
     } catch (error) {
       // The walk's own mistake, never a finding.
       if (/__gimpshopWalk[.\w]* is not|SyntaxError|ReferenceError/u.test(String(error))) throw error;
@@ -208,7 +227,7 @@ export class Walker {
       if (this.gone || /crashed|has been closed|Target closed/iu.test(words)) found.push({ kind: 'crashed', message: 'The page went away', place: step.do });
       else if (words.startsWith('no answer')) {
         this.gone = true;
-        found.push({ kind: 'crashed', message: 'The page answered nothing for 30 s', place: step.do });
+        found.push({ kind: 'crashed', message: 'The page stopped answering', place: step.do });
       } else if (/Execution context was destroyed|reading '\w+'/u.test(words)) found.push({ kind: 'crashed', message: 'The page loaded itself again', place: step.do });
       else done = { ...done, skipped: words.slice(0, 160) };
     }
@@ -229,12 +248,15 @@ export class Walker {
       now = { ...now, failures: [] };
       this.last = now;
     }
-    if (!this.quick && (faults.length > 0 || this.played.length % 3 === 0)) {
-      const jpeg = await this.page.screenshot({ type: 'jpeg', quality: 60, scale: 'css', timeout: 8000 }).catch(() => null);
-      if (jpeg) this.pictures.push({ after: this.played.length + 1, jpeg });
-      if (this.pictures.length > 4) this.pictures.shift();
-    }
+    if (faults.length > 0 || this.played.length % 3 === 0) await this.keepPicture();
     return faults;
+  }
+
+  private async keepPicture(): Promise<void> {
+    if (this.quick || this.pictures.at(-1)?.after === this.played.length + 1) return;
+    const jpeg = await this.page.screenshot({ type: 'jpeg', quality: 60, scale: 'css', timeout: 8000 }).catch(() => null);
+    if (jpeg) this.pictures.push({ after: this.played.length + 1, jpeg });
+    if (this.pictures.length > 4) this.pictures.shift();
   }
 
   /** An empty picture is a fault only when the document says that nothing changed. */
@@ -316,6 +338,15 @@ export class Walker {
   private async checkUndo(): Promise<Fault[]> {
     const inTheWay = await this.calm();
     if (inTheWay !== null) return this.note(`Undo was not checked: ${inTheWay}`);
+    const photo = (await this.read()).photo!;
+    const found = await this.compareUndo();
+    const now = (await this.read()).photo;
+    // A switch asked for just before can arrive late: two photos were compared, which says nothing about Undo.
+    if (found.length > 0 && now?.id !== photo.id) return this.note('Undo was not checked: another photo came to the front meanwhile');
+    return found;
+  }
+
+  private async compareUndo(): Promise<Fault[]> {
     const { page } = this;
     const deadline = Date.now() + UNDO_CHECK_MS;
     let at = (await this.read()).undo;

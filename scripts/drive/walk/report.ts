@@ -24,6 +24,8 @@ export interface FaultRecord {
   playedAgain: number;
   /** Settings of the walks it was met in, such as "1280x720 dark". */
   readonly seenIn: string[];
+  /** The last picture of the window, in the fault's folder. */
+  picture?: string;
 }
 
 export interface SlowStep {
@@ -56,6 +58,8 @@ export const emptyWalkState = (seed: number): WalkState => ({
 
 export const settingWords = (setting: Omit<WalkSetting, 'url'>): string => `${setting.width.toString()}x${setting.height.toString()} ${setting.scheme}${setting.big ? ', 24 MP photos' : ''}`;
 
+const CANNOT_SEE = 'Whether something looks right, is in the wrong place or says the wrong thing; what is wrong in the same way before and after Undo or a save; Ask, imports, exports and the Mac app; touch and pen; a fault finer than a 512-pixel picture; and how a build is timed, which is faster than the server used here.';
+
 const minutes = (ms: number): string => (ms / 60_000).toFixed(1);
 
 export function sortFaults(faults: readonly FaultRecord[]): FaultRecord[] {
@@ -78,12 +82,14 @@ export function reportText(state: WalkState, dir: string): string {
     const shown = fault.repeats ? fault.steps : fault.steps.slice(-12);
     lines.push('', 'A project of three photos is open in three tabs, the first one in front. Then:', '', ...shown.map((step, index) => `${(index + 1).toString()}. ${sayStep(step)}`), '',
       '```', `npm run app:walk -- --replay "${dir}/faults/${fault.number.toString()}/steps.json"`, '```', '');
+    if (fault.picture !== undefined) lines.push(`![The window when it broke](faults/${fault.number.toString()}/${fault.picture})`, '');
   }
   if (state.slowest.length > 0) lines.push('## The slowest steps', '', 'How long the page stood still; a busy Mac makes these longer.', '', ...state.slowest.map((slow) => `- ${(slow.ms / 1000).toFixed(2)} s: ${slow.words} (${slow.setting})`), '');
   const notes = Object.entries(state.notes).sort(([, a], [, b]) => b - a);
   if (notes.length > 0) lines.push('## Checks that could not be made', '', ...notes.map(([words, times]) => `- ${words} (${times.toString()})`), '');
   const skips = Object.entries(state.skips).sort(([, a], [, b]) => b - a).slice(0, 12);
   if (skips.length > 0) lines.push('## Steps that did nothing', '', ...skips.map(([why, times]) => `- ${why} (${times.toString()})`), '');
+  lines.push('## What it cannot see', '', CANNOT_SEE, '');
   lines.push('## What it did', '', Object.entries(state.kinds).sort(([, a], [, b]) => b - a).map(([kind, times]) => `${kind} ${times.toString()}`).join(', '), '');
   return `${lines.join('\n')}\n`;
 }

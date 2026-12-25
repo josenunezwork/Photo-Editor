@@ -138,11 +138,24 @@ async function throughProject(hand: Hand, pick: number | null): Promise<string |
     await page.waitForTimeout(100);
     tiles = await page.evaluate(() => window.__gimpshopWalk!.tiles());
   }
+  if (tiles.length === 0) return 'the project showed no photo';
+  // The grid still slides in and fills up: a person clicks once it stands still.
+  for (let before = ''; before !== JSON.stringify(tiles) && Date.now() < deadline;) {
+    before = JSON.stringify(tiles);
+    await page.waitForTimeout(120);
+    tiles = await page.evaluate(() => window.__gimpshopWalk!.tiles());
+  }
   const tile = tiles[pick === null ? 0 : Math.floor(pick * tiles.length)];
   if (!tile) return 'the project showed no photo';
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.walkOpened;
+    addEventListener('dblclick', (event) => { document.documentElement.dataset.walkOpened = String((event.target as Element).closest('[data-project-photo-target]') !== null); }, { capture: true, once: true });
+  });
   await doubleClick(hand, middle(tile), false);
   const opened = await page.waitForFunction(() => !window.__gimpshopWalk!.read().hub || document.querySelector('[data-notification-tone]') !== null, null, { timeout: 8000 }).then(() => true, () => false);
-  return opened ? null : WOULD_NOT_OPEN;
+  if (opened) return null;
+  const onPhoto = await page.evaluate(() => document.documentElement.dataset.walkOpened === 'true');
+  return onPhoto ? WOULD_NOT_OPEN : 'the double click met something else than the photo';
 }
 
 /** Back in the editor with a photo open; false when that did not work. */

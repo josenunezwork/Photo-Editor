@@ -1,6 +1,6 @@
 // `npm run app:walk`: walks with one seed after another until its time is up, repeats and shortens what breaks, and
 // keeps `state.json` and `report.md` current after every walk, so that a run that is killed leaves its findings.
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { loadavg } from 'node:os';
 import { join, relative } from 'node:path';
 
@@ -60,10 +60,12 @@ function likelyStarts(walked: readonly WalkStep[]): (readonly WalkStep[])[] {
 class WalkRun {
   private walker: Walker | null = null;
 
-  constructor(private readonly options: WalkOptions, private readonly url: string, private readonly dir: string, readonly state: WalkState, private readonly until: number) {}
+  constructor(private readonly options: WalkOptions, private readonly url: string, private readonly dir: string, readonly state: WalkState, private readonly until: number, private readonly serverPid: number | null) {}
 
   async close(): Promise<void> {
     await this.walker?.close();
+    // The server is left to the caller, who stops it next.
+    if (this.serverPid === null) await rm(join(this.dir, 'running'), { force: true });
   }
 
   private async walkerFor(setting: WalkSetting): Promise<Walker> {
@@ -100,6 +102,8 @@ class WalkRun {
     const { state } = this;
     const walker = await this.walkerFor(settingFor(this.options, this.url, seed));
     await walker.start();
+    // night.sh ends what is named here when the walk itself dies.
+    await writeFile(join(this.dir, 'running'), `${this.serverPid?.toString() ?? ''}\n${walker.profileDir ?? ''}\n`);
     walker.notes.length = 0;
     log(`seed ${seed.toString()}, ${settingWords(walker.setting)}`);
     state.walks += 1;
@@ -161,6 +165,8 @@ class WalkRun {
     await writeFile(join(folder, 'steps.json'), file(met.walked));
     await writeFile(join(folder, 'console.txt'), `${met.console.join('\n')}\n`);
     for (const picture of met.pictures) await writeFile(join(folder, `after-step-${picture.after.toString()}.jpg`), picture.jpeg);
+    const last = met.pictures.at(-1);
+    if (last) record.picture = `after-step-${last.after.toString()}.jpg`;
     await this.write();
 
     const start = Date.now();
@@ -168,9 +174,10 @@ class WalkRun {
     let until = Math.min(Math.max(this.until, start + 120_000), start + SHORTEN_MS);
     let waited = 0;
     const breaks = async (steps: readonly WalkStep[]): Promise<boolean> => {
-      const wait = await waitForRoom(Date.now() + SHORTEN_MS);
+      // Never past the end of the run: a Mac that stays busy would hold it for hours.
+      const wait = await waitForRoom(Math.min(Date.now() + SHORTEN_MS, this.until));
       waited += wait;
-      until += wait;
+      until = Math.min(until + wait, Math.max(this.until, start + 120_000));
       return walker.breaks(steps, signature).catch((error: unknown) => {
         log(`a try ended early: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
         return false;
@@ -260,7 +267,7 @@ async function main(): Promise<number> {
     const dir = refuseOutDir(options.out ?? join('.tmp/walk', stamp()), REPO_ROOT);
     await mkdir(dir, { recursive: true });
     const state = await readState(dir, options.seed);
-    run = new WalkRun(options, url, dir, state, Date.now() + options.minutes * 60_000);
+    run = new WalkRun(options, url, dir, state, Date.now() + options.minutes * 60_000, server?.pid ?? null);
     await run.go();
     await run.write();
     log(`${state.faults.length.toString()} kind(s) of fault in ${state.steps.toString()} steps`);
