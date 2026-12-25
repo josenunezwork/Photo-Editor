@@ -3,7 +3,8 @@
 Somebody can run the app as a service with accounts. You are in such a version if it asks for your email address before
 the editor opens. **The normal app has no accounts, and nothing on this page applies to it.**
 
-Photos are edited on your computer here too. The account only decides whether you get in.
+Photos are edited on your computer here too. The account decides whether you get in, and holds the projects you choose to
+back up online.
 
 ## Sign in
 
@@ -43,15 +44,20 @@ Click the button at the top right:
   - **Erase local workspace** on a shared one. It removes open photos, recovery copies, conversations, looks, presets and
     settings. **Saved projects stay**; delete them in Projects first if nobody should see them. Close other windows of the app
     before you do this. If something could not be removed, a message names it.
-- **Delete account** removes your account and ends the subscription for good, together with projects you backed up online. What
-  is in this browser stays. Do this first and erase the browser's data afterwards if you want both.
+- **Delete account** deletes your account and the projects you backed up online, photos included, and ends a paid
+  subscription at once. This cannot be undone. First download any project that is only under **In cloud** on the Projects page.
+  - What is in this browser stays, but you need a new account to open it. If you want that gone too, use the browser's
+    "clear site data" for this page afterwards.
+  - The service's own backups still hold your email address and the names, notes and small previews of backed-up projects for
+    a while.
 
 ## Back up a project online
 
 At the bottom of a project, **Cloud backup ▸ Back up this project to your account** sends that one project to the service: its
-name, notes, ratings, small previews and the photos saved in it (up to 50 MB each). It is off until you turn it on, for each
-project separately. Photos that are only linked from your disk, earlier versions and unsaved work are not included. When two
-computers change the same project, the later one wins.
+name, notes and color, the names, ratings and small previews of its photos, and the photos saved in it (up to 50 MB each). It
+is off until you turn it on, for each project separately. A project with more than 64 photos cannot be backed up. Of a photo
+that is only linked from your disk, just the name, rating and small preview go along. Earlier versions and unsaved work stay
+here. When two computers change the same project, the later one wins.
 
 ## What this version sends
 
