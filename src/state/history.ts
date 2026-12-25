@@ -187,7 +187,7 @@ const MASK_LABEL_TERMS = ['mask'] as const;
 // 'blur stroke' / 'sharpen stroke' (Blur/Sharpen tool) and 'delete selected pixels' (a pixel erase) must win
 // over the bare 'blur', 'sharpen' and 'select' terms of the later adjustment and selection families.
 const PAINT_LABEL_TERMS = [
-  'specks',
+  'clean specks',
   'red-eye',
   'cut pixels',
   'brush',
