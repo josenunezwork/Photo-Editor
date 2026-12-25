@@ -54,6 +54,7 @@ export const RECORDED_STEP_PRODUCERS = Object.freeze([
   'minted-recipe-replay',
   'operator-add-adjustment',
   'operator-add-effect',
+  'operator-apply-look',
   'operator-layer-properties',
   'operator-selection',
   'operator-resize-canvas',

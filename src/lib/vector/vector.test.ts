@@ -1332,19 +1332,13 @@ describe('renderVectorToPixels stroke properties', () => {
     expect(stub.strokes[0]).toMatchObject({ width: 8, cap: 'butt', dash: [6, 2] });
   });
 
-  /**
-   * A dash no longer than the cap extension cannot be compensated — there is no
-   * positive length left to author. Falling back to a centred stroke is the
-   * wrong alignment with the right geometry; painting a quarter-wrong dash
-   * would be the reverse.
-   */
-  it('falls back to a centred stroke rather than paint a dash it cannot correct', () => {
+  /** The doubled width's caps alone are longer than such a dash, so each dash is drawn beside the path at its own width. */
+  it('keeps the placement of a dash that is shorter than its stroke is wide', () => {
     const stub = installCanvasStub();
     renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 20, h: 20 }), {
       stroke: { ...dashed, align: 'inside', dash: { pattern: [3, 9], offset: 0 } },
     }), 40, 40);
 
-    // Centred: the authored width, the authored pattern, and no clip.
-    expect(stub.strokes[0]).toMatchObject({ width: 4, dash: [3, 9], clipped: false });
+    expect(stub.strokes[0]).toMatchObject({ width: 4, dash: [], clipped: true });
   });
 });

@@ -148,7 +148,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/projectPhotoPrep.worker': 129 * KB,
   'worker-lazy/projectThumbnail.worker': 58 * KB,
   'worker-lazy/quickSelect.worker': 12 * KB,
-  'worker-lazy/refinement.worker': 10 * KB,
+  // 2026-12-25: raised from 10 kB; Refine Edge's hair brush does its arithmetic here (10.40 kB measured).
+  'worker-lazy/refinement.worker': 13 * KB,
   'worker-lazy/selectionFill.worker': 15 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
   'worker-lazy/tileEncode.worker': 8 * KB,

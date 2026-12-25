@@ -22,7 +22,7 @@ import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { commitSmartObjectContentsTab, openSmartObjectContentsTab } from './smartObjectContentsTab';
-import { frameForPlacedImage, notePlaced, placedSetStep, placementInSet } from './placedSet';
+import { framePlaced, frameForPlacedImage, notePlaced, placedSetStep, placementInSet } from './placedSet';
 import { usePlaceFiles } from './usePlaceFiles';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
@@ -161,6 +161,7 @@ import { recordContextReopenSource, type ContextReopenSource } from './contextRe
 import type { Size } from '@/model/types';
 import type { SvgForEditor } from './openSvg';
 import { recordSavedRevertFile } from './savedRevertSource';
+import { recordOpenedPhoto } from '@/lib/effect/openedPhoto';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
@@ -495,6 +496,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // unsaved (a recovery copy) was read from a file the person never saved.
       const opened = options?.reopenSource;
       recordSavedRevertFile(nextDocument.id, opened && 'file' in opened && !options?.dirty ? opened : null);
+      if (opened?.kind === 'image') recordOpenedPhoto(nextDocument, opened.file);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
       // Kept in memory only, until a checkpoint covers the document (CanvasView prunes there).
@@ -4827,8 +4829,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     if (files.length === 1) {
       const openingPhoto = mode === 'open' ? beginHubPhotoOpen(files) : null;
+      const showFrame = mode === 'place' ? framePlaced() : null;
       try {
         await openFileByMode(first, mode, { intoFrame: 'next' });
+        showFrame?.();
       } finally {
         settleHubPhotoOpen(openingPhoto);
       }

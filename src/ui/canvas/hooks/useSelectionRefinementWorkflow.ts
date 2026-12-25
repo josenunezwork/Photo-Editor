@@ -4,6 +4,7 @@ import type { Document } from '@/model/Document';
 import type { Selection, SelectionBounds } from '@/model/Selection';
 import type { Compositor } from '@/engine/Compositor';
 import { REFINEMENT_START_RADII } from '@/lib/selection/refinementStartRadii';
+import type { HairStroke } from '@/lib/selection/hairBand';
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
@@ -49,6 +50,8 @@ export interface SelectionRefinementView {
   height: number | null;
   bounds: SelectionBounds | null;
   area?: SelectionBounds | null;
+  /** The hair brush is in hand, with the strokes made so far. */
+  hair?: readonly HairStroke[] | null;
   feather: number;
   hasSelection: boolean;
   ready: boolean;
@@ -309,7 +312,14 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
   const setArea = useCallback((token: object, area: SelectionBounds | null) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || !visit.view.ready || visit.view.kind !== 'edge' || visit.dispatch) return;
-    publish(visit, { ...visit.view, area, decision: {}, preview: null, previewBusy: true, applied: false, message: null });
+    publish(visit, { ...visit.view, area, hair: null, decision: {}, preview: null, previewBusy: true, applied: false, message: null });
+  }, [publish]);
+  const setHair = useCallback((token: object, hair: readonly HairStroke[] | null) => {
+    const visit = visitRef.current;
+    if (!visit || visit.view.token !== token || !visit.view.ready || visit.view.kind !== 'edge' || visit.dispatch) return;
+    // The preview of the strokes before stays up; the first one starts from the selection as it is.
+    const preview = hair && visit.view.hair ? visit.view.preview : null;
+    publish(visit, { ...visit.view, area: null, hair, decision: {}, preview, previewBusy: true, applied: false, message: null });
   }, [publish]);
   const review = useCallback((token: object) => {
     const visit = visitRef.current, state = useEditorStore.getState();
@@ -319,7 +329,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     visit.claim = canvas && visible(canvas) && committedPresentation(canvas) ? capture(state) : null;
     visit.departed = false;
     watch(visit);
-    publish(visit, { ...visit.view, area: null, decision: {}, preview: null, previewBusy: true, applied: false, ...facts(state), ready: !!visit.claim, message: visit.claim ? null : COPY.refused });
+    publish(visit, { ...visit.view, area: null, hair: null, decision: {}, preview: null, previewBusy: true, applied: false, ...facts(state), ready: !!visit.claim, message: visit.claim ? null : COPY.refused });
   }, [publish, watch]);
 
   const apply = useCallback((token: object, decision: object) => {
@@ -449,7 +459,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
       apply(token, stagedDecision);
     } catch { preview(token, stagedDecision, null); }
   }, [apply, change, preview]);
-  return { view, open, close, focus, change, setArea, review, apply, applyCompact, save, preview, mode, refineEdge };
+  return { view, open, close, focus, change, setArea, setHair, review, apply, applyCompact, save, preview, mode, refineEdge };
 }
 
 export type SelectionRefinementWorkflow = ReturnType<typeof useSelectionRefinementWorkflow>;
