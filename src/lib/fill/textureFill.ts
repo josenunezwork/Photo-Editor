@@ -46,9 +46,17 @@ const HALF = 3;
 const PATCH = 2 * HALF + 1;
 /** R, G, B and two texture-energy planes. */
 const CHANNELS = 5;
-/** Coarsest level: the hole is at most this many pixels from its edge, so a patch sees across most of it. */
+/** No smaller copy is made once every hole pixel is this close to the hole's edge: a patch then sees across most of it. */
 const COARSEST_DEPTH = 5;
 const COARSEST_MIN_EDGE = 20;
+/**
+ * Places to copy from that the coarsest level should still offer. What is chosen there is only adjusted afterwards, and
+ * with the few dozen that fit beside a hole that small, a rock behind a person came back as a stair of one repeated piece.
+ */
+const ENOUGH_SOURCES = 1500;
+/** A hole deeper than this has a middle that no patch sees out of: it goes on to a smaller copy while this many are left. */
+const DEEP_HOLE = 14;
+const FEWEST_SOURCES = 64;
 const MAX_LEVELS = 9;
 /** A level with more patches than this gets the fewest search rounds: the coarser levels already settled it. */
 const LARGE_LEVEL = 150_000;
@@ -79,6 +87,8 @@ const EVEN_SURROUND = 18;
 /** On a surround this much smoother than its steps, a fainter step is an edge as well: a wall and a floor in one tone. */
 const FAINT_EDGE = 8;
 const FAINT_EDGE_OVER_GRAIN = 10;
+/** Lighting that changes by more than this between the hole's edge and its middle is an edge hidden in the hole: a horizon. */
+const STEEPEST_LIGHT = 40;
 /** Colour-and-energy distance from the hole's immediate surround beyond which a source is something else. */
 const SURROUND_REACH = 26;
 
@@ -87,6 +97,9 @@ interface Level {
   readonly height: number;
   readonly state: Uint8Array;
   readonly px: Float32Array;
+  /** `holeDepth` and `cleanCentres` of `state`. */
+  readonly depth: Uint16Array;
+  readonly clean: Uint8Array;
 }
 
 interface Match {
@@ -162,7 +175,7 @@ function halveBytes(image: TextureFillImage, state: Uint8Array): Level {
     px[k + 3] = nx > 0 ? Math.min(ENERGY_LIMIT, gx / nx / 4) * ENERGY_GAIN : 0;
     px[k + 4] = ny > 0 ? Math.min(ENERGY_LIMIT, gy / ny / 4) * ENERGY_GAIN : 0;
   }
-  return { width: w, height: h, state: out, px };
+  return { width: w, height: h, state: out, px, depth: holeDepth(out, w, h), clean: cleanCentres(out, w, h) };
 }
 
 function halve(level: Level): Level {
@@ -187,7 +200,7 @@ function halve(level: Level): Level {
     out[y * w + x] = hole ? FILL_HOLE : ignored ? FILL_IGNORED : FILL_KNOWN;
     if (n > 1) for (let c = 0; c < CHANNELS; c += 1) half[k + c] = half[k + c]! / n;
   }
-  return { width: w, height: h, state: out, px: half };
+  return { width: w, height: h, state: out, px: half, depth: holeDepth(out, w, h), clean: cleanCentres(out, w, h) };
 }
 
 /** Pixels whose patch lies inside the picture and holds only known pixels. */
@@ -205,6 +218,12 @@ function cleanCentres(state: Uint8Array, width: number, height: number): Uint8Ar
     }
   }
   return clean;
+}
+
+function largest(list: Uint16Array): number {
+  let most = 0;
+  for (const value of list) if (value > most) most = value;
+  return most;
 }
 
 /** Marks hole pixels and every pixel whose patch reaches one. */
@@ -242,8 +261,8 @@ function listed(marks: Uint8Array): Int32Array {
  * Sources that resemble what touches the hole. A hole on a backdrop may not be filled with parts of the product
  * standing elsewhere on it; a hole that reaches the product may, because then the product is in its surround.
  */
-function surroundSources(level: Level, clean: Uint8Array, depth: Uint16Array): Uint8Array {
-  const { width, height, state, px } = level;
+function surroundSources(level: Level): Uint8Array {
+  const { width, height, state, px, depth, clean } = level;
   const ring: number[] = [];
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const p = y * width + x;
@@ -302,8 +321,8 @@ function surroundSources(level: Level, clean: Uint8Array, depth: Uint16Array): U
  * copying then see only the texture, so a fill follows a gradient instead of importing another spot's brightness.
  * Across an edge a smooth surface is meaningless and would leave a halo, hence the null.
  */
-function surroundLight(level: Level, depth: Uint16Array, native: TextureFillNative | null): { light: Float32Array; uneven: Uint8Array } | null {
-  const { width, height, state, px } = level;
+function surroundLight(level: Level, native: TextureFillNative | null): { light: Float32Array; uneven: Uint8Array } | null {
+  const { width, height, state, px, depth } = level;
   const reach = 5;
   const falloff = new Float64Array((2 * reach + 1) ** 2);
   for (let j = -reach, n = 0; j <= reach; j += 1) for (let i = -reach; i <= reach; i += 1, n += 1) falloff[n] = Math.exp(-(i * i + j * j) / 8);
@@ -367,7 +386,8 @@ function surroundLight(level: Level, depth: Uint16Array, native: TextureFillNati
   for (let p = 0; p < free.length; p += 1) if (free[p]) for (let c = 0; c < 3; c += 1) light[p * 3 + c] = mean[c]! / known;
   if (!native?.solveMembrane(light, free, width, height)) solveByteHealMembrane(light, free, width, height);
   // Two plain materials facing each other across the hole also pass the test above, but lighting that ramps far more
-  // steeply inside the hole than beside it is an edge the hole is hiding.
+  // steeply inside the hole than beside it is an edge the hole is hiding. So is a steep ramp where that edge comes out
+  // beside the hole as well.
   const inner: number[] = [], outer: number[] = [];
   for (let y = 0; y < height - 1; y += 1) for (let x = 0; x < width - 1; x += 1) {
     const p = y * width + x;
@@ -381,7 +401,7 @@ function surroundLight(level: Level, depth: Uint16Array, native: TextureFillNati
     (free[p] ? inner : outer).push(slope);
   }
   const ninth = (list: number[]): number => list.sort((a, b) => a - b)[Math.floor(list.length * 0.9)] ?? 0;
-  if (ninth(inner) > 2 * ninth(outer) + 3) return null;
+  if (ninth(inner) > Math.min(2 * ninth(outer) + 3, STEEPEST_LIGHT / largest(depth))) return null;
   return { light: Float32Array.from(light), uneven };
 }
 
@@ -408,7 +428,7 @@ function widenLight(light: Float32Array, width: number, height: number, toWidth:
 function wideLight(level: Level, native: TextureFillNative | null): { light: Float32Array; uneven: Uint8Array } | null {
   const { width, height } = level;
   const half = halve(level);
-  const lit = surroundLight(half, holeDepth(half.state, half.width, half.height), native);
+  const lit = surroundLight(half, native);
   if (!lit) return null;
   const uneven = new Uint8Array(width * height);
   for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) uneven[p] = lit.uneven[(y >> 1) * half.width + (x >> 1)]!;
@@ -574,7 +594,8 @@ class LevelSearch {
     const full = Math.min(4000, this.sources.length);
     // A thin selection never becomes coarse: its first level holds most of a photo and tens of thousands of targets.
     const thorough = full * this.targets.length <= PEEL_THOROUGH;
-    const samples = thorough ? full : Math.max(PEEL_FEWEST, Math.floor(PEEL_SPARSE / this.targets.length));
+    // One source in eight is enough to start from: the rounds that follow find the ones between.
+    const samples = thorough ? Math.min(full, Math.max(500, this.sources.length >> 3)) : Math.max(PEEL_FEWEST, Math.floor(PEEL_SPARSE / this.targets.length));
     const stride = Math.max(1, Math.floor(this.sources.length / samples));
     const peeled = this.native?.peel(this.arrays(), { depth, sources: this.sources, stride, thorough }, this.rand) ?? false;
     if (!peeled) this.peelHere(depth, stride, thorough);
@@ -1120,28 +1141,26 @@ export function fillTexture(
   if (!clean.includes(1)) return null;
 
   const levels: Level[] = [halveBytes(image, state)];
-  const usable = (level: Level): boolean => {
-    const centres = cleanCentres(level.state, level.width, level.height);
+  const sourcesOn = (level: Level): number => {
     let n = 0;
-    for (const c of centres) n += c;
-    return n >= 64;
+    for (const c of level.clean) n += c;
+    return n;
   };
   for (;;) {
     const last = levels[levels.length - 1]!;
-    const deepest = holeDepth(last.state, last.width, last.height).reduce((a, b) => Math.max(a, b), 0);
+    const deepest = largest(last.depth);
     if (deepest <= COARSEST_DEPTH || levels.length >= MAX_LEVELS || Math.min(last.width, last.height) < COARSEST_MIN_EDGE * 2) break;
     const next = halve(last);
-    if (!usable(next)) break;
+    if (sourcesOn(next) < (deepest > DEEP_HOLE ? FEWEST_SOURCES : ENOUGH_SOURCES)) break;
     levels.push(next);
   }
   progress(0.08);
 
   const coarsest = levels[levels.length - 1]!;
-  const coarsestDepth = holeDepth(coarsest.state, coarsest.width, coarsest.height);
   // Judged on the photo's own colours: with the lighting gone, two materials can look alike.
-  const alike = surroundSources(coarsest, cleanCentres(coarsest.state, coarsest.width, coarsest.height), coarsestDepth);
+  const alike = surroundSources(coarsest);
   // Taken out of every level before any matching, so sources and targets are compared on the same footing.
-  const lit = coarsest.state.length > LARGE_LIGHT ? wideLight(coarsest, native) : surroundLight(coarsest, coarsestDepth, native);
+  const lit = coarsest.state.length > LARGE_LIGHT ? wideLight(coarsest, native) : surroundLight(coarsest, native);
   if (lit) {
     const even = alike.slice();
     let left = 0;
@@ -1166,8 +1185,7 @@ export function fillTexture(
   let match: Match | null = null;
   for (let n = levels.length - 1; n >= 0; n -= 1) {
     const level = levels[n]!;
-    const depth = holeDepth(level.state, level.width, level.height);
-    const centres = cleanCentres(level.state, level.width, level.height);
+    const { depth, clean: centres } = level;
     let allowed: Uint8Array;
     if (!match) allowed = alike;
     else {
