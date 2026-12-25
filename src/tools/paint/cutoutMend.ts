@@ -4,6 +4,7 @@ import { createSelectionFromNormalizedMask, selectionBoundsInWindow, type Select
 import {
   clearPendingStrokeBounds, isTiledStrokeCoverageReader, strokeCoverageSource, strokePendingDirtyRect, type BrushStroke, type StrokeDirtyRect,
 } from './brush';
+import { mendRingAmount, traceMend, type MendGuide } from './cutoutMendEdge';
 import { composeQuickMaskValue } from './quickMaskStroke';
 
 /** The size of the brush's own coverage tiles, so one coverage tile always lies in one tile here. */
@@ -112,6 +113,8 @@ export class CutoutMend {
   private undone: MendStep[] = [];
   private open: Map<number, Float32Array> | null = null;
   private dirty: StrokeDirtyRect | null = null;
+  /** The stroke in progress that follows edges, for the last look on release. */
+  private traced: { readonly stroke: BrushStroke; readonly keeps: boolean; readonly guide: MendGuide; readonly rect: StrokeDirtyRect } | null = null;
   private nextStep = 1;
   /** The state the oldest step still held began from. */
   private floor = 0;
@@ -163,6 +166,7 @@ export class CutoutMend {
 
   /** Drops what has been painted since the last `commit`. */
   cancel(): void {
+    this.traced = null;
     if (!this.open) return;
     const tiles = this.open;
     this.open = null;
@@ -172,6 +176,8 @@ export class CutoutMend {
 
   /** Makes what has been painted since the last `commit` one step; a stroke that changed nothing is none. */
   commit(): void {
+    if (this.traced) this.trace(this.traced.rect, true);
+    this.traced = null;
     const tiles = this.open;
     this.open = null;
     if (!tiles) return;
@@ -255,11 +261,15 @@ export class CutoutMend {
     return dirty;
   }
 
-  /** Lays the dabs a stroke has gained since the last call. Kept or taken away by the Quick Mask rule, at full strength. */
-  paint(stroke: BrushStroke, keeps: boolean): void {
+  /**
+   * Lays the dabs a stroke has gained since the last call. With `guide` the stroke stops at the edges of the thing it lies
+   * on; `commit` takes the last, exact look. Without it everything under the brush goes, by the Quick Mask rule.
+   */
+  paint(stroke: BrushStroke, keeps: boolean, guide: MendGuide | null = null): void {
     const rect = strokePendingDirtyRect(stroke);
     if (!rect) return;
     clearPendingStrokeBounds([stroke]);
+    if (guide?.photo.width === this.width && guide.photo.height === this.height) { this.follow(stroke, keeps, guide, rect); return; }
     const gray = keeps ? 1 : 0;
     const lay = (x0: number, y0: number, x1: number, y1: number, coverage: Float32Array, stride: number, originX: number, originY: number) => {
       const before = this.before(x0, y0);
@@ -274,6 +284,38 @@ export class CutoutMend {
     const source = strokeCoverageSource(stroke);
     if (isTiledStrokeCoverageReader(source)) source.forEachAllocatedTile(rect, lay);
     else if (source instanceof Float32Array) this.eachTile(rect, (x0, y0, x1, y1) => { lay(x0, y0, x1, y1, source, this.width, 0, 0); });
+    this.touch(rect);
+  }
+
+  private follow(stroke: BrushStroke, keeps: boolean, guide: MendGuide, rect: StrokeDirtyRect): void {
+    const { x, y, w, h } = this.traced?.stroke === stroke ? this.traced.rect : rect;
+    const x0 = Math.min(x, rect.x), y0 = Math.min(y, rect.y);
+    this.traced = { stroke, keeps, guide, rect: { x: x0, y: y0, w: Math.max(x + w, rect.x + rect.w) - x0, h: Math.max(y + h, rect.y + rect.h) - y0 } };
+    this.trace(rect, false);
+  }
+
+  private trace(rect: StrokeDirtyRect, settled: boolean): void {
+    if (!this.traced) return;
+    const { guide, keeps, stroke } = this.traced;
+    const source = strokeCoverageSource(stroke);
+    const covered = source instanceof Float32Array ? (x: number, y: number) => source[y * this.width + x]! : (x: number, y: number) => source.coverageAt(x, y);
+    const across = Math.ceil(this.width / TILE);
+    const keptBefore = (x: number, y: number) => {
+      const copy = this.open?.get(Math.floor(y / TILE) * across + Math.floor(x / TILE));
+      return copy ? copy[(y % TILE) * TILE + x % TILE]! : this.data[y * this.width + x]!;
+    };
+    const goes = traceMend({ ...guide, rect, covered, keptBefore, keeps, settled });
+    this.eachTile(rect, (x0, y0, x1, y1) => {
+      const before = this.before(x0, y0);
+      for (let y = y0; y < y1; y += 1) {
+        for (let x = x0; x < x1; x += 1) {
+          const ring = mendRingAmount(covered(x, y));
+          if (ring === 0) continue;
+          const was = before[(y % TILE) * TILE + x % TILE]!, amount = ring * goes[(y - rect.y) * rect.w + x - rect.x]!;
+          this.data[y * this.width + x] = keeps ? Math.max(was, amount) : Math.min(was, 1 - amount);
+        }
+      }
+    });
     this.touch(rect);
   }
 
