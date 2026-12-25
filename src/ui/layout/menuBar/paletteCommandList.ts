@@ -210,11 +210,10 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
   });
 
   paletteCommands.push({
-    id: 'human:tool-options:arrow',
+    id: 'tool-options:arrow',
     title: 'Draw Arrow',
     group: 'Tool Options',
     keywords: 'arrow add arrow pointer arrowhead line callout point at shape',
-    humanOnly: true,
     enabled: hasDocument,
     ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
     run: () => {

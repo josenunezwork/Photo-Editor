@@ -1,101 +1,67 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { Checkbox, Select } from '@/ui/primitives';
-import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
-import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
-import { EXPORT_BYTE_LIMIT_COPY as COPY, exportByteLimitSummary } from './exportByteLimitCopy';
-import {
-  EXPORT_BYTE_LIMIT_DRAFT_LENGTH, exportByteLimitPreviewGuidance,
-  type ExportByteLimitDraft, type ExportByteLimitUnit,
-} from './exportByteLimitModel';
 
-/**
- * What ticking the limit fills into an empty field: the measured file size rounded UP to a round
- * number, so the export the person is looking at still fits and Export stays enabled. With no
- * measurement yet, 1 MB.
- */
-export function exportByteLimitDefault(previewBytes: number | null): { value: string; unit: ExportByteLimitUnit } {
-  if (previewBytes === null || !Number.isFinite(previewBytes) || previewBytes <= 0) return { value: '1', unit: 'MB' };
-  const kilobytes = previewBytes / 1_000;
-  const step = kilobytes >= 100 ? 100 : kilobytes >= 10 ? 10 : 1;
-  const roundedKilobytes = Math.max(1, Math.ceil(kilobytes / step) * step);
-  if (roundedKilobytes < 1_000) return { value: String(roundedKilobytes), unit: 'kB' };
-  return { value: String(Math.ceil(previewBytes / 1_000_000)), unit: 'MB' };
-}
+import { Select } from '@/ui/primitives';
+import { BusyMark } from '@/ui/primitives/BusyMark';
+import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
+import { EXPORT_BYTE_LIMIT_COPY as COPY, exportFittedQuality } from './exportByteLimitCopy';
+import { EXPORT_BYTE_LIMIT_DRAFT_LENGTH, type ExportByteLimitDraft } from './exportByteLimitModel';
+import { QUIET_LINK_CLASS } from './exportPreviewStatus';
+import type { ExportSizeFit } from './exportSizeFit';
 
-export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, previewBytes, previewEstimated = false, disabled }: {
+/** The largest file a person accepts: one field, and beside it what that did to Quality. */
+export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, bytes, busy, fit, percent, onFit, disabled }: {
   draft: ExportByteLimitDraft;
   onDraftChange: Dispatch<SetStateAction<ExportByteLimitDraft>>;
   maxBytes: number | undefined;
   error: string | null;
-  previewBytes: number | null;
-  /** previewBytes is an estimate from a reduced preview, not the encoded file. */
-  previewEstimated?: boolean;
+  /** The size of the file as it is set now; null until it is known. */
+  bytes: number | null;
+  busy: boolean;
+  fit: ExportSizeFit | null;
+  /** The quality on screen; null for a format that has none. */
+  percent: number | null;
+  /** Looks for the quality again after it was set by hand. */
+  onFit: () => void;
   disabled: boolean;
 }) {
-  const guidance = exportByteLimitPreviewGuidance(maxBytes, previewBytes, previewEstimated);
-  return <section aria-labelledby="export-byte-limit-title" className="space-y-2">
-    <h3 className="sr-only" id="export-byte-limit-title">{COPY.title}</h3>
-    <span title={COPY.presets}>
-      <Checkbox checked={draft.enabled} disabled={disabled} aria-description={COPY.presets} label={COPY.enable}
+  const over = maxBytes !== undefined && bytes !== null && bytes > maxBytes;
+  const status = draft.composing || error !== null ? error
+    : maxBytes === undefined ? null
+      : fit?.fits === false ? COPY.tooLarge
+        : percent === null ? over ? COPY.exact : bytes === null ? null : COPY.fits
+          : fit ? exportFittedQuality(percent)
+            : over ? COPY.over : bytes === null ? null : COPY.fits;
+  return <div className="flex min-h-8 items-center gap-2" data-export-largest-file="true">
+    <label className="flex shrink-0 items-center gap-2">
+      <span className="w-[4.5rem] text-[12px] text-secondary">{COPY.value}</span>
+      <input type="text" inputMode="decimal" maxLength={EXPORT_BYTE_LIMIT_DRAFT_LENGTH} placeholder={COPY.none}
+        value={draft.value} disabled={disabled} title={COPY.hint} aria-invalid={error !== null && !draft.composing}
+        aria-describedby="export-largest-file-status" className={FIELD_CLASS.dialog + FIELD_FIGURE_CLASS + ' w-20'}
         onChange={(event) => {
-          const enabled = event.currentTarget.checked;
-          // An empty field would disable Export the moment the limit is ticked; a value already there (the last one used) stays.
-          onDraftChange((current) => ({
-            ...current,
-            ...(enabled && current.value.trim() === '' ? exportByteLimitDefault(previewBytes) : {}),
-            enabled, composing: false, editing: false,
-          }));
+          const { value } = event.currentTarget;
+          onDraftChange((current) => ({ ...current, value }));
+        }}
+        onFocus={(event) => event.currentTarget.select()}
+        onCompositionStart={() => onDraftChange((current) => ({ ...current, composing: true }))}
+        onCompositionEnd={(event) => {
+          const { value } = event.currentTarget;
+          onDraftChange((current) => ({ ...current, value, composing: false }));
+        }}
+        onKeyDown={(event) => {
+          // Enter takes the number; it must not export before the quality for it is known.
+          if (event.key === 'Enter') event.preventDefault();
         }} />
-    </span>
-    {draft.enabled ? <>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="min-w-0 text-[12px] text-secondary">
-          <span className="mb-1 block">{COPY.value}</span>
-          <input type="text" inputMode="numeric" maxLength={EXPORT_BYTE_LIMIT_DRAFT_LENGTH}
-            value={draft.value} disabled={disabled} title={COPY.hint} aria-invalid={error !== null && !draft.composing}
-            aria-describedby="export-byte-limit-error export-byte-limit-summary export-byte-limit-hint"
-            {...{ [DRAFT_ACTIVE_ATTRIBUTE]: draft.editing || draft.composing ? 'true' : undefined }}
-            className={TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS}
-            onChange={(event) => {
-              const value = event.currentTarget.value.slice(0, EXPORT_BYTE_LIMIT_DRAFT_LENGTH);
-              onDraftChange((current) => ({ ...current, value, editing: true }));
-            }}
-            onFocus={() => onDraftChange((current) => ({ ...current, editing: true }))}
-            onBlur={() => onDraftChange((current) => ({ ...current, editing: false }))}
-            onCompositionStart={() => onDraftChange((current) => ({ ...current, composing: true }))}
-            onCompositionEnd={(event) => {
-              const value = event.currentTarget.value.slice(0, EXPORT_BYTE_LIMIT_DRAFT_LENGTH);
-              onDraftChange((current) => ({ ...current, value, composing: false }));
-            }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || draft.composing || event.keyCode === 229) {
-                if (event.key === 'Enter' || event.key === 'Escape') event.preventDefault();
-                return;
-              }
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                onDraftChange((current) => ({ ...current, editing: false }));
-              }
-            }} />
-        </label>
-        <div className="min-w-0 text-[12px] text-secondary">
-          <span className="mb-1 block">{COPY.unit}</span>
-          <Select className="w-full" disabled={disabled} label={COPY.unit} value={draft.unit}
-            options={[
-              { value: 'bytes', label: COPY.bytes },
-              { value: 'kB', label: COPY.kilobytes },
-              { value: 'MB', label: COPY.megabytes },
-            ]}
-            onChange={(unit) => {
-              if (unit === 'bytes' || unit === 'kB' || unit === 'MB') onDraftChange((current) => ({ ...current, unit }));
-            }} />
-        </div>
-      </div>
-      <p id="export-byte-limit-error" className="text-[11px] leading-4 text-primary">{draft.composing ? null : error}</p>
-      <p id="export-byte-limit-summary" className="break-words text-[11px] leading-4 text-muted">{error === null ? exportByteLimitSummary(maxBytes) : null}</p>
-      {guidance ? <p className="text-[11px] leading-4 text-muted">{guidance}</p> : null}
-      {/* Longer than one sentence, so it is the field's description and tooltip, not a paragraph. */}
-      <p id="export-byte-limit-hint" className="sr-only">{COPY.hint} {COPY.presets} {COPY.memory}</p>
-    </> : <p className="text-[11px] leading-4 text-muted">{COPY.unlimited}</p>}
-  </section>;
+    </label>
+    <Select className="w-[4.25rem] shrink-0" disabled={disabled} label={COPY.unit} value={draft.unit}
+      options={[{ value: 'kB', label: COPY.kilobytes }, { value: 'MB', label: COPY.megabytes }]}
+      onChange={(unit) => {
+        if (unit === 'kB' || unit === 'MB') onDraftChange((current) => ({ ...current, unit }));
+      }} />
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 text-[11px] leading-4 text-secondary">
+      <span id="export-largest-file-status" role="status">{busy
+        ? <span className="inline-flex items-center gap-1.5"><BusyMark size={12} />{COPY.finding}</span> : status}</span>
+      {!busy && !fit && over && percent !== null && error === null
+        ? <button className={QUIET_LINK_CLASS} disabled={disabled} onClick={onFit} type="button">{COPY.fitQuality}</button> : null}
+    </div>
+  </div>;
 }

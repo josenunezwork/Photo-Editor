@@ -70,15 +70,18 @@ export interface ExportChoiceSource {
     pixels: MutableRefObject<HeldPixels | null>; resampled: MutableRefObject<HeldPixels | null> };
 }
 
-/** Encodes one choice from the pixels the preview keeps, reading only what is missing. `asked`: the person wants to see this file. */
+/**
+ * Encodes one choice from the pixels the preview keeps, reading only what is missing. `asked`: the person wants to see this
+ * file. `whole`: never judged from parts; null when the photo is too large to read for that.
+ */
 export async function encodeExportChoice(
-  { document, revision, scope, source, isCurrent, read, held }: ExportChoiceSource, options: EncodeOptions, signal: AbortSignal, asked: boolean,
+  { document, revision, scope, source, isCurrent, read, held }: ExportChoiceSource, options: EncodeOptions, signal: AbortSignal, asked: boolean, whole = false,
 ): Promise<ComparedFile | null> {
   const request = { document, revision, signal, scope };
   const usable = () => !signal.aborted && isCurrent();
   const { encodePreviewInWorker } = await import('@/lib/export/encoderWorker');
   const output = scope === 'document' ? exportEncodedSize(document.width, document.height, options) : null;
-  if (output && Math.max(document.width, document.height) > EXPORT_PREVIEW_DETAIL_THRESHOLD
+  if (!whole && output && Math.max(document.width, document.height) > EXPORT_PREVIEW_DETAIL_THRESHOLD
     && Math.max(output.width, output.height) > EXPORT_PREVIEW_DETAIL_THRESHOLD) {
     const key = source + (options.format === 'png' ? ':png' : ':lossy');
     let entry = [held.sample.current, held.otherSample.current].find((value) => value?.key === key);
@@ -95,7 +98,7 @@ export async function encodeExportChoice(
     return usable() ? { blob, part: true, size: { bytes: estimate ?? blob.size, estimated: true } } : null;
   }
   const kept = held.pixels.current?.key === source ? held.pixels.current.pixels : null;
-  if (!kept && !asked && document.width * document.height > UNASKED_READ_MAX_PIXELS) return null;
+  if (!kept && (whole || !asked) && document.width * document.height > UNASKED_READ_MAX_PIXELS) return null;
   const pixels = kept ?? await read(request);
   if (!pixels || !usable()) return null;
   held.pixels.current = { key: source, pixels };

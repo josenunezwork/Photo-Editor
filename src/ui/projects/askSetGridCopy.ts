@@ -58,7 +58,7 @@ export const ASK_SET_GRID_COPY = {
   /** The line a request is answered with as its set starts; the thread shows the live count in its place. */
   isPreparingStart: (line: string) => /^Making drafts: 0 of \d+…$/u.test(line),
   /** A set photo with no draft to show says why, so 5 drafts of 6 never leave one tile unexplained. */
-  tileNote: { unchanged: 'No change', 'no-line': 'No clear line', skipped: 'Skipped', reference: 'Reference', failed: 'Not drafted', making: 'Making draft' },
+  tileNote: { unchanged: 'No change', 'no-line': 'Not sure it is crooked', skipped: 'Skipped', reference: 'Reference', failed: 'Not drafted', making: 'Making draft' },
   /** Where a cropped draft sits, beside its state. */
   cropNote: { product: 'on product', 'product-cut': 'cuts product', center: 'centered' },
   tryAgain: 'Try Again',

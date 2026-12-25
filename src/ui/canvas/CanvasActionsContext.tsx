@@ -335,7 +335,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   updateInlineTextStyle?: (patch: TextDraftLayout) => void;
   /** Puts a type style on the open draft, or on the letters selected in it; false without a draft. */
   wearInlineTextStyle?: (preset: TextStylePreset, photo: PhotoForTextStyle) => boolean;
-  setInlineTextReadable?: (readable: ReadableText | null) => void;
+  /** `ink` goes with it when the words also change color. */
+  setInlineTextReadable?: (readable: ReadableText | null, ink?: Pick<TextContent, 'color' | 'runs' | 'y'>) => void;
   /** Shows a choice on the open draft without making it; null puts the draft back. */
   previewInlineTextStyle?: (preview: InlineTextPreview | null) => void;
   /** Applies the open text; false when it could not be, which has said why. True without one. */
