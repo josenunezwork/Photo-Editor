@@ -5,8 +5,10 @@ import type { FboPool } from './gl/fboPool';
 import type { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
 import type { FullscreenQuad } from './gl/quad';
+import { wholePhoto, type StylePart } from './layerPhotoPart';
 import { layerRimGLSL, layerRimUniforms, type PhotoWindow } from './layerRim';
 import { fullscreenVertexShader, premultipliedMixGLSL } from './shaders/common';
+import { onPart } from './stylePartOnPhoto';
 
 const rimMixFragmentShader = `#version 300 es
 precision highp float;
@@ -18,7 +20,9 @@ out vec4 outColor;
 ${premultipliedMixGLSL}
 ${layerRimGLSL}
 void main() {
-  outColor = mix_straight_alpha(texture(uOutside, vUv), texture(uInside, vUv), layer_rim(vUv));
+  // By pixel: the two pictures and the target may hold only a part of the photo that vUv counts over.
+  ivec2 here = ivec2(gl_FragCoord.xy);
+  outColor = mix_straight_alpha(texelFetch(uOutside, here, 0), texelFetch(uInside, here, 0), layer_rim(vUv));
 }
 `;
 
@@ -125,32 +129,40 @@ export class RimPainter {
     try { return draw(); } finally { this.side = before; this.run = run; }
   }
 
-  /** `paint` draws a layer with its styles over `base`. */
-  paintStyled(base: Framebuffer, target: Framebuffer, layer: Layer, document: Document, paint: (into: Framebuffer) => boolean): boolean {
-    const styles = layer.styles.filter((style) => style.enabled);
-    if (this.sideOf(layer.id) || styles.every(isStyleBelowLayer) || !this.uniforms(layer, document)) return paint(target);
+  private hasStyledRim(layer: Layer, document: Document): boolean {
+    return !this.sideOf(layer.id) && !layer.styles.every((style) => !style.enabled || isStyleBelowLayer(style)) && this.uniforms(layer, document) !== null;
+  }
+
+  /** Whether `paintStyled` mixes a picture inside the rim with one outside it. */
+  hasTwoSides(layer: Layer, document: Document): boolean {
+    return this.hasStyledRim(layer, document) && !closingStroke(layer);
+  }
+
+  /** `paint` draws a layer with its styles over `base`. All the pictures are as large as `part`. */
+  paintStyled(base: Framebuffer, target: Framebuffer, layer: Layer, document: Document, paint: (into: Framebuffer) => boolean, part: StylePart): boolean {
+    if (!this.hasStyledRim(layer, document)) return paint(target);
     const closedBy = closingStroke(layer);
     if (closedBy) return this.during({ layerId: layer.id, at: 'inside', closedBy }, () => paint(target));
-    return this.paintBothSides(base, target, layer, document, paint);
+    return this.paintBothSides(base, target, layer, document, paint, part);
   }
 
   /**
    * `paint` draws over `base` the whole picture `layer` is the shape of, and answers false when it wrote nothing: a pooled
    * buffer then still holds an earlier picture. Without a style beyond the rim, the picture outside it is `base` itself.
    */
-  paintBothSides(base: Framebuffer, target: Framebuffer, layer: Layer, document: Document, paint: (into: Framebuffer) => boolean): boolean {
+  paintBothSides(base: Framebuffer, target: Framebuffer, layer: Layer, document: Document, paint: (into: Framebuffer) => boolean, part = wholePhoto(document)): boolean {
     if (!this.uniforms(layer, document)) return paint(target);
-    const inside = this.pool.acquire(document.width, document.height);
+    const inside = this.pool.acquire(part.width, part.height);
     let outside = null as Framebuffer | null;
     try {
       if (!this.during({ layerId: layer.id, at: 'inside' }, () => paint(inside))) return false;
       let without = base;
       if (layer.styles.some((style) => style.enabled && isStyleBeyondRim(style))) {
-        const drawn = outside = this.pool.acquire(document.width, document.height);
+        const drawn = outside = this.pool.acquire(part.width, part.height);
         if (this.during({ layerId: layer.id, at: 'outside' }, () => paint(drawn))) without = drawn;
       }
       const program = this.mixProgram ??= new Program(this.gl, fullscreenVertexShader, rimMixFragmentShader);
-      target.bind();
+      onPart(this.gl, target, part).bind();
       program.use();
       inside.texture.bind(0);
       without.texture.bind(1);

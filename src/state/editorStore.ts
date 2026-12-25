@@ -4162,8 +4162,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       whole.effects = placement.effects;
     }
     const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, whole.parentId);
-    // A layer as large as its shape; a shadow lives on its blur, so it has the photo's area.
-    const layer = placement ? { ...whole, vector: content } : planNewShapeLayer(whole, content, get().resourceBridge?.maxTextureSize ?? Infinity);
+    const bridge = get().resourceBridge;
+    const layer = planNewShapeLayer(whole, content, bridge?.maxTextureSize ?? Infinity, bridge?.effectReach?.(whole.effects, before));
     // A layer placed under another belongs to it, so that one stays chosen and the next step works on it.
     const insert = (document: Document) => placement
       ? { ...insertLayer(document, layer, index), activeLayerId: placement.below.id } : insertLayer(document, layer, index);
@@ -8416,6 +8416,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       executeCommand: (command, options) => executeCommand(command, options),
       publishCommandDocument: (document) => setDocumentFromCommand(document),
       admitDocumentGrowthOrWarn,
+      roomForMask: (document, layer) => {
+        const bridge = get().resourceBridge;
+        const { w, h } = layerSourceSize(layer);
+        if (!layer.vector || !bridge?.effectReach || !canGrowVectorLayer(bridge) || (w >= document.width && h >= document.height)) return null;
+        const reach = bridge.effectReach(layer.effects, document);
+        return reach > 0 ? growShapeLayer(layer, layer.vector, document, bridge.maxTextureSize ?? Infinity, reach) : null;
+      },
       maskPropertiesDraft: { ...modelDraft, begin: (layerId) => modelDraft.begin(layerId, null) },
     }), createLayerPropertyDraftSlice({
       get,

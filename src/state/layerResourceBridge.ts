@@ -225,6 +225,8 @@ export interface LayerResourceBridge {
   ) => void;
   /** Cuts or widens a layer and its mask to whole pixels of `layer` as it is now; a failure leaves both as they were. */
   regridLayer?: (layer: Layer, rect: { x: number; y: number; w: number; h: number }) => void;
+  /** How many pixels the enabled effects reach past what they are given; as many as the photo has when they take all of it. */
+  effectReach?: (effects: Layer['effects'], photo: Pick<Document, 'width' | 'height'>) => number;
   resampleDrawable: (
     layerId: string,
     kind: DrawableKind,
