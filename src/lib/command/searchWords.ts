@@ -130,7 +130,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > Open', 'Image > Exposure', 'Image > Color Temperature'], ['camera raw', 'raw', 'raw photo', 'develop']],
   [['File > Open'], ['import', 'import photo', 'import image', 'choose photo', 'load image']],
   [['File > Export Image', 'File > Quick Export'], ['share', 'share photo', 'send photo', 'send to friend', 'publish', 'quality', 'jpeg quality', 'jpg', 'jpeg', 'smaller file size', 'file smaller', 'make file smaller', 'too many mb', 'file too big']],
-  [['View > New Guide', 'View > Show Guides', 'View > Show Rulers'], ['guides', 'guide', 'guidelines', 'guide lines']],
+  [['View > New Guide', 'View > Show Guides', 'View > Show Rulers'], ['guides', 'guide', 'guidelines', 'guide lines', 'margin guides', 'margin lines', 'margins', 'safe area', 'safe zone']],
   [['File > Revert to Saved', 'Window > Go to History Panel', 'Edit > Undo'], ['start over', 'start again', 'go back to start', 'back to start', 'undo my changes', 'undo changes', 'reset everything', 'discard changes']],
   [['Filter > Glow', 'Filter > Gaussian Blur'], ['soft focus', 'hazy look']],
   [['Tools > Clone', 'Layer > Stamp Visible'], ['stamp', 'clone stamp', 'rubber stamp', 'copy part', 'duplicate object', 'copy object']],
