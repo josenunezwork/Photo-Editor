@@ -7,6 +7,7 @@ import { MendAdd } from '@/ui/icons/glyphs/mend';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
 import type { CutoutDoubt } from '@/tools/paint/cutoutMend';
 import { cutoutDoubtLine } from './cutoutDoubtLine';
+import { PHOTO_SHEET_OVERLAY_CLASS } from '@/ui/dialogs/photoSheet';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { ColorSwatch, Dialog } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
@@ -126,7 +127,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
       title={COPY.title}
       subtitle={existingMask ? COPY.existingMaskInfo : grouped ? COPY.groupInfo : COPY.maskInfo}
       initialFocusRef={choiceFocusRef}
-      overlayClassName="!bg-transparent"
+      overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       surfaceWidthClass="w-[min(400px,calc(100vw-24px))]"
       surfaceStyle={{ left: 'max(50%, calc(100% - 216px))' }}
       onOpenChange={open => { if (!open) close(); }}
