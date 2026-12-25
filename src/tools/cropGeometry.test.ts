@@ -5,6 +5,7 @@ import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { proposeStraighten, straightenAbstentions } from './autoStraighten';
+import { rememberCutPhoto, sessionCropRect } from './cropSession';
 import { proposeSureStraighten } from './sureStraighten';
 
 describe('constrained crop rotation', () => {
@@ -306,4 +307,13 @@ describe('autoStraighten', () => {
     const taper: Paint = (ux, uy) => Math.abs(uy) < 110 && Math.abs(ux) < 60 + uy * .15 ? 60 : -1;
     expect(proposeSureStraighten(render(400, 300, 3, backdrop(taper)))).toBeNull();
   });
+});
+
+it('starts from the whole photo right after a crop to the same ratio, so a second Enter cuts nothing', () => {
+  const photo = { id: 'cut', width: 1004, height: 1256 };
+  expect(sessionCropRect('4:5', photo).h).toBe(1255);
+  rememberCutPhoto('4:5', photo);
+  expect(sessionCropRect('4:5', photo)).toEqual({ x: 0, y: 0, w: 1004, h: 1256 });
+  expect(sessionCropRect('1:1', photo).h).toBe(1004);
+  expect(sessionCropRect('4:5', { ...photo, id: 'other' }).h).toBe(1255);
 });
