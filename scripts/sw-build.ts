@@ -297,11 +297,10 @@ export function isOnDemandRawDecoderAssetPath(path: string): boolean {
  * `{cache:'reload'}`, precaching them re-downloaded the whole set for every
  * client on every deploy, whether or not that client ever ran segmentation.
  *
- * Dropping them from the install manifest makes behaviour match the shipped
- * documentation (`docs/manual/ai-and-automation.md` and
- * `docs/AUTOMATION.md` both promise "on first use"); the worker's stale-while-revalidate
- * fetch handler still caches
- * them on that first use, so segmentation keeps working offline afterwards.
+ * Dropping them from the install manifest keeps the manual's promise that they
+ * download on first use (`docs/manual/performance-and-privacy.md`); the worker's
+ * stale-while-revalidate fetch handler still caches them then, so segmentation
+ * keeps working offline afterwards.
  * Matching on the path segment and the extension — never on a hash — keeps the
  * policy stable across builds.
  */
