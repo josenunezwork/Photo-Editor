@@ -63,7 +63,8 @@ that speck alone. **Clean Specks** does them all in one step.
 
 **A thing.** Select it with a little room around it and choose **Edit ▸ Content-Aware Fill**. It fills the hole from the
 photo around it. **Smooth Fill** suits plain sky or a studio wall. For something large, or in front of a busy
-background, [Ask](ask.md) does better.
+background, take Clone and work piece by piece. In versions with the [image engine](general-image-editing.md), Ask can do
+it for you; that uses an online service and can cost money.
 
 **A place where nothing fits.** Use Clone: ⌥-click where to copy from, then paint. With **Same spot** every stroke starts
 again from that place; with **Aligned** the source walks along with your brush.
