@@ -80,8 +80,7 @@ export type ToolShortcut =
       /**
        * When set, the key matches *only* at this exact shift state. Without it a shift-less binding
        * also fires with Shift held, which is what `toolForKey`'s `if (key === 'v') return 'move'`
-       * has always done. Clone is the sole tool written `key === 's' && !shiftKey`, so Shift+S must
-       * stay unbound.
+       * has always done. For a letter whose Shift chord belongs to something else.
        */
       exactShift?: boolean;
       /** Re-pressing the key while this tool is already active cycles a tool option instead. */
@@ -235,8 +234,7 @@ export const TOOL_DEFINITIONS = [
     id: 'clone',
     label: 'Clone',
     shortcutHelpLabel: 'Clone stamp',
-    // Written `key === 's' && !shiftKey` since M4: Shift+S is deliberately unbound.
-    shortcut: { kind: 'key', key: 's', exactShift: true },
+    shortcut: { kind: 'key', key: 's' },
     toolbarGroup: 'more',
     railFamily: 'retouch',
     families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],

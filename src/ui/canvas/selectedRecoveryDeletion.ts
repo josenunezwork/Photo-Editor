@@ -11,6 +11,7 @@ export interface SelectedRecoveryDeletionRow {
   readonly key: string;
   readonly summary: string;
   readonly age: string;
+  readonly picture?: string;
   readonly witness: RecoveryCheckpointWitness | null;
   readonly outcome: ReviewedRecoveryDeletionResult | 'ready' | 'unsupported';
 }
@@ -22,10 +23,10 @@ export interface SelectedRecoveryDeletionReview {
 
 export function selectedRecoveryDeletionRow(
   session: StoredSession,
-  row: { key: string; summary: string; age: string },
+  row: { key: string; summary: string; age: string; picture?: string },
 ): SelectedRecoveryDeletionRow {
   const witness = recoveryCheckpointWitnessFromOffer(session);
-  return { key: row.key, summary: row.summary, age: row.age, witness, outcome: witness ? 'ready' : 'unsupported' };
+  return { key: row.key, summary: row.summary, age: row.age, picture: row.picture, witness, outcome: witness ? 'ready' : 'unsupported' };
 }
 
 export function canRetryRecoveryDeletion(row: SelectedRecoveryDeletionRow): boolean {

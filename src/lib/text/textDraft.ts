@@ -6,7 +6,7 @@ import { applyTextSplice, type TextSplice } from './textSplice';
 import type { TextContent } from '@/model/Layer';
 
 import type { ReadableText } from './readableText';
-import { textBoxGrownToWords } from './textBoxGrowth';
+import { pastedTextWrapped, textBoxGrownToWords } from './textBoxGrowth';
 import { textKeptInPlace, withQuietLines } from './textStyleOnPhoto';
 import type { TextStylePreset } from './textStylePresets';
 
@@ -43,6 +43,8 @@ export interface TextDraftSession {
   readonly future: readonly TextDraftFrame[];
   readonly past: readonly TextDraftFrame[];
   readonly splices: readonly TextSplice[];
+  /** Room from the point new words hang from to the photo's edge; words pasted into empty text wrap there. */
+  readonly pasteWidth?: number;
 }
 
 export type TextDraftMutationResult =
@@ -81,7 +83,9 @@ export function applyTextDraftMutation(session: TextDraftSession, mutation: Text
   if (!applied.ok || applied.text.content !== mutation.afterValue) return { ok: false };
 
   const splices = [...session.splices.slice(0, before.spliceCount), mutation.splice];
-  const typed = keepTextLinesInPlace(before.currentText, before.style ? withQuietLines(applied.text, before.style) : applied.text);
+  const styled = before.style ? withQuietLines(applied.text, before.style) : applied.text;
+  const isPasted = before.currentText.content === '' && mutation.splice.insert.length > 1 && !mutation.isComposing;
+  const typed = keepTextLinesInPlace(before.currentText, isPasted ? pastedTextWrapped(styled, session.pasteWidth) : styled);
   const current: TextDraftFrame = {
     ...before,
     currentText: textBoxGrownToWords(before.currentText, typed, roomBelow),
@@ -101,6 +105,7 @@ export function applyTextDraftMutation(session: TextDraftSession, mutation: Text
       current,
       future: [],
       past: boundedPast(session.past, before),
+      pasteWidth: session.pasteWidth,
       splices,
     },
   };
@@ -137,6 +142,7 @@ export function finishTextDraftComposition(session: TextDraftSession): TextDraft
     current: session.current,
     future: [],
     past: boundedPast(checkpoint.past, checkpoint.current),
+    pasteWidth: session.pasteWidth,
     splices: session.splices,
   };
 }

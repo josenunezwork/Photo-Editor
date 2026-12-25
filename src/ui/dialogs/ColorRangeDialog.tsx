@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react';
 
-import { Eye, EyeOff, TriangleAlert } from 'lucide-react';
+import { Eye, EyeOff, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { Pipette } from '@/ui/icons/toolIcons';
 
 import {
@@ -10,6 +10,7 @@ import {
 } from '@/lib/color/colorRange';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { dimensionText, percentText } from '@/lib/shell/copyFormat';
+import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
 import type { Selection, SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
@@ -22,8 +23,15 @@ import { DEFAULT_COLOR_RANGE_SETTINGS } from './colorRangeDialogStore';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 import { selectionPreviewInk } from './selectionPreviewInk';
 
+/** What a click on the photo does with its color: starts again from it, adds it, or takes it away. */
+export type ColorPickKind = 'new' | 'add' | 'take';
+export type PickModifiers = Readonly<{ altKey: boolean; shiftKey: boolean }>;
+
 const ROW_CLASS = 'grid grid-cols-[84px_minmax(0,1fr)] items-center gap-x-3';
 const ROW_LABEL_CLASS = 'text-[12px] text-secondary';
+
+/** A color picked after the first; the minus on it says it is taken away. */
+const SAMPLE_CLASS = 'focus-ring mo-press grid h-5 w-5 shrink-0 place-items-center rounded border border-hairline';
 
 /** Tall enough for a 3:2 photo over 240 px wide, and shorter where the canvas is, so the whole sheet shows at 720 px. */
 const WELL_HEIGHT = 'clamp(118px, calc(100vh - 602px), 184px)';
@@ -124,8 +132,8 @@ function estimateSelectionCoverage(selection: Selection): number {
 function MatchPreview({ height, match, onPick, photo, width }: {
   height: number;
   match: Selection | null;
-  /** A press or drag here, in document pixels. */
-  onPick?: (x: number, y: number) => void;
+  /** A press or drag here, in document pixels; `press` is null while it drags. */
+  onPick?: (x: number, y: number, press: PickModifiers | null) => void;
   photo: PixelBuffer | null;
   width: number;
 }) {
@@ -136,11 +144,11 @@ function MatchPreview({ height, match, onPick, photo, width }: {
   useLayoutEffect(() => {
     if (canvasRef.current) paintMatchPreview(canvasRef.current, photo, match);
   }, [canvasH, canvasW, match, photo]);
-  const pick = (event: PointerEvent<HTMLCanvasElement>) => {
+  const pick = (event: PointerEvent<HTMLCanvasElement>, press: PickModifiers | null) => {
     const box = event.currentTarget.getBoundingClientRect();
     const x = ((event.clientX - box.left) / box.width) * width;
     const y = ((event.clientY - box.top) / box.height) * height;
-    if (x >= 0 && y >= 0 && x < width && y < height) onPick?.(x, y);
+    if (x >= 0 && y >= 0 && x < width && y < height) onPick?.(x, y, press);
   };
   return (
     <canvas
@@ -153,9 +161,9 @@ function MatchPreview({ height, match, onPick, photo, width }: {
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
-        pick(event);
+        pick(event, event);
       }}
-      onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event); }}
+      onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event, null); }}
       ref={canvasRef}
       role="img"
       style={{
@@ -266,12 +274,14 @@ export function ColorRangeDialog({
   documentName = null,
   documentWidth,
   onOpenChange,
+  onPickAsChange,
   onPickColor,
   onSettingsChange,
   onShowOverlayChange,
   onSubmit,
   open,
   photo = null,
+  pickAs = 'new',
   previewBounds,
   previewReady = false,
   previewSelection = null,
@@ -285,14 +295,16 @@ export function ColorRangeDialog({
   documentName?: string | null;
   documentWidth: number | null;
   onOpenChange: (open: boolean) => void;
-  /** Take the reference color from this point of the photo, in document pixels. */
-  onPickColor?: (x: number, y: number) => void;
+  onPickAsChange?: (as: ColorPickKind) => void;
+  /** Take a color from this point of the photo, in document pixels. */
+  onPickColor?: (x: number, y: number, press: PickModifiers | null) => void;
   onSettingsChange: (patch: Partial<ColorRangeSettings>) => void;
   onShowOverlayChange?: (show: boolean) => void;
   onSubmit: () => void;
   open: boolean;
   /** A small copy of the photo as shown, for the preview. */
   photo?: PixelBuffer | null;
+  pickAs?: ColorPickKind;
   previewBounds: SelectionBounds | null;
   previewReady?: boolean;
   previewSelection?: Selection | null;
@@ -461,14 +473,41 @@ export function ColorRangeDialog({
         <div className="space-y-1.5">
           <div className={ROW_CLASS}>
             <span className={ROW_LABEL_CLASS}>{COPY.reference}</span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <ColorSwatch
                 hideLabel
                 label={COPY.referenceAria}
                 onChange={(color) => onSettingsChange({ color })}
                 value={settings.color}
               />
-              <span className="numeric text-[12px] uppercase tabular-nums text-secondary">{settings.color}</span>
+              {settings.samples?.length ? (
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                  {settings.samples.map(({ color, take }, index) => (
+                    <Tooltip content={color.toUpperCase()} detail="Click to remove" key={index} side="top">
+                      <button
+                        aria-label={take ? COPY.sampleTaken(color) : COPY.sampleAdded(color)}
+                        className={SAMPLE_CLASS}
+                        onClick={() => onSettingsChange({ samples: settings.samples!.filter((_, at) => at !== index) })}
+                        style={{ backgroundColor: color }}
+                        type="button"
+                      >
+                        {take ? <span className="grid h-3 w-3 place-items-center rounded-full bg-elevated text-primary"><Minus aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={2.5} /></span> : null}
+                      </button>
+                    </Tooltip>
+                  ))}
+                </span>
+              ) : <span className="numeric min-w-0 flex-1 text-[12px] uppercase tabular-nums text-secondary">{settings.color}</span>}
+              <ToggleGroup
+                coarse="floor"
+                items={[
+                  { detail: COPY.pickNewDetail, icon: <Pipette aria-hidden="true" className="h-3.5 w-3.5" />, iconOnly: true, label: COPY.pickNew, value: 'new' },
+                  { detail: COPY.pickAddDetail, icon: <Plus aria-hidden="true" className="h-3.5 w-3.5" />, iconOnly: true, label: COPY.pickAdd, value: 'add' },
+                  { detail: COPY.pickTakeDetail(altKeyLabel()), icon: <Minus aria-hidden="true" className="h-3.5 w-3.5" />, iconOnly: true, label: COPY.pickTake, value: 'take' },
+                ]}
+                label={COPY.pickAs}
+                onValueChange={(value) => onPickAsChange?.(value as ColorPickKind)}
+                value={pickAs}
+              />
             </div>
           </div>
           <div className={ROW_CLASS}>

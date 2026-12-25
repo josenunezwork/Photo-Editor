@@ -1,34 +1,30 @@
-import { EXPORT_BYTE_LIMIT_COPY as COPY, exportByteLimitEstimate, exportByteLimitPreview } from './exportByteLimitCopy';
+import { EXPORT_BYTE_LIMIT_COPY as COPY } from './exportByteLimitCopy';
 
-export type ExportByteLimitUnit = 'bytes' | 'kB' | 'MB';
+export type ExportByteLimitUnit = 'kB' | 'MB';
+/** An empty value is no limit. */
 export interface ExportByteLimitDraft {
-  readonly enabled: boolean;
   readonly value: string;
   readonly unit: ExportByteLimitUnit;
   readonly composing: boolean;
-  readonly editing: boolean;
 }
 
 export const EXPORT_BYTE_LIMIT_DRAFT_LENGTH = 16;
-export const INITIAL_EXPORT_BYTE_LIMIT_DRAFT: ExportByteLimitDraft = {
-  enabled: false, value: '', unit: 'MB', composing: false, editing: false,
-};
+export const INITIAL_EXPORT_BYTE_LIMIT_DRAFT: ExportByteLimitDraft = { value: '', unit: 'kB', composing: false };
+const UNIT_BYTES: Record<ExportByteLimitUnit, number> = { kB: 1_000, MB: 1_000_000 };
 
 export function parseExportByteLimit(draft: ExportByteLimitDraft): { maxBytes: number | undefined; error: string | null } {
-  if (!draft.enabled) return { maxBytes: undefined, error: null };
   if (draft.composing) return { maxBytes: undefined, error: COPY.composing };
-  const value = draft.value.trim();
-  const factor = draft.unit === 'MB' ? 1_000_000 : draft.unit === 'kB' ? 1_000 : 1;
-  const maxBytes = Number(value) * factor;
-  if (value.length > EXPORT_BYTE_LIMIT_DRAFT_LENGTH || !/^\d+$/.test(value)
+  const value = draft.value.trim().replace(',', '.');
+  if (value === '') return { maxBytes: undefined, error: null };
+  const maxBytes = Math.round(Number(value) * UNIT_BYTES[draft.unit]);
+  if (value.length > EXPORT_BYTE_LIMIT_DRAFT_LENGTH || !/^(\d+\.?\d*|\.\d+)$/.test(value)
     || !Number.isSafeInteger(maxBytes) || maxBytes < 1) return { maxBytes: undefined, error: COPY.invalid };
   return { maxBytes, error: null };
 }
 
-export function exportByteLimitPreviewGuidance(
-  maxBytes: number | undefined, byteSize: number | null, estimated = false,
-): string | null {
-  if (maxBytes === undefined) return null;
-  if (byteSize === null) return COPY.unknown;
-  return estimated ? exportByteLimitEstimate(byteSize, maxBytes) : exportByteLimitPreview(byteSize, maxBytes);
+/** A stored limit as a person would type it: every byte of it is kept (`123.456` KB). */
+export function exportByteLimitDraftFor(maxBytes: number | undefined): ExportByteLimitDraft {
+  if (maxBytes === undefined) return INITIAL_EXPORT_BYTE_LIMIT_DRAFT;
+  const unit = maxBytes >= UNIT_BYTES.MB ? 'MB' : 'kB';
+  return { ...INITIAL_EXPORT_BYTE_LIMIT_DRAFT, value: (maxBytes / UNIT_BYTES[unit]).toString(), unit };
 }

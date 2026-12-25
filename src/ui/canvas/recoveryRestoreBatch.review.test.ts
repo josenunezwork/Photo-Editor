@@ -79,7 +79,7 @@ describe('recovery review Stop ownership', () => {
     await waitFor(() => expect(result.current.phase).toBe('ready'));
     expect(result.current.restoreBatch?.rows.map((row) => row.status)).toEqual(['restored', 'unattempted', 'unattempted']);
     expect(result.current.restoreBatch?.settled).toBe(true);
-    expect(result.current.rows.map((row) => row.key)).toEqual(originalRows.slice(1).map((row) => row.key));
+    expect(result.current.rows.map((row) => row.key)).toEqual(originalRows.slice(0, 2).map((row) => row.key));
     for (const tabId of ['first', 'second', 'third']) await expect(loadRecoverySession(tabId)).resolves.not.toBeNull();
     rerender();
     act(() => { staleStop(); });
@@ -94,7 +94,7 @@ describe('recovery review Stop ownership', () => {
     // With everything restored the review has nothing left to show.
     await waitFor(() => expect(result.current.open).toBe(false));
     expect(restoreSessions).toHaveBeenCalledTimes(2);
-    expect(nativeRestore.mock.calls.map(([session]) => session.tabId)).toEqual(['first', 'second', 'third']);
+    expect(nativeRestore.mock.calls.map(([session]) => session.tabId)).toEqual(['third', 'second', 'first']);
     expect(result.current.rows).toHaveLength(0);
   });
 
@@ -118,7 +118,7 @@ describe('recovery review Stop ownership', () => {
     act(() => { result.current.close(); });
     expect(result.current.open).toBe(false);
     await act(async () => { release('restored'); await settled; });
-    expect(nativeRestore.mock.calls.map(([session]) => session.tabId)).toEqual(['first', 'second', 'third']);
+    expect(nativeRestore.mock.calls.map(([session]) => session.tabId)).toEqual(['third', 'second', 'first']);
     expect(result.current.open).toBe(false);
     expect(result.current.rows).toEqual([]);
     for (const tabId of ['first', 'second', 'third']) await expect(loadRecoverySession(tabId)).resolves.not.toBeNull();
@@ -142,7 +142,7 @@ describe('recovery review Stop ownership', () => {
     const batch = await settled;
     expect(nativeRestore).toHaveBeenCalledTimes(1);
     expect(batch.statuses).toEqual(['restored', 'unattempted', 'unattempted']);
-    expect(batch.unattempted.map((session) => session.tabId)).toEqual(['second', 'third']);
+    expect(batch.unattempted.map((session) => session.tabId)).toEqual(['second', 'first']);
   });
 
   it('reports one confirmed deletion once, even when the review closes while it runs, and none when nothing went', async () => {

@@ -51,7 +51,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
   useLayoutEffect(() => {
     if (!focusFieldOnSelectRef.current) return;
     focusFieldOnSelectRef.current = false;
-    if (selected) fieldRef.current?.focus();
+    if (selected) { fieldRef.current?.focus(); fieldRef.current?.select(); }
   }, [selected]);
   useLayoutEffect(() => {
     const previous = previousFocusStateRef.current;
@@ -163,7 +163,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
                   return;
                 }
                 if (event.key === 'Escape' && dirty) { event.preventDefault(); workflow.resetCoordinate(); }
-                if (event.key === 'Enter') { event.preventDefault(); if (editable && workflow.coordinateValid) workflow.move(); }
+                if (event.key === 'Enter') { event.preventDefault(); if (editable && workflow.coordinateValid) { focusFieldOnSelectRef.current = true; workflow.move(); } }
               }} />
             <span className="shrink-0 text-[11px] tabular-nums text-secondary">{guideBoundsText(workflow.maxPosition)}</span>
             </div>

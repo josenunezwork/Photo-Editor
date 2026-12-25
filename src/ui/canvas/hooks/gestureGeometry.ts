@@ -471,6 +471,7 @@ export function isZoomClick(press: LocalPoint, release: LocalPoint): boolean {
  * True when a press with a selection tool should move the existing selection
  * outline instead of drawing a new shape: a plain press (no add, subtract or
  * intersect, by modifier or by the tool's mode) that lands inside the selection.
+ * One that reaches every edge (Select All, most inverted ones) has no room to move, so the press draws.
  */
 export function pressMovesSelection(input: {
   selection: Selection | null;
@@ -479,8 +480,10 @@ export function pressMovesSelection(input: {
   altKey: boolean;
   mode: string;
 }): boolean {
-  return Boolean(input.selection?.bounds) && !input.shiftKey && !input.altKey && input.mode === 'replace'
-    && selectionValue(input.selection, input.point.x, input.point.y) >= 0.5;
+  const { selection } = input;
+  if (!selection?.bounds || (selection.bounds.w >= selection.width && selection.bounds.h >= selection.height)) return false;
+  return !input.shiftKey && !input.altKey && input.mode === 'replace'
+    && selectionValue(selection, input.point.x, input.point.y) >= 0.5;
 }
 
 /** Whole-pixel selection move that keeps the selection's bounds inside the document. */

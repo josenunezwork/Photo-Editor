@@ -53,6 +53,15 @@ function CopyFacts({ summary, age, savedAt, mayMissLatestEdits, newerThanSave }:
   </>;
 }
 
+/** The unsaved work itself; an older copy, or one with no room for a picture, shows a document. Neutral on purpose: the accent marks the checked rows and Restore. */
+function CopyPicture({ picture }: { picture?: string }) {
+  return (
+    <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-panel text-secondary">
+      {picture ? <img alt="" className="h-full w-full object-cover" src={picture} /> : <FileImage className="h-4 w-4" strokeWidth={2} />}
+    </span>
+  );
+}
+
 export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onClose, onRefresh, onRestore, onRestoreSelected, restoreBatch, onStopRestore, onSelectionChange, onReviewAllDeletion, deletion, onReviewDeletion, onLeaveDeletion, onConfirmDeletion }: RecoveryReviewDialogProps) {
   const busy = phase !== 'ready';
   const actionable = !busy && inventory === 'read';
@@ -63,6 +72,8 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
   // Controls that stop applying stay focusable (aria-disabled + guard): a native disable drops focus to <body>.
   const guardedClass = '';
   const everyChecked = rows.length > 0 && selectedCount === rows.length;
+  // While the progress already lists every copy, the list to choose from would only show them a second time.
+  const listedInProgress = phase === 'restoring' && restoreBatch !== undefined && rows.every((row) => restoreBatch.rows.some((entry) => entry.key === row.key));
   // The list line carries Refresh only while the list needs attention; otherwise it sits under How it works.
   const refreshOnListLine = inventory !== 'read' || previousResults;
   const refreshButton = (
@@ -104,8 +115,6 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
     <button aria-describedby={dismissalId} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{copy.notNow}</button>
     <button aria-disabled={!actionable || Boolean(seatHeld)} data-swap-held={seatHeld && actionable ? 'true' : undefined} className={DIALOG_SUBMIT_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered || seatHeld) return; if (selectedCount > 0) onRestoreSelected(); else onRestore(); }} type="button">{copy.restoreLabel(selectedCount, rows.length)}</button>
   </>;
-  // Neutral on purpose: the accent marks the checked rows and Restore, not every document.
-  const docTile = <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-panel text-secondary"><FileImage className="h-4 w-4" strokeWidth={2} /></span>;
   return (
     <Dialog footer={footer} icon={deletion ? Trash2 : History} onOpenChange={(next) => { if (!next) onClose(); }} open={open} subtitle={deletion ? deleteCopy.subtitle : copy.subtitle} title={deletion ? deleteCopy.title : copy.label} tone={deletion ? 'danger' : 'tool'}>
       <div className="space-y-3">
@@ -115,7 +124,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
           {deletion.rows.some((row) => row.witness === null) ? <p className="text-[12px] leading-5 text-secondary">{deleteCopy.unsupportedHelp}</p> : null}
           <ul aria-label={copy.identities} className="space-y-2">
             {deletion.rows.map((row) => <li className="flex items-start gap-3 rounded-floating bg-control-fill px-3 py-2" key={row.key}>
-              {docTile}
+              <CopyPicture picture={row.picture} />
               <div className="min-w-0">
                 <CopyFacts age={row.age} summary={row.summary} />
                 <p className="mt-1 text-[12px] leading-5 text-secondary">{phase === 'deleting' && canRetryRecoveryDeletion(row) ? deleteCopy.pending : deleteCopy[row.outcome]}</p>
@@ -138,7 +147,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
           {restoreBatch.stopRequested && !restoreBatch.settled ? null : <p className="text-[11px] leading-4 text-secondary">{restoreBatch.settled ? batchCopy.resultsHelp : batchCopy.stopHelp}</p>}
           <ul aria-label={batchCopy.title} className="space-y-1 pb-1">
             {restoreBatch.rows.map((row) => <li className={'flex items-start gap-3 rounded-floating border-l-2 bg-elevated px-3 py-2 ' + (row.status === 'restoring' ? 'border-accent' : row.status === 'restored' ? 'border-success' : row.status === 'unconfirmed' ? 'border-warn' : 'border-transparent')} key={row.key}>
-              {docTile}
+              <CopyPicture picture={row.picture} />
               <div className="min-w-0">
                 <CopyFacts age={row.age} summary={row.summary} />
                 <span className="mt-1 block text-[12px] text-secondary">{batchCopy[row.status]}</span>
@@ -148,6 +157,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
           {restoreBatch.rows.some((row) => row.status === 'unconfirmed') ? <p className="text-[11px] leading-4 text-secondary">{batchCopy.unconfirmedHelp}</p> : null}
         </section> : null}
         {previousResults ? <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">{copy.previousResults}</p> : null}
+        {listedInProgress ? null : <>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <p className="text-[11px] font-semibold uppercase tracking-wide tabular-nums text-muted">{rows.length > 0 ? copy.count(rows.length) + (choosing && selectedCount > 0 ? ' · ' + copy.selectedCount(selectedCount) : '') : null}</p>
           <span className="flex shrink-0 items-center gap-1">
@@ -162,7 +172,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                 {rows.map((row) => {
                   const rowContent = (
                     <>
-                      {docTile}
+                      <CopyPicture picture={row.picture} />
                       <span className="min-w-0">
                         <CopyFacts age={row.age} savedAt={row.savedAt} mayMissLatestEdits={row.mayMissLatestEdits} newerThanSave={row.newerThanSave} summary={row.summary} />
                       </span>
@@ -195,6 +205,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
           ) : phase === 'loading' ? <WaitRows local className="p-1" name="your recovery copies" rows={4} status={copy.loading} />
             : actionable ? <DialogEmptyState spot="setDone" message={copy.empty} /> : null}
         </div>
+        </>}
         <DialogDetails summary={copy.about}>
           <div className="space-y-2 text-[12px] leading-5">
             <p>{copy.intro}</p>

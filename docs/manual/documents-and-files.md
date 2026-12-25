@@ -715,7 +715,7 @@ command also answers to the alias **Export As** (`editor.file.export-as`).
 It opens on the preview, the presets, the file name, the format, quality with the file size where the format
 has one, and the export size. **More options** unfolds the rest, described below, and the
 choice is remembered; Pro also always shows the background, the bit depth and **Show preview on**. When a folded section holds an
-active setting (a queued size, an extra format, a size limit, a non-Document scope and so on), one *“Also exporting: …”* line names it, and the export still uses it.
+active setting (a queued size, an extra format, a layer-only export and so on), one *“Also exporting: …”* line names it, and the export still uses it.
 
 The live preview is on the left (**Show preview on** offers **Grid**, **White**
 or **Black**) and the controls are on the right. On a viewport at least 768 px wide and 640 px tall the preview stays in view while the

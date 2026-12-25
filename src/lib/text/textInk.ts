@@ -23,59 +23,70 @@ const luminance = (hex: string) => {
   const value = Number.parseInt(hex.slice(1), 16);
   return linearLuma709(srgbToLinear((value >> 16 & 255) / 255), srgbToLinear((value >> 8 & 255) / 255), srgbToLinear((value & 255) / 255));
 };
-const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+/** CIE lightness, 0 to 100: equal steps look equal, where a contrast ratio calls black on dark blue readable. */
+const lightness = (y: number) => (y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y);
+const luminanceAt = (l: number) => (l > 8 ? ((l + 16) / 116) ** 3 : l / 903.3);
 
-/** Contrast that every letter needs, whatever its size, on this much of the photo behind it. */
-const CLEAR_CONTRAST = 4.5;
+/** Lightness between letters and photo from which small letters read, and large ones. */
+export const SMALL_LETTERS_GAP = 50;
+export const LARGE_LETTERS_GAP = 40;
+/** Dark ink needs this much more: black on a shadow looks closer than white on a mid grey the same step away. */
+const DARK_INK_MORE = 10;
 const NEARLY_ALL = 0.95;
+/** Inks closer than this in what they miss are equally good. */
+const SAME = 1;
 
 export interface TextInkVerdict {
-  /** Dark letters read better on most of the photo there, and on what share of it. */
+  /** Dark letters read better there. */
   readonly dark: boolean;
-  readonly agree: number;
+  /** How much lightness between letters and photo each ink lacks, on average over the photo there; 0 where it reads. */
+  readonly missing: { readonly dark: number; readonly light: number };
   /** How dense a veil, 0 to 1, each ink needs behind it to stand out on nearly all of the photo there; 0 for none. */
   readonly veil: { readonly dark: number; readonly light: number };
 }
 
-/** `sorted` are the luminances behind the letters. The veil is black behind light ink and white behind dark ink. */
-function veilNeeded(sorted: readonly number[], ink: number): number {
-  const at = (share: number) => sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))]!;
-  const isDark = contrast(ink, 1) > contrast(ink, 0);
+/** `sorted` are the lightnesses behind the letters. The veil is black behind light ink and white behind dark ink. */
+function veilNeeded(sorted: readonly number[], ink: number, gap: number): number {
+  if (sorted.filter((under) => Math.abs(under - ink) >= gap).length >= sorted.length * NEARLY_ALL) return 0;
+  const at = (share: number) => luminanceAt(sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))]!);
+  const isDark = ink < 50;
   const hardest = at(isDark ? 1 - NEARLY_ALL : NEARLY_ALL);
-  const wanted = isDark ? CLEAR_CONTRAST * (ink + 0.05) - 0.05 : (ink + 0.05) / CLEAR_CONTRAST - 0.05;
-  // Enough contrast already; pure black behind light ink ends here too, and must not reach the division.
-  if (isDark ? hardest >= Math.min(1, wanted) : hardest <= Math.max(0, wanted)) return 0;
-  const veil = isDark ? (wanted - hardest) / (1 - hardest) : 1 - Math.max(0, wanted) / hardest;
-  return Math.max(0, Math.min(1, veil));
+  const wanted = luminanceAt(isDark ? Math.min(100, ink + gap) : Math.max(0, ink - gap));
+  // Ends here for pure black behind light ink too, which must not reach the division.
+  if (isDark ? hardest >= wanted : hardest <= wanted) return 0;
+  return Math.max(0, Math.min(1, isDark ? (wanted - hardest) / (1 - hardest) : 1 - wanted / hardest));
+}
+
+/** Whether the dark ink is the better one of two: it misses less, or misses as little and stands further off. */
+export function isDarkInkBetter(missing: TextInkVerdict['missing'], otherwise: boolean): boolean {
+  return Math.abs(missing.dark - missing.light) <= SAME ? otherwise : missing.dark < missing.light;
 }
 
 /**
- * Whichever of two `#rrggbb` inks reads better on most of the photo under `box`. Each pixel votes, so one dark label on
- * a white page does not flip the caption as an average would. Null when nothing opaque is there or it cannot be read.
+ * How two `#rrggbb` inks read on the photo under `box`. Null when nothing opaque is there or it cannot be read.
  */
-export function judgeTextInk(box: TextInkRect, read: ReadPixels, light: string, dark: string): TextInkVerdict | null {
-  const lightLuminance = luminance(light);
-  const darkLuminance = luminance(dark);
+export function judgeTextInk(box: TextInkRect, read: ReadPixels, light: string, dark: string, gap = SMALL_LETTERS_GAP): TextInkVerdict | null {
+  const inks = { dark: lightness(luminance(dark)), light: lightness(luminance(light)) };
   const behind: number[] = [];
-  let forDark = 0;
   for (const patch of textInkPatches(box)) {
     const pixels = read(patch);
     if (!pixels) return null;
     for (let i = 0; i < pixels.data.length; i += 4) {
       if (pixels.data[i + 3]! < 128) continue;
-      const under = linearLuma709(srgbToLinear(pixels.data[i]! / 255), srgbToLinear(pixels.data[i + 1]! / 255), srgbToLinear(pixels.data[i + 2]! / 255));
-      behind.push(under);
-      if (contrast(darkLuminance, under) > contrast(lightLuminance, under)) forDark += 1;
+      behind.push(lightness(linearLuma709(srgbToLinear(pixels.data[i]! / 255), srgbToLinear(pixels.data[i + 1]! / 255), srgbToLinear(pixels.data[i + 2]! / 255))));
     }
   }
   if (behind.length === 0) return null;
   behind.sort((a, b) => a - b);
-  const isDark = forDark * 2 > behind.length;
-  return { agree: (isDark ? forDark : behind.length - forDark) / behind.length, dark: isDark,
-    veil: { dark: veilNeeded(behind, darkLuminance), light: veilNeeded(behind, lightLuminance) } };
+  const mean = (of: (under: number) => number) => behind.reduce((sum, under) => sum + of(under), 0) / behind.length;
+  const gapFor = (ink: number) => (ink < 50 ? gap + DARK_INK_MORE : gap);
+  const missingFor = (ink: number) => mean((under) => Math.max(0, gapFor(ink) - Math.abs(under - ink)));
+  const missing = { dark: missingFor(inks.dark), light: missingFor(inks.light) };
+  return { dark: isDarkInkBetter(missing, mean((under) => Math.abs(under - inks.dark)) > mean((under) => Math.abs(under - inks.light))), missing,
+    veil: { dark: veilNeeded(behind, inks.dark, gapFor(inks.dark)), light: veilNeeded(behind, inks.light, gapFor(inks.light)) } };
 }
 
 export function readableTextInk(box: TextInkRect, read: ReadPixels, light: string, dark: string): string | null {
-  const verdict = judgeTextInk(box, read, light, dark);
+  const verdict = judgeTextInk(box, read, light, dark, LARGE_LETTERS_GAP);
   return verdict && (verdict.dark ? dark : light);
 }

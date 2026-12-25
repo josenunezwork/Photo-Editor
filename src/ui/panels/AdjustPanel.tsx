@@ -1557,7 +1557,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           hidden={Boolean(selectedNode && !effectBrowser.rows.some((row) => row.node.id === selectedNode.id))}
           index={order.findIndex((node) => node.id === selectedNode?.id)}
           known={Boolean(selectedNode && hasOp(selectedNode.type))}
-          message={effectDrag.message || effectBrowser.message}
+          message={effectBrowser.message}
+          outcome={effectDrag.message || effectBrowser.outcome}
           node={selectedNode}
           onAction={(action) => { if (selectedNode) effectBrowser.mutate(selectedNode.id, action); }}
           onBack={effectBrowser.backToStack}

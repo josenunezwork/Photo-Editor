@@ -1,14 +1,14 @@
 {
-  "base": "70c6a558b537d4ce0fa4e592c55411eff901c8aa7cbb5b204c7456867ffe5080",
-  "result": "c0c26b0f07286066604dc2a5a6c22a040b533f80360a4bb25ee7fdf37630cb38",
+  "base": "55ca2a35e1bd41d7c3d654f866de4e49c89cfbec2fd9c9856ecdfa45fb5ae305",
+  "result": "2a8ca70d0bd456cd3ee22506f60f806f09684c07066096b0419800d22355dadd",
   "declarations": [
     {
-      "lane": "mb-u5-sharpcards",
+      "lane": "mb-u5-ownselect",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
+        "src/tools/select/fuzzy.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the card's small picture changed (512 px averaged in place of 192 px sampled). The full composite and the editable snapshot are read before it, from the same calls as before, and the small picture feeds neither them nor any hold."
+      "reason": "Only an addition at the end of the file: the new function selectByColorSamples and its type, called by the Color Range dialog and the selection worker's color-range job alone. No existing line changed, so every function a saved Look, prepared photo or hold uses gives the same result from the same inputs."
     }
   ]
 }
