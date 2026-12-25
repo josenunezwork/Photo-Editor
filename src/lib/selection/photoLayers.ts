@@ -20,6 +20,8 @@ const GRID = 6;
 const FINE_GRID = 16;
 /** Weaker than this, a layer is a tint over what is under it. */
 const SEEN = 0.25;
+/** The layer a person selected counts from here: a soft shadow or a faint tint is what they mean to mask. */
+const FAINT = 0.03;
 /** From here on, nothing under the layer shows. */
 const COVERS = 0.95;
 /** The share of the subject a placed picture must hold to be part of the photo, not something standing on it. */
@@ -55,7 +57,7 @@ function lineage(document: Document, layer: Layer): Layer[] {
 interface SeenLayer { readonly layer: Layer; readonly share: number; readonly clear: boolean }
 
 /** Every pixel, text and shape layer from the top down, with the share of the points where it is really seen, until nothing under shows. */
-function seenLayers(document: Document, points: readonly Point[]): SeenLayer[] {
+function seenLayers(document: Document, points: readonly Point[], seenFrom = SEEN): SeenLayer[] {
   const seen: SeenLayer[] = [];
   let open = [...points];
   for (let index = document.layers.length - 1; index >= 0 && open.length > points.length * 0.03; index -= 1) {
@@ -67,7 +69,7 @@ function seenLayers(document: Document, points: readonly Point[]): SeenLayer[] {
     const solid = line.every(({ blendMode, hasMask, maskEnabled, type }) => (blendMode === 'normal' || blendMode === 'pass-through')
       && !(type === 'group' && hasMask && maskEnabled));
     const strengths = open.map((point) => layerStrengthAt(document.layers, layer, point));
-    seen.push({ layer, share: strengths.filter((strength) => strength >= SEEN).length / points.length, clear: strengths.some((strength) => strength < SEEN) });
+    seen.push({ layer, share: strengths.filter((strength) => strength >= seenFrom).length / points.length, clear: strengths.some((strength) => strength < seenFrom) });
     if (solid) open = open.filter((_, at) => strengths[at]! < COVERS);
   }
   return seen;
@@ -105,12 +107,12 @@ function paintPoints(layer: Layer, { bounds, data, width }: Selection): Point[] 
 
 /** Whether a person sees any of this layer inside the selection. */
 export function layerShowsInSelection(document: Document, layerId: string, selection: Selection): boolean {
-  const showsAt = (points: readonly Point[]) => seenLayers(document, points).some(({ layer, share }) => layer.id === layerId && share > 0);
+  const showsAt = (points: readonly Point[]) => seenLayers(document, points, FAINT).some(({ layer, share }) => layer.id === layerId && share > 0);
   if (showsAt(subjectPoints(selection))) return true;
   const layer = findLayerById(document.layers, layerId);
   if (!layer || !selection.bounds || (isPicture(layer) && !layerHasPaint(layer))) return false;
   // Every point is a read from the graphics card for every layer above, so only those with something on them are asked about.
-  return showsAt(paintPoints(layer, selection).filter((point) => layerStrengthAt(document.layers, layer, point) >= SEEN));
+  return showsAt(paintPoints(layer, selection).filter((point) => layerStrengthAt(document.layers, layer, point) >= FAINT));
 }
 
 /**
