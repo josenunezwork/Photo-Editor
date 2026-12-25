@@ -43,7 +43,7 @@ const PREVIEW_SCALE_SPECS: Readonly<Record<string, FilterPreviewScaleSpec>> = Ob
     params: [{ name: 'cellSize', integer: true, min: 4, max: 120 }],
   },
   inkSketch: {
-    params: [{ name: 'sigma', integer: false, min: 0.3, max: 5 }],
+    params: [{ name: 'sigma', integer: false, min: 0.3, max: 12 }],
   },
   anisotropicSmooth: {
     workingEdge: 2048,
@@ -51,7 +51,7 @@ const PREVIEW_SCALE_SPECS: Readonly<Record<string, FilterPreviewScaleSpec>> = Ob
   },
   stippleImage: {
     // Only the dots' places come from its 360 px copy; they are drawn at their own size on the full photo.
-    params: [{ name: 'dotRadius', integer: false, min: 0.5, max: 4 }],
+    params: [{ name: 'dotRadius', integer: false, min: 0.5, max: 12 }],
   },
   oilPaintImage: {
     workingEdge: 1200,
@@ -61,7 +61,7 @@ const PREVIEW_SCALE_SPECS: Readonly<Record<string, FilterPreviewScaleSpec>> = Ob
     ],
   },
   halftoneImage: {
-    params: [{ name: 'cellSize', integer: true, min: 2, max: 30 }],
+    params: [{ name: 'cellSize', integer: true, min: 2, max: 100 }],
   },
   cannyEdges: {
     params: [{ name: 'sigma', integer: false, min: 0.3, max: 5 }],
@@ -75,8 +75,8 @@ const PREVIEW_SCALE_SPECS: Readonly<Record<string, FilterPreviewScaleSpec>> = Ob
   retinexImage: { params: [], shareName: 'previewShare' },
   crosshatchImage: {
     params: [
-      { name: 'spacing', integer: true, min: 2, max: 20 },
-      { name: 'lineWidth', integer: false, min: 0.5, max: 4 },
+      { name: 'spacing', integer: true, min: 2, max: 60 },
+      { name: 'lineWidth', integer: false, min: 0.5, max: 10 },
     ],
   },
   medianDenoise: {

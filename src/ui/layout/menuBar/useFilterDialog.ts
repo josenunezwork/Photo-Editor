@@ -2,10 +2,11 @@ import { useCallback, useState } from 'react';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { recordAppliedPhotoAction } from '@/lib/shell/repeatLastFilter';
-import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
+import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
 import { endFilterApply, rememberedFilterDialogValues } from '@/ui/dialogs/filterDialogSessionMemory';
+import { filterStartValues, markGrowth } from '@/ui/dialogs/filterPatternSize';
 import { filterTitle } from '@/ui/layout/menuBar/workspaceMenu';
 
 /** The menu bar's filter windows: the one for a photo action's settings, and All Filters. */
@@ -17,7 +18,8 @@ export function useFilterDialog(actions: CanvasActions | null) {
 
   /** Opens the parameter dialog for one photo action, seeded with what was last applied for it this session, else its defaults. */
   const openFilterDialog = useCallback((method: string, label: string) => {
-    setFilterDialogValues(rememberedFilterDialogValues(method) ?? { ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}) });
+    const growth = markGrowth(useEditorStore.getState().document);
+    setFilterDialogValues(rememberedFilterDialogValues(method, growth) ?? filterStartValues(method, growth));
     setFilterDialog({ method, label });
   }, []);
 
