@@ -163,6 +163,8 @@ import { recordSavedRevertFile } from './savedRevertSource';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
+import { loadPhotoAskedForLast, photoOwner, publishedPhotoOutcome, showPhotosOnTheirWay } from './photoAskedForLast';
+import { useLoadTabAhead } from './useLoadTabAhead';
 import { returningTabView } from './returningTabView';
 import { twoUpArrival, type TwoUpArrival } from '@/state/twoUpStore';
 import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
@@ -224,7 +226,7 @@ export interface DocumentLifecyclePorts {
   readonly closeLoadedProjectLayers: (layers: LoadedProjectLayer[]) => void;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly confirmDiscardIfNeeded: () => Promise<boolean>;
-  readonly deferHeavyWorkRef: { readonly current: { readonly size: number } };
+  readonly deferHeavyWorkRef: { readonly current: ReadonlySet<{ readonly dropOnLeaving?: () => void }> };
   readonly dirtyRef: MutableRefObject<boolean>;
   readonly documentTabsRef: { current: DocumentTabSession[] };
   readonly documentFileHandlesRef: MutableRefObject<Map<string, FileSystemFileHandle>>;
@@ -1451,22 +1453,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     } finally { release?.(); }
   }, [compositorRef, documentTabsRef, refreshPagedTabBytes, tabTransitionRef]);
 
-  // Two Up: the pointer is over the second photo, so a click there is likely. Loading it now makes that click quick.
-  const loadDocumentTabAhead = useCallback(async (tabId: string) => {
-    const renderer = compositorRef.current;
-    const tabOf = (id: string) => documentTabsRef.current.find((tab) => tab.id === id);
-    const mayLoad = () => !tabTransitionRef.current && !useEditorStore.getState().automationDocumentIsolationActive && !sourceDocumentEditIsActive()
-      && activeDocumentTabIdRef.current !== tabId && twoUpArrival(tabId) !== null;
-    if (!renderer || !mayLoad()) return;
-    const { acquireDocumentResourceVisit, loadDocumentAhead, photosFitTogether } = await import('./documentTabPaging');
-    const release = await acquireDocumentResourceVisit(renderer);
-    try {
-      const [open, ahead] = [tabOf(activeDocumentTabIdRef.current), tabOf(tabId)];
-      if (!mayLoad() || compositorRef.current !== renderer || !open || !ahead?.session?.document || !photosFitTogether(open, ahead)) return;
-      await loadDocumentAhead(renderer, ahead.session.document);
-      await refreshPagedTabBytes();
-    } catch { /* The switch itself loads it again, and says so if it cannot. */ } finally { release(); }
-  }, [activeDocumentTabIdRef, compositorRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, tabTransitionRef]);
+  const loadDocumentTabAhead = useLoadTabAhead({ activeDocumentTabIdRef, compositorRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, tabTransitionRef });
 
   const hydratePagedDocument = useCallback(async (document: EditorDocument) => {
     const renderer = compositorRef.current;
@@ -1608,6 +1595,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
    * The sentence names what holds it: the person may be reading it on the project page, with the photo out of sight.
    */
   const reasonToStayOnPhoto = useCallback((): string | null => {
+    for (const work of Array.from(deferHeavyWorkRef.current)) work.dropOnLeaving?.();
     if (deferHeavyWorkRef.current.size > 0) return IO_COPY.photoBusy;
     if (finishEditsToLeavePhoto ? finishEditsToLeavePhoto() : !sourceDocumentEditIsActive()) return null;
     const { document: photo, effectDraft, opacityDraft } = useEditorStore.getState();
@@ -2380,8 +2368,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     })
   ), [createSample, runAsNewDocumentTab]);
 
-  const switchDocumentTab = useCallback(async (targetTabId: string, observer?: DocumentTabTransitionObserver) => {
+  /**
+   * One change of photo. A person may ask for another photo while it runs (`askForTab`): what was read for the first is then
+   * dropped, and only the photo asked for last is published. Returns one asked for too late for that, which is changed to next.
+   */
+  const changePhoto = useCallback(async (targetTabId: string, observer?: DocumentTabTransitionObserver): Promise<string | null> => {
     let outcome: DocumentTabTransitionOutcome = { disposition: 'unconfirmed', code: 'failure' };
+    let askedNext = null as string | null;
     let observationError: unknown;
     const releaseObservedTabBusy = () => {
       try { releaseTabBusy(); }
@@ -2395,16 +2388,19 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     try {
       const currentTabId = activeDocumentTabIdRef.current;
 
+      const tabsNow = useDocumentTabsStore.getState();
+      const asked = tabsNow.askedTabId === targetTabId;
+      if (tabsNow.arrivingTabId === null && tabsNow.askedTabId !== null) useDocumentTabsStore.setState({ askedTabId: null });
       if (targetTabId === currentTabId || tabOperationBusyRef.current) {
         outcome = { disposition: targetTabId === currentTabId ? 'completed' : 'refused', code: targetTabId === currentTabId ? 'none' : 'busy' };
-        return;
+        return null;
       }
       const staying = reasonToStayOnPhoto();
       if (staying) {
         outcome = { disposition: 'refused', code: 'edit', reason: staying };
         // The tab strip shows the reason itself, with a way to try again. It is not on the project page, whose observers read no reason.
         if (!observer || useEditorStore.getState().hubOpen) showToast(staying, 'refused');
-        return;
+        return null;
       }
 
       const capturedLosses = captureFileLossState();
@@ -2413,7 +2409,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (!targetTab) {
         outcome = { disposition: 'refused', code: 'missing' };
         showToast('That photo is no longer open.', 'refused');
-        return;
+        return null;
       }
 
       try {
@@ -2421,52 +2417,51 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       } catch {
         outcome = { disposition: 'refused', code: 'failure', reason: IO_COPY.switchTab };
         showToast(outcome.reason!, 'error');
-        return;
+        return null;
       }
 
       let releaseResourceVisit: (() => void) | undefined;
       let transitionToken: DocumentTransitionToken | undefined;
       let parkTabId = null as string | null;
+      let stopShowing: (() => void) | undefined;
+      const tabInFrontNow = () => useDocumentTabsStore.getState().arrivingTabId ?? targetTabId;
+      const openTab = (tabId: string) => documentTabsRef.current.find((tab) => tab.id === tabId);
       try {
-        useDocumentTabsStore.setState({ arrivingTabId: targetTabId });
+        useDocumentTabsStore.setState({ arrivingTabId: targetTabId, askedTabId: asked ? targetTabId : null });
         transitionToken = useEditorStore.getState().acquireDocumentTransition();
-        if (compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
-        observeDocumentTabTransition(observer, () => ({ phase: 'publication', owner: {
-          tabId: targetTabId,
-          document: targetTab.session?.document ? new WeakRef(targetTab.session.document) : null,
-          epoch: useEditorStore.getState().documentReplacementEpoch + 1,
-        } }));
+        stopShowing = showPhotosOnTheirWay(currentTabId, openTab);
+        const renderer = compositorRef.current;
+        const paging = await import('./documentTabPaging');
+        if (renderer) releaseResourceVisit = await paging.acquireDocumentResourceVisit(renderer);
+        observeDocumentTabTransition(observer, () => ({ phase: 'publication', owner: photoOwner(targetTab, useEditorStore.getState().documentReplacementEpoch + 1) }));
         const captured = captureLiveDocumentTab(currentTabId);
-        const arriving = targetTab.session?.document;
-        const isBeside = arriving !== undefined && arriving !== null && twoUpArrival(targetTabId) !== null;
-        const keepLoaded = isBeside && compositorRef.current !== null && (await import('./documentTabPaging')).photosFitTogether(captured, targetTab);
-        // A picture older than the photo's last change would show the old version first, then the new one.
-        if (isBeside) setHubOpenTransitionFrame({ src: '', width: arriving.width, height: arriving.height, documentId: arriving.id, beside: true });
-        else if (targetTab.preview && arriving && (targetTab.previewRevision ?? arriving.revision) === arriving.revision) {
-          setHubOpenTransitionFrame({ src: targetTab.preview, width: arriving.width, height: arriving.height,
-            viewport: returningTabView(targetTab.session!), documentId: arriving.id });
+        const staysLoadedBeside = (tab: DocumentTabSession) => renderer !== null && twoUpArrival(tab.id) !== null
+          && !!tab.session?.document && paging.photosFitTogether(captured, tab);
+        const front = (await loadPhotoAskedForLast({
+          leaving: captured, readTab: openTab, tabInFrontNow,
+          writeLeaving: (arriving) => pageSourceForTransition(captured, staysLoadedBeside(arriving)),
+          load: hydratePagedDocument,
+          unload: async (document) => { if (renderer) await paging.pageInactiveDocument(renderer, document); },
+        })).id;
+        if (front === currentTabId) {
+          // The person came back before anything was published, so the open photo never changed.
+          compositorRef.current?.invalidate();
+          dirtyRef.current = true;
+          outcome = { disposition: 'cancelled', code: 'none' };
+          return null;
         }
-        await pageSourceForTransition(captured, keepLoaded);
-        if (targetTab.session?.document) await hydratePagedDocument(targetTab.session.document);
-        const latestTargetTab = capturedLosses.tab(targetTab);
+        const arrivedTab = openTab(front)!;
         // Read last: the second photo can still be moved while this one is on its way.
-        const besideView = isBeside ? twoUpArrival(targetTabId) : null;
-        commitDocumentTabState(capturedLosses.tabs(documentTabsRef.current), targetTabId);
-        restoreLiveDocumentTab(latestTargetTab, transitionToken, besideView);
-        syncLiveDocumentTab(targetTabId);
+        const besideView = twoUpArrival(front);
+        const keepLoaded = staysLoadedBeside(arrivedTab);
+        commitDocumentTabState(capturedLosses.tabs(documentTabsRef.current), front);
+        restoreLiveDocumentTab(capturedLosses.tab(arrivedTab), transitionToken, besideView);
+        syncLiveDocumentTab(front);
         await prepareAskSetPaging(true, keepLoaded ? captured.session?.document?.id : undefined);
+        askedNext = tabInFrontNow() === front ? null : tabInFrontNow();
         // Observation follows the native publication, never a fulfilled void promise.
-        if (observer) try {
-          const state = useEditorStore.getState();
-          const tabs = useDocumentTabsStore.getState();
-          const document = targetTab.session?.document ?? null;
-          outcome = state.document === document && tabs.activeTabId === targetTabId
-            && (tabs.tabs.find((tab) => tab.id === targetTabId)?.session?.document ?? null) === document
-            ? { disposition: 'completed', code: 'none', owner: {
-              tabId: targetTabId, document: document ? new WeakRef(document) : null, epoch: state.documentReplacementEpoch,
-            } }
-            : { disposition: 'unconfirmed', code: 'failure' };
-        } catch { /* Optional evidence cannot interrupt native publication. */ }
+        if (front !== targetTabId) outcome = { disposition: 'cancelled', code: 'none' };
+        else if (observer) try { outcome = publishedPhotoOutcome(arrivedTab); } catch { /* Optional evidence cannot interrupt native publication. */ }
         parkTabId = currentTabId;
       } catch (error) {
         observationError = error;
@@ -2492,6 +2487,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           queueMicrotask(() => storageCloseRef.current(currentTabId));
         } else showToast(IO_COPY.switchTab, 'error');
       } finally {
+        stopShowing?.();
         releaseResourceVisit?.();
         try {
           if (transitionToken) useEditorStore.getState().releaseDocumentTransition(transitionToken);
@@ -2499,12 +2495,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       // Memory only: a refused park leaves the tab exactly as captured.
       if (parkTabId !== null) try { parkInactiveDocumentTab(parkTabId); } catch { /* The switch is already published. */ }
+      return askedNext;
     } finally {
       observeDocumentTabTransition(observer, () => ({ phase: 'settled', outcome: {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, dirtyRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
+
+  const switchDocumentTab = useCallback(async (targetTabId: string, observer?: DocumentTabTransitionObserver) => {
+    let next = await changePhoto(targetTabId, observer);
+    while (next !== null) {
+      useDocumentTabsStore.getState().askForTab(next);
+      next = await changePhoto(next);
+    }
+  }, [changePhoto]);
 
   // The other photo comes to the front first, as with any drop into another window; its History gets the one step.
   const copyLayersToPhoto = useCallback(async ({ sourceTabId, targetTabId, rootIds, shift }: LayerCopyRequest): Promise<void> => {

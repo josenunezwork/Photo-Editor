@@ -1,12 +1,14 @@
 import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
 import { canShowTwoUp } from '@/state/twoUpStore';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { tabInFront, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { menusAreCovered } from './menusAreCovered';
 
 /** How long a press waits for a tab change someone else began; opening a large file must not end in a jump away from it. */
 const OTHERS_WAIT_MS = 1500;
+/** A press on one photo's own tab names it, so it still holds after a long save. */
+const PRESS_WAIT_MS = 15_000;
 
 /** Presses not yet acted on: forward counts up, back counts down. */
 let stepsToGo = 0;
@@ -17,19 +19,19 @@ const tabsAreChanging = (): boolean => { const { busy, transitioning } = useDocu
 /** Agent work holds the tabs until it ends. */
 const tabsAreLeased = (): boolean => { const { automationIsolation, automationLease } = useDocumentTabsStore.getState(); return automationLease !== null || automationIsolation !== null; };
 
-function tabsSettled(): Promise<boolean> {
+function tabsSettled(atMostMs = OTHERS_WAIT_MS): Promise<boolean> {
   if (!tabsAreChanging()) return Promise.resolve(true);
   return new Promise((resolve) => {
     const end = (settled: boolean) => { window.clearTimeout(timer); stop(); resolve(settled); };
-    const timer = window.setTimeout(() => end(false), OTHERS_WAIT_MS);
+    const timer = window.setTimeout(() => end(false), atMostMs);
     const stop = useDocumentTabsStore.subscribe(() => { if (!tabsAreChanging()) end(true); });
   });
 }
 
 function photoTabAway(steps: number): string | null {
-  const { activeTabId, tabs } = useDocumentTabsStore.getState();
-  const photos = tabs.filter((tab) => tab.kind === 'document');
-  const at = photos.findIndex((tab) => tab.id === activeTabId);
+  const state = useDocumentTabsStore.getState();
+  const photos = state.tabs.filter((tab) => tab.kind === 'document');
+  const at = photos.findIndex((tab) => tab.id === tabInFront(state));
   if (photos.length === 0) return null;
   const from = at < 0 ? (steps > 0 ? -1 : 0) : at;
   return photos[(((from + steps) % photos.length) + photos.length) % photos.length]!.id;
@@ -46,10 +48,13 @@ function keepKeyboard(focused: Element | null, framesLeft = 30): void {
 
 /**
  * Shows the next (1) or previous (-1) open photo, in the order of the tabs and round again at the ends. A press while a
- * photo is still arriving is counted and acted on once that one is whole, so quick presses never mix two photos.
+ * photo is still arriving goes on from that one at once; one made during other work is counted and waits for it.
  */
 export async function stepPhoto(step: 1 | -1, readActions: () => CanvasActions | null): Promise<void> {
   if (!stepping && !canShowTwoUp(useDocumentTabsStore.getState())) return;
+  const { arrivingTabId, askForTab } = useDocumentTabsStore.getState();
+  const beyond = arrivingTabId === null ? null : photoTabAway(step);
+  if (beyond !== null && askForTab(beyond)) return;
   stepsToGo += step;
   if (stepping) return;
   stepping = true;
@@ -60,9 +65,13 @@ export async function stepPhoto(step: 1 | -1, readActions: () => CanvasActions |
       const target = photoTabAway(stepsToGo);
       stepsToGo = 0;
       if (target === null) return;
-      if (target !== useDocumentTabsStore.getState().activeTabId) await readActions()?.switchDocumentTab(target);
-      // Refused, and the editor has said why.
-      if (useDocumentTabsStore.getState().activeTabId !== target) return;
+      const left = useDocumentTabsStore.getState().activeTabId;
+      if (target !== left) {
+        askForTab(target);
+        await readActions()?.switchDocumentTab(target);
+        // Refused, and the editor has said why.
+        if (useDocumentTabsStore.getState().activeTabId === left) return;
+      }
     }
     if (useEditorStore.getState().hubOpen) useEditorStore.getState().setHubOpen(false);
   } finally {
@@ -70,6 +79,15 @@ export async function stepPhoto(step: 1 | -1, readActions: () => CanvasActions |
     stepping = false;
     requestAnimationFrame(() => keepKeyboard(focused));
   }
+}
+
+/** Shows the photo whose tab was pressed while a change of photos, a save or an opening held the editor. */
+export async function goToPhoto(tabId: string, readActions: () => Pick<CanvasActions, 'switchDocumentTab'> | null): Promise<void> {
+  const { askForTab } = useDocumentTabsStore.getState();
+  if (tabsAreLeased() || askForTab(tabId) || !(await tabsSettled(PRESS_WAIT_MS))) return;
+  // Another press may have been first; the change it began then goes to this photo.
+  if (askForTab(tabId) || hasOpenModalLayer()) return;
+  await readActions()?.switchDocumentTab(tabId);
 }
 
 /**
