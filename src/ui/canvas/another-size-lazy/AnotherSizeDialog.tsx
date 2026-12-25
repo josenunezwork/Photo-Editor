@@ -146,7 +146,7 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
       for (const [index, size] of picked.entries()) {
         at = size.name;
         setStatus(COPY.making(size.name, index + 1, picked.length));
-        const label = size.name === COPY.own ? `${size.width.toString()}x${size.height.toString()}` : size.name;
+        const label = size.name === COPY.own ? dimensionText(size.width, size.height, '').trim() : size.name;
         let name = `${title} ${label}`;
         for (let copy = 2; taken.has(name); copy += 1) name = `${title} ${label} ${copy.toString()}`;
         taken.add(name);
