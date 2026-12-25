@@ -15,8 +15,8 @@
 
 </div>
 
-Open a photo and work on it with layers, masks, text, brushes and filters. There is no account and
-no upload, and it works offline.
+Open a photo and work on it with layers, masks, text, brushes and filters. As it comes, there is no
+account and no upload, and it works offline.
 
 It is becoming a workshop. You fix one picture by hand, by clicking on a thing, or by saying what
 you want. The app does the same to a whole shop's worth of photos and shows you the doubtful ones.
