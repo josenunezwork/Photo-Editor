@@ -20,7 +20,7 @@ export interface SizeInHand {
   /** Null while nobody has read them; they count as unchanged then. */
   readonly pixels: (layer: Layer) => PixelPrints | null;
 }
-export type LayerParts = Readonly<Partial<Record<LinkedPart, string>>>;
+type LayerParts = Readonly<Partial<Record<LinkedPart, string>>>;
 
 export type SizeNews =
   | { readonly kind: 'part' | 'both'; readonly key: string; readonly part: LinkedPart; readonly from: Layer; readonly to: Layer }
@@ -40,7 +40,7 @@ function printOf(count: number, at: (index: number) => number): string {
 const printText = (text: string): string => printOf(text.length, (index) => text.charCodeAt(index));
 
 type Pixels = { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray };
-const sizePrint = ({ height, width }: Pixels) => width.toString(36) + 'x' + height.toString(36) + '-';
+const sizePrint = ({ height, width }: Pixels) => width.toString(36) + '.' + height.toString(36) + '-';
 export function printPicture(picture: Pixels): string {
   const { data } = picture;
   // A view over whole pixels has to start on one.
@@ -89,7 +89,7 @@ export function shapeFrame({ shapes }: VectorContent): Frame {
 export const frameScale = ({ h, w }: Frame): number => (w > 0 && h > 0 ? Math.sqrt(w * h) : Math.max(w, h)) || 1;
 
 /** The outline of a shape in its own box, so that one made larger is still the same shape. */
-export function outlineOf(content: VectorContent): string {
+function outlineOf(content: VectorContent): string {
   const box = shapeFrame(content);
   const at = ({ x, y }: { x: number; y: number }) => [Math.round((x - box.x) / (box.w || 1) * 500) / 500, Math.round((y - box.y) / (box.h || 1) * 500) / 500];
   return print(content.shapes.map(({ path }) => path.subpaths.map(({ anchors, closed }) => [closed, anchors.map((anchor) => [
@@ -132,7 +132,7 @@ export const hasOwnPicture = (layer: Layer): boolean => layer.type === 'raster' 
 
 const NO_MASK = 'none';
 /** Every part of a layer as it is here now. Pixels nobody has read are taken to be the ones last agreed on, and left out when there are none. */
-export function partsNow({ link, pixels }: SizeInHand, layer: Layer): LayerParts {
+function partsNow({ link, pixels }: SizeInHand, layer: Layer): LayerParts {
   const agreed = link.layers[layerKey(link, layer.id)]?.parts;
   const read = pixels(layer);
   const { density = 1, feather = 0, inverted = false } = layer.maskProperties ?? {};
@@ -282,6 +282,5 @@ export function linkHavingGiven({ document, link, pixels }: SizeInHand): SizeLin
 export const linkToGive = (document: Document, pixels: SizeInHand['pixels'], ids: { readonly family: string; readonly size: string }): SizeLink =>
   linkHavingGiven({ document, link: document.sizeLink ?? { ...ids, fit: 'cover', keys: {}, layers: {} }, pixels });
 
-/** The pixels a layer has to be read for: pictures that are its own, and masks. */
-export const pixelsMatter = (layer: Layer): boolean => hasOwnPicture(layer) || layer.hasMask;
+/** How many pixels a layer has to be read for: a picture that is its own, and a mask. */
 export const pixelCount = (layer: Layer): number => { const { h, w } = layerSourceSize(layer); return w * h * (hasOwnPicture(layer) ? 1 : 0) + (layer.hasMask ? w * h : 0); };

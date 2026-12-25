@@ -327,10 +327,10 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts',
     'src/lib/document/groundRoom.ts',
-    'src/lib/document/sameInAnotherSize.ts',
-    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
-    'src/ui/canvas/another-size-lazy/anotherSize.ts',
-    'src/ui/canvas/another-size-lazy/copy.ts',
+    'src/lib/document/sameInAnotherSize.ts', 'src/lib/document/sizeNews.ts',
+    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx', 'src/ui/canvas/another-size-lazy/pixelPrints.ts',
+    'src/ui/canvas/another-size-lazy/anotherSize.ts', 'src/ui/canvas/another-size-lazy/sizeWatch.ts',
+    'src/ui/canvas/another-size-lazy/copy.ts', 'src/ui/canvas/another-size-lazy/sizeWithNews.ts', 'src/ui/canvas/another-size-lazy/updateSizes.ts',
   ],
   'menu-rare-whats-new': [
     'src/ui/whatsNew/WhatsNewDialog.tsx',
