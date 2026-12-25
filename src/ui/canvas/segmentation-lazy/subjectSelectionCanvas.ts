@@ -2,6 +2,7 @@ import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePar
 import type { Compositor } from '@/engine/Compositor';
 import { createSubjectSelection, type SubjectSelectionPorts } from '@/lib/selection/subjectSelection';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
+import type { SubjectFinishPorts } from '@/lib/selection/subjectFinish';
 import { useEditorStore } from '@/state/editorStore';
 import type { Document } from '@/model/Document';
 import { photoToRead, placeOnPhoto } from './subjectOneLayer';
@@ -34,7 +35,7 @@ export interface SubjectReview {
   readonly backdrop: string | null;
   /** False once the photo or its selection is another one, so this cut-out no longer belongs to it. */
   fits(): boolean;
-  /** Finds the thing at a photo pixel on this device and adds it. False when nothing stands apart there. */
+  /** Finds the thing at a photo pixel on this device and takes it by itself, without what it stands on; a thing already taken grows or goes (`CutoutMend.clickThing`). False when nothing stands apart there. */
   pick(x: number, y: number, signal: AbortSignal): Promise<boolean>;
   keep(): 'kept' | 'changed' | 'refused';
   /** Where Cancel leads, when this was opened from somewhere. */
@@ -102,6 +103,31 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     markDirty();
     const after = useEditorStore.getState().document;
     return !!after && after.id === state.document?.id && after.revision !== source.revision && after.selection !== null;
+  };
+  /** What a last look needs of the page: the photo as `photo` names it, for as long as it does, and the GPU. */
+  const lookPorts = (photo: () => Document | null, size: { readonly width: number; readonly height: number }, signal: AbortSignal): SubjectFinishPorts => {
+    const sample = async (edge: number) => {
+      const renderer = readRenderer(), document = photo();
+      if (signal.aborted || !renderer || !document) return null;
+      const read = typeof renderer.captureCompositeSampleAsync === 'function'
+        ? await renderer.captureCompositeSampleAsync(document, edge, signal) : renderer.captureCompositeSample(document, edge);
+      markDirty();
+      return signal.aborted ? null : read;
+    };
+    const full = () => sample(Math.max(size.width, size.height));
+    return {
+      preview: () => sample(1500), full,
+      refine: async (seed, grid) => {
+        const renderer = readRenderer(), document = photo();
+        if (signal.aborted || !renderer || !document) return null;
+        const fitted = await renderer.refineSubjectCutoutGpu(document, seed, grid, signal);
+        markDirty();
+        if (fitted || signal.aborted) return fitted;
+        const read = await full();
+        const { refineFullSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutFull');
+        return read && refineFullSubjectCutout(size.width, size.height, read.data, seed, grid, signal);
+      },
+    };
   };
   const selection = createSubjectSelection({
     read,
@@ -193,32 +219,18 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       return edge.fitHardCutoutEdge(subject, sample);
     },
     finish: async (source, found, signal) => {
-      // Loaded on first use, like the edge fit.
+      const ports = lookPorts(() => (useEditorStore.getState().document === source.identity ? withoutSelection(source.identity as Document) : null), source, signal);
+      if (typeof Worker !== 'undefined') {
+        try {
+          const { runSubjectFinishWorker } = await import('./subjectCutoutWorkerClient');
+          return await runSubjectFinishWorker(found, source.width, source.height, ports, signal);
+        } catch {
+          if (signal.aborted) return found;
+        }
+      }
+      // Where no worker runs, the page takes the last look itself.
       const last = await import('@/lib/selection/subjectFinish').catch(() => null);
-      if (!last) return found;
-      const sample = async (edge: number) => {
-        const renderer = readRenderer(), document = useEditorStore.getState().document;
-        if (signal.aborted || !renderer || document !== source.identity) return null;
-        const photo = typeof renderer.captureCompositeSampleAsync === 'function'
-          ? await renderer.captureCompositeSampleAsync(withoutSelection(document), edge, signal)
-          : renderer.captureCompositeSample(withoutSelection(document), edge);
-        markDirty();
-        return signal.aborted ? null : photo;
-      };
-      return last.finishFoundSubject(found, source.width, source.height, {
-        preview: () => sample(1500),
-        full: () => sample(Math.max(source.width, source.height)),
-        refine: async (seed, grid) => {
-          const renderer = readRenderer(), document = useEditorStore.getState().document;
-          if (signal.aborted || !renderer || document !== source.identity) return null;
-          const fitted = await renderer.refineSubjectCutoutGpu(withoutSelection(document), seed, grid, signal);
-          markDirty();
-          if (fitted || signal.aborted) return fitted;
-          const photo = await sample(Math.max(source.width, source.height));
-          const { refineFullSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutFull');
-          return photo && refineFullSubjectCutout(source.width, source.height, photo.data, seed, grid, signal);
-        },
-      });
+      return last ? last.finishFoundSubject(found, source.width, source.height, ports) : found;
     },
     notify: message => { if (!answersRefusals || !ANSWERED_ON_PHOTO[message]) notify(message); },
   });
@@ -236,9 +248,17 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     return {
       mend: cutout, doubt, action, backdrop, back: back ?? null, fits,
       async pick(x, y, signal) {
-        const { runPointObjectWorker } = await import('./subjectCutoutWorkerClient');
+        const { runPointObjectWorker, runThingUnderClickWorker } = await import('./subjectCutoutWorkerClient');
         const document = useEditorStore.getState().document, renderer = readRenderer();
         if (signal.aborted || !document || !renderer || !fits()) return false;
+        const before = cutout.mark, ports = lookPorts(() => (fits() ? { ...document, selection: null } : null), document, signal);
+        // Where something was found round the click, that is what the thing stands on.
+        const at = Math.floor(y) * cutout.width + Math.floor(x), apart = !(cutout.data[at]! >= 0.5 || cutout.found?.data[at]);
+        const stands = await runThingUnderClickWorker(x / document.width, y / document.height, apart, document.width, document.height, ports, signal).catch(() => null);
+        if (signal.aborted || !fits()) return false;
+        if (stands) cutout.clickThing(x, y, stands);
+        // No outline of its own there: what was found is taken as one, and past it the colors round the click decide.
+        if (stands || cutout.click(x, y)) return cutout.mark !== before;
         if (!sampleKey || sampled !== document) { sampleKey = `cutout-mend:${pickSamples += 1}`; sampled = document; }
         const picked = await runPointObjectWorker({
           sampleKey, documentId: document.id, docWidth: document.width, docHeight: document.height, docX: x, docY: y, preferWholeSubject: false, excludePeople: false,
@@ -248,7 +268,6 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
           return sample;
         }, signal);
         if (signal.aborted || !fits() || !picked?.mask || picked.fellBack || picked.mask.length !== cutout.data.length) return false;
-        const before = cutout.mark;
         cutout.add(picked.mask);
         return cutout.mark !== before;
       },

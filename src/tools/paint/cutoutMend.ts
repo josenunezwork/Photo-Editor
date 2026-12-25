@@ -32,6 +32,8 @@ const ALMOST_ALL = 0.95;
 const ALMOST_NOTHING = 0.005;
 /** A part smaller than this share of the largest one is a speck, not a second thing to choose. */
 const SPECK = 0.005;
+/** A clicked thing and the part found there are the same when they share this much of the larger one. */
+const SAME_THING = 0.85;
 /** A side of the photo is touched once this much of it is kept; a stray pixel there says nothing. */
 const TOUCHED_SIDE = 0.01;
 /** How near a side counts as touching it: the finder often stops a few pixels short of the end of the photo. */
@@ -116,6 +118,8 @@ export class CutoutMend {
   /** The stroke in progress that follows edges, for the last look on release. */
   private traced: { readonly stroke: BrushStroke; readonly keeps: boolean; readonly guide: MendGuide; readonly rect: StrokeDirtyRect } | null = null;
   private nextStep = 1;
+  /** The thing clicked last, what comes along with the next click on it, and the state that click left. */
+  private clicked: { readonly mark: number; readonly thing: Uint8Array; readonly more: Uint8Array | null } | null = null;
   /** The state the oldest step still held began from. */
   private floor = 0;
   private version = 0;
@@ -370,6 +374,59 @@ export class CutoutMend {
     if (!found || found.data[at]! <= 0) return false;
     const { marks, rect } = areaAround(found.data, this.width, this.height, column, row);
     this.rewrite(rect, (index, value) => (marks[index] ? Math.max(value, found.data[index]!) : value));
+    return true;
+  }
+
+  /**
+   * A click where `thing` stands by itself in the photo, 0 to 255 as everything here is given from outside. It is taken
+   * without what it stands on, which comes along with the next click on it; one more drops it (`clickAgain`). A part that
+   * was found as this very thing is kept or dropped as `click` does.
+   */
+  clickThing(x: number, y: number, { thing, larger }: { readonly thing: Uint8Array; readonly larger: Uint8Array | null }): void {
+    const column = Math.floor(x), row = Math.floor(y), at = row * this.width + column;
+    if (thing.length !== this.data.length || column < 0 || row < 0 || column >= this.width || row >= this.height) return;
+    const kept = this.data[at]! >= 0.5, plane = kept ? this.data : this.found && this.found.data[at]! > 0 ? this.found.data : null;
+    const round = plane && areaAround(plane, this.width, this.height, column, row).marks;
+    let part = 0, own = 0, both = 0;
+    for (let index = 0; index < thing.length; index += 1) {
+      const on = thing[index]! >= 128, there = round?.[index] === 1;
+      if (on) own += 1;
+      if (there) part += 1;
+      if (on && there) both += 1;
+    }
+    let more = larger;
+    if (both >= Math.max(part, own) * SAME_THING) {
+      this.click(x, y);
+      more = null;
+    } else {
+      if (plane && round && both < part * SAME_THING) {
+        more = new Uint8Array(thing.length);
+        for (let index = 0; index < more.length; index += 1) if (round[index]) more[index] = Math.round(plane[index]! * 255);
+      }
+      // The first click keeps the clicked thing alone, as `click` does.
+      const alone = kept && this.mark === 0;
+      this.rewrite(this.whole, (index, value) => {
+        const wanted = Math.fround(thing[index]! / 255);
+        return alone || (kept && round![index]) ? wanted : Math.max(value, wanted);
+      });
+    }
+    this.clicked = this.data[at]! >= 0.5 ? { mark: this.mark, thing, more } : null;
+  }
+
+  /** What one more click on the thing clicked last does, or null when something else was done since. */
+  get nextClick(): 'more' | 'drop' | null { return this.clicked?.mark === this.mark ? (this.clicked.more ? 'more' : 'drop') : null; }
+
+  /** One more click on the thing clicked last: what it stands on comes along, and then it goes. False for a click anywhere else on the photo. */
+  clickAgain(x: number, y: number): boolean {
+    const column = Math.floor(x), row = Math.floor(y), at = row * this.width + column;
+    if (column < 0 || row < 0 || column >= this.width || row >= this.height) return true;
+    const { clicked, nextClick } = this;
+    if (!clicked || !nextClick || clicked.thing[at]! < 128 || this.data[at]! < 0.5) return false;
+    const { more, thing } = clicked;
+    if (more) this.rewrite(this.whole, (index, value) => Math.max(value, Math.fround(more[index]! / 255)));
+    // What came along may hold nothing new.
+    if (!more || this.mark === clicked.mark) return this.click(x, y);
+    this.clicked = { mark: this.mark, thing, more: null };
     return true;
   }
 

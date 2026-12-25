@@ -49,3 +49,27 @@ describe('a mending stroke that follows edges', () => {
     expect([at(mend, 20), at(mend, 36), at(mend, 52), at(mend, 80)]).toEqual([0, 0, 0, 1]);
   });
 });
+
+describe('clicks on a thing found together with what it stands on', () => {
+  it('take the thing alone, then with the rest, then neither, and a neighbor beside it', () => {
+    const area = (x0: number, x1: number, y0: number, y1: number) => Uint8Array.from({ length: SIDE * SIDE }, (_, i) => (i % SIDE >= x0 && i % SIDE < x1 && i >= y0 * SIDE && i < y1 * SIDE ? 255 : 0));
+    const mug = area(20, 40, 20, 60), spoon = area(60, 70, 20, 60), board = area(10, 80, 60, 80);
+    const found = Float32Array.from(mug, (value, i) => Number(value + spoon[i]! + board[i]! > 0));
+    const mend = new CutoutMend(SIDE, SIDE, createSelectionFromNormalizedMask(SIDE, SIDE, found));
+    // The board joins the two.
+    const kept = () => [at(mend, 30, 40), at(mend, 65, 40), at(mend, 50, 70)];
+
+    expect(mend.clickAgain(30, 40)).toBe(false);
+    mend.clickThing(30, 40, { thing: mug, larger: null });
+    expect([kept(), mend.nextClick]).toEqual([[1, 0, 0], 'more']);
+    expect(mend.clickAgain(30, 40)).toBe(true);
+    expect([kept(), mend.nextClick]).toEqual([[1, 1, 1], 'drop']);
+    mend.clickAgain(30, 40);
+    expect([kept(), mend.nextClick]).toEqual([[0, 0, 0], null]);
+
+    mend.undo();
+    mend.undo();
+    mend.clickThing(65, 40, { thing: spoon, larger: null });
+    expect(kept()).toEqual([1, 1, 0]);
+  });
+});
