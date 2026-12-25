@@ -26,10 +26,11 @@ async function subjectOf(picture: Document, pressed: Point | null, renderer: Com
     capturePreview: () => renderer.captureCompositeSample(picture, 1500),
     capturePreviewAsync: () => sample(1500),
     refineFullFromSource: (_source, seed, grid) => renderer.refineSubjectCutoutGpu(picture, seed, grid, signal),
-    cutout: async (_source, rgba) => {
+    // A large picture is looked at small: `working` has the size of `rgba`, not the picture's. The press is told as a share of it.
+    cutout: async (working, rgba) => {
       const { runSubjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
       let refusalReason: SubjectCutoutRefusalReason | null = null;
-      const outcome = await runSubjectCutoutWorker({ width, height, rgba, documentId: picture.id, ...(pressed ? { hint: { point: pressed } } : {}) }, signal, undefined, (reason) => { refusalReason = reason; }, undefined, undefined, true);
+      const outcome = await runSubjectCutoutWorker({ width: working.width, height: working.height, rgba, documentId: picture.id, ...(pressed ? { hint: { point: { x: pressed.x / width, y: pressed.y / height } } } : {}) }, signal, undefined, (reason) => { refusalReason = reason; }, undefined, undefined, true);
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
     fitEdge: async (_source, subject) => {
