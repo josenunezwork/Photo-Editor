@@ -150,6 +150,8 @@ export interface InteractiveExportRequest extends ExportRequest {
   reduceToFit?: true;
   /** The Export Image dialog shows each file's outcome itself, so the finish notice goes to the panel with no card behind it. */
   outcomeShown?: true;
+  /** The resolution written into the file instead of the photo's own. */
+  ppi?: number;
   squareSize?: number;
   signal?: AbortSignal;
   maxBytes?: number;

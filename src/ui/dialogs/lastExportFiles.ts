@@ -1,7 +1,7 @@
 import { freeExportName } from '@/lib/export/exportedNames';
 import { exportTargetFileName } from '@/lib/export/exportSizePresets';
 import {
-  quickExportSizeForTarget, saveLastExportPreset, type QuickExportFile, type QuickExportPreset, type QuickExportSize,
+  quickExportSizeForTarget, saveLastExportPreset, type ExportPrint, type QuickExportFile, type QuickExportPreset, type QuickExportSize,
 } from '@/lib/export/quickPresets';
 import { exportBatchEncodingLabel, exportBatchOutcomeMessage, isExportRefusalReason } from './exportBatchCopy';
 import type { ExportFileDescriptor } from './exportFormatSetModel';
@@ -17,7 +17,7 @@ function sizeOf(target: ExportFileDescriptor, scope: ExportRunRecord['scope'], a
 
 /** Remembers a run as Last used with all its files, whichever of them were sent first or again; files left out are not repeated. */
 export function rememberExportRun(run: ExportRunRecord, documentName: string | undefined, replacementEpoch: number,
-  { askedScale, wantedQuality }: { askedScale?: number; wantedQuality?: number }): void {
+  { askedScale, wantedQuality, print }: { askedScale?: number; wantedQuality?: number; print?: ExportPrint | null }): void {
   const targets = run.targets.filter((_, index) => run.files[index]?.decision !== 'omit');
   const first = targets[0];
   if (!first || run.completed === 0) return;
@@ -30,7 +30,7 @@ export function rememberExportRun(run: ExportRunRecord, documentName: string | u
   const metadata = targets.find((target) => target.metadata)?.metadata;
   saveLastExportPreset({
     ...main, id: 'last-used', name: 'Last used', metadataPolicy: first.metadataPolicy ?? 'strip-location',
-    fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes, wantedQuality,
+    fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes, wantedQuality, ...print,
     scope: run.scope, bitDepth: first.bitDepth, ...(files.length > 1 ? { files } : {}),
   }, run.documentId !== null && metadata ? { documentId: run.documentId, replacementEpoch, values: metadata } : undefined);
 }

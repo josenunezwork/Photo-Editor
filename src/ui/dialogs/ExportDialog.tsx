@@ -107,10 +107,12 @@ import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions,
 import { encodeExportChoice, EXPORT_PREVIEW_DETAIL_THRESHOLD, exportChoiceOptions, exportPresetOptions, quickPresetWorkspaceScale, type HeldPixels, type HeldSample } from './exportChoiceFile';
 import { rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
 import { useWhiteEdge } from './useWhiteEdge';
+import { carriesPaperSize, ExportPaperRow, paperSizeText } from './ExportPaperRow';
+import { everyLayerHidden } from './quickExportCopy';
 import { useEditorStore } from '@/state/editorStore';
 import {
   clearRequestedExportPreset, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, requestedExportPreset,
-  quickExportSizeForTarget, quickExportSizeMatches, saveQuickExportPreset, type QuickExportPreset,
+  paperScale, PRINT_PPI, printedPpi, quickExportSizeForTarget, quickExportSizeMatches, saveQuickExportPreset, type ExportPrint, type QuickExportPreset,
 } from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
@@ -237,6 +239,7 @@ export function ExportDialog({
   // Held through a run: its own files must not rename what is on screen.
   const [namesTaken, setNamesTaken] = useState(exportedNames);
   const [squareSize, setSquareSize] = useState<number | undefined>();
+  const [print, setPrint] = useState<ExportPrint | null>(null);
   const [squareNotice, setSquareNotice] = useState<HeldClampNotice | null>(null);
   const [limitNotice, setLimitNotice] = useState<(HeldClampNotice & { askedScale?: number }) | null>(null);
   const sizeGuard = useDraftSubmitGuard();
@@ -413,6 +416,7 @@ export function ExportDialog({
     onBackgroundChange(preset.background);
     setMetadataPolicy(preset.metadataPolicy);
     setSquareSize(preset.size.kind === 'square' ? preset.size.pixels : undefined);
+    setPrint(preset.ppi === undefined ? null : { ppi: preset.ppi, paper: preset.paper });
     // A name typed during this visit stays; the opening one starts afresh.
     if (preset.sourceName === documentName && preset.fileName && (!nameTyped || openingSettingsPending)) onFileNameChange(preset.fileName);
     const repeatLongEdge = scope === 'document' && preset.size.kind === 'long-edge' ? preset.size.pixels : undefined;
@@ -557,7 +561,7 @@ export function ExportDialog({
       [EXPORT_FLOW_COPY.longEdge]: Math.round(Math.max(scopedSourceWidth ?? 0, scopedSourceHeight ?? 0) * item.scale),
     })).find((text) => text !== null) ?? null;
   const formatSetFor = (fileName: string) => buildExportFormatSetPlan({
-    ...fileChoices, fileName, askedFileName: exportFileName,
+    ...fileChoices, print: carriesPaperSize(exportFormat) ? print : null, fileName, askedFileName: exportFileName,
     formats: deliveryFormats, width: scopedSourceWidth, height: scopedSourceHeight, maxBytes: byteLimit.maxBytes,
     sizes: deepColor ? DEEP_SIZE_TARGETS.map((target) => ({ ...target, included: true })) : queue.items,
   });
@@ -610,10 +614,11 @@ export function ExportDialog({
   const selectedTargetCount = formatPlan.selectedCount;
   const selectedQuickPreset = quickPresets.find((preset) => preset.id === quickPresetId);
   // A size the format cannot hold is still the size that was asked for, so its preset stays chosen.
-  const limitAskedScale = limitNote !== null && queue.items.length === 1 ? limitNotice?.askedScale : undefined;
+  const limitAskedScale = queue.items.length !== 1 ? undefined : limitNote !== null ? limitNotice?.askedScale
+    : print?.paper && scopedSourceWidth && scopedSourceHeight && activeTarget.scale === clampExportScale(paperScale(scopedSourceWidth, scopedSourceHeight, print.paper)) ? 1 : undefined;
   const quickPresetDiffers = (preset: QuickExportPreset) => {
     const files = preset.files ?? [preset];
-    return metadataPolicy !== preset.metadataPolicy || exportScope !== (preset.scope ?? 'document')
+    return metadataPolicy !== preset.metadataPolicy || print?.ppi !== preset.ppi || (preset.paper !== undefined && print?.paper !== preset.paper) || exportScope !== (preset.scope ?? 'document')
       || selectedDownloadTargets.length !== files.length
       || files.some((file, index) => {
         const target = selectedDownloadTargets[index]!;
@@ -968,6 +973,7 @@ export function ExportDialog({
     setNamesTaken(exportedNames());
     setQueue(seedExportQueue());
     setSquareSize(undefined);
+    setPrint(null);
     setExportScope('document');
     setScopeFallbackNotice(null);
     setMetadataPolicy('strip-location');
@@ -1427,9 +1433,9 @@ export function ExportDialog({
     if (!shownQuickPreset || exportAbortRef.current || !sourceIsCurrent(review)
       || activeDimensions.width === null || activeDimensions.height === null) return;
     const updated: QuickExportPreset = {
-      ...shownQuickPreset, format: exportFormat, quality: wantedQuality ?? exportQuality, background: backgroundForFormat, metadataPolicy,
+      ...shownQuickPreset, ppi: print?.ppi, paper: print?.paper, format: exportFormat, quality: wantedQuality ?? exportQuality, background: backgroundForFormat, metadataPolicy,
       size: quickExportSizeForTarget({
-        scale: activeTarget.scale,
+        scale: limitAskedScale ?? activeTarget.scale,
         squareSize: deepColor ? undefined : squareSize,
         repeatLongEdge: !deepColor && exportScope === 'document' ? activeQueueItem.repeatLongEdge : undefined,
       }),
@@ -1480,6 +1486,7 @@ export function ExportDialog({
 
     setSquareSize(undefined);
     setQuickPresetId('');
+    setPrint(null);
     const delivery = exportPresetDelivery(preset);
     if (preset.format !== exportFormat) rememberFormatDraft();
     presetFormatApplyRef.current = preset.format !== exportFormat ? { visit, primary: preset.format } : null;
@@ -1637,7 +1644,7 @@ export function ExportDialog({
         batch = stopped >= 0 && ownsRun() && !controller.signal.aborted && isExportRefusalReason(admitted.files[sending[stopped]!]!.reason)
           ? sending.slice(stopped + 1) : [];
       }
-      rememberExportRun(admitted, review.summary.documentName, review.expectation.replacementEpoch, { askedScale: limitAskedScale, wantedQuality });
+      rememberExportRun(admitted, review.summary.documentName, review.expectation.replacementEpoch, { askedScale: limitAskedScale, wantedQuality, print });
       if (!ownsRun()) return;
 
       const storageFullFile = admitted.files.find(
@@ -1827,13 +1834,15 @@ export function ExportDialog({
   const footerReason = sizeGuard.notice ?? (exporting || partialBatch || primaryDisabledReason === sourceReason
     || primaryDisabledReason === displayedQueueError ? null : primaryDisabledReason);
   // A remembered scope that fell back is said in both forms; only the full form shows the scope choice.
-  const scopeNotice = scopeFallbackNotice ? (
+  const shownDocument = review?.expectation.document.deref();
+  const formNotice = scopeFallbackNotice ?? (shownDocument && exportScope === 'document' && everyLayerHidden(shownDocument) ? EXPORT_FLOW_COPY.everyLayerHidden : null);
+  const scopeNotice = formNotice ? (
     <div
       className="flex items-start gap-1.5 rounded bg-accent-surface px-2.5 py-2 text-[11px] leading-4 text-secondary"
       role="status"
     >
       <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-hover" />
-      <span>{scopeFallbackNotice}</span>
+      <span>{formNotice}</span>
     </div>
   ) : null;
   const queuePanel = {
@@ -2148,6 +2157,7 @@ export function ExportDialog({
                       if (preset.files) return countNoun(preset.files.length, 'file');
                       const options = documentWidth && documentHeight ? presetFileOptions(preset) : null;
                       const size = options && exportEncodedSize(documentWidth!, documentHeight!, options);
+                      if (size && preset.id === 'print') return paperSizeText(size.width, size.height, printedPpi(preset, size.width, size.height) ?? PRINT_PPI);
                       return size && dimensionText(size.width, size.height, '');
                     }}
                     fileSize={(id) => choiceSize('preset:' + id)}
@@ -2297,6 +2307,12 @@ export function ExportDialog({
                 <div className="[&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0">
                   <ExportQueuePanel {...queuePanel} simple />
                 </div>
+                {print && carriesPaperSize(exportFormat) && activeDimensions.width && activeDimensions.height ? <ExportPaperRow print={print} disabled={exporting}
+                  width={squareSize ?? activeDimensions.width} height={squareSize ?? activeDimensions.height}
+                  onPaper={(paper) => {
+                    setPrint({ ppi: PRINT_PPI, paper });
+                    if (squareSize === undefined && !deepColor) queuePanel.onEdit({ type: 'scale', scale: paper ? paperScale(scopedSourceWidth!, scopedSourceHeight!, paper) : 1 });
+                  }} /> : null}
                 <ExportByteLimitPanel bytes={shownSize && sizeKnown ? shownSize.bytes : null} busy={sizeFit.busy} disabled={exporting}
                   others={byteLimitOthers}
                   draft={byteLimitDraft} error={byteLimit.error} fit={sizeFit.fit} maxBytes={byteLimit.maxBytes} onDraftChange={setByteLimitDraft}
