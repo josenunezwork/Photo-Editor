@@ -20,7 +20,7 @@ import { MENU_PLACEMENT, SUBMENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLAS
 import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { type LayerRowCell } from './layerRowKeys';
 import { LayerRowActions, LayerRowMask, ROW_ACTION_PX, ROW_TILE_CLASS, ROW_TILE_TARGET_CLASS, type LayerRowHandlers } from './LayerRowParts';
-import { LayerContextMenuLabel, layerMenuGlyphsFor, type LayerMenuGlyph } from './LayerContextMenuLabel';
+import { LayerContextMenuLabel, layerMenuGlyphsFor, useLayerMenuGlyphs, type LayerMenuGlyph } from './LayerContextMenuLabel';
 import { altKeyName } from '@/lib/shell/shortcutLabels';
 import { ownsLayerMaskReviewMenuClose } from '@/ui/dialogs/layerMaskReviewStore';
 import { LAYER_HIDE_UNDO_PX } from './LayerHideUndoButton';
@@ -87,6 +87,7 @@ function LayerContextMenuEntries({
   onContextAction: (layer: Layer, action: string) => void;
 }) {
   const ticks = items.some((item) => item.checked !== undefined);
+  useLayerMenuGlyphs();
   const glyphOf = layerMenuGlyphsFor(items);
   return items.map((item, index) => {
     if (item.label === '-') {

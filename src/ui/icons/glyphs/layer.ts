@@ -20,6 +20,9 @@ export const BringToFront = glyph('bring-to-front', 'M3.75 1.75H12.25M8 10.25V4.
 export const SendToBack = glyph('send-to-back', 'M3.75 14.25H12.25M8 5.75V11.25M5.25 8.75L8 11.5L10.75 8.75M4.75 6.5L2.25 5.25L8 2.25L13.75 5.25L11.25 6.5');
 export const ReorderLayer = glyph('reorder-layer', sheet(8) + 'M6 2.75L8 1.5L10 2.75M6 13.25L8 14.5L10 13.25');
 
+/** The sheet passes behind what stands in front. */
+export const PutBehind = glyph('put-behind', 'M5.25 11.75H3.75A1.5 1.5 0 0 1 2.25 10.25V3.75A1.5 1.5 0 0 1 3.75 2.25H10.25A1.5 1.5 0 0 1 11.75 3.75V5.25', disc(10.5, 10.5, 3.75));
+
 /** Joining: what is above falls into the solid sheet. */
 export const MergeDown = glyph('merge-down', 'M8 1.75V6.25M5.25 3.75L8 6.5L10.75 3.75', 'M8 8.5L14.5 11.75L8 15L1.5 11.75Z');
 export const MergeVisible = glyph('merge-visible', under(2.25) + under(5.5), 'M8 9.75L2 12L8 15L14 12Z');
