@@ -42,7 +42,7 @@ function refusalOf(project: LibraryProject, ref: LibraryDocumentRef): string | n
 }
 
 /** One notice for the whole run, and one step in the project's Undo. */
-function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, refused }: GiveEditResult, edit: GivenEdit, showToast: CanvasActions['showToast']): void {
+function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, refused, steps }: GiveEditResult, edit: GivenEdit, showToast: CanvasActions['showToast']): void {
   const details = refused.map(({ reason, title }) => ({ message: title ? `${title}: ${reason}` : reason }));
   const policy = { ...shownEverywhere(operationNotificationPolicy(null, 'success'), NOTICE_KEY), ending: { kind: 'timed', delayMs: UNDO_MS }, replaceKey: NOTICE_KEY } as const;
   if (given.length === 0) {
@@ -50,7 +50,7 @@ function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, r
     return;
   }
   rememberGivenEdit(edit);
-  const step = giveEditChange(project, given);
+  const step = giveEditChange(project, given, steps);
   // Taken back, the edit is not the project's any more, and a later photo is not offered it.
   const change = { ...step, kept: { ...step.kept!, undo: async () => {
     const outcome = await step.kept!.undo();
@@ -61,8 +61,7 @@ function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, r
   void recordedWrite(project.id, () => Promise.resolve(), () => change);
   showToast(COPY.given(given.length), 'success', { label: COPY.undo, run: () => {
     void inProjectTurn(project.id, async () => {
-      if (projectChangeUndone(change)) return;
-      showToast(await undoProjectGridChange(change), 'info');
+      showToast(projectChangeUndone(change) ? COPY.alreadyUndone : await undoProjectGridChange(change), 'info');
     }).catch(() => showToast(COPY.undoFailed, 'error'));
   } }, details, policy);
 }

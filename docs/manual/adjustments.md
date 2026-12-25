@@ -47,6 +47,12 @@ Correct one photo of a shoot, then give the others the same adjustments:
 3. The window shows each photo before and after. Untick a photo, or a kind of adjustment, to leave it out. A photo
    that cannot take the paste says why.
 
+When the photo belongs to a project, the project's other photos can get its edit without being opened. Choose **Give
+This Edit to…** in the **⋯** menu of the Adjust panel, or the button in the notice after Copy Adjustments. Tick the
+photos and what they get, then press **Give**. Each photo is saved as a new version, so its earlier one stays, and one
+Undo on the project page takes the edit back from all of them. A photo with unsaved changes in the editor is left out.
+Photos you add to the project later are offered the same edit.
+
 Crop, painting and masks stay with each photo. What depends on the first photo is listed by itself and starts
 unticked: Auto Levels and a white balance picked from the photo, an adjustment of a selected area, a vignette with
 a moved center. After a project is saved and opened again, the app no longer knows that Auto Levels or a white

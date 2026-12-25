@@ -15,6 +15,7 @@ export const GIVE_EDIT_COPY = {
   placeholder: 'Is not on this device',
   unavailable: 'The editor is not ready. Try again in a moment.',
   failed: 'The edit could not be given. Photos already done keep it.',
+  alreadyUndone: 'The edit was already taken back.',
   undoFailed: 'The edit could not be taken back. Try again.',
   running: (done: number, all: number): string => `${done.toString()} of ${countNoun(all, 'photo')} done`,
   stop: 'Stop',
