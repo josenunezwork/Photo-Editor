@@ -57,7 +57,10 @@ const setHistory = (set: PlacedSet) => ({ coalesceKey: set.coalesceKey, undoDocu
 
 /** What the next file's History command is called, and how it joins the ones before it. */
 export function placedSetStep(set: PlacedSet | undefined): { label: string; history: Partial<ReturnType<typeof setHistory>> } {
-  return set ? { label: setLabel(set.layerIds.length + 1), history: setHistory(set) } : { label: setLabel(1), history: {} };
+  const { document, history } = useEditorStore.getState();
+  // After an edit made while the files loaded, the rest are steps of their own: joined, one Undo would take that edit too.
+  const joins = set && (document === set.start || history.undoStack.at(-1)?.coalesceKey === set.coalesceKey);
+  return joins ? { label: setLabel(set.layerIds.length + 1), history: setHistory(set) } : { label: setLabel(1), history: {} };
 }
 
 /** Closes the gaps that files left out would leave in the grid, and selects every layer in it. */
