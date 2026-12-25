@@ -207,19 +207,19 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     ariaLabel: 'Text font size',
     defaultValue: 48,
     label: 'Size',
-    tooltip: 'Text font size sets the inserted text size in pixels',
+    tooltip: 'How large the letters are, in pixels (while typing ' + shortcutGlyphLabel('Shift+Cmd+<') + ' and ' + shortcutGlyphLabel('Shift+Cmd+>') + ')',
   },
   'text-letter-spacing': {
     ariaLabel: 'Letter spacing',
     defaultValue: 0,
     label: 'Letter spacing',
-    tooltip: 'Extra space between letters, in pixels',
+    tooltip: 'Extra space between letters, in pixels (for selected letters ' + shortcutGlyphLabel('Alt+←') + ' and ' + shortcutGlyphLabel('Alt+→') + ')',
   },
   'text-line-height': {
     ariaLabel: 'Text line height',
     defaultValue: 1.25,
     label: 'Line height',
-    tooltip: 'Space between lines, as a multiple of the text size',
+    tooltip: 'Space between lines, as a multiple of the text size (with letters selected ' + shortcutGlyphLabel('Alt+↑') + ' and ' + shortcutGlyphLabel('Alt+↓') + ')',
   },
   'wand-feather': {
     ariaLabel: 'Magic wand feather radius',

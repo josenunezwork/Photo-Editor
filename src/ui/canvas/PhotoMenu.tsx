@@ -30,6 +30,7 @@ import { CANVAS_CONTEXT_COPY as COPY, canvasContextGroups, type CanvasContextIco
 import type { LayerPickerState } from './hooks/interactionTypes';
 import { requestGuideEdit } from './overlay/guideEditRequest';
 import { menuHasBrush, PhotoMenuBrush } from './PhotoMenuBrush';
+import { PhotoMenuGradients } from './PhotoMenuGradients';
 
 const ActualSize = createIcon('actual-size', [['path', { d: 'M2.75 5.25L4.75 4V12M11 5.25L13 4V12M8 6.25H8.01M8 9.75H8.01' }]]);
 const LayerMask = createIcon('layer-mask', [['rect', { x: 1.75, y: 3, width: 12.5, height: 10, rx: 1.5 }], ['circle', { cx: 8, cy: 8, r: 2.75, ...SOLID }]]);
@@ -183,6 +184,7 @@ function PhotoMenuBody({ afterClose, getCommands, labelId, layers, live, onRunCo
   return (
     <>
       {menuHasBrush(tool) ? <><PhotoMenuBrush tool={tool} /><DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} /></> : null}
+      {tool === 'gradient' ? <><PhotoMenuGradients /><DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} /></> : null}
       <ThingLine {...view.heading} id={labelId} />
       {view.groups.map((group) => {
         const rows = group.map((entry) => row(entry)).filter(Boolean);

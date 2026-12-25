@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 
 import type { Document } from '@/model/Document';
-import { createRasterLayer, createTextContent, findLayerById, startingTextFontSize, type Layer, type TextContent } from '@/model/Layer';
+import { createRasterLayer, createTextContent, findLayerById, startingTextFontSize, type Layer, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -18,7 +18,8 @@ import { TEXT_STYLE_PRESETS, type TextStylePatch, type TextStylePreset } from '@
 import { createTextDraftSession, dressTextDraft, redoTextDraft, resizeTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
 import { judgeTextInk, readableTextInk } from '@/lib/text/textInk';
 import { textLayerNameFromContent } from '@/lib/text/textLayerName';
-import { partialTextRange, textStyleSummary, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
+import { partialTextRange, textStyleSummary, type TextFormatPatch, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
+import { steppedLetters, steppedLineHeight, type TextStep } from '@/lib/text/textSteps';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR } from '@/state/editorStateHelpers';
 import { useEditorStore, type TextSpliceCommitRequest, type TextSpliceCommitStatus } from '@/state/editorStore';
 import type { CanvasActions, InlineTextPreview, InlineTextStyleScope } from '@/ui/canvas/CanvasActionsContext';
@@ -123,10 +124,10 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
   /** The draft as it would look with a font or style the pointer rests on. Never part of the session, so nothing has to be undone. */
   const followsOptions = useRef(true);
   const [previewed, setPreviewed] = useState<TextInStyle | null>(null);
-  const changeLayout = useCallback((patch: TextDraftLayout, drag?: TextBoxDragMark) => {
+  const changeLayout = useCallback((patch: TextDraftLayout, drag?: TextBoxDragMark, each?: (style: ResolvedRunStyle) => TextFormatPatch) => {
     change(streamOf(patch), drag, (session, joins) => {
       const range = partialTextRange(session.current.currentText.content, session.current.selection);
-      const next = updateTextDraftLayout(session, patch, { coalesce: joins, onRefused: onStyleRefused, range, roomBelow: roomBelow(editRef.current) });
+      const next = updateTextDraftLayout(session, patch, { coalesce: joins, each, onRefused: onStyleRefused, range, roomBelow: roomBelow(editRef.current) });
       return next === session || !words ? next : words.settle(next, session.current.currentText, range ? { ...patch, fontSize: undefined } : patch);
     });
   }, [change, editRef, onStyleRefused, words]);
@@ -230,6 +231,28 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     useEditorStore.getState().updateToolOptions(style === 'bold' ? { textBold: on } : { textItalic: on });
   }, [changeLayout, inputRef, sessionRef]);
 
+  /** One press of a type key, on the selected letters or on all of them, each from the size and spacing it has; a held key is one step. */
+  const stepText = useCallback((step: TextStep) => {
+    if (!sessionRef.current) return;
+    const { currentText: text, selection } = atLiveSelection(sessionRef.current, inputRef?.current).current;
+    const { fontSize, letterSpacing } = textStyleSummary(text, partialTextRange(text.content, selection));
+    const { updateToolOptions } = useEditorStore.getState();
+    followsOptions.current = false;
+    try {
+      if (step.field === 'lineHeight') {
+        const lineHeight = steppedLineHeight(text.lineHeight, step.steps);
+        changeLayout({ lineHeight });
+        updateToolOptions({ textLineHeight: lineHeight });
+        return;
+      }
+      changeLayout(steppedLetters(text, step), undefined, (style) => steppedLetters(style, step));
+      // New text starts with what these letters got, as with the fields, unless they differ.
+      if (fontSize === null || letterSpacing === null) return;
+      const next = steppedLetters({ fontSize, letterSpacing }, step);
+      updateToolOptions(next.fontSize === undefined ? { textLetterSpacing: next.letterSpacing } : { textFontSize: next.fontSize });
+    } finally { followsOptions.current = true; }
+  }, [changeLayout, inputRef, sessionRef]);
+
   useEffect(() => useEditorStore.subscribe((state, previous) => {
     if (!followsOptions.current) return;
     const next = state.toolOptions;
@@ -296,7 +319,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     previewInlineTextStyle: previewChange, setInlineTextReadable: changeReadable, updateInlineTextStyle: changeLayout,
     wearInlineTextStyle: (preset: TextStylePreset, photo: PhotoForTextStyle) => { wearStyle(preset, photo); return sessionRef.current !== null; },
   };
-  return { actions, beginPlacement, changeLayout, dropDrag, previewed, resizeText, stepHistory, toggleStyle };
+  return { actions, beginPlacement, changeLayout, dropDrag, previewed, resizeText, stepHistory, stepText, toggleStyle };
 }
 
 /** Tells the options bar and the Inspector the draft's style and which letters are selected, as either changes. */

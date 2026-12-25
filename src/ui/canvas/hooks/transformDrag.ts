@@ -2,7 +2,7 @@
  * One pointer step of a Free Transform drag: where the frame goes, what it lines up with and what the readout says.
  * Pure geometry, one path for a layer and for a set; `useCanvasInteraction` previews and commits what it answers.
  */
-import { layerContentSourceBox, type ContentBox } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, layerContentSourceBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { layerContentSize, layerWithContentCorners } from '@/lib/layer/layerContentGeometry';
 import { mapBetweenFrames, mapPoint, mappedLayer } from '@/lib/layer/layerSetTransform';
 import { guideSnapLines, heldSnapGaps, heldSnapLines, nearestPull, nearestSnapShift, type SnapAxis, type SnapGap, type SnapLine } from '@/lib/layer/layerSnapLines';
@@ -81,16 +81,19 @@ function oneAxis({ x, y }: LocalPoint): LocalPoint {
   return Math.abs(x) >= Math.abs(y) ? { x, y: 0 } : { x: 0, y };
 }
 
-function moveStep(draft: TransformInteraction, raw: LocalPoint, shiftKey: boolean, scene: TransformSnapScene | null, reach: number) {
+/** What lines up as the frame goes: the Text tool's frame is wider than its letters, and it is the letters a person sees land. */
+const landingBox = (start: TransformCorners, layer: Layer | null) => (layer?.text ? layerContentBounds(layer) : boundsOf(start));
+
+function moveStep(draft: TransformInteraction, raw: LocalPoint, shiftKey: boolean, layer: Layer | null, scene: TransformSnapScene | null, reach: number) {
   const start = draft.startCorners;
-  const box = boundsOf(start);
+  const box = landingBox(start, layer);
   const free = shiftKey ? oneAxis(raw) : raw;
   const wholeEdge = !draft.set && isUpright(start);
   const settle = (axis: SnapAxis): number => {
     if (free[axis] === 0) return 0;
     const pull = scene && nearestPull({ ...box, x: box.x + free.x, y: box.y + free.y }, scene.lines, scene.boxes, axis, reach);
     // An upright layer lands on whole pixels, so it is never drawn soft; a set moves by whole pixels, whatever is in it.
-    if (wholeEdge) return Math.round(start[0][axis] + free[axis] + (pull ?? 0)) - start[0][axis];
+    if (wholeEdge) return Math.round(box[axis] + free[axis] + (pull ?? 0)) - box[axis];
     return pull !== null && !draft.set ? free[axis] + pull : Math.round(free[axis] + (pull ?? 0));
   };
   const delta = { x: settle('x'), y: settle('y') };
@@ -136,23 +139,32 @@ function scaleStep(draft: TransformInteraction, raw: LocalPoint, keys: Transform
   const free = scaled(raw);
   if (!isUpright(start)) return { corners: free, lines: [] };
 
-  const box = boundsOf(start);
+  const box = boundsOf(start), shown = landingBox(start, layer);
   // Which sides the handle carries: -1 is the left or top one, 0 neither.
   const side = {
     x: mode === 'corner' ? (index === 0 || index === 3 ? -1 : 1) : index === 1 ? 1 : index === 3 ? -1 : 0,
     y: mode === 'corner' ? (index < 2 ? -1 : 1) : index === 2 ? 1 : index === 0 ? -1 : 0,
   };
   const size = { x: box.w, y: box.h };
+  // Where along the frame, 0 to 1, stand the edge that lands, the handle, and the point the drag sizes from.
+  const share = (axis: SnapAxis) => {
+    const handle = side[axis] < 0 ? 0 : 1;
+    const edge = (shown[axis] + handle * (axis === 'x' ? shown.w : shown.h) - box[axis]) / size[axis];
+    // A few words in a wide box end far from its side, and then the side itself lands.
+    return { handle, lands: Math.abs(edge - handle) < 0.25 ? edge : handle, still: keys.altKey ? 0.5 : 1 - handle };
+  };
   const edgeOf = (corners: TransformCorners, axis: SnapAxis) => {
     const at = boundsOf(corners);
-    return side[axis] < 0 ? at[axis] : at[axis] + (axis === 'x' ? at.w : at.h);
+    return at[axis] + share(axis).lands * (axis === 'x' ? at.w : at.h);
   };
   const landedOn = (corners: TransformCorners, axis: SnapAxis, position: number): LocalPoint => {
-    const travel = position - edgeOf(start, axis);
+    const { handle, lands, still } = share(axis);
+    const from = box[axis] + still * size[axis];
+    const travel = (position - from) * (handle - still) / (lands - still) - (handle - still) * size[axis];
     if (mode === 'edge' || !locked) return { ...raw, [axis]: travel };
     // Proportions are kept, so the side that lands on the line says how far the other one goes.
-    const share = travel * side[axis] / size[axis];
-    return { x: share * size.x * side.x, y: share * size.y * side.y };
+    const grown = travel * side[axis] / size[axis];
+    return { x: grown * size.x * side.x, y: grown * size.y * side.y };
   };
   const pullOf = (corners: TransformCorners, axis: SnapAxis) => {
     if (!scene || side[axis] === 0) return null;
@@ -222,7 +234,7 @@ export function transformStep(
     return { corners, rotation, marks: { lines: [], gaps: [], text: rotationAngleText(rotation) } };
   }
   if (draft.mode === 'quad-move') {
-    const { corners, ...marks } = moveStep(draft, raw, keys.shiftKey, holds, reach);
+    const { corners, ...marks } = moveStep(draft, raw, keys.shiftKey, layer, holds, reach);
     return { corners, rotation: draft.rotation, marks };
   }
   const { corners, lines } = draft.distort

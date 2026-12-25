@@ -85,7 +85,7 @@ There is no CMYK export; print shops convert sRGB themselves.
   **Edit ▸ Copy Merged** copies one flat picture instead.
 - Right-click a layer and choose **Copy Pixels** to copy that layer alone, see-through parts included.
 - Drag the small photo at the top right to the desktop, a folder or an email, and it lands there as a finished file. It is
-  there in Chrome, Edge and the Mac app.
+  there in Chrome, Edge and the Mac app. Other browsers have an arrow in its place, which opens Export Image.
 
 ## Files with layers
 

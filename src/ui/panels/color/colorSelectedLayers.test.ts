@@ -1,17 +1,28 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
+import type { Layer, TextContent } from '@/model/Layer';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { layersASwatchColors } from '@/state/swatchLayers';
 
 import { colorSelected, swatchHint } from './colorSelectedLayers';
 
+// Text drawn here is the name of its color, so the stand-in canvas below can tell which one a layer shows.
+vi.mock('@/lib/text/text', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/text/text')>(),
+  renderTextToPixels: (text: TextContent, width: number, height: number) => {
+    const pixels = new Uint8Array(width * height * 4);
+    pixels.set(new TextEncoder().encode(text.color));
+    return pixels;
+  },
+}));
+
 const store = useEditorStore.getState;
 const named = (id: string) => store().document!.layers.find(layer => layer.id === id)!;
 
-afterEach(() => { useEditorStore.setState({ document: null }); });
+afterEach(() => { useEditorStore.setState({ document: null, resourceBridge: null }); });
 
 /** A photo with a text, a shape and a line on it. */
 function photoWithWords() {
@@ -50,5 +61,44 @@ describe('a pressed swatch', () => {
     useEditorStore.setState({ document: { ...store().document!, layers: store().document!.layers.map(layer => layer.id === shape ? { ...layer, locked: true } : layer) } });
     colorSelected('#22c55e', null);
     expect(named(shape).vector!.shapes[0]!.fill.color).toBe('#111111');
+  });
+
+  it('leaves no layer in another color than its text says when the graphics card refuses one of them', () => {
+    useEditorStore.setState({ document: createBlankDocument(200, 100, 'Swatches') });
+    const [first, last] = [10, 50].map(y => { store().addTextLayer({ x: 10, y }); return store().document!.activeLayerId!; }) as [string, string];
+    const shown = new Map([first, last].map(id => [id, named(id).text!.color]));
+    let full: string | null = null;
+    const put = (id: string, color: string | undefined) => id !== full && color !== undefined && Boolean(shown.set(id, color));
+    useEditorStore.setState({ resourceBridge: {
+      copyLayerChecked: (from: string, to: string) => put(to, shown.get(from)),
+      restoreLayerChecked: (from: string, to: string) => put(to, shown.get(from)),
+      replaceLayerPixelsChecked: ({ id }: Layer, _w: number, _h: number, pixels: Uint8Array) => put(id, new TextDecoder().decode(pixels.subarray(0, 7))),
+      disposeBackup: (id: string) => { shown.delete(id); },
+    } as unknown as LayerResourceBridge });
+    store().setLayerSelection([first, last], last);
+    const old = named(first).text!.color;
+    const agree = (color: string) => {
+      expect([first, last].map(id => named(id).text!.color)).toEqual([color, color]);
+      expect([first, last].map(id => shown.get(id))).toEqual([color, color]);
+    };
+
+    full = last;
+    colorSelected('#22c55e', null);
+    agree(old);
+    expect(shown.size).toBe(2);
+
+    full = null;
+    colorSelected('#22c55e', null);
+    agree('#22c55e');
+    // Undo starts with the last one, Redo with the first.
+    full = first;
+    expect(() => { store().undo(); }).toThrow();
+    agree('#22c55e');
+    full = null;
+    store().undo();
+    agree(old);
+    full = last;
+    expect(() => { store().redo(); }).toThrow();
+    agree(old);
   });
 });
