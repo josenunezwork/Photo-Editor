@@ -16,7 +16,7 @@ export const REFINEMENT_WORKER_IDLE_MS = 15_000;
 
 let sharedRefinementWorker: Worker | null = null;
 let sharedWorkerSourceId: string | null = null;
-/** The source whose photo the worker holds for the hair brush. */
+/** The photo the worker holds for the hair brush: its source, and the document's revision when it was read. */
 let sharedWorkerPhotoId: string | null = null;
 let mountedRefinementPreviews = 0;
 let refinementWorkerIdleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -149,9 +149,10 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
     const dispatchWorker = async () => {
       if (signal.aborted) return;
       try {
-        const readsPhoto = kind === 'edge' && !!hair?.length && !(sharedWorkerSourceId === source.id && sharedWorkerPhotoId === source.id);
-        const photo = readsPhoto
-          ? await useEditorStore.getState().resourceBridge?.captureCompositeSampleAsync?.(Math.max(source.width, source.height), signal) : undefined;
+        const { document, resourceBridge } = useEditorStore.getState();
+        const photoId = `${source.id}@${document?.revision}`;
+        const readsPhoto = kind === 'edge' && !!hair?.length && !(sharedWorkerSourceId === source.id && sharedWorkerPhotoId === photoId);
+        const photo = readsPhoto ? await resourceBridge?.captureCompositeSampleAsync?.(Math.max(source.width, source.height), signal) : undefined;
         if (signal.aborted) return;
         if (readsPhoto && photo?.width !== source.width) { publish(token, decision, null); return; }
         const worker = getSharedRefinementWorker();
@@ -190,7 +191,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
           : { requestId, sourceId: source.id, kind, radius, hair, ...sent };
         worker.postMessage(message);
         sharedWorkerSourceId = source.id;
-        if (photo) sharedWorkerPhotoId = source.id;
+        if (photo) sharedWorkerPhotoId = photoId;
         else if (needsSourceTransfer) sharedWorkerPhotoId = null;
       } catch {
         if (!signal.aborted) publish(token, decision, null);

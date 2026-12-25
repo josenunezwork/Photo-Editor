@@ -56,7 +56,7 @@ after opening lists what was changed. Colors above 8 bits become 8 bits.
 filled with; **Transparent** leaves it see-through.
 
 **File ▸ New from Photos…** puts two to four photos side by side in one picture. Choose a layout, drop the photos into its frames, and set the
-gap, the margin and round corners.
+gap, the margin and round corners. The photos that are open are in it already, with their edits; click a small picture to leave one out.
 
 To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 

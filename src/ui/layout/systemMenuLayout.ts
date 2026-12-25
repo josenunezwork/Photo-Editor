@@ -26,7 +26,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['make-shop-ready'],
     ['Auto Corrections', 'auto-levels', 'auto-color', 'auto-contrast', 'auto-white-balance'],
     ['Tone', 'Color', 'Repair & Detail', 'Artistic'],
-    ['image-size', 'canvas-size', 'same-in-another-size', 'content-aware-scale', 'Rotate & Flip'],
+    ['image-size', 'canvas-size', 'same-in-another-size', 'update-sizes', 'content-aware-scale', 'Rotate & Flip'],
     ['crop-to-selection', 'trim', 'reveal-all'],
     ['flatten-image'],
   ],

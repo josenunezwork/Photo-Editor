@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
+import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
 import { openProjectHub, showPhotoInProject } from '@/lib/shell/projectHub';
@@ -16,12 +17,14 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
+import { UpdateSizes } from '@/ui/icons/glyphs/file';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { useDocumentIsBeingWritten, useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
 import { getProjectDocumentLink, linkedProjectPhoto, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 
 import type { DocumentTabMenuVisit } from './DocumentTabMenu';
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
+import { UpdateSizesButton } from './UpdateSizesButton';
 import { OPEN_DOCUMENTS_COPY } from './openDocumentsCopy';
 import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './OpenDocumentsLoadBoundary';
 import { retryableSurface } from './LazySurfaceBoundary';
@@ -132,6 +135,7 @@ export function DocumentTabStrip() {
   const mountedRef = useRef(true);
   const transitionBusy = busy || operationPending;
   const newTabUnavailable = !actions || transitionBusy || !actions.canAddDocumentTab;
+  const sizeNews = useSizeNews();
   const recordingDocumentId = useHistoryRecordingStore((state) => state.documentId);
   const recordingTabId = useHistoryRecordingStore((state) => state.tabId);
   // Which document each tab was last seen showing (the active tab with the editor document).
@@ -498,10 +502,11 @@ export function DocumentTabStrip() {
           const suffix = tab.title.slice(baseTitle.length);
           const tabSaving = isBeingWritten(tabDocumentId(tab.id));
           const saveState = tabSaving ? ', saving' : tabDirty ? ', unsaved changes' : '';
-          const label = tab.title + saveState;
+          const newer = sizeNews.behind.has(tab.id) && sizeNews.from ? shortenName(sizeNews.from.title, DOCUMENT_TAB_STRIP_COPY.nameMax) : '';
+          const label = tab.title + saveState + (newer && DOCUMENT_TAB_STRIP_COPY.behindAfter(newer));
           const { drag } = tabDrag;
           // Nothing over the row while a tab is held or its menu is open.
-          const tabTip = drag || tabMenu ? null : [tab.title, tabSaving ? DOCUMENT_TAB_STRIP_COPY.saving : '', projectPlace(tab.id, baseTitle), DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ');
+          const tabTip = drag || tabMenu ? null : [tab.title, tabSaving ? DOCUMENT_TAB_STRIP_COPY.saving : '', newer && DOCUMENT_TAB_STRIP_COPY.behind(newer), projectPlace(tab.id, baseTitle), DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ');
           const dropHere = drag !== null && drag.beforeId === tab.id;
           const dropLast = drag !== null && drag.beforeId === null && index === tabs.length - 1;
 
@@ -569,6 +574,7 @@ export function DocumentTabStrip() {
                   <span className="min-w-0 truncate">{shortenName(baseTitle, DOCUMENT_TAB_STRIP_COPY.nameMax)}</span>
                   {suffix ? <span className="shrink-0">{suffix.trim()}</span> : null}
                 </span>
+                {newer ? <UpdateSizes className="-ml-0.5 h-3.5 w-3.5 shrink-0 text-accent" data-tab-behind="true" /> : null}
               </button>
               </Tooltip>
               {recordingTab?.id === tab.id ? (
@@ -677,6 +683,7 @@ export function DocumentTabStrip() {
         </Tooltip>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-0.5 px-1">
+        <UpdateSizesButton activeTabId={activeTabId} />
         <Tooltip content={OPEN_DOCUMENTS_COPY.open} side="bottom">
           <button aria-label={OPEN_DOCUMENTS_COPY.open} className={BUTTON_ICON}
             onClick={(event) => { rememberDialogOpener(event.currentTarget); recovery.dismiss(); openDocuments.showOpenDocuments(); }} type="button">

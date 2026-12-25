@@ -23,11 +23,12 @@ function isStalledDecode(error: unknown): error is Error & { readonly fileName: 
   return error instanceof Error && error.name === 'ImageDecodeStalledError' && typeof (error as { fileName?: unknown }).fileName === 'string';
 }
 
-/** A multi-file Place stops when its document is closed or replaced; name what was left out. */
-export function placeBatchStoppedMessage(names: readonly string[]): string {
+/** A multi-file Place stops when its document is closed or replaced, or has an edit open; name what was left out. */
+export function placeBatchStoppedMessage(names: readonly string[], editOpen: boolean): string {
   const shown = names.slice(0, 3).join(', ');
   const more = names.length > 3 ? ` and ${(names.length - 3).toString()} more` : '';
-  return `${names.length.toString()} ${names.length === 1 ? 'file was' : 'files were'} not placed because the document changed: ${shown}${more}.`;
+  const because = editOpen ? 'an edit on the photo is still open' : 'the document changed';
+  return `${names.length.toString()} ${names.length === 1 ? 'file was' : 'files were'} not placed because ${because}: ${shown}${more}.${editOpen ? ' Finish or cancel the edit, then try again.' : ''}`;
 }
 
 /** A file refused only for its size, which `openOversizedCopy` may still open in part. By name, like the one above. */

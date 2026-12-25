@@ -110,6 +110,9 @@ app follows simple rules, and you may want to move a line.
 
 ![Same in Another Size with a poster shown as a square, a story, a banner and more; three of them are ticked](../screenshots/sizes.webp)
 
+The sizes stay linked. Change the date, a logo or a color in one of them, and **Update Sizes** appears beside the tabs: one
+press brings the change to all the others, and each keeps its own layout.
+
 **Show All of It** keeps a photo whole and fills the sides with its edge color. **Fill the Size** cuts what does not fit.
 
 ## Change the number of pixels

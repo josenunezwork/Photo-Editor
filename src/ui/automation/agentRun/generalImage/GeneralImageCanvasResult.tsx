@@ -1369,6 +1369,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       above={refine}
       versions={strip}
       sideRoom={placement.sideRoom}
+      stackRoom={placement.stackRoom}
       checkLine={checkLine}
       enterKeeps={enterKeeps}
       stackSide={placement.grow === 'down' ? 'below' : 'above'}
