@@ -721,7 +721,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/viewportSlice.ts',
   'src/state/slices/workspaceSlice.ts',
   'src/state/sourceLayerPixels.ts',
-  'src/state/textLayerInk.ts',
+  'src/state/textKeptOnPhoto.ts', 'src/state/textLayerInk.ts',
   'src/state/textSourceHistory.ts',
   'src/state/textStateHelpers.ts',
   'src/state/textStyleLayer.ts',
