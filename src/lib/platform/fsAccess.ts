@@ -356,6 +356,10 @@ export async function scanOpenableFilesInDirectory(
   await visit(directory, 1, '');
   reportProgress();
   signal?.throwIfAborted();
+  // A disk lists a folder in an order of its own ("mug 1, mug 6, mug 5"). A folder's own files come before its subfolders'.
+  const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const folderOf = ({ path }: OpenableFile) => path.slice(0, path.lastIndexOf('/') + 1);
+  collected.sort((a, b) => names.compare(folderOf(a), folderOf(b)) || names.compare(a.file.name, b.file.name));
 
   return { entries: collected, skippedDirectoriesAtMaxDepth, unreadableFiles, unreadableDirectories };
 }
