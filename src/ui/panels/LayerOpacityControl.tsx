@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { clsx } from 'clsx';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
+import { givePhotoTheKeyboard } from '@/lib/shell/photoKeyboard';
 import { isScrubGesture } from '@/lib/shell/scrub';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
@@ -45,7 +46,7 @@ export function LayerOpacityControl({ layerId, value: settledValue, mixed: settl
   const leaveField = () => {
     setTypingFor(null);
     // After the field has settled: focus leaving it early would commit what Escape is dropping.
-    queueMicrotask(() => thumbHost.current?.querySelector<HTMLElement>('[role="slider"]')?.focus());
+    queueMicrotask(() => { if (!givePhotoTheKeyboard()) thumbHost.current?.querySelector<HTMLElement>('[role="slider"]')?.focus(); });
   };
   const setOpacity = (next: number) => {
     const handle = createGesture();

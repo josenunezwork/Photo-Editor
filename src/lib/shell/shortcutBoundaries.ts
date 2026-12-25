@@ -22,6 +22,15 @@ const DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR = GRID_NAVIGATION_BOUNDARY_SELECTOR 
 const OVERLAY_SHORTCUT_BOUNDARY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
 /**
+ * A menu, list or dialog fading out after Escape still holds focus for a moment. It is closed for the person, so a key
+ * pressed in that moment goes where it would go once the surface is gone.
+ */
+function isInLeavingLayer(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement
+    && target.closest?.('[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]')?.getAttribute('data-state') === 'closed';
+}
+
+/**
  * Automation owns its own keys by default, including during document isolation.
  * The Ask column can share editor commands while it sits beside the live document.
  */
@@ -103,7 +112,7 @@ export function shouldIgnoreGlobalEditorKeymapEvent(event: EditorKeymapEvent): b
 }
 
 export function isLocalShortcutBoundary(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
+  if (!(target instanceof HTMLElement) || isInLeavingLayer(target)) {
     return false;
   }
 
@@ -158,8 +167,10 @@ const NON_TEXT_INPUT_WITHOUT_ENTER = new Set(['range', 'radio']);
  */
 function nonTextInputKeepsCurrentEvent(control: HTMLInputElement): boolean {
   const current = (globalThis as { event?: unknown }).event;
-  if (typeof Event === 'undefined' || !(current instanceof Event) || current.target !== control) return true;
+  if (typeof Event === 'undefined' || !(current instanceof Event)) return true;
+  // Chromium aims a paste at the text caret, not at the focused control.
   if (current.type === 'paste') return false;
+  if (current.target !== control) return true;
   if (typeof KeyboardEvent === 'undefined' || !(current instanceof KeyboardEvent)) return true;
   if (current.code === 'Space' || NON_TEXT_INPUT_OWN_KEYS.has(current.key)) return true;
   if (current.key === 'Enter') return !NON_TEXT_INPUT_WITHOUT_ENTER.has((control.type || '').toLowerCase());
@@ -182,6 +193,7 @@ function isEditableExceptNonTextInput(target: EventTarget | null): boolean {
 }
 
 export function isStandardEditableTarget(target: EventTarget | null): boolean {
+  if (isInLeavingLayer(target)) return false;
   return (isTextEntryTarget(target) && !isNonTextInput(target))
     || (target instanceof HTMLElement && Boolean(target.closest?.(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR)));
 }

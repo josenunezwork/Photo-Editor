@@ -209,6 +209,7 @@ import { useHistoryBookmarkWorkflow, type HistoryBookmarkReview } from './useHis
 import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice, historyTimelineReturnNeedsAttention } from './HistoryTimelineReturnNotice';
 import { useSaveSteps } from './useSaveSteps';
+import { usePressLeavesKeysToPhoto } from './usePressLeavesKeysToPhoto';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
@@ -843,6 +844,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const jumpToRow = useCallback((index: number) => {
     textDraftRef.current.runEdit(() => returnToRow(index));
   }, [returnToRow]);
+  usePressLeavesKeysToPhoto(historyTimelineRef);
   const scrubbing = useHistoryScrub(historyTimelineRef, active, {
     admit: () => textDraftRef.current.admitEdit(),
     land: jumpToRow,

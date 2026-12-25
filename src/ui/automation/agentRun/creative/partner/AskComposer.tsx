@@ -1,5 +1,4 @@
 import { Lightbulb } from 'lucide-react';
-import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -101,38 +100,6 @@ export interface AskComposerProps {
   readonly placeholder?: string;
   /** Replaces the Ideas tip's words. */
   readonly ideasTooltip?: string;
-}
-
-
-/** A photo opened from nothing takes the caret only this soon after it arrives, so a late focus never surprises. */
-export const ASK_OPEN_FOCUS_MS = 2000;
-
-/**
- * The photo most recently opened from nothing (no photo open before it), and when. Watching starts with the first
- * composer; a composer that mounts just after the photo that brought it in counts that photo as just opened, since
- * Ask's column loads after the photo arrives. Switching between open photos is not an opening.
- */
-let openedPhoto: { readonly id: string; readonly at: number } | null = null;
-let watchedPhoto: string | null | undefined;
-let unwatchPhoto: (() => void) | null = null;
-function watchOpenedPhoto(): void {
-  if (watchedPhoto !== undefined) return;
-  watchedPhoto = useEditorStore.getState().document?.id ?? null;
-  if (watchedPhoto !== null) openedPhoto = { id: watchedPhoto, at: Date.now() };
-  unwatchPhoto = useEditorStore.subscribe(state => {
-    const id = state.document?.id ?? null;
-    if (id === watchedPhoto) return;
-    openedPhoto = watchedPhoto === null && id !== null ? { id, at: Date.now() } : null;
-    watchedPhoto = id;
-  });
-}
-
-/** Test cleanup: forgets the opened photo and stops watching. */
-export function resetAskComposerOpenFocus(): void {
-  unwatchPhoto?.();
-  unwatchPhoto = null;
-  watchedPhoto = undefined;
-  openedPhoto = null;
 }
 
 /** A preview of the staged reference image, made on the device from the file itself and released when it goes. */
@@ -350,31 +317,6 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
-  /**
-   * A photo opened from nothing (the hub, Open, a drop) puts the caret here once, so the first thing typed is the
-   * request. It waits for the hub to close and gives way to anything the person focused, a draft or a dialog.
-   */
-  useEffect(() => {
-    watchOpenedPhoto();
-    const pending = openedPhoto;
-    if (!pending || pending.id !== openDocumentId || hubOpen) return;
-    const frame = requestAnimationFrame(() => {
-      if (openedPhoto !== pending) return;
-      openedPhoto = null;
-      const field = fieldRef.current;
-      if (!field || Date.now() - pending.at > ASK_OPEN_FOCUS_MS || canvasDraftPresent()) return;
-      if (field.closest('[inert], [hidden]') || field.getClientRects().length === 0) return;
-      // The canvas workspace is where the editor rests focus when a photo opens; anything else was chosen.
-      const active = document.activeElement;
-      if (active && active !== document.body && active !== document.documentElement && active.id !== 'canvas-workspace' && active.isConnected) return;
-      if (!askComposerFocusKey({ key: '/', metaKey: false, ctrlKey: false, altKey: false, target: null }, field)) return;
-      // Opening focus is navigation, as in the workspace shell: Ask must not take it as a request to prepare pixels.
-      field.setAttribute('data-workspace-opening-focus', 'true');
-      try { focusUnlessTyping(field); }
-      finally { field.removeAttribute('data-workspace-opening-focus'); }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [openDocumentId, hubOpen]);
   const recalled = useRef<{ index: number; text: string } | null>(null);
   const requestCount = requestHistory.length;
   const latestRequest = requestHistory[requestCount - 1];
