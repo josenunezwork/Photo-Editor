@@ -234,6 +234,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/projects/give-edit-lazy/GiveEditDialog.tsx',
     'src/ui/projects/give-edit-lazy/giveEdit.ts',
   ],
+  // The way back of a given edit and of a set Ask kept.
+  'menu-rare-head-revert': ['src/lib/library/projectHeadRevert.ts'],
   // By itself: a start of the app reads it as soon as any project was given an edit.
   'menu-rare-given-edits': [
     'src/ui/projects/give-edit-lazy/giveEditCopy.ts',
