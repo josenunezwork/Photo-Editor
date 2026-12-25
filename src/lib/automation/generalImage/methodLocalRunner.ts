@@ -7,6 +7,7 @@ import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkSt
   prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
 import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
+import { mendOutline } from '@/lib/marketplace/outlineFromPhoto';
 import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -1710,6 +1711,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
         receipt = { ...receipt, specksDropped: specks.dropped };
       }
     }
+    // Clear glass shows the backdrop through itself, and a cut-out photo's outline is the vendor's own.
+    const outline = requiresSubject && subject && subject.route !== STUDIO_GLASS_SUBJECT_ROUTE && subject.route !== 'source-alpha' && !subject.trimmedCutout
+      && artifact.helpers.some(h => h.op === 'background-fill') ? mendOutline(cleanSource, mask, parseHexBackgroundColor(target.background)) : null;
+    if (outline && outline.mask !== mask) mask.set(outline.mask);
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
@@ -1895,7 +1900,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       if (cornerResidual > 0.015) rasterHold = 'logo-residual';
     }
     const inspection = programResult?.inspection ?? (deferred || rasterHold ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight, cleanSource, sweep));
-    rasterHold ??= inspection?.failure ?? null;
+    rasterHold ??= inspection?.failure ?? outline?.held ?? null;
 
     const values = inspection?.values ?? new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
     // Leftover backdrop is measured on the pixels Keep will use, whatever the reduced draft shows: thin leftovers blend away in it.
