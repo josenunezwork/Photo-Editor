@@ -114,7 +114,7 @@ It becomes an adjustment like the others.
 3. If the photo belongs to a project, **Edit ▸ Give This Edit to…** does it for the other photos of the project without
    opening them. Each keeps its earlier version. A linked file with layers, such as a PSD, has to be open in a tab first.
 
-Crops, paint and masks stay behind. Save a mix you like as a [look](presets-and-looks.md) instead when you will need it again.
+Crops, paint and masks stay behind. Auto Levels and the other **Auto** steps are measured again on each photo that gets them. Save a mix you like as a [look](presets-and-looks.md) instead when you will need it again.
 
 ## Good to know
 

@@ -129,6 +129,7 @@ import { includeAutomationInWorkspaceReset } from '@/ui/layout/menuBar/workspace
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
+import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
@@ -332,7 +333,6 @@ export function MenuBar() {
   const redoNewest = useCallback(() => { if (!redoCanvasDraft()) redo('press'); }, [redo]);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
-  const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
   const moveActiveLayer = useEditorStore((state) => state.moveActiveLayer);
   const moveActiveLayerToBoundary = useEditorStore((state) => state.moveActiveLayerToBoundary);
@@ -756,6 +756,7 @@ export function MenuBar() {
           .slice(0, activeLayerIndex)
           .some((layer) => layer.parentId === activeLayer.parentId && hasPhotoColors(layer))
       : false;
+  const hasSizeNews = useSizeNews((state) => state.from !== null);
   const hasMatchColorReference = hasOtherPhotoTab || Boolean(document?.layers.some(
     layer => hasPhotoColors(layer) && layer.id !== activeLayer?.id,
   ));
@@ -2024,7 +2025,7 @@ export function MenuBar() {
       imageMenu({
         actions, activeLayer, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
         bakedFilterAvailability, bakedFilterRefusal, canAddEffect, canCutPixels, flipDocument, hasDocument,
-        hasMatchColorReference, hasRasterBelow, hasSelection, menuEffectPreview, cropToSelection,
+        hasMatchColorReference, hasRasterBelow, hasSelection, hasSizeNews, menuEffectPreview, cropToSelection,
         openFilterDialog, flattenImage, opItemsForCategories, paletteDisabledReason, rotateDocument,
         setCanvasDialogOpen, setCasDialogOpen, setRotateDialogOpen, setScaleDialogOpen, setTrimDialogOpen,
       }),
@@ -2037,7 +2038,7 @@ export function MenuBar() {
         canSetGroupNormal, canSetGroupPassThrough, canStampVisible, canTextToSelection, canVectorPathToSelection,
         centerLayer, centerTextLayer, collapseAllGroupsMeta, convertToSmartObject, copyActiveLayerHandoff,
         copyActiveTextLayer, copyLayerStackSummary, cropLayerToBounds, deleteLayer, deleteSelectedLayers, document,
-        duplicateActiveLayer, editingSmartObjectContents, expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds,
+        editingSmartObjectContents, expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds,
         fitLayerToBounds, fitTextLayerToBounds, fitTextLayerToWidth, focusStackMeta, groupActiveLayer, hasActiveLayer,
         hasDocument, hasPhotoLayout, hasSelection, isolateLayerVisibility, layerBlocks, layerBoundsToSelection,
         maskClipboard, mergeDownMeta, mergeDownOrSelection, mergeKeyMergesSelection, mergeLayersMeta,
@@ -2118,7 +2119,7 @@ export function MenuBar() {
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
     canCropPixelLayerToSelection, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
-    canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference,
+    canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference, hasSizeNews,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
     canRedo, canRedoStep, canReselect, canTextToSelection, canUndo, canUndoStep, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
     clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, compareEffectsEnabled,
@@ -2127,7 +2128,7 @@ export function MenuBar() {
     copyLastPickedColor, copyLayerStackSummary, copyLlmAutomationPrompt, copyNavigatorViewSummary,
     copyRecentColorCssTokens, copyRecentColors, copySavedPalette, copySavedPaletteCssTokens,
     copySelectionStatus, copySingleColorCssToken, copyWorkspaceSummary, cropLayerToBounds,
-    downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
+    downloadAutomationRecipePack, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hiddenPanels, hidePanel, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection, edgesHidden,

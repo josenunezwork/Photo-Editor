@@ -13,6 +13,7 @@ import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { OPEN_RASTER_MIME_TYPE } from '@/lib/project/projectFileKinds';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
@@ -495,6 +496,35 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
     } finally {
       rememberCopiedRegion(null);
     }
+  });
+
+  it.each(['picture', 'drawing'] as const)('a %s pasted into the selection goes there and is cut to it, though an empty photo frame waits', async (kind) => {
+    const doc = createBlankDocument(40, 20, 'Canvas');
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.getState().addPhotoFrame('rectangle', { x: 0, y: 0, w: 10, h: 10 });
+    const selected = new Float32Array(40 * 20);
+    for (let y = 6; y < 14; y += 1) selected.fill(1, y * 40 + 28, y * 40 + 36);
+    useEditorStore.getState().setSelectionDirect(createSelectionFromMask(40, 20, selected));
+    useDocumentTabsStore.getState().publish([sessionTab('tab-1', useEditorStore.getState().captureDocumentSession())], 'tab-1');
+    const uploadMaskDataTopDown = vi.fn();
+    const compositor = Object.assign(makeCompositorStub().compositor, { createMask: vi.fn(), installLayerPixelsChecked: () => true, uploadMaskDataTopDown });
+    const { result } = renderHook(() => useDocumentLifecycle(makeLifecyclePorts(doc, compositor)));
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M0 0H12V12H0Z"/></svg>';
+    const drawing = Object.assign(new File([svg], `${PASTED_IMAGE_NAME}.svg`, { type: 'image/svg+xml' }), { text: async () => svg });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const restoreImage = installPngImageProbeStub(12, 12);
+    try {
+      await result.current.openImageInDocumentTab(kind === 'drawing' ? drawing : makePngFile(12, 12, `${PASTED_IMAGE_NAME}.png`), 'place', { recordRecent: false, pasted: true, into: true });
+    } finally {
+      restoreImage();
+    }
+
+    const { document, history } = useEditorStore.getState();
+    expect(document!.layers.at(-1)).toMatchObject({ name: PASTED_IMAGE_NAME, clipToBelow: false, hasMask: true, maskLinked: false });
+    expect(document!.selection).toBeNull();
+    expect(history.undoStack.at(-1)?.label).toBe('Paste into selection');
+    const [, , , mask] = uploadMaskDataTopDown.mock.calls[0] as [string, number, number, Float32Array];
+    expect(mask.reduce((sum, value) => sum + value, 0)).toBe(8 * 8);
   });
 
   it('failed open leaves the existing document, dirty state, and busy latch clean for a follow-up action', async () => {

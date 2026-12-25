@@ -4,7 +4,7 @@ import { layerContentBounds, unionBox, type ContentBox } from '@/lib/layer/layer
 import { photoFrameHolding } from '@/lib/layer/photoFrame';
 import { replaceLayers, type Document } from '@/model/Document';
 import { cloneEmbeddedSources } from '@/model/EmbeddedSource';
-import { createId, type Layer } from '@/model/Layer';
+import { createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
 import {
@@ -21,8 +21,6 @@ export interface LayersBroughtIn {
   /** The new layer of each copied one. */
   readonly copyIds: ReadonlyMap<string, string>;
   readonly textures: ReadonlyArray<{ readonly sourceId: string; readonly target: Layer }>;
-  /** Texts whose words changed on the way: they are drawn instead of copied. */
-  readonly drawnIds?: ReadonlySet<string>;
 }
 
 /** What Paste does otherwise than a drag to another photo. */
@@ -116,9 +114,9 @@ export function documentWithLayersFrom(
 }
 
 /** The same layers brought in, as `after` has them now. */
-export function withLayersAsIn(after: Document, { copyIds, drawnIds, textures }: Omit<LayersBroughtIn, 'after'>): LayersBroughtIn {
+export function withLayersAsIn(after: Document, { copyIds, textures }: Omit<LayersBroughtIn, 'after'>): LayersBroughtIn {
   const byId = new Map(after.layers.map((layer) => [layer.id, layer]));
-  return { after, copyIds, drawnIds, textures: textures.map(({ sourceId, target }) => ({ sourceId, target: byId.get(target.id)! })) };
+  return { after, copyIds, textures: textures.map(({ sourceId, target }) => ({ sourceId, target: byId.get(target.id)! })) };
 }
 
 /** The copy in the empty frame it was dropped on, filling it; as it was when that frame has gone. */
@@ -168,15 +166,18 @@ export async function copyLayersIntoOpenPhoto({ intoFrame, pasted, renderer, sou
     }
     // What a photo may hold of 3D LUTs and embedded files has a limit, and the limit names itself.
     catch (error) { return error instanceof Error ? error.message : LAYER_CARRY_COPY.failed; }
-    const { after, copyIds, drawnIds, textures } = intoFrame ? inFrame(copied, intoFrame) : copied;
+    const { after, copyIds, textures } = intoFrame ? inFrame(copied, intoFrame) : copied;
     const admission = admitDocumentByteGrowth({ beforeDocument: target, afterDocument: after, historyBytes: history.estimatedMemoryBytes, history });
     if (!admission.admitted) return admission.refusal.message;
     const made: string[] = [];
     try {
       for (const { sourceId, target: layer } of textures) {
         made.push(layer.id);
-        renderer.duplicateLayerTexture(sourceId, layer);
-        if (drawnIds?.has(layer.id)) createSourceLayerPixels(() => useEditorStore.getState().resourceBridge).renderTextLayerPixels(layer);
+        const original = findLayerById(source.layers, sourceId)!, from = layerSourceSize(original), to = layerSourceSize(layer);
+        // A badge that came to one with the same number says the next one, which can need more room than its layer had.
+        if (from.w === to.w && from.h === to.h) renderer.duplicateLayerTexture(sourceId, layer);
+        else renderer.createLayerTexture(layer);
+        if (layer.text !== original.text) createSourceLayerPixels(() => useEditorStore.getState().resourceBridge).renderTextLayerPixels(layer);
       }
       commitDocumentChange(layerCountHistoryLabel(pasted ? 'Paste' : 'Copy', rootIds.length), target, after,
         pasted ? { selectedLayerIdsAfter: rootIds.map((id) => copyIds.get(id)!) } : undefined);

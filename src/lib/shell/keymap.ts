@@ -16,7 +16,7 @@ import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selec
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
 import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
-import { commandForKey } from './commandKeys';
+import { commandForKey, isExportAsKey } from './commandKeys';
 import { toggleSelectionEdges } from './selectionEdges';
 import { SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
@@ -902,13 +902,18 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
     const stopHeldToolKey = listenForHeldToolKey();
     window.addEventListener('blur', clearBeforeEffectsPeek);
-    window.addEventListener('keydown', onKeyDown);
+    const onKey = (event: KeyboardEvent) => {
+      onKeyDown(event);
+      // Also where it does nothing here, over a window or a menu: the browser would close all its windows.
+      if (isExportAsKey(event)) event.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKeyUp);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       stopHeldToolKey();
       window.removeEventListener('blur', clearBeforeEffectsPeek);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKeyUp);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };

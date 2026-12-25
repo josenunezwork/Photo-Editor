@@ -1,4 +1,5 @@
 import { bumpRevision, type Document } from '@/model/Document';
+import type { SizeLink } from '@/model/SizeLink';
 import { useDocumentTabsStore } from './documentTabsStore';
 import type { EditorDocumentSession } from './editorStore';
 import { planPushCommand, undoCommand, type Command, type HistoryPushPlan } from './history';
@@ -8,11 +9,16 @@ import { planPushCommand, undoCommand, type Command, type HistoryPushPlan } from
  * document model: a parked photo's pixels are paged out, so a step that needs them has to go through a tab switch.
  */
 export interface ParkedTabCommands {
-  /** Null when the tab cannot take a step now, or `buildNext` returned the same document. */
-  commitToParkedTab: (tabId: string, label: string, buildNext: (document: Document) => Document) => Command | null;
+  /** Null when the tab cannot take a step now, or `buildNext` returned the same document. `held` is what the step keeps for Undo. */
+  commitToParkedTab: (tabId: string, label: string, buildNext: (document: Document) => Document, held?: StepHolds) => Command | null;
   /** Takes that step back while it is still the newest thing done in the photo. */
   undoInParkedTab: (tabId: string, command: Command) => boolean;
+  /** Ties the picture in a tab to its other sizes. The picture stays as it is, so this is no step, and Undo keeps it. */
+  linkSizes: (tabId: string, link: SizeLink) => void;
 }
+
+/** Pictures a step made or replaced, freed when it leaves History. */
+export type StepHolds = Pick<Command, 'bottomEvictionResources' | 'dispose' | 'memoryBytes'>;
 
 interface ParkedTabPorts {
   /** Throws while a tab change, a replay or an isolation owns the editor. */
@@ -24,6 +30,24 @@ interface ParkedTabPorts {
   readonly recordUndo: (command: Command, previous: EditorDocumentSession['history'], next: EditorDocumentSession['history']) => boolean;
   readonly park: (session: EditorDocumentSession) => void;
   readonly settle: (plan: HistoryPushPlan) => void;
+  readonly shown: () => Document | null;
+  /** Publishes the open document with something new in it that nobody sees. */
+  readonly publishUnseen: (before: Document, after: Document, dirty: boolean) => void;
+  /** Lets the History of `before` go on from `after`. */
+  readonly carryHistory: (before: Document, after: Document) => void;
+}
+
+/** A photo as it was opened. Its sizes are no reason to ask about saving it. */
+const isOnlyPhoto = ({ layers }: Document): boolean => layers.length === 1 && layers.every((layer) => layer.type === 'raster' && !layer.text && !layer.vector && !layer.hasMask && layer.effects.length + layer.styles.length === 0);
+
+/** The steps that brought something over from another size: the link is a part of what they changed. */
+const sizeUpdates = new WeakSet<Command>();
+export const noteSizeUpdate = (command: Command): void => { sizeUpdates.add(command); };
+
+/** What a replay of `command` published, with the link the picture had just before unless the step was about that. */
+export function withSizeLinkKept(command: Command, before: Document, replayed: Document): Document {
+  const { sizeLink } = before;
+  return !sizeLink || sizeLink === replayed.sizeLink || sizeUpdates.has(command) ? replayed : { ...replayed, sizeLink };
 }
 
 export function createParkedTabCommands(ports: ParkedTabPorts): ParkedTabCommands {
@@ -43,7 +67,7 @@ export function createParkedTabCommands(ports: ParkedTabPorts): ParkedTabCommand
   };
 
   return {
-    commitToParkedTab: (tabId, label, buildNext) => {
+    commitToParkedTab: (tabId, label, buildNext, held) => {
       ports.assertIdle();
       const session = readSession(tabId);
       if (!session) return null;
@@ -53,11 +77,13 @@ export function createParkedTabCommands(ports: ParkedTabPorts): ParkedTabCommand
       const after = built.revision > before.revision ? built : bumpRevision(built);
       const command: Command = {
         icon: 'adjustment',
+        ...held,
         label,
         do: () => ports.publishFromCommand(after, session.selectedLayerIds),
         undo: () => ports.publishFromCommand(before, session.selectedLayerIds),
       };
       steps.set(command, { before, after });
+      if (after.sizeLink !== before.sizeLink) noteSizeUpdate(command);
       const plan = planPushCommand(session.history, command);
       ports.recordCommit(command, before, after, plan, session.history);
       publish(tabId, { ...session, document: after, history: plan.history, dirty: true, effectSoloTarget: null });
@@ -71,8 +97,20 @@ export function createParkedTabCommands(ports: ParkedTabPorts): ParkedTabCommand
       if (!session || !step || session.document !== step.after || session.history.undoStack.at(-1) !== command) return false;
       const { history } = undoCommand(session.history);
       const isSaved = ports.recordUndo(command, session.history, history);
-      publish(tabId, { ...session, document: step.before, history, dirty: !isSaved, effectSoloTarget: null });
+      publish(tabId, { ...session, document: withSizeLinkKept(command, session.document, step.before), history, dirty: !isSaved, effectSoloTarget: null });
       return true;
+    },
+    linkSizes: (tabId, sizeLink) => {
+      ports.assertIdle();
+      const isOpen = tabId === useDocumentTabsStore.getState().activeTabId, session = isOpen ? null : readSession(tabId), before = isOpen ? ports.shown() : session?.document;
+      if (!before) return;
+      const after = { ...before, sizeLink }, isNews = !before.sizeLink && !isOnlyPhoto(before);
+      if (!session) { ports.publishUnseen(before, after, isNews); return; }
+      ports.carryHistory(before, after);
+      // A step whose Undo is still offered goes on from here too.
+      const newest = session.history.undoStack.at(-1), step = newest && steps.get(newest);
+      if (step?.after === before) steps.set(newest!, { before: step.before, after });
+      publish(tabId, { ...session, document: after, dirty: session.dirty || isNews });
     },
   };
 }
