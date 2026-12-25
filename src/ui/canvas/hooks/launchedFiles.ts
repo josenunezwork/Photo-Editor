@@ -6,12 +6,14 @@
 // placed into it, and opening a file from Finder must not change the document on screen.
 
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
+import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { beginHubOpeningPhoto, settleHubOpeningPhoto } from '@/ui/hub/hubOpeningPhotoStore';
+import { rememberFileFromFinder } from './openFileTab';
 import { OPEN_BATCH_NOTICE_POLICY } from './openImportCopy';
 
 export type LaunchedFileActions = Pick<CanvasActions, 'openFileByMode' | 'openFileList' | 'showToast'>;
@@ -61,6 +63,8 @@ async function openLaunch(handles: readonly LaunchedFile[], readActions: () => L
     try {
       // Read access comes with the launch once the person has allowed it. Asking again needs a click, so a
       // refusal is reported instead.
+      // A picture from the clipboard is a new photo each time it is asked for.
+      if (handle instanceof File && !handle.name.startsWith(`${PASTED_IMAGE_NAME}.`)) rememberFileFromFinder(handle);
       files.push(handle instanceof File ? handle : await handle.getFile());
       readable.push(handle instanceof File ? null : handle);
     } catch {

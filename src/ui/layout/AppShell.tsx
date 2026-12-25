@@ -3,7 +3,7 @@ import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { keepNoticesClearOfBars } from './noticeClearance';
-import { useAfterFirstScreen } from './useAfterFirstScreen';
+import { useAfterFirstScreen, warmAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { SystemMenuSeat } from './SystemMenuSeat';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -137,6 +137,10 @@ import {
 
 // ── 1. Lazy Runtime and Chrome Boundaries ─────────────────────────────────────
 
+const loadSaveRules = () => import('./AppShellSaveRules');
+// The Hub lists open photos too, without the tab strip that brings the rules.
+warmAfterFirstScreen(loadSaveRules);
+
 const AutomationWorkspaceHost = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationWorkspaceHost'))
     .AutomationWorkspaceHost,
@@ -176,7 +180,7 @@ const Toolbar = retryableSurface(async () => ({
   default: (await importEditorChrome()).Toolbar,
 }), 'Toolbar', 'seat-below', false, { group: editingTools });
 const DocumentTabStrip = retryableSurface(async () => ({
-  default: (await importEditorChrome()).DocumentTabStrip,
+  default: (await Promise.all([importEditorChrome(), loadSaveRules()]))[0].DocumentTabStrip,
 }), 'Document Tabs', 'seat-below', false, { group: editingTools });
 const StatusBar = retryableSurface(async () => ({
   default: (await importEditorChrome()).StatusBar,

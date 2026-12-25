@@ -29,6 +29,8 @@ export interface SpotHealSearchOptions {
    * place. Off by default: other callers replay the unshifted choice.
    */
   refine?: boolean;
+  /** The brush may hang over the edge of the image: the ring is then compared where it lies on the image. */
+  targetPastEdge?: boolean;
   stats?: SpotHealScoreStats;
 }
 
@@ -69,6 +71,16 @@ export function spotHealDabRect({ center, width, height }: SpotHealSpace, diamet
   const side = 2 * pad + 1;
   if (x < 0 || y < 0 || x + side > width || y + side > height || side * side > SPOT_HEAL_MAX_REGION_PIXELS) return null;
   return { x, y, w: side, h: side };
+}
+
+/** {@link spotHealDabRect} for a brush that hangs over the edge; null once the brush lies off the photo altogether. */
+export function spotHealEdgeDabRect({ center, width, height }: SpotHealSpace, diameter: number) {
+  const radius = diameter / 2;
+  if (center.x + radius <= 0 || center.y + radius <= 0 || center.x - radius >= width || center.y - radius >= height) return null;
+  const pad = radius + spotHealBoundary(radius);
+  const side = 2 * pad + 1;
+  if (side * side > SPOT_HEAL_MAX_REGION_PIXELS) return null;
+  return { x: Math.floor(center.x - pad), y: Math.floor(center.y - pad), w: side, h: side };
 }
 
 /** Footprints grow monotonically, but the sampled source positions can shift with size. */
@@ -141,8 +153,8 @@ export function spotHealSearchHasRoom(space: SpotHealSpace, plan: SpotHealSearch
   return false;
 }
 
-/** The bounded search may clip at an edge, but its target comparison ring still has to fit. */
-export function spotHealSearchRect({ center, width, height }: SpotHealSpace, plan: SpotHealSearchPlan) {
+/** The bounded search may clip at an edge, but its target comparison ring still has to fit, unless it may lie `pastEdge`. */
+export function spotHealSearchRect({ center, width, height }: SpotHealSpace, plan: SpotHealSearchPlan, pastEdge = false) {
   const left = Math.floor(center.x - plan.searchPad);
   const top = Math.floor(center.y - plan.searchPad);
   const side = plan.searchPad * 2 + 1;
@@ -150,8 +162,8 @@ export function spotHealSearchRect({ center, width, height }: SpotHealSpace, pla
   const y = Math.max(0, top);
   const w = Math.min(width, left + side) - x;
   const h = Math.min(height, top + side) - y;
-  if (w * h > SPOT_HEAL_MAX_REGION_PIXELS
-    || !inBounds(Math.round(center.x - x), Math.round(center.y - y), w, h, plan.radius + plan.boundary)) return null;
+  if (w <= 0 || h <= 0 || w * h > SPOT_HEAL_MAX_REGION_PIXELS) return null;
+  if (!pastEdge && !inBounds(Math.round(center.x - x), Math.round(center.y - y), w, h, plan.radius + plan.boundary)) return null;
   return { x, y, w, h };
 }
 
@@ -182,7 +194,11 @@ export function findSpotHealSource(
   const searchLimit = Math.max(exclusion, Math.min(SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS, Math.round(options.maxSearchRadius ?? radius * 6)));
 
   if (options.stats) options.stats.signedGradientReached = 0;
-  if (!inBounds(targetX, targetY, image.width, image.height, sampleRadius)) return null;
+  const targetFits = inBounds(targetX, targetY, image.width, image.height, sampleRadius);
+  if (!targetFits && !options.targetPastEdge) return null;
+  /** Whether the ring pixel, and the neighbours its gradient is measured to, lie on the image. */
+  const targetSeen = (ox: number, oy: number, down = 1): boolean => targetFits || (targetX + ox >= 0 && targetX + ox + 1 < image.width
+    && targetY + oy >= 0 && targetY + oy < image.height && targetY + oy + down >= 0 && targetY + oy + down < image.height);
 
   let best: SpotHealSource | null = null;
   // Bound the search rather than letting a 96px brush turn into tens of
@@ -221,7 +237,7 @@ export function findSpotHealSource(
       for (let ox = -sampleRadius; ox <= sampleRadius; ox += scoreStride) {
         // The painted footprint is intentionally excluded: evaluate only its
         // surrounding tone/texture, never the defect itself.
-        if (Math.max(Math.abs(ox), Math.abs(oy)) <= radius) continue;
+        if (Math.max(Math.abs(ox), Math.abs(oy)) <= radius || !targetSeen(ox, oy, oy === sampleRadius ? -1 : 1)) continue;
         const targetIndex = ((targetY + oy) * image.width + targetX + ox) * 4;
         const sourceIndex = ((candidateY + oy) * image.width + candidateX + ox) * 4;
         if ((image.data[targetIndex + 3] ?? 0) === 0 || (image.data[sourceIndex + 3] ?? 0) === 0) return null;
@@ -336,6 +352,7 @@ export function findSpotHealSource(
         let si = ((candidateY + oy) * image.width + candidateX - sampleRadius) * 4;
         for (let ox = -sampleRadius; ox <= sampleRadius; ox += 1, ti += 4, si += 4) {
           if (inside && ox === -radius) { ox = radius; ti += radius * 8; si += radius * 8; continue; }
+          if (!targetFits && !targetSeen(ox, oy, 0)) continue;
           for (let c = 0; c < 3; c += 1) sum += ((image.data[ti + c] ?? 0) - (image.data[si + c] ?? 0)) ** 2;
         }
       }
