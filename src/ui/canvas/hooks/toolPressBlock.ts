@@ -159,12 +159,18 @@ export function moveRefusedByLock(
   maskTargetId?: string,
   selectedLayerIds?: readonly string[],
 ): boolean {
-  if (target.id === maskTargetId && target.hasMask && !target.maskLinked) return layerHasLockedAncestry(document, target);
-  const carried = selectedLayerIds && selectedLayerIds.length > 1 && selectedLayerIds.includes(target.id) ? selectedLayerIds : [target.id];
-  return carried.some((id) => {
-    const root = id === target.id ? target : document.layers.find((layer) => layer.id === id);
-    return root ? layerMoveCarriesLock(document, root) : false;
-  });
+  if (moveCarriesMaskAlone(target, maskTargetId)) return layerHasLockedAncestry(document, target);
+  return layersMovedWith(document, target, selectedLayerIds).some((layer) => layerMoveCarriesLock(document, layer));
+}
+
+export function moveCarriesMaskAlone(target: Layer, maskTargetId?: string): boolean {
+  return target.id === maskTargetId && target.hasMask && !target.maskLinked;
+}
+
+/** What a drag or nudge of `target` moves: every selected layer when it is one of them, else itself. */
+export function layersMovedWith(document: Document, target: Layer, selectedLayerIds?: readonly string[]): Layer[] {
+  if (!selectedLayerIds || selectedLayerIds.length < 2 || !selectedLayerIds.includes(target.id)) return [target];
+  return [target, ...document.layers.filter(({ id }) => id !== target.id && selectedLayerIds.includes(id))];
 }
 
 export interface ToolPressRefusalState {

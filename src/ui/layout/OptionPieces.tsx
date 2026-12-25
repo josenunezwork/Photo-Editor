@@ -19,16 +19,16 @@ export function GradientShapeGlyph({ shape }: { shape: GradientShape }) {
 }
 
 /**
- * One color a new vector layer takes, the swatch it samples: fill = foreground, stroke = background,
+ * One color a new vector layer takes, the swatch it samples: fill and line = foreground, stroke = background,
  * read when the layer is made and edited afterwards in the Adjust panel. A pick here is a pick on the tool rail.
  */
-export function VectorPaintSwatch({ color, paint }: { color: string; paint: 'fill' | 'stroke' }) {
+export function VectorPaintSwatch({ color, paint }: { color: string; paint: 'fill' | 'line' | 'stroke' }) {
   const { label, tooltip } = toolOptionsBarCopy.vectorColors[paint];
   // Every tick of a drag; the picker adds the settled color to Recent when it closes.
   const pick = (next: string) => {
     const state = useEditorStore.getState();
-    if (paint === 'fill') state.setForegroundColor(next, false);
-    else state.setBackgroundColor(next, false);
+    if (paint === 'stroke') state.setBackgroundColor(next, false);
+    else state.setForegroundColor(next, false);
   };
   return <ColorSwatch hideLabel label={label} onChange={pick} tooltip={{ content: tooltip, side: 'top' }} value={color} />;
 }

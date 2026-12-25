@@ -21,7 +21,8 @@ function photoWithWords() {
   const at = { x: 10, y: 40, w: 50, h: 30 };
   store().addShapeLayer('rect', at, { fill: createVectorFill({ color: '#111111' }), stroke: createVectorStroke({ enabled: false }) });
   const shape = store().document!.activeLayerId!;
-  store().addShapeLayer('line', at, { fill: createVectorFill({ color: '#111111', enabled: false }), stroke: createVectorStroke({ color: '#222222', width: 3, enabled: true }) });
+  // As the Shape tool draws one: with the fill it was given still switched on.
+  store().addShapeLayer('line', at, { fill: createVectorFill({ color: '#111111' }), stroke: createVectorStroke({ color: '#222222', width: 3, enabled: true }) });
   return { photo, text, shape, line: store().document!.activeLayerId! };
 }
 
@@ -35,8 +36,8 @@ describe('a pressed swatch', () => {
     colorSelected('#22c55e', null);
     expect(named(text).text!.color).toBe('#22c55e');
     expect(named(shape).vector!.shapes[0]!.fill.color).toBe('#22c55e');
-    // A line has no fill to color, and must not gain one.
-    expect(named(line).vector!.shapes[0]).toMatchObject({ fill: { enabled: false }, stroke: { color: '#22c55e' } });
+    // A line shows only its stroke, so that takes the color.
+    expect(named(line).vector!.shapes[0]).toMatchObject({ fill: { color: '#111111' }, stroke: { color: '#22c55e' } });
     expect(store().history.undoStack).toHaveLength(steps + 1);
     store().undo();
     expect(named(shape).vector!.shapes[0]!.fill.color).toBe('#111111');

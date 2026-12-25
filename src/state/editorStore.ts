@@ -113,6 +113,7 @@ import {
   textLayerRequest,
   type TextFitTarget,
 } from './textStateHelpers';
+import { offsetKeepingWordsOnPhoto } from './textKeptOnPhoto';
 import { centerTextLayerOnCanvas, selectTextLayerInk } from './textLayerInk';
 import { planUniformTextScale } from './textUniformScale';
 import {
@@ -195,7 +196,7 @@ import { fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsC
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
-import { documentSelectionToSource, layerDocumentCorners, layerRotationCenter, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
+import { documentSelectionToSource, layerDocumentCorners, layerHasLockedAncestry, layerRotationCenter, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
   croppedLayerRefusal,
@@ -1203,7 +1204,7 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
   vectorLayerToSelection: (layerId?: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   /** Local-file-picker LUT import. Deliberately not exposed to automation. */
-  addLutEffect: (asset: LutAsset, expected: { documentId: string; revision: number; layerId: string }, review?: { source: Document; opacity: number; label: string }) => boolean;
+  addLutEffect: (asset: LutAsset, expected: { documentId: string; revision: number; layerId: string }, review?: { source: Document; opacity: number; label: string; isolationToken?: DocumentIsolationToken }) => boolean;
   toggleEffect: (layerId: string, nodeId: string) => void;
   setAdjustmentArea: (layerId: string, nodeId: string, to: 'selection' | 'whole') => void;
   duplicateEffect: (layerId: string, nodeId: string) => void;
@@ -4286,9 +4287,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const applyTextStylePresetDefinition = (preset: TextStylePreset, options?: DocumentMutationOptions, photo?: PhotoForTextStyle) => {
     const targetId = get().document?.activeLayerId;
     if (!targetId) return;
-    const target = findLayerById(get().document?.layers, targetId);
-    if (target?.text && target.locked) {
-      tellRefusedEdit('Unlock the text layer to change its style.'); // textPlacementCopy.unlockToStyle (a UI module)
+    const held = get().document;
+    const target = findLayerById(held?.layers, targetId);
+    if (held && target?.text && layerHasLockedAncestry(held, target)) {
+      tellRefusedEdit('Unlock the text layer or its group to change its style.'); // textPlacementCopy.unlockToStyle (a UI module)
       return;
     }
     runTextDocumentCommand('Apply ' + preset.label + ' text style', targetId, (document) => {
@@ -6485,7 +6487,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
       const layer = findLayerById(document?.layers, targetId) ?? null;
 
-      if (!document || !layer || layer.type !== 'raster' || layer.locked) {
+      if (!document || !layer || layer.type !== 'raster' || layerHasLockedAncestry(document, layer)) {
         return;
       }
 
@@ -6599,7 +6601,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const layer = findLayerById(document?.layers, targetId) ?? null;
       const bounds = document ? layerAlignTargetBounds(document, target) : null;
 
-      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.text || layer.vector || layer.locked || !bounds) {
+      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.text || layer.vector || layerHasLockedAncestry(document, layer) || !bounds) {
         return;
       }
 
@@ -6875,7 +6877,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const targetId = layerId ?? document.activeLayerId;
         const layer = findLayerById(document.layers, targetId) ?? null;
 
-        if (!layer || layer.type !== 'raster' || layer.locked || layer.smartObject) {
+        if (!layer || layer.type !== 'raster' || layerHasLockedAncestry(document, layer) || layer.smartObject) {
           return document;
         }
 
@@ -6896,7 +6898,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const targetId = layerId ?? document.activeLayerId;
         const layer = findLayerById(document.layers, targetId) ?? null;
 
-        if (!layer || !layer.smartObject || layer.locked) {
+        if (!layer || !layer.smartObject || layerHasLockedAncestry(document, layer)) {
           return document;
         }
 
@@ -7023,10 +7025,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const after = review ? { ...draft.after, revision: before.revision + 1 } : draft.after;
       executeCommand({
         label: review?.label ?? 'Import 3D LUT',
-        do: () => { setDocumentFromCommand(after); set({ selectedEffectId: node.id, effectSoloTarget: null }); },
-        undo: () => { setDocumentFromCommand(before); set({ selectedEffectId: null, effectSoloTarget: null }); },
+        do: () => { setDocumentFromCommand(after, review?.isolationToken); set({ selectedEffectId: node.id, effectSoloTarget: null }); },
+        undo: () => { setDocumentFromCommand(before, review?.isolationToken); set({ selectedEffectId: null, effectSoloTarget: null }); },
         memoryBytes: addedAsset ? lutAssetByteLength(asset) : 0,
-      });
+      }, review && { isolationToken: review.isolationToken });
       return true;
     },
     applyPresetDefinition: (preset, options, strength) => {
@@ -7302,7 +7304,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const targetId = layerId ?? document?.activeLayerId ?? null;
       const layer = findLayerById(document?.layers, targetId) ?? null;
 
-      if (!document || !targetId || !layer?.text || layer.locked) {
+      if (!document || !targetId || !layer?.text || layerHasLockedAncestry(document, layer)) {
         return;
       }
 
@@ -7486,7 +7488,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const sourceSize = layerSourceSize(current);
           const room = get().resourceBridge ? textBoxRoomV1(current, document.layers, document) : undefined;
           const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
-          return { ...current, text: 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next };
+          const text = 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next;
+          return text.fontSize === current.text.fontSize ? { ...current, text } : { ...current, offset: offsetKeepingWordsOnPhoto(current, text, document), text };
         }),
       );
     },

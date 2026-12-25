@@ -7,6 +7,7 @@ import { useAfterFirstScreen, warmAfterFirstScreen } from './useAfterFirstScreen
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { HistoryRecordingSeat } from './HistoryRecordingSeat';
 import { GiveEditSeat } from '@/ui/projects/GiveEditSeat';
+import { PutBehindFinderSeat } from '@/ui/PutBehindFinderSeat';
 import { SystemMenuSeat } from './SystemMenuSeat';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useAskStageFit } from './useAskStageFit';
@@ -1574,6 +1575,7 @@ export function AppShell() {
               quarantine={effectiveStudioPublicationQuarantine}
               title="Creative Studio Recovery Required"
             />
+            <PutBehindFinderSeat />
             {creativeStudioMounted ? (
               <Suspense fallback={creativeStudioOpen ? <CreativeStudioLoadingSurface onClose={closeCreativeStudioAndRestoreFocus} /> : null}>
                 <CreativeStudioRoot
