@@ -54,7 +54,9 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
     });
     if (result.status !== 'download-requested') {
       const message = controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : result.reason ?? QUICK_EXPORT_COPY.failed;
-      const room = !controller.signal.aborted && result.storageFull ? { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage } : undefined;
+      const room = !controller.signal.aborted && result.storageFull ? { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage }
+        // Over the largest file size: Export opens with the same settings and finds the quality that fits this photo.
+        : !controller.signal.aborted && preset.maxBytes !== undefined ? { label: QUICK_EXPORT_COPY.openSettings, run: openSettings } : undefined;
       actions.showToast(message, 'error', room, undefined, failed);
     }
   } catch {

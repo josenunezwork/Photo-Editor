@@ -1,4 +1,5 @@
 export const EXPORT_SCOPE_COPY = {
+  shortLabel: 'Export',
   unavailableLabel: 'What cannot be exported now',
   selectionLabel: 'Selection',
   selectionUnavailableReason: 'Make a selection first.',

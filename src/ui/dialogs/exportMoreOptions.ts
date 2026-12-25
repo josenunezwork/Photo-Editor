@@ -34,12 +34,11 @@ export const EXPORT_MORE_OPTIONS_LABEL = 'More options';
  * The settings the simple form does not show but will still export, in one line. Empty when
  * the simple form shows everything that will be exported.
  */
-export function exportHiddenSettings({ scope, queue, formats, primary, byteLimit, background, deepColor, metadata }: {
+export function exportHiddenSettings({ scope, queue, formats, primary, background, deepColor, metadata }: {
   scope: ExportScope;
   queue: ExportQueueDraft;
   formats: readonly ExportFormat[];
   primary: ExportFormat;
-  byteLimit: boolean;
   background: ExportBackground;
   deepColor: boolean;
   metadata: boolean;
@@ -49,7 +48,6 @@ export function exportHiddenSettings({ scope, queue, formats, primary, byteLimit
     scope !== 'document' && (scope === 'selection' ? 'Selection' : 'Layer') + ' only',
     queue.items.length > 1 ? countNoun(queue.items.length, 'size') : queue.items.some((item) => item.suffix || !item.included) && 'size settings',
     companions.length > 0 && companions.map(exportDeliveryFormatLabel).join(' + ') + ' copies',
-    byteLimit && 'size limit',
     background !== 'transparent' && (background === 'white' ? 'white background' : 'black background'),
     deepColor && '16-bit',
     metadata && 'metadata',
