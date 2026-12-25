@@ -24,10 +24,16 @@ async function madeReadable(actions: Pick<CanvasActions, 'smallPhotoSource'> | n
   return readableAsNeeded(text, photo, photo.place);
 }
 
-/** The ink Readable replaced, so turning it off gives it back while nobody has changed the words' ink since. */
-const inkBefore = new Map<string, { readonly before: Inked; readonly chosen: Inked }>();
+/** The ink Readable replaced, so turning it off gives it back while nobody has changed the words or their ink since. */
+const inkBefore = new Map<string, { readonly before: TextContent; readonly chosen: TextContent }>();
 const inkOf = ({ color, runs, y }: TextContent): Inked => ({ color, runs, y });
-const sameInk = (a: Inked, b: Inked) => a.color === b.color && JSON.stringify(a.runs) === JSON.stringify(b.runs);
+const sameInk = (a: TextContent, b: TextContent) => a.content === b.content && a.color === b.color && JSON.stringify(a.runs) === JSON.stringify(b.runs);
+
+/** The words as they are now in the ink they had. Their place is worked out again: applying the ink moved the layer, not the text. */
+async function inEarlierInk(text: TextContent, { color, runs }: TextContent): Promise<TextContent> {
+  const { keepTextLinesInPlace } = await import('@/lib/text/textLinePlace');
+  return keepTextLinesInPlace(text, { ...text, color, runs });
+}
 
 /**
  * Turning Readable on and off and changing the strength of its shadow, on the text being typed or on a text layer. On,
@@ -63,20 +69,18 @@ export function useReadableText({ actions, draft, layerId, readable, runEdit, te
     toggle: () => {
       gesture.current = null;
       const asked = ++request.current;
+      if (!text) { if (readable) change(null); return; }
       const key = layerId ?? '';
-      if (readable) {
-        const ink = inkBefore.get(key);
-        inkBefore.delete(key);
-        change(null, ink && text && sameInk(inkOf(text), ink.chosen) ? ink.before : undefined);
-        return;
-      }
-      if (!text) return;
+      const earlier = inkBefore.get(key);
+      const isInked = earlier !== undefined && sameInk(text, earlier.chosen);
+      if (readable && !isInked) { change(null); return; }
       const source = useEditorStore.getState().document;
-      void madeReadable(actions, layerId, text).then((made) => {
+      const made: Promise<{ readonly readable: ReadableText | null; readonly text: TextContent }> = readable && earlier
+        ? inEarlierInk(text, earlier.before).then((inked) => ({ readable: null, text: inked })) : madeReadable(actions, layerId, text);
+      void made.then((next) => {
         if (request.current !== asked || useEditorStore.getState().document !== source) return;
-        if (made.text === text) { change(made.readable); return; }
-        inkBefore.set(key, { before: inkOf(text), chosen: inkOf(made.text) });
-        change(made.readable, inkOf(made.text));
+        if (next.readable && next.text !== text) inkBefore.set(key, { before: text, chosen: next.text });
+        change(next.readable, next.text === text ? undefined : inkOf(next.text));
       }, () => undefined);
     },
     setStrength: (strength: number) => {
