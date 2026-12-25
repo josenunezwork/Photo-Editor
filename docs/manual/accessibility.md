@@ -356,7 +356,7 @@ That description is published only while a document is on the canvas. On the Pro
 there is no ruler, no guide and no Move tool, the canvas workspace has no description, so a screen
 reader hears the Hub's own content first.
 
-A nudge refuses silently on a locked layer and on an adjustment layer.
+A nudge on a locked layer names the lock and offers **Unlock**; on an adjustment layer it does nothing.
 
 ### Where the keyboard stops
 

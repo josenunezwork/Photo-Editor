@@ -77,7 +77,7 @@ describe('Direct Selection drag wiring', () => {
     expect(source).toContain("import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';");
     expect(source).toContain('nudgeVectorAnchorInDocument(layer.vector, layer, ref, { x: dx, y: dy })');
     expect(source).not.toContain('anchor.x + dx');
-    expect(source).toContain('layer.locked || !ref');
+    expect(source).toContain('!ref || refuseLocked(layer)');
   });
 
   it('abandons a vectorEdit drag on Escape', () => {
@@ -110,8 +110,8 @@ describe('Direct Selection Delete key and hover cursor (hx-vectoredit)', () => {
     expect(deleteBranch).toMatch(/store\.updateVectorContent\(layer\.id, next, 'Delete anchor'\)/);
     expect(deleteBranch).toMatch(/showToast\(DELETE_VECTOR_ANCHOR_BLOCKED, 'info'\)/);
     // A locked layer refuses before any edit is built.
-    expect(deleteBranch.indexOf('layer.locked')).toBeGreaterThan(-1);
-    expect(deleteBranch.indexOf('layer.locked')).toBeLessThan(deleteBranch.indexOf('deleteVectorAnchor('));
+    expect(deleteBranch.indexOf('refuseLocked(layer)')).toBeGreaterThan(-1);
+    expect(deleteBranch.indexOf('refuseLocked(layer)')).toBeLessThan(deleteBranch.indexOf('deleteVectorAnchor('));
   });
 
   it('shows a move cursor over a hittable anchor and grabbing while dragging one', () => {

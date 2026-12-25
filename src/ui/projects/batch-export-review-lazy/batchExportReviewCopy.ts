@@ -89,6 +89,18 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       ].join(' · '),
     },
   },
+  secondSize: {
+    name: 'Second size',
+    add: 'Add a Second Size',
+    longEdge: 'Second size, long edge in pixels',
+    square: 'Second size, square side in pixels',
+    remove: 'Remove the second size',
+    help: 'Every photo is saved in both sizes, each in a folder of its own.',
+    same: 'This is the first size. Choose another one.',
+    confirm: (photos: number) => `Export ${countNoun(photos, 'Photo', 'Photos')} in 2 Sizes`,
+    progress: (index: number, size: string) => `Size ${index} of 2: ${size}`,
+    downloadsRefused: 'Two sizes need a folder or a ZIP, so each size gets its own folder.',
+  },
   scopeLabel: 'Photos to include',
   /**
    * The photos these choices write are the ones whose saved picture has a look: a reject among them goes out, a photo

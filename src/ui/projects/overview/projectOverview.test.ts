@@ -180,6 +180,14 @@ describe('projectNextStep', () => {
     expect(projectNextStep({ overview: delivered, waiting: null, cull: cullOf(documents) })).toEqual({ kind: 'done' });
   });
 
+  it('counts the first save of a photo linked to a file, which shelves no version, and no photo that is its original again', () => {
+    const saved = { source: { kind: 'snapshot', tileDocumentId: 't' }, originalFolder: { grantId: 'g', path: 'a.jpg' } } as Partial<LibraryDocumentRef>;
+    expect(overviewOf({ documents: [photo(0, saved), photo(1)] }).ids.edited).toEqual(new Set(['p0']));
+    // Undo went back to the imported picture and shelved the edit.
+    const undone = { source: { kind: 'snapshot', tileDocumentId: 'first' }, importedSnapshot: { tileDocumentId: 'first' }, versions: [version('v')] } as unknown as Partial<LibraryDocumentRef>;
+    expect(overviewOf({ documents: [photo(0, undone)] }).ids.edited.size).toBe(0);
+  });
+
   it('drafts are past sorting and past "no look yet", though they are not edits', () => {
     const documents = photos(6, index => index === 0 ? { flag: 'reject' } : {});
     const overview = overviewOf({ documents, states: { p1: 'ready' }, resolved: { p1: 'held' } });

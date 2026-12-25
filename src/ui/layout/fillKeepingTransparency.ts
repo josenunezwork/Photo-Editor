@@ -2,7 +2,7 @@ import type { ShowNotification } from '@/lib/platform/notifications';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
-import { pixelRefusal } from './fillAndCut';
+import { refusesPixels } from './fillAndCut';
 
 /** A second press waits for the first, whose edit would otherwise look like someone else's. */
 let last: Promise<void> = Promise.resolve();
@@ -15,9 +15,8 @@ export function fillKeepingTransparency(color: 'background' | 'foreground', noti
 
 async function fill(color: 'background' | 'foreground', notify: ShowNotification | undefined): Promise<void> {
   const before = useEditorStore.getState();
-  const refusal = pixelRefusal(before.activeEditTarget);
   const layer = activeLayerOf(before.document);
-  if (refusal || !layer) { if (refusal) notify?.(refusal, 'info'); return; }
+  if (refusesPixels(before.activeEditTarget, notify) || !layer) return;
   try {
     const { commitFill, readFillAlpha } = await import('@/ui/dialogs/fillPaint');
     const onMask = before.activeEditTarget?.kind === 'mask';

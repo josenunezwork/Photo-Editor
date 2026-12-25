@@ -133,7 +133,7 @@ A text dragged over any shape snaps with its middle to the middle of the shape.
 | --- | --- | --- |
 | Content | `New text` | any string; newlines preserved |
 | Font | `Inter, system-ui, sans-serif` | any CSS font stack |
-| Size | 48 px | 6 – 400 |
+| Size | 48 px | 6 – 2000 |
 | Line height | 1.25 | 0.5 – 3 |
 | Letter spacing | 0 px | −20 – 80 |
 | Weight | 700 when bold, 400 otherwise | 1 – 1000 |
@@ -204,7 +204,7 @@ Controls, in order:
   example *Unlock the text layer to center it*).
 - **Font** — the full [font browser](#the-font-browser).
 - **X** / **Y** — integer position, clamped to `0 … source size − 1`.
-- **Size** (6–400) and **Line height** (0.5–3, step 0.05).
+- **Size** (6–2000) and **Line height** (0.5–3, step 0.05).
 - **Letter spacing** (−20–80, step 0.5) and **Weight** (1–1000).
 - **Width %** (50–200), with the note *Variable fonts map Weight to wght and Width to wdth.*
 - **Align** — Left / Center / Right / Justify toggle group. Justify spreads each line to both edges
@@ -238,8 +238,8 @@ the draft; refocus the field to start from its current value. Content settlement
 a numeric edit can begin. Other changed text controls retain their native Edit text commands.
 
 The lock is enforced on the canvas too, and it says so. A Text-tool click or a double-click inside a
-locked text layer refuses instead of editing, and names the layer: *“Poster title” is locked. Unlock
-the text layer first.* The click is consumed, so it will not drop a new text layer on top of the
+locked text layer refuses instead of editing, and names the layer: *“Poster title” is locked*, with an
+**Unlock** button. The click is consumed, so it will not drop a new text layer on top of the
 locked one; unlock the layer to edit its text in place. A click outside the locked layer's text box
 still creates a new text layer as usual, and where a locked text layer overlaps an unlocked one the
 unlocked layer's editor still opens. Text inside a locked group is locked in the same way: unlock the group.
@@ -447,7 +447,7 @@ width*, and *Fit text to canvas*. The Adjust panel's quick-action row carries th
 variants.
 
 Fitting works by measuring the rendered glyph coverage, choosing a font size within the
-6–400 range, then re-centering; it never introduces a scale on the layer. Layer-level
+6–2000 range, then re-centering; it never introduces a scale on the layer. Layer-level
 commands such as **Fit Layer to Canvas** deliberately leave editable type alone and point you
 at these commands instead — the Layers panel says *Use Fit text to canvas for editable text*.
 
