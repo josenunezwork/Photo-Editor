@@ -90,5 +90,5 @@ More: [Save and export](saving-and-export.md#export-a-picture).
 
 ## Say what you want instead
 
-⌘/ opens **Ask**. Write "warmer, and a little more contrast in the sky". A draft appears on your photo; **Keep** takes it, Esc drops it. The changes are
-ordinary adjustments that you can still change afterwards. See [Ask](ask.md).
+⌘/ opens **Ask**. Write "warmer, and a little more contrast in the sky". A draft appears on your photo. **Keep** takes it,
+**Discard** drops it. The changes are ordinary adjustments that you can still change afterwards. See [Ask](ask.md).
