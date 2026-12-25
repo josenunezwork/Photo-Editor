@@ -1975,7 +1975,12 @@ describe('Ask production workspace host', () => {
 
     it('auditions on immediate hover with the planner\'s own graph and clears on leave', async () => {
       const { audition, auditionClear, starter, dispatch } = await mount();
+      // The list opened under a resting pointer: the photo stays as it is until the pointer moves.
       fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
+      await act(async () => { await Promise.resolve(); });
+      expect(audition).not.toHaveBeenCalled();
+      fireEvent.pointerMove(starter, { pointerType: 'mouse' });
+      fireEvent.pointerMove(starter, { pointerType: 'mouse' });
       await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
       const graph = audition.mock.calls[0]![0];
       expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['temperature', 'whole-photo']]);
@@ -2000,7 +2005,7 @@ describe('Ask production workspace host', () => {
 
     it('shows the draft on one click through Show Me\'s path and clears any audition first', async () => {
       const { audition, auditionClear, starter, dispatch } = await mount();
-      fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
+      fireEvent.pointerMove(starter, { pointerType: 'mouse' });
       await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
       await act(async () => { await Promise.resolve(); });
       fireEvent.click(starter);
@@ -2012,7 +2017,7 @@ describe('Ask production workspace host', () => {
 
     it.each(['unmount', 'close', 'photo change'] as const)('leaves nothing behind on %s', async (exit) => {
       const { audition, auditionClear, starter, rendered } = await mount();
-      fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
+      fireEvent.pointerMove(starter, { pointerType: 'mouse' });
       await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
       await act(async () => { await Promise.resolve(); });
       if (exit === 'unmount') rendered.unmount();
@@ -2026,13 +2031,13 @@ describe('Ask production workspace host', () => {
       let resolve!: (value: Awaited<ReturnType<NonNullable<CreativePartnerCanvasSessionV1['audition']>>>) => void;
       const lateClear = vi.fn(async () => 'cleared' as const);
       audition.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
-      fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
+      fireEvent.pointerMove(starter, { pointerType: 'mouse' });
       await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
       fireEvent.pointerLeave(starter, { pointerType: 'mouse' });
       await act(async () => { resolve({ code: 'auditioning', isShowing: () => true, clear: lateClear }); });
       await waitFor(() => expect(lateClear).toHaveBeenCalledTimes(1));
       audition.mockImplementationOnce(async () => ({ code: 'refused' as const, reason: 'needs-source' as const }));
-      fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
+      fireEvent.pointerMove(starter, { pointerType: 'mouse' });
       await waitFor(() => expect(audition).toHaveBeenCalledTimes(2));
       fireEvent.click(starter);
       await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
@@ -2706,7 +2711,7 @@ it('updates selected-area Enhance when cached statistics become ready without a 
   act(() => { statistics = analysePhotoStatistics(pixels); for (const listener of listeners) listener(); });
   // The measured Enhance is the job list's Clean up row once the area admits it.
   const enhance = await waitFor(() => { const row = document.querySelector<HTMLButtonElement>('[data-ask-job-row="clean-up"]'); expect(row).not.toBeNull(); return row!; });
-  fireEvent.pointerEnter(enhance, { pointerType: 'mouse' });
+  fireEvent.pointerMove(enhance, { pointerType: 'mouse' });
   expect(audition).not.toHaveBeenCalled();
   act(() => { statistics = null; for (const listener of listeners) listener(); });
   expect(document.querySelector('[data-ask-job-row="clean-up"]')).toBeNull();

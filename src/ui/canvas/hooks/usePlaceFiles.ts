@@ -7,7 +7,14 @@ import { type ShowNotification } from '@/lib/platform/notifications';
 import { openFailureReason, placeBatchStoppedMessage } from './documentOpenFailure';
 import type { BatchOpenFileOptions, DocumentIOActions } from './documentIoContracts';
 import { OPEN_BATCH_NOTICE_POLICY, openBatchFailureMessage, type OpenBatchFailure } from './openImportCopy';
-import { beginPlacedSet, settlePlacedSet } from './placedSet';
+import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
+import { beginPlacedSet, framePlaced, settlePlacedSet } from './placedSet';
+
+/** How often, and how many times, a file asks again for a photo somebody is working on: about ten seconds in all. */
+const BUSY_PHOTO_WAIT_MS = 200, BUSY_PHOTO_TRIES = 50;
+
+/** The photo was being edited, or changed while the file was read. Nothing is wrong with the file, so it can be placed a moment later. */
+const photoWasBusy = (error: unknown): boolean => error instanceof FileOpenRefusal && !(error instanceof MemoryLimitRefusal) && !error.reason;
 
 export function usePlaceFiles(
   openFileByMode: (file: File, mode: 'place', options: BatchOpenFileOptions) => Promise<unknown>, showToast: ShowNotification,
@@ -24,21 +31,33 @@ export function usePlaceFiles(
       showToast(blocked, 'info');
       return;
     }
+    const showFrame = framePlaced();
     const placedSet = openable.length > 1 ? beginPlacedSet(start, openable.length) : undefined;
     let index = 0;
     let cancelled = false;
+    const missed: string[] = [];
     for (; index < openable.length && !cancelled; index += 1) {
       if (useEditorStore.getState().document?.id !== targetId) break;
       const file = openable[index]!;
-      await openFileByMode(file, 'place', {
-        placedSet,
-        intoFrame: 'next',
-        onCancelled: () => { cancelled = true; },
-        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
-      });
+      for (let tries = 1; ; tries += 1) {
+        let busy = false;
+        await openFileByMode(file, 'place', {
+          placedSet,
+          intoFrame: 'next',
+          onCancelled: () => { cancelled = true; },
+          onOpenFailure: (error) => {
+            busy = photoWasBusy(error);
+            if (!busy) failures.push({ name: file.name, reason: openFailureReason(error, file.name) });
+          },
+        });
+        if (!busy || cancelled) break;
+        if (tries === BUSY_PHOTO_TRIES || useEditorStore.getState().document?.id !== targetId) { missed.push(file.name); break; }
+        await new Promise((resolve) => { setTimeout(resolve, BUSY_PHOTO_WAIT_MS); });
+      }
     }
     if (placedSet) settlePlacedSet(placedSet);
-    const unplaced = cancelled ? [] : openable.slice(index).map((file) => file.name);
+    showFrame();
+    const unplaced = cancelled ? [] : [...missed, ...openable.slice(index).map((file) => file.name)];
     const notice = [
       ...(failures.length > 0 ? [openBatchFailureMessage(failures)] : []),
       ...(unplaced.length > 0 ? [placeBatchStoppedMessage(unplaced)] : []),

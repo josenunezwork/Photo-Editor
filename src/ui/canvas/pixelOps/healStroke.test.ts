@@ -3,7 +3,7 @@ import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot'
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { commitCleanedSpecks } from '@/ui/canvas/find-specks-lazy/commitCleanedSpecks';
 import { createCompatibleRegionTileDiffCommandParts } from './regionTileHistory';
-import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from './healStroke';
+import { healStrokeTileRects, type HealDab, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from './healStroke';
 
 function tile(value: number, x = 0): RawTextureTileSnapshot {
   return { x, y: 0, width: 1, height: 1, glY: 0, role: 'resource-color', storage: 'rgba16f-float32', data: new Float32Array([value, value / 7, 0, 1]) };
@@ -160,6 +160,85 @@ describe('healing dab scheduling', () => {
     dabs.settleSync();
     expect(trace).toEqual(['rollback']);
     expect(tasks).toEqual([]);
+  });
+
+  describe('a dab done in steps', () => {
+    function* dab(trace: (string | number)[], name: string, end: 'done' | 'stopped' = 'done'): HealDab {
+      trace.push(`${name}1`);
+      yield;
+      trace.push(`${name}2`);
+      return end;
+    }
+    function steps() {
+      const tasks: (() => void)[] = [];
+      const trace: (string | number)[] = [];
+      const dabs = new HealStrokeDabs((point) => dab(trace, `d${point.x}-`), () => { trace.push('rollback'); }, (run) => { tasks.push(run); });
+      return { dabs, tasks, trace };
+    }
+
+    it('starts under the press, goes on in later tasks and comes before the dabs drawn meanwhile', () => {
+      const { dabs, tasks, trace } = steps();
+      expect(dabs.press(dab(trace, 'p'))).toBeNull();
+      dabs.append({ x: 4, y: 0 });
+      dabs.release(() => { trace.push('commit'); });
+      expect(trace).toEqual(['p1']);
+      while (tasks.length) tasks.shift()!();
+      expect(trace).toEqual(['p1', 'p2', 'd4-1', 'd4-2', 'commit']);
+    });
+
+    it('is finished at once when another edit cannot wait', () => {
+      const { dabs, tasks, trace } = steps();
+      dabs.press(dab(trace, 'p'));
+      dabs.release(() => { trace.push('commit'); });
+      dabs.settleSync();
+      tasks.shift()!();
+      expect(trace).toEqual(['p1', 'p2', 'commit']);
+    });
+
+    it('takes the stroke back when the press turns out not to heal at all', () => {
+      const { dabs, tasks, trace } = steps();
+      dabs.press(dab(trace, 'p', 'stopped'));
+      dabs.release(() => { trace.push('commit'); });
+      while (tasks.length) tasks.shift()!();
+      expect(trace).toEqual(['p1', 'p2', 'rollback']);
+    });
+  });
+
+  describe('going over a released stroke once more', () => {
+    function again() {
+      const { dabs, tasks, trace } = queue();
+      while (tasks.length) tasks.shift()!();
+      trace.length = 0;
+      let end!: { done: () => void; fail: () => void };
+      let signal!: AbortSignal;
+      dabs.release(() => { trace.push('commit'); }, (given) => {
+        signal = given;
+        return new Promise<void>((resolve, reject) => { end = { done: resolve, fail: () => reject(new Error('lost')) }; });
+      });
+      return { dabs, trace, end, signal };
+    }
+
+    it('publishes when it is done, and takes the whole stroke back when it fails', async () => {
+      const good = again();
+      expect(good.trace).toEqual([]);
+      good.end.done();
+      await Promise.resolve();
+      expect(good.trace).toEqual(['commit']);
+      const bad = again();
+      bad.end.fail();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(bad.trace).toEqual(['rollback']);
+    });
+
+    it('gives way to an edit that cannot wait', async () => {
+      const { dabs, trace, end, signal } = again();
+      dabs.settleSync();
+      expect(signal.aborted).toBe(true);
+      expect(trace).toEqual(['commit']);
+      end.done();
+      await Promise.resolve();
+      expect(trace).toEqual(['commit']);
+    });
   });
 
   it('changes only the pixels under a cleaned speck, down to the stored value, and puts all back when History refuses', () => {

@@ -1,5 +1,6 @@
 import { fuzzyMatch, type FuzzyMatch, type MatchRange } from '@/lib/command/commandPaletteCore';
 import type { RecentFileKind } from '@/lib/recent/recentFiles';
+import { isPhotoSavedAlone } from './photoSavedAlone';
 import { foldSearchCharacter } from './searchFold';
 import type { LibraryProject } from './types';
 
@@ -328,8 +329,10 @@ function scoreLibrary(
     const archived = project.archivedAt !== undefined;
     // One project-level row: prefer a name hit, else fall back to a notes hit.
     const nameMatch = matchNamed(words, project.name, PROJECT_WORDS);
+    // The photo's own row opens it at once. "harbor project" still finds the project.
+    const photoStandsForIt = !archived && isPhotoSavedAlone(project) && matchName(words, project.documents[0]!.title) !== null;
 
-    if (nameMatch) {
+    if (nameMatch && !photoStandsForIt) {
       named = true;
       scored.push({
         result: {

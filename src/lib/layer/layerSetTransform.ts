@@ -75,13 +75,17 @@ export function mapBetweenFrames(from: FrameCorners, to: FrameCorners): LayerSet
   return { a, b, c, d, e: to[0].x - a * from[0].x - c * from[0].y, f: to[0].y - b * from[0].x - d * from[0].y };
 }
 
-/** The map that gives the frame a new size along its own sides, with its top-left corner staying put. */
+/** The map that gives the frame a new size along its own sides, and leaves X and Y, the edges of its box, where they were. */
 export function frameSizeMap(frame: FrameCorners, w: number, h: number): LayerSetMap | null {
   const size = frameSize(frame);
   const [tl, tr, , bl] = frame;
   const u = { x: (tr.x - tl.x) * w / size.w, y: (tr.y - tl.y) * w / size.w };
   const v = { x: (bl.x - tl.x) * h / size.h, y: (bl.y - tl.y) * h / size.h };
-  return mapBetweenFrames(frame, [tl, { x: tl.x + u.x, y: tl.y + u.y }, { x: tl.x + u.x + v.x, y: tl.y + u.y + v.y }, { x: tl.x + v.x, y: tl.y + v.y }]);
+  const sized: FrameCorners = [tl, { x: tl.x + u.x, y: tl.y + u.y }, { x: tl.x + u.x + v.x, y: tl.y + u.y + v.y }, { x: tl.x + v.x, y: tl.y + v.y }];
+  // X and Y show the edges of the whole frame, which a turned one moves as it grows from its corner.
+  const from = framePosition(frame), to = framePosition(sized);
+  const kept = ({ x, y }: Point): Point => ({ x: x + from.x - to.x, y: y + from.y - to.y });
+  return mapBetweenFrames(frame, [kept(sized[0]), kept(sized[1]), kept(sized[2]), kept(sized[3])]);
 }
 
 export function frameSize(frame: FrameCorners): { w: number; h: number } {

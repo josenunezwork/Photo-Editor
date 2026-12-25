@@ -1,5 +1,6 @@
 import type { OpCategory } from '@/engine/ops/registry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
+import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
@@ -86,6 +87,8 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
   return {
     label: 'Image',
     items: [
+      { label: 'Make Shop-Ready', commandId: 'editor.image.make-shop-ready', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: requestShopReady },
+      { label: '-' },
       ...menuFamily('Auto Corrections', [
         { label: 'Auto Levels', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'levels' }, 'Auto Levels', applyAutoLevels) },
         { label: 'Auto Color', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'color' }, 'Auto Color', applyAutoColor) },

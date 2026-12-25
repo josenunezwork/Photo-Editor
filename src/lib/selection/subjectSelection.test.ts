@@ -188,4 +188,12 @@ describe('the last look at a found subject', () => {
     expect(alpha[250 * w + 235]).toBe(255);
     expect(alpha[70 * w + 100]).toBe(255);
   });
+
+  it('finds a white box on a white ground by its faint outline, and says it may be wrong', async () => {
+    const w = 360, h = 240, box = (x: number, y: number) => x >= 130 && x < 230 && y >= 70 && y < 180;
+    const photo = scene(w, h, (x, y) => box(x, y) ? [250, 250, 249] : [244, 244, 243]);
+    const result = (await finishFoundSubject(null, w, h, ports(photo)))!;
+    expect(result.unsure).toBe(true);
+    expect(result.alpha.reduce((sum, v, i) => sum + Number(v > 127 !== box(i % w, Math.floor(i / w))), 0)).toBeLessThan(100 * 110 * 0.05);
+  });
 });

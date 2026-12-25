@@ -127,6 +127,12 @@ const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 // --- Handle source ----------------------------------------------------------------------------
 
 describe('handleFolderSource', () => {
+  it('gives a folder in the order of its names, its own files before its subfolders’', async () => {
+    const directory = dirHandle('mugs', [dirHandle('details', [fileHandle('a.jpg')]), ...['mug 10.jpg', 'mug 2.jpg', 'Mug 1.jpg'].map(fileHandle)]);
+    const scan = await handleFolderSource(directory).scan({ accept: isIngestableFileName, maxDepth: 6, maxFiles: 50 });
+    expect(scan.entries.map(({ path }) => path)).toEqual(['Mug 1.jpg', 'mug 2.jpg', 'mug 10.jpg', 'details/a.jpg']);
+  });
+
   for (const caps of [{ maxDepth: 6, maxFiles: 5000 }, { maxDepth: 2, maxFiles: 5000 }, { maxDepth: 6, maxFiles: 3 }]) {
     it(`scans exactly as scanOpenableFilesInDirectory (${JSON.stringify(caps)})`, async () => {
       const directory = fakeDirectory();

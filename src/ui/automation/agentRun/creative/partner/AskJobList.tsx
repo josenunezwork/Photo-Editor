@@ -99,6 +99,8 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
   const stripRef = useRef<AskLooksStripHandle | null>(null);
   const stripId = useId();
   const [looksWanted, setLooksWanted] = useState(false);
+  // A list that opens under a resting pointer gets an enter but no move: only a move previews, once for each visit.
+  const movedOn = useRef<string | null>(null);
   const [pointerOn, setPointerOn] = useState(false);
   const [focusOn, setFocusOn] = useState(false);
   const [shownFit, setShownFit] = useState(fit);
@@ -176,8 +178,12 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
           className={`focus-ring ask-focus-ring group flex w-full min-w-0 items-center gap-2 rounded px-2 text-left mo-press [--mo-press-scale:0.985] motion-reduce:[--mo-press-scale:1] hover:bg-button-fill ${row.hero ? 'h-[104px] [@media(max-height:820px)]:h-[52px]' : 'h-[52px]'}`}
           onFocus={() => { if (row.previews) onPreview?.(row); }}
           onBlur={() => onPreview?.(null)}
-          onPointerEnter={event => { if (event.pointerType !== 'touch' && row.previews) onPreview?.(row); }}
-          onPointerLeave={() => onPreview?.(null)}
+          onPointerMove={event => {
+            if (event.pointerType === 'touch' || !row.previews || movedOn.current === row.id) return;
+            movedOn.current = row.id;
+            onPreview?.(row);
+          }}
+          onPointerLeave={() => { movedOn.current = null; onPreview?.(null); }}
           onClick={() => pick(row, false)}>
           <JobThumbnail row={row} thumbnails={thumbnails} setPhotos={strip} />
           <span className={`min-w-0 flex-1 truncate text-primary ${row.hero ? 'text-[15px] font-medium leading-5 [@media(max-height:820px)]:text-[13px]' : 'text-[13px] leading-5'}`}>{row.name}</span>

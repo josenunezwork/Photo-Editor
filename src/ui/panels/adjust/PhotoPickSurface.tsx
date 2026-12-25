@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -6,6 +6,11 @@ import { useEditorStore } from '@/state/editorStore';
 const PHOTO_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete', 'Enter']);
 /** Open menus and dialogs, and fields being typed in, answer Escape themselves. */
 const OWN_ESCAPE = 'input, textarea, [contenteditable="true"], [role="menu"], [role="listbox"], [role="dialog"], [open]';
+
+const POINTER_EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture'] as const;
+
+/** A native pointer event, heard on the surface itself. */
+export type PhotoPickEvent = PointerEvent & { readonly currentTarget: HTMLElement };
 
 /** A pointer position in document pixels. */
 export function photoPointAt(workspace: Element, event: { clientX: number; clientY: number }): { x: number; y: number } {
@@ -28,18 +33,19 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
   /** Undoes a held drag before the surface closes. */
   onEscape?: () => void;
   onClose: () => void;
-  onPointerDown: (event: PointerEvent<HTMLDivElement>, workspace: HTMLElement) => void;
-  onPointerMove?: (event: PointerEvent<HTMLDivElement>, workspace: HTMLElement) => void;
-  onPointerUp?: (event: PointerEvent<HTMLDivElement>) => void;
-  onPointerCancel?: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerDown: (event: PhotoPickEvent, workspace: HTMLElement) => void;
+  onPointerMove?: (event: PhotoPickEvent, workspace: HTMLElement) => void;
+  onPointerUp?: (event: PointerEvent) => void;
+  onPointerCancel?: (event: PointerEvent) => void;
   onPointerLeave?: () => void;
   'data-curve-photo-picker'?: 'true';
   'data-white-balance-photo-picker'?: 'true';
 }) {
   const surface = useRef<HTMLDivElement | null>(null);
   const [panning, setPanning] = useState(false);
-  const owner = useRef({ onClose, onEscape });
-  owner.current = { onClose, onEscape };
+  const handlers = { onClose, onEscape, onPointerDown, onPointerMove, onPointerUp, onPointerCancel };
+  const owner = useRef(handlers);
+  owner.current = handlers;
   useEffect(() => {
     const node = surface.current;
     node?.focus();
@@ -61,6 +67,21 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
       event.stopPropagation();
       canvas.dispatchEvent(new WheelEvent('wheel', event));
     };
+    // Native, not React's: Ask listens natively on the canvas around this surface, and React's stop comes too late for it.
+    const pointer = (event: PointerEvent) => {
+      event.stopPropagation();
+      const workspace = node?.closest<HTMLElement>('#canvas-workspace');
+      if (!workspace) return;
+      const { current } = owner;
+      if (event.type === 'pointermove') current.onPointerMove?.(event as PhotoPickEvent, workspace);
+      else if (event.type === 'pointerup') current.onPointerUp?.(event);
+      else if (event.type === 'pointercancel' || event.type === 'lostpointercapture') current.onPointerCancel?.(event);
+      else if (event.button === 0) {
+        event.preventDefault();
+        current.onPointerDown(event as PhotoPickEvent, workspace);
+      }
+    };
+    for (const type of POINTER_EVENTS) node?.addEventListener(type, pointer);
     const stopWatching = useEditorStore.subscribe((next, previous) => {
       if (next.activeTool !== previous.activeTool) owner.current.onClose();
     });
@@ -76,6 +97,7 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
       window.removeEventListener('keyup', space);
       window.removeEventListener('blur', leaveWindow);
       node?.removeEventListener('wheel', wheel);
+      for (const type of POINTER_EVENTS) node?.removeEventListener(type, pointer);
     };
   }, []);
   const workspace = document.getElementById('canvas-workspace');
@@ -85,16 +107,6 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
     aria-description={description} aria-label={label}
     className={'absolute inset-0 z-[16] cursor-crosshair touch-none outline-none' + (panning ? ' pointer-events-none' : '')}
     ref={surface} role="group" tabIndex={-1}
-    onPointerDown={event => {
-      event.stopPropagation();
-      if (event.button !== 0) return;
-      event.preventDefault();
-      onPointerDown(event, workspace);
-    }}
-    onPointerMove={event => { event.stopPropagation(); onPointerMove?.(event, workspace); }}
-    onPointerUp={event => { event.stopPropagation(); onPointerUp?.(event); }}
-    onPointerCancel={event => { event.stopPropagation(); onPointerCancel?.(event); }}
-    onLostPointerCapture={event => onPointerCancel?.(event)}
     onPointerLeave={onPointerLeave}
     onKeyDown={event => {
       if (busy?.() || (PHOTO_KEYS.has(event.key) && !event.metaKey && !event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); }

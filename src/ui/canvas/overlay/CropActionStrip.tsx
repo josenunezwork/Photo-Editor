@@ -298,7 +298,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                 onReset={resetAngle}
               />
               <div
-                className="w-[120px]"
+                // With this width the bar keeps to one row beside Ask and the panels on a 1440 px screen.
+                className="w-[96px]"
                 onLostPointerCapture={() => onTurning?.(false)}
                 onPointerCancelCapture={() => onTurning?.(false)}
                 onPointerDownCapture={() => { startStep(); onTurning?.(true); }}

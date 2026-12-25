@@ -27,8 +27,21 @@ export function lockedCropRatioName(
   return (session.flipped ? sides.reverse() : sides).join(':');
 }
 
-export function sessionCropRect(preset: CropAspectRatioPreset, document: { width: number; height: number }) {
-  return centeredRectForRatio(sessionCropRatio(preset, document), document);
+/** The photo as the last crop left it, and the ratio it was cut to. */
+let cutTo: { id: string; width: number; height: number; ratio: number | null } | null = null;
+
+export function rememberCutPhoto(preset: CropAspectRatioPreset, { id, width, height }: { id: string; width: number; height: number }): void {
+  cutTo = { id, width, height, ratio: sessionCropRatio(preset, { width, height }) };
+}
+
+/**
+ * The frame Crop starts with. A photo just cut to this ratio is whole already: its sides are whole pixels, so the exact
+ * ratio can be a pixel smaller, and the next Enter would cut that pixel away.
+ */
+export function sessionCropRect(preset: CropAspectRatioPreset, document: { id?: string; width: number; height: number }) {
+  const { height, width } = document, ratio = sessionCropRatio(preset, document);
+  const whole = cutTo !== null && cutTo.id === document.id && cutTo.width === width && cutTo.height === height && cutTo.ratio === ratio;
+  return whole ? { x: 0, y: 0, w: width, h: height } : centeredRectForRatio(ratio, document);
 }
 
 /**
