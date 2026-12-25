@@ -138,6 +138,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   // The Add adjustment list shows plain names until they are stored.
   'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
+  'menu-rare-filter-gallery': ['src/ui/dialogs/FilterGallery.tsx', 'src/ui/dialogs/filterGalleryPictures.ts'],
   // The font button shows its font without them.
   'menu-rare-fonts': ['src/lib/shell/fontCatalogList.ts', 'src/lib/shell/fontShelf.ts', 'src/ui/panels/FontList.tsx', 'src/ui/panels/adjust/textPreviewFrame.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
@@ -346,7 +347,6 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/lib/platform/imageSizeLimitCopy.ts',
   'src/lib/platform/recoveryResourcePoolSize.ts',
   'src/lib/shell/runProgressTitle.ts',
-  'src/tools/paint/spotHeal.ts',
   'src/ui/automation/shared/EditorCommandRegistry.tsx',
 ] as const;
 
@@ -470,7 +470,11 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/pictureRest.ts',
   'src/lib/shell/photoKeyboard.ts',
   'src/lib/shell/toolOptionControls.ts',
+  'src/lib/text/fontPresence.ts',
   'src/model/Histogram.ts',
+  'src/tools/paint/brush.ts',
+  'src/tools/paint/quickMaskStroke.ts',
+  'src/tools/paint/spotHeal.ts',
   'src/ui/projects/projectImportResultCopy.ts',
 ] as const);
 
@@ -635,7 +639,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/toolSizeLimits.ts',
   'src/lib/shell/viewportZoom.ts',
   'src/lib/shell/viewportZoomNavigation.ts',
-  'src/lib/text/fontPresence.ts',
   'src/lib/text/pointTextSourcePlan.ts',
   'src/lib/text/readableText.ts',
   'src/lib/text/text.ts',
@@ -708,10 +711,9 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/textSourceHistory.ts',
   'src/state/textStateHelpers.ts',
   'src/state/textStyleLayer.ts',
-  'src/tools/paint/brush.ts',
   'src/tools/paint/brushTip.ts',
   'src/tools/paint/gradient.ts',
-  'src/tools/paint/quickMaskStroke.ts',
+  'src/tools/paint/strokeSelectionClip.ts',
   'src/tools/select/wandPreviewScheduler.ts',
   'src/ui/canvas/CanvasActionsContext.tsx',
   'src/ui/canvas/overlay/canvasCornerSeats.ts',
