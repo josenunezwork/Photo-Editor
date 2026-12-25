@@ -1,10 +1,16 @@
 import type { KeyboardEvent } from 'react';
 
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { clsx } from 'clsx';
+
+import { rememberBrushTip, ROUND_TIP_ID } from '@/lib/recent/recentBrushTips';
 import { HEAL_HARDNESS_MAX, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
 import { toolSliderMeta } from '@/lib/shell/toolOptionControls';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
 import { toolHasFamily, type ToolId } from '@/model/toolRegistry';
 import { useEditorStore } from '@/state/editorStore';
+import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
+import { BrushDabPreview } from '@/ui/layout/BrushStrokePreview';
 import { ScrubValue } from '@/ui/primitives/ScrubValue';
 import { Slider } from '@/ui/primitives/Slider';
 import type { SliderKind } from '@/ui/primitives/sliderArt';
@@ -36,6 +42,36 @@ function BrushRow({ ariaLabel, defaultValue, eased = false, kind, label, max, mi
   );
 }
 
+interface TipChoice { readonly id: string; readonly name: string; readonly tip?: BrushTip; readonly hardness?: number }
+
+/** The round brush at its two ends, then the shaped tips: one press at the pointer, and the menu is gone. */
+function TipRow({ tool }: { tool: 'brush' | 'eraser' }) {
+  const options = useEditorStore((state) => state.toolOptions);
+  const update = useEditorStore((state) => state.updateToolOptions);
+  const imported = useEditorStore((state) => state.decodedBrushTips);
+  const tipId = tool === 'eraser' ? options.eraserTipId : options.brushTipId;
+  const choices: TipChoice[] = [
+    { id: 'soft', name: 'Soft Round', hardness: 0 },
+    { id: 'hard', name: 'Hard Round', hardness: 100 },
+    ...[...getStarterBrushTips(), ...Object.values(imported)].map((tip) => ({ id: tip.id, name: tip.name, tip })),
+  ];
+  const current = tipId ?? choices.find((choice) => choice.hardness === options.brushHardness)?.id ?? '';
+  return (
+    <DropdownMenu.RadioGroup aria-label="Brush tip" className="flex flex-wrap gap-1 px-2 py-1" value={current}>
+      {choices.map(({ hardness, id, name, tip }) => (
+        <DropdownMenu.RadioItem aria-label={name} className={clsx('cursor-default rounded p-0.5 outline-none data-[highlighted]:bg-hover', id === current && 'ring-1 ring-accent')} key={id}
+          onSelect={() => {
+            const next = tip ? tip.id : null;
+            rememberBrushTip(next ?? ROUND_TIP_ID);
+            update({ ...(tool === 'eraser' ? { eraserTipId: next } : { brushTipId: next }), ...(hardness === undefined ? {} : { brushHardness: hardness }) });
+          }} textValue={name} title={name} value={id}>
+          <BrushDabPreview angle={0} color={null} diameter={24} edge={30} followsStroke={false} hardness={hardness ?? 100} spacing={10} {...(tip ? { tip } : {})} />
+        </DropdownMenu.RadioItem>
+      ))}
+    </DropdownMenu.RadioGroup>
+  );
+}
+
 /** Size and hardness where the pointer is, as a right-click with a brush gives in Photoshop. The photo's own rows follow below. */
 export function PhotoMenuBrush({ tool }: { tool: ToolId }) {
   const options = useEditorStore((state) => state.toolOptions);
@@ -50,7 +86,7 @@ export function PhotoMenuBrush({ tool }: { tool: ToolId }) {
   const { ariaLabel: hardnessName, defaultValue: hardnessDefault, label: hardnessLabel } = toolSliderMeta('brush-hardness');
   // Automatic healing keeps its own soft edge, and the options row shows no slider for it either.
   const hasHardness = brushHasHardness(tool, options) && !(heals && automatic);
-  return (
+  return (<>
     <div onKeyDown={keepFromMenu}>
       <BrushRow ariaLabel={sizeName} eased kind="size" label={sizeLabel} {...size} {...(own ? {} : { defaultValue: sizeDefault })} unit=" px"
         onChange={(value) => update(own ? { [own.option]: value } : { brushSize: value })} />
@@ -60,5 +96,6 @@ export function PhotoMenuBrush({ tool }: { tool: ToolId }) {
           value={heals ? healEffectiveHardness(options.healHardness) : options.brushHardness} />
       ) : null}
     </div>
-  );
+    {tool === 'brush' || tool === 'eraser' ? <TipRow tool={tool} /> : null}
+  </>);
 }
