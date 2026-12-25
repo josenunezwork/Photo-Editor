@@ -222,4 +222,22 @@ describe('mendOutline', () => {
     white.rgba.forEach((v, i) => { if (v > 160) white.rgba[i] = 252; });
     for (const source of [photo(false), photo(true), white]) expect(mendOutline(source, mask, [255, 255, 255])).toMatchObject({ mask, held: null });
   });
+
+  it('keeps a good outline a pixel off on a dark cloth, and a highlight that runs out to the edge', () => {
+    // Drawn on a model's coarser grid, an outline sits a pixel off here and there; on a small dark product that was held.
+    const dark = new Uint8Array(400 * 320 * 4), given = new Uint8Array(400 * 320), inside = (x: number, y: number) => ((x - 200) / 90) ** 2 + ((y - 160) / 110) ** 2 <= 1;
+    // A red block with a pale band across it, on a pink sheet: the band is no old backdrop.
+    const red = photo(false), mask = product();
+    for (let i = 0; i < given.length; i += 1) {
+      const x = i % 400, y = (i - x) / 400, cloth = ((x >> 3) + (y >> 3)) % 2 ? 50 : 30;
+      dark.set(inside(x, y) ? [12, 12, 14, 255] : [cloth, cloth - 4, cloth + 6, 255], i * 4);
+      given[i] = inside(x, y + 1) ? 255 : 0;
+    }
+    for (let i = 0; i < W * H; i += 1) {
+      const x = i % W, y = (i - x) / W, grain = (x * 7 + y * 13) % 5;
+      red.rgba.set(mask[i] ? y >= 140 && y < 148 ? [226 + grain, 158, 166, 255] : [200 + grain, 20, 30, 255] : [240, 186 + grain, 198, 255], i * 4);
+    }
+    const small = mendOutline({ width: 400, height: 320, rgba: dark }, given, [255, 255, 255])!, block = mendOutline(red, mask, [255, 255, 255])!;
+    expect([small.held, small.mask === given, block.held, block.mask === mask]).toEqual([null, true, null, true]);
+  });
 });
