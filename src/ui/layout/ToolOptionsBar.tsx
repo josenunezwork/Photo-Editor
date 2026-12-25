@@ -6,7 +6,7 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { createContext, Fragment, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeftRight, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Upload } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeftRight, Bold, Check, ChevronDown, Copy, Italic, Plus, RotateCcw, Upload } from 'lucide-react';
 import { NewLayer } from '@/ui/icons/glyphs/layer';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
@@ -28,7 +28,7 @@ import { DEFAULT_GRADIENT_STOPS, normalizeGradientStops, sampleGradientStops } f
 import { GRADIENT_PRESETS, instantiateGradientPreset } from '@/tools/paint/gradientPresets';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
-import { MAX_CUSTOM_BRUSH_TIPS } from '@/lib/shell/brushTipLibrary';
+import { MAX_CUSTOM_BRUSH_TIPS, type StoredBrushTip } from '@/lib/shell/brushTipLibrary';
 import { decodeBrushTipPngFile, decodeStoredBrushTip } from '@/lib/shell/brushTipImages';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
@@ -120,7 +120,8 @@ import type { SliderKind } from '@/ui/primitives/sliderArt';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolIcons } from './Toolbar';
-import { BrushStrokePreview } from './BrushStrokePreview';
+import { BrushDabPreview, BrushStrokePreview } from './BrushStrokePreview';
+import { loadRecentBrushTips, recentTipsFirst, rememberBrushTip, ROUND_TIP_ID } from '@/lib/recent/recentBrushTips';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
@@ -2253,12 +2254,6 @@ function textAlignIcon(align: TextContent['align']): ReactNode {
 
 // ── 5. Brush Tip Library ───────────────────────────────────────────────────────
 
-/** The round tip at its real softness, so the picker shows what Hardness does. */
-function RoundTipThumbnail({ hardness, size }: { hardness: number; size: string }) {
-  const core = Math.min(98, Math.max(0, hardness)).toString();
-  return <span aria-hidden="true" className={'block rounded-full ' + size} style={{ backgroundImage: `radial-gradient(closest-side, #ececf0 ${core}%, transparent)` }} />;
-}
-
 function BrushTipThumbnail({ dataUrl, size = 'h-8 w-8', tip }: { dataUrl?: string; size?: string; tip?: BrushTip }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -2302,6 +2297,10 @@ function BrushTipPicker({
   const tipSelectionIntentRef = useRef(0);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
+  // Read as the list opens, so the rows never move under the pointer.
+  const [recentTips, setRecentTips] = useState<readonly string[]>([]);
+  const zoom = useEditorStore((state) => (listOpen ? state.viewport.zoom : 1));
+  const foreground = useEditorStore(paintForegroundColor);
   const starters = getStarterBrushTips();
   const activeId = activeTool === 'eraser' ? options.eraserTipId : options.brushTipId;
   const angle = activeTool === 'eraser' ? options.eraserTipAngle : options.brushTipAngle;
@@ -2409,26 +2408,43 @@ function BrushTipPicker({
   // A pick closes the list: it hangs over the photo, and the next press there should paint.
   const pickTip = (id: string | null) => {
     setListOpen(false);
+    rememberBrushTip(id ?? ROUND_TIP_ID);
     void selectTip(id);
   };
-  const strokeLook = { hardness: options.brushHardness, spacing: options.brushSpacing, angle, followsStroke: followsDirection };
+  const strokeLook = { color: activeTool === 'eraser' ? null : foreground, hardness: options.brushHardness, spacing: options.brushSpacing };
+  const turn = { angle, followsStroke: followsDirection };
+  const still = { angle: 0, followsStroke: false };
+  const rows: { id: string; name: string; tip?: BrushTip; stored?: StoredBrushTip }[] = recentTipsFirst([
+    { id: ROUND_TIP_ID, name: 'Round' },
+    ...starters.map((tip) => ({ id: tip.id, name: tip.name, tip })),
+    ...customTips.map((stored) => ({ id: stored.id, name: stored.name, stored, ...(decodedTips[stored.id] ? { tip: decodedTips[stored.id]! } : {}) })),
+  ], recentTips);
 
   return (
     <>
-      <Popover.Root onOpenChange={setListOpen} open={listOpen}>
+      <Popover.Root onOpenChange={(open) => {
+        if (open) setRecentTips(loadRecentBrushTips());
+        setListOpen(open);
+      }} open={listOpen}>
+        <Tooltip content={toolOptionsBarCopy.brushTipTrigger(activeName)} side="bottom">
         <Popover.Trigger asChild>
           <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[116px] items-center gap-2 rounded bg-button-fill pl-1 pr-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
-            <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
-              {activeId === null
-                ? <RoundTipThumbnail hardness={options.brushHardness} size="h-3.5 w-3.5" />
-                : <BrushTipThumbnail dataUrl={activeStored?.dataUrl} size="h-4 w-4" tip={activeTip} />}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-left">{activeName}</span>
+            {activeId === null || activeTip ? (
+              <span className="flex min-w-0 flex-1">
+                <BrushStrokePreview {...strokeLook} {...(activeTip ? { ...turn, tip: activeTip } : still)} diameter={9} height={20} width={80} />
+              </span>
+            ) : (
+              <>
+                <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas"><BrushTipThumbnail dataUrl={activeStored?.dataUrl} size="h-4 w-4" /></span>
+                <span className="min-w-0 flex-1 truncate text-left">{activeName}</span>
+              </>
+            )}
             <ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
           </button>
         </Popover.Trigger>
+        </Tooltip>
         <Popover.Portal>
-          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[286px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'} collisionPadding={8} sideOffset={6} onOpenAutoFocus={(event) => {
+          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[360px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'} collisionPadding={8} sideOffset={6} onOpenAutoFocus={(event) => {
             // Open on the tip in use, scrolled into view, so the arrows start from it.
             const current = tipListRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
             if (!current) return;
@@ -2437,37 +2453,36 @@ function BrushTipPicker({
           }}>
             <div className="mb-2 flex items-center justify-between px-1">
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
-              {customTips.length > 0 ? <span className="numeric text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</span> : null}
+              <span className="numeric text-[11px] text-secondary">{toolOptionsBarCopy.brushTipSize(options.brushSize)}</span>
             </div>
-            <div className="max-h-72 space-y-1 overflow-y-auto pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
-              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => pickTip(null)} ref={roundTipRef} type="button">
-                <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><RoundTipThumbnail hardness={options.brushHardness} size="h-6 w-6" /></span>
-                <span className="flex-1">Round</span>
-                <BrushStrokePreview {...strokeLook} angle={0} followsStroke={false} />
-              </button>
-              {starters.map((tip) => (
-                <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === tip.id ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} key={tip.id} onClick={() => pickTip(tip.id)} type="button">
-                  <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><BrushTipThumbnail tip={tip} /></span>
-                  <span className="min-w-0 flex-1 truncate">{tip.name}</span>
-                  <BrushStrokePreview {...strokeLook} tip={tip} />
-                </button>
-              ))}
-              {customTips.map((stored) => (
-                <div className={clsx('flex items-center rounded pr-1 transition-colors duration-150 ease-pro hover:bg-hover', activeId === stored.id && POPOVER_ACTIVE_ROW_CLASS)} key={stored.id}>
-                  <button aria-pressed={activeId === stored.id} className={clsx('focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[12px]', activeId === stored.id ? 'text-primary' : 'text-secondary')} onClick={() => pickTip(stored.id)} type="button">
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
-                    <span className="min-w-0 flex-1 truncate">{stored.name}</span>
-                    {decodedTips[stored.id] ? <BrushStrokePreview {...strokeLook} tip={decodedTips[stored.id]} /> : null}
-                  </button>
-                  <Tooltip content={'Delete brush tip “' + stored.name + '”'} side="top">
-                    <button aria-label={'Delete brush tip “' + stored.name + '”'} className="btn btn-ghost btn-danger-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
-                  </Tooltip>
-                </div>
-              ))}
+            <div className="max-h-80 space-y-1 overflow-y-auto pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
+              {rows.map(({ id, name, stored, tip }) => {
+                const round = id === ROUND_TIP_ID;
+                const active = round ? activeId === null : activeId === id;
+                const look = { ...strokeLook, ...(tip ? { ...turn, tip } : still) };
+                return (
+                  <div className={clsx('flex items-center rounded transition-colors duration-150 ease-pro hover:bg-hover', stored && 'pr-1', active && POPOVER_ACTIVE_ROW_CLASS)} key={id}>
+                    <button aria-label={name} aria-pressed={active} className={clsx('focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 text-left text-[12px]', active ? 'text-primary' : 'text-secondary')} onClick={() => pickTip(round ? null : id)} ref={round ? roundTipRef : undefined} type="button">
+                      {round || tip
+                        ? <BrushDabPreview {...look} diameter={options.brushSize * zoom} edge={44} />
+                        : <span className="grid h-11 w-11 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored?.dataUrl} /></span>}
+                      <span className="min-w-0 flex-1 truncate">{name}</span>
+                      {active ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> : null}
+                      {round || tip ? <BrushStrokePreview {...look} diameter={22} height={44} width={stored ? 128 : 160} /> : null}
+                    </button>
+                    {stored ? (
+                      <Tooltip content={'Delete brush tip “' + stored.name + '”'} side="top">
+                        <button aria-label={'Delete brush tip “' + stored.name + '”'} className="btn btn-ghost btn-danger-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                      </Tooltip>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
             <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className={POPOVER_QUIET_BUTTON_CLASS + ' mt-2 h-7 w-full justify-center gap-1.5'} disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
               <Upload aria-hidden="true" className="h-3.5 w-3.5" /> Import Tip…
             </button>
+            {customTips.length > 0 && !brushTipLibraryFull ? <p className="numeric mt-1 text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</p> : null}
             {brushTipLibraryFull ? <p className="mt-1 text-[11px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
             <input accept="image/png,.png" aria-label="Import brush tip PNG" className="hidden" onChange={(event) => void importTip(event)} ref={fileInput} type="file" />
           </Popover.Content>
