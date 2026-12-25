@@ -163,6 +163,28 @@ describe('layers drawn smaller than their pixels', () => {
     expect(result).toEqual({ steps: [], inside: 255, filled: 255, join: 0, kept: 0, overlay: true, earlier: [0, 255] });
   }, 60_000);
 
+  it('mixes no buffer it has not drawn into the rim of a clipping base with an overlay', async () => {
+    const result = await run<{ off: number; reds: number; error: number }>(`
+      const W = 160, H = 140, solid = (id, w, h, rgb) => renderer.uploadPixelsToLayer(id, w, h, Uint8Array.from({ length: w * h * 4 }, (_, i) => i % 4 === 3 ? 255 : rgb[i % 4]));
+      solid('dark', W, H, [0, 0, 0]); solid('card', 100, 80, [255, 255, 255]); solid('clipped', 30, H, [0, 0, 255]);
+      const raster = (id, width, height, part) => ({ ...layers.createRasterLayer({ id, name: id, width, height }), ...part });
+      const red = { ...layers.createLayerStyle('color-overlay'), params: { color: '#ff0000', opacity: 1 } };
+      let revision = 0;
+      const drawn = () => read({ ...docs.createDocument({ id: 'd', name: 'D', width: W, height: H, layers: [raster('dark', W, H),
+        raster('card', 100, 80, { rotation: 0.3, offset: { x: 30, y: 30 }, styles: [red] }), raster('clipped', 30, H, { clipToBelow: true, offset: { x: 60, y: 0 } })] }), revision: revision += 1 });
+      const plain = drawn(), { gl, pool } = renderer, acquire = pool.acquire.bind(pool);
+      pool.acquire = (...size) => {
+        const buffer = acquire(...size), bound = gl.getParameter(gl.FRAMEBUFFER_BINDING), viewport = gl.getParameter(gl.VIEWPORT);
+        buffer.bind(); gl.clearColor(1, 0, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bound); gl.viewport(...viewport);
+        return buffer;
+      };
+      renderer.invalidate();
+      return { off: worst(plain, drawn()), reds: new Set(plain.filter((_, i) => i % 4 === 0)).size, error: gl.getError() };`);
+    expect(result).toEqual({ off: 0, reds: expect.any(Number), error: 0 });
+    expect(result.reds).toBeGreaterThan(40);
+  }, 60_000);
+
   it('stays inside its memory limit with many large placed layers, at no cost to the picture', async () => {
     const result = await run<{ bytes: number[]; off: number; all: number }>(`
       // A machine with a quarter of a gigabyte, where the limit is 32 MB however large the photos are: a software

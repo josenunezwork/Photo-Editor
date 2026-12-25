@@ -258,7 +258,7 @@ turned as one) each pixel there goes to one of them, as before. A layer's rim th
 A picture made of several draws would show each one through the next at the rim: white paper around a red overlay or
 around a photo clipped to it. `RimPainter` draws such a picture with the rim's pixels filled and fades it once. A clipping
 run without styles, and a layer closed by an opaque outside stroke, need no more drawing than before. Other styles over
-the layer cost one more pass, and a clipping base with styles is drawn twice.
+the layer cost one more pass, and a clipping base with a shadow, a glow or a stroke past its rim is drawn twice.
 
 `readEarlierCompositePixelsSrgb` draws the stepped rim again for a document with a turned layer, and the sampling from
 before 2026-12-16 for one without.

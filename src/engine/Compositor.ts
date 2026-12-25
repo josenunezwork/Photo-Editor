@@ -7269,7 +7269,7 @@ export class Compositor {
     const styled = variant === 'full' && this.hasActiveStyles(baseLayer);
     const draw = (into: Framebuffer) => this.drawClippingRunInto(backdrop, into, baseLayer, clippedLayers, document, variant, styled, existingParentById);
     // The clipped layers lie on the base's stroke too, so an opaque one leaves no rim to fade.
-    return styled && !closingStroke(baseLayer) ? this.rims.paintBothSides(null, target, this.effectRoom(baseLayer, document, variant)?.layer ?? baseLayer, document, draw) : draw(target);
+    return styled && !closingStroke(baseLayer) ? this.rims.paintBothSides(backdrop, target, this.effectRoom(baseLayer, document, variant)?.layer ?? baseLayer, document, draw) : draw(target);
   }
 
   private drawClippingRunInto(

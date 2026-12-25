@@ -1255,6 +1255,7 @@ export class LayerStyleRenderer {
         style.type === 'color-overlay' ||
         style.type === 'gradient-overlay',
     );
+    if (withoutLayer && above.length === 0) return false;
     const exactSpatialOps = context?.exactSpatialOps ?? (this.ops.isExactSpatialOps?.() ?? false);
     const baseKey = this.buildLayerBaseKey(layer, effected, document, context);
     const directToTarget = layer.opacity >= 1;

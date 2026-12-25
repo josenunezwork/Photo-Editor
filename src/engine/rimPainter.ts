@@ -131,25 +131,29 @@ export class RimPainter {
     if (this.sideOf(layer.id) || styles.every(isStyleBelowLayer) || !this.uniforms(layer, document)) return paint(target);
     const closedBy = closingStroke(layer);
     if (closedBy) return this.during({ layerId: layer.id, at: 'inside', closedBy }, () => paint(target));
-    return this.paintBothSides(styles.some(isStyleBeyondRim) ? null : base, target, layer, document, paint);
+    return this.paintBothSides(base, target, layer, document, paint);
   }
 
-  /** `paint` draws the whole picture `layer` is the shape of; `without` is that picture without the layer, if it exists already. */
-  paintBothSides(without: Framebuffer | null, target: Framebuffer, layer: Layer, document: Document, paint: (into: Framebuffer) => boolean): boolean {
+  /**
+   * `paint` draws over `base` the whole picture `layer` is the shape of, and answers false when it wrote nothing: a pooled
+   * buffer then still holds an earlier picture. Without a style beyond the rim, the picture outside it is `base` itself.
+   */
+  paintBothSides(base: Framebuffer, target: Framebuffer, layer: Layer, document: Document, paint: (into: Framebuffer) => boolean): boolean {
     if (!this.uniforms(layer, document)) return paint(target);
     const inside = this.pool.acquire(document.width, document.height);
     let outside = null as Framebuffer | null;
     try {
       if (!this.during({ layerId: layer.id, at: 'inside' }, () => paint(inside))) return false;
-      if (!without) {
+      let without = base;
+      if (layer.styles.some((style) => style.enabled && isStyleBeyondRim(style))) {
         const drawn = outside = this.pool.acquire(document.width, document.height);
-        this.during({ layerId: layer.id, at: 'outside' }, () => paint(drawn));
+        if (this.during({ layerId: layer.id, at: 'outside' }, () => paint(drawn))) without = drawn;
       }
       const program = this.mixProgram ??= new Program(this.gl, fullscreenVertexShader, rimMixFragmentShader);
       target.bind();
       program.use();
       inside.texture.bind(0);
-      (without ?? outside!).texture.bind(1);
+      without.texture.bind(1);
       program.setUniform('uInside', { kind: 'sampler2D', value: 0 });
       program.setUniform('uOutside', { kind: 'sampler2D', value: 1 });
       this.send(program, layer, document);
