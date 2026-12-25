@@ -6,9 +6,9 @@ import type { Selection } from '@/model/Selection';
  * Which pixels of a layer sample grid the selection covers (1 = at least half
  * covered). `toDocument` maps sample-grid coordinates to document space;
  * `bottomUp` reads rows in WebGL readback order (row 0 is the bottom of the
- * layer). Returns null, meaning the whole layer, when no sample centre lands in
- * the selection: a selection thinner than the sample spacing would otherwise
- * leave nothing to measure.
+ * layer). A selection without data covers all of its width and height. Returns
+ * null, meaning the whole layer, when no sample centre lands in the selection: a
+ * selection thinner than the sample spacing would otherwise leave nothing to measure.
  */
 export function selectionSampleWeights(
   selection: Selection,
@@ -18,6 +18,7 @@ export function selectionSampleWeights(
   bottomUp = false,
 ): Uint8Array | null {
   let selected = 0;
+  const everywhere = selection.data.length === 0;
   const weights = new Uint8Array(width * height);
   const point = { x: 0, y: 0 };
   for (let row = 0; row < height; row += 1) {
@@ -27,7 +28,7 @@ export function selectionSampleWeights(
       const ix = Math.floor(point.x);
       const iy = Math.floor(point.y);
       if (ix < 0 || iy < 0 || ix >= selection.width || iy >= selection.height) continue;
-      const coverage = selection.data[iy * selection.width + ix] ?? 0;
+      const coverage = everywhere ? 1 : selection.data[iy * selection.width + ix] ?? 0;
       if (coverage >= 0.5) {
         weights[row * width + x] = 1;
         selected += 1;

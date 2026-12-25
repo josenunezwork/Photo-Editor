@@ -32,8 +32,8 @@ These run on your computer; nothing is sent anywhere. The first time takes a mom
 3. Use the bar on the photo: **Cut Out** hides the rest behind a mask, so nothing is lost.
 
 **Select ▸ Sky…** is a rough guess along the top of the photo, so look at its edge before you use it. Raise **Strictness**
-there when too much is taken. **Select Object…** marks a thing you click or draw a box around, but only with the optional
-[local image engine](general-image-editing.md).
+there when too much is taken. Some versions of the app also have **Select Object…**, which marks a thing you click or draw a
+box around. It needs an extra model that has to be set up first; **Quick Selection** works without.
 
 Subject works best on one clear thing against a different background. On glass, thin wires, or hair of the same color as
 what is behind it, finish by hand.

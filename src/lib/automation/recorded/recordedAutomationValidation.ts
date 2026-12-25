@@ -29,6 +29,7 @@ import {
   isAutomationMintedStepType,
   validateAutomationRecipe,
 } from '@/lib/automation/recipe/recipeValidation';
+import { MAX_STRAIGHTEN } from '@/tools/cropGeometry';
 import {
   RECORDED_AUTOMATION_LIMITS as LIMITS,
   RECORDED_AUTOMATION_SCHEMA,
@@ -39,6 +40,7 @@ import {
   type RecordedBindingV1,
   type RecordedCompiledV1,
   type RecordedConstraintV1,
+  type RecordedCropV1,
   type RecordedDocumentStepV1,
   type RecordedFindQueryV1,
   type RecordedReferenceV1,
@@ -90,6 +92,7 @@ const BINDINGS_FOR_KIND: Readonly<Record<RecordedStepKindV1, ReadonlySet<Recorde
   'role-layer': new Set(['role', 'relative-box', 'literal']),
   reframe: new Set(['frame', 'relative-box', 'literal']),
   document: new Set(['anchor', 'relative-box', 'literal']),
+  crop: new Set(['literal']),
 };
 
 class Refusal extends Error {}
@@ -250,6 +253,23 @@ function parseDocumentLiteral(value: unknown, path: string, producer: RecordedSt
   return cloned;
 }
 
+function parseCropLiteral(value: unknown, path: string): RecordedCropV1 {
+  const rec = exact(value, path, ['x', 'y', 'width', 'height', 'of'], ['angle']);
+  const of = exact(rec.of, path + '.of', ['width', 'height']);
+  const photo = {
+    width: int(of.width, path + '.of.width', 1, ROLE_PROGRAM_LIMITS.maxDimension),
+    height: int(of.height, path + '.of.height', 1, ROLE_PROGRAM_LIMITS.maxDimension),
+  };
+  const x = int(rec.x, path + '.x', 0, photo.width - 1), y = int(rec.y, path + '.y', 0, photo.height - 1);
+  return {
+    x, y,
+    width: int(rec.width, path + '.width', 1, photo.width - x),
+    height: int(rec.height, path + '.height', 1, photo.height - y),
+    ...(rec.angle !== undefined ? { angle: finite(rec.angle, path + '.angle', -MAX_STRAIGHTEN, MAX_STRAIGHTEN) } : {}),
+    of: photo,
+  };
+}
+
 // ── Bindings ────────────────────────────────────────────────────────────
 
 function parseReference(value: unknown, path: string): RecordedReferenceV1 {
@@ -325,7 +345,7 @@ function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV
   const from = exact(rec.from, path + '.from', ['historyIndex', 'producer']);
   if (typeof from.producer !== 'string' || !PRODUCER_SET.has(from.producer)) refuse(path + '.from.producer', 'is not a known recorder.');
   const producer = from.producer as RecordedStepProducerV1;
-  const kind = oneOf(rec.kind, path + '.kind', ['role-layer', 'reframe', 'document'] as const);
+  const kind = oneOf(rec.kind, path + '.kind', ['role-layer', 'reframe', 'document', 'crop'] as const);
   const base = {
     id: id(rec.id, path + '.id'),
     say: text(rec.say, path + '.say', LIMITS.maxSayChars),
@@ -340,6 +360,7 @@ function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV
     case 'role-layer': return { ...base, kind, literal: parseRoleLayerLiteral(rec.literal, path + '.literal') };
     case 'reframe': return { ...base, kind, literal: parseReframeLiteral(rec.literal, path + '.literal') };
     case 'document': return { ...base, kind, literal: parseDocumentLiteral(rec.literal, path + '.literal', producer, mode) };
+    case 'crop': return { ...base, kind, literal: parseCropLiteral(rec.literal, path + '.literal') };
   }
 }
 

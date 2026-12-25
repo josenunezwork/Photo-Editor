@@ -537,7 +537,7 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(red.status).toBe(1);
     expect(red.stdout).toContain('one at a time');
     expect(red.stdout).toContain('unit=unproven');
-  }, 120_000);
+  }, 180_000);
 });
 
 describe('the production build and the checks that read it', () => {
@@ -557,7 +557,7 @@ describe('the production build and the checks that read it', () => {
     const run = gateCli([], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
     expect(run.stdout, run.stderr).toContain('GATE_RESULT=GREEN');
     expect(run.stdout).not.toMatch(/=== (?:build|privacy-inspection|bundle-budget|chunk-evaluation)\b/);
-  }, 120_000);
+  }, 180_000);
 });
 
 describe('the agentic chunk step', () => {
@@ -574,7 +574,7 @@ describe('the agentic chunk step', () => {
     const other = gateCli([], 'exit 0', cyclic, undefined, { changedPath: 'docs/example.md' });
     expect(other.status, other.stdout).toBe(0);
     expect(other.stdout).not.toContain('=== agentic:');
-  }, 120_000);
+  }, 180_000);
 });
 
 describe('the desktop step', () => {
@@ -598,14 +598,14 @@ describe('the desktop step', () => {
     const skipped = gateCli([], 'exit 0', 'if [ "$1" = tsc ]; then exit 3; fi', undefined, { changedPath: 'docs/example.md' });
     expect(skipped.status, skipped.stdout).toBe(0);
     expect(skipped.stdout).not.toContain('=== desktop:');
-  }, 120_000);
+  }, 180_000);
 
   it('a full gate without desktop dependencies is red with the hint, never silent', () => {
     const red = gateCli(['--full'], 'exit 0', 'echo ok', undefined, { desktopDeps: false });
     expect(red.status).toBe(1);
     expect(red.stdout).toContain('GATE_RESULT=RED:desktop:deps');
     expect(`${red.stdout}${red.stderr}`).toContain(DESKTOP_INSTALL_HINT);
-  }, 120_000);
+  }, 180_000);
 });
 
 it('a failing privacy inspection of either artifact turns the landing red', () => {
@@ -616,4 +616,4 @@ it('a failing privacy inspection of either artifact turns the landing red', () =
   const agentic = gateCli([], 'exit 0', leak('"$GIMPSHOP_PRIVACY_DIST" = .tmp/gate-agentic'), undefined, { changedPath: 'src/lib/security/cspPolicy.ts' });
   expect(agentic.status).toBe(1);
   expect(agentic.stdout).toContain('GATE_RESULT=RED:agentic:privacy-inspection scope');
-}, 120_000);
+}, 180_000);

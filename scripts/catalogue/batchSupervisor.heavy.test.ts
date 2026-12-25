@@ -65,7 +65,7 @@ it('takes EPERM from killing a worker that has just exited as gone, not as a fai
     await worker.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+}, 180_000);
 
 it('shuts a worker down on exit, not on a close event Node never sends after disconnect', async () => {
   await mkdir('.tmp', { recursive: true });
@@ -91,7 +91,7 @@ it('shuts a worker down on exit, not on a close event Node never sends after dis
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+}, 180_000);
 
 describe('batchSupervisor.disconnect', () => {
 // Synthetic workers only. 'hang' drops its IPC channel mid-photo and stays alive (a timer keeps it running), so neither
@@ -140,7 +140,7 @@ it('10 disconnect-and-stay-alive rounds: 0 hangs', async () => {
     for (let round = 1; round <= 10; round++) await hangRound(worker, round);
     expect(worker.deathCount).toBe(10);
   } finally { await worker.close(); }
-}, 60_000);
+}, 180_000);
 
 /** Logs every photo it is sent, then: 'poison*' ends the worker, 'flaky*' loses its channel once, anything else answers. */
 const LOSSY_WORKER = `
@@ -172,7 +172,7 @@ it('retries a lost photo on a fresh worker, sets a poison photo aside, and stops
       'flaky-1', 'flaky-1', ...Array<string>(3).fill('poison-1'), 'ok-1', ...Array<string>(3).fill('poison-2'), ...Array<string>(3).fill('poison-3'),
     ]);
   } finally { await worker.close(); }
-}, 60_000);
+}, 180_000);
 });
 
 describe('batchSupervisor.exit', () => {
@@ -242,7 +242,7 @@ it.each(['crash', 'hang'])('leaves no browser behind a worker lost to a %s', asy
   const pid = Number(await readFile(pidFile, 'utf8'));
   grandchildren.push(pid);
   await expect.poll(() => { try { process.kill(pid, 0); return 'running'; } catch { return 'gone'; } }).toBe('gone');
-}, 20_000);
+}, 180_000);
 
 it('settles a normal close() once and keeps a result sent just before the worker exits', async () => {
   const worker = new PersistentPhotoWorker<Work, { photo: string; pid: number }>('test-photo', 10_000, join(root, 'worker.mjs'));
@@ -259,7 +259,7 @@ it('settles a normal close() once and keeps a result sent just before the worker
     // exit and close both fired for every worker; each death counted once.
     expect(worker.deathCount).toBe(11);
   } finally { await worker.close(); }
-}, 30_000);
+}, 180_000);
 
 it('10 synthetic disconnect-then-die rounds: 0 hangs', async () => {
   const worker = new PersistentPhotoWorker<Work, { photo: string; pid: number }>('test-photo', 10_000, join(root, 'worker.mjs'));
@@ -267,5 +267,5 @@ it('10 synthetic disconnect-then-die rounds: 0 hangs', async () => {
     for (let round = 1; round <= 10; round++) await orphanRound(worker, round);
     expect(worker.deathCount).toBe(10);
   } finally { await worker.close(); }
-}, 60_000);
+}, 180_000);
 });

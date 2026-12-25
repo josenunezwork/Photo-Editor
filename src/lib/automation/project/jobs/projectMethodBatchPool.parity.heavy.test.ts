@@ -87,7 +87,7 @@ it.each([
   const undone = await undoProjectMethodResults(claim.job.id, kept, ports);
   expect(undone.results.map(row => row.outcome)).toEqual(kept.map(() => 'undone'));
   expect(s.project.documents).toEqual(before);
-}, 60_000);
+}, 180_000);
 
 async function stageReviewDraft() {
   const setup = await methodJobTestSetup(() => 1_000, false, [], { targetEdge: 720, sourceScale: 13 });
@@ -154,7 +154,7 @@ it('renders the review grid first and publishes exactly the serial candidate aft
     .toMatchObject({ state: 'kept', publication: { rasterPayloadDigest: expected.payloadDigest } });
   expect(await undoProjectMethodResult(draft.jobId, draft.ordinal, ports)).toBe('undone');
   expect(setup.project.documents[0]).toEqual(original);
-}, 20_000);
+}, 180_000);
 
 it.each(['foreground', 'review'] as const)('rejects a modified %s full candidate before the journal starts', async mode => {
   const { setup, plan, draft } = await stageReviewDraft();
@@ -179,4 +179,4 @@ it.each(['foreground', 'review'] as const)('rejects a modified %s full candidate
     expect(writeJournal).not.toHaveBeenCalled();
     expect(setup.publication.publish).not.toHaveBeenCalled();
   } finally { reviewRasters?.dispose(); }
-}, 20_000);
+}, 180_000);

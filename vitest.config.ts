@@ -72,7 +72,9 @@ export default defineConfig(withIsolatedSerialProjects({
     // its slowest path when v8 coverage instrumentation is active under the full
     // suite. Ordinary unit tests run in milliseconds, so this only ever matters
     // for that deliberately-heavy case; it never masks a genuinely hung test.
-    testTimeout: 30_000,
+    // The long tests get three minutes, here and in their own limits: a case that takes 30 s took over 60 on a Mac with
+    // many jobs, and a good change was called broken. The limit is there to end a test that hangs, not to measure speed.
+    testTimeout: process.env.HEAVY_TESTS === '1' ? 180_000 : 30_000,
     coverage: {
       provider: 'v8',
       reportsDirectory: './.artifacts/coverage',

@@ -13,7 +13,6 @@ import { recordedProjectRunHoldsV1 } from './recordedBatch';
 import type { RecordedEffectPainterV1, RecordedTextPainterV1 } from './recordedDocumentRender';
 import type { RecordedCompiledPlanV1 } from './recordedCompile';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
-import { recordedOnWholePhotoV1 } from './recordedWholePhoto';
 import type { RecordedReplayHoldV1 } from './recordedReplay';
 import type { RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { recordedJudgeFrameV1, recordedPeopleCheckNeededV1, recordedTryOnRenderV1, type RecordedPeopleCheckV1 } from './useRecordedReplayDraft';
@@ -48,9 +47,8 @@ export interface RecordedProjectRunOptionsV1 {
 
 interface PhotoResult { readonly row: RecordedProjectRunRowV1; readonly raster: RecordedProjectRasterV1 | null }
 
-async function runPhoto(plan: RecordedCompiledPlanV1, automation: RecordedAutomationV1, photoId: string, pixels: RecordedProjectPhotoV1, signal?: AbortSignal,
+async function runPhoto(compiled: RecordedCompiledPlanV1, automation: RecordedAutomationV1, photoId: string, pixels: RecordedProjectPhotoV1, signal?: AbortSignal,
   options: RecordedProjectRunOptionsV1 = {}): Promise<PhotoResult> {
-  const compiled = options.wholePhoto ? recordedOnWholePhotoV1(plan, pixels) : plan;
   // Try on's own render (facts, role tier, document steps on a detached copy), so the output equals its after picture.
   const sourceDigest = await recordedPixelDigestV1(pixels.width, pixels.height, pixels.data);
   signal?.throwIfAborted();
@@ -59,7 +57,7 @@ async function runPhoto(plan: RecordedCompiledPlanV1, automation: RecordedAutoma
   const judgeOn = recordedJudgeFrameV1(pixels);
   const { replay, after, roleTier, documentHolds } = await recordedTryOnRenderV1(automation, pixels,
     { compiled, sourceSha256: sourceDigest, ...(options.textPainter !== undefined ? { textPainter: options.textPainter } : {}), ...(signal ? { signal } : {}),
-      ...(options.effectPainter ? { effectPainter: options.effectPainter } : {}),
+      ...(options.effectPainter ? { effectPainter: options.effectPainter } : {}), ...(options.wholePhoto ? { wholePhoto: true } : {}),
       ...(judgeOn !== pixels ? { judgeOn } : {}),
       ...(pixels.peopleChecked !== undefined ? { peopleChecked: pixels.peopleChecked } : {}) });
   signal?.throwIfAborted();

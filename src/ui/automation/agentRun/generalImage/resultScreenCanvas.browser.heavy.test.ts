@@ -11,7 +11,7 @@ let host: Awaited<ReturnType<typeof startModuleBrowser>>;
 
 beforeAll(async () => {
   host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
-}, 120_000);
+}, 180_000);
 
 afterAll(async () => {
   await host?.close();

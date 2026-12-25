@@ -44,7 +44,7 @@ Nothing is told by color alone. A state that matters is also written in words.
 | Describe the change in words | ⌘/ opens [Ask](ask.md). It shows a draft; **Keep** applies it |
 
 **Not possible with the keyboard:** drawing freely with a brush, an eraser or a lasso. For cleaning a small spot, select it in numbers and
-use **Edit ▸ Content-Aware Fill**, or ask for it in Ask.
+use **Edit ▸ Content-Aware Fill**.
 
 ## What a screen reader hears
 
@@ -61,8 +61,8 @@ something is read wrongly, please open an issue in the project on GitHub.
 
 ## Is my picture easy to read?
 
-The **Contrast** line in the **Color** panel tells you whether text in the front color can be read on the back color, see
-[Color](color-management.md#the-color-panel). When you export for a website, write a description of the picture there; the
+**Contrast**, under **More** in the **Color** panel, tells you whether text in the front color can be read on the back color,
+see [Color](color-management.md#the-color-panel). When you export for a website, write a description of the picture there; the
 file itself carries none.
 
 ## If something does not work

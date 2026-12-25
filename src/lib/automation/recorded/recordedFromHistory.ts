@@ -32,6 +32,7 @@ import type { Command } from '@/state/history';
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedStepProducerV1, type RecordedStepV1 } from './recordedAutomationTypes';
 import { recordedNeedsEditorRendererV1 } from './recordedCompile';
+import { sayRecordedCropV1 } from './recordedCrop';
 import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
 
 export interface RecordedFromHistoryOptionsV1 {
@@ -143,7 +144,7 @@ function adjustmentAreaV1(command: Command, key: string | null, document: Docume
     layers.push(next);
     id = next.parentId;
   }
-  return { area: lookAreaV1(document ?? after, layer.id, entries, key!), layers };
+  return { area: lookAreaV1(document ?? after, layer.id, entries, key!, true), layers };
 }
 
 /** The layers whose opacity, blend mode or visibility this command changed. */
@@ -229,7 +230,10 @@ export function recordedFromHistoryV1(
         // The step stays at its own entry; only the area comes from where the mask was made.
         if (source) stepContexts.set(historyIndex, { ...source, layers: (own ?? source).layers, moreLayers: (own ?? source).moreLayers });
         else if (area && own?.selection) stepContexts.set(historyIndex, { ...own, selection: null });
-        steps.push({ id, say: sayRoleLayerV1(literal, binding), from: { historyIndex, producer }, kind: 'role-layer', literal, binding, status: 'decided' });
+        const made: RecordedStepV1 = { id, say: sayRoleLayerV1(literal, binding), from: { historyIndex, producer }, kind: 'role-layer', literal, binding, status: 'decided' };
+        // Its area lies on the photo as it was before any crop that came after the area.
+        const cropped = source && area?.kind === 'area' ? steps.findIndex((other) => other.kind === 'crop' && other.from.historyIndex > area.entryIndex) : -1;
+        steps.splice(cropped < 0 ? steps.length : cropped, 0, made);
         return;
       }
       const id = nextId();
@@ -256,6 +260,11 @@ export function recordedFromHistoryV1(
         steps.push(documentStepOk(step)
           ? { id, say: 'Resize the canvas', from: { historyIndex, producer }, kind: 'document', literal: step, binding: { kind: 'literal' }, status: 'decided' }
           : cannotRepeat(id, historyIndex, producer));
+        return;
+      }
+      case 'crop': {
+        const { kind: _kind, ...literal } = payload;
+        steps.push({ id: nextId(), say: sayRecordedCropV1(literal), from: { historyIndex, producer }, kind: 'crop', literal, binding: { kind: 'literal' }, status: 'decided' });
         return;
       }
       case 'add-text': {

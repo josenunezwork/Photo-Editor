@@ -1,4 +1,4 @@
-# Overview
+# First steps
 
 GIMPshop Web is a photo editor that runs in your browser. It has layers, masks, selections, text and adjustments you
 can change later, and **Ask**, which makes an edit you describe in words. There is nothing to install and no account to
@@ -30,12 +30,14 @@ there.
 | Where | What you find there |
 | --- | --- |
 | Top row | The menus. A small picture of your photo: click it to export, or drag it out to a folder or an email. **Ask**. The **Essentials** and **Pro** switch. **Search commands** |
-| Second row | The settings of the tool in your hand. The ones used less wait behind **⋯** |
+| Second row | The settings of the tool in your hand. The ones used less wait behind **More** |
 | Left edge | The tools, and below them the two colors you paint with |
 | Tabs above the photo | One for each open photo, up to 24. A dot means it has changes you have not saved. **Projects**, at their left, goes to your library |
 | Bottom right of the photo | A bell with the last messages, a small map of the photo, zoom, **Fit**, **100%**, before and after, and guides |
 | Right edge | The panels: **Layers**, **Adjust**, **History** and **Color**, and more in Pro. Drag the line beside them to make them wider |
 | Bottom row | Left: whether the photo is saved. Middle: what the tool does next; the **?** beside it shows everything else it can do. Right: the size of the photo and the zoom |
+
+**Buttons without words.** Rest the pointer on one to read its name and its key. This manual calls buttons by those names.
 
 **Tools that share a button.** A small corner on a tool means others are behind it. Hold the button, or right-click it,
 to see them with their keys.
@@ -72,9 +74,9 @@ rows that only Pro shows; ⌘K finds those in both.
 The editor reads your files on your own computer and changes them there. Nothing is uploaded to edit a photo. Projects,
 recent files, undo steps and recovery copies are kept in this browser, on this computer.
 
-Two things go out only when you choose them: a request to an AI service, after **Ask** has shown you what is sent and
-what it may cost, and a cloud backup, in versions of the app that offer one. [What leaves your
-device](performance-and-privacy.md#what-leaves-your-device) has the details.
+Two things go out, only when you choose them and only in versions of the app that offer them: a request to an AI service,
+after **Ask** has shown you what is sent and what it may cost, and a cloud backup.
+[What leaves your device](performance-and-privacy.md#what-leaves-your-device) has the details.
 
 Because the browser holds your work, clearing its site data clears that work too. Keep a copy of what matters: **File ▸
 Save Project File** saves the photo with all its layers as a file of your own.
@@ -93,6 +95,6 @@ Save Project File** saves the photo with all its layers as a file of your own.
 ## Where to go next
 
 - [Layers](layers.md) and [selections](selections.md) are the two ideas everything else builds on.
-- [Common workflows](common-workflows.md) has short routes through everyday jobs.
+- [Everyday jobs](common-workflows.md) has short routes: remove something, cut something out, get a photo ready for a shop.
 - [Ask](ask.md) is for saying what you want instead of finding it.
 - [Projects](project-hub.md) is for more than a handful of photos.

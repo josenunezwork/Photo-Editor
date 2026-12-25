@@ -69,7 +69,7 @@ describe('a removal zone follows the shadow the reply lifted', () => {
     expect(Math.abs(meanTone(clean, 190, 200) - meanTone(whole.pixels, 190, 200))).toBeLessThan(4);
     expect(Math.abs(meanTone(clean, 180, 190) - meanTone(whole.pixels, 180, 190))).toBeLessThan(4);
     expect(whole.measurements.followedShadowPixels).toBe(scene.followed.pixels);
-  }, 30_000);
+  }, 180_000);
 
   it('a shadow that continues under a product is followed up to it and never onto it', () => {
     const product = (x: number, y: number) => inside({ x: 205, y: 60, w: 12, h: 110 }, x, y);
@@ -82,7 +82,7 @@ describe('a removal zone follows the shadow the reply lifted', () => {
     const wide = followLiftedShadow({ source: scene.source, generated: scene.generated, zone: scene.zone,
       follow: new Uint8Array(N).fill(255), protectedPixels: plane(product), width: W, height: H });
     expect(wide.followed!.some((value, i) => value && product(i % W, Math.floor(i / W)))).toBe(false);
-  }, 30_000);
+  }, 180_000);
 });
 
 describe('a reply whose colours drifted', () => {
@@ -98,7 +98,7 @@ describe('a reply whose colours drifted', () => {
     const scene = run({ source: lit(0.5), reply: drifted(wood, by) });
     expect(scene.count((x, y) => blade(x, y) && x >= 192)).toBeGreaterThan(0.95 * 44 * 51);
     expect(scene.count((_x, y) => Math.abs(y - 110) > 34), 'ground that only drifted').toBe(0);
-  }, 30_000);
+  }, 180_000);
 
   it.each(DRIFTS)('still refuses a neighbour that got darker, was repainted, or was erased at %d %d %d', (...by) => {
     const stopped = (source: Tone, reply: (x: number, y: number) => number = wood) => run({ source, reply: drifted(reply, by) }).followed.stopped;
@@ -109,7 +109,7 @@ describe('a reply whose colours drifted', () => {
     const weave = (x: number, y: number) => 150 + 30 * Math.sin(x / 1.7) * Math.sin(y / 1.9);
     expect(stopped(lit(0.5, weave)), 'a dark thing with its own weave').toBe(FOLLOW_STOP.otherSurface);
     expect(stopped(lit(0.5, () => 150)), 'a smooth dark thing on grain').toBe(FOLLOW_STOP.otherSurface);
-  }, 30_000);
+  }, 180_000);
 });
 
 describe('no small thing is lost to following', () => {
@@ -123,7 +123,7 @@ describe('no small thing is lost to following', () => {
     const stroke = (p: Uint8Array, x0: number) => { let a = 0; for (let y = 58; y < 70; y++) for (const x of [x0, x0 + 1]) a += at(p, x, y) - at(p, x + 3, y); return a; };
     expect(edge.followed.pixels, 'the shadow is followed').toBeGreaterThan(5000);
     for (const x of [230, 236, 242, 248]) expect(stroke(out, x) / stroke(edge.source, x), `stroke at ${x}`).toBeGreaterThan(0.75);
-  }, 30_000);
+  }, 180_000);
 });
 
 describe('a composed reply whose colours drifted', () => {
@@ -131,19 +131,19 @@ describe('a composed reply whose colours drifted', () => {
   it.each([-7, -5, 5, 7])('follows no clean ground at %d', by => {
     const clean = run({ source: (x, y) => inside(CORE, x, y) ? 235 : 170, reply: () => 170 + by });
     expect((clean.compose(true).measurements as Record<string, number>).followedShadowPixels).toBe(0);
-  }, 30_000);
+  }, 180_000);
 
   it.each([-6, -5, 5, 6].flatMap(by => [[by, true], [by, false]] as const))('lights the shadow to the ground around it at %d, soft zone %s', (by, soft) => {
     const scene = run({ reply: () => 170 + by }), out = scene.compose(true, soft);
     expect((out.measurements as Record<string, number>).followedShadowPixels).toBeGreaterThan(700);
     expect(Math.abs(meanTone(out.pixels, 200, 220) - 170)).toBeLessThan(4);
-  }, 30_000);
+  }, 180_000);
 
   it('follows the shadow on boards at 5', () => {
     const followed = (by: number) => (run({ surface: boards, reply: (x, y) => boards(x, y) + by }).compose(true).measurements as Record<string, number>).followedShadowPixels!;
     expect(followed(5)).toBeGreaterThan(0.8 * followed(0));
     expect(followed(0)).toBeGreaterThan(700);
-  }, 30_000);
+  }, 180_000);
 
   // The composition leaves the drift in on a person, also inside its checked area: that drift is not a lifted shadow.
   it.each([5, 6, 7, -6].flatMap(by => [[by, 1], [by, 4]] as const))('writes nothing on a person beside the shadow at %d, %d bytes a pixel', (by, stride) => {
@@ -151,20 +151,20 @@ describe('a composed reply whose colours drifted', () => {
     const scene = run({ source: (x, y) => inside(CORE, x, y) ? 235 : 170 * (x < 190 ? shadow(x, y) : 1), reply: () => 170 + by });
     const out = scene.compose(true, true, [stride === 1 ? person : Uint8Array.from({ length: N * 4 }, (_, p) => person[p >> 2]!)]);
     expect([(out.measurements as Record<string, number>).followedShadowPixels, scene.changed(out.pixels, on)]).toEqual([0, 0]);
-  }, 30_000);
+  }, 180_000);
 
   it.each([0, 5])('follows the shadow up to a person it falls on and leaves the person as in the photo, at %d', by => {
     const on = (x: number, y: number) => x >= 206 && x < 214 && y >= 75 && y < 145, scene = run({ reply: () => 170 + by });
     const out = scene.compose(true, true, [plane(on)]);
     expect((out.measurements as Record<string, number>).followedShadowPixels).toBeGreaterThan(400);
     expect(scene.changed(out.pixels, on)).toBe(0);
-  }, 30_000);
+  }, 180_000);
 
   it.each([['plain', plain], ['boards', boards]] as const)('writes nothing past the zone on a person at its edge, no shadow, %s at 7', (_name, surface) => {
     const scene = run({ source: (x, y) => inside(CORE, x, y) ? 235 : surface(x, y), reply: (x, y) => surface(x, y) + 7 });
     const on = (x: number, y: number) => x >= 180 && x < 198 && y >= 75 && y < 145, out = scene.compose(true, true, [plane(on)]);
     expect([(out.measurements as Record<string, number>).followedShadowPixels, scene.changed(out.pixels, (x, y) => on(x, y) && x >= 190)]).toEqual([0, 0]);
-  }, 30_000);
+  }, 180_000);
 });
 
 describe('what the receipt says about following', () => {
@@ -175,7 +175,7 @@ describe('what the receipt says about following', () => {
     const kept = run({ source: (x, y) => inside(CORE, x, y) ? 235 : 170 });
     expect(kept.compose(true).measurements).toMatchObject({ followedShadowPixels: 0, followedShadowStop: FOLLOW_STOP.nothingChanged });
     expect(kept.compose(false).measurements, 'nothing was asked for').not.toHaveProperty('followedShadowPixels');
-  }, 30_000);
+  }, 180_000);
 });
 
 describe('blendZoneEdgeMembrane', () => {
