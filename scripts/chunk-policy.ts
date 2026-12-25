@@ -306,7 +306,9 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/displayPyramid.ts',
   'src/engine/gl/draftDownsample.ts',
   'src/engine/gl/separableResample.ts',
+  'src/engine/layerRim.ts',
   'src/engine/placedLayerCopies.ts',
+  'src/engine/rimPainter.ts',
   'src/engine/shaders/ops/edgeSafeDetail.ts',
   'src/lib/layer/placedCopySize.ts',
 ] as const);
