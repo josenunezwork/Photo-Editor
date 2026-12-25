@@ -19,7 +19,7 @@ export interface Still {
 }
 
 export interface Clip {
-  /** File name under docs/readme: .webp, .gif or .mp4. */
+  /** File name under docs/readme: .webp or .mp4. */
   readonly file: string;
   /** Picture width in pixels; its height follows from the page, or from `shape` (height / width). */
   readonly width: number;
@@ -29,5 +29,7 @@ export interface Clip {
   readonly quality?: number;
   /** The app as a window with round corners on a soft backdrop. */
   readonly backdrop?: boolean;
+  /** The camera travels from window to window and from view to view. For an .mp4: in a .webp every move costs. */
+  readonly travels?: boolean;
   readonly segments: readonly Segment[];
 }
