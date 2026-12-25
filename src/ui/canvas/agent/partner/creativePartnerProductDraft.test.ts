@@ -161,6 +161,9 @@ it('keeps the contact shadow on its own opacity-adjustable layer outside every s
   const state = useEditorStore.getState();
   expect(state.history.undoStack).toHaveLength(1);
   expect(state.document!.layers[0]).toBe(t.layer);
+  // The next step is meant for the photo, not for its shadow.
+  expect(state.activeLayerId).toBe(t.layer.id);
+  expect(state.selectedLayerIds).toEqual([t.layer.id]);
   const layer = state.document!.layers[1]!;
   expect(layer).toMatchObject({ name: PRODUCT_DRAFT_COPY.shadowLayer, opacity: 0.5 });
   const coverage = t.raster.get(layer.id)!;

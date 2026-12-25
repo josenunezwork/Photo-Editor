@@ -330,7 +330,7 @@ function buildProductDraft(
     if (!resource) return null;
     const layers = [...compiled.layers];
     layers.splice(source.sourceAlphaCutout ? 0 : 1, 0, resource.layer);
-    return { document: { ...compiled, layers, activeLayerId: resource.layer.id }, resources: [resource] };
+    return { document: { ...compiled, layers, activeLayerId: base.id }, resources: [resource] };
   }
   const sizedFrame = isSizedProductFrameV1(frame);
   if (sizedFrame && !productFits(bounds, pixels, document, frame)) return null;

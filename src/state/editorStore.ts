@@ -4181,11 +4181,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, whole.parentId);
     // A layer as large as its shape; a shadow lives on its blur, so it has the photo's area.
     const layer = placement ? { ...whole, vector: content } : planNewShapeLayer(whole, content, get().resourceBridge?.maxTextureSize ?? Infinity);
-    if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
+    // A layer placed under another belongs to it, so that one stays chosen and the next step works on it.
+    const insert = (document: Document) => placement
+      ? { ...insertLayer(document, layer, index), activeLayerId: placement.below.id } : insertLayer(document, layer, index);
+    if (!admitDocumentGrowthOrWarn(before, insert(before))) return false;
 
     runDocumentCommand(
       label,
-      (document) => insertLayer(document, layer, index),
+      insert,
       () => {
         const bridge = get().resourceBridge;
 
@@ -4204,7 +4207,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       undefined,
       undefined,
       { consumesFreshCanvas: true },
+      placement && (() => [placement.below.id]),
     );
+    if (placement) return true;
 
     set({
       activeLayerId: layer.id,
