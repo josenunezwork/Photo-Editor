@@ -16,6 +16,8 @@ import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selec
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
 import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
+import { toggleSelectionEdges } from './selectionEdges';
+import { SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
 import { listenForHeldCommandMove } from './heldCommandMove';
 import { listenForHeldToolKey, pickToolByKey } from './heldToolKey';
@@ -109,6 +111,8 @@ interface KeymapDialogs {
   openSaveAs?: () => void;
   quickExport?: () => void;
   openMergeDown: () => void;
+  openFill?: () => void;
+  cutToNewLayer?: () => void;
   openUngroupLayer?: () => void;
   openImageSize?: () => void;
   openCanvasSize?: () => void;
@@ -275,6 +279,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
+      // Photoshop's two keys for Edit ▸ Fill. Shift+F5 would reload the page.
+      if (event.shiftKey && !command && !event.altKey && ['Backspace', 'Delete', 'F5'].includes(event.key)) {
+        if (hasDocument && admitEdit() && !event.repeat) dialogs.openFill?.();
+        event.preventDefault();
+        return;
+      }
+
       if (command) {
         const alt = event.altKey;
         const shift = event.shiftKey;
@@ -330,6 +341,12 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             if (hasDocument && admitEdit()) {
               dialogs.openNewLayer();
             }
+            event.preventDefault();
+            return;
+          }
+
+          if (key === 'j') {
+            if (hasDocument && admitEdit() && !event.repeat) dialogs.cutToNewLayer?.();
             event.preventDefault();
             return;
           }
@@ -515,6 +532,15 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           }
 
           event.preventDefault();
+          return;
+        }
+
+        // Ctrl+H on every system. With nothing selected Cmd+H stays the desktop app's own Hide, and Ctrl+H still never
+        // opens the browser's history.
+        if (key === 'h') {
+          const selection = store.document?.selection;
+          if (selection?.bounds && !event.repeat) toggleSelectionEdges(selection, shortcutGlyphLabel(SHORTCUTS.selectionEdges), actions?.showToast);
+          if (selection?.bounds || !event.metaKey) event.preventDefault();
           return;
         }
 

@@ -1,4 +1,6 @@
 import type { PixelBuffer } from '@/lib/export/exportFormats';
+import { activeLayerOf } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
 
 /** Maximum swatch width/height (in device pixels) read back for the hover preview. */
 export const MAX_CLONE_PREVIEW_SIZE = 256;
@@ -23,6 +25,15 @@ export function cloneCursorPreviewResolution(
   const screenDiameter = Math.max(1, Math.ceil(safeRadius * 2 * safeDpr));
   const safeCap = Math.max(1, Math.floor(Number.isFinite(maxSize) ? maxSize : MAX_CLONE_PREVIEW_SIZE));
   return Math.max(1, Math.min(safeSource, screenDiameter, safeCap));
+}
+
+/**
+ * How far the swatch turns to lie as the stroke will paint it: read from the layer's own pixels, it comes back square
+ * to them and not to the photo. A swatch of all layers is read from the photo itself.
+ */
+function swatchRotation(): number {
+  const { document, toolOptions } = useEditorStore.getState();
+  return toolOptions.cloneSampleMerged ? 0 : activeLayerOf(document)?.rotation ?? 0;
 }
 
 function isPromiseLike(value: PixelBuffer | null | Promise<PixelBuffer | null>): value is Promise<PixelBuffer | null> {
@@ -118,7 +129,9 @@ export class CloneCursorPreview {
     context.arc(x, y, radius, 0, Math.PI * 2);
     context.clip();
     context.globalAlpha = 0.85;
-    context.drawImage(this.canvas, x - radius, y - radius, radius * 2, radius * 2);
+    context.translate(x, y);
+    context.rotate(swatchRotation());
+    context.drawImage(this.canvas, -radius, -radius, radius * 2, radius * 2);
     context.restore();
   }
 

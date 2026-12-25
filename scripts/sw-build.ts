@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import type { Plugin } from 'vite';
+import type { Plugin, Rollup } from 'vite';
 import { isUnservedBuildFile, offlineTier } from './offline-plan';
 
 /*
@@ -740,23 +740,50 @@ function isOnDemandCatalogueCheckAssetPath(path: string): boolean {
   return normalized.startsWith('catalogue-check-lazy/');
 }
 
+/**
+ * Per chunk, the files whose code every page or worker running it must have loaded already: its own static imports, and
+ * those of the page or worker it runs in. Checking them again before a lazy part opens proves nothing, and naming them
+ * in every chunk cost the offline install 34 kB. A chunk that also runs in a worker keeps what only the page holds.
+ */
+export function filesHeldBefore(chunks: readonly Pick<Rollup.OutputChunk, 'fileName' | 'imports' | 'dynamicImports' | 'isEntry'>[]): Map<string, ReadonlySet<string>> {
+  const byName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+  const closure = (start: string, edges: (chunk: (typeof chunks)[number]) => readonly string[]): Set<string> => {
+    const reached = new Set([start]);
+    for (const name of reached) for (const next of byName.has(name) ? edges(byName.get(name)!) : []) reached.add(next);
+    return reached;
+  };
+  const roots = chunks.filter((chunk) => chunk.isEntry).map(({ fileName }) => ({
+    held: closure(fileName, (chunk) => chunk.imports),
+    runs: closure(fileName, (chunk) => [...chunk.imports, ...chunk.dynamicImports]),
+  }));
+  return new Map(chunks.map(({ fileName }) => {
+    const [first, ...others] = roots.filter((root) => root.runs.has(fileName));
+    const shared = [...first?.held ?? []].filter((name) => others.every((root) => root.held.has(name)));
+    return [fileName, new Set([...shared, ...closure(fileName, (chunk) => chunk.imports)])];
+  }));
+}
+
 /** Keep Vite's preload implementation, but admit its complete closure before any request. */
 export function offlinePreloadPlugin(): Plugin {
   let emittedChunks = new Set<string>();
+  let held = new Map<string, ReadonlySet<string>>();
   return {
     name: 'gimpshop-offline-preload',
     apply: 'build',
     enforce: 'post',
     config() {
       return { build: { modulePreload: { resolveDependencies(filename, dependencies, context) {
+        const missing = dependencies.filter((name) => !held.get(context.hostId)?.has(name));
         // Vite omits singleton imports. Keep their emitted target in the cache query,
         // but never resurrect a pure-CSS JavaScript chunk Vite already removed.
-        return context.hostType === 'js' && emittedChunks.has(filename) && dependencies.length === 0
-          ? [filename] : dependencies;
+        return context.hostType === 'js' && emittedChunks.has(filename) && missing.length === 0
+          ? [filename] : missing;
       } } } };
     },
     generateBundle(_options, bundle) {
-      emittedChunks = new Set(Object.values(bundle).filter((entry) => entry.type === 'chunk').map((entry) => entry.fileName));
+      const chunks = Object.values(bundle).filter((entry) => entry.type === 'chunk');
+      emittedChunks = new Set(chunks.map((entry) => entry.fileName));
+      held = filesHeldBefore(chunks);
     },
     transform(source, id) {
       if (id !== '\0vite/preload-helper.js') return;

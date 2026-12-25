@@ -59,7 +59,12 @@ export function maskPhotoInstead(fill: MaskFill, renderer: Compositor | null, sh
   if (fill === 'selection' && selection?.bounds) {
     const target = findPhotoMaskTarget(document, selection, renderer, showToast);
     if (!target) return true;
-    if (!replaceLayerBackground(document, resourceBridge, selection, null, target, COPY.maskHistory)) {
+    if (target.document === document && target.copiesBelow.length === 0) {
+      // One plain layer: its own Add Mask, which also takes the selection.
+      setActiveLayer(target.layer.id);
+      addLayerMask(fill);
+      if (!findLayerById(useEditorStore.getState().document?.layers, target.layer.id)?.hasMask) return true;
+    } else if (!replaceLayerBackground(document, resourceBridge, selection, null, target, COPY.maskHistory)) {
       showToast(COPY.unavailable, 'refused');
       return true;
     }

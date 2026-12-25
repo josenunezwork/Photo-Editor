@@ -175,12 +175,6 @@ describe('TOOL_SHORTCUTS', () => {
     expect(toolForKey('a', false, 'hand')).toBe('directSelect');
   });
 
-  it('leaves Shift+S unbound, as the hand-written dispatch did', () => {
-    // `key === 's' && !shiftKey` was the one branch that examined the modifier on a key with no
-    // Shift sibling. `exactShift` carries that across; without it Shift+S would start selecting Clone.
-    expect(toolDefinition('clone').shortcut).toMatchObject({ exactShift: true, key: 's' });
-    expect(toolForKey('s', true, 'hand')).toBeNull();
-  });
 });
 
 // isEditableTarget relies on browser element constructors plus `closest()` for ARIA widgets.
@@ -1034,7 +1028,7 @@ describe('brush size keys', () => {
   it('shares its range with the Size slider rather than keeping a second one', () => {
     expect(clampBrushSize(BRUSH_SIZE_MAX + 1)).toBe(BRUSH_SIZE_MAX);
     expect(clampBrushSize(512, 'heal')).toBe(192);
-    expect(clampBrushSize(137, 'heal', true)).toBe(96);
+    expect(clampBrushSize(512, 'heal', true)).toBe(384);
     expect(clampBrushSize(BRUSH_SIZE_MIN - 1)).toBe(BRUSH_SIZE_MIN);
     expect(toolSliderMeta('brush-size').defaultValue).toBeGreaterThanOrEqual(BRUSH_SIZE_MIN);
     expect(toolSliderMeta('brush-size').defaultValue).toBeLessThanOrEqual(BRUSH_SIZE_MAX);

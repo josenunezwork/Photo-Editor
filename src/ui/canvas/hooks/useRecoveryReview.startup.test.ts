@@ -40,23 +40,27 @@ describe('startup recovery tells, it does not open the review', () => {
     vi.restoreAllMocks();
   });
 
-  it('offers several waiting checkpoints as a one-line notice, no modal; Review… opens the review', async () => {
-    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [offer('a', 'One'), offer('b', 'Two'), offer('c', 'Three')] });
+  it('restores every waiting copy from the notice, the last one worked on in front, and keeps offering what did not come back', async () => {
+    const sessions = [{ ...offer('a', 'One'), savedAt: 3 }, { ...offer('b', 'Two'), savedAt: 2 }, { ...offer('c', 'Three'), savedAt: 1 }];
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions });
     const restoreSessions = vi.fn(restored);
-    const { result } = renderHook(() => useRecoveryReview(restoreSessions));
+    const { result, unmount } = renderHook(() => useRecoveryReview(restoreSessions));
     await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
     expect(result.current.open).toBe(false);
-    expect(result.current.startupNotice).toMatchObject({ kind: 'read', message: copy.waiting(3), actionLabel: copy.review, busy: false });
-
+    expect(result.current.startupNotice).toMatchObject({ kind: 'read', message: copy.waiting(3), actionLabel: copy.restoreAll, busy: false });
     act(() => { result.current.startupNotice!.onRestore(); });
-    await waitFor(() => expect(result.current.open && result.current.phase === 'ready').toBe(true));
-    expect(result.current.rows).toHaveLength(3);
-    expect(readRecoveryInventory).toHaveBeenCalledTimes(2);
-    expect(restoreSessions).not.toHaveBeenCalled();
-    expect(result.current.startupNotice).toBeNull();
-    // Not Now from the review does not bring the startup notice back; the Hub button remains.
-    act(() => { result.current.close(); });
-    expect(result.current.startupNotice).toBeNull();
+    // The progress covers the editor while photos take the front one after another.
+    expect(result.current).toMatchObject({ open: true, phase: 'restoring', startupNotice: null });
+    await waitFor(() => expect(result.current.phase).toBe('ready'));
+    expect(restoreSessions.mock.calls[0]![0].map(({ name }) => name)).toEqual(['Three', 'Two', 'One']);
+    unmount();
+
+    const partly = renderHook(() => useRecoveryReview((offered: StoredSession[]) => Promise.resolve({ retained: offered.slice(0, 1), unattempted: [], notice: null })));
+    await waitFor(() => expect(partly.result.current.startupNotice).not.toBeNull());
+    act(() => { partly.result.current.startupNotice!.onRestore(); });
+    await waitFor(() => expect(partly.result.current.open && partly.result.current.phase === 'ready').toBe(true));
+    expect(partly.result.current.rows.map(({ summary }) => summary)).toEqual([expect.stringContaining('Three')]);
+    expect(partly.result.current.startupNotice).toBeNull();
   });
 
   it('restores only the copy a card shows, and leaves the others waiting with the review closed', async () => {
@@ -282,7 +286,7 @@ describe('startup recovery tells, it does not open the review', () => {
     readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [offer('a', 'One'), offer('b', 'Two')] });
     const multiple = renderHook(() => useRecoveryReview(vi.fn(restored)));
     await waitFor(() => expect(multiple.result.current.startupNotice).not.toBeNull());
-    expect(multiple.result.current.startupNotice?.onReview).toBeUndefined();
+    expect(multiple.result.current.startupNotice?.onReview).toBeTypeOf('function');
     multiple.unmount();
 
     readRecoveryInventory.mockResolvedValue({ status: 'unconfirmed' });

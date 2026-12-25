@@ -4,3 +4,6 @@ export function exportOperation(documentId: string, { bitDepth = 8, fileName, fo
 }>): string {
   return JSON.stringify(['export', documentId, format, bitDepth, scope, fileName ?? null]);
 }
+
+/** One card for an export on its way and for how it ended: "Preparing export…" must not stand beside "Exported". */
+export const exportReplaceKey = (documentId: string): string => 'export:' + documentId;

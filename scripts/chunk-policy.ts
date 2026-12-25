@@ -127,6 +127,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/badges/BadgePanel.tsx',
     'src/ui/badges/makeBadge.ts',
   ],
+  // The Add adjustment list shows plain names until they are stored.
+  'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
   'menu-rare-words-in-shape': ['src/state/photoUnderWords.ts', 'src/state/textInShape.ts'],
   'menu-rare-command-words': [
@@ -246,11 +248,14 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-canvas-dialogs': [
     'src/lib/document/trimScan.ts',
     'src/ui/dialogs/DuplicateLayerDialog.tsx',
+    'src/ui/dialogs/FillDialog.tsx',
     'src/ui/dialogs/NewGuideDialog.tsx',
     'src/ui/dialogs/RotateImageDialog.tsx',
     'src/ui/dialogs/TextLayerDialog.copy.ts',
     'src/ui/dialogs/TextLayerDialog.tsx',
     'src/ui/dialogs/TrimDialog.tsx',
+    'src/ui/dialogs/layerDuplicateReviewCopy.ts',
+    'src/ui/dialogs/fillPaint.ts',
     'src/ui/dialogs/layerDuplicateReviewModel.ts',
     'src/ui/dialogs/rareMenuBarDialogs.ts',
   ],
@@ -274,6 +279,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/automationRuntime/AutomationWorkspaceHost.tsx',
     'src/lib/automation/project/aiTreatmentEvents.ts',
     'src/ui/automation/aiTreatment/AiTreatmentRunOverlay.tsx',
+    'src/ui/automation/jobs/activityExportWindow.ts',
     'src/ui/automation/jobs/automationJobsCopy.ts',
     'src/ui/automation/jobs/automationJobsViewModel.ts',
     'src/ui/automation/jobs/lookRunOpenChecks.ts',
@@ -324,8 +330,18 @@ const START_UP_SHARED_SOURCE_PATHS = [
 /** Mend Cut-Out works on what the subject finder found, so it is stored with it and not in every install. */
 const CUTOUT_MEND_SOURCE_PATHS = [
   'src/tools/paint/cutoutMend.ts',
+  'src/tools/paint/cutoutMendEdge.ts',
   'src/ui/canvas/segmentation-lazy/CutoutMendPanel.tsx',
   'src/ui/canvas/segmentation-lazy/cutoutMendCopy.ts',
+] as const;
+
+/** Small files only these on-demand chunks read: left alone, each becomes a stray file in every install. */
+const STRAY_SOURCE_HOMES = [
+  ['mask-reuse', 'src/ui/dialogs/useMaskPropertyPreview.ts'],
+  ['desktop-host', 'src/ui/layout/systemFileRows.ts'],
+  ['menu-rare-dialogs', 'src/lib/shell/askPhotoOpenCopy.ts'],
+  ['project-record', 'src/lib/automation/project/decide/standingChoices.ts'],
+  ['project-automation', 'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts'],
 ] as const;
 
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
@@ -334,6 +350,7 @@ export const AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS = Object.freeze([
   ...WORK_RECOVERY_SOURCE_PATHS.map((path) => ({ chunk: 'work-recovery', match: 'exact' as const, path })),
   ...START_UP_SHARED_SOURCE_PATHS.map((path) => ({ chunk: 'start-up-shared', match: 'exact' as const, path })),
   ...CUTOUT_MEND_SOURCE_PATHS.map((path) => ({ chunk: 'local-segmentation', match: 'exact' as const, path })),
+  ...STRAY_SOURCE_HOMES.map(([chunk, path]) => ({ chunk, match: 'exact' as const, path })),
   ...Object.entries(BACKGROUND_FEATURE_SOURCE_PATHS).flatMap(([chunk, paths]) =>
     paths.map((path) => ({ chunk, match: 'exact' as const, path }))),
 ]);
@@ -847,8 +864,8 @@ export const AGENT_PROJECT_CONTRACT_SOURCE_PATHS = Object.freeze([
  *
  * This is deliberately a literal, source-map-derived allowlist rather than an
  * `agent/` prefix: nearby Agent and Library modules have independent residency
- * contracts. Keep the count and exact-path policy tests below in sync with a
- * newly measured Replay artifact; do not add future modules by convention.
+ * contracts. Add a module only when a measured Replay artifact needs it here,
+ * never by convention; start-up code may import none of them.
  */
 export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/creativeContinuityDb.ts',
@@ -1208,6 +1225,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/ExportPreviewDivider.tsx',
   'src/ui/dialogs/exportPreviewState.ts',
   'src/ui/dialogs/useExportChoiceSizes.ts',
+  'src/ui/dialogs/exportSizeFit.ts',
+  'src/ui/dialogs/useExportSizeFit.ts',
   'src/ui/dialogs/exportChoiceFile.ts',
   'src/ui/dialogs/useExportPreviewDetail.ts',
   'src/ui/dialogs/useExportDeliveryReceipt.ts',

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
+import { mendOutline } from './outlineFromPhoto';
 import { dropOutlineSpecks } from './outlineSpecks';
 
 function fill(mask: Uint8Array, width: number, x0: number, y0: number, w: number, h: number, value = 255): void {
@@ -190,5 +191,35 @@ describe('dropOutlineSpecks', () => {
       expect(result.mask).toBe(mask);
       expect(result.dropped).toBe(0);
     });
+  });
+});
+
+describe('mendOutline', () => {
+  // A blue cloth on a grey sheet; `lid` gives it a part in the sheet's own grey.
+  const photo = (lid: boolean) => {
+    const rgba = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i += 1) {
+      const x = i % W, y = (i - x) / W, grain = (x * 7 + y * 13) % 5, cloth = x >= 150 && x < 250 && y >= 100 && y < 200;
+      rgba.set(cloth && !(lid && y < 130) ? [40 + grain, 60 + grain, 140, 255] : [176 + grain, 174 + grain, 170 + grain, 255], i * 4);
+    }
+    return { width: W, height: H, rgba };
+  };
+
+  it('gives back the old backdrop an outline took in and the product it left out, and changes nothing else', () => {
+    const mask = product();
+    fill(mask, W, 250, 120, 4, 40);
+    fill(mask, W, 180, 197, 30, 3, 0);
+    for (let k = 0; k < 8; k += 1) fill(mask, W, 160 + k * 10, 150, 2, 2, 0);
+    const mended = mendOutline(photo(false), mask, [255, 255, 255])!;
+    expect(mended.held).toBe('background-residual'); // so far off that a person sees the mended picture first
+    expect([mended.mask[140 * W + 252], mended.mask[198 * W + 195]]).toEqual([0, 255]);
+    expect(mended.mask[150 * W + 200]).toBe(255); // a pinhole in cloth-coloured cloth
+    expect(mended.mask.reduce((sum, v) => sum + (v >= 128 ? 1 : 0), 0)).toBeGreaterThan(9_900);
+  });
+
+  it('leaves a right outline alone, on a sheet of the product\'s own grey and on a white one', () => {
+    const mask = product(), white = photo(false);
+    white.rgba.forEach((v, i) => { if (v > 160) white.rgba[i] = 252; });
+    for (const source of [photo(false), photo(true), white]) expect(mendOutline(source, mask, [255, 255, 255])).toMatchObject({ mask, held: null });
   });
 });

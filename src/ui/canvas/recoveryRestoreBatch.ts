@@ -21,7 +21,7 @@ export interface RecoveryRestoreBatchControls {
 
 export interface RecoveryRestoreBatchReview {
   identity: object;
-  rows: { key: string; summary: string; age: string; status: RecoveryRestoreStatus }[];
+  rows: { key: string; summary: string; age: string; picture?: string; status: RecoveryRestoreStatus }[];
   stopRequested: boolean;
   settled: boolean;
   summary: string;

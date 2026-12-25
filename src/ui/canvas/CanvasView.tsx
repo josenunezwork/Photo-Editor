@@ -7656,6 +7656,7 @@ export function CanvasView() {
       loadDocumentTabAhead,
       applyOpenText: () => { if (inlineTextEditRef.current) commitInlineTextEdit(); },
       copyShownPhoto: () => (compositorRef.current?.isContextLost() === false ? copyShownPhoto(canvasRef, dirtyRef, renderNowRef.current) : null),
+      drawPhotoPart: async (document, asked, scale, isWanted) => (await import('./photoVersionPictures')).drawPhotoPart(otherPhotoPorts, document, asked, scale, () => isWanted() && !sourceDocumentEditIsActive()),
       drawPhotoVersions: async (versions, longEdge) => (await import('./photoVersionPictures')).drawPhotoVersions(otherPhotoPorts, versions, longEdge),
       refreshTabPictures: async (tabIds) => (await import('./photoVersionPictures')).refreshTabPictures(otherPhotoPorts, tabIds),
       previewAskSetLook: async (document, look, mode) => {
@@ -7870,6 +7871,8 @@ export function CanvasView() {
     spacePressedRef: canvasInteractionState.spacePressedRef,
     tabOperationBusyRef,
   });
+  // A screen reader hears how guides work the first time it comes to the canvas, not at every return.
+  const [guideHelpRead, setGuideHelpRead] = useState(false);
   const zoomRegionGesture = useZoomRegionGesture({
     enabled: activeTool === 'zoom' && !hubOpen && !annotationPlacementActive
       && !pixelProvenancePlacementActive && !creativePartnerRegionReview,
@@ -8334,7 +8337,7 @@ export function CanvasView() {
     />
     <section
       aria-busy={busyLabel !== null}
-      aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions canvas-straight-paint-instructions"
+      aria-describedby={(guideHelpRead ? '' : 'canvas-guide-instructions ') + 'canvas-zoom-region-instructions canvas-straight-paint-instructions'}
       aria-label="Canvas workspace"
       className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${hubOpen ? 'invisible' : ''} ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : shownCursorClass}`}
       data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
@@ -8368,6 +8371,7 @@ export function CanvasView() {
       }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
+          setGuideHelpRead(true);
           if (event.relatedTarget === null) straightPaintGesture.gesture.retire();
           else straightPaintGesture.gesture.leave();
         }

@@ -1,4 +1,5 @@
 import { createSubjectBackgroundPreparation, type SubjectBackgroundPreparationPorts } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
+import type { FoundSubject } from './subjectFinish';
 import { createId } from '@/model/Layer';
 import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { SUBJECT_SELECTION_COPY } from './subjectSelectionCopy';
@@ -36,6 +37,8 @@ export interface SubjectSelectionPorts extends SubjectBackgroundPreparationPorts
   notify(message: string): void;
   /** Fits the outline of a found subject to the photo, at full size. */
   fitEdge?(source: NonNullable<ReturnType<SubjectBackgroundPreparationPorts['read']>>, subject: Uint8Array): Promise<Uint8Array>;
+  /** The last look at what was found, or at nothing found (null): `finishFoundSubject`. It stays out of the preparation, whose answers Ask shares. */
+  finish?(source: NonNullable<ReturnType<SubjectBackgroundPreparationPorts['read']>>, found: FoundSubject | null, signal: AbortSignal): Promise<FoundSubject | null>;
 }
 
 /** A command invocation is the person's acceptance; inference alone never publishes. */
@@ -43,7 +46,8 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
   const preparation = createSubjectBackgroundPreparation(ports);
   let active: AbortController | null = null;
   let disposed = false;
-  let cached: { key: string; scope: object; width: number; height: number; masks: Partial<Record<'subject' | 'background', WeakRef<Selection>>> } | null = null;
+  let unsure = false;
+  let cached: { key: string; scope: object; width: number; height: number; unsure: boolean; masks: Partial<Record<'subject' | 'background', WeakRef<Selection>>> } | null = null;
   return {
     async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal?: AbortSignal, publish = ports.publish) {
       const refused = (reason: string) => { ports.notify(reason); return { status: 'no-op' as const, reason }; };
@@ -59,12 +63,19 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
           && cached.scope === source.cacheScope && cached.width === source.width && cached.height === source.height ? cached : null;
         const retained = matching?.masks[target]?.deref();
         const opposite = matching?.masks[target === 'subject' ? 'background' : 'subject']?.deref();
-        const alpha = retained || opposite ? null : await preparation.getRefined(target, abort.signal);
-        let fitted = alpha;
-        if (alpha && ports.fitEdge) {
-          const flip = target === 'background' ? alpha.map(value => 255 - value) : alpha;
-          const subject = await ports.fitEdge(source, flip);
-          if (subject !== flip) fitted = target === 'background' ? subject.map(value => 255 - value) : subject;
+        let alpha = retained || opposite ? null : await preparation.getRefined(target, abort.signal);
+        if (retained || opposite) unsure = matching!.unsure;
+        else {
+          unsure = preparation.isSubjectLowConfidence();
+          const flip = alpha && target === 'background' ? alpha.map(value => 255 - value) : alpha;
+          let subject = flip && ports.fitEdge ? await ports.fitEdge(source, flip) : flip;
+          // Nothing found is looked at again; a photo that could not be read is not, and a person is left to the finder.
+          const looked = !preparation.hasFace() && (subject || preparation.getStatus() === 'no-subject');
+          if (looked && ports.finish && !abort.signal.aborted) {
+            const finished = await ports.finish(source, subject && { alpha: subject, unsure, byContrast: preparation.peekWorking()?.byContrast === true }, abort.signal);
+            if (finished) { subject = finished.alpha; unsure = finished.unsure; }
+          }
+          if (subject !== flip) alpha = subject && target === 'background' ? subject.map(value => 255 - value) : subject;
         }
         if (disposed || abort.signal.aborted) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
         const live = ports.read();
@@ -84,11 +95,11 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
         // History owns immutable selection planes; weak references reuse them without retaining old photos.
         const selection = retained ? { ...retained, id: createId('selection') } : opposite
           ? selectionFromCoverage(source.width, source.height, opposite.data, 1, true)
-          : subjectAlphaSelection(source.width, source.height, fitted!);
+          : subjectAlphaSelection(source.width, source.height, alpha!);
         const publication = publish(source, selection, mode, SUBJECT_SELECTION_COPY[target]);
         if (!publication) return refused(SUBJECT_SELECTION_COPY.stale);
         if (source.versionKey !== undefined && source.cacheScope) {
-          if (!matching) cached = { key: source.versionKey, scope: source.cacheScope, width: source.width, height: source.height, masks: {} };
+          if (!matching) cached = { key: source.versionKey, scope: source.cacheScope, width: source.width, height: source.height, unsure, masks: {} };
           cached!.masks[target] = new WeakRef(selection);
         }
         return { status: publication === 'review' ? 'review' as const : 'applied' as const };
@@ -99,7 +110,7 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
       finally { signal?.removeEventListener('abort', cancel); if (active === abort) active = null; }
     },
     /** The finder's own word that the last subject may be wrong. */
-    isUnsure: () => preparation.isSubjectLowConfidence(),
+    isUnsure: () => unsure,
     async warmPhoto(signal: AbortSignal) {
       if (active || disposed || signal.aborted) return;
       const cancel = () => preparation.invalidate();

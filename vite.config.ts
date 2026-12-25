@@ -558,7 +558,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/cropOperationRect.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts' },
   // The set preview worker gives backdrop back (Ask's rules would bring the page along); the edge fit loads on first use, not with every segmentation worker.
-  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/hardCutoutEdge'] as const)
+  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline'] as const)
     .map((name): ManualChunkSourcePin => ({ chunk: 'agent-set-pixels', match: 'exact', path: `src/lib/${name}.ts` })),
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
@@ -623,6 +623,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneAnchorEvidence.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneAnchors.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneCompactHardware.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/backdropPatchShapes.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/subjectBackgroundFill.ts' },
   // Import-free. Ask, the image engine and the project screens read it, all on demand, and all load this chunk already.
   { chunk: 'set-photo-math', match: 'exact', path: 'src/tools/autoStraighten.ts' },
@@ -1401,9 +1402,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Saved looks and local mark removal share the detector without loading the marketplace dialog. It sits with the
   // Method engine in project-method-engine (see the methodLocalRunner pins), which Ask's image task already loads.
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
-  // Two leaves the Method runner reads; on the marketplace/ prefix they made the Method engine and
+  // Three leaves the Method runner reads; on the marketplace/ prefix they made the Method engine and
   // marketplace-batch import each other (a static cycle) and kept the batch dialog in the image task's closure.
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/cornerGraphic.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFromPhoto.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
   // The patch is loaded for a draft. The broader Ask pin would load its pixel helpers when Ask opens.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/agent/creativePartner/markRemovalPatch.ts' },
@@ -1649,6 +1651,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Optional surfaces that open on first use, each behind its own `import()`: stored in the background, not at install.
   { chunk: 'menu-rare-annotations', match: 'exact', path: 'src/ui/canvas/overlay/AnnotationOverlay.tsx' },
   { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/TwoUpPane.tsx' },
+  { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/TwoUpSharpPhoto.tsx' },
   { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/twoUpCopy.ts' },
   { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/twoUpView.ts' },
   { chunk: 'menu-rare-layer-carry', match: 'exact', path: 'src/ui/canvas/layerCarrySession.ts' },

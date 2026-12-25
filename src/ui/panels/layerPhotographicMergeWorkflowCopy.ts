@@ -10,10 +10,10 @@ export const LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY = {
   fresh: 'Review Current Selection',
   busy: 'Preparing the merge. Closing now cancels it, unless the calculation has already started.',
   retired: 'The layers changed while this was open. Review the current selection again.',
-  unavailableResult: 'The merge did not start. Check the selection and canvas, then try again.',
+  refused: 'The merge did not start. Check the selection and canvas, then try again.',
   selectionResult: 'Select 2 to ' + countNoun(8, 'visible photo layer') + ' and nothing else, then try again.',
   memoryResult: 'These layers need more memory than a merge can use, so nothing changed. Select fewer layers or scale the image down.',
   loadResult: 'The merge could not load. Nothing changed. Try again in a moment.',
-  unconfirmed: 'Could not confirm the merge. Check Layers and History before trying again.',
+  uncertain: 'Could not confirm the merge. Check Layers and History before trying again.',
   confirmed: (name: string, count: number) => 'Created “' + name + '” from ' + countNoun(count, 'layer') + '.',
 } as const;
