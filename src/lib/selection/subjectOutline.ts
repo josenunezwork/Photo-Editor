@@ -74,8 +74,8 @@ function bestShifts(cost: Float32Array, count: number, shifts: number): Int32Arr
   return out;
 }
 
-/** `seed` (0 or 255, on a grid of `w` by `h`) at `photo`'s size, 0 to 255, its outline on the photo's edges. */
-export function fitSubjectOutline(seed: Uint8Array, w: number, h: number, { width, height, data }: Photo): Uint8Array {
+/** `seed` (0 or 255, on a grid of `w` by `h`) at `photo`'s size, 0 to 255, its outline on the photo's edges; `halfEdge` is lower where only faint ones are to be had. */
+export function fitSubjectOutline(seed: Uint8Array, w: number, h: number, { width, height, data }: Photo, halfEdge = HALF_EDGE): Uint8Array {
   const field = Float32Array.from(seed, v => v / 255), sx = width / w, sy = height / h, cell = Math.max(sx, sy);
   for (let round = 0; round < 2; round += 1) {
     const from = field.slice();
@@ -105,14 +105,15 @@ export function fitSubjectOutline(seed: Uint8Array, w: number, h: number, { widt
     }
     for (let k = 0; k < count; k += 1) for (let s = 0; s < shifts; s += 1) {
       // The change across the line, read over five of its points: grain cancels out, an edge does not.
-      let square = 0;
+      let wide = 0, close = 0;
       for (let c = 0; c < 3; c += 1) {
-        let sum = 0;
-        for (let d = -2; d <= 2; d += 1) { const p = ((k + d + count) % count * (shifts + 4) + s) * 3 + c; sum += profile[p + 12]! - profile[p]!; }
-        square += (sum / 5) ** 2;
+        let sum = 0, inner = 0;
+        for (let d = -2; d <= 2; d += 1) { const p = ((k + d + count) % count * (shifts + 4) + s) * 3 + c; sum += profile[p + 12]! - profile[p]!; inner += profile[p + 9]! - profile[p + 3]!; }
+        wide += (sum / 5) ** 2; close += (inner / 5) ** 2;
       }
-      const change = Math.sqrt(square);
-      cost[k * shifts + s] = FAR * ((s - reach) / reach) ** 2 - change / (change + HALF_EDGE);
+      // The closer pair alone would miss a soft edge, the wider one alone does not tell its middle.
+      const change = (Math.sqrt(wide) + Math.sqrt(close)) / 2;
+      cost[k * shifts + s] = FAR * ((s - reach) / reach) ** 2 - change / (change + halfEdge);
     }
     const best = bestShifts(cost, count, shifts), moved = new Float64Array(count * 2);
     for (let k = 0; k < count; k += 1) {
