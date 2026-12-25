@@ -255,7 +255,34 @@ describe('runRecordedProjectBatchV1 with text steps (rec-textrun)', () => {
     expect(await run([brighten, look], async () => null)).toEqual({ row: { photoId: 'a', holds: [{ stepId: 'l', reason: 'needs-the-app' }], output: null }, raster: null });
     expect(recordedRunRefusalV1(automation([brighten, look, caption]))).toBeNull();
     const resize = { ...look, id: 'r', say: 'Resize the canvas', from: { historyIndex: 2, producer: 'operator-resize-canvas' }, literal: { type: 'resize-canvas', width: 10, height: 10, anchor: 'center' } } as RecordedStepV1;
-    expect(recordedRunRefusalV1(automation([look, resize]))?.sentence).toBe('“Resize the canvas” changes the canvas size, which needs the editor.');
+    const crop = { ...look, id: 'c', say: 'Crop', kind: 'crop', literal: { x: 0, y: 0, width: 64, height: 64, of: { width: 128, height: 128 } } } as RecordedStepV1;
+    expect(recordedRunRefusalV1(automation([crop, look, resize]))).toBeNull();
+    expect(recordedRunRefusalV1(automation([resize, crop]))?.sentence).toBe('“Resize the canvas” sets the size before a crop. Record the crop first, then the size.');
+  });
+
+  it('sets a typed size after a crop, with the text at the product on it, equal to Try on; both hold a photo without a product', async () => {
+    const crop: RecordedStepV1 = { id: 'c', say: 'Crop', from: { historyIndex: 2, producer: 'operator-crop' }, kind: 'crop',
+      literal: { x: 16, y: 16, width: 96, height: 96, of: { width: 128, height: 128 } }, binding: { kind: 'literal' }, status: 'decided' };
+    const auto: RecordedAutomationV1 = { ...automation([brighten, crop, caption]), constraints: [{ kind: 'frame', width: 120, height: 100, margin: 0.25 }] };
+    const both = async (pixels: RecordedRoleSampleV1) => {
+      let out = null as Readonly<{ row: RecordedProjectRunRowV1; raster: RecordedProjectRasterV1 | null }> | null;
+      await runRecordedProjectBatchV1(auto, ['x'], async () => pixels, (row, raster) => { out = { row, raster }; }, undefined, { textPainter: boxPainter() });
+      return { run: out!, tryOn: await recordedReplayDraftPhotoV1(auto, { photoId: 'x', name: 'x', pixels }, { textPainter: boxPainter() }) };
+    };
+    const { run, tryOn } = await both(textPhotos.a!);
+    expect(recordedRunRefusalV1(auto)).toBeNull();
+    expect(run.raster).toEqual(tryOn.after);
+    const { width, height, data } = run.raster!;
+    const boxOf = (isIn: (red: number, blue: number) => boolean) => {
+      const at = Array.from({ length: width * height }, (_, index) => index).filter((index) => isIn(data[index * 4]!, data[index * 4 + 2]!));
+      const xs = at.map((index) => index % width), ys = at.map((index) => Math.floor(index / width));
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs) + 1, Math.max(...ys) + 1];
+    };
+    expect([width, height, boxOf((red, blue) => blue - red > 40)]).toEqual([120, 100, [35, 25, 85, 75]]);
+    expect(boxOf((red, blue) => red - blue > 40)[1]).toBe(78);
+    const none = await both(shot(160, 0, true));
+    expect([none.run.raster, none.tryOn.after, none.run.row.holds[0]?.reason]).toEqual([null, null, 'part-missing']);
+    expect(none.tryOn.steps.every((step) => !step.ok)).toBe(true);
   });
 
   it('crops to the same pixels on the recorded size and to the same proportions on another, equal to Try on', async () => {
@@ -279,10 +306,11 @@ describe('runRecordedProjectBatchV1 with text steps (rec-textrun)', () => {
   });
 
   it('still holds a document kind the renderer refuses as needs-the-app', async () => {
-    const resize: RecordedStepV1 = { ...caption, id: 'r', literal: { type: 'resize-canvas', width: 100, height: 100 }, binding: { kind: 'literal' } } as RecordedStepV1;
+    const isolate = { ...caption, id: 'i', literal: { type: 'isolate-subject' }, binding: { kind: 'literal' } } as RecordedStepV1;
     const rows: RecordedProjectRunRowV1[] = [];
-    await runRecordedProjectBatchV1(automation([resize]), ['a'], readText, (row, raster) => { rows.push(row); expect(raster).toBeNull(); }, undefined, { textPainter: boxPainter() });
-    expect(rows[0]!.holds).toEqual([{ stepId: 'r', reason: 'needs-the-app' }]);
+    await runRecordedProjectBatchV1(automation([isolate]), ['a'], readText, (row, raster) => { rows.push(row); expect(raster).toBeNull(); }, undefined, { textPainter: boxPainter() });
+    expect(rows[0]!.holds).toEqual([{ stepId: 'i', reason: 'needs-the-app' }]);
+    expect((await recordedReplayDraftPhotoV1(automation([isolate]), { photoId: 'a', name: 'a', pixels: textPhotos.a! }, { textPainter: boxPainter() })).steps).toMatchObject([{ stepId: 'i', ok: false }]);
   });
 
   it('holds a missing font with its name, equal to Try on, and a failed step stays needs-the-app', async () => {
