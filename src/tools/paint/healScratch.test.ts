@@ -40,16 +40,18 @@ describe('findScratch', () => {
     expect(findScratch(print(true), way.slice(5, 7), 16)).toBeNull();
   });
 
-  it('leaves a rail to the brush when only its shine is a line', () => {
-    const rail = (thick: number) => {
+  it('leaves a rail to the brush when only its shine is a line, but not a fold in its soft shade', () => {
+    const beside = (shade: (away: number) => number) => {
       const data = new Uint8Array(W * H * 4);
       for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
-        const away = y - lineAt(x);
-        data.set([...(Math.abs(away) < 2 ? [240, 236, 228] : Math.abs(away) < thick ? [70, 60, 50] : [170, 180, 185]), 255], (y * W + x) * 4);
+        const away = Math.abs(y - lineAt(x));
+        data.set([...(away < 2 ? [240, 236, 228] : [170, 180, 185].map((tone) => tone - shade(away))), 255], (y * W + x) * 4);
       }
       return { width: W, height: H, data };
     };
-    expect(findScratch(rail(9), way, 16)).toBeNull();
-    expect(findScratch(rail(0), way, 16)).not.toBeNull();
+    expect(findScratch(beside((away) => (away < 9 ? 100 : 0)), way, 16)).toBeNull();
+    expect(findScratch(beside((away) => (away < 9 ? 22 : 0)), way, 16)).toBeNull();
+    expect(findScratch(beside((away) => Math.max(0, 22 - away * 1.5)), way, 16)).not.toBeNull();
+    expect(findScratch(beside(() => 0), way, 16)).not.toBeNull();
   });
 });
