@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { APP_NAME } from '@/lib/brand';
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { CreativeStudioRoot, buildStudioBrandPolicy } from './CreativeStudioRoot';
 import { studioExitCopy, studioStageCopy } from './creativeStudioCopy';
@@ -182,7 +183,7 @@ describe('CreativeStudioRoot', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Creative Studio could not verify temporary preview cleanup. No document changes were made. Wait for a new canvas generation or reload GIMPshop Web before generating previews again.'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(`Creative Studio could not verify temporary preview cleanup. No document changes were made. Wait for a new canvas generation or reload ${APP_NAME} before generating previews again.`));
     const blocked = screen.getByRole('button', { name: 'Generate Three Local Previews' });
     expect(blocked.hasAttribute('disabled')).toBe(true);
     await user.click(blocked);

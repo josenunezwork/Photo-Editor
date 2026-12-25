@@ -3,6 +3,7 @@ import { StrictMode, createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectRecord, resetProjectRecordHandleForTests } from '@/lib/automation/project/record/projectRecordHandle';
 import type { LibraryProject } from '@/lib/library/types';
@@ -185,7 +186,7 @@ describe('HotFolderPanel', () => {
   it('offers the picker when the folder can no longer be read, as after a lost permission', async () => {
     runAs({ kind: 'paused', reason: 'failed', ...counts });
     await openRunningPanel(COPY.launch);
-    expect(screen.getByRole('dialog').textContent).toContain('Make sure GIMPshop can still open the folder, then resume or choose it again.');
+    expect(screen.getByRole('dialog').textContent).toContain(`Make sure ${APP_SHORT_NAME} can still open the folder, then resume or choose it again.`);
     expect(screen.getByRole('button', { name: COPY.chooseFolder })).toBeTruthy();
   });
 

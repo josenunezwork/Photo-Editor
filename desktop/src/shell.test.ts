@@ -29,6 +29,7 @@ import {
   type LoadedSections,
   type SectionContext,
 } from './ipcRouter';
+import { APP_NAME } from '../../src/lib/brand';
 import { createSection as createAccountsSection } from './sections/accounts';
 import { windowTitleParts } from './windowChrome';
 import {
@@ -822,7 +823,7 @@ describe('the system menu', () => {
   });
 
   it('cleans and shortens the window title a photo name makes', () => {
-    expect(windowTitleParts('• a\u202egnp.\u0007b — GIMPshop Web', 'GIMPshop')).toEqual({ title: 'agnp.b', edited: true });
+    expect(windowTitleParts(`• a\u202egnp.\u0007b — ${APP_NAME}`, 'GIMPshop')).toEqual({ title: 'agnp.b', edited: true });
     expect([...windowTitleParts('x'.repeat(5000), 'GIMPshop').title]).toHaveLength(120);
   });
 });

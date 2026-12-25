@@ -10,6 +10,7 @@ import {
   projectStatusRankMap,
   reconcileProjectColorFilter,
 } from './ProjectsSection';
+import { APP_NAME } from '@/lib/brand';
 import type { LibraryProject } from '@/lib/library/types';
 import { summarizeProjectStatuses, type HubProjectStatus } from './hubProjectStatus';
 import { PROJECTS_SECTION_COPY, libraryLoadErrorCanRetry } from './projectsSectionCopy';
@@ -39,7 +40,7 @@ describe('the Library load-failure pane', () => {
       'This browser isn’t letting Projects store anything on this device. Allow site data for this page in your browser settings (private windows block it), then try again.',
     );
     expect(PROJECTS_SECTION_COPY.loadErrorBody('blocked')).toBe(
-      'Another GIMPshop Web tab has the library database open. Close that tab, then try again.',
+      `Another ${APP_NAME} tab has the library database open. Close that tab, then try again.`,
     );
     expect(PROJECTS_SECTION_COPY.loadErrorBody('unknown')).toBe(
       'Reload the page, then choose Try Again. If that fails too, quit your browser and open it again.',
@@ -66,7 +67,7 @@ describe('the Library load-failure pane', () => {
 
   it('names the action for a blocked upgrade rather than repeating generic advice', () => {
     const blocked = PROJECTS_SECTION_COPY.loadErrorBody('blocked');
-    expect(blocked).toContain('GIMPshop Web');
+    expect(blocked).toContain(APP_NAME);
     expect(blocked).not.toBe(PROJECTS_SECTION_COPY.loadErrorBody('unknown'));
   });
 

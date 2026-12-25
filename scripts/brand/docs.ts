@@ -13,10 +13,16 @@ const SCHEMA = String.raw`(?! (?:Visible Agent Command|Automation (?:Recipe|Vari
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 
+/** The article of the new name, with the capital of the old one. Both names start alike or take the same one. */
+function articleFor(old: string): string {
+  const article = A_SHORT_NAME.slice(0, -APP_SHORT_NAME.length);
+  return old.startsWith('A') ? article.replace(/^a/u, 'A') : article;
+}
+
 /** `old` is the long name before the short one. A long name broken over two lines leaves its line end behind the new name. */
 export function renamedText(text: string, old: { readonly name: string; readonly short: string }): { readonly text: string; readonly lines: number[] } {
   const lines = new Set<number>();
-  const long = new RegExp(String.raw`(?<![\w/])` + escaped(old.name).replaceAll(' ', String.raw`(?: |(\n[ \t>]*))`) + String.raw`(?!\w)( ?)` + SCHEMA, 'gu');
+  const long = new RegExp(String.raw`(?<![\w/])(\b[Aa]n? )?` + escaped(old.name).replaceAll(' ', String.raw`(?: |(\n[ \t>]*))`) + String.raw`(?!\w)( ?)` + SCHEMA, 'gu');
   const short = new RegExp(String.raw`(?<![\w/])(\b[Aa]n? )?` + escaped(old.short) + String.raw`(?!\w)` + SCHEMA, 'gu');
   // Ends of lines are matched too, so the fixed parts are cut out first and put back after.
   const kept: string[] = [];
@@ -30,14 +36,14 @@ export function renamedText(text: string, old: { readonly name: string; readonly
   const count = (offset: number, whole: string) => { lines.add(whole.slice(0, offset).split('\n').length); };
   const breaks = old.name.split(' ').length - 1;
   work = work.replace(long, (...args: unknown[]) => {
-    const broken = (args.slice(1, 1 + breaks) as (string | undefined)[]).find(Boolean);
-    count(args[breaks + 2] as number, args[breaks + 3] as string);
-    return `\u0001${broken ?? args[breaks + 1] as string}`;
+    const article = args[1] as string | undefined;
+    const broken = (args.slice(2, 2 + breaks) as (string | undefined)[]).find(Boolean);
+    count(args[breaks + 3] as number, args[breaks + 4] as string);
+    return `${article ? articleFor(article) : ''}\u0001${broken ?? args[breaks + 2] as string}`;
   });
   work = work.replace(short, (_match, article: string | undefined, offset: number, whole: string) => {
     count(offset, whole);
-    if (!article) return APP_SHORT_NAME;
-    return article.startsWith('A') ? A_SHORT_NAME.replace(/^a/u, 'A') : A_SHORT_NAME;
+    return `${article ? articleFor(article) : ''}${APP_SHORT_NAME}`;
   });
   work = work.replaceAll('\u0001', APP_NAME).replace(/\u0000(\d+)\u0000/gu, (_match, index: string) => kept[Number(index)]!);
   return { text: work, lines: [...lines].sort((a, b) => a - b) };
