@@ -2,9 +2,8 @@ import { WaitBlock, WaitLine } from '@/ui/primitives/Waiting';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
-import { provideProjectSaveRules } from './documentTabSaveText';
 import { keepNoticesClearOfBars } from './noticeClearance';
-import { useAfterFirstScreen } from './useAfterFirstScreen';
+import { useAfterFirstScreen, warmAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { SystemMenuSeat } from './SystemMenuSeat';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -36,8 +35,6 @@ import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
-import { documentShowsUnsaved } from '@/ui/projects/projectCollectionSaveState';
-import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
@@ -140,7 +137,9 @@ import {
 
 // ── 1. Lazy Runtime and Chrome Boundaries ─────────────────────────────────────
 
-provideProjectSaveRules({ showsUnsaved: documentShowsUnsaved, status: resolveProjectCollectionSaveStatus });
+const loadSaveRules = () => import('./AppShellSaveRules');
+// The Hub lists open photos too, without the tab strip that brings the rules.
+warmAfterFirstScreen(loadSaveRules);
 
 const AutomationWorkspaceHost = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationWorkspaceHost'))
@@ -181,7 +180,7 @@ const Toolbar = retryableSurface(async () => ({
   default: (await importEditorChrome()).Toolbar,
 }), 'Toolbar', 'seat-below', false, { group: editingTools });
 const DocumentTabStrip = retryableSurface(async () => ({
-  default: (await importEditorChrome()).DocumentTabStrip,
+  default: (await Promise.all([importEditorChrome(), loadSaveRules()]))[0].DocumentTabStrip,
 }), 'Document Tabs', 'seat-below', false, { group: editingTools });
 const StatusBar = retryableSurface(async () => ({
   default: (await importEditorChrome()).StatusBar,
