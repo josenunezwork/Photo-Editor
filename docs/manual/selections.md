@@ -77,6 +77,7 @@ Modifiers while dragging:
 - **Space** moves the outline while you keep the button down; let go to carry on drawing. Lasso does the same.
 
 Drag inside a finished selection to move its outline; the readout beside the pointer gives its new x and y.
+One that reaches every edge, as after **Select All**, has no room to move, so the drag draws a new one.
 To move the pixels in it, drag with the **Move** tool instead. **Option/Alt** moves a copy, the arrow keys move by 1 px
 (**Shift**: 10 px), and Escape during the drag puts them back.
 
@@ -87,6 +88,7 @@ Ratio presets are **Free**, **Square**, **4:3**, **3:4**, **3:2**, **2:3**, **4:
 **Height** (1–16384 px each, default 200 × 200), then click to drop a rectangle of exactly that size,
 clamped inside the canvas. You can keep dragging to reposition the same-size box before releasing.
 
+You can start a marquee or a lasso beside the photo to reach its very edge.
 The rectangle is clamped to the document on release, and a box smaller than 1 × 1 px commits
 nothing. History records `Marquee select`.
 
@@ -125,6 +127,7 @@ rather than a straight line.
 3. Move the pointer. A live dotted segment previews the edge-following path.
 4. Click to freeze that segment and drop the next anchor.
 5. **Enter**, a double-click, or a click near the first anchor closes the boundary and commits it.
+   **Enter** keeps the live segment up to the pointer.
 
 Keys during the trace: **Backspace** or **Delete** removes the last anchor (and abandons the trace
 when only one anchor is left); **Esc** abandons the whole trace.
@@ -351,6 +354,11 @@ around a click. Its palette title is **Color Range**; its command id is
 
 It selects every pixel close to the reference color, across all visible layers, which the line under the
 title names.
+
+Click the photo to pick the reference color. For a surface with several shades, **Shift-click** to add another color
+and **Alt/Option-click** to take one away, or use the plus and minus buttons beside **Reference**. Up to eight
+colors can follow the first; each shows as a swatch, and a click on a swatch removes that color again. All of them
+share the same **Threshold**.
 
 | Field | Range / values | Seeded from |
 | --- | --- | --- |
