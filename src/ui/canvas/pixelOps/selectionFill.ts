@@ -83,8 +83,11 @@ function solidRim(data: Uint8Array | Uint8ClampedArray, region: RectShape, chang
   return rim === 0 ? null : solid / rim;
 }
 
-/** The picture on the layer's own grid over `region`; clear where the layer reaches past the photo. */
-function seenOnLayer(layer: Layer, region: RectShape, seen: SeenPixels): ReadbackPixels | null {
+/**
+ * The picture on the layer's own grid over `region`; clear where the layer reaches past the photo. Only places on the photo
+ * are asked for: `seen` answers nothing at all when a corner lies outside, as one does on a turned or part-pixel layer.
+ */
+function seenOnLayer(layer: Layer, region: RectShape, photo: Pick<Selection, 'width' | 'height'>, seen: SeenPixels): ReadbackPixels | null {
   const mapPoint = prepareSourceToDocumentPoint(layer);
   const point = { x: 0, y: 0 };
   const places = new Int32Array(region.w * region.h * 2);
@@ -92,8 +95,9 @@ function seenOnLayer(layer: Layer, region: RectShape, seen: SeenPixels): Readbac
   for (let y = 0, p = 0; y < region.h; y += 1) for (let x = 0; x < region.w; x += 1, p += 2) {
     const mapped = mapPoint(region.x + x + 0.5, region.y + y + 0.5, point);
     const u = mapped ? Math.floor(point.x) : -1, v = mapped ? Math.floor(point.y) : -1;
-    places[p] = u; places[p + 1] = v;
-    if (u < 0 || v < 0) continue;
+    const inside = u >= 0 && v >= 0 && u < photo.width && v < photo.height;
+    places[p] = inside ? u : -1; places[p + 1] = v;
+    if (!inside) continue;
     x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v);
   }
   if (x1 < x0) return null;
@@ -168,7 +172,7 @@ export function prepareSelectionFill(
   }
   let seen: ReadbackPixels | undefined;
   if (seenPixels && (opaque === 0 || (solidRim(original.data, region, changed, coverage) ?? 1) <= 1 - MOSTLY)) {
-    const picture = seenOnLayer(layer, region, seenPixels);
+    const picture = seenOnLayer(layer, region, selection, seenPixels);
     if (picture && (solidRim(picture.data, region, changed, coverage) ?? 0) >= MOSTLY) seen = picture;
   }
   if (opaque === 0 && !seen) return skip('The selected area is transparent, so there is nothing to fill.');
