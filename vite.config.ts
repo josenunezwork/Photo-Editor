@@ -2089,6 +2089,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodReviewRasters.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodPrepareItem.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCandidate.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodEarlierDrawing.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodExecutor.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodKeep.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodLibrary.ts' },

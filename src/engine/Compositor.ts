@@ -6393,11 +6393,12 @@ export class Compositor {
 
   /**
    * The composite as it was drawn earlier, for checking a document against pixels saved then: with a turned layer, as
-   * before its rim was smooth (2026-12-24); without one, as before small layers were averaged (2026-12-16).
+   * before its rim was smooth (2026-12-24); without one, or with `beforeAveraging`, as before small layers were averaged
+   * (2026-12-16), when no rim was smooth either.
    */
-  readEarlierCompositePixelsSrgb(document: Document): ReadbackPixels {
+  readEarlierCompositePixelsSrgb(document: Document, beforeAveraging = false): ReadbackPixels {
     this.rims.stepped = document.layers.some(isTurned);
-    this.earlierPlacedSampling = !this.rims.stepped;
+    this.earlierPlacedSampling = beforeAveraging || !this.rims.stepped;
     this.invalidate();
     this.layerStyles?.invalidateAll();
     try {
