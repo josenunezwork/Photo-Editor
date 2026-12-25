@@ -65,9 +65,15 @@ const BEGINNING = 1;
 const SLIP = 12;
 const OVERSHOOT = 0.6;
 const FOREIGN = 0.4;
-/** How much a neighbour's color differs from what the hand came from. Less is the same thing in another light. In ΔE. */
+/**
+ * A neighbour begins and ends at an edge: right there the color changes this much, in ΔE, and by most of what it changes at all.
+ * Where it changes little or slowly, the hand is still on the same thing, in another light.
+ */
 const OTHER_THING = 12;
-const CAME_FROM = 8;
+const AT_ONCE = 0.6;
+/** How much of the line on either side of that edge is looked at, and how short a spot in a neighbour does not end it, in ring radii. */
+const BESIDE = 0.2;
+const SPOT = 0.15;
 /** Under the rest of the line, color this much more at home in what is to stay is no start either. */
 const SLIPPED = 0.22;
 const BUCKETS_PER_COST = 24;
@@ -164,8 +170,8 @@ function readMap({ photo, rect, radius, covered, keptBefore, keeps, settled }: M
 }
 
 /** The line of the hand in steps of a cell: in cells of the map, and how far along it is, in ring radii. */
-function alongPath({ x, y, cell }: Map, path: readonly MendPoint[], radius: number): readonly (MendPoint & { readonly far: number })[] {
-  const steps: (MendPoint & { readonly far: number })[] = [];
+function alongPath({ x, y, cell }: Map, path: readonly MendPoint[], radius: number): readonly Step[] {
+  const steps: Step[] = [];
   let far = 0;
   path.forEach((point, index) => {
     const from = path[index - 1] ?? point, length = Math.hypot(point.x - from.x, point.y - from.y), count = Math.max(1, Math.ceil(length / cell));
@@ -193,25 +199,33 @@ function middleCells({ w, h, cell }: Map, steps: readonly MendPoint[], radius: n
   return middle;
 }
 
+type Step = MendPoint & { readonly far: number };
+type Color = readonly [number, number, number];
+
 /** The steps of the line without the neighbours it only crossed. `isForeign` says whether a cell looks like what is to stay. */
-function withoutSlips<Step extends MendPoint & { readonly far: number }>(
-  steps: readonly Step[], isForeign: (step: Step) => boolean, colorOf: (some: readonly Step[]) => readonly [number, number, number],
-): Step[] {
+function withoutSlips(steps: readonly Step[], isForeign: (step: Step) => boolean, colorOf: (some: readonly Step[]) => Color): Step[] {
+  const foreign = steps.map((step) => step.far > BEGINNING && isForeign(step));
   const kept: Step[] = [];
-  let run: Step[] = [];
-  const settle = (most: number) => {
-    if (run.length === 0) return;
-    const long = run.at(-1)!.far - run[0]!.far;
-    const [l, a, b] = colorOf(run), [ownL, ownA, ownB] = colorOf(kept.slice(-CAME_FROM));
-    if (long > most || Math.hypot(l - ownL, a - ownA, b - ownB) < OTHER_THING) kept.push(...run);
-    run = [];
+  const differ = (one: Color, other: Color) => Math.hypot(one[0] - other[0], one[1] - other[1], one[2] - other[2]);
+  /** The color of the line from one step on, one way, between two distances from it. */
+  const beside = (at: number, way: 1 | -1, near: number, distant: number) => {
+    const some: Step[] = [], away = (index: number) => Math.abs(steps[index]!.far - steps[at]!.far);
+    for (let index = at; index >= 0 && index < steps.length && away(index) <= distant; index += way) if (away(index) >= near) some.push(steps[index]!);
+    return colorOf(some.length > 0 ? some : [steps[at]!]);
   };
-  for (const step of steps) {
-    if (step.far > BEGINNING && isForeign(step)) { run.push(step); continue; }
-    settle(SLIP);
-    kept.push(step);
+  const isEdge = (at: number, inward: 1 | -1, whole: Color) => {
+    const outside = beside(at - inward, inward === 1 ? -1 : 1, 0, BESIDE), inside = beside(at, inward, BESIDE / 4, BESIDE * 1.25);
+    return differ(outside, inside) >= Math.max(OTHER_THING, AT_ONCE * differ(outside, whole));
+  };
+  for (let at = 0; at < steps.length; at += 1) {
+    if (!foreign[at]) { kept.push(steps[at]!); continue; }
+    let last = at;
+    for (let next = at + 1; next < steps.length && steps[next]!.far - steps[last]!.far <= SPOT; next += 1) if (foreign[next]) last = next;
+    const run = steps.slice(at, last + 1), long = steps[last]!.far - steps[at]!.far, back = last < steps.length - 1;
+    const whole = colorOf(run);
+    if (long > (back ? SLIP : OVERSHOOT) || !isEdge(at, 1, whole) || (back && !isEdge(last, -1, whole))) kept.push(...run);
+    at = last;
   }
-  settle(OVERSHOOT);
   return kept;
 }
 
