@@ -136,6 +136,7 @@ import { setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenT
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { getProjectSyncBackend, refreshCachedProjectFromStorage, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { openLinkedProjectPhoto } from '@/ui/canvas/openLinkedProjectPhoto';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
@@ -287,7 +288,7 @@ import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { openProjectPhotoTab } from './openProjectPhotoTab';
 import { showProjectPhotoTabForOpen } from './showProjectPhotoTab';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
-import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, LINKED_FILE_PERMISSION_DENIED_ERROR, linkedReadFailureMessage, projectLedgerSavedSummary, projectSavedResult, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, LINKED_FILE_PERMISSION_DENIED_ERROR, projectLedgerSavedSummary, projectSavedResult, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
   editProjectNotesDraft,
   flushProjectNotesDraft,
@@ -2041,8 +2042,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
     setWorking(true);
     let didOpen = false;
-    // Only a failure of the linked read itself is explained as a missing file or refused access.
-    const linkedRead: { failure?: { readonly error: unknown; readonly kind: LibraryDocumentRef['source']['kind'] } } = {};
+    // A kept copy, or another file chosen in place of a lost one, opens on its own: Save must not put it back as this photo.
+    let onItsOwn = false;
     try {
       if (!actions.canAddDocumentTab) {
         if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openTabLimit)) {
@@ -2070,23 +2071,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           if (!isAnyLinkedSource(activeRef.source)) {
             return { opened: false, reason: PROJECT_DETAIL_COPY.openReplacedWhileOpening };
           }
-          let file: File | null;
-          try {
-            file = await resolveProjectDocumentFile(activeRef);
-          } catch (error) {
-            linkedRead.failure = { error, kind: activeRef.source.kind };
-            throw error;
-          }
-          if (!file) {
-            return { opened: false, reason: PROJECT_DETAIL_COPY.openPixelsUnavailable };
-          }
-          const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, linkedFileHandle(activeRef.source));
-          if (!opened.opened) {
-            return { opened: false };
-          }
-          return { opened: true };
+          const linked = await openLinkedProjectPhoto(activeRef, activeRef.source, actions, { preserveHubOnOpen: true, interactiveOpenFromHub: true });
+          onItsOwn = linked.onItsOwn;
+          return linked;
         },
         onConfirmedOpen: (confirmedRef, projectCreatedAt) => {
+          if (onItsOwn) return;
           rememberHubSnapshotOpenLink(requestedProject.id, confirmedRef, useEditorStore.getState().document?.id, undefined, projectCreatedAt);
         },
       });
@@ -2103,11 +2093,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         return false;
       }
       didOpen = true;
-      void touchProjectOpened(requestedProject.id, guarded.ref.id);
+      if (!onItsOwn) void touchProjectOpened(requestedProject.id, guarded.ref.id);
       if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
-    } catch (error) {
-      const failure = linkedRead.failure?.error === error ? linkedRead.failure : null;
-      const message = (failure ? linkedReadFailureMessage(error, failure.kind) : null) ?? PROJECT_DETAIL_COPY.openDocumentFailed;
+    } catch {
+      const message = PROJECT_DETAIL_COPY.openDocumentFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) { actions.showToast(message, 'error'); onReported?.(); }
     } finally {
       if (!didOpen && hadTransitionFrame) {

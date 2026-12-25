@@ -1,9 +1,10 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
+import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
-import { encodeStoredPicture, STORED_PICTURE_EDGE } from './photoThumbnailEncode';
+import { encodeStoredPicture } from './photoThumbnailEncode';
 import { prepareBoundedPngSource, snapshotCanvas2dContext } from './snapshotEncode';
 
 /**

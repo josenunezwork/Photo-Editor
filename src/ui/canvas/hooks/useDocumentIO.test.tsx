@@ -71,6 +71,7 @@ vi.mock('@/lib/image/open', async (importOriginal) => ({
 
 import { downloadBlob } from '@/lib/export/exportFormats';
 import { detachedProjectPhotos } from '@/ui/projects/projectDocumentLinkState';
+import { closePhotoWhenFree } from '@/ui/layout/stepPhoto';
 import { useProjectSaveFeedback } from './useProjectSaveFeedback';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { DOCUMENT_DEPTH_COPY } from './projectSaveCopy';
@@ -2019,6 +2020,27 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(tabs.askForTab(asks)).toBe(false);
     await other;
     expect(useDocumentTabsStore.getState().activeTabId).toBe('second');
+  });
+
+  // 2026-12-24: a close pressed during a change of photo did nothing; the question must be about the photo pressed, once.
+  it('closes the photo pressed during a change once the change is over, and asks about that photo', async () => {
+    const sessions = ['second', 'source'].map((name) => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, name), { dirty: true });
+      return { ...sessionTab(name, useEditorStore.getState().captureDocumentSession()), dirty: true };
+    });
+    useDocumentTabsStore.getState().publish(sessions, 'source');
+    const asked: string[] = [];
+    const ports = lifecyclePorts(useEditorStore.getState().document!, vi.fn(), (request) => { if (request) { asked.push(request.title); request.resolve('discard'); } });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    const change = result.current.switchDocumentTab('second');
+    const closing = closePhotoWhenFree('source', () => result.current);
+    void closePhotoWhenFree('source', () => result.current);
+    expect(asked).toEqual([]);
+    await Promise.all([change, closing]);
+
+    expect(asked).toEqual(['source']);
+    expect(useDocumentTabsStore.getState()).toMatchObject({ activeTabId: 'second', busy: false, tabs: [{ id: 'second' }] });
   });
 
   // 2026-12-24: a picture pasted with Cmd+V opened as if it were saved, so closing its tab threw the only copy away.

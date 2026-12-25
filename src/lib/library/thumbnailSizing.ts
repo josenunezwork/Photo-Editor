@@ -135,7 +135,7 @@ export function pixelsToLibraryThumbnail(pixels: PixelBuffer | null): string | n
 
 /**
  * Captures the compositor once, then makes smaller local derivatives (WebP,
- * else PNG) only if that capture (192px from the editor's save paths) cannot
+ * else PNG) only if that capture (`STORED_PICTURE_EDGE` from the save paths) cannot
  * fit. The source never leaves the browser;
  * this is intentionally separate from the WebGL capture to avoid re-rendering
  * the document for every fallback edge.
@@ -207,7 +207,8 @@ function blobFromThumbnailDataUrl(dataUrl: string): Blob {
 }
 
 function encodeFittedThumbnailCanvas(canvas: HTMLCanvasElement): string | null {
-  for (const quality of [0.9, 0.8, 0.65]) {
+  // Quality goes before size: at two dots to the pixel a softer encode still looks sharper than a smaller picture.
+  for (const quality of [LIBRARY_THUMBNAIL_QUALITY, 0.7, 0.6, 0.5]) {
     const webp = canvas.toDataURL('image/webp', quality);
     if (webp.startsWith('data:image/webp;') && isBoundedLocalLibraryThumbnail(webp)) {
       return webp;
@@ -235,7 +236,7 @@ async function captureSmallerLibraryThumbnail(bitmap: ImageBitmap): Promise<stri
   }
 
   const sourceEdge = Math.max(bitmap.width, bitmap.height);
-  for (const maxEdge of LIBRARY_THUMBNAIL_CANDIDATE_EDGES) {
+  for (const maxEdge of [384, ...LIBRARY_THUMBNAIL_CANDIDATE_EDGES]) {
     if (maxEdge >= sourceEdge) {
       continue;
     }

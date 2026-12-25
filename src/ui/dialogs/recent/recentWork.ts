@@ -18,6 +18,8 @@ export interface RecentPhotoWork extends WorkBase { readonly kind: 'photo'; read
 export interface RecentProjectWork extends WorkBase { readonly kind: 'project'; readonly project: LibraryProject }
 /** Edits with no save behind them: a recovery copy of an earlier session, or a tab that is open now. */
 export interface RecentUnsavedWork extends WorkBase { readonly kind: 'unsaved'; readonly tab?: DocumentTabSummary; readonly under?: RecentUnder;
+  /** The `RecoveryCopy` to restore; absent for a tab that is open now. */
+  readonly copyKey?: string;
   /** The recovery copy's own picture, and the project its photo is in. */
   readonly picture?: string; readonly projectName?: string; readonly photo?: Readonly<{ projectId: string; refId: string }> }
 export type RecentWork = RecentFileWork | RecentPhotoWork | RecentProjectWork | RecentUnsavedWork;
@@ -151,7 +153,7 @@ export function recentWork(
     if (saved) covered.add(saved.id);
     // A restore reconnects the photo only to a project that still holds it, so only that one is named.
     const project = link && projects.find(item => item.id === link.projectId && item.deletedAt === undefined && item.documents.some(ref => ref.id === link.refId));
-    unsaved.push(withUnder({ kind: 'unsaved', id: `unsaved:${copy.key}`, name: copy.name.trim() || 'Untitled', at: copy.savedAt,
+    unsaved.push(withUnder({ kind: 'unsaved', id: `unsaved:${copy.key}`, name: copy.name.trim() || 'Untitled', at: copy.savedAt, copyKey: copy.key,
       ...(copy.picture ? { picture: copy.picture } : {}), ...(project ? { projectName: project.name, photo: { projectId: project.id, refId: link.refId } } : {}) }, saved));
   }
   for (const work of files) {

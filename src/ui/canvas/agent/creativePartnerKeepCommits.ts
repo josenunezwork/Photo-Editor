@@ -57,6 +57,7 @@ import { commitLayerFromAreaKeepV1 } from './creativePartnerLayerFromArea';
 import { digestCreativePartnerNativeFrameV1 } from './creativePartnerNativeProof';
 import { commitCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './partner/creativePartnerProductDraft';
 import type { CreativePartnerEditorStateV1, CreativePartnerKeepGuardV1 } from './creativePartnerKeepGuard';
+import { keepCopiesV1 } from './creativePartnerKeepRedo';
 
 /**
  * The one check every destructive Ask Keep writes through. `publish` leaves the stored pixels out: by then the Keep
@@ -188,6 +189,7 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
   const label = hasModelAdjustments ? input.label : WHOLE_LAYER_FILTER_CATALOG.denoiseImage.label;
   const backupId = createId('op-backup');
   const finalId = createId('op-final');
+  const copies = keepCopiesV1(finalId, copyLayerChecked);
   const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
 
   let witness;
@@ -200,7 +202,7 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
       expectedRevision: beforeDocument.revision + 1,
       original: sourcePixels,
       expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
-      copyLayer: copyLayerChecked,
+      copyLayer: copies.copyLayer,
       upload: () => renderer.uploadPixelsToLayer(baseLayer.id, sourcePixels.width, sourcePixels.height, output),
       readback: () => renderer.readLayerPixelsSrgb(baseLayer),
       restoreLayer: restoreLayerChecked,
@@ -212,7 +214,7 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
               beforeDocument,
               { ...afterModelDocument, revision: beforeDocument.revision },
               // The masks go first: they refuse before the photo's own pixels move.
-              () => { lookMasks?.redo(); useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
+              copies.redo(() => { lookMasks?.redo(); useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); }),
               () => { lookMasks?.undo(); useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
               [finalId, backupId],
               historyBytes + (lookMasks?.retainedMemoryBytes ?? 0),
@@ -220,7 +222,7 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
             )
           : state.commitCompletedResourceCommand(
               label,
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id),
+              copies.redo(() => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); }),
               () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
               [finalId, backupId],
               historyBytes,
@@ -421,6 +423,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   }
   const backupId = createId('op-backup');
   const finalId = createId('op-final');
+  const copies = keepCopiesV1(finalId, copyLayerChecked);
   const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
   // A background kept earlier is drawn into these pixels, so its own layer goes: its mask lies where the product was.
   const layersChange = hasModelAdjustments || areasMoved || afterModelDocument.layers.length !== beforeDocument.layers.length;
@@ -434,7 +437,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
       expectedRevision: beforeDocument.revision + 1,
       original: sourcePixels,
       expected: { width: rendered.width, height: rendered.height, data: rendered.rgba },
-      copyLayer: copyLayerChecked,
+      copyLayer: copies.copyLayer,
       upload: () => renderer.uploadPixelsToLayer(baseLayer.id, rendered.width, rendered.height, rendered.rgba),
       readback: () => renderer.readLayerPixelsSrgb(baseLayer),
       restoreLayer: restoreLayerChecked,
@@ -445,14 +448,14 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
               label,
               beforeDocument,
               { ...afterModelDocument, layers: placedLayers, revision: beforeDocument.revision },
-              () => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
+              copies.redo(() => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); }),
               () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
               [finalId, backupId],
               historyBytes,
             )
           : state.commitCompletedResourceCommand(
               label,
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id),
+              copies.redo(() => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); }),
               () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id),
               [finalId, backupId],
               historyBytes,

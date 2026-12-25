@@ -120,7 +120,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyFullFrame: 'The full photo is already in view.',
   alreadyLevel: 'This photo already looks level.',
   alreadyKeptLook: 'That look is already on this photo. Try “a bit warmer”.',
-  noStraightenLine: 'No clear line found. Use Straighten to align one by hand.',
+  noStraightenLine: 'I am not sure this photo is crooked. Use Straighten to level it by hand.',
   // A ratio only reads as one when a person would say it: a crop to a marked area can come out at 282:341.
   croppedAspect: (aw: number, ah: number) => aw <= 32 && ah <= 32 ? `Cropped to ${aw}:${ah}` : 'Cropped',
   croppedToArea: 'Cropped to the marked area',

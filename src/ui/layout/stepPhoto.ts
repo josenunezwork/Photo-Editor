@@ -9,6 +9,8 @@ import { menusAreCovered } from './menusAreCovered';
 const OTHERS_WAIT_MS = 1500;
 /** A press on one photo's own tab names it, so it still holds after a long save. */
 const PRESS_WAIT_MS = 15_000;
+/** Longer than the moment in which a key held for the new photo is pressed again (`pressKeyHeldForNextPhoto`). */
+const HELD_KEY_FIRST_MS = 40;
 
 /** Presses not yet acted on: forward counts up, back counts down. */
 let stepsToGo = 0;
@@ -90,15 +92,47 @@ export async function goToPhoto(tabId: string, readActions: () => Pick<CanvasAct
   await readActions()?.switchDocumentTab(tabId);
 }
 
+/** Photos whose Close was pressed while the tabs were held, in that order; the one being closed stays in it until it is done. */
+const photosToClose: string[] = [];
+
+/** Closes the photo named by a press made while a change of photos, a save or an opening held the editor, with the question any close asks. */
+export async function closePhotoWhenFree(tabId: string, readActions: () => Pick<CanvasActions, 'closeDocumentTab'> | null): Promise<void> {
+  // A second press on a photo already waiting says the same thing again.
+  if (tabsAreLeased() || photosToClose.includes(tabId)) return;
+  photosToClose.push(tabId);
+  if (photosToClose.length > 1) return;
+  try {
+    for (let next = photosToClose[0]; next !== undefined; next = photosToClose[0]) {
+      do {
+        if (!(await tabsSettled(PRESS_WAIT_MS))) return;
+        await new Promise((resolve) => { window.setTimeout(resolve, HELD_KEY_FIRST_MS); });
+      } while (tabsAreChanging());
+      if (tabsAreLeased() || hasOpenModalLayer()) return;
+      const wanted = next;
+      if (useDocumentTabsStore.getState().tabs.some((tab) => tab.id === wanted)) await readActions()?.closeDocumentTab(wanted);
+      photosToClose.shift();
+    }
+  } finally { photosToClose.length = 0; }
+}
+
 /**
  * Ctrl+Tab and Ctrl+Shift+Tab, as in every Mac app with tabs; a browser keeps them for its own. Start it before the
  * canvas mounts: the canvas swallows every key while a tab change runs, and a quick second press must still be counted.
+ * Cmd+W is the system menu's, except while a photo is on its way: the menu's row is off then, and the press means that photo.
  */
 export function startPhotoKeys(readActions: () => CanvasActions | null): () => void {
   let pointerHeld = false;
   const hold = () => { pointerHeld = true; };
   // Heard on the way down, a field losing the keyboard also passes here as `blur`.
   const free = (event: Event) => { if (event.type !== 'blur' || event.target === window) pointerHeld = false; };
+  const closeOnKey = (event: KeyboardEvent) => {
+    const { arrivingTabId } = useDocumentTabsStore.getState();
+    if (event.key.toLowerCase() !== 'w' || !event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || arrivingTabId === null) return;
+    if (pointerHeld || hasOpenModalLayer() || useEditorStore.getState().hubOpen) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) void closePhotoWhenFree(arrivingTabId, readActions);
+  };
   const stepOnKey = (event: KeyboardEvent) => {
     if (event.key !== 'Tab' || !event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
     event.preventDefault();
@@ -109,11 +143,13 @@ export function startPhotoKeys(readActions: () => CanvasActions | null): () => v
     void stepPhoto(event.shiftKey ? -1 : 1, readActions);
   };
   window.addEventListener('keydown', stepOnKey, true);
+  window.addEventListener('keydown', closeOnKey, true);
   window.addEventListener('pointerdown', hold, true);
   const ends = ['pointerup', 'pointercancel', 'blur'] as const;
   for (const end of ends) window.addEventListener(end, free, true);
   return () => {
     window.removeEventListener('keydown', stepOnKey, true);
+    window.removeEventListener('keydown', closeOnKey, true);
     window.removeEventListener('pointerdown', hold, true);
     for (const end of ends) window.removeEventListener(end, free, true);
   };

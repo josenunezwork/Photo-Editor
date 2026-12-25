@@ -1,7 +1,8 @@
 import type { Document } from '@/model/Document';
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
-import { borderSelection, boundsFromMask, combineSelections, createFullSelection, featherSelection, growSelection, invertSelection, rasterizePolygon, shrinkSelection, type Selection } from '@/model/Selection';
+import { boundsFromMask, combineSelections, createFullSelection, invertSelection, rasterizePolygon, type Selection } from '@/model/Selection';
 import { layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
+import { refinementMask } from '@/lib/selection/refinementMask';
 import { textToSelection } from '@/lib/text/textSelection';
 import { savedSelectionToSelection, type SavedSelection } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
@@ -193,11 +194,8 @@ function nextSelection(document: Document, action: AgentManageSelectionV1, recor
     return geometry?.bounds ? combineSelections(document.selection, geometry, action.combine ?? 'replace', document.width, document.height) : 'geometry-source-unavailable';
   }
   if (!current) return 'selection-missing';
-  const radius = action.radius!;
-  if (action.operation === 'feather') return featherSelection(current, radius, true);
-  if (action.operation === 'grow') return growSelection(current, radius);
-  if (action.operation === 'shrink') return shrinkSelection(current, radius, true);
-  return borderSelection(current, radius, false);
+  // What the Select menu applies, so the same words give the same selection.
+  return refinementMask(current, action.operation, action.radius!);
 }
 
 /** Mutates selection algebra only after the document object and binding are rechecked under the Web Lock. */

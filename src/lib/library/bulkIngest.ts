@@ -42,7 +42,7 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
-import { decodeForeignImageOffThread, hasRawImageExtension, sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
+import { decodeForeignImageOffThread, sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
 import { isUnreadableRawTiff } from '@/lib/image/rawTiff';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 
@@ -73,7 +73,7 @@ import {
 } from './bulkIngestRead';
 import { isOriginalOfEditedPhoto } from './bulkIngestEdited';
 import { tellEditedPhotosFound } from './editedPhotosFound';
-import { classifyError, INGEST_SKIP_REASONS, storageFullSentence, type IngestSummary } from './bulkIngestSummary';
+import { classifyError, INGEST_SKIP_REASONS, skippedFolderImageReason, storageFullSentence, type IngestSummary } from './bulkIngestSummary';
 import { readCurrentProjectDocuments } from './libraryDb';
 import { readLinkedFile } from './linkedSource';
 import { createOrderedReadPool } from './orderedReadPool';
@@ -470,9 +470,7 @@ function notifyCaller(callback: () => void): void {
 }
 
 function unsupportedFileTypeReason(name: string): string {
-  return hasRawImageExtension(name)
-    ? INGEST_SKIP_REASONS.rawConvert
-    : INGEST_SKIP_REASONS.unsupportedFileType;
+  return skippedFolderImageReason(name) ?? INGEST_SKIP_REASONS.unsupportedFileType;
 }
 
 type EditedPhotoCheck = (source: IngestSource, kind: IngestKind, hash: string | undefined, decode: ImageWorkerDecoder,

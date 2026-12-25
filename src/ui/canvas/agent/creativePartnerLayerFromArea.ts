@@ -13,6 +13,7 @@ import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { commitWholeLayerPixelOpTransaction, WholeLayerPixelOpIntegrityError } from '@/ui/canvas/pixelOps/wholeLayerPixelOpTransaction';
 import { proveCreativePartnerKeptLayerFromAreaV1 } from './creativePartnerKeptProof';
 import type { CreativePartnerKeepGuardV1 } from './creativePartnerKeepGuard';
+import { keepCopiesV1 } from './creativePartnerKeepRedo';
 
 
 /**
@@ -166,12 +167,13 @@ export function commitLayerFromAreaKeepV1(input: Readonly<{
       if (command) return { code: 'committed', historyCommand: command, layerId: layer.id };
     } else {
       const backupId = createId('op-backup'), finalId = createId('op-final');
+      const copies = keepCopiesV1(finalId, copyLayerChecked!);
       const remaining: ReadbackPixels = { width, height, data: split.remaining! };
       if (!guard.current()) return { code: 'refused' };
       const witness = commitWholeLayerPixelOpTransaction({
         backupId, finalId, layerId: base.id, expectedDocumentId: document.id, expectedRevision: document.revision + 1,
         original: before, expected: remaining,
-        copyLayer: copyLayerChecked!,
+        copyLayer: copies.copyLayer,
         upload: () => renderer.uploadPixelsToLayer(base.id, width, height, remaining.data),
         readback: () => renderer.readLayerPixelsSrgb(base),
         restoreLayer: restoreLayerChecked!,
@@ -180,7 +182,7 @@ export function commitLayerFromAreaKeepV1(input: Readonly<{
           install(bridge); installed = true;
           if (!proved()) throw new Error('The lifted layer did not match the marked area.');
           return guard.publish(state => state.commitCompletedDocumentResourceCommand(label, document, after,
-            () => { const live = useEditorStore.getState().resourceBridge; live?.restoreLayer(finalId, base.id); install(live); },
+            copies.redo(() => { const live = useEditorStore.getState().resourceBridge; live?.restoreLayer(finalId, base.id); install(live); }),
             () => { const live = useEditorStore.getState().resourceBridge; live?.restoreLayer(backupId, base.id); live?.disposeLayer(layer.id); },
             [finalId, backupId], pixelBytes + fullLayerHistoryBytes(width, height), options));
         },

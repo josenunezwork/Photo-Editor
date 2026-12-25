@@ -316,6 +316,7 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/lib/platform/gpuTextureLimits.ts',
   'src/lib/platform/imageSizeLimitCopy.ts',
   'src/lib/platform/recoveryResourcePoolSize.ts',
+  'src/lib/shell/runProgressTitle.ts',
   'src/tools/paint/spotHeal.ts',
   'src/ui/automation/shared/EditorCommandRegistry.tsx',
 ] as const;
