@@ -16,6 +16,7 @@ import {
   spotHealBoundary,
   spotHealDabRect,
   spotHealSearchRect,
+  spotHealSourceFits,
   type SpotHealSource,
 } from '@/tools/paint/spotHeal';
 import { selectionValue, type DrawableTarget } from './coverage';
@@ -129,6 +130,8 @@ export interface HealSourcePlace {
   readonly rect: PixelRegionRect;
   /** How far the source lies from the brush, in document pixels. Set for All layers only. */
   readonly documentShift?: Point;
+  /** How unlike the spot's surroundings a source found by itself is. */
+  readonly score?: number;
 }
 
 /** {@link healDabGeometry} for a layer that is not plain. `sourcePoint` is a document point, like `docPoint`. */
@@ -186,10 +189,10 @@ export function turnedHealDabGeometry(
     plan,
     searchTarget,
     reduction,
-    sourceFrom: (found: SpotHealSource) => sourceAt({
+    sourceFrom: (found: SpotHealSource) => (!spotHealSourceFits(found, searchRadius) ? null : sourceAt({
       x: (found.x - Math.round(searchTarget.x)) * reduction,
       y: (found.y - Math.round(searchTarget.y)) * reduction,
-    }),
+    })),
   };
 }
 

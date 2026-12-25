@@ -1,0 +1,35 @@
+import type { ShowNotification } from '@/lib/platform/notifications';
+import { activeLayerOf } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+
+import { pixelRefusal } from './fillAndCut';
+
+/** A second press waits for the first, whose edit would otherwise look like someone else's. */
+let last: Promise<void> = Promise.resolve();
+
+/** Photoshop's Shift with the two fill keys: only what is already painted takes the color. One Undo step. */
+export function fillKeepingTransparency(color: 'background' | 'foreground', notify: ShowNotification | undefined): Promise<void> {
+  last = last.then(() => fill(color, notify));
+  return last;
+}
+
+async function fill(color: 'background' | 'foreground', notify: ShowNotification | undefined): Promise<void> {
+  const before = useEditorStore.getState();
+  const refusal = pixelRefusal(before.activeEditTarget);
+  const layer = activeLayerOf(before.document);
+  if (refusal || !layer) { if (refusal) notify?.(refusal, 'info'); return; }
+  try {
+    const { commitFill, readFillAlpha } = await import('@/ui/dialogs/fillPaint');
+    const onMask = before.activeEditTarget?.kind === 'mask';
+    const alpha = onMask ? null : await readFillAlpha(layer, new AbortController().signal);
+    // Reading takes a moment; an edit made meanwhile is not filled over.
+    if (useEditorStore.getState().document !== before.document) return;
+    if (!onMask && !alpha) throw new Error('The layer could not be read.');
+    await new Promise<void>((settle) => commitFill(
+      { blend: 'normal', color: color === 'foreground' ? before.foregroundColor : before.backgroundColor, opacity: 100, preserveTransparency: true },
+      alpha, `Fill with ${color} color`, settle,
+    ));
+  } catch {
+    notify?.('Could not fill. Nothing was changed.', 'error');
+  }
+}

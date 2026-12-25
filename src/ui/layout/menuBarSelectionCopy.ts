@@ -24,7 +24,7 @@ export const MENU_BAR_SELECTION_COPY = {
   maskEmpty: 'This layer mask is fully black — there is nothing to select.',
   maskUnavailable: 'Mask to Selection is unavailable for this layer.',
   /** A disabled row's reason, not a toast. */
-  nothingToReselect: 'Reselect brings back the last selection you let go of',
+  nothingToReselect: 'No earlier selection to bring back',
   luminosityEmpty: 'This layer has no light pixels to select.',
   luminosityUnavailable: 'Luminosity selection is unavailable for this layer.',
 } as const;

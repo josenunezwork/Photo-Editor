@@ -76,7 +76,7 @@ export function SaveStepsDialog({ workflow }: SaveStepsDialogProps) {
     ? historyRecorderSaved(save.outcome.name, save.outcome.id, save.outcome.stepCount)
     : status ? HISTORY_RECORDER_COPY[status] : null;
   const chooseEndpoint = (kind: 'from' | 'through', value: string) => range.select(kind, value === NO_ENDPOINT ? null : Number(value));
-  // "Choose" appears only while an endpoint is unset (a lost endpoint after renewal); the visit opens on first → last.
+  // "Choose" appears only while an endpoint is unset (a lost endpoint after renewal); the visit opens on the steps that can be repeated.
   const endpointOptions = (current: number | null, isDisabled: (index: number) => boolean) => [
     ...(current === null ? [{ value: NO_ENDPOINT, label: HISTORY_RECORDER_COPY.choose, title: HISTORY_RECORDER_COPY.choose }] : []),
     ...range.rows.map((row) => {
@@ -187,6 +187,7 @@ export function SaveStepsDialog({ workflow }: SaveStepsDialogProps) {
               />
             </label>
           </div>
+          {range.narrowed && !save.attempted ? <p className="text-[12px] leading-5 text-secondary">{HISTORY_RECORDER_COPY.narrowed}</p> : null}
           <ol
             aria-label={HISTORY_RECORDER_COPY.historyList}
             className="focus-ring divide-y divide-hairline rounded-floating bg-control-fill pb-1 text-[12px] text-secondary"

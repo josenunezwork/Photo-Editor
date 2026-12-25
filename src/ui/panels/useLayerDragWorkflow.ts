@@ -130,6 +130,17 @@ function dropPosition(event: DragEvent<HTMLElement>, layer: Layer, owner: LayerD
   return y < rect.height / 2 ? 'above' : 'below';
 }
 
+/**
+ * Under an open group's title comes its first layer, so a drop on that edge goes above that layer. "Below the group" is
+ * after its last layer, which may be far out of sight.
+ */
+function dropPlace(event: DragEvent<HTMLElement>, layer: Layer, owner: LayerDragOwner, rows: readonly Layer[]): { layer: Layer; position: LayerDropPosition } {
+  const position = dropPosition(event, layer, owner);
+  if (position !== 'below' || layer.type !== 'group' || owner.movingIds.has(layer.id)) return { layer, position };
+  const next = rows[rows.findIndex((row) => row.id === layer.id) + 1];
+  return next?.parentId === layer.id ? { layer: next, position: 'above' } : { layer, position };
+}
+
 /** Native start-selection changes only activeLayerId; its revision-neutral document replacement is admissible. */
 function selectionDocumentMatches(before: Document, after: Document | null, layerId: string): boolean {
   if (!after || after.activeLayerId !== layerId) return false;
@@ -229,6 +240,8 @@ function dropOwnedLayers(
 /** A panel visit owns one drag until synchronous retirement or consumption before native execution. */
 export function useLayerDragWorkflow(
   document: Document | null,
+  /** The rows as drawn, top down. */
+  rows: readonly Layer[],
   filterKey: string,
   filterActive: boolean,
   panelRef: RefObject<HTMLDivElement>,
@@ -370,14 +383,16 @@ export function useLayerDragWorkflow(
     if (!hasLayerPayload(event.dataTransfer)) { clearHover(); return; }
     const owner = currentOwner();
     if (!owner || !rowBelongsToList(event.currentTarget, layer.id, listRef.current)) return;
-    hoverDestination(event, owner, layer, dropPosition(event, layer, owner));
+    const place = dropPlace(event, layer, owner, rows);
+    hoverDestination(event, owner, place.layer, place.position);
   };
 
   const drop = (event: DragEvent<HTMLElement>, layer: Layer, position?: LayerDropPosition) => {
     const owner = currentOwner();
     if (!owner || !hasLayerPayload(event.dataTransfer)
       || (position === undefined && !rowBelongsToList(event.currentTarget, layer.id, listRef.current))) return;
-    const notice = dropOwnedLayers(event, layer.id, position ?? dropPosition(event, layer, owner), owner, panelRef.current, listRef.current,
+    const place = position === undefined ? dropPlace(event, layer, owner, rows) : { layer, position };
+    const notice = dropOwnedLayers(event, place.layer.id, place.position, owner, panelRef.current, listRef.current,
       visitRef.current, ownerRef, reorderLayer, duplicateTo);
     if (notice === null) return;
     rest();

@@ -22,7 +22,7 @@ import { activeLayerOf } from '@/model/Layer';
 import { shapeWithWords } from '@/model/shapeWithWords';
 import { useEditorStore } from '@/state/editorStore';
 import { photoUnderWords } from '@/state/photoUnderWords';
-import { textStylePresetPreviewFrame } from './stylePresetPreviewFrame';
+import { textStylePresetPreviewFrame } from './textPreviewFrame';
 import { useStylePresetPreview } from './useStylePresetPreview';
 
 const COPY = {

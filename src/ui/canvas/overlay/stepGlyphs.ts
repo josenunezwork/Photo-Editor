@@ -6,7 +6,7 @@ import { Copy, Export, SaveProject } from '@/ui/icons/glyphs/file';
 import { DuplicateLayer, GroupLayers, Locked, MergeDown, NewLayer, NewText, PlaceImage, Rasterize, Unlocked } from '@/ui/icons/glyphs/layer';
 import { MaskFromSelection } from '@/ui/icons/glyphs/mask';
 import { MendAdd } from '@/ui/icons/glyphs/mend';
-import { CenterOnCanvas, FitToCanvas, FitView } from '@/ui/icons/glyphs/place';
+import { CenterOnCanvas, FitToCanvas, FitView, ShopReady } from '@/ui/icons/glyphs/place';
 import {
   BorderSelection, CropToSelection, Deselect, Feather, FillFromAround, GrowSelection, InvertSelection, RefineEdge, SelectionToLayer, ShrinkSelection,
   SmoothSelection, ToSelection, TransformSelection,
@@ -16,6 +16,7 @@ import { PaintBucket } from '@/ui/icons/toolIcons';
 
 export const COPY_SELECTED_ID = 'strip.copy-selected-pixels';
 export const MEND_SELECTION_ID = 'strip.mend-selection';
+export const SHOP_READY_ID = 'strip.make-shop-ready';
 
 /** From the family files, never from `commandGlyphs`: the strip loads at start-up and that file names the whole set. */
 const STEP_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
@@ -30,6 +31,7 @@ const STEP_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.image.auto-contrast': AutoContrast,
   'editor.image.auto-white-balance': AutoWhiteBalance,
   'editor.image.crop-to-selection': CropToSelection,
+  [SHOP_READY_ID]: ShopReady,
   'editor.layer.add-mask-from-selection': MaskFromSelection,
   'editor.layer.add-text-layer': NewText,
   'editor.layer.center-layer-in-canvas': CenterOnCanvas,

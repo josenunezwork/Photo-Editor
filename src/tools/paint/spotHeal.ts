@@ -53,6 +53,12 @@ export const SPOT_HEAL_AUTOMATIC_MAX_RADIUS = 48;
 /** How far the scored copy may be reduced for what a person asks for; a spot found under the largest brush may need one step more. */
 export const SPOT_HEAL_MAX_REDUCTION = 4;
 export const SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS = 192;
+/**
+ * From this radius on, a source this unlike the spot's surroundings is refused: over print, a face or a product's
+ * edge it would smear. Smaller dabs keep whatever they find, as they always did.
+ */
+const LARGE_HEAL_RADIUS = 40;
+const LARGE_HEAL_WORST_SCORE = 10_000;
 export const SPOT_HEAL_MAX_REGION_PIXELS = 512 * 512;
 
 interface SpotHealSpace {
@@ -118,6 +124,11 @@ export function spotHealAutomaticSearchPlan(radiusInput: number, reach = 6): Spo
   const exclusion = radius * 2 + 1;
   const maxSearchRadius = Math.max(exclusion, Math.min(SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS, Math.round(radius * reach)));
   return { radius, boundary, exclusion, maxSearchRadius, searchPad: maxSearchRadius + radius + boundary };
+}
+
+/** False where the best source found for a large dab is still too unlike its surroundings to be used. */
+export function spotHealSourceFits(found: SpotHealSource, radius: number): boolean {
+  return radius < LARGE_HEAL_RADIUS || found.score <= LARGE_HEAL_WORST_SCORE;
 }
 
 /** Proves the full source footprint and the Poisson boundary are opaque. */

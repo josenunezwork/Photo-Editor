@@ -123,21 +123,22 @@ import {
   brushOptionsForRasterEffect, bucketFillCoverage, bucketFillCoverageToFullBytes,
   bucketFillCoverageToRectBytes, buildCostMap, calmHealRim, clearOutside, clearPendingStrokeBounds, cloneSessionMachine,
   coalescedDocSamples, combinedPendingStrokeDirtyRect, combinedStrokeCoveredGridTileRects, combinedStrokeDirtyRect,
-  combinedStrokeTightTileRects, commitBoundedRegionPixelOpTransaction, composeQuickMaskSelection,
+  combinedStrokeTightTileRects, composeQuickMaskSelection,
   computeBucketFillRegion, computeLivewireLinkField, consumePendingStrokeDabs, convolveSessionMachine,
   coverageEffectForTool, coverageFlushFingerprint, coverageToTextureBytes, coverageToTextureBytesRegion,
   createCompatibleRegionTileDiffCommandParts, decimatePath, DEFAULT_DECIMATION_TOLERANCE,
   discardUnchangedFullDrawable, documentPixelsOnLayer, extendBrushStroke, forkBrushStroke, fullLayerHistoryBytes,
-  healDocumentRect, healLayerIsPlain, healReadableLayer, healRegion, healSampleOffset, healSourcePoint,
-  HealStrokeDabs, HealStrokePixels, HealStrokeSpacing, healStrokeTileRects, HealStrokeTiles, imagePixelsRegion,
+  healDocumentRect, healLayerIsPlain, healReadableLayer, healRegion, healSampleOffset, healScratchAgain, HealScratchStroke, healSourcePoint,
+  HealStrokeDabs, HealStrokePixels, HealStrokeSpacing, HealStrokeTiles, imagePixelsRegion,
   isSolidWithin, isWithin, joinBrushStroke, liquifySessionMachine, livewireRegion, LivewireWorkerHost, planRegionTileHistoryFromRects,
   populateCoalescedDocSamples, preloadHealWasm, readPastEdge, rectOnImage, regionContainsPoint, regionExceedsBudget, regionTileRects,
   selectionClipTexelShift, settleJoinedStroke, smudgeSessionMachine, spotHealAutomaticSearchPlan,
   spotHealLayerIsEligible, spotHealSourceRegionIsOpaque, strokeAxisLocker, strokeCoverageSource, strokeCoverageStore,
   strokeDirtyRect, strokeHasCoverage, strokeSelectionClip, tileRectsNearCoverage, traceLivewirePath,
-  tryScheduleAsyncLayerTileCommit, turnedHealCoverage,
+  tryScheduleAsyncLayerTileCommit, turnedHealCoverage, uploadHealedRect,
 } from '@/ui/canvas/lazyCanvasEditing';
 import { brushStampOptions } from '@/ui/canvas/pixelOps/brushStampOptions';
+import type { HealDab } from '@/ui/canvas/pixelOps/healStroke';
 import type { BrushOptions, BrushSample, BrushStroke, StrokeCoverageStore } from '@/tools/paint/brush';
 import { brushRingMetrics } from '@/lib/shell/brushCursorRing';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
@@ -420,7 +421,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     zoomRegionGesture,
   } = ports;
   const strokeSettings = useStrokeHeldSettings(ports, () => liveDrawableStroke(state) !== null);
-  const { activeTool, foregroundColor, toolOptions } = strokeSettings;
+  const { activeTool, foregroundColor, letGo: letGoStrokeSettings, toolOptions } = strokeSettings;
   /*
    * CR7 Cut 2 — the ring port is read through a ref so the keydown effect below
    * keeps its existing dependency list. A caller may rebuild the port object
@@ -1522,7 +1523,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // is ready before the first stroke; a stroke that still beats it paints on the CPU.
   useEffect(() => {
     if (TOOL_CANVAS[activeTool].gpuDab) void compositorRef.current?.loadGpuPaint?.();
-  }, [activeTool, compositorRef]);
+    const target = TOOL_CANVAS[activeTool].warmsStroke ? getDrawableTarget() : null;
+    if (target) compositorRef.current?.requestStrokeBackupWarm?.(target.layer.id, target.kind);
+  }, [activeTool, compositorRef, getDrawableTarget]);
 
   // One quiet refusal hint per quick-mask session: the flag re-arms whenever the
   // mode toggles, so re-entering quick mask explains itself again exactly once.
@@ -1907,17 +1910,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         cancelHealStroke();
       } else if ((current.activeTool !== 'heal' && current.activeTool !== previous.activeTool)
         || (current.quickMaskActive && !previous.quickMaskActive)) {
-        // A tool change can cancel an open gesture. A released gesture already
-        // owns a History entry and must settle before the next tool starts.
+        // A released gesture already owns a History entry and must settle before the next tool starts.
+        // While the pointer is down a new tool waits for the release, as with paint; Quick Mask ends the stroke.
         if (session.retirePending) session.dabs.settleSync();
-        else cancelHealStroke();
+        else if (current.quickMaskActive) cancelHealStroke();
       }
     });
     return () => { unsubscribe(); cancelHealStroke(); };
   }, [cancelHealStroke, healStrokeRef]);
 
   /** Each dab has a checked regional upload; only pointer-up publishes the accumulated tile pair. */
-  const applyBoundedSpotHeal = useCallback((docPoint: LocalPoint): 'done' | 'refused' | 'stopped' => {
+  const applyBoundedSpotHeal = useCallback(function* (docPoint: LocalPoint): HealDab {
     const session = healStrokeRef.current;
     if (!session) return 'stopped';
     const initial = useEditorStore.getState();
@@ -1974,18 +1977,27 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const readDocumentPixels = (rect: PixelRegionRect) => readPastEdge(rect, currentDocument, (part) =>
       session.mergedPixels?.read(part) ?? compositor.readCompositeRegionPixelsSrgb(currentDocument, part));
     const readLayerPixels = (rect: PixelRegionRect) => readPastEdge(rect, target, (part) => session.pixels.read(part));
-    const aim = aimHealDab({
+    /** A dab this large takes long enough to feel, so it lets the page draw between its parts. */
+    const inSteps = geometry.targetRect.w > 128;
+    const aiming = aimHealDab({
       geometry, geometryAt, diameter, layer: target.layer, docPoint, sampleMerged,
       space: sampleMerged ? currentDocument : target,
       firstDab: session.dabs.first,
       read: sampleMerged ? readDocumentPixels : readLayerPixels,
     });
+    let aimed = aiming.next();
+    while (!aimed.done) {
+      if (inSteps) yield;
+      aimed = aiming.next();
+    }
+    const aim = aimed.value;
     const { targetCenter, targetRect } = aim.geometry;
     /** What the dab may change: all of its square, unless the brush hangs over the layer's edge. */
     const layerRect = rectOnImage(targetRect, target) ?? targetRect;
     const pastEdge = layerRect.w !== targetRect.w || layerRect.h !== targetRect.h;
     const cachedSearch = aim.search;
     const sourcePlace = aim.source;
+    session.scratch?.dab(targetCenter, sourcePlace?.score);
     if (!sourcePlace) {
       const layerOnly = !sampleMerged && cachedSearch && !spotHealSourceRegionIsOpaque(cachedSearch.pixels);
       queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal, layerOnly ? sampleAllLayersAction(currentDocument) : undefined);
@@ -2053,8 +2065,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (pastEdge) for (let i = 0; i < coverage.length; i += 1) {
       if (!isWithin(targetRect.x + (i % targetRect.w), targetRect.y + Math.floor(i / targetRect.w), layerRect)) coverage[i] = 0;
     }
+    if (inSteps) yield;
     const rim = calmHealRim(source.data, targetBackdrop.data, holes, targetRect.w, targetRect.h, aim, geometry.kind === 'sampled');
     const healed = healRegion(source.data, rim, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
+    if (inSteps) yield;
     const expectedData = new Uint8Array(original.data);
     let changed = false;
     for (let i = 0; i < coverage.length; i += 1) {
@@ -2099,32 +2113,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const cropped = (data: Uint8Array) => (pastEdge
       ? new Uint8Array(imagePixelsRegion(data, targetRect.w, { x: layerRect.x - targetRect.x, y: layerRect.y - targetRect.y, w: layerRect.w, h: layerRect.h })) : data);
+    const originalData = cropped(original.data);
     const layerData = cropped(expectedData);
     let committed = false;
     try {
-      const captureLive = (rects: readonly { x: number; y: number; width: number; height: number }[]) =>
-        bridge.captureDrawableTiles!(target.layer.id, 'layer', target.layer.id, rects, { preferHalfFloat: true });
-      // The transaction's first capture is the before grid; every later one must read the live layer.
-      let beforeCaptured = false;
-      commitBoundedRegionPixelOpTransaction({
-        expectedDocumentId: currentDocument.id, expectedRevision: currentDocument.revision,
-        original: { width: layerRect.w, height: layerRect.h, data: cropped(original.data) }, expected: { width: layerRect.w, height: layerRect.h, data: layerData },
-        rects: healStrokeTileRects(layerRect, target.width, target.height),
-        captureTiles: (rects) => {
-          if (beforeCaptured) return captureLive(rects);
-          beforeCaptured = true;
-          return session.tiles.before(rects, captureLive);
-        },
-        uploadReplaceRegion: () => bridge.applyImageRegion!(target.layer.id, 'layer', target.layer.id, target.width, target.height, layerRect, layerData, 1, true),
-        readbackRegion: () => compositor.readLayerRegionPixelsSrgb(healReadableLayer(target.layer), layerRect),
-        restoreTilesChecked: (desired, current) => bridge.restoreDrawableTilesChecked!(target.layer.id, 'layer', desired, current),
-        commit: (diff) => {
-          session.tiles.append(diff);
-          return { documentId: currentDocument.id, revision: currentDocument.revision };
-        },
-      });
+      uploadHealedRect(session, compositor, layerRect, originalData, layerData);
       committed = true;
-      session.pixels.write(layerRect, layerData);
+      session.scratch?.keep(layerRect, originalData);
       // The composite this dab changed depends on masks, blend modes and layers above, so
       // it is read again rather than estimated (the cache holds checked pixels only).
       if (mergedTargetRect) session.mergedPixels?.forget(mergedTargetRect);
@@ -2191,6 +2186,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           mergedPixels: toolOptions.cloneSampleMerged
             ? new HealStrokePixels(doc.width, doc.height, (rect) => compositorRef.current?.readCompositeRegionPixelsSrgb(doc, rect) ?? null)
             : undefined,
+          scratch: toolOptions.healAutomatic && !toolOptions.cloneSampleMerged && healLayerIsPlain(target.layer)
+            ? new HealScratchStroke(healEffectiveDiameter(toolOptions.brushSize, true) / 2) : undefined,
           options: { ...toolOptions },
         };
         if (toolOptions.healAutomatic === false && !source) {
@@ -2200,7 +2197,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
         try {
           // Refused only at this place, as over the photo's edge: the stroke goes on to where it can heal.
-          if (applyBoundedSpotHeal(docPoint) === 'stopped') {
+          if (healStrokeRef.current.dabs.press(applyBoundedSpotHeal(docPoint)) === 'stopped') {
             cancelHealStroke();
             return false;
           }
@@ -3818,7 +3815,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const closeOpenLassoTrace = () => {
     const live = interactionRef.current;
     if (live?.type === 'lasso' && live.mode === 'polygon') commitPolygonLasso(live.points);
-    else if (live?.type === 'magneticLasso') commitMagneticLasso(withMagneticEdgeShown(live));
+    else if (live?.type === 'magneticLasso') commitMagneticLasso(live);
   };
 
   const onCanvasClick = (event: ReactMouseEvent<HTMLElement>) => {
@@ -4509,11 +4506,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       interactionRef.current = null;
       setInteraction(null);
     }
+    letGoStrokeSettings();
     dirtyRef.current = true;
     const container = containerRef.current;
     if (!keepPointerCapture && container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
     return true;
-  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, liquifyRef, liveStrokePointerId, quickSelect, rollBackGradient, selectedPixels, setInteraction, smudgeRef, straightPaintGesture, strokeRef]);
+  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, letGoStrokeSettings, liquifyRef, liveStrokePointerId, quickSelect, rollBackGradient, selectedPixels, setInteraction, smudgeRef, straightPaintGesture, strokeRef]);
 
   // The store rolls a live stroke back before History moves or a command runs under it. A release is
   // exempt: its finish* calls commit the stroke themselves while the session ref is still set, and a
@@ -6695,7 +6693,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             }
           } else straightPaintGesture?.settle(event.pointerId, null, healing.endpoint);
         };
-        if (healing.dabs.pending) {
+        if (healing.dabs.pending || healing.scratch?.doubtful) {
           const pending = { settleSync: () => healing.dabs.settleSync(), cancel: cancelHealStroke };
           pendingAsyncCommitRef.current = pending;
           const unregister = registerPendingRasterCommit(pending.settleSync);
@@ -6704,7 +6702,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             if (pendingAsyncCommitRef.current === pending) pendingAsyncCommitRef.current = null;
           };
         }
-        healing.dabs.release(complete);
+        healing.dabs.release(complete, (signal) => healScratchAgain(healing, compositorRef.current, signal)?.then(() => { dirtyRef.current = true; }, (error) => {
+          if (!signal.aborted) showToast(pixelFailureReason('Healing could not be applied here. The layer is as it was before the stroke. Try again.'), 'error');
+          throw error;
+        }) ?? null);
       }
       if (finishClone(event.pointerId)) dirtyRef.current = true;
       if (finishConvolve(event.pointerId)) dirtyRef.current = true;
@@ -7701,7 +7702,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const stroke = activeDrawableStroke();
     const finished = event.type === 'pointerup' && !cancelledBecauseHidden && stroke?.pointerId === event.pointerId;
     endPointer(event, cancelledBecauseHidden);
-    if (!stroke || stroke.pointerId === event.pointerId) strokeSettings.letGo();
+    if (!stroke || stroke.pointerId === event.pointerId) letGoStrokeSettings();
     selectionLimit.release(event.pointerId, finished);
   };
 

@@ -14,7 +14,9 @@ const UNIT_BYTES: Record<ExportByteLimitUnit, number> = { kB: 1_000, MB: 1_000_0
 
 export function parseExportByteLimit(draft: ExportByteLimitDraft): { maxBytes: number | undefined; error: string | null } {
   if (draft.composing) return { maxBytes: undefined, error: COPY.composing };
-  const value = draft.value.trim().replace(',', '.');
+  const typed = draft.value.trim();
+  // `1,500` is how the app writes fifteen hundred; `1,5` is one and a half.
+  const value = /^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(typed) ? typed.replaceAll(',', '') : typed.replace(',', '.');
   if (value === '') return { maxBytes: undefined, error: null };
   const maxBytes = Math.round(Number(value) * UNIT_BYTES[draft.unit]);
   if (value.length > EXPORT_BYTE_LIMIT_DRAFT_LENGTH || !/^(\d+\.?\d*|\.\d+)$/.test(value)

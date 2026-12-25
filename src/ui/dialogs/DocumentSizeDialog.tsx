@@ -19,11 +19,18 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { LAYER_FILL_DIALOG_WIDTH_CLASS, LayerFillChoice } from './LayerFillChoice';
 import { ClampNotice, clampNoticeText, SizeFields } from './SizeOnlyDialog';
 
-/** The hub offers the first three; here there is room for the other two shapes people ask for by name. */
+const [HD, LETTER, SQUARE] = DOCUMENT_SIZE_PRESETS;
+
+/** The hub offers three of these; here there is room for what people make: a row for screens, a row to show or print. */
 const PRESETS: readonly DocumentSizePreset[] = [
-  ...DOCUMENT_SIZE_PRESETS,
+  { dpi: 72, height: 1350, label: 'Post', width: 1080 },
+  SQUARE,
+  { dpi: 72, height: 1920, label: 'Story', width: 1080 },
+  { dpi: 72, height: 500, label: 'Banner', width: 1500 },
+  HD,
+  { dpi: 300, height: 1200, label: 'Postcard', width: 1800 },
+  LETTER,
   { dpi: 300, height: 3508, label: 'A4', width: 2480 },
-  { dpi: 72, height: 1350, label: '4:5', width: 1080 },
 ];
 
 /** The longer side of a drawn page; a very long one keeps a side that can still be seen. */
@@ -122,7 +129,10 @@ export function DocumentSizeDialog({
   }, [open]);
 
   // Read as it opens, so a canvas made meanwhile is there and the row never changes under the pointer.
-  const recents = useMemo(() => (open ? loadRecentCanvasSizes() : []), [open]);
+  // A size that is one of the presets is a click away under its name.
+  const recents = useMemo(() => (open
+    ? loadRecentCanvasSizes().filter((size) => !PRESETS.some((preset) => presetMatchesSize(preset, size.width, size.height, size.dpi)))
+    : []), [open]);
 
   // Read one number at a time, so a brush stroke behind the closed dialog does not re-render it.
   const openWidth = useEditorStore((state) => state.document?.width ?? null);
@@ -202,7 +212,7 @@ export function DocumentSizeDialog({
         ) : null}
         <div className="space-y-2">
           <div className={DIALOG_SECTION_LABEL_CLASS}>Presets</div>
-          <div className="grid grid-cols-5 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             {PRESETS.map((preset) => (
               <SizeTile
                 active={presetMatchesSize(preset, width, height, includeDpi ? dpi : undefined)}

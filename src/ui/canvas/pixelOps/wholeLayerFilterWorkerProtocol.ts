@@ -186,3 +186,6 @@ export type WholeLayerFilterWorkerResponse =
 
 /** The worker's own name for full-size noise reduction. Callers ask for `denoiseImage`; the host translates. */
 export const PHOTO_NOISE_METHOD = 'reducePhotoNoise';
+
+/** The worker's own name for Even Out Lighting on a reduced photo: `previewShare` is that picture's share of the photo's size. */
+export const RETINEX_PREVIEW_METHOD = 'retinexPreview';
