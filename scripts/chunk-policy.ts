@@ -1086,6 +1086,8 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/ui/canvas/agent/generalImage/generalImageNativeStage.ts',
   'src/ui/canvas/agent/generalImage/generalImageNativeStagePlan.ts',
   'src/ui/canvas/agent/generalImage/generalImageNativeStageResources.ts',
+  // On the page only the engine's patch fills call it; Smooth Fill reads its random numbers inside a worker.
+  'src/lib/patchMatch.ts',
 ] as const);
 
 /** Set-only files outside the collection folders. */

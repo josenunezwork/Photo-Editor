@@ -3,7 +3,6 @@ import { useCallback, type RefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
-import { twoUpArrival } from '@/state/twoUpStore';
 
 type Ports = Readonly<{
   activeDocumentTabIdRef: { readonly current: string };
@@ -14,19 +13,25 @@ type Ports = Readonly<{
   tabTransitionRef: { readonly current: boolean };
 }>;
 
-/** Two Up: the pointer is over the second photo, so a click there is likely. Loading it now makes that click quick. */
+/**
+ * The pointer rests on another photo's tab, or on the second photo of Two Up, so a click there is likely. Reading its pixels
+ * back is nearly all a change of photo waits for, and doing it now makes that click quick. The caller gives the memory back.
+ */
 export function useLoadTabAhead({ activeDocumentTabIdRef, compositorRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, tabTransitionRef }: Ports) {
-  return useCallback(async (tabId: string) => {
+  return useCallback(async (tabId: string, stillWanted: () => boolean = () => true) => {
     const renderer = compositorRef.current;
     const tabOf = (id: string) => documentTabsRef.current.find((tab) => tab.id === id);
-    const mayLoad = () => !tabTransitionRef.current && !useEditorStore.getState().automationDocumentIsolationActive && !sourceDocumentEditIsActive()
-      && activeDocumentTabIdRef.current !== tabId && twoUpArrival(tabId) !== null;
+    const mayLoad = () => stillWanted() && !tabTransitionRef.current && !useEditorStore.getState().automationDocumentIsolationActive && !sourceDocumentEditIsActive()
+      && activeDocumentTabIdRef.current !== tabId;
     if (!renderer || !mayLoad()) return;
-    const { acquireDocumentResourceVisit, loadDocumentAhead, photosFitTogether } = await import('./documentTabPaging');
+    const { acquireDocumentResourceVisit, loadDocumentAhead, pageOtherDocuments, photosFitTogether } = await import('./documentTabPaging');
     const release = await acquireDocumentResourceVisit(renderer);
     try {
       const [open, ahead] = [tabOf(activeDocumentTabIdRef.current), tabOf(tabId)];
       if (!mayLoad() || compositorRef.current !== renderer || !open || !ahead?.session?.document || !photosFitTogether(open, ahead)) return;
+      // One photo at a time is loaded beside the open one, however many tabs the pointer visits.
+      await pageOtherDocuments(renderer, documentTabsRef.current, tabId);
+      if (!mayLoad()) return;
       await loadDocumentAhead(renderer, ahead.session.document);
       await refreshPagedTabBytes();
     } catch { /* The switch itself loads it again, and says so if it cannot. */ } finally { release(); }
