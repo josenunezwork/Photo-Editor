@@ -6,6 +6,7 @@ import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
 import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
+import { effectName } from '@/lib/effect/effectName';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
@@ -56,7 +57,6 @@ import { createAnnotationSlice, type AnnotationSlice } from './slices/annotation
 import { createLayerPropertyDraftSlice, type LayerPropertyDraftSlice } from './slices/layerPropertyDraftSlice';
 import { createLayerStyleSlice, layerStyleTargetRefusal, type LayerStyleSlice } from './slices/layerStyleSlice';
 import { createLayerPlacementSlice, type LayerPlacementSlice } from './slices/layerPlacementSlice';
-import { createLayerAlignmentSlice, type LayerAlignmentSlice } from './slices/layerAlignmentSlice';
 import {
   createLayerMaskSlice,
   type LayerMaskSlice,
@@ -823,7 +823,7 @@ const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract alpha from selection',
 };
 
-export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -8036,7 +8036,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const label = opDisplayLabel(duplicated.node.type);
+      const label = effectName(duplicated.node);
       executeCommand({
         label: 'Duplicate ' + label,
         do: () => {
@@ -8108,7 +8108,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       retireActiveMaskPropertiesDraftToBefore();
       const before = get().document;
       const node = before ? findLayerEffect(before, layerId, nodeId) : null;
-      const label = node ? 'Reset ' + opDisplayLabel(node.type) : 'Reset effect';
+      const label = node ? 'Reset ' + effectName(node) : 'Reset effect';
       if (!before) return;
       const after = resetEffectParamsValue(before, layerId, nodeId);
       runOperatorDocumentCommand(label, before, after, operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId));
@@ -8428,9 +8428,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         options?.coalesceKey ? { coalesceKey: options.coalesceKey, undoDocument: options.undoDocument } : undefined,
       ),
     }), createLayerPlacementSlice({
-      get,
-      commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
-    }), createLayerAlignmentSlice({
       get,
       commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
     }), createLayerStyleSelectionSlice({

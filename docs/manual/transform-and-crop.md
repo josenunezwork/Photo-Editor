@@ -38,6 +38,8 @@ Lines appear when the layer lines up with the photo, with another layer, or stan
 between three things are equal. **X** and **Y** in the settings take exact numbers.
 
 **Align** in the settings lines up one layer with the photo, or several with each other, and spreads three or more evenly.
+With several layers selected, **Each** gives all of them one width (**W**) or one height (**H**), each in its own shape.
+The same buttons stand under **Layer tools** in the Layers panel.
 
 ## Free Transform
 
@@ -49,14 +51,15 @@ Press ⌘T. The layer gets a frame.
 | A side | Stretches it |
 | Outside the frame | Turns it. ⇧ stops every 15° |
 | Inside | Moves it |
-| A corner with ⌘ held, or with **Distort** chosen | Moves only that corner, for a sign on a wall or a screen. With ⌥⇧ too, the corner beside it goes the other way: drag one top corner out and walls that lean stand upright |
+| A corner with ⌘ held, or with **Distort** chosen | Moves only that corner, for a sign on a wall or a screen |
+| A corner with ⌥⇧⌘ held, or with **Perspective** chosen | The corner beside it goes the other way: drag one top corner out and walls that lean stand upright |
 | A side with ⌘ held | Leans it |
 
 Each drag counts at once. Enter goes back to the tool you had; **Esc** during a drag puts the layer back. The settings
-have exact numbers for angle, width, height and percent, and buttons for a quarter turn and for flipping. Text and shapes
-stay sharp at any size.
+have exact numbers for angle, width, height and percent, and buttons for a quarter turn and for flipping. **Distort**,
+**Perspective**, turns and flips are also in the frame's right-click menu. Text and shapes stay sharp at any size.
 
-- **Several layers, or a group**, get one frame together. Only **Distort** needs a single layer.
+- **Several layers, or a group**, get one frame together. **Distort** and **Perspective** need a single layer.
 - **Edit ▸ Transform Again** (⌥⌘T) repeats the last change; ⌥⇧⌘T repeats it on a copy. Press it a few times for an even
   row or a fan.
 - **Layer ▸ Transform ▸ Reset Layer Transform** gives a layer its first size and angle back.

@@ -60,4 +60,4 @@ In the app, `⌘K` finds every command by name, and `?` shows all keys.
 | [The version with a sign-in](hosted-access.md) | Accounts and plans, only if your version asks you to sign in |
 | [Agent Run](agent-run.md) | An older way of working that has been replaced by Ask |
 
-What the app can do today, and what it does not promise, is listed in the [Capability Matrix](../CAPABILITY_MATRIX.md).
+Does the app fit your job? See [what it can do, and what it cannot](../CAPABILITY_MATRIX.md).

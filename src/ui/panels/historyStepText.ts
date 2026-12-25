@@ -4,7 +4,7 @@
  */
 
 import { getBlendModeDefinition } from '@/engine/blendModes';
-import { getOpDefinition, hasOp, opDisplayLabel } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp } from '@/engine/ops/registry';
 import type { ParamSpec } from '@/engine/ops/registry';
 import {
   historyRecordedWitnessV1,
@@ -14,6 +14,7 @@ import {
 import type { AutomationMintedRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { canvasPointMoveOf } from '@/lib/document/canvasPointMoves';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
+import { effectName } from '@/lib/effect/effectName';
 import { effectParamDisplaySpec, readsAsPercent } from '@/lib/effect/effectParamLabels';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -53,12 +54,12 @@ export function paramFigure(spec: ParamSpec, value: unknown): string | null {
 /** The setting a parameter step changed is the one whose stored label it carries. */
 function effectStepText(label: string, step: Extract<AutomationMintedRecipeStep, { op: string }>): HistoryStepText | null {
   if (!hasOp(step.op)) return null;
-  const opName = opDisplayLabel(step.op);
+  const node = { type: step.op, params: step.params ?? {} } as AdjustmentNode;
+  const opName = effectName(node);
   if (label === 'Change ' + opName + ' opacity' && step.opacityBps !== undefined) {
     return { name: opName + ' opacity', figure: percentText(step.opacityBps) };
   }
   if (label === 'Add ' + opName + ' adjustment layer') return { name: 'Add ' + opName };
-  const node = { type: step.op } as AdjustmentNode;
   const matches = getOpDefinition(step.op).params.filter((spec) => effectParameterHistoryLabel(node, [spec.name]) === label);
   if (matches.length !== 1) return null;
   const spec = effectParamDisplaySpec(step.op, matches[0]!);

@@ -139,7 +139,7 @@ import { Badge } from '@/ui/icons/glyphs/badge';
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
 import { MoveSetSize } from './MoveSetPosition';
 import { ToolGeometryControls } from './ToolGeometryControls';
-import { MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
+import { EachLayerSize, MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
@@ -1120,6 +1120,7 @@ export function ToolOptionsBar() {
             selectedLayerIds.length < 2 ? <MoveAlignMenu onReferenceChange={setAlignChoice} reference={alignReference} /> : <>
               {group('move-align', <MoveAlignControls onReferenceChange={setAlignChoice} reference={alignReference} />)}
               {group('move-distribute', <MoveDistributeControls reference={alignReference} />)}
+              {group('move-size', <EachLayerSize />)}
             </>
           ) : null}
         </>
@@ -1129,7 +1130,7 @@ export function ToolOptionsBar() {
           position, so only the size is left, as a quiet label (Transform has
           W and H fields, so it needs none); otherwise the
           pill says why they cannot. The tooltip keeps the whole sentence. */}
-      {activeTool === 'move' && transformsSet ? <MoveSetSize /> : null}
+      {activeTool === 'move' && transformsSet && selectedLayerIds.length < 2 ? <MoveSetSize /> : null}
       {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? activeTool === 'transform' ? null : (
         <Tooltip content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText} side="bottom">
           <span className="flex shrink-0 items-center gap-2">

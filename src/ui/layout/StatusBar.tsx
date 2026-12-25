@@ -414,7 +414,7 @@ export function StatusBar() {
           {askAreaArmed ? null : <>
             <span className={statusBarFieldClass('hint') + ' min-w-0 items-center'}><StatusValue className="truncate text-secondary" meta={hint} /></span>
             <ToolGesturesButton tool={activeTool} context={{
-              hasSelection, lassoMode: toolOptions.lassoMode, distorting: transformMode === 'distort', healSampled: toolOptions.healAutomatic === false,
+              hasSelection, lassoMode: toolOptions.lassoMode, transformMode, healSampled: toolOptions.healAutomatic === false,
             }} />
           </>}
         </div>

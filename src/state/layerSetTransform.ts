@@ -2,6 +2,10 @@ import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdm
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { layingPixelsAnew } from '@/lib/document/layerPixelRecord';
 import {
+  arrangeHistoryLabel, arrangeLayers, arrangeRefusal, arrangeUnits, eachSized, type ArrangeSide, type LayerArrangeKind, type LayerArrangeReference,
+  type LayerArrangeRefusal,
+} from '@/lib/layer/layerArrange';
+import {
   evenScaleOf, frameCenter, isTranslation, layerSetFrame, layerSetTarget, mapPoint, mappedAreaEffects, mappedFrame, mappedLayer, mappedMaskLayer,
   mirrorMap, rememberLayerSetFrame, rotationMap, settledMaskLayer, type LayerSetMap, type LayerSetTarget,
 } from '@/lib/layer/layerSetTransform';
@@ -57,12 +61,15 @@ function resetText(layer: Layer, layers: readonly Layer[], map: LayerSetMap, pen
   return { next, resources, backupId };
 }
 
+/** One map for all of them, or a map for each layer (and for each area of an adjustment layer); null leaves that one as it is. */
+type LayerSetMaps = LayerSetMap | ((layer: Layer, node?: Layer['effects'][number]) => LayerSetMap | null);
+
 /**
  * Moves, sizes, turns or mirrors every layer of the set in one History step. Text drawn larger or smaller is set again
  * at its new size and stays sharp; a group's own mask is written where it lands. False when nothing changed.
  * `only` names what to change when it is not the live set, as for one layer.
  */
-export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: MirrorAxis, only?: LayerSetTarget): boolean {
+export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: MirrorAxis, only?: LayerSetTarget): boolean {
   const owner = useEditorStore.getState();
   if (owner.automationDocumentIsolationActive || owner.automationIsolationQuarantine || owner.studioPublicationTransitionQuarantine) return false;
   // A stroke still being written must land as its own step before its mask or pixels are copied and rewritten.
@@ -72,7 +79,9 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
   const target = only ?? liveLayerSetTarget();
   const frame = target && layerSetFrame(target);
   if (!before || !target || !frame) return false;
-  if (isTranslation(map) && map.e === 0 && map.f === 0) return false;
+  const shared = typeof maps === 'function' ? null : maps;
+  if (shared && isTranslation(shared) && shared.e === 0 && shared.f === 0) return false;
+  const mapOf = typeof maps === 'function' ? maps : () => maps;
   const bridge = state.resourceBridge;
   const changed = new Map<string, Layer>();
   const flips: string[] = [];
@@ -82,6 +91,8 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
   const pending = { bytes: 0 };
 
   for (const layer of target.members) {
+    const map = mapOf(layer);
+    if (!map) continue;
     const mirrorsPixels = mirror !== undefined && !layer.text && !layer.vector;
     if (mirrorsPixels && !bridge) return false;
     const next = mappedLayer(layer, map, mirrorsPixels ? mirror : undefined);
@@ -92,14 +103,21 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
     changed.set(layer.id, text?.next ?? next);
   }
   for (const layer of target.masks) {
+    const map = mapOf(layer);
+    if (!map) continue;
     const next = mappedMaskLayer(layer, map);
     if (!next) return false;
     if (next.quad) placed.push(next);
     changed.set(layer.id, next.quad ? settledMaskLayer(layer) : next);
   }
   for (const layer of target.areas) {
-    changed.set(layer.id, { ...(changed.get(layer.id) ?? layer), effects: mappedAreaEffects(layer, map, target.canvas) });
+    const effects = shared ? mappedAreaEffects(layer, shared, target.canvas) : layer.effects.flatMap((node) => {
+      const map = node.area ? mapOf(layer, node) : null;
+      return map ? mappedAreaEffects({ ...layer, effects: [node] }, map, target.canvas) : [node];
+    });
+    changed.set(layer.id, { ...(changed.get(layer.id) ?? layer), effects });
   }
+  if (changed.size === 0) return false;
   // Undo keeps an RGBA8 copy of every rewritten mask. Copies that would fill the whole session limit alone are refused
   // before anything is written; a few are held as for any other mask edit.
   const copies = admitPredictedDocumentByteGrowth({
@@ -229,8 +247,8 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
       () => { restoreMasks(); undoTexts(); flipPixels(); },
       backupIds, bytes, { onRetire: () => { for (const { resources } of texts) resources.retire(); } });
   }
-  const moved = liveLayerSetTarget();
-  if (moved) rememberLayerSetFrame(moved.members, mappedFrame(frame, map, mirror), mirror !== undefined);
+  const moved = shared && liveLayerSetTarget();
+  if (moved) rememberLayerSetFrame(moved.members, mappedFrame(frame, shared, mirror), mirror !== undefined);
   return true;
 }
 
@@ -239,6 +257,22 @@ function settledFrame() {
   flushPendingRasterCommit();
   const target = liveLayerSetTarget();
   return target && layerSetFrame(target);
+}
+
+/** Lines up or spaces the selected layers and groups in one History step; the reason when it cannot. */
+export function arrangeSelectedLayers(kind: LayerArrangeKind, reference: LayerArrangeReference): LayerArrangeRefusal | null {
+  const { commitDocumentChange, document, selectedLayerIds } = useEditorStore.getState();
+  const refusal = document ? arrangeRefusal(document, selectedLayerIds, arrangeUnits(document, selectedLayerIds), kind, reference) : 'no-layer';
+  if (document && !refusal) commitDocumentChange(arrangeHistoryLabel(kind, selectedLayerIds.length), document, arrangeLayers(document, selectedLayerIds, kind, reference));
+  return refusal;
+}
+
+/** Gives every selected layer and group one width or height, each in its own shape, in one History step. */
+export function sizeEachLayer(side: ArrangeSide, value: number): boolean {
+  flushPendingRasterCommit();
+  const { document, selectedLayerIds } = useEditorStore.getState();
+  const sized = document && eachSized(document, selectedLayerIds, side, value);
+  return sized ? commitLayerSetMap('Size layers', sized.mapOf, undefined, sized.target) : false;
 }
 
 /** Mirrors the set about the middle of its frame, so the group keeps its place and its layers swap sides. */

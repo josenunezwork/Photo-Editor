@@ -1281,9 +1281,8 @@ export const cloneSessionMachine = createLayerSessionMachine<
       return null;
     }
 
-    const layerPoint = history ? strokeStartPoint(target, docPoint) : documentToSourcePoint(target.layer, docPoint);
-    if (!layerPoint || (!history
-      && (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height))) return null;
+    const layerPoint = strokeStartPoint(target, docPoint);
+    if (!layerPoint) return null;
     // To the shader the earlier pixels are the picture of a document that has the layer's own pixel grid.
     const sampleMerged = history || ports.toolOptions.cloneSampleMerged;
     const sourceBufferPoint = history ? layerPoint : cloneSourceBufferPoint(sourcePoint, currentDocument, target.layer, sampleMerged);
