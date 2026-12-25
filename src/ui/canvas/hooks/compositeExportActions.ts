@@ -20,7 +20,7 @@ import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePi
 import { exportedNames, exportSizeTag, freeExportName, rememberExportedName } from '@/lib/export/exportedNames';
 import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
-import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, isWebpSizeRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, isWebpRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { operationNotificationPolicy, quietNotificationPolicy, type NotificationAction } from '@/lib/platform/notifications';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
@@ -434,7 +434,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
       } catch (error) {
         if (unpublishedPreviewUrl) URL.revokeObjectURL(unpublishedPreviewUrl);
         // The caller can act on this one, so it gets the reason instead of a bare "could not be prepared".
-        if (isWebpSizeRefusal(error)) throw error;
+        if (isWebpRefusal(error)) throw error;
         return null;
       }
     };

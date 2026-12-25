@@ -23,7 +23,7 @@ Limits: 200 sources, 32 MiB/source, 512 MiB total, 4096 directory entries,
 Exit 0: prepared with no predicted or upstream holds; 2: prepared with holds;
 1: refused/error. Review planned, eligible and predicted withheld counts/reasons.
 Local only: no cloud, model, provider calls or spending. Batch mode reuses the
-upstream audit (and its local browser proof checks). See docs/BULK_GRAPHICS.md.
+upstream audit (and its local browser proof checks). See docs/BATCH_TOOLS.md.
 `;
 
 export const ASSERTION = 'Operator explicitly asserts already visually approved sRGB originals and approves opaque white output canvases.';

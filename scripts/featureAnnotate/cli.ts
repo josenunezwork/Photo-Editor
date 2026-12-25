@@ -5,7 +5,7 @@ npm run studio:annotate -- collect --proof DIR --draft JSON --out NEW_DIR
 npm run studio:annotate -- verify --proof DIR
 Local Node 24 only. New private output directories outside Git; existing parents required.
 CSV: id,photo,title,feature1,feature2 (1–8 rows). Hashes calculated automatically.
-No providers, output selection, producer approval or publication. See docs/FEATURE_ANNOTATION.md.`;
+No providers, output selection, producer approval or publication. See docs/BATCH_TOOLS.md.`;
 async function main(args: string[]) {
   demand(Number(process.versions.node.split('.')[0]) === 24, 'studio:annotate requires Node 24');
   if (!args.length || (args.length === 1 && args[0] === '--help')) { console.log(HELP); return; }

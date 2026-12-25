@@ -1,4 +1,4 @@
-/** Native Latin shaping with exact-face evidence; canvas supplies alpha only. See docs/DATA_MERGE.md. */
+/** Native Latin shaping with exact-face evidence; canvas supplies alpha only. See docs/BATCH_TOOLS.md. */
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import os from 'node:os';

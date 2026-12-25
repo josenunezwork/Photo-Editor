@@ -892,9 +892,7 @@ export function guideOperationCountClaims(
 }
 
 const operationGroupings = registryOperationGroupings(opDefinitionsByCategory());
-const guideFiles = markdownFiles.filter(
-  (file) => file === 'docs/USER_GUIDE.md' || file.startsWith('docs/manual/'),
-);
+const guideFiles = markdownFiles.filter((file) => file.startsWith('docs/manual/'));
 const readGuide = (file: string): string => markdownByFile.get(file) ?? '';
 
 const staleGuideCounts = [

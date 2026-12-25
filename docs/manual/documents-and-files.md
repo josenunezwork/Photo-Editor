@@ -742,6 +742,11 @@ encode it — the option is probed rather than assumed, because canvases silentl
 unsupported types. File extensions are canonical: JPEG writes `.jpg`, TIFF writes `.tif`, everything
 else uses its own name.
 
+WebP works in every browser. Safari cannot write one itself, so there the app fetches an encoder of its own the first
+time a WebP is needed, and keeps it for use without a connection. If it cannot be fetched, Export says so and
+offers **Try Again**, **Use PNG** and **Use JPEG**, and Quick Export offers **Save as PNG** or **Save as JPEG**.
+WebP at 100% quality is lossless and never needs it.
+
 **Background.** **Transparent** keeps transparency where the format supports it; **White** and **Black** fill transparent areas. JPEG and BMP always flatten.
 
 **Bit depth.** **8-bit** or **16-bit**. 16-bit is TIFF-only, requires the float compositing pipeline

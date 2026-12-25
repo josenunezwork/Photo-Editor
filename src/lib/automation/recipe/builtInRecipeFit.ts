@@ -3,14 +3,12 @@
 import { BUILT_IN_AUTOMATION_RECIPES } from './builtInRecipes';
 import { automationRecipeStepLabel } from './recipeStats';
 import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from './recipeTypes';
+import { MAX_AUTOMATION_TEXT_FONT_SIZE, MIN_AUTOMATION_TEXT_FONT_SIZE } from './recipeValidation';
 
 /** Built-in text sizes and positions are written for a photo whose shorter side is this long. */
 const BUILT_IN_FRAME_PX = 1000;
 /** Generous width of one bold character in em, so a long line shrinks before it reaches the edge. */
 const BOLD_CHARACTER_EM = 0.62;
-/** The recipe schema's own `fontSize` range. */
-const MIN_FONT_PX = 6;
-const MAX_FONT_PX = 400;
 
 function fitText(text: AutomationTextLayerStep, photo: Readonly<{ width: number; height: number }>): AutomationTextLayerStep {
   const { fontSize, position } = text;
@@ -21,7 +19,7 @@ function fitText(text: AutomationTextLayerStep, photo: Readonly<{ width: number;
   const widest = (photo.width - 2 * x) / (longestLine * BOLD_CHARACTER_EM);
   return {
     ...text,
-    fontSize: Math.max(MIN_FONT_PX, Math.min(MAX_FONT_PX, Math.round(Math.min(fontSize * scale, widest)))),
+    fontSize: Math.max(MIN_AUTOMATION_TEXT_FONT_SIZE, Math.min(MAX_AUTOMATION_TEXT_FONT_SIZE, Math.round(Math.min(fontSize * scale, widest)))),
     position: { x, y: Math.round(position.y * scale) },
   };
 }
