@@ -349,6 +349,23 @@ describe('Keys pressed while a stroke is still being painted', () => {
     expect(undoLabels()).toEqual(['Brush stroke']);
   });
 
+  it('a tool, color or opacity changed before the release waits for the next stroke', () => {
+    const { canvas, bridge } = startStroke('brush');
+    const drawn = bridge.applyCoverageRegion.mock.calls.length;
+    act(() => {
+      useEditorStore.getState().updateToolOptions({ brushOpacity: 30 });
+      useEditorStore.setState({ activeTool: 'eraser', foregroundColor: '#ff00ff' });
+    });
+    pointer(canvas, 'pointermove', [80, 50]);
+    pointer(canvas, 'pointerup', [80, 50]);
+    expect(bridge.applyCoverageRegion.mock.calls.length).toBeGreaterThan(drawn);
+    // Color, opacity and erase of every frame: the ones the press found.
+    expect(new Set(bridge.applyCoverageRegion.mock.calls.map((call) => JSON.stringify(call.slice(7, 10)))).size).toBe(1);
+    pointer(canvas, 'pointerdown', [20, 60]);
+    pointer(canvas, 'pointerup', [20, 60]);
+    expect(undoLabels()).toEqual(['Brush stroke', 'Erase stroke']);
+  });
+
   it('Alt+Backspace after the release still fills, and Escape after it undoes nothing', () => {
     const { canvas, bridge } = startStroke('brush');
     pointer(canvas, 'pointerup', [60, 40]);
