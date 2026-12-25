@@ -648,7 +648,7 @@ describe('layer styles only go where they can be seen', () => {
 
     expect(layerById('title').text).toBe(before);
     expect(undoDepth()).toBe(0);
-    expect(store().documentByteAdmissionWarning?.message).toBe('Unlock the text layer to change its style.');
+    expect(store().documentByteAdmissionWarning?.message).toBe('Unlock the text layer or its group to change its style.');
   });
 });
 
