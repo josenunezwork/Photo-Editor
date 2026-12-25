@@ -30,6 +30,7 @@ assets; that backup is separate from running the filter.
 
 | Surface | What it contains |
 | --- | --- |
+| **Filter ▸ All Filters…** | Every filter as a small picture of your own photo; see below. |
 | **Filter** menu | The Blur, Sharpen, Noise, Pixel, Stylize, and Distort effect categories (36 operations), one submenu per category. The Pixel category holds a single operation, so **Pixelize** sits inline between the Noise and Stylize submenus. |
 | **Image** menu | The four Auto corrections, then the **Tone** and **Color** submenus (25 operations), then the geometry commands, then the Image-menu photo actions under the **Repair & Detail** and **Artistic** submenus (**Dither (Floyd–Steinberg)** stays in Search Commands so **Filter ▸ Stylize ▸ Dither** is the one Dither menu row). **Match Color to Reference…** and **Match Color to Layer Below** sit in **Repair & Detail**, between **Dehaze…** and **Surface Blur…**. **Canny Edges…** and **Normal Map…** close the Pro menu as top-level rows (and stay in Search Commands in Essentials): they produce a map rather than a treatment. |
 | **Edit** menu | **Find Specks…**, which looks for dust and small scratches; then **Content-Aware Fill** and **Smooth Fill** — the two selection-driven fills — followed by **Remove Red-eye**, a selection-required pixel correction. |
@@ -47,6 +48,18 @@ searchable). Filter-menu items have no keyboard shortcuts; six **Image ▸ Tone 
 do (**Levels** `Cmd/Ctrl+L`, **Curves** `Cmd/Ctrl+M`, **Invert** `Cmd/Ctrl+I`, **Desaturate**
 `Shift+Cmd/Ctrl+U`, **Hue-Saturation** `Cmd/Ctrl+U`, **Color Balance** `Cmd/Ctrl+B`), and the
 palette is the fast path for the rest.
+
+## See every filter on your photo
+
+**Filter ▸ All Filters…** shows what each filter would do before you choose one.
+
+1. Select the layer to change and choose **Filter ▸ All Filters…**.
+2. Look through the pictures. They stand in the menus' groups, and the arrow keys move between them.
+3. Press one. It does what its menu row does: a live effect is added to the layer, a photo action opens its settings.
+
+It holds the **Filter** menu, **Repair & Detail** and **Artistic**. **Tone** and **Color** are not in it; **Add** in
+**Adjust** shows those. The pictures are small and use example settings, so the result at full size can look finer. A
+dimmed one says why it cannot be used on this layer.
 
 ## Part 1 — Non-destructive effects
 

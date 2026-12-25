@@ -323,6 +323,18 @@ runs of whitespace normalized away. From 20 bookmarks the header shows the count
 Newest bookmarks are listed first. From the keyboard the list is one Tab stop: **↑** and **↓** change bookmark,
 **→** goes to its menu button and **←** back to the bookmark.
 
+### Take one step out, or compare with it
+
+Right-click a row of the timeline, or press **Shift+F10** on it.
+
+- **Take Out This Step** removes one added adjustment, filter or adjustment layer and keeps every step after it. It is a
+  new step of its own, so Undo brings it back. Paint, crops, fills and other changes to pixels cannot be taken
+  out, because the later steps were made on top of them: go back to an earlier step instead. The row says why when it
+  is dimmed, for example *Its layer is locked*.
+- **Show as Before** makes the photo at that step the **Before** side of
+  [Before and After](canvas-and-view.md#beforeafter-effects-comparison). **Show the Opened Photo as Before**, on the same
+  row, goes back to the usual one.
+
 ### Reviewing a named return
 
 Choose **Preview the return** from a bookmark's menu to see **Reviewed current state**, **Named destination**

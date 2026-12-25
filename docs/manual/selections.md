@@ -575,6 +575,16 @@ one History step.
 The Subtract and Intersect variants require an existing selection; without one they are disabled
 with a reason such as "Make a selection before intersecting layer bounds with it".
 
+## Paste a picture into a selection
+
+**Edit ▸ Paste Into Selection** (`Alt+Shift+Cmd/Ctrl+V`) puts a copied picture inside an area, such as a new view in a window.
+
+1. Select the area.
+2. Copy a picture, here or in another app, and choose **Paste Into Selection**.
+3. Drag the picture with the Move tool. The area stays where it is, because the mask is not linked to the picture.
+
+The picture arrives as a new layer with the selection as its mask, in one Undo step, and the selection is gone.
+
 ## What a selection affects
 
 - **Painting.** Brush, pencil, eraser, and the retouch tools multiply their per-pixel coverage by
