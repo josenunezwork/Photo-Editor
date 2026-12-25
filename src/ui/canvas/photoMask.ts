@@ -1,11 +1,11 @@
 import type { Compositor } from '@/engine/Compositor';
 import { byteRgbaToHex } from '@/lib/color/color';
-import { documentSelectionToSource, layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { layerHasPaint } from '@/lib/layer/layerContentBounds';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { layerShowsInSelection, maskedPhotoLayer, photoLayerSeen, photoMaskTarget, photoOnAnother } from '@/lib/selection/photoLayers';
-import { cutoutEdgeTiles, type CutoutEdgeTile } from '@/lib/selection/cutoutEdgeColor';
+import { cutoutEdge, type CutoutEdgeJob, type CutoutEdgeTile } from '@/lib/selection/cutoutEdgeColor';
 import { cutOutOn, type CutoutEdge, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { Document } from '@/model/Document';
 import type { MaskFill } from '@/model/EditorValueTypes';
@@ -32,13 +32,11 @@ function showSamePicture(renderer: Compositor, a: Layer, b: Layer): boolean {
   return difference / first.data.length < COPY_DIFFERENCE;
 }
 
-type Pixels = { readonly width: number; readonly height: number; readonly data: Uint8Array };
+type Pixels = CutoutEdgeJob['photo'];
 
-/** How much of each of a layer's pixels a selection of the document holds, 0 to 255. */
-function keptBy(subject: Selection, layer: Layer, { height, width }: Pixels): Uint8Array | null {
-  const coverage = documentSelectionToSource(subject, layer);
-  return coverage.width === width && coverage.height === height ? Uint8Array.from(coverage.data, (value) => Math.round(value * 255)) : null;
-}
+/** What of a layer a selection of the document holds. */
+const heldBy = (subject: Selection, { offset, quad, rotation, size, sourceSize }: Layer): CutoutEdgeJob['kept'] =>
+  ({ subject, layer: { offset, quad: quad ?? null, rotation, size, sourceSize } });
 
 /** A plain box is a piece of the picture, not a thing cut out of its background. */
 function isBox({ bounds, data, width }: Selection): boolean {
@@ -50,41 +48,53 @@ function isBox({ bounds, data, width }: Selection): boolean {
 }
 
 /** The old background's color taken out of the edge of each picture the mask will cut, or already cuts when there is no `subject`. */
-function edgesOf({ layers }: Document, cutOut: Layer, subject: Selection | null, renderer: Compositor | null): () => readonly CutoutEdge[] {
-  let found: readonly CutoutEdge[] | null = null;
-  return () => {
-    if (found || !renderer || (subject && isBox(subject))) return found ?? [];
-    const pictures = (cutOut.type === 'group' ? layers.filter(({ parentId }) => parentId === cutOut.id) : [cutOut])
-      .filter(({ text, type, vector, visible }) => type === 'raster' && !text && !vector && visible);
-    // Without its pixels a photo keeps its edge; that is no reason to refuse the mask.
-    found = [];
-    try { found = pictures.flatMap((layer): CutoutEdge[] => {
-      const photo = renderer.readLayerPixelsSrgb(layer), mask = subject || !layer.hasMask ? null : renderer.readMaskPixelsSrgb(layer);
-      if (!photo) return [];
-      const { data: rgba, height, width } = photo;
-      const kept = subject ? keptBy(subject, layer, photo)
-        : mask?.width === width && mask.height === height ? Uint8Array.from({ length: width * height }, (_, at) => mask.data[at * 4]!) : null;
-      const tiles = kept ? cutoutEdgeTiles({ width, height, rgba, kept }) : [];
-      return tiles.length > 0 ? [{ layerId: layer.id, size: { w: width, h: height }, tiles }] : [];
-    }); } catch { /* The graphics card gave nothing back. */ }
-    return found;
+function edgesOf({ layers }: Document, cutOut: Layer, subject: Selection | null, renderer: Compositor | null): Required<Pick<PhotoMaskTarget, 'edges' | 'readyEdges'>> {
+  let found: readonly CutoutEdge[] | null = null, making: Promise<void> | null = null;
+  const pictures = () => (subject && isBox(subject) ? [] : cutOut.type === 'group' ? layers.filter(({ parentId }) => parentId === cutOut.id) : [cutOut])
+    .filter(({ hasMask, text, type, vector, visible }) => type === 'raster' && !text && !vector && visible && (subject || hasMask));
+  const jobOf = (layer: Layer, photo: Pixels | null, mask: Pixels | null): CutoutEdgeJob | null => {
+    const kept = subject ? heldBy(subject, layer) : mask && { mask };
+    return photo && kept && { photo, kept };
+  };
+  const edgeOf = ({ id }: Layer, { height, width }: Pixels, tiles: readonly CutoutEdgeTile[]): CutoutEdge[] =>
+    (tiles.length > 0 ? [{ layerId: id, size: { w: width, h: height }, tiles }] : []);
+  return {
+    edges: () => {
+      if (found || !renderer) return found ?? [];
+      // Without its pixels a photo keeps its edge; that is no reason to refuse the mask.
+      found = [];
+      try { found = pictures().flatMap((layer) => {
+        const job = jobOf(layer, renderer.readLayerPixelsSrgb(layer), subject ? null : renderer.readMaskPixelsSrgb(layer));
+        return job ? edgeOf(layer, job.photo, cutoutEdge(job)) : [];
+      }); } catch { /* The graphics card gave nothing back. */ }
+      return found;
+    },
+    readyEdges: () => making ??= (async () => {
+      if (found || !renderer) return;
+      const { runCutoutEdgeWorker } = await import('./segmentation-lazy/subjectCutoutWorkerClient');
+      const made: CutoutEdge[] = [];
+      for (const layer of pictures()) {
+        const job = jobOf(layer, ...await Promise.all([renderer.readLayerPixelsSrgbAsync(layer), subject ? null : renderer.readMaskPixelsSrgbAsync(layer)]));
+        // Without pixels here, and without a worker, `edges` does it all itself.
+        if (!job) return;
+        made.push(...edgeOf(layer, job.photo, await runCutoutEdgeWorker(job)));
+      }
+      found ??= made;
+    })().catch(() => undefined),
   };
 }
 
 /** The same for the selected pixels of a layer on a layer of their own, where the rest of each square is clear. */
-export function edgeOfCut(layer: Layer, selection: Selection, photo: Pixels | null | undefined): CutoutEdgeTile[] {
-  const kept = photo && !isBox(selection) ? keptBy(selection, layer, photo) : null;
-  if (!photo || !kept) return [];
-  const { data: rgba, height, width } = photo;
-  return cutoutEdgeTiles({ width, height, rgba, kept }).map(({ pixels, rect }) => {
-    for (let y = 0; y < rect.h; y += 1) {
-      for (let x = 0; x < rect.w; x += 1) {
-        const alpha = (y * rect.w + x) * 4 + 3;
-        pixels[alpha] = Math.round(pixels[alpha]! * kept[(rect.y + y) * width + rect.x + x]! / 255);
-      }
-    }
-    return { pixels, rect };
-  });
+export async function edgeOfCut(layer: Layer, selection: Selection, photo: Pixels | null | undefined): Promise<CutoutEdgeTile[]> {
+  if (!photo || isBox(selection)) return [];
+  const job = { photo, kept: heldBy(selection, layer), alone: true };
+  try {
+    const { runCutoutEdgeWorker } = await import('./segmentation-lazy/subjectCutoutWorkerClient');
+    return await runCutoutEdgeWorker({ ...job, photo: { ...photo, data: photo.data.slice() } });
+  } catch {
+    // Where no worker runs, the page does it.
+    return cutoutEdge(job);
+  }
 }
 
 /** The part of the document that shows the subject, or null after saying why it cannot be masked. */
@@ -92,7 +102,7 @@ export function findPhotoMaskTarget(document: Document, subject: Selection, rend
   const found = photoMaskTarget(document, subject, COPY.group, (a, b) => renderer !== null && showSamePicture(renderer, a, b));
   if (found.status === 'ready') {
     const { copiesBelow, document: masked, layer } = found.target;
-    return { ...found.target, frame: photoOnAnother(masked, layer, copiesBelow, (under) => plainColor(under, renderer) !== null), edges: edgesOf(masked, layer, subject, renderer) };
+    return { ...found.target, frame: photoOnAnother(masked, layer, copiesBelow, (under) => plainColor(under, renderer) !== null), ...edgesOf(masked, layer, subject, renderer) };
   }
   refuse(found.status === 'locked' ? COPY.locked(found.name) : COPY.noPhoto, 'refused');
   return null;
@@ -105,7 +115,7 @@ export function findCutOutPhoto(document: Document, renderer: Compositor | null,
   const layer = picked && groundUnder(document, picked, renderer) ? picked : maskedPhotoLayer(document);
   if (!layer) return undefined;
   if (!layerMaskEditLockedReason(document, layer)) {
-    return { layer, document, copiesBelow: [], frame: photoOnAnother(document, layer, [], (under) => plainColor(under, renderer) !== null), edges: edgesOf(document, layer, null, renderer) };
+    return { layer, document, copiesBelow: [], frame: photoOnAnother(document, layer, [], (under) => plainColor(under, renderer) !== null), ...edgesOf(document, layer, null, renderer) };
   }
   refuse(COPY.locked(layer.name), 'refused');
   return null;
@@ -141,14 +151,17 @@ function standsOnAnother({ layers }: Document, layer: Layer, renderer: Composito
  * selection. The photo's own layer gets the mask then, and the person is told which one. False when the selected layer
  * is the right one, unless it is cut out onto another picture: then its edge also loses the old background's color.
  */
-export function maskPhotoInstead(fill: MaskFill, renderer: Compositor | null, showToast: ShowToast): boolean {
+export async function maskPhotoInstead(fill: MaskFill, renderer: Compositor | null, showToast: ShowToast): Promise<boolean> {
   const { addLayerMask, document, replaceLayerBackground, resourceBridge, setActiveLayer } = useEditorStore.getState();
   const active = activeLayerOf(document);
   if (!document || !resourceBridge || active?.type !== 'raster') return false;
   const selection = fill === 'selection' || fill === 'selection-inverted' ? document.selection : null;
+  const changed = () => useEditorStore.getState().document !== document;
   if (selection?.bounds ? layerShowsInSelection(document, active.id, selection) : layerHasPaint(active)) {
     if (fill !== 'selection' || !selection?.bounds || !standsOnAnother(document, active, renderer)) return false;
-    const edges = edgesOf(document, active, selection, renderer);
+    const { edges, readyEdges } = edgesOf(document, active, selection, renderer);
+    await readyEdges();
+    if (changed()) return true;
     return edges().length > 0 && replaceLayerBackground(document, resourceBridge, selection, null, { layer: active, document, copiesBelow: [], edges }, COPY.maskHistory);
   }
   let name: string;
@@ -160,9 +173,13 @@ export function maskPhotoInstead(fill: MaskFill, renderer: Compositor | null, sh
       setActiveLayer(target.layer.id);
       addLayerMask(fill);
       if (!findLayerById(useEditorStore.getState().document?.layers, target.layer.id)?.hasMask) return true;
-    } else if (!replaceLayerBackground(document, resourceBridge, selection, null, target, COPY.maskHistory)) {
-      showToast(COPY.unavailable, 'refused');
-      return true;
+    } else {
+      await target.readyEdges?.();
+      if (changed()) return true;
+      if (!replaceLayerBackground(document, resourceBridge, selection, null, target, COPY.maskHistory)) {
+        showToast(COPY.unavailable, 'refused');
+        return true;
+      }
     }
     name = target.layer.name;
   } else {
