@@ -16,9 +16,17 @@ const CANVAS_DRAFT_MIN_ROW_WIDTH = 520;
 
 /**
  * The engine's result bar over a photo: its distance from the canvas edge and from the photo, the one line that hangs
- * under it, the least room at each side for its drafts and corrections, and the height of all that where they hang too.
+ * under it, and the least room at each side for its drafts and corrections.
  */
-export const RESULT_BAR_SEAT = { edge: 8, gap: 6, line: 34, side: 200, stack: 148 } as const;
+export const RESULT_BAR_SEAT = { edge: 8, gap: 6, line: 34, side: 200 } as const;
+/**
+ * Where the sides have no room, the drafts, the line and the corrections all hang under the bar: beside one another in a
+ * row as wide as the canvas allows (`room`), or under one another at the bar's own width where even that is too narrow.
+ */
+export function resultBarStack(canvasWidth: number): { height: number; room: number | null } {
+  const room = canvasWidth - 2 * RESULT_BAR_SEAT.edge;
+  return room >= 474 ? { height: 102, room } : { height: 148, room: null };
+}
 /** Pixels free on each side of that bar, or null where the canvas is too narrow for anything to stand there. */
 export function resultBarSideRoom(canvasWidth: number, barWidth: number): number | null {
   const { edge, gap, side } = RESULT_BAR_SEAT;
@@ -30,9 +38,10 @@ export function resultBarSideRoom(canvasWidth: number, barWidth: number): number
  * Drafts that hang under it as well get the height the photo leaves free: it can start at `lowest` and be no smaller.
  */
 export function resultBarRoom(bar: { width: number; height: number }, canvas: { width: number; height: number }, lowest: number): number {
-  const { edge, gap, line, stack } = RESULT_BAR_SEAT;
+  const { edge, gap, line } = RESULT_BAR_SEAT;
   const least = Math.min(edge + bar.height + line + gap, Math.round(canvas.height / 3));
-  return resultBarSideRoom(canvas.width, bar.width) === null ? Math.max(least, Math.min(least + stack - line, lowest)) : least;
+  if (resultBarSideRoom(canvas.width, bar.width) !== null) return least;
+  return Math.max(least, Math.min(least + resultBarStack(canvas.width).height - line, lowest));
 }
 
 /** Reserve only visible chrome that crosses this canvas, including portals outside its DOM tree. */
