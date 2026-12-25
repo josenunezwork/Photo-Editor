@@ -2,6 +2,7 @@ import { WaitBlock, WaitLine } from '@/ui/primitives/Waiting';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
+import { provideProjectSaveRules } from './documentTabSaveText';
 import { keepNoticesClearOfBars } from './noticeClearance';
 import { useAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
@@ -35,6 +36,8 @@ import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
+import { documentShowsUnsaved } from '@/ui/projects/projectCollectionSaveState';
+import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
@@ -136,6 +139,8 @@ import {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy Runtime and Chrome Boundaries ─────────────────────────────────────
+
+provideProjectSaveRules({ showsUnsaved: documentShowsUnsaved, status: resolveProjectCollectionSaveStatus });
 
 const AutomationWorkspaceHost = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationWorkspaceHost'))
