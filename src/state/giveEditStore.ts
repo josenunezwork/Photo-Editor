@@ -2,6 +2,9 @@ import { create } from 'zustand';
 
 import type { CopiedAdjustments } from './adjustmentClipboardStore';
 
+/** Where a project's last given edit is kept. Here, so the app shell can see whether there is one without loading the reader. */
+export const GIVEN_EDITS_KEY = 'gimpshop.givenEdits';
+
 /** What Give This Edit opens for: one photo's edit and the project whose other photos may get it. */
 export interface GiveEditRequest {
   readonly projectId: string;

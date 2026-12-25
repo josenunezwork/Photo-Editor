@@ -25,6 +25,8 @@ export const GIVE_EDIT_COPY = {
   /** The step's name in Edit > Undo and in each photo's History. */
   step: 'Give Edit',
   parts: 'What to give',
+  late: (photos: number, from: string): string => `${countNoun(photos, 'new photo')} without the edit from “${shortenName(from, 28)}”`,
+  lateGive: (photos: number): string => (photos === 1 ? 'Give It the Edit…' : 'Give Them the Edit…'),
   already: 'Already has this edit',
   noPicture: 'Has no picture layer to adjust',
   lut: 'Has no room for another 3D LUT',

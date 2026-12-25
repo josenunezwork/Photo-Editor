@@ -39,6 +39,15 @@ export function copyAdjustments(document: Document, layerIds: readonly string[] 
   else showToast?.(copiedOpenNextText(copied.items.length), 'success');
 }
 
+/** Copies the photo's edit and opens Give This Edit with it, in one press. */
+export function giveEditToProject(document: Document, showToast: CanvasActions['showToast'] | undefined): void {
+  const copied = copyAdjustmentsOf(document);
+  const give = copied && useGiveEditStore.getState().offerFor(document.id, copied);
+  if (copied) useAdjustmentClipboardStore.setState({ copied });
+  if (give) give.open();
+  else showToast?.(copied ? COPY.noProjectPhotos : COPY.nothingToCopy, 'refused');
+}
+
 export type PasteOutcome = { readonly ok: true; readonly document: Document } | { readonly ok: false; readonly reason: PasteRefusal };
 
 /** What a paste would make of this photo, or why it cannot take it. Changes nothing. */

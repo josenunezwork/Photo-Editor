@@ -9,12 +9,13 @@ import { useEditorStore } from '@/state/editorStore';
 import { closeGiveEdit, useGiveEditStore } from '@/state/giveEditStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { makeSingleLayerDocument } from '@/test/factories';
-import { copyAdjustments } from '@/ui/dialogs/pasteAdjustments';
+import { copyAdjustments, giveEditToProject } from '@/ui/dialogs/pasteAdjustments';
 import { GiveEditSeat } from '@/ui/projects/GiveEditSeat';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 
-vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({}) }));
+const { lateToast } = vi.hoisted(() => ({ lateToast: vi.fn() }));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({ showToast: lateToast }) }));
 
 const editor = useEditorStore.getState(), library = useLibraryStore.getState(), tabs = useDocumentTabsStore.getState();
 const photo = (id: string, more: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({ id, title: `${id} photo`, width: 2, height: 2, layerCount: 1, addedAt: 1,
@@ -58,4 +59,6 @@ it('offers nothing for a photo that is in no project', () => {
   copyAdjustments(lit(), undefined, showToast);
   expect(showToast.mock.calls[0]).toHaveLength(2);
   expect(useGiveEditStore.getState().request).toBeNull();
+  giveEditToProject(lit(), showToast);
+  expect(showToast.mock.lastCall![1]).toBe('refused');
 });

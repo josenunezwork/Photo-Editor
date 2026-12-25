@@ -22,6 +22,7 @@ import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/project
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { giveEditChange, giveEditToPhotos, type GiveEditResult } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
+import { forgetGivenEdit, rememberGivenEdit, type GivenEdit } from './givenEdits';
 
 const UNDO_MS = 30_000;
 const NOTICE_KEY = 'give-edit';
@@ -41,14 +42,21 @@ function refusalOf(project: LibraryProject, ref: LibraryDocumentRef): string | n
 }
 
 /** One notice for the whole run, and one step in the project's Undo. */
-function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, refused }: GiveEditResult, showToast: CanvasActions['showToast']): void {
+function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, refused }: GiveEditResult, edit: GivenEdit, showToast: CanvasActions['showToast']): void {
   const details = refused.map(({ reason, title }) => ({ message: title ? `${title}: ${reason}` : reason }));
   const policy = { ...shownEverywhere(operationNotificationPolicy(null, 'success'), NOTICE_KEY), ending: { kind: 'timed', delayMs: UNDO_MS }, replaceKey: NOTICE_KEY } as const;
   if (given.length === 0) {
     if (refused.length > 0) showToast(COPY.givenNone, 'refused', undefined, details, policy);
     return;
   }
-  const change = giveEditChange(project, given);
+  rememberGivenEdit(edit);
+  const step = giveEditChange(project, given);
+  // Taken back, the edit is not the project's any more, and a later photo is not offered it.
+  const change = { ...step, kept: { ...step.kept!, undo: async () => {
+    const outcome = await step.kept!.undo();
+    if (outcome.restored > 0) forgetGivenEdit(project.id);
+    return outcome;
+  } } };
   // Recorded after the run: a project's turn is too short to hold it.
   void recordedWrite(project.id, () => Promise.resolve(), () => change);
   showToast(COPY.given(given.length), 'success', { label: COPY.undo, run: () => {
@@ -104,6 +112,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
   const give = async () => {
     if (refusal || !actions || run) return;
     const abort = new AbortController();
+    const at = Date.now();
     const chosen = rows.filter(({ photo }) => ticked.has(photo.id)).map(({ photo }) => photo.id);
     setRun({ abort, all: chosen.length, done: 0, isStopping: false });
     // On the project page the cards change one by one, and the photos passing through the editor stay out of sight.
@@ -112,7 +121,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     try {
       const result = await giveEditToPhotos({ project, photoIds: chosen, items, actions, signal: abort.signal,
         onDone: (done) => setRun((current) => current && { ...current, done }) });
-      tellGiven(project, result, actions.showToast);
+      tellGiven(project, result, { projectId: project.id, createdAt: project.createdAt, at, fromPhotoId, photoName: copied.photoName, items, toldUpTo: at }, actions.showToast);
     } catch {
       actions.showToast(COPY.failed, 'error');
     } finally {
