@@ -142,22 +142,27 @@ function isHalo(
   return count > 0 && Math.max(...sum.map(Math.abs)) / count > MIN_HALO;
 }
 
-/** The spot under the brush, with its soft surroundings when they reach further than what stands out by itself. */
-export function findSpotUnderBrush(
+/**
+ * The spot under the brush, with its soft surroundings when they reach further than what stands out by itself.
+ * The two looks are separate steps, so that a large dab need not hold up the page for both.
+ */
+export function* seekSpotUnderBrush(
   image: SpotHealImage,
   center: Readonly<{ x: number; y: number }>,
   radius: number,
   /** Whether a repair of this radius has room here. A spot that would need more is only touched. */
   fits: (radius: number) => boolean,
-): SpotUnderBrush | null {
+): Generator<void, SpotUnderBrush | null> {
   const sharp = findStandingOut(image, center, radius, fits);
   const blur = Math.round(Math.min(6, radius * 0.2));
   if (blur < 1) return sharp;
+  yield;
   const soft = findStandingOut(evened(image, center, Math.ceil(spotUnderBrushWindow(radius)), blur), center, radius, fits, blur, image);
   return soft && soft.radius > Math.max(radius, sharp?.radius ?? 0) && isHalo(image, center, radius, soft, sharp) ? soft : sharp;
 }
 
-function findStandingOut(
+/** The spot under the brush that stands out by itself: enough for the later dabs of a stroke, which the person steers. */
+export function findStandingOut(
   image: SpotHealImage,
   center: Readonly<{ x: number; y: number }>,
   radius: number,

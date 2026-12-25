@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { blendHealChannel, blendHealPixelOver, healRegion } from './heal';
 import * as spotHeal from './spotHeal';
-import { findSpotUnderBrush } from './spotUnderBrush';
+import { seekSpotUnderBrush } from './spotUnderBrush';
 import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import {
   applySpotHealPatches,
@@ -289,6 +289,13 @@ describe('spotHeal', () => {
     }
     return { width, height, data };
   }
+
+  const findSpotUnderBrush = (...input: Parameters<typeof seekSpotUnderBrush>) => {
+    const seeking = seekSpotUnderBrush(...input);
+    let step = seeking.next();
+    while (!step.done) step = seeking.next();
+    return step.value;
+  };
 
   it('covers a spot the brush only just holds, and never a larger shape it only touches or lies on', () => {
     const disc = (radius: number, speck = 0) => image(160, 160, (x, y) => {
