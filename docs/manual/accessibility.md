@@ -44,7 +44,7 @@ Nothing is told by color alone. A state that matters is also written in words.
 | Describe the change in words | ⌘/ opens [Ask](ask.md). It shows a draft; **Keep** applies it |
 
 **Not possible with the keyboard:** drawing freely with a brush, an eraser or a lasso. For cleaning a small spot, select it in numbers and
-use **Edit ▸ Content-Aware Fill**, or ask for it in Ask.
+use **Edit ▸ Content-Aware Fill**.
 
 ## What a screen reader hears
 

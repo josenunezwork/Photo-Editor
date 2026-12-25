@@ -74,9 +74,9 @@ rows that only Pro shows; ⌘K finds those in both.
 The editor reads your files on your own computer and changes them there. Nothing is uploaded to edit a photo. Projects,
 recent files, undo steps and recovery copies are kept in this browser, on this computer.
 
-Two things go out only when you choose them: a request to an AI service, after **Ask** has shown you what is sent and
-what it may cost, and a cloud backup, in versions of the app that offer one. [What leaves your
-device](performance-and-privacy.md#what-leaves-your-device) has the details.
+Two things go out, only when you choose them and only in versions of the app that offer them: a request to an AI service,
+after **Ask** has shown you what is sent and what it may cost, and a cloud backup.
+[What leaves your device](performance-and-privacy.md#what-leaves-your-device) has the details.
 
 Because the browser holds your work, clearing its site data clears that work too. Keep a copy of what matters: **File ▸
 Save Project File** saves the photo with all its layers as a file of your own.
