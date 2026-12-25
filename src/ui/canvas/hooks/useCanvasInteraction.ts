@@ -7167,7 +7167,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (enterForPath) {
           // One anchor encloses nothing: keep it rather than throw the trace away.
-          if (liveInteraction.anchors.length >= 2) commitMagneticLasso(liveInteraction);
+          if (liveInteraction.anchors.length >= 2) commitMagneticLasso(withMagneticEdgeShown(liveInteraction));
           event.preventDefault();
           return;
         }
