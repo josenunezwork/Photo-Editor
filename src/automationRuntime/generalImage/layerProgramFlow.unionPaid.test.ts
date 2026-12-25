@@ -346,6 +346,34 @@ it.each(['mixed', 'sections', 'reframed', 'parent-dependent', 'blended'] as cons
   expect(f.journal.mock.calls.some(([, text]) => text.includes('Paid union'))).toBe(false);
 });
 
+// A paid reply that took a painting away came back clean and was refused: slivers of its own edge, marked by a second
+// step for its shadow, had been protected from it.
+it.each([
+  ['the rim of the same thing, marked by a later step', rect(64, 30, 2, 10), 'Remove the frame.', true],
+  ['the shadow it casts', rect(32, 40, 40, 14), 'Remove the shadow it casts.', true],
+  ['another thing beside it', rect(64, 30, 28, 10), 'Remove the lamp.', false],
+] as const)('a paid removal may write over %s: %#', async (_name, second, say, written) => {
+  const f = createFixture();
+  f.masks.s2 = second;
+  for (let i = 0; i < second.length; i++) if (second[i]) f.source.data.set([70, 70, 70, 255], i * 4);
+  const propose = f.flowInput.propose, source = f.flowInput.runSource!;
+  await runLayerProgramFlow({ ...f.flowInput,
+    propose: async (...args) => {
+      const reply = await propose(...args);
+      if (!reply || reply.kind !== 'layer-program-plan') return reply;
+      const later: Layer = { id: 's2', kind: 'patch', where: { part: 's2' }, detail: 'none', source: { inpaint: 'lama' } };
+      return { ...reply, pre: [reply.pre[0]!, later], intent: [reply.intent[0]!, { id: 'i-s2', layerId: 's2', say }] };
+    },
+    // Only the first mark's local draft fails and needs the paid call.
+    runSource: (operation, crop, alpha, ring, context, signal) => 'generative' in operation || context?.where && 'part' in context.where && context.where.part === 's1'
+      ? source(operation, crop, alpha, ring, context, signal) : { ...crop, data: crop.data.map((value, i) => alpha[i >> 2] && i % 4 < 3 ? 135 : value) },
+  });
+  expect(f.dispatch).toHaveBeenCalled();
+  const { roi, alpha } = f.scope!, beside = 32 * size.width + 64, below = 42 * size.width + 50;
+  const at = second[beside] ? beside : below;
+  expect(Boolean(alpha[(Math.floor(at / size.width) - roi.y) * roi.width + at % size.width - roi.x])).toBe(written);
+});
+
 
 it('keeps unconfirmed marks blocked when the people check discards an overlapping uncertain detection', async () => {
   const f = createFixture();
