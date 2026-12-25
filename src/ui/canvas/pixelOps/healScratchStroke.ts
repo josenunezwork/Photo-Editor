@@ -13,11 +13,17 @@ import type { PixelRegionRect } from './regionTileHistory';
  * A scratch across print, a face or an edge, healed once more as one piece when the pointer comes up. Dab by dab,
  * each patch under the ring comes from somewhere else, and where nothing nearby fits they smear. The scratch itself
  * is thin: with its line known, only that line is filled and all else under the ring is as it was before the stroke.
+ *
+ * A single large click is healed again too where its source fitted only half: such a source brings what lies in its
+ * middle along, letters or a whole motif, and the fill continues the surroundings instead.
  */
 
 /** A source this unlike its place, for this share of the dabs: the ground is not one that dabs heal without a trace. */
 const POOR_SCORE = 8_500;
 const POOR_SHARE = 0.2;
+/** The same for one click with a ring of at least this radius. */
+const POOR_CLICK_SCORE = 3_500;
+const CLICK_RADIUS = 40;
 /** The surround the fill looks for its texture in, beyond the ring. */
 const SURROUND = 60;
 /** Larger strokes keep what the dabs made of them: the fill would take too long to wait for. */
@@ -41,12 +47,14 @@ export class HealScratchStroke {
   private kept: { readonly rect: PixelRegionRect; readonly data: Uint8Array }[] = [];
   private bytes = 0;
   private poor = 0;
+  private worst = 0;
 
   constructor(private readonly radius: number) {}
 
   /** `score` is how unlike its place the dab's source was; undefined when nothing fitted at all. */
   dab(center: HealPoint, score: number | undefined): void {
     this.way.push(center);
+    this.worst = Math.max(this.worst, score ?? 0);
     if (score === undefined || score > POOR_SCORE) this.poor += 1;
   }
 
@@ -59,10 +67,30 @@ export class HealScratchStroke {
 
   /** Whether the dabs fitted too badly to be left as they are. */
   get doubtful(): boolean {
-    return this.bytes <= MOST_KEPT_BYTES && this.way.length > 1 && this.poor > this.way.length * POOR_SHARE;
+    if (this.bytes > MOST_KEPT_BYTES) return false;
+    return this.clicked || (this.way.length > 1 && this.poor > this.way.length * POOR_SHARE);
   }
 
-  /** The layer around the stroke now and with only its scratch filled, or null when no scratch was found. */
+  /** One click that found a source, but not a good one. A refused click has kept nothing and stays refused. */
+  private get clicked(): boolean {
+    return this.way.length === 1 && this.radius >= CLICK_RADIUS && this.kept.length === 1 && this.worst > POOR_CLICK_SCORE;
+  }
+
+  /** Where a click healed: its disc, and what it reached beyond that to hold the whole spot. */
+  private clickCover(rect: PixelRegionRect, now: Uint8Array, before: Uint8Array): { readonly rect: PixelRegionRect; readonly cover: Float32Array } {
+    const [center] = this.way as [HealPoint];
+    const { rect: dab } = this.kept[0]!;
+    const cover = new Float32Array(dab.w * dab.h);
+    for (let y = 0; y < dab.h; y += 1) for (let x = 0; x < dab.w; x += 1) {
+      const inside = this.radius - Math.hypot(dab.x + x + 0.5 - center.x, dab.y + y + 0.5 - center.y) + 0.5;
+      const at = ((dab.y - rect.y + y) * rect.w + dab.x - rect.x + x) * 4;
+      const reached = now[at] !== before[at] || now[at + 1] !== before[at + 1] || now[at + 2] !== before[at + 2];
+      cover[y * dab.w + x] = reached ? 1 : Math.max(0, Math.min(1, inside));
+    }
+    return { rect: { ...dab, x: dab.x - rect.x, y: dab.y - rect.y }, cover };
+  }
+
+  /** The layer around the stroke now and with only its scratch or its click filled, or null when no scratch was found. */
   async heal({ end, size, read, strengthAt, signal }: {
     readonly end: HealPoint;
     readonly size: { readonly width: number; readonly height: number };
@@ -71,8 +99,9 @@ export class HealScratchStroke {
     readonly strengthAt: (x: number, y: number) => number;
     readonly signal: AbortSignal;
   }): Promise<{ readonly rect: PixelRegionRect; readonly now: Uint8Array; readonly healed: Uint8Array } | null> {
-    const way = [...this.way, end];
-    const reach = Math.ceil(this.radius) + SURROUND;
+    const { clicked } = this;
+    const way = clicked ? this.way : [...this.way, end];
+    const reach = Math.ceil(this.radius + (clicked ? Math.max(SURROUND, this.radius * 1.75) : SURROUND));
     const x = Math.floor(Math.min(...way.map((point) => point.x))) - reach;
     const y = Math.floor(Math.min(...way.map((point) => point.y))) - reach;
     const rect = rectOnImage({
@@ -94,7 +123,7 @@ export class HealScratchStroke {
         healed.set(data.subarray(start, start + part.w * 4), ((part.y + row) * rect.w + part.x) * 4);
       }
     }
-    const scratch = findScratch({ width: rect.w, height: rect.h, data: healed }, way.map((point) => ({ x: point.x - rect.x, y: point.y - rect.y })), this.radius);
+    const scratch = clicked ? this.clickCover(rect, now, healed) : findScratch({ width: rect.w, height: rect.h, data: healed }, way.map((point) => ({ x: point.x - rect.x, y: point.y - rect.y })), this.radius);
     if (!scratch) return null;
     const { rect: line, cover } = scratch;
     const state = new Uint8Array(rect.w * rect.h);
