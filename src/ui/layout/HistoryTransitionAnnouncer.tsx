@@ -112,14 +112,15 @@ export function HistoryTransitionAnnouncer() {
     const previous = shownRef.current;
     const undoTop = history.undoStack.at(-1);
     shownRef.current = { documentId, layers, undoTop };
+    // Read on every change: the panel also tells locks and the like, and an old sentence must not pass for this one.
+    const panelTold = document.querySelector('[data-layers-panel-told]')?.textContent ?? '';
+    const isToldByPanel = panelTold !== panelToldRef.current;
+    panelToldRef.current = panelTold;
     if (previous.layers === layers || !previous.layers || !layers || previous.documentId !== documentId
       || previous.undoTop !== undoTop || automationDocumentIsolationActive) return;
     const wasShown = new Map(previous.layers.map((layer) => [layer.id, layer.visible]));
     const changed = layers.filter((layer) => (wasShown.get(layer.id) ?? layer.visible) !== layer.visible);
     if (changed.length === 0) return;
-    const panelTold = document.querySelector('[data-layers-panel-told]')?.textContent ?? '';
-    const isToldByPanel = panelTold !== panelToldRef.current;
-    panelToldRef.current = panelTold;
     if (!isToldByPanel) setAnnouncement(APP_SHELL_HISTORY_COPY.shown(changed.map((layer) => layer.name), changed.at(-1)!.visible));
   }, [automationDocumentIsolationActive, documentId, history, layers]);
 

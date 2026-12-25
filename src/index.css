@@ -1365,6 +1365,11 @@
   outline-offset: -2px;
 }
 
+/* A refused control stays in the Tab order, and its dimming takes the ring with it: while the keyboard is on it, it is dimmed less. */
+:root .focus-ring[aria-disabled='true']:focus-visible {
+  opacity: max(var(--dim-opacity), 0.85);
+}
+
 /* A native checkbox, radio or range has no padding box to hold an inset ring: draw it just outside. */
 .focus-ring:focus-visible:is(input[type='checkbox'], input[type='radio'], input[type='range']) {
   outline-offset: 1px;
@@ -1375,9 +1380,10 @@
  * takes two tones: the outline becomes a surface-coloured keyline and the ring itself moves outside the fill. A parent
  * that clips the outer ring still leaves the keyline. The attribute form also catches a fill on `::before` or `enabled:`.
  * `:root` outranks the Ask hue that every `.focus-ring` takes inside Ask.
+ * A refused control has lost its fill and its shadow, so it keeps the plain ring; a busy one is still filled.
  */
-:root .focus-ring-danger:focus-visible,
-:root .focus-ring:is(.bg-action, .bg-accent):focus-visible,
+:root .focus-ring-danger:not([aria-disabled='true']:not([aria-busy='true'])):focus-visible,
+:root .focus-ring:is(.bg-action, .bg-accent):not([aria-disabled='true']:not([aria-busy='true'])):focus-visible,
 :root .ask-focus-ring[class*='bg-ask-action']:focus-visible {
   --focus-ring-color: var(--bg-input);
   box-shadow: 0 0 0 2px var(--focus-ring-outer, var(--accent-hover));
