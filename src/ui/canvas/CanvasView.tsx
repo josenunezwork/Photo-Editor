@@ -7430,7 +7430,8 @@ export function CanvasView() {
   const projectSaveReady = useCallback(() => !sourceDocumentEditIsActive() && !tabOperationBusyRef.current && deferHeavyWorkRef.current.size === 0,
     [sourceDocumentEditIsActive, tabOperationBusyRef]);
   saveLinkedProjectRef.current = (doc, link) => saveLinkedProjectDocument(doc, link, projectSavePorts, projectSaveReady);
-  const requestDocumentSave = useSaveAfterWork({ canvasIsAtWork: () => deferHeavyWorkRef.current.size > 0, showSaving: recordDocumentWriting,
+  const applyOpenText = useCallback(() => { if (inlineTextEditRef.current) commitInlineTextEdit(); }, [commitInlineTextEdit]);
+  const requestDocumentSave = useSaveAfterWork({ applyOpenText, canvasIsAtWork: () => deferHeavyWorkRef.current.size > 0, showSaving: recordDocumentWriting,
     fileToWrite: () => canSaveCurrentDocumentInHub() ? undefined : documentFileHandlesRef.current.get(activeDocumentTabIdRef.current),
     save: () => saveCurrentDocument(projectSavePorts, projectSaveReady), say: (message) => contextRestoreNoticeRef.current?.(message, PRESS_REFUSED_POLICY) });
   saveCurrentDocumentRef.current = requestDocumentSave;
@@ -7607,7 +7608,7 @@ export function CanvasView() {
       releaseCreativeStudioReview,
       prepareAskSetPaging,
       loadDocumentTabAhead,
-      applyOpenText: () => { if (inlineTextEditRef.current) commitInlineTextEdit(); },
+      applyOpenText,
       copyShownPhoto: () => (compositorRef.current?.isContextLost() === false ? copyShownPhoto(canvasRef, dirtyRef, renderNowRef.current) : null),
       drawPhotoPart: async (document, asked, scale, isWanted) => (await import('./photoVersionPictures')).drawPhotoPart(otherPhotoPorts, document, asked, scale, () => isWanted() && !sourceDocumentEditIsActive()),
       drawPhotoVersions: async (versions, longEdge) => (await import('./photoVersionPictures')).drawPhotoVersions(otherPhotoPorts, versions, longEdge),

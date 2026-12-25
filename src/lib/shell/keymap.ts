@@ -42,7 +42,9 @@ import {
   isGridNavigationBoundary,
   isClosedSelectTrigger,
   isLocalShortcutBoundary,
+  isSaveChord,
   isStandardEditableTarget,
+  leaveFieldForSave,
   shouldIgnoreGlobalEditorKeymapEvent,
 } from './shortcutBoundaries';
 import { leaveMenuForSearch } from './searchFromMenu';
@@ -150,6 +152,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       // Keep isolated and local shortcuts behind their automation boundary.
       if (shouldIgnoreGlobalEditorKeymapEvent(event)) {
+        // A dialog keeps its keys, but the browser must not offer to save its own page over it.
+        if (isSaveChord(event)) event.preventDefault();
         return;
       }
 
@@ -199,6 +203,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       if (
         (isStandardEditableTarget(event.target) && !commandChordSurvivesBoundary(event) && !historyChordSurvivesPopover(event)
+          && (store.hubOpen || !leaveFieldForSave(event))
           && !(event.code === 'Backslash' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
             && store.activeEditTarget?.kind === 'mask' && isGridNavigationBoundary(event.target)))
         || event.repeat && event.code === 'Space'
