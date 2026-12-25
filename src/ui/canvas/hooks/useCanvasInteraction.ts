@@ -421,7 +421,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     zoomRegionGesture,
   } = ports;
   const strokeSettings = useStrokeHeldSettings(ports, () => liveDrawableStroke(state) !== null);
-  const { activeTool, foregroundColor, toolOptions } = strokeSettings;
+  const { activeTool, foregroundColor, letGo: letGoStrokeSettings, toolOptions } = strokeSettings;
   /*
    * CR7 Cut 2 — the ring port is read through a ref so the keydown effect below
    * keeps its existing dependency list. A caller may rebuild the port object
@@ -1523,7 +1523,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // is ready before the first stroke; a stroke that still beats it paints on the CPU.
   useEffect(() => {
     if (TOOL_CANVAS[activeTool].gpuDab) void compositorRef.current?.loadGpuPaint?.();
-  }, [activeTool, compositorRef]);
+    const target = TOOL_CANVAS[activeTool].warmsStroke ? getDrawableTarget() : null;
+    if (target) compositorRef.current?.requestStrokeBackupWarm?.(target.layer.id, target.kind);
+  }, [activeTool, compositorRef, getDrawableTarget]);
 
   // One quiet refusal hint per quick-mask session: the flag re-arms whenever the
   // mode toggles, so re-entering quick mask explains itself again exactly once.
@@ -4504,11 +4506,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       interactionRef.current = null;
       setInteraction(null);
     }
+    letGoStrokeSettings();
     dirtyRef.current = true;
     const container = containerRef.current;
     if (!keepPointerCapture && container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
     return true;
-  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, liquifyRef, liveStrokePointerId, quickSelect, rollBackGradient, selectedPixels, setInteraction, smudgeRef, straightPaintGesture, strokeRef]);
+  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, letGoStrokeSettings, liquifyRef, liveStrokePointerId, quickSelect, rollBackGradient, selectedPixels, setInteraction, smudgeRef, straightPaintGesture, strokeRef]);
 
   // The store rolls a live stroke back before History moves or a command runs under it. A release is
   // exempt: its finish* calls commit the stroke themselves while the session ref is still set, and a
@@ -7699,7 +7702,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const stroke = activeDrawableStroke();
     const finished = event.type === 'pointerup' && !cancelledBecauseHidden && stroke?.pointerId === event.pointerId;
     endPointer(event, cancelledBecauseHidden);
-    if (!stroke || stroke.pointerId === event.pointerId) strokeSettings.letGo();
+    if (!stroke || stroke.pointerId === event.pointerId) letGoStrokeSettings();
     selectionLimit.release(event.pointerId, finished);
   };
 
