@@ -200,6 +200,7 @@ import { windowMenu } from './menuBar/windowMenu';
 import { filterMenu } from './menuBar/filterMenu';
 import { imageMenu } from './menuBar/imageMenu';
 import { fileMenu } from './menuBar/fileMenu';
+import { helpMenu } from '@/ui/layout/menuBar/helpMenu';
 import { usePhotoLayoutDialog } from '@/ui/layout/menuBar/usePhotoLayoutDialog';
 import { photoFrameRows } from '@/ui/layout/menuBar/photoFrameRows';
 import { personCommands } from './menuBar/personCommands';
@@ -1729,6 +1730,7 @@ export function MenuBar() {
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
+      openSaveAs: openSaveAsDialog,
       quickExport: () => { void quickExportLast(); },
       openMergeDown: mergeDownOrSelection,
       openUngroupLayer: () => {
@@ -1744,7 +1746,7 @@ export function MenuBar() {
         else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
       },
     }),
-    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, quickExportLast, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, openSaveAsDialog, quickExportLast, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -2717,13 +2719,7 @@ export function MenuBar() {
         openAutomationPanel, openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels,
         windowMenuTriggerRef,
       }),
-      {
-        label: 'Help',
-        items: [
-          { label: 'Keyboard Shortcuts', opensDialog: true, shortcut: SHORTCUTS.keyboardShortcuts, onSelect: () => setShortcutsDialogOpen(true) },
-          { label: 'About GIMPshop Web', opensDialog: true, onSelect: () => setAboutDialogOpen(true) },
-        ],
-      },
+      helpMenu({ setAboutDialogOpen, setShortcutsDialogOpen }),
     ];
 
     const withMenuMetadata = (menuLabel: string, items: DropdownItem[]): DropdownItem[] => mapDropdownItems(items, (row) => {

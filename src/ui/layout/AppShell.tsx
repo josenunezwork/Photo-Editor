@@ -37,6 +37,7 @@ import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeat
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { WhatsNewHost } from '@/ui/whatsNew/WhatsNewHost';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {
   AgentWorkspaceSheetMode,
@@ -1580,6 +1581,7 @@ export function AppShell() {
               </Suspense>
             ) : null}
           </EditorNoticeSeatContext.Provider>
+          <WhatsNewHost />
           {/*
             The host consumes the job coordinator, which now arrives with the lazy
             `AutomationRoot` above rather than from an ancestor provider. Both are
