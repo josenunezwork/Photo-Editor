@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { measureContactShadow } from '@/lib/layer/contactShadow';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
@@ -77,4 +78,22 @@ it('still chooses a new shape', () => {
   expect(shape.vector).toBeDefined();
   expect(store().activeLayerId).toBe(shape.id);
   expect(store().selectedLayerIds).toEqual([shape.id]);
+});
+
+it('lays the shadow under every leg of a chair, and leaves a flat base its thin one', () => {
+  const size = { width: 100, height: 100 };
+  const draw = (boxes: readonly (readonly [number, number, number, number])[]) => {
+    const data = new Uint8Array(100 * 100 * 4);
+    for (const [x0, y0, x1, y1] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data[(y * 100 + x) * 4 + 3] = 255;
+    return measureContactShadow(createRasterLayer({ id: 'p', name: 'P', ...size }), { ...size, data }, null, size)!.rect;
+  };
+  // A seat with an armrest past it, and four legs that end at different heights.
+  const chair = draw([[20, 10, 80, 50], [80, 20, 90, 24], [22, 50, 26, 80], [40, 50, 44, 68], [60, 50, 64, 90], [76, 50, 80, 74]]);
+  expect(chair.x).toBeLessThan(22);
+  expect(chair.x + chair.w).toBeGreaterThan(80);
+  expect(chair.y).toBeLessThan(68);
+  expect(chair.y + chair.h).toBeGreaterThan(90);
+  const box = draw([[20, 10, 80, 90]]);
+  expect(box.h).toBeLessThan(5);
+  expect(box.y).toBeGreaterThan(85);
 });
