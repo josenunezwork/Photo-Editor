@@ -106,7 +106,7 @@ import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/u
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { draftTextShown, inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
 import { lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textStyleRefusalMessage } from './textEditCopy';
-import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
+import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel } from './busyOverlayCopy';
 import { geometryEditCanvasLimitMessage, geometryEditDocumentChangedMessage, geometryEditNotReadyMessage, geometryEditResourceLimitMessage, geometryEditUnrepresentableMessage } from './geometryEditCopy';
 import {
   createSelectionFromMask,
@@ -284,11 +284,10 @@ import type { EditorCommandParameters } from '@/lib/automation/recipe/editorComm
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
 import { type WholeLayerFilterSelectionScope } from './pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
-import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
-import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
 import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import { useActiveDocumentTabSync } from './hooks/useActiveDocumentTabSync';
+import { useWandSelectionWork } from './hooks/useWandSelectionWork';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { extractedSwatchesToast } from './paletteExtractCopy';
@@ -6916,116 +6915,15 @@ export function CanvasView() {
     return rect ? compositor.readLayerRegionPixelsSrgbAsync(layer, rect) : compositor.readLayerPixelsSrgbAsync(layer);
   }, []);
 
-  const resolveWandWorkerHost = useCallback(async (): Promise<WandSelectWorkerHost | null> => {
-    const existing = wandWorkerHostRef.current;
-    if (existing) {
-      return existing;
-    }
-    try {
-      const { createWandSelectWorkerHost } = await import('@/tools/select/wandSelectWorkerFactory');
-      const host = createWandSelectWorkerHost();
-      if (wandWorkerClosedRef.current) {
-        host.dispose();
-        return null;
-      }
-      wandWorkerHostRef.current ??= host;
-      if (wandWorkerHostRef.current !== host) {
-        host.dispose();
-      }
-      return wandWorkerHostRef.current;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  const beginWandBusyOverlay = useCallback((onCancel: () => void, label = wandSelectionBusyLabel): (() => void) => {
-    const entry = {
-      firstFrame: null as number | null,
-      label,
-      reject: onCancel,
-      resolve: () => { /* settled by caller */ },
-      secondFrame: null as number | null,
-      settled: false,
-      timer: null as number | null,
-    };
-    deferHeavyWorkRef.current.add(entry);
-    setBusyLabel(label);
-    setCancellableBusyWork({
-      cancel: onCancel,
-      label,
-      owner: entry,
-    });
-    return () => {
-      if (entry.settled) {
-        return;
-      }
-      entry.settled = true;
-      deferHeavyWorkRef.current.delete(entry);
-      const remaining = Array.from(deferHeavyWorkRef.current);
-      setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
-      setCancellableBusyWork((current) => current?.owner === entry ? null : current);
-    };
-  }, [setCancellableBusyWork]);
-
-  const computeColorRangeSelectionAsync = useCallback(async (
-    settings: ColorRangeSettings,
-    signal: AbortSignal,
-  ): Promise<Selection | null> => {
-    const compositor = compositorRef.current;
-    const expectedDocument = useEditorStore.getState().document;
-    if (!compositor || !expectedDocument || signal.aborted) {
-      return null;
-    }
-
-    const source = await readPixelOnlyDocumentOutput(
-      'editor-composite-readback',
-      expectedDocument,
-      (target) => selectionSourceCacheRef.current.readCompositeAsync(compositor, target, signal),
-    );
-    if (!source || signal.aborted || useEditorStore.getState().document !== expectedDocument) {
-      return null;
-    }
-
-    const host = await resolveWandWorkerHost();
-    if (signal.aborted || useEditorStore.getState().document !== expectedDocument) {
-      return null;
-    }
-
-    if (host) {
-      const identity = host.nextIdentity(expectedDocument.id, expectedDocument.revision);
-      const outcome = await host.run({
-        identity,
-        sourceKey: source.sourceKey,
-        sourcePixels: source.pixels,
-        expectedWidth: expectedDocument.width,
-        expectedHeight: expectedDocument.height,
-        operation: {
-          kind: 'color-range',
-          reference: colorRangeReference(settings.color),
-          antialias: settings.antialias,
-          criterion: settings.criterion,
-          threshold: clampColorRangeThreshold(settings.threshold),
-          featherRadius: clampColorRangeFeather(settings.feather),
-          buildBlockSummary: true,
-        },
-      }, signal);
-      if (outcome.kind === 'ok') {
-        return useEditorStore.getState().document === expectedDocument ? outcome.selection : null;
-      }
-      if (outcome.kind === 'cancelled') {
-        return null;
-      }
-    }
-
-    const { colorRangeSelectionFromPixels } = await import('@/ui/dialogs/colorRangeSelection');
-    if (signal.aborted || useEditorStore.getState().document !== expectedDocument) return null;
-    const fallback = colorRangeSelectionFromPixels(source.pixels, settings);
-    attachSelectionBlockSummary(
-      fallback,
-      buildSelectionBlockSummary(fallback.width, fallback.height, fallback.data, fallback.bounds),
-    );
-    return useEditorStore.getState().document === expectedDocument && !signal.aborted ? fallback : null;
-  }, [resolveWandWorkerHost]);
+  const { beginWandBusyOverlay, computeColorRangeSelectionAsync, resolveWandWorkerHost } = useWandSelectionWork({
+    compositorRef,
+    deferHeavyWorkRef,
+    selectionSourceCacheRef,
+    setBusyLabel,
+    setCancellableBusyWork,
+    wandWorkerClosedRef,
+    wandWorkerHostRef,
+  });
 
   const subjectSelection = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
     () => !!latestRef.current.document && !tabTransitionRef.current && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
