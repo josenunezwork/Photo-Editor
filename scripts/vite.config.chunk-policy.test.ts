@@ -2021,6 +2021,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportRecord/multiPresetExportRecord.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/ui/projects/projectBatchExportRecords.ts' },
   { chunk: 'channel-mixer-review', match: 'exact', path: 'src/ui/panels/adjust/channelMixerEditorCopy.ts' },
+  { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/useMaskPropertyPreview.ts' },
+  { chunk: 'desktop-host', match: 'exact', path: 'src/ui/layout/systemFileRows.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/summary.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportSizePresets.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportDeliveryPreset.ts' },
@@ -2322,6 +2324,7 @@ describe('the ordered source-pin collision contract', () => {
  * a deleted pin instead of failing.
  */
 const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
+  'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts',
   'src/lib/automation/provider/localPlanningFailure.ts',
   'src/lib/automation/project/memory/procedureSkillRetrieval.ts',
   'src/lib/automation/agent/local/agentLocalRegionHandoff.ts',

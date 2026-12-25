@@ -127,6 +127,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/badges/BadgePanel.tsx',
     'src/ui/badges/makeBadge.ts',
   ],
+  // The Add adjustment list shows plain names until they are stored.
+  'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
   'menu-rare-words-in-shape': ['src/state/photoUnderWords.ts', 'src/state/textInShape.ts'],
   'menu-rare-command-words': [
@@ -252,6 +254,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/TextLayerDialog.copy.ts',
     'src/ui/dialogs/TextLayerDialog.tsx',
     'src/ui/dialogs/TrimDialog.tsx',
+    'src/ui/dialogs/layerDuplicateReviewCopy.ts',
     'src/ui/dialogs/fillPaint.ts',
     'src/ui/dialogs/layerDuplicateReviewModel.ts',
     'src/ui/dialogs/rareMenuBarDialogs.ts',
@@ -276,6 +279,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/automationRuntime/AutomationWorkspaceHost.tsx',
     'src/lib/automation/project/aiTreatmentEvents.ts',
     'src/ui/automation/aiTreatment/AiTreatmentRunOverlay.tsx',
+    'src/ui/automation/jobs/activityExportWindow.ts',
     'src/ui/automation/jobs/automationJobsCopy.ts',
     'src/ui/automation/jobs/automationJobsViewModel.ts',
     'src/ui/automation/jobs/lookRunOpenChecks.ts',
@@ -331,12 +335,22 @@ const CUTOUT_MEND_SOURCE_PATHS = [
   'src/ui/canvas/segmentation-lazy/cutoutMendCopy.ts',
 ] as const;
 
+/** Small files only these on-demand chunks read: left alone, each becomes a stray file in every install. */
+const STRAY_SOURCE_HOMES = [
+  ['mask-reuse', 'src/ui/dialogs/useMaskPropertyPreview.ts'],
+  ['desktop-host', 'src/ui/layout/systemFileRows.ts'],
+  ['menu-rare-dialogs', 'src/lib/shell/askPhotoOpenCopy.ts'],
+  ['project-record', 'src/lib/automation/project/decide/standingChoices.ts'],
+  ['project-automation', 'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts'],
+] as const;
+
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
 export const AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS = Object.freeze([
   ...AUTOMATION_RUNTIME_SOURCE_PATHS.map((path) => ({ chunk: 'AutomationRoot', match: 'exact' as const, path })),
   ...WORK_RECOVERY_SOURCE_PATHS.map((path) => ({ chunk: 'work-recovery', match: 'exact' as const, path })),
   ...START_UP_SHARED_SOURCE_PATHS.map((path) => ({ chunk: 'start-up-shared', match: 'exact' as const, path })),
   ...CUTOUT_MEND_SOURCE_PATHS.map((path) => ({ chunk: 'local-segmentation', match: 'exact' as const, path })),
+  ...STRAY_SOURCE_HOMES.map(([chunk, path]) => ({ chunk, match: 'exact' as const, path })),
   ...Object.entries(BACKGROUND_FEATURE_SOURCE_PATHS).flatMap(([chunk, paths]) =>
     paths.map((path) => ({ chunk, match: 'exact' as const, path }))),
 ]);

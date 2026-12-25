@@ -27,6 +27,7 @@ import {
   rewriteServiceWorkerVersion,
   stampServiceWorker,
   standalonePrecachePaths,
+  filesHeldBefore,
   offlinePreloadPlugin,
 } from './sw-build';
 import { runInNewContext } from 'node:vm';
@@ -765,11 +766,22 @@ describe('Vite preload integration', () => {
     if (typeof plugin.config !== 'function' || typeof plugin.generateBundle !== 'function') throw new Error('Expected build hooks');
     const config = await Reflect.apply(plugin.config, {}, [{}, { command: 'build', mode: 'production' }]);
     const resolve = config.build.modulePreload.resolveDependencies;
-    Reflect.apply(plugin.generateBundle, {}, [{}, { leaf: { type: 'chunk', fileName: 'agent-lazy/leaf.js' } }]);
+    Reflect.apply(plugin.generateBundle, {}, [{}, { leaf: { type: 'chunk', fileName: 'agent-lazy/leaf.js', imports: [], dynamicImports: [], isEntry: false } }]);
     expect(resolve('agent-lazy/leaf.js', [], { hostType: 'js' })).toEqual(['agent-lazy/leaf.js']);
     expect(resolve('agent-lazy/leaf.js', ['agent-lazy/leaf.js', 'assets/shared.js'], { hostType: 'js' })).toEqual(['agent-lazy/leaf.js', 'assets/shared.js']);
     expect(resolve('removed-css.js', [], { hostType: 'js' })).toEqual([]);
     expect(resolve('agent-lazy/leaf.js', [], { hostType: 'html' })).toEqual([]);
+  });
+
+  it('leaves out only files that every page and worker running the caller has loaded already', () => {
+    const chunk = (fileName: string, imports: string[], dynamicImports: string[] = [], isEntry = false) => ({ fileName, imports, dynamicImports, isEntry });
+    const held = filesHeldBefore([
+      chunk('page.js', ['boot.js', 'core.js'], ['panel.js'], true), chunk('worker.js', ['core.js'], ['shared.js'], true),
+      chunk('boot.js', []), chunk('core.js', []), chunk('parts.js', []), chunk('panel.js', ['parts.js'], ['shared.js', 'late.js']),
+      chunk('shared.js', [], ['late.js']), chunk('late.js', ['boot.js', 'parts.js']),
+    ]);
+    expect([...held.get('panel.js')!].sort()).toEqual(['boot.js', 'core.js', 'page.js', 'panel.js', 'parts.js']);
+    expect([...held.get('shared.js')!].sort()).toEqual(['core.js', 'shared.js']);
   });
 
   it('never calls the preload or import on a cache miss, and permits cached and online loads', async () => {
