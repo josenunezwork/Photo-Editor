@@ -699,7 +699,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (useEditorStore.getState().document !== currentDocument) throw new FileOpenRefusal('The document changed while the image was being placed. Try again.');
         const title = file.name.replace(/\.[^.]+$/, '');
         placeSvgLayer(svg, placed(svg.size), {
-          compositor, document: currentDocument, pasted: options.pasted === true, placedSet: options.placedSet,
+          compositor, document: currentDocument, pasted: options.pasted, into: options.into, placedSet: options.placedSet,
           name: title === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : title,
         });
         if (options.recordRecent !== false) {
