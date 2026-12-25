@@ -3,7 +3,7 @@ import { isRasterImageFileName } from './openableImageFile';
 
 /**
  * MIME types the open path decodes (Chromium's own decoders, the TIFF decoder, HEIC). A blanket
- * `image/*` admitted SVG and GIMP `.xcf`, which then failed decode as "empty or damaged".
+ * `image/*` admitted GIMP `.xcf`, which then failed decode as "empty or damaged".
  */
 const SUPPORTED_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
   'image/png', 'image/apng', 'image/x-png', 'image/jpeg', 'image/jpg', 'image/pjpeg', 'image/webp', 'image/gif',
@@ -11,7 +11,15 @@ const SUPPORTED_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
   'image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence', 'image/x-icon', 'image/vnd.microsoft.icon',
 ]);
 
-/** Whether a held file's type alone promises it will open; SVG and `.xcf` are images the drop refuses. */
+/** A drawing: placed as shapes, not decoded as a photo, so it is not one of the types above. A packed `.svgz` is not read. */
+export const isSvgFile = ({ name, type }: Pick<File, 'name' | 'type'>): boolean => /\.svg$/i.test(name) || (type.toLowerCase() === 'image/svg+xml' && !/\.svgz$/i.test(name));
+
+/** A drawing copied as its text, as Figma's and Inkscape's "Copy as SVG" give it. */
+export function svgFileFromText(text: string, name: string): File | null {
+  return /^\s*(?:<\?xml[^>]*>\s*|<!--[\s\S]*?-->\s*|<!DOCTYPE[^>[]*>\s*)*<svg[\s>]/i.test(text) ? new File([text], `${name}.svg`, { type: 'image/svg+xml' }) : null;
+}
+
+/** Whether a held file's type alone promises it will open; `.xcf` is an image the drop refuses. */
 export const isSupportedImageType = (type: string): boolean => SUPPORTED_IMAGE_MIME_TYPES.has(type.toLowerCase());
 
 /**

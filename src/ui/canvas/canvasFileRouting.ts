@@ -1,5 +1,5 @@
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
-import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { isSupportedImageFile, isSvgFile } from '@/lib/image/imageFileSupport';
 import { isRasterImageFileName } from '@/lib/image/openableImageFile';
 import { isGimpshopProjectFile, isOpenRasterFile, sanitizeFileName } from '@/lib/project/projectFileKinds';
 
@@ -11,6 +11,7 @@ export function isOpenableFile(file: File): boolean {
     || isOpenRasterFile(file)
     || isPhotoshopFileCandidate(file)
     || isSupportedImageFile(file)
+    || isSvgFile(file)
   );
 }
 

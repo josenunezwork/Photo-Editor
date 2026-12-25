@@ -1,11 +1,11 @@
-import { FileImage, FileStack, Layers } from 'lucide-react';
+import { FileImage, FileStack, Layers, Shapes } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog, Tooltip } from '@/ui/primitives';
+import { Checkbox, Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, type DialogTone } from '@/ui/primitives/dialogParts';
 import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
@@ -28,12 +28,14 @@ const INLINE_ACTION_CLASS =
 export function LayeredExportDialog({ request, onClose }: { request: LayeredExportDialogRequest | null; onClose: () => void }) {
   const actions = useCanvasActions();
   const liveDocument = useEditorStore((state) => state.document);
+  const selectedCount = useEditorStore((state) => state.selectedLayerIds.length);
   const workflow = useLayeredExportWorkflow(request, {
     openraster: actions?.exportOpenRaster ?? null,
     'flattened-openraster': actions?.exportFlattenedOpenRaster ?? null,
     photoshop: actions?.exportPhotoshop ?? null,
+    svg: actions?.exportSvg ?? null,
   });
-  const { state, reference, fileName, setFileName, mode, setMode, prepare, changeSettings, download, keepReference, clearReference, dismiss } = workflow;
+  const { state, reference, fileName, setFileName, mode, setMode, selectedLayersOnly, setSelectedLayersOnly, prepare, changeSettings, download, keepReference, clearReference, dismiss } = workflow;
   const inputRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef<LayeredExportDialogRequest | null>(null);
   const footerRef = useRef<HTMLDivElement>(null);
@@ -104,24 +106,31 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
   const formatChoices: readonly DialogChoice<LayeredExportMode>[] = [
     {
       disabled: frozen && mode !== 'openraster',
-      hint: 'Editable raster layers',
+      hint: '.ora, editable layers',
       icon: Layers,
-      label: 'OpenRaster (.ora)',
+      label: 'OpenRaster',
       value: 'openraster',
     },
     {
       disabled: frozen && mode !== 'flattened-openraster',
-      hint: 'Single merged layer',
+      hint: '.ora, one merged layer',
       icon: FileImage,
-      label: 'Flattened (.ora)',
+      label: 'Flattened',
       value: 'flattened-openraster',
     },
     {
       disabled: frozen && mode !== 'photoshop',
-      hint: 'Layers for Photoshop',
+      hint: '.psd, layers',
       icon: FileStack,
-      label: 'Photoshop (.psd)',
+      label: 'Photoshop',
       value: 'photoshop',
+    },
+    {
+      disabled: frozen && mode !== 'svg',
+      hint: '.svg, sharp shapes and text',
+      icon: Shapes,
+      label: 'SVG',
+      value: 'svg',
     },
   ];
 
@@ -241,6 +250,11 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
           onChange={(value) => { if (!frozen) setMode(value); }}
           value={mode}
         />
+
+        {mode === 'svg' && liveDocument && selectedCount > 0 && liveDocument.layers.length > 1 ? (
+          <Checkbox checked={selectedLayersOnly} disabled={frozen} label={COPY.selectedOnly(selectedCount)}
+            onChange={(event) => setSelectedLayersOnly(event.currentTarget.checked)} />
+        ) : null}
 
         {reference.details ? (
           <div className="flex flex-wrap items-center justify-end gap-1 border-t border-hairline pt-2">
