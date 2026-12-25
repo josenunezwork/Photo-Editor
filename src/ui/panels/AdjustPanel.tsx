@@ -1058,8 +1058,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       ? null
       : { documentId: document.id, layerId: activeLayer.id, nodeId: selectedEffectId });
   };
-  const handleLookPresetPointerEnter = (preset: OpPreset, event: PointerEvent<HTMLButtonElement>) => {
-    // Undo slides the tile back under a pointer that has not moved since its press: that is not a hover.
+  const handleLookPresetPointerMove = (preset: OpPreset, event: PointerEvent<HTMLButtonElement>) => {
+    if (hoveredLookPresetIdRef.current === preset.id) return;
+    // On a move, not on entering: a tile that slides under a still hand (the gallery closes, the list scrolls, Undo) is no hover.
     if ((event.pointerType !== 'mouse' && event.pointerType !== 'pen') || event.buttons !== 0 || lookPressPointRef.current === `${event.clientX},${event.clientY}`) {
       return;
     }
@@ -1191,7 +1192,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           onKeyDown={(event) => handleLookPresetKeyDown(preset, event)}
           onPointerCancel={() => handleLookPresetPointerLeave(preset.id)}
           onPointerDown={handleLookPresetPointerDown}
-          onPointerEnter={(event) => handleLookPresetPointerEnter(preset, event)}
+          onPointerMove={(event) => handleLookPresetPointerMove(preset, event)}
           onPointerLeave={() => handleLookPresetPointerLeave(preset.id)}
           presetId={preset.id}
           previewing={previewing}
