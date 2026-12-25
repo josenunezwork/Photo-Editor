@@ -45,7 +45,7 @@ export interface AutomationEditorAdapter {
   applyLookPreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
   /** Applies an immutable job snapshot without resolving a mutable preset ID. */
   applyCapturedLookPreset?: (preset: OpPreset, authority?: AutomationDocumentMutationAuthority) => void;
-  applyTextStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
+  applyTextStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void | Promise<void>;
   getDocumentName: () => string | null;
   /** Canvas pixels, for sizing a built-in recipe's text to the photo. */
   getDocumentSize?: () => { width: number; height: number } | null;
@@ -551,7 +551,7 @@ async function runAutomationStep(
     if (styleScale === 1) runtime.editor.applyLayerStylePreset(step.presetId, mutationAuthority);
     else runtime.editor.applyLayerStylePreset(step.presetId, mutationAuthority, styleScale);
   } else if (step.type === 'apply-text-style-preset') {
-    runtime.editor.applyTextStylePreset(step.presetId, mutationAuthority);
+    await runtime.editor.applyTextStylePreset(step.presetId, mutationAuthority);
   } else if (step.type === 'add-text-layer') {
     outcome = observeCanvasOwnedMutation(runtime, 'Add text layer', () => runtime.editor.addTextLayer({
       align: step.text.align,
