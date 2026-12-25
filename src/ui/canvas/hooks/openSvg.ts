@@ -14,7 +14,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
 
 import { FileOpenRefusal } from './fileOpenRefusal';
-import { placedSetStep, type PlacedSet } from './placedSet';
+import { notePlaced, placedSetStep, type PlacedSet } from './placedSet';
 
 const MAX_SVG_BYTES = 4 * 1024 * 1024;
 /** A drawing opened on its own is at least this long: its own size is often that of an icon. */
@@ -123,7 +123,7 @@ export function placeSvgLayer(svg: SvgShapes, placement: { readonly offset: Poin
   const step = placedSetStep(placedSet);
   try {
     commitDocumentChange(pasted ? 'Paste image' : step.label, document, withLayer(layer), { consumesFreshCanvas: true, ...step.history });
-    placedSet?.layerIds.push(layer.id);
+    notePlaced(placedSet, layer.id);
   } catch (error) {
     compositor.disposeLayerResource(layer.id);
     throw error;

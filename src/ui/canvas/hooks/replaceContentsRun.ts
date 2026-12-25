@@ -6,6 +6,7 @@ import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdm
 import { estimateDocumentRetainedBytes, documentTabsMemoryBytes } from '@/lib/document/documentTabs';
 import { applyHomography, homographyFromRect, isRenderableQuad } from '@/lib/homography';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
+import { coveringPlacement, photoFrameBox, photoFrameHolding } from '@/lib/layer/photoFrame';
 import { type ShowNotification } from '@/lib/platform/notifications';
 import { type Document as EditorDocument } from '@/model/Document';
 import type { Size } from '@/model/types';
@@ -37,7 +38,7 @@ export interface ReplaceContentsRun {
 }
 
 /** Where the new picture sits, and which part of the old mask (in the old picture's pixels) now lies over it. */
-type ReplacedPlace = Pick<Layer, 'offset' | 'size'> & Partial<Pick<Layer, 'quad'>> & { readonly maskRect: { x: number; y: number; w: number; h: number } };
+type ReplacedPlace = Pick<Layer, 'offset' | 'size'> & Partial<Pick<Layer, 'quad'>> & { readonly maskRect?: { x: number; y: number; w: number; h: number } };
 
 /**
  * Where a picture of another shape sits: in proportion, centered on the old one, filling the photo if the old one did
@@ -45,7 +46,7 @@ type ReplacedPlace = Pick<Layer, 'offset' | 'size'> & Partial<Pick<Layer, 'quad'
  * still holds and nothing of the new picture is cut off. A layer stretched by hand, or with its mask moved on its own,
  * keeps its exact box.
  */
-function replacedPicturePlace(target: Layer, before: Size, next: Size, canvas: { width: number; height: number }): ReplacedPlace | null {
+function replacedPicturePlace(target: Layer, before: Size, next: Size, canvas: EditorDocument): ReplacedPlace | null {
   const { offset, quad, size } = target;
   const maskMoved = target.maskProperties?.offset;
   if ((target.hasMask && (maskMoved?.x || maskMoved?.y)) || !(size.w > 0 && size.h > 0)) return null;
@@ -54,6 +55,8 @@ function replacedPicturePlace(target: Layer, before: Size, next: Size, canvas: {
   if (!holds(before) || holds(next)) return null;
   const fillsPhoto = !target.hasMask && !quad && target.rotation === 0 && offset.x <= 0 && offset.y <= 0
     && offset.x + size.w >= canvas.width && offset.y + size.h >= canvas.height;
+  const frame = photoFrameHolding(canvas.layers, target);
+  if (frame && target.rotation === 0 && !target.hasMask && !quad) return coveringPlacement(next, photoFrameBox(frame));
   const scale = (fillsPhoto ? Math.max : Math.min)(size.w / next.w, size.h / next.h);
   const box = { w: Math.max(1, Math.round(next.w * scale)), h: Math.max(1, Math.round(next.h * scale)) };
   const at = { x: Math.round((size.w - box.w) / 2), y: Math.round((size.h - box.h) / 2) };

@@ -1,24 +1,55 @@
-import { cellPlacement, placementCells } from '@/lib/clipboard/pastePlacement';
+import { cellPlacement, lastCopiedRegion, placementCells } from '@/lib/clipboard/pastePlacement';
+import { coveringPlacement, emptyPhotoFrames, isPhotoFrame, nextEmptyPhotoFrame, photoFrameBox, photoInFrame } from '@/lib/layer/photoFrame';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { replaceLayers, type Document } from '@/model/Document';
-import { createId, layerSourceSize } from '@/model/Layer';
+import { createId, layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
+import type { Size } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 
-/** Several files placed together: one History step, side by side, all of them selected at the end. */
+/** Several files placed together: one History step, first into the empty frames, the rest side by side, and those selected at the end. */
 export interface PlacedSet {
   /** The photo before the first of them; one Undo goes back to it. */
   readonly start: Document;
   readonly coalesceKey: string;
+  /** For the files that find no empty frame. */
   readonly cells: readonly RectShape[];
-  /** Which file is being placed. */
-  index: number;
   /** The layers placed so far, in order. */
   readonly layerIds: string[];
+  /** Those of them that went into a cell. */
+  readonly looseIds: string[];
 }
 
 export function beginPlacedSet(start: Document, count: number): PlacedSet {
-  return { start, coalesceKey: createId('place-set'), cells: placementCells(start, count), index: 0, layerIds: [] };
+  const loose = Math.max(0, count - emptyPhotoFrames(start).length);
+  return { start, coalesceKey: createId('place-set'), cells: loose > 0 ? placementCells(start, loose) : [], layerIds: [], looseIds: [] };
+}
+
+/** A file has been placed, in a `frame` or beside the others. */
+export function notePlaced(set: PlacedSet | undefined, layerId: string, frame?: Layer): void {
+  set?.layerIds.push(layerId);
+  if (!frame) set?.looseIds.push(layerId);
+}
+
+/** The next free cell's place for an image; null when the set has none for it. */
+export function placementInSet(set: PlacedSet | undefined, image: Size): ReturnType<typeof cellPlacement> | null {
+  const cell = set?.cells[set.looseIds.length];
+  return cell ? cellPlacement(image, cell) : null;
+}
+
+/**
+ * The frame an image goes into, if any, and where: the one pointed at, with the photo it `replaced`, or the next empty
+ * one. A piece copied from this same photo goes back to its place, unless the frame was chosen for it.
+ */
+export function frameForPlacedImage(document: Document, image: Size, { intoFrame, pasted, placedSet }: {
+  readonly intoFrame?: string; readonly pasted?: boolean; readonly placedSet?: PlacedSet;
+}) {
+  const covered = (frame: Layer | null | undefined, replaced: Layer | null = null) => (
+    frame ? { frame, replaced, scale: 1, ...coveringPlacement(image, photoFrameBox(frame)) } : null);
+  const pointedAt = document.layers.find((frame) => frame.id === intoFrame && isPhotoFrame(frame));
+  if (pointedAt) return covered(pointedAt, photoInFrame(document.layers, pointedAt));
+  if (pasted && lastCopiedRegion()?.documentId === document.id) return covered(emptyPhotoFrames(document).find((frame) => frame.id === document.activeLayerId));
+  return pasted || placedSet || intoFrame ? covered(nextEmptyPhotoFrame(document)) : null;
 }
 
 const setLabel = (count: number) => (count > 1 ? 'Place ' + countNoun(count, 'image') : 'Place image');
@@ -29,23 +60,25 @@ export function placedSetStep(set: PlacedSet | undefined): { label: string; hist
   return set ? { label: setLabel(set.layerIds.length + 1), history: setHistory(set) } : { label: setLabel(1), history: {} };
 }
 
-/** Closes the gaps that files left out would leave in the grid, and selects every layer placed. */
-export function settlePlacedSet({ cells, layerIds, ...set }: PlacedSet): void {
+/** Closes the gaps that files left out would leave in the grid, and selects every layer in it. */
+export function settlePlacedSet({ cells, layerIds, looseIds, ...set }: PlacedSet): void {
   const store = useEditorStore.getState();
   const { document, history } = store;
   if (document?.id !== set.start.id || layerIds.length === 0 || !layerIds.every((id) => document.layers.some((layer) => layer.id === id))) return;
   // An edit made while the files loaded has closed the step: the photos stay where they are.
-  if (cells.length > 1 && history.undoStack.at(-1)?.coalesceKey === set.coalesceKey) {
-    const closed = layerIds.length < cells.length ? placementCells(document, layerIds.length) : [];
+  const gaps = looseIds.length > 0 && looseIds.length < cells.length;
+  if ((gaps || looseIds.length > 1) && history.undoStack.at(-1)?.coalesceKey === set.coalesceKey) {
+    const closed = gaps ? placementCells(document, looseIds.length) : [];
     const layers = document.layers.map((layer) => {
-      const cell = closed[layerIds.indexOf(layer.id)];
+      const cell = closed[looseIds.indexOf(layer.id)];
       return cell ? { ...layer, ...sizeAndOffset(cellPlacement(layerSourceSize(layer), cell)) } : layer;
     });
     // Also with no gap to close: this last part of the step is what tells Redo to select them all.
-    store.commitDocumentChange(setLabel(layerIds.length), document, replaceLayers(document, layers, layerIds.at(-1)!),
-      { ...setHistory({ ...set, cells, layerIds }), selectedLayerIdsAfter: layerIds });
+    store.commitDocumentChange(setLabel(layerIds.length), document, replaceLayers(document, layers, looseIds.length > 1 ? looseIds.at(-1)! : document.activeLayerId),
+      { ...setHistory({ ...set, cells, layerIds, looseIds }), ...(looseIds.length > 1 ? { selectedLayerIdsAfter: looseIds } : {}) });
   }
-  if (layerIds.length > 1) useEditorStore.getState().setLayerSelection(layerIds, layerIds.at(-1));
+  // Photos in frames are not picked together: a drag of one is meant for that one.
+  if (looseIds.length > 1) useEditorStore.getState().setLayerSelection(looseIds, looseIds.at(-1));
 }
 
 const sizeAndOffset = ({ offset, size }: ReturnType<typeof cellPlacement>) => ({ offset, size });

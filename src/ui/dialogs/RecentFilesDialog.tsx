@@ -11,6 +11,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { Clock, FileUp, FolderOpen, Image as OriginalIcon } from 'lucide-react';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
+import { canOpenFileAgain, openFileAgain } from '@/lib/platform/openedFilesAgain';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import { formatRecentExactTime, recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
 import type { RecentFileEntry, RecentFilesEmptyState } from '@/lib/recent/recentFiles';
@@ -326,7 +327,8 @@ export function RecentFilesDialog({
               const gone = retained && attempt.phase === 'not-found';
               const removalHere = gone && removal?.entry === attempt.entry ? removal : null;
               const retry = retained && !busy && !gone;
-              const canReopen = !gone && (!entry || Boolean(handle || link || retained || tabId));
+              const again = entry && !retained && !handle && !link && canOpenFileAgain(entry.name) ? entry.name : null;
+              const canReopen = !gone && (!entry || Boolean(handle || link || retained || tabId || again));
               const exactTime = formatRecentExactTime(work.at);
               const picture = face.live ?? face.thumbnail;
               // A stored thumbnail is a reference to be read; every other picture is one an `<img>` can show.
@@ -338,6 +340,7 @@ export function RecentFilesDialog({
 
               const activateRow = () => {
                 if (!entry || tabId) closeThen(() => openWork(work));
+                else if (again) closeThen(() => { void openFileAgain(again).then((opening) => { if (!opening) onPickFile(); }); });
                 else if (canReopen) {
                   if (retained) reopenWorkflow.retry();
                   else if (handle) void reopenWorkflow.reopen(entry, { handle });

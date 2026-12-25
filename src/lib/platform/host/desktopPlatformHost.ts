@@ -3,6 +3,7 @@
 // when a bridge of the expected version is present, so browsers never download it.
 
 import {
+  isMenuLabel,
   isMenuShortcut,
   parseEvent,
   parseRequest,
@@ -63,7 +64,9 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
       ? Object.freeze({
         focus: () => { void callDesktop(bridge, 'window.focus', {}); },
         systemMenu: Object.freeze({
-          show: ({ menu, rows }: DesktopRequest<'window.menu'>) => callDesktop(bridge, 'window.menu', { menu, rows: rows.map((row) => {
+          show: ({ menu, rows }: DesktopRequest<'window.menu'>) => callDesktop(bridge, 'window.menu', { menu, rows: rows.map((shown) => {
+            // A photo may be called "Copy". In quotes it passes for no row of the system's, and does not cost the whole menu.
+            const row = shown === null || isMenuLabel(shown.label) ? shown : { ...shown, label: `“${shown.label}”` };
             if (row === null || row.shortcut === undefined || isMenuShortcut(row.id, row.shortcut)) return row;
             const { shortcut: _kept, ...rest } = row;
             return rest;
@@ -120,6 +123,9 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
         dragOut: call('files.dragOut'),
         takeOpened: call('files.takeOpened'),
         reveal: call('files.reveal'),
+        reopen: call('files.reopen'),
+        keepOpened: call('files.keepOpened'),
+        share: call('files.share'),
         onOpened: (listener: (opened: DesktopEventTable['files.opened']) => void) => subscribe(bridge, 'files.opened', listener),
       })
       : null,

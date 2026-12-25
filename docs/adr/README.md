@@ -439,3 +439,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2114 | [Draft ADR — An arrow is a line whose stroke carries heads](2114-draft-adr-an-arrow-is-a-line-whose-stroke-carries-heads.md) |
 | 2115 | [Draft ADR: a knob uncovered from under an opaque mark stays refused](2115-draft-adr-a-knob-uncovered-from-under-an-opaque-mark-stays.md) |
 | 2116 | [Draft ADR — A shape's layer is as large as the shape](2116-draft-adr-a-shape-s-layer-is-as-large-as-the-shape.md) |
+| 2117 | [Draft ADR — A badge is a group with one shape and one text](2117-draft-adr-a-badge-is-a-group-with-one-shape-and-one-text.md) |
+| 2118 | [Draft ADR: the Mac app opens recent files by name, reads the clipboard on request and shares](2118-draft-adr-the-mac-app-opens-recent-files-by-name-reads-the.md) |

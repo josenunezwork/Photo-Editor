@@ -1,4 +1,4 @@
-# Draft ADR — A badge is a group with one shape and one text
+# ADR 2117 — Draft ADR — A badge is a group with one shape and one text
 
 Decided 24 December 2026 under the owner's delegation of product decisions.
 

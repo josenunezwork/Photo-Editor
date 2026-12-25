@@ -37,6 +37,23 @@ describe('documentTabsStore', () => {
     expect(useDocumentTabsStore.getState().savedDocumentByTabId.size).toBe(0);
   });
 
+  it('puts one step into a photo that is not on screen and takes back only that step', () => {
+    const first = tab('first'); const second = { ...tab('second'), dirty: false, session: { ...tab('second').session!, dirty: false } };
+    useDocumentTabsStore.getState().publish([first, second], 'first');
+    const store = useEditorStore.getState();
+    const readSession = () => useDocumentTabsStore.getState().tabs[1].session!;
+    const paste = store.commitToParkedTab('second', 'Paste', (document) => ({ ...document, name: 'pasted' }))!;
+    expect(readSession()).toMatchObject({ dirty: true, document: { name: 'pasted' }, history: { undoStack: [paste] } });
+    const later = store.commitToParkedTab('second', 'Later', (document) => ({ ...document, name: 'later' }))!;
+    expect(store.undoInParkedTab('second', paste)).toBe(false);
+    expect(readSession().document?.name).toBe('later');
+    expect(store.undoInParkedTab('second', later)).toBe(true);
+    expect(store.undoInParkedTab('second', paste)).toBe(true);
+    expect(readSession()).toMatchObject({ document: { name: 'second' }, history: { undoStack: [] } });
+    expect(useDocumentTabsStore.getState().tabs[0]).toBe(first);
+    expect(store.commitToParkedTab('first', 'Paste', (document) => ({ ...document, name: 'no' }))).toBeNull();
+  });
+
   it('keeps display suffixes on publication and leaves document and save names exact', () => {
     const first = { ...tab('first'), title: 'photo' };
     const second = { ...tab('second'), title: 'photo' };

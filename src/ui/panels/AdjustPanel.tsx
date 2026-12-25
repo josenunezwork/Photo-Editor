@@ -170,6 +170,8 @@ import { LookStrengthRow } from './adjust/LookStrengthRow';
 import { RasterSourceDetails } from './adjust/RasterSourceDetails';
 import { LOOK_GRID_CLASS, LOOK_PRESET_AUDITION_HELP_ID, LOOK_TILE, LookCell, LookFavoriteButton, LookPresetButton } from './adjust/LookCell';
 import { useSmallPhotoPictures } from './adjust/useSmallPhotoPictures';
+import { AdjustmentsMenu } from './adjust/AdjustmentsMenu';
+import { hasAdjustmentsToCopy } from '@/ui/layout/adjustmentClipboardActions';
 import { LookMoreMenu, type LookMenuAction } from './adjust/LookMoreMenu';
 import { LookRenameField } from './adjust/LookRenameField';
 import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './adjust/lookListCopy';
@@ -1503,6 +1505,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                     {LUT_IMPORT_ACTION_LABEL}
                   </TooltipButton>
             </AddPopover>
+            <AdjustmentsMenu canCopy={hasAdjustmentsToCopy(document)} showToast={actions?.showToast} />
           </div>
         </div>
         <SelectedEffectToolbar
