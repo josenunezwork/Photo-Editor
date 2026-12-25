@@ -6,9 +6,9 @@ website, a shop, a print or a friend. You usually do both.
 | You want | Use |
 | --- | --- |
 | To go on working later | Save, ⌘S |
-| A finished picture | **Export…** at the top right, or ⇧⌘E |
+| A finished picture | **File ▸ Export Image…** (⇧⌘E), or click the small photo at the top right |
 | The same export again, without the window | **File ▸ Quick Export** (⇧⌘') |
-| The picture in another program right now | ⌘C, or drag the small photo at the top right out of the window |
+| The picture in another program right now | ⌘C, or drag that small photo out of the window |
 | Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
 
 ## Save
@@ -39,10 +39,10 @@ steps you can undo.
 
 [![Delivery preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
 
-1. Press **Export…**.
+1. Press ⇧⌘E, or click the small photo at the top right.
 2. Pick a preset: **Web**, **Shop** (a square with your photo in the middle), **Full size**, **Print**, **PNG** or **WebP**.
 3. Look at the picture at the left. **100%** shows what the smaller file does to fine detail; **Hold for Original** compares.
-4. Press the blue button. It names the format and the size of the file.
+4. Press the large button at the bottom right. It names the format and the size of the file.
 
 ### Which format
 
@@ -81,6 +81,8 @@ There is no CMYK export; print shops convert sRGB themselves.
 - ⌘C copies what you see, or only the part inside a selection. **Edit ▸ Copy Composite at Scale**, in Pro, makes it
   smaller.
 - Right-click a layer and choose **Copy Pixels** to copy that layer alone, see-through parts included.
+- Drag the small photo at the top right to the desktop, a folder or an email, and it lands there as a finished file. It is
+  there in Chrome, Edge and the Mac app.
 
 ## Files with layers
 
