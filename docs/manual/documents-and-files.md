@@ -5,7 +5,8 @@ out again, see [Save and export](saving-and-export.md).
 
 ## Open a photo
 
-- **Drop it** on the start page. Several at once open one tab each.
+- **Drop it** anywhere on the start page. One photo opens in the editor; several together, or a folder, become a
+  [project](project-hub.md).
 - **File ▸ Open…** (⌘O), or **Choose Photos…** on the start page.
 - **Paste** a picture you copied somewhere else, with ⌘V.
 - **File ▸ Open Recent…** lists what you worked on, newest first.
@@ -15,8 +16,8 @@ out again, see [Save and export](saving-and-export.md).
 
 Your original file is never changed. You work on a copy in the app until you save or export.
 
-**While a photo is open,** a picture you drop or paste becomes a new layer in it. To open it by itself, use **File ▸ Open…**. Project files
-and several pictures at once always open as tabs.
+**While a photo is open,** a picture you drop or paste becomes a new layer in it. Hold ⌥ while you drop it, and it opens in
+a tab of its own. Project files and several pictures at once always open as tabs.
 
 ## Which files open
 
@@ -59,7 +60,7 @@ filled with; **Transparent** leaves it see-through.
 **File ▸ New from Photos…** puts two to four photos side by side in one picture. Choose a layout, drop the photos into its frames, and set the
 gap, the margin and round corners.
 
-**File ▸ Samples** opens ready examples to play with.
+To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 
 ## Put one photo into another
 
@@ -91,7 +92,7 @@ clear the browser's data, these copies are gone too.
 
 | What happens | Why |
 | --- | --- |
-| A photo landed inside the open one | It was dropped on the photo. ⌘Z, then use **File ▸ Open…** |
+| A photo landed inside the open one | It was dropped on the photo. ⌘Z, then drop it again with ⌥ held |
 | "Not a kind of file the editor opens" | See the table above. The message names what does open |
 | "Damaged or only partly downloaded" | Copy or download the file again |
 | "Up to 24 documents can stay open at once" | Close some tabs first |

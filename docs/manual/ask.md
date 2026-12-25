@@ -123,7 +123,7 @@ detail that was clipped out of the source.
 
 ## The loop: request, checked draft, Keep
 
-[![Ask with a warmer draft and its review bar on the photo](../screenshots/ask-checked-draft.jpg)](../screenshots/ask-checked-draft.jpg)
+![A click marks a red shoe, "make it blue" is typed, the blue draft is compared with the photo by a line drawn across it, and kept](../screenshots/ask-recolor.webp)
 
 1. **Write your request and send it.** Press **Enter** or choose **Send**. Use **Shift+Enter**
    for a new line; `Cmd/Ctrl+Enter` also sends. Requests can contain up to 2,000 characters.

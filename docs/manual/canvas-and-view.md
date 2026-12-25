@@ -54,6 +54,7 @@ Guides are thin lines that help to line things up. They are saved in the project
 | Remove one | Drag it out of the photo |
 | See all of them as a list | The ruler button at the right of the zoom bar |
 | Hide them | ⌘; |
+| Get columns with margins, as on a printed page | **Digital layout** near the end of the **Adjust** panel: press **+**, then set columns, gutter and margin |
 
 A layer you move snaps to guides, to the photo's edges and middle, and to other layers. Hold ⌘ while dragging to stop
 that for a moment, or turn off **View ▸ Guides ▸ Snap to Guides** (⇧⌘;).

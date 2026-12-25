@@ -1,57 +1,65 @@
-# Repeat a recorded automation on a folder
+# Repeat your steps on other photos
 
-A recorded automation is an edit you did once and saved, so it can be repeated
-on other photos. This page covers running one on a whole folder from the
-command line. Run the commands from the GIMPshop Web checkout with its npm
-dependencies installed. Nothing is uploaded: the run works on your computer
-and calls no model.
+Do an edit once, save it, and let the app repeat it on a whole project or a folder. Everything runs on your computer.
+
+For one look on many product photos (background, size, room around the product) you do not need to record anything: a
+[project](project-hub.md#give-every-photo-the-same-look) does that by itself.
+
+See it: [a short film of recording an edit and running it on a project](../readme/record-automation.webp).
+
+## Record
+
+1. Open one photo. In **History**, press **Record** (the round button).
+2. Make the edit. The panel counts the steps.
+3. Press **Stop**. A window lists the steps and says where each one will go on other photos, for example "On every photo:
+   the product" or "Same spot every time: bottom right of the photo". Click such a line to change it.
+4. If you want, add a rule in words, such as "skip photos with people".
+5. Try it on a few photos, give it a name, and press **Save as Automation**.
+
+What can be repeated: looks, effects and adjustments, also when you made them inside a selection; a layer's opacity and
+blend mode; and text you add. Other changes cannot be repeated yet, for example brush strokes, moving a layer by hand, a
+new canvas size and the **Auto** commands. The app names each of them; it never leaves one out silently.
+
+You can keep 50 automations. **Save to File…** writes one to a file, for another computer or the command line.
+
+## Repeat it on a project
+
+Open the project and choose **Project options ▸ Run Automation…**.
+
+![Run Automation with three samples, a mug, a cushion and a bowl, each before and after the edit to black and white](../screenshots/automation-samples.webp)
+
+- First you see it before and after on samples. Some automations take one (**Try on One Photo**), others up to three that
+  you pick and mark **Looks right**. Then run it on the rest.
+- **Stop** ends the run and keeps the finished photos.
+- Photos the automation could not handle safely are held back with the reason, such as "Has a person" or "Found more than
+  one product".
+- Nothing in the project changes. When you like the results, export them from the same window. Closing it stops the run and
+  clears the results.
+
+## Save steps from History
+
+If you already made the edit without recording, choose **Save These Steps…** in History, pick the first and the last step,
+and give them a name. In a project, **Project options ▸ Apply Recorded Steps…** then repeats them. This one saves a new
+version of each photo as it runs, so try it on a few photos first. The earlier version of each photo stays.
+
+## Repeat it on a folder, from the command line
+
+For people who use the terminal, in a checkout of the project with `npm install` done:
 
 ```sh
-npm --silent run automation:run -- --automation /shop/bright.automation.json \
-  --in /shop/photos --out /shop/bright-run [--recursive]
+npm --silent run automation:run -- --automation shop.automation.json --in photos --out result
 ```
 
-Pass `--help` or `-h` to print usage and exit codes (exits 0). Per-photo progress
-is written to stderr; the final summary line and any error go to stdout.
+`--recursive` takes folders inside the folder too. The output folder must be new or empty. You get one PNG for each photo
+that came out clean, and a `report.json` that names every photo that did not, with the reason:
 
-Use **Save to File…** in the app to get the automation file. The app prepares
-the file when you save it; a file that was never opened and saved in the app
-is refused.
+| Reason | Meaning |
+| --- | --- |
+| `needs-the-app` | The automation adds text or layers. Only the app can do that; run it on a project |
+| `has-a-person` | The automation says to skip photos with people |
+| `needs-a-look` | The edit ran, but the result is doubtful, for example a cut-out that is not clean |
+| `could-not-read` | The photo could not be opened |
 
-## What you get
-
-- A PNG for each photo the automation finished cleanly, named after the
-  original (`shoe.jpg` becomes `shoe-result.png`). With `--recursive`,
-  photos in sub-folders keep their sub-folders.
-- `report.json` in the output folder: for every photo, its fingerprint
-  (sha256), whether it was released or held, the output name, and a plain
-  reason when held. Held photos are counted by reason.
-- Photos are taken in name order, and the same inputs give the same files on
-  every run.
-
-## Exit codes
-
-| Code | Meaning |
-|---|---|
-| 0 | Every photo was released. |
-| 2 | The run finished but at least one photo is held. See `report.json`. |
-| 1 | The file, a folder or an option cannot be used. Nothing was run. |
-
-## Held photos
-
-- **needs-the-app**: the automation adds or changes text or layers. The command
-  line cannot do that yet, so every photo is held and no PNGs are written. Run
-  the automation from the project in the app.
-- **has-a-person**: the automation says to skip photos with a person, and one
-  was found.
-- **needs-a-look**: the edit ran, but the result is doubtful (for example a
-  cut-out that did not come out clean). No PNG is written for it.
-- **could-not-read**: the photo could not be opened.
-
-## Safety
-
-- The output folder must be new or empty. It is never merged with an earlier run.
-- The input folder is only read.
-- Any path containing "holdout" or "heldout" is refused.
-
-See it: [recording an automation, saving it, running it on a project, and exporting the results](../readme/record-automation.webp).
+The command ends with `0` when every photo came out, `2` when some were held, and `1` when nothing ran because a file, a
+folder or an option was wrong. The same input always gives the same files. Use a file that the app saved; others are
+refused.

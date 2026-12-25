@@ -24,7 +24,16 @@ function baseGoesAlong(source: Document, layer: Layer, copied: ReadonlySet<strin
   return at >= 0 && copied.has(siblings[at]!.id);
 }
 
-/** The target photo with the layers above its active one: text, masks, styles and effects stay what they are. */
+/** Words and shapes brought to a photo whose photo layer is the chosen one: right above it, a blur over the photo would smear them. */
+function marksForThePhoto(layers: readonly Layer[], target: Document): boolean {
+  return target.layers.find(({ type }) => type === 'raster')?.id === target.activeLayerId
+    && layers.every(({ text, type, vector }) => type === 'group' || Boolean(text ?? vector));
+}
+
+/**
+ * The target photo with the layers above its active one, or on top of everything when they are marks for the photo
+ * itself: text, masks, styles and effects stay what they are.
+ */
 export function documentWithLayersFrom(source: Document, rootIds: readonly string[], target: Document, shift: { x: number; y: number }): CopiedLayers {
   const { clones, idMap, resourcePairs } = cloneLayerForest(source, rootIds);
   const copied = expandedLayerTreeIds(source, rootIds);
@@ -62,7 +71,8 @@ export function documentWithLayersFrom(source: Document, rootIds: readonly strin
   });
 
   const stack = [...target.layers];
-  stack.splice(insertionIndexAboveActive(target, parentId), 0, ...layers);
+  const onTop = parentId === null && marksForThePhoto(layers, target);
+  stack.splice(onTop ? stack.length : insertionIndexAboveActive(target, parentId), 0, ...layers);
   const activeId = (source.activeLayerId && idMap.get(source.activeLayerId)) || idMap.get(rootIds[rootIds.length - 1]!)!;
   const placed = replaceLayers({ ...target, lutAssets, originalEmbeddedSources: cloneEmbeddedSources(embedded) }, stack, activeId);
   // Every mask travels with its layer here, also one that is not linked to it.

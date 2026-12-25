@@ -340,6 +340,44 @@ describe('canvas-backed quick-mask tint', () => {
   });
 });
 
+describe('zoomed out', () => {
+  const QUARTER = { zoom: 0.25, panX: 0, panY: 0 };
+
+  it('shows an edge by how much of it lies under a pixel, and follows a line the middles miss', () => {
+    // Selected: the ten columns on the left, row 22 all along, and from there down column 33, which no pixel has under its middle.
+    const entries: Record<number, number> = {};
+    for (let i = 0; i < 40; i += 1) {
+      for (let x = 0; x < 10; x += 1) entries[i * 40 + x] = 1;
+      entries[22 * 40 + i] = 1;
+      if (i > 22) entries[i * 40 + 33] = 1;
+    }
+    const tint = rasterizeQuickMaskTintPixels(selectionWith(40, 40, entries), { width: 40, height: 40 }, QUARTER, { width: 10, height: 10 })!;
+
+    expect([1, 2, 3].map((x) => alphaAt(tint, x, 2))).toEqual([0, 64, 128]);
+    expect(alphaAt(tint, 6, 5)).toBe(96);
+    expect([7, 8, 9].map((x) => alphaAt(tint, x, 8))).toEqual([128, 96, 128]);
+  });
+
+  it('looks the same under a stroke as after it', () => {
+    const docSize = { width: 200, height: 160 };
+    const disc = (cx: number, cy: number, r: number) => Float32Array.from({ length: 200 * 160 }, (_, i) =>
+      Math.min(1, Math.max(0, r + 0.5 - Math.hypot((i % 200) - cx, Math.floor(i / 200) - cy))));
+    const base = createSelectionFromMask(200, 160, disc(90, 80, 47));
+    const coverage = disc(120, 60, 30);
+    const done = composeQuickMaskSelection(base, 200, 160, coverage, 0, 'brush', 100, { x: 88, y: 28, w: 65, h: 65 });
+
+    for (const viewport of [{ zoom: 0.25, panX: 0.3, panY: -0.2 }, { zoom: 0.5, panX: 1, panY: 2 }, { zoom: 0.75, panX: 0.4, panY: 0.1 }]) {
+      const canvas = { width: 160, height: 130 };
+      const live = rasterizeQuickMaskTintPixels(base, docSize, viewport, canvas)!;
+      const after = rasterizeQuickMaskTintPixels(done, docSize, viewport, canvas)!;
+      for (const x of [88, 110, 132]) {
+        refreshQuickMaskTintRegionPixels(live, base, docSize, viewport, coverage, { x, y: 28, w: 21, h: 65 }, 0, 'brush', 100);
+      }
+      expect(Math.max(...live.data.map((value, i) => Math.abs(value - after.data[i]!)))).toBeLessThanOrEqual(4);
+    }
+  });
+});
+
 describe('fast CPU rasterizer bit-exact parity', () => {
   function naiveReference(
     selection: Selection | null,
@@ -354,6 +392,13 @@ describe('fast CPU rasterizer bit-exact parity', () => {
     const width = Math.max(1, Math.ceil(drawWidth * rasterScale));
     const height = Math.max(1, Math.ceil(drawHeight * rasterScale));
     const data = new Uint8ClampedArray(width * height * 4);
+    // Zoomed out: the mean of all that lies under a pixel.
+    const side = 0.5 / (viewport.zoom * rasterScale);
+    const under = (at: number, length: number) => {
+      const low = Math.min(Math.max(at - side, 0), length - 1);
+      const high = Math.max(Math.min(at + side, length), 1);
+      return Array.from({ length }, (_, i) => Math.max(0, Math.min(high, i + 1) - Math.max(low, i)) / (high - low));
+    };
     for (let y = 0; y < height; y += 1) {
       const screenY = (y + 0.5) / rasterScale;
       const docY = Math.floor((screenY - viewport.panY) / viewport.zoom);
@@ -364,7 +409,12 @@ describe('fast CPU rasterizer bit-exact parity', () => {
         const screenX = (x + 0.5) / rasterScale;
         const docX = Math.floor((screenX - viewport.panX) / viewport.zoom);
         if (docX < 0 || docX >= docSize.width) continue;
-        const raw = selection ? selection.data[docRow + docX] ?? 0 : 0;
+        let raw = selection ? selection.data[docRow + docX] ?? 0 : 0;
+        if (selection && 2 * side >= 1.01) {
+          const across = under((screenX - viewport.panX) / viewport.zoom, docSize.width);
+          const down = under((screenY - viewport.panY) / viewport.zoom, docSize.height);
+          raw = selection.data.reduce((sum, value, i) => sum + value * across[i % docSize.width]! * down[Math.floor(i / docSize.width)]!, 0);
+        }
         const clamped = raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
         const offset = (rasterRow + x) * 4;
         data[offset] = 255;
@@ -374,7 +424,7 @@ describe('fast CPU rasterizer bit-exact parity', () => {
     return data;
   }
 
-  it('matches the naive reference bit-for-bit across zooms, fractional pans, raster caps, null selection, and edge coverages', () => {
+  it('matches the naive reference across zooms, fractional pans, raster caps, null selection, and edge coverages: bit for bit, or zoomed out within a few levels', () => {
     const docSize = { width: 29, height: 23 };
     const raw = new Float32Array(docSize.width * docSize.height);
     for (let i = 0; i < raw.length; i += 1) {
@@ -382,6 +432,7 @@ describe('fast CPU rasterizer bit-exact parity', () => {
     }
     // Include boundary/out-of-range/NaN entries directly on the selection buffer.
     const selection = createSelectionFromMask(docSize.width, docSize.height, raw);
+    const plain = createSelectionFromMask(docSize.width, docSize.height, raw);
     selection.data[0] = -0.25;
     selection.data[1] = 0;
     selection.data[2] = 0.5;
@@ -390,11 +441,12 @@ describe('fast CPU rasterizer bit-exact parity', () => {
     selection.data[5] = Number.NaN;
 
     const scenarios = [
-      { sel: selection, viewport: { zoom: 0.37, panX: -3.25, panY: 4.75 }, canvas: { width: 41, height: 31 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
+      { sel: plain, viewport: { zoom: 0.37, panX: -3.25, panY: 4.75 }, canvas: { width: 41, height: 31 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
       { sel: selection, viewport: { zoom: 1, panX: 5.5, panY: -2.25 }, canvas: { width: 35, height: 27 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
       { sel: selection, viewport: { zoom: 3.25, panX: -12.3, panY: -7.1 }, canvas: { width: 48, height: 36 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
-      { sel: selection, viewport: { zoom: 0.73, panX: 2.1, panY: 1.9 }, canvas: { width: 40, height: 30 }, maxPixels: 240 },
+      { sel: plain, viewport: { zoom: 0.73, panX: 2.1, panY: 1.9 }, canvas: { width: 40, height: 30 }, maxPixels: 240 },
       { sel: null, viewport: { zoom: 1.5, panX: 6.4, panY: -3.6 }, canvas: { width: 32, height: 24 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
+      { sel: plain, viewport: { zoom: 0.5, panX: 3, panY: 200 }, canvas: { width: 16, height: 16 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
       { sel: selection, viewport: { zoom: 1, panX: 200, panY: -200 }, canvas: { width: 16, height: 16 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
     ];
 
@@ -409,7 +461,8 @@ describe('fast CPU rasterizer bit-exact parity', () => {
         const diff = Math.abs(actual.data[i]! - expected[i]!);
         if (diff > maxAbsDiff) maxAbsDiff = diff;
       }
-      expect(maxAbsDiff).toBe(0);
+      // Zoomed out, a pixel without an edge in it keeps the value under its middle.
+      expect(maxAbsDiff).toBeLessThanOrEqual(s.sel === plain ? 4 : 0);
     }
   });
 

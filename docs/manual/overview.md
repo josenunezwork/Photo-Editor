@@ -20,7 +20,8 @@ shows the right ones for your computer.
 6. **Give it away.** ⇧⌘E opens **Export Image**, where you choose JPEG, PNG or another format and see the file size
    before you save.
 
-No photo at hand? **File ▸ Samples** has four to play with.
+No photo at hand? The start page has a **Sample photo** to play with. Once you have work of your own, it stands under **⋯**
+there.
 
 ## The window
 
@@ -32,7 +33,7 @@ No photo at hand? **File ▸ Samples** has four to play with.
 | **2** Second row | The settings of the tool in your hand. The ones used less wait behind **⋯** |
 | **3** Left edge | The tools, and below them the two colors you paint with |
 | **4** Tabs above the photo | One for each open photo, up to 24. A dot means it has changes you have not saved. **Projects**, at their left, goes to your library |
-| **5** Bottom right of the photo | Zoom, **Fit**, **100%**, the navigator, before and after, and guides |
+| **5** Bottom right of the photo | A bell with the last messages, a small map of the photo, zoom, **Fit**, **100%**, before and after, and guides |
 | **6** Right edge | The panels: **Layers**, **Adjust**, **History** and **Color**, and more in Pro. Drag the line beside them to make them wider |
 | **7** Bottom row | Left: whether the photo is saved. Middle: what the tool does next; the **?** beside it shows everything else it can do. Right: the size of the photo and the zoom |
 
@@ -45,15 +46,16 @@ to see them with their keys.
 
 ## Essentials and Pro workspaces
 
-Both are the same editor with the same photos, menus, keys and files. Only what stands on the screen differs, and
-switching changes nothing in your photo.
+Both are the same editor with the same photos, keys and files. Only what stands on the screen differs, and switching
+changes nothing in your photo.
 
 - **Essentials** shows the tools most people use; the rest are under **⋯** at the end of the tools. The panels are four
-  tabs, one open at a time. A small bar over the photo suggests what to do next.
+  tabs, one open at a time. A small strip below the photo suggests what to do next.
 - **Pro** shows every tool, and the panels stand below each other. The row of small pictures under them opens and closes
   each one: Layers, History, Color, Adjust, Automation, Scopes, Navigator, Channels and Project.
 
-Switch at the top right of the window. A new browser starts in Essentials.
+Switch at the top right of the window. A new browser starts in Essentials. The menus are the same but for a few special
+rows that only Pro shows; ⌘K finds those in both.
 
 ## When you cannot find something
 

@@ -125,7 +125,8 @@ Only Brush, Pencil and Eraser work here. If a tool will not paint and the photo 
 ## From layers, and into them
 
 - **Select ▸ Alpha to Selection** selects what a layer covers. ⌘-click on a layer's small picture does the same.
-- **Layer ▸ Selection** has the bounds of a layer; text and shapes become selections under **Layer ▸ Specialist Tools**.
+- **Layer ▸ Selection** selects the box around a layer. For a text or a shape, the **Adjust** panel has a button that
+  turns its outline into a selection.
 - **Edit ▸ Paste Into Selection** (⌥⇧⌘V) puts a copied picture inside the selection, for example a view into a window.
   Drag it with Move; the window stays where it is.
 - **Select ▸ Replace Background…** puts a color or another photo behind the thing you selected.

@@ -126,7 +126,7 @@ export const around = {
   },
   'automation-samples.webp': {
     models: true,
-    view: { x: 96, y: 8, width: 1088 },
+    view: { x: 80, y: 0, width: 1120 },
     prepare: async (s) => {
       await playTo(s, 'record', 'previewed');
       await settle(s, HUB_ASIDE);
