@@ -59,12 +59,14 @@ function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, r
   } }, details, policy);
 }
 
-function PhotoChoice({ isTicked, onToggle, photo, refusal }: { isTicked: boolean; onToggle: () => void; photo: LibraryDocumentRef; refusal: string | null }) {
+/** The picture is the project's own, so a photo that got the edit shows it while the others still wait. */
+function PhotoChoice({ isTicked, onToggle, photo, projectId, refusal }: { projectId: string; isTicked: boolean; onToggle: () => void; photo: LibraryDocumentRef; refusal: string | null }) {
+  const picture = useLibraryStore(({ projects }) => projects.find(({ id }) => id === projectId)?.documents.find(({ id }) => id === photo.id)?.thumbnail ?? photo.thumbnail);
   return (
     <li className="min-w-0" data-give-edit-photo={photo.id}>
       {/* A larger target for the tick box under it, which is what a keyboard or screen reader uses. */}
       <div aria-hidden="true" className={clsx('relative aspect-[3/2] overflow-hidden rounded bg-inset', !isTicked && 'opacity-dim', !refusal && 'cursor-pointer')} onClick={refusal ? undefined : onToggle}>
-        {photo.thumbnail ? <StoredPicture className="absolute inset-0 h-full w-full object-contain" none={null} reference={photo.thumbnail} /> : null}
+        {picture ? <StoredPicture className="absolute inset-0 h-full w-full object-contain" none={null} reference={picture} /> : null}
       </div>
       <Checkbox checked={isTicked} className="min-w-0" description={refusal ?? (photo.flag === 'reject' ? COPY.rejected : undefined)} disabled={refusal !== null}
         disabledReason={refusal ?? undefined} label={<span className="block truncate" title={photo.title}>{photo.title}</span>} onChange={onToggle} />
@@ -174,7 +176,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
             </div>
             <ul className="mt-1 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
               {rows.map(({ photo, refusal: why }) => (
-                <PhotoChoice isTicked={ticked.has(photo.id)} key={photo.id} onToggle={() => { if (!run) setTicked((current) => toggled(current, photo.id)); }} photo={photo} refusal={why} />
+                <PhotoChoice isTicked={ticked.has(photo.id)} key={photo.id} onToggle={() => { if (!run) setTicked((current) => toggled(current, photo.id)); }} photo={photo} projectId={project.id} refusal={why} />
               ))}
             </ul>
           </fieldset>
