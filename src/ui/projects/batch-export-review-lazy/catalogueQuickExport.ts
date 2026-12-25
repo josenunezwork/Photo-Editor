@@ -17,7 +17,6 @@ import {
 } from '@/lib/library/batchExportPresets';
 import {
   altTextTemplateNeedsLook,
-  clampBatchExportLongEdgePx,
   INDIVIDUAL_BATCH_EXPORT_LIMIT,
   parseAltTextTemplate,
   readRememberedBatchExportSettings,
@@ -34,7 +33,7 @@ import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exp
 import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
 import { exportGap } from './export-record/exportGap';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
-import { exportEdgeOf, secondEdgeOf, twoSizePresets } from './twoSizeExport';
+import { exportEdgeOf, secondEdgeOf, twoSizePresets, writtenEdge } from './twoSizeExport';
 
 /**
  * The project band's one-click export: the settings the export dialog remembered last, always from the saved
@@ -59,7 +58,7 @@ export function catalogueExportPresets(projectId: string): readonly BatchExportP
   const secondEdge = secondEdgeOf(ids);
   if (secondEdge === null) return resolveRememberedSeveralPresets(readBatchExportPresets(), ids);
   const settings = catalogueExportSettings();
-  const edge = clampBatchExportLongEdgePx(secondEdge, settings.longEdgePreset === 'square');
+  const edge = writtenEdge(secondEdge, settings);
   return edge === exportEdgeOf(settings) ? [] : twoSizePresets(settings, edge);
 }
 

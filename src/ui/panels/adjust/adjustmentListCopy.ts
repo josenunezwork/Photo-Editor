@@ -17,6 +17,7 @@ export const ADJUSTMENT_LIST_COPY = {
   noSettings: 'This adjustment has no settings.',
   lutFile: 'LUT file',
   lutUntitled: 'Imported LUT',
+  matchedTo: 'Matched to',
   resetDefaults: 'Reset to defaults',
   atDefaults: 'Already at its defaults',
   searchLabel: 'Search adjustments on this layer',

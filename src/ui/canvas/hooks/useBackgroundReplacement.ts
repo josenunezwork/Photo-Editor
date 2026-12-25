@@ -13,7 +13,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 import { hasPendingRasterCommit, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { CutoutDoubt, CutoutMend } from '@/tools/paint/cutoutMend';
-import type { ReviewedSubjectReceiver } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
+import type { ReviewedSubjectReceiver, SubjectReview } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
 
 import { publishCutoutMending } from '@/ui/canvas/cutoutMendState';
 import { layersAtDocumentPoint } from './gestureGeometry';
@@ -51,10 +51,20 @@ interface Ports {
 }
 
 /** What the screen puts behind a cut-out being mended, in linear light. */
-export function mendBackdrop(backdrop: string | null): CutoutMendView['backdrop'] {
+function mendBackdrop(backdrop: string | null): CutoutMendView['backdrop'] {
   if (backdrop === null || backdrop === 'tint') return backdrop;
   const [red, green, blue] = rgbaToLinearTuple(hexToRgba(backdrop));
   return [red, green, blue];
+}
+
+/** Here from the first Replace Background on. Loaded only when a mending opens, it would let the color flash over the whole picture. */
+let mendInFrame: typeof import('../photoMask')['mendInFrame'] | null = null;
+
+/** Has the screen show a cut-out that is being mended, or the photo as it is again. */
+export function showCutoutMend(review: SubjectReview | null, shownRef: MutableRefObject<CutoutMendView | null>, renderer: Compositor | null, dirtyRef: Ports['dirtyRef']): void {
+  const view = review && { mask: review.mend, backdrop: mendBackdrop(review.backdrop) }, { document } = useEditorStore.getState();
+  shownRef.current = view && document && mendInFrame && view.backdrop !== 'tint' ? mendInFrame(view, document, renderer) : view;
+  dirtyRef.current = true;
 }
 
 /** Select ▸ Replace Background: finds the subject, lets a person mend it, then puts a backdrop under it in one command. */
@@ -106,7 +116,8 @@ export function useBackgroundReplacement({
   }, [backdropReview, show]);
 
   const receive = useCallback(async (color: string | null): Promise<ReviewedSubjectReceiver> => {
-    const { findPhotoMaskTarget } = await import('../photoMask');
+    const { findPhotoMaskTarget, mendInFrame: inFrame } = await import('../photoMask');
+    mendInFrame = inFrame;
     return (source, selection, doubt, mended) => {
       const target = findPhotoMaskTarget(source, selection, compositorRef.current, showToast);
       if (target) reviewBackdrop(source, target, selection, { color, doubt, mend: mended });

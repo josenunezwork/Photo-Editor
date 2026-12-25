@@ -1,8 +1,9 @@
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
+import { GRADIENT_COLOR_MODES } from '@/lib/shell/gradientChoices';
 import { SHORTCUTS, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/keymap';
 
-import { CORNER_RADIUS_LABEL } from './focusCornerRadius';
+import { CORNER_RADIUS_LABEL } from './focusToolOption';
 import { paintStrokeCopy } from './paintStrokeCopy';
 import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 
@@ -59,7 +60,7 @@ export const toolOptionsBarCopy = {
   moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
     'paint-smoothing', 'paint-spacing', 'paint-tip-angle', 'paint-flow', 'paint-opacity', 'paint-hardness',
     'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height',
-    'gradient-reverse', 'gradient-dither', 'wand-edge', 'wand-preview', 'bucket-edge', 'move-align',
+    'gradient-reverse', 'gradient-dither', 'wand-edge', 'wand-preview', 'bucket-edge', 'move-align', 'move-size',
   ]),
   /** What each new shape or path color is, and which tool-rail swatch it shares. */
   vectorColors: {
@@ -142,6 +143,7 @@ export const toolOptionsBarCopy = {
     'picker-sample-size': 'Sample size',
     'move-align': 'Align to',
     'move-distribute': 'Distribute',
+    'move-size': 'Size of each',
   } satisfies Record<ToolOptionsGroupId, string>,
   quickMaskPaintState: 'Quick Mask · Selection mask',
   quickMaskPausedState: 'Quick Mask · Paused · ' + shortcutGlyphLabel(SHORTCUTS.quickMask),
@@ -216,11 +218,7 @@ export const toolOptionsBarCopy = {
   deleteGradientStopTooltip: 'Delete stop',
   gradientMinimumStops: 'A gradient needs at least 2 stops',
   resetGradient: 'Reset gradient',
-  gradientColorModes: [
-    { value: 'fg-bg', label: 'Foreground to background' },
-    { value: 'fg-transparent', label: 'Foreground to transparent' },
-    { value: 'custom', label: 'Custom colors' },
-  ],
+  gradientColorModes: GRADIENT_COLOR_MODES,
   /** Select by (Magic Wand) and Fill by (Bucket): the values are stored tool options, only the labels are copy. */
   selectCriteria: [
     { value: 'composite', label: 'Composite' },

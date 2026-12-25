@@ -44,7 +44,7 @@ import {
   isLocalShortcutBoundary,
   isSaveChord,
   isStandardEditableTarget,
-  leaveFieldForSave,
+  leaveFieldForKey,
   shouldIgnoreGlobalEditorKeymapEvent,
 } from './shortcutBoundaries';
 import { leaveMenuForSearch } from './searchFromMenu';
@@ -161,8 +161,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      // Editable controls own their text-editing chords. The palette stays global
-      // everywhere else without stealing Cmd/Ctrl+K from inputs or rich editors.
       // The open photo behind the page is the one Ask is saving: commands on it wait.
       const refusedDuringKeep = () => {
         if (!useEditorStore.getState().hubOpen || !hubKeepRunning()) return false;
@@ -170,7 +168,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         actions?.showToast?.(HUB_KEEP_WAIT, 'info');
         return true;
       };
-      if (isCommandPaletteShortcut(event) || (isCommandPaletteChord(event) && leaveMenuForSearch(event))) {
+      if (isCommandPaletteChord(event) && (isCommandPaletteShortcut(event) || leaveMenuForSearch(event) || leaveFieldForKey(event))) {
         if (refusedDuringKeep()) return;
         dialogs.toggleCommandPalette();
         event.preventDefault();
@@ -184,6 +182,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       // behind the hub (zen/colors/tools/opacity). Cmd/Ctrl+K is handled above and
       // is redundantly allowed by the predicate for testability.
       if (store.hubOpen && !editorKeymapAllowedInHub(event, actions?.canSaveCurrentDocumentInHub?.())) {
+        if (isSaveChord(event)) event.preventDefault();
         return;
       }
       if ((event.metaKey || event.ctrlKey) && ['n', 'o', 's'].includes(event.key.toLowerCase()) && refusedDuringKeep()) return;
@@ -203,7 +202,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       if (
         (isStandardEditableTarget(event.target) && !commandChordSurvivesBoundary(event) && !historyChordSurvivesPopover(event)
-          && (store.hubOpen || !leaveFieldForSave(event))
+          && !leaveFieldForKey(event)
           && !(event.code === 'Backslash' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
             && store.activeEditTarget?.kind === 'mask' && isGridNavigationBoundary(event.target)))
         || event.repeat && event.code === 'Space'
@@ -717,9 +716,12 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      // Photoshop's comma and period: the brush tip before or after this one, the first or last with Shift.
-      if ((event.code === 'Comma' || event.code === 'Period') && /^[,.<>]$/.test(event.key) && (store.activeTool === 'brush' || store.activeTool === 'eraser')) {
-        stepBrushTip(store.activeTool, event.code === 'Comma' ? -1 : 1, event.shiftKey);
+      // Photoshop's comma and period: the brush tip or the gradient before or after this one, the first or last with Shift.
+      if ((event.code === 'Comma' || event.code === 'Period') && /^[,.<>]$/.test(event.key)
+        && (store.activeTool === 'brush' || store.activeTool === 'eraser' || store.activeTool === 'gradient')) {
+        const direction = event.code === 'Comma' ? -1 : 1;
+        if (store.activeTool === 'gradient') stepGradient(direction, event.shiftKey);
+        else stepBrushTip(store.activeTool, direction, event.shiftKey);
         event.preventDefault();
         return;
       }
@@ -1067,6 +1069,14 @@ function stepBrushTip(tool: 'brush' | 'eraser', direction: -1 | 1, toEnd: boolea
     await readImportedTips();
     const { customBrushTips, decodedBrushTips, toolOptions, updateToolOptions } = useEditorStore.getState();
     updateToolOptions(chooseBrushTip(steppedBrushTip(brushTipChoices(customBrushTips, decodedBrushTips), toolOptions, tool, direction, toEnd), tool));
+  }).catch(() => undefined);
+}
+
+/** The options row shows the new colors, and a gradient drawn just now takes them. */
+function stepGradient(direction: -1 | 1, toEnd: boolean): void {
+  void import('./gradientChoices').then(({ steppedGradient }) => {
+    const { toolOptions, updateToolOptions } = useEditorStore.getState();
+    updateToolOptions(steppedGradient(toolOptions, direction, toEnd));
   }).catch(() => undefined);
 }
 

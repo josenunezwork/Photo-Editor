@@ -30,6 +30,7 @@ import { activeLayerOf, findLayerById, type TextContent } from '@/model/Layer';
 import { DEFAULT_GRADIENT_STOPS, normalizeGradientStops, sampleGradientStops } from '@/tools/paint/gradient';
 import { GRADIENT_PRESETS, instantiateGradientPreset } from '@/tools/paint/gradientPresets';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
+import { sameRamp } from '@/lib/shell/gradientChoices';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
 import { MAX_CUSTOM_BRUSH_TIPS, type StoredBrushTip } from '@/lib/shell/brushTipLibrary';
 import { decodeBrushTipPngFile, decodeStoredBrushTip } from '@/lib/shell/brushTipImages';
@@ -137,8 +138,9 @@ import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import { Badge } from '@/ui/icons/glyphs/badge';
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
 import { MoveSetSize } from './MoveSetPosition';
+import { GradientStrip, gradientModeStops, gradientPreviewStops } from './GradientStrip';
 import { ToolGeometryControls } from './ToolGeometryControls';
-import { MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
+import { EachLayerSize, MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
@@ -1117,6 +1119,7 @@ export function ToolOptionsBar() {
             selectedLayerIds.length < 2 ? <MoveAlignMenu onReferenceChange={setAlignChoice} reference={alignReference} /> : <>
               {group('move-align', <MoveAlignControls onReferenceChange={setAlignChoice} reference={alignReference} />)}
               {group('move-distribute', <MoveDistributeControls reference={alignReference} />)}
+              {group('move-size', <EachLayerSize />)}
             </>
           ) : null}
         </>
@@ -1126,7 +1129,7 @@ export function ToolOptionsBar() {
           position, so only the size is left, as a quiet label (Transform has
           W and H fields, so it needs none); otherwise the
           pill says why they cannot. The tooltip keeps the whole sentence. */}
-      {activeTool === 'move' && transformsSet ? <MoveSetSize /> : null}
+      {activeTool === 'move' && transformsSet && selectedLayerIds.length < 2 ? <MoveSetSize /> : null}
       {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? activeTool === 'transform' ? null : (
         <Tooltip content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText} side="bottom">
           <span className="flex shrink-0 items-center gap-2">
@@ -1713,26 +1716,6 @@ function OptionsOverflowMeter({
 
 // ── 3. Gradient Editor ─────────────────────────────────────────────────────────
 
-/** What a drag would lay down with this choice of colors. */
-function gradientModeStops(mode: GradientColorMode, custom: readonly GradientStop[], foreground: string, background: string): string {
-  return mode === 'custom' ? gradientPreviewStops(custom) : foreground + ', ' + (mode === 'fg-transparent' ? foreground + '00' : background);
-}
-
-function gradientPreviewStops(stops: readonly GradientStop[]): string {
-  return stops
-    .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${stop.offset * 100}%`) // eslint-disable-line display/rounded-percent -- a CSS gradient stop
-    .join(', ');
-}
-
-/** A ramp over the checkerboard, so transparent parts read as transparent. */
-function GradientStrip({ className, reverse = false, stops }: { className: string; reverse?: boolean; stops: string }) {
-  return (
-    <span aria-hidden="true" className={'checkerboard block overflow-hidden border border-border ' + className} data-gradient-strip="">
-      <span className="block h-full w-full" style={{ backgroundImage: `linear-gradient(${reverse ? '270deg' : '90deg'}, ${stops})` }} />
-    </span>
-  );
-}
-
 /**
  * The color a new stop takes: the one the ramp already shows there, so adding a stop never changes the
  * gradient until the person edits it.
@@ -1740,14 +1723,6 @@ function GradientStrip({ className, reverse = false, stops }: { className: strin
 function gradientStopAt(stops: readonly GradientStop[], offset: number, blendSpace: GradientBlendSpace): Pick<GradientStop, 'color' | 'opacity'> {
   const { a, b, g, r } = sampleGradientStops(stops, offset, blendSpace);
   return { color: rgbaToHex({ r: linearToSrgbChannel(r), g: linearToSrgbChannel(g), b: linearToSrgbChannel(b), a: 1 }), opacity: a };
-}
-
-/** Stop ids differ on every apply, so a preset is recognized by what it paints. */
-function sameRamp(a: readonly GradientStop[], b: readonly GradientStop[]): boolean {
-  return a.length === b.length && a.every((stop, index) => {
-    const other = b[index]!;
-    return stop.offset === other.offset && stop.opacity === other.opacity && stop.color.toLowerCase() === other.color.toLowerCase();
-  });
 }
 
 function GradientRampEditor({
