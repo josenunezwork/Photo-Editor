@@ -101,9 +101,9 @@ export const clips: Record<string, Clip> = {
     fps: 15,
     segments: [
       { take: 'heal', from: 'start+0.2', to: 'sky' },
-      { take: 'heal', from: 'sky+0.1', to: 'sky2', speed: 1.5, view: PHOTO },
-      { take: 'heal', from: 'sky2+0.1', to: 'crease', speed: 3, view: PHOTO },
-      { take: 'heal', from: 'crease+0.1', to: 'dust', speed: 16, view: PHOTO },
+      { take: 'heal', from: 'sky+0.1', to: 'sky2', seconds: 1.4, view: PHOTO },
+      { take: 'heal', from: 'sky2+0.1', to: 'crease', seconds: 1.2, view: PHOTO },
+      { take: 'heal', from: 'crease+0.1', to: 'dust', seconds: 1.7, view: PHOTO },
       { take: 'heal', from: 'dust+0.7', to: 'auto+0.5' },
       { take: 'heal', from: 'auto+0.6', to: 'end', view: PHOTO },
     ],

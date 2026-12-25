@@ -128,7 +128,7 @@ export const clips: Record<string, Clip> = {
       { take: 'oneEdit', from: 'menu+0.4', to: 'menu+2.2' },
       { take: 'oneEdit', from: 'menu+2.3', to: 'dialog-0.9', view: MENU },
       { take: 'oneEdit', from: 'dialog+0.5', to: 'give+0.1', view: DIALOG },
-      { take: 'oneEdit', from: 'give+0.65', to: 'given-0.4', speed: 3, view: DIALOG },
+      { take: 'oneEdit', from: 'give+0.65', to: 'given-0.4', seconds: 2.2, view: DIALOG },
       { take: 'oneEdit', from: 'given+0.3', to: 'end' },
     ],
   },

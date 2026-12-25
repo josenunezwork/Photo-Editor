@@ -108,7 +108,7 @@ export const clips: Record<string, Clip> = {
     file: 'clip-shop-ready.webp', width: 1280, fps: 15,
     segments: [
       { take: 'shop', from: 'start+0.3', to: 'run+0.3' },
-      { take: 'shop', from: 'run+0.35', to: 'made+0.4', speed: 8, view: DIALOG },
+      { take: 'shop', from: 'run+0.35', to: 'made+0.4', seconds: 1.1, view: DIALOG },
       { take: 'shop', from: 'made+0.9', to: 'after+0.8', view: DIALOG },
       { take: 'shop', from: 'done+0.1', to: 'end', view: GRID },
     ],

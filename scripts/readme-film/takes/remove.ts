@@ -65,11 +65,11 @@ export const clips: Record<string, Clip> = {
     file: 'clip-remove-person.webp', width: 1280, fps: 15, quality: 72,
     segments: [
       { take: 'remove', from: 'start', to: 'lasso' },
-      { take: 'remove', from: 'lasso+0.1', to: 'area', speed: 1.6, view: { x: 120, y: 185, width: 480 } },
+      { take: 'remove', from: 'lasso+0.1', to: 'area', seconds: 3, view: { x: 120, y: 185, width: 480 } },
       { take: 'remove', from: 'area+0.1', to: 'filled+0.5', view: { x: 52, y: 168, width: 880 } },
       { take: 'remove', from: 'clean', to: 'clean+1.4', view: { x: 120, y: 185, width: 480 } },
       { take: 'remove', from: 'compare', to: 'wipe' },
-      { take: 'remove', from: 'wipe', to: 'wiped', speed: 1.5 },
+      { take: 'remove', from: 'wipe', to: 'wiped', seconds: 2.2 },
       { take: 'remove', from: 'wiped', to: 'end' },
     ],
   },

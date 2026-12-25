@@ -31,8 +31,8 @@ export const takes: Record<string, Take> = {
     prepare: async (s) => {
       await s.openPhoto('portrait-curls');
       await s.idle();
-      // Close to the Select menu, so the first second already has something happening.
-      await s.hover(await s.photo(0.3, 0.12), 0);
+      // Close to the Select menu, so the first second already has something happening; and off the photo.
+      await s.hover({ x: 420, y: 98 }, 0);
       await s.tidy();
     },
     play: async (s) => {
@@ -106,11 +106,11 @@ export const clips: Record<string, Clip> = {
   cutout: {
     file: 'clip-cutout.webp', width: 1280, fps: 15, quality: 80,
     segments: [
-      { take: 'cutout', from: 'start', to: 'found', speed: 1.75 },
+      { take: 'cutout', from: 'start', to: 'found', seconds: 2.4 },
       { take: 'cutout', from: 'brush-0.7', to: 'brush+0.25' },
-      { take: 'cutout', from: 'brush+0.4', to: 'right', speed: 2, view: HAIR },
-      { take: 'cutout', from: 'white-0.3', to: 'mended', speed: 3 },
-      { take: 'cutout', from: 'picker+0.7', to: 'blue', speed: 1.5 },
+      { take: 'cutout', from: 'brush+0.4', to: 'right', seconds: 2.2, view: HAIR },
+      { take: 'cutout', from: 'white-0.3', to: 'mended', seconds: 2.6 },
+      { take: 'cutout', from: 'picker+0.7', to: 'blue', seconds: 0.9 },
       // Past the hue drag in one cut: a .webp leaves patches of the old colour behind when a flat ground changes slowly.
       { take: 'cutout', from: 'teal-0.3', to: 'teal+0.45' },
       { take: 'cutout', from: 'kept-0.1', to: 'kept+1.4' },

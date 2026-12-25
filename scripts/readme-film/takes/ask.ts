@@ -39,8 +39,12 @@ export const takes: Record<string, Take> = {
       const [left, right] = await Promise.all([s.photo(0.08, 0.5), s.photo(0.8, 0.5)]);
       await s.hover(divider, 500);
       await s.mark('compare');
-      await s.drag([divider, { x: right.x, y: divider.y }, { x: left.x, y: divider.y }], 1700);
+      await s.page.mouse.down();
+      await s.pointer.to(right.x, divider.y, 850);
+      await s.mark('turn');
+      await s.pointer.to(left.x, divider.y, 850);
       await s.mark('compared');
+      await s.page.mouse.up();
       await s.click(s.role('button', 'Keep'), 500);
       await s.mark('keep');
       await s.pause(700);

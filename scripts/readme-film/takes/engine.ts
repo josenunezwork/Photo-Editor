@@ -147,8 +147,8 @@ export const clips: Record<string, Clip> = {
     file: 'clip-engine-remove.webp', width: 1280, fps: 15,
     segments: [
       { take: 'engine-remove', from: 'start+0.3', to: 'start+1.5' },
-      { take: 'engine-remove', from: 'start+2.2', to: 'marked-0.9', view: PHOTO, speed: 1.3 },
-      { take: 'engine-remove', from: 'typed-2.7', to: 'typed+0.3', view: COMPOSER, speed: 1.4 },
+      { take: 'engine-remove', from: 'start+2.2', to: 'marked-0.9', view: PHOTO, seconds: 3.5 },
+      { take: 'engine-remove', from: 'typed-2.7', to: 'typed+0.3', view: COMPOSER, seconds: 2.1 },
       { take: 'engine-remove', from: 'card+1.2', to: 'sent+0.2' },
       { take: 'engine-remove', from: 'done+0.2', to: 'done+1.3' },
       { take: 'engine-remove', from: 'done+1.35', to: 'done+3.2', view: NOTE },
@@ -159,7 +159,7 @@ export const clips: Record<string, Clip> = {
     file: 'clip-engine-logo.webp', width: 1280, fps: 15,
     segments: [
       { take: 'engine-logo', from: 'start+0.2', to: 'marked+0.8' },
-      { take: 'engine-logo', from: 'attached-1.4', to: 'typed+0.3', view: COMPOSER, speed: 1.7 },
+      { take: 'engine-logo', from: 'attached-1.4', to: 'typed+0.3', view: COMPOSER, seconds: 3.5 },
       { take: 'engine-logo', from: 'card+1.2', to: 'sent+0.2' },
       { take: 'engine-logo', from: 'done+0.2', to: 'done+2.5', view: READY },
       { take: 'engine-logo', from: 'clear+0.1', to: 'end', view: PHOTO },

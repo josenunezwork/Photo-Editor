@@ -24,8 +24,11 @@ export interface Segment {
   /** Marks in the take; both may add seconds, as in `run+0.5`. After the take's end its last picture stays. */
   readonly from: string;
   readonly to: string;
-  /** 4 plays four seconds in one. From 2 on it is written on the caption: there the app was waited for. */
-  readonly speed?: number;
+  /**
+   * How long this plays when the work took longer, so that a clip keeps its rhythm on a slow machine too. Twice as fast or
+   * more is written on the caption: there the app was waited for.
+   */
+  readonly seconds?: number;
   readonly caption?: string;
   /** The app's own icon beside the caption: a name in icons.json. */
   readonly icon?: string;
@@ -75,10 +78,10 @@ export function planCut(takes: Readonly<Record<string, TakeFrames>>, segments: r
   for (const segment of segments) {
     const take = takes[segment.take];
     if (!take) throw new Error(`No take "${segment.take}".`);
-    const speed = segment.speed ?? 1;
     const from = markTime(take, segment.take, segment.from);
     const to = markTime(take, segment.take, segment.to);
     if (to <= from) throw new Error(`"${segment.from}" to "${segment.to}" in take "${segment.take}" is empty.`);
+    const speed = Math.max(1, (to - from) / (segment.seconds ?? Infinity));
     const runsOn = last?.take === segment.take && Math.abs(last.to - from) < 0.05;
     const view = segment.view ?? null;
     let start = now;
@@ -108,7 +111,7 @@ export function planCut(takes: Readonly<Record<string, TakeFrames>>, segments: r
     now = start + (to - from) / speed;
     scene.to = now;
     if (segment.caption !== undefined) {
-      const caption = { text: segment.caption, icon: segment.icon ?? null, speed: speed >= 2 ? `${speed}x` : '', from: shown, to: now };
+      const caption = { text: segment.caption, icon: segment.icon ?? null, speed: speed >= 2 ? `${Math.round(speed).toString()}x` : '', from: shown, to: now };
       const before = captions.at(-1);
       if (before?.text === caption.text && before.speed === caption.speed && Math.abs(before.to - start) < 0.001) before.to = now;
       else captions.push(caption);
