@@ -249,9 +249,9 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       {activeRow ? <div aria-label={COPY.activeFilters} className="flex min-h-7 flex-wrap items-center gap-1.5" data-project-photo-active-filters="true" role="group">
         {activeChips.map(filter => <button aria-label={COPY.clearOne(filter.label)} className={ACTIVE_CHIP} key={filter.key}
           onClick={event => {
-            // The chip goes with its filter, so focus moves on before it does.
+            // The chip goes with its filter, so focus moves on before it does; Clear Filters goes with the last one too.
             const chip = event.currentTarget;
-            const next = [chip.nextElementSibling, chip.previousElementSibling].find(beside => beside instanceof HTMLButtonElement);
+            const next = [chip.nextElementSibling, chip.previousElementSibling].find(beside => beside instanceof HTMLButtonElement && !beside.dataset.projectPhotoClear);
             if (next instanceof HTMLButtonElement) next.focus();
             else titleInputRef.current?.focus();
             onChange(filter.clear);
