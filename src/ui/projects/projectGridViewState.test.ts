@@ -19,8 +19,8 @@ describe('project grid view preferences', () => {
     expect(readProjectGridView('b')).toMatchObject({ query: EMPTY_PROJECT_PHOTO_QUERY, sort: 'added', selected: [], scrollTop: 0, groupByProduct: false });
   });
   it('reads and updates scrollTop via the boot-safe helper without clobbering other view fields', () => {
-    writeProjectGridView('a', { query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 120 });
-    expect(readProjectGridScrollTop('a')).toBe(120);
+    writeProjectGridView('a', { query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 320 });
+    expect(readProjectGridScrollTop('a')).toBe(320);
     writeProjectGridScrollTop('a', 480);
     expect(readProjectGridScrollTop('a')).toBe(480);
     expect(readProjectGridView('a')).toMatchObject({ query: { title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 480 });

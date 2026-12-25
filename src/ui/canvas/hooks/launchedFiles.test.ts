@@ -8,6 +8,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { resetHubOpeningPhotoForTests } from '@/ui/hub/hubOpeningPhotoStore';
 import { LAUNCHED_FILES_COPY, receiveLaunchedFiles, type LaunchedFileActions } from './launchedFiles';
+import { dropWaitsItsTurn, inOpeningTurn } from './openingTurn';
 import { OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES } from './openImportCopy';
 
 /** Holds launches until a consumer is set, as the browser does. */
@@ -44,6 +45,29 @@ beforeEach(() => {
   useDocumentTabsStore.setState({ busy: false, transitioning: false });
 });
 afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
+
+describe('photos dropped on the start screen while another opens', () => {
+  it('lets the drop past the fence and opens it once the first is done, even when that one failed', async () => {
+    useEditorStore.setState({ hubOpen: true });
+    const drop = Object.assign(new Event('drop'), { dataTransfer: { types: ['Files'] } });
+    expect(dropWaitsItsTurn(drop)).toBe(true);
+    const opened: string[] = [];
+    const first = inOpeningTurn(async () => {
+      useDocumentTabsStore.setState({ busy: true });
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      useDocumentTabsStore.setState({ busy: false });
+      opened.push('first');
+      throw new Error('damaged');
+    }).catch(() => undefined);
+    const second = inOpeningTurn(async () => { opened.push('second'); });
+    expect(opened).toEqual([]);
+    await settle();
+    await Promise.all([first, second]);
+    expect(opened).toEqual(['first', 'second']);
+    useEditorStore.setState({ hubOpen: false });
+    expect(dropWaitsItsTurn(drop)).toBe(false);
+  });
+});
 
 describe('files the installed web app is opened with', () => {
   it('opens a file launched before the editor was ready, as File > Open does, with its handle', async () => {
