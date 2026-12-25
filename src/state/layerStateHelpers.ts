@@ -214,6 +214,14 @@ export function insertionIndexAboveActive(document: Document, destinationParentI
   return insertionIndexAboveClippingRun(document.layers, document.activeLayerId, destinationParentId);
 }
 
+/** Below the current layer, and below the layers clipped with it, so a clipping run is never split. */
+export function insertionIndexBelowActive(document: Document): number {
+  const active = activeLayerOf(document);
+  if (!active) return document.layers.length;
+  const under = expandedLayerTreeIds(document, clippingRunIdsForLayer(document, active.id));
+  return document.layers.findIndex((layer) => under.has(layer.id));
+}
+
 export function cloneLayerForest(
   document: Document,
   rootIds: readonly string[],

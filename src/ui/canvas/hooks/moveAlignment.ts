@@ -28,6 +28,27 @@ export function moveDragSnaps(move: MoveSession, keys: { readonly altKey: boolea
   return !(keys.altKey && !move.copies) && (move.commandPressed || !(keys.ctrlKey || keys.metaKey));
 }
 
+/** Where the layer would be under the pointer, before anything snaps. */
+export function moveDragTravel(move: MoveSession, point: LocalPoint, shiftKey: boolean): {
+  readonly rawOffset: LocalPoint; readonly lockHorizontalPosition: boolean; readonly lockVerticalPosition: boolean;
+} {
+  const dx = point.x - move.start.x;
+  const dy = point.y - move.start.y;
+  // Shift locks the drag to the dominant axis (Photoshop/GIMP muscle memory).
+  const lockVerticalPosition = shiftKey && Math.abs(dx) >= Math.abs(dy);
+  const lockHorizontalPosition = shiftKey && !lockVerticalPosition;
+  // A dragged layer lands on whole document pixels at every zoom, so its
+  // pixels are not resampled soft and Position shows whole numbers. A
+  // Shift-locked axis keeps the exact value it started with.
+  return {
+    rawOffset: {
+      x: lockHorizontalPosition ? move.offset.x : Math.round(move.offset.x + dx),
+      y: lockVerticalPosition ? move.offset.y : Math.round(move.offset.y + dy),
+    },
+    lockHorizontalPosition, lockVerticalPosition,
+  };
+}
+
 /**
  * Pulls the drag onto the nearest canvas or layer line, or an even space, unless a ruler guide
  * holds that axis and is at least as near. `raw` is the offset under the

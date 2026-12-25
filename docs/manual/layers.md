@@ -79,7 +79,8 @@ Each row is a five-cell grid:
    show a placeholder icon. On a masked layer, a ring around the thumbnail or the mask shows which one
    you are painting on. When the pixels are the active target the
    tooltip reads "Layer pixels selected: <name>". A text layer shows a **T** until it is rasterized;
-   double-click the T to edit the text on the canvas. Thumbnails refresh when an edit commits, not
+   double-click the T to edit the text on the canvas. Double-click another layer's picture to open its layer
+   styles, or the contents of a Smart Object. Thumbnails refresh when an edit commits, not
    during a live slider or scrub drag.
 3. **Name** — click to select, double-click (or press **Enter** or **F2** with the row focused) to rename.
    A pencil button at the right end of the row starts the same rename; it appears when you hover
@@ -563,7 +564,8 @@ Any layer that does not already have one can get a mask — raster, group, adjus
 The panel footer’s dashed-square button (and row context menu) and **Layer ▸ Masks** offer four choices:
 
 - **Reveal All** (**Add Mask** in **Layer ▸ Masks**) — starts with a white mask.
-- **Hide All** — starts with a black mask.
+- **Hide All** — starts with a black mask. **Alt/Option-click** the Add Mask button does this at once; with a selection
+  it hides the selected area.
 - **Reveal Selection** — reveals the current selection, including its soft edges.
 - **Hide Selection** — hides the current selection, including its soft edges.
 
@@ -1161,6 +1163,7 @@ original layers, masks, and effects are not independently editable in it.
 | Mask or layer alpha to selection (without switching layer) | **Cmd/Ctrl-click** a mask or pixel thumbnail |
 | Add / subtract / intersect mask or alpha selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
 | Copy mask to another layer | **Alt/Option-drag** its mask thumbnail |
+| Add an empty layer below the active one | **Cmd/Ctrl-click** the New Layer button |
 | Duplicate a layer where you drop it | **Alt/Option-drag** its row |
 | Search Commands | **Cmd/Ctrl+K** |
 

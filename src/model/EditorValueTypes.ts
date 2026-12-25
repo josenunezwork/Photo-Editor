@@ -85,6 +85,8 @@ export type PaintCoverageEffect =
 export interface NewLayerOptions {
   name?: string;
   fill?: LayerFill;
+  /** Just below the current layer instead of above it. */
+  below?: boolean;
 }
 
 export interface NewGroupOptions {

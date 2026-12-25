@@ -2590,7 +2590,10 @@ export function LayersPanel() {
         : { at: performance.now(), layerId: layer.id, opens: 'text', x: event.clientX || 0, y: event.clientY || 0 };
     },
     onThumbnailDoubleClick: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
-      if (layer.text && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) editTextLayer(layer.id);
+      if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (layer.text) editTextLayer(layer.id);
+      else if (layer.type === 'raster' && layer.smartObject) actions?.editSmartObjectContents();
+      else if (layer.type === 'raster') revealLayerStyles(layer.id);
     },
     onRenameValueChange: (value: string) => { renameValueRef.current = value; },
     onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => { useMaskViewStore.getState().clear(); selectLayerFromPointer(layer.id, event); },
@@ -3145,12 +3148,19 @@ export function LayersPanel() {
       */}
       <div className={clsx('sticky bottom-0 z-10 mt-auto flex items-center justify-between border-t border-border pt-1 after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-inherit', headerActions ? 'bg-panel' : 'bg-app')}>
         <div className="flex items-center gap-1">
-          <PanelButton disabled={!document} icon={NewLayer} label={addLayerMeta.ariaLabel} onClick={addLayer} testId="drive-layers-add" shortcut={tooltipShortcut(SHORTCUTS.newLayer, Boolean(document))} tooltip={addLayerMeta.tooltip} />
+          <PanelButton disabled={!document} icon={NewLayer} label={addLayerMeta.ariaLabel} onClick={(event) => addLayer({ below: event.metaKey || event.ctrlKey })} testId="drive-layers-add" shortcut={tooltipShortcut(SHORTCUTS.newLayer, Boolean(document))} tooltip={addLayerMeta.tooltip} />
           <span {...layerDropActionProps('group', () => groupActiveLayer())}>
             {dropActionWords('group')}
           <LayerGroupMenu available={Boolean(document)} filterActive={layerFilterActive} onAddGroup={() => addGroup()} selectionRefusal={groupSelectionRefusal}
             unavailable={addGroupMeta} workflow={groupingWorkflow} />
           </span>
+          {/* Option takes the opposite at once, as in Photoshop: a mask that hides, or that hides the selection. */}
+          <span className="contents" onPointerDownCapture={(event) => {
+            if (!event.altKey || event.button !== 0 || !canCreateMask) return;
+            event.preventDefault();
+            event.stopPropagation();
+            void addMaskWhereItShows(document?.selection?.bounds ? 'selection-inverted' : 'black', actions);
+          }}>
           <Dropdown
             align="end"
             items={maskCreateOptions.map((option) => ({
@@ -3169,6 +3179,7 @@ export function LayersPanel() {
             triggerDisabledLabel={addMaskMeta.ariaLabel}
             triggerTooltip={addMaskMeta.tooltip}
           />
+          </span>
           <NewAdjustmentLayerButton disabled={!document} onAdd={addAdjustmentLayer} />
           <span {...layerDropActionProps('duplicate', () => duplicateActiveLayer())}>
             {dropActionWords('duplicate')}

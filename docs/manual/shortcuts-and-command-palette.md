@@ -356,6 +356,9 @@ Project Hub's under **Project Hub**.
 | Delete the focused guide | Delete / Backspace |
 | Leave Zen mode | Esc |
 | Join to the last stroke with a straight line | Shift+click |
+| Zoom in or out at the pointer with any tool | Space+Cmd/Ctrl+click / Space+Alt+click |
+| Move the layer with a paint or selection tool in hand | Cmd/Ctrl+drag |
+| Copy the layer as you move it | Alt+drag |
 | Set the clone or heal source | Alt+click |
 | Sample the opposite color target | Alt+click |
 | Sample color with Eyedropper while painting or filling | Alt+click |
@@ -667,6 +670,7 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | --- | --- |
 | Brush size down | [ |
 | Brush size up | ] |
+| Size and hardness of the brush in hand | Right-click |
 | Resize the brush on the photo; drag up or down for hardness (Control on a Mac too) | Ctrl+Alt+drag |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |
@@ -777,8 +781,8 @@ Some keys belong to whatever you have focused rather than to the app.
   tools preserves an unfinished path or boundary. The More Tools menu keeps its own navigation.
 - **A canvas guide** (focusable with the Move tool active): arrow keys nudge it, **Shift+arrow** moves
   10 pixels, **Delete** removes it. The canvas states this in its own instructions: *Focus a guide to
-  nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while
-  moving a layer or a guide to turn off snapping.*
+  nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Cmd or
+  Ctrl while dragging a layer, or Alt while dragging a guide, to turn off snapping.*
 - **A gradient handle** (on the canvas after a Gradient drag): arrow keys move it, **Shift+arrow** ten times
   as far, **Delete** or **Backspace** removes a color stop while more than two are left, **Enter** opens its color
   if it has one, and **Esc** puts the handles away and keeps the gradient.

@@ -90,6 +90,9 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Canvas and Pointer',
     rows: [
       { action: 'Hold to pan the canvas', shortcut: 'Space+drag' },
+      { action: 'Zoom in or out at the pointer with any tool', shortcut: 'Space+Cmd/Ctrl+click / Space+Alt+click' },
+      { action: 'Move the layer with a paint or selection tool in hand', shortcut: 'Cmd/Ctrl+drag' },
+      { action: 'Copy the layer as you move it', shortcut: 'Alt+drag' },
       { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
       { action: 'Nudge the layer, crop, selection or focused gradient handle', shortcut: 'Arrow keys' },
       { action: 'Nudge by 10 px', shortcut: 'Shift+Arrows' },
@@ -314,6 +317,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Brush hardness up', shortcut: SHORTCUTS.brushHardnessUp },
       { action: 'Set brush flow', shortcut: SHORTCUTS.brushFlow },
       { action: 'Resize the brush on the photo; drag up or down for hardness', shortcut: SHORTCUTS.brushAdjustDrag },
+      { action: 'Size and hardness of the brush in hand', shortcut: 'Right-click' },
       { action: 'Fine crosshair in place of the brush ring', shortcut: 'Caps Lock' },
       { action: 'Swap colors', shortcut: SHORTCUTS.swapColors },
       { action: 'Reset colors', shortcut: SHORTCUTS.defaultColors },

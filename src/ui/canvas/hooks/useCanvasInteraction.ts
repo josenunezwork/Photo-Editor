@@ -58,7 +58,7 @@ import {
 } from '@/lib/shell/guides';
 import { hasLiveCanvasDraft, noteCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, takeBackCanvasDraft, type RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
-import { moveIsLent } from '@/lib/shell/heldCommandMove';
+import { autoSelectAtPress } from '@/lib/shell/lentMove';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { colorName } from '@/lib/shell/colorName';
 import { arrowNudge, editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
@@ -313,7 +313,7 @@ import { useStrokeCatchUp, type SmoothedStroke } from './useStrokeCatchUp';
 import { steppedDraft, takeBackDraftPoint, type SteppedDraft } from './canvasDraftSteps';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { moveDistanceText } from '@/ui/canvas/photoReadoutText';
-import { alignMoveDrag, moveDragSnaps } from './moveAlignment';
+import { alignMoveDrag, moveDragSnaps, moveDragTravel } from './moveAlignment';
 import { keepMoveCopy, showMoveCopy, shownMoveCopy } from './moveCopy';
 import { layerCarriedTo, transformSnapScene, transformStep, type TransformSnapScene } from './transformDrag';
 import { paintPickerLoupe, patchCovers, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
@@ -5550,14 +5550,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'move') {
-      const commandPressed = event.metaKey || event.ctrlKey;
       const editTarget = useEditorStore.getState().activeEditTarget;
       const { target: layer, lockedOnTop } = editTarget?.kind === 'mask' ? { target: activeLayerOf(document), lockedOnTop: null }
         : selectedPixels.holds(document, docPoint) ? { target: activeLayerOf(document), lockedOnTop: null }
-          : movePressAt(document, docPoint,
-            // Command picks the layer under the pointer while Auto-select is off; lent to another tool, Move takes the active layer.
-            toolOptions.moveAutoSelect === 'off' && commandPressed && !moveIsLent() ? 'layer' : toolOptions.moveAutoSelect,
-            useEditorStore.getState().selectedLayerIds, viewport.zoom);
+          : movePressAt(document, docPoint, autoSelectAtPress(toolOptions.moveAutoSelect, event), useEditorStore.getState().selectedLayerIds, viewport.zoom);
 
       if (!layer) {
         if (lockedOnTop) {
@@ -5594,7 +5590,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         offset: layer.offset,
         offsets: moveTargetOffsets(document, layer, editTarget?.kind === 'mask' ? layer.id : undefined, selection),
         copies: event.altKey && editTarget?.kind !== 'mask',
-        commandPressed,
+        commandPressed: event.metaKey || event.ctrlKey,
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -6140,28 +6136,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
       const snaps = moveDragSnaps(move, event);
-      let dx = docPoint.x - move.start.x;
-      let dy = docPoint.y - move.start.y;
-      let lockHorizontalPosition = false;
-      let lockVerticalPosition = false;
-      // Shift locks the drag to the dominant axis (Photoshop/GIMP muscle memory).
-      if (event.shiftKey) {
-        if (Math.abs(dx) >= Math.abs(dy)) {
-          dy = 0;
-          lockVerticalPosition = true;
-        } else {
-          dx = 0;
-          lockHorizontalPosition = true;
-        }
-      }
-
-      // A dragged layer lands on whole document pixels at every zoom, so its
-      // pixels are not resampled soft and Position shows whole numbers. A
-      // Shift-locked axis keeps the exact value it started with.
-      const rawOffset = {
-        x: lockHorizontalPosition ? move.offset.x : Math.round(move.offset.x + dx),
-        y: lockVerticalPosition ? move.offset.y : Math.round(move.offset.y + dy),
-      };
+      const { rawOffset, lockHorizontalPosition, lockVerticalPosition } = moveDragTravel(move, docPoint, event.shiftKey);
       let nextOffset = rawOffset;
       let guideHit: RectGuideSnap | null = null;
       // Snap the box the person sees: a group's layers together, a
