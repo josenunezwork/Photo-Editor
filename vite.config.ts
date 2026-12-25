@@ -1767,6 +1767,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // substring would let unrelated canvas code escape install caching unchecked.
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectOneLayer.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectCutoutIdle.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectSelection.ts' },
