@@ -20,7 +20,7 @@ const COPY = {
 } as const;
 
 /** Why the active layer's pixels cannot be changed now, in the words the Fill tool uses on the photo. */
-function pixelRefusal(activeEditTarget: ActiveEditTarget | null): string | null {
+export function pixelRefusal(activeEditTarget: ActiveEditTarget | null): string | null {
   const { document, quickMaskActive } = useEditorStore.getState();
   return fullResolutionBlockReason(document?.id)
     ?? toolPressBlock({ activeEditTarget, activeTool: 'bucket', document, quickMaskActive, settingSource: false })?.reason ?? null;

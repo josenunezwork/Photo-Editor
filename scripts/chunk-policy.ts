@@ -596,6 +596,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/experienceMode.ts',
   'src/lib/shell/focusLayer.ts',
   'src/lib/shell/guides.ts',
+  'src/lib/shell/commandKeys.ts',
   'src/lib/shell/healReadout.ts',
   'src/lib/shell/heldCommandMove.ts',
   'src/lib/shell/heldToolKey.ts',

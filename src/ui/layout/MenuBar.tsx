@@ -197,6 +197,8 @@ import { menuCommandTitle, menuLeafPaletteId } from './menuBar/menuCommandTitle'
 import { selectMenu } from './menuBar/selectMenu';
 import { viewMenu } from './menuBar/viewMenu';
 import { cutSelectionToLayer, FillDialogMount, openFillDialog, withSelectionEdges } from './fillAndCut';
+import { fillKeepingTransparency } from './fillKeepingTransparency';
+import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { windowMenu } from './menuBar/windowMenu';
 import { filterMenu } from './menuBar/filterMenu';
@@ -1734,7 +1736,12 @@ export function MenuBar() {
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
       openSaveAs: openSaveAsDialog,
-      quickExport: () => { void quickExportLast(); },
+      runCommand: (id: string) => {
+        const command = commandRegistry.getCommands().find((entry) => entry.id === id);
+        if (command?.enabled) void Promise.resolve(command.run()).catch(() => undefined);
+        else if (command?.disabledReason) actions?.showToast(command.disabledReason, 'info');
+      },
+      fillKeepingTransparency: (color: 'background' | 'foreground') => { void fillKeepingTransparency(color, actions?.showToast); },
       openMergeDown: mergeDownOrSelection,
       openFill: () => openFillDialog(actions?.showToast),
       cutToNewLayer: () => cutSelectionToLayer(actions?.showToast),
@@ -1751,7 +1758,7 @@ export function MenuBar() {
         else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
       },
     }),
-    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, openSaveAsDialog, quickExportLast, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, openSaveAsDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -2730,7 +2737,8 @@ export function MenuBar() {
     ];
 
     const withMenuMetadata = (menuLabel: string, items: DropdownItem[]): DropdownItem[] => mapDropdownItems(items, (row) => {
-        const item = foldRefusedSubmenu(row);
+        const folded = foldRefusedSubmenu(row);
+        const item = folded.shortcut || !folded.onSelect ? folded : { ...folded, shortcut: commandKeyLabel(menuLeafPaletteId(menuLabel, folded)) };
         /*
          * Record the menu's trigger at OPEN INTENT, before Radix closes the menu.
          *

@@ -16,6 +16,7 @@ import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selec
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
 import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
+import { commandForKey } from './commandKeys';
 import { toggleSelectionEdges } from './selectionEdges';
 import { SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
@@ -109,7 +110,10 @@ interface KeymapDialogs {
   openNewLayer: () => void;
   openExport: () => void;
   openSaveAs?: () => void;
-  quickExport?: () => void;
+  /** Runs a menu command by its id, or says why it cannot run. */
+  runCommand?: (id: string) => void;
+  /** Fills with the foreground or background color and keeps the layer's transparency. */
+  fillKeepingTransparency?: (color: 'background' | 'foreground') => void;
   openMergeDown: () => void;
   openFill?: () => void;
   cutToNewLayer?: () => void;
@@ -280,8 +284,18 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       }
 
       // Photoshop's two keys for Edit ▸ Fill. Shift+F5 would reload the page.
-      if (event.shiftKey && !command && !event.altKey && ['Backspace', 'Delete', 'F5'].includes(event.key)) {
-        if (hasDocument && admitEdit() && !event.repeat) dialogs.openFill?.();
+      if (event.shiftKey && !(command && event.altKey) && ['Backspace', 'Delete', 'F5'].includes(event.key) && !(event.key === 'F5' && (command || event.altKey))) {
+        if (hasDocument && !event.repeat && admitEdit()) {
+          if (command || event.altKey) dialogs.fillKeepingTransparency?.(command ? 'background' : 'foreground');
+          else dialogs.openFill?.();
+        }
+        event.preventDefault();
+        return;
+      }
+
+      const menuCommand = commandForKey(event);
+      if (menuCommand) {
+        if (hasDocument && !event.repeat) dialogs.runCommand?.(menuCommand);
         event.preventDefault();
         return;
       }
@@ -437,12 +451,9 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             return;
           }
 
-          // Cmd+Alt+Shift+E repeats the last export. `code` is checked as well because
-          // Option+E is a dead key on macOS layouts, so `key` is not reliably 'e' there.
-          if (key === 'e' || event.code === 'KeyE') {
-            if (hasDocument) {
-              dialogs.quickExport?.();
-            }
+          // Photoshop's New Layer without its dialog.
+          if (optionChordLetter(event) === 'n') {
+            if (hasDocument && !event.repeat && admitEdit()) store.addLayer();
             event.preventDefault();
             return;
           }
@@ -676,6 +687,16 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             }
             event.preventDefault();
           }
+          // Photoshop's Option+, and Option+. go to the bottom and the top layer.
+          const end = event.code === 'Comma' ? 0 : event.code === 'Period' ? -1 : null;
+          const last = end === null ? undefined : store.document?.layers.at(end);
+          if (last) {
+            if (admitEdit()) store.setActiveLayer(last.id);
+            event.preventDefault();
+          }
+        } else if (bracketDirection(event) !== null) {
+          if (store.document) extendLayerSelection(store, bracketDirection(event)!);
+          event.preventDefault();
         } else {
           const mode = blendModeForLetter(optionChordLetter(event));
           if (mode && !event.repeat && setBlendModeKey(store, mode, admitEdit)) event.preventDefault();
@@ -1006,6 +1027,16 @@ function optionChordLetter(event: Pick<KeyboardEvent, 'code' | 'key'>): string {
   if (/^[a-z]$/.test(key)) return key;
 
   return /^Key([A-Z])$/.exec(event.code)?.[1]?.toLowerCase() ?? key;
+}
+
+/** Adds the next layer below or above the selected ones to the selection; the active layer stays the active one. */
+function extendLayerSelection(store: ReturnType<typeof useEditorStore.getState>, direction: -1 | 1): void {
+  const { document, selectedLayerIds } = store;
+  if (!document?.activeLayerId) return;
+  const ids = document.layers.map((layer) => layer.id);
+  const places = [document.activeLayerId, ...selectedLayerIds].map((id) => ids.indexOf(id)).filter((place) => place >= 0);
+  const next = ids[(direction > 0 ? Math.max(...places) : Math.min(...places)) + direction];
+  if (next) store.setLayerSelection([...new Set([document.activeLayerId, ...selectedLayerIds, next])], document.activeLayerId);
 }
 
 /** Return the id of the layer one step below (-1) or above (+1) the active layer in stack order. */
