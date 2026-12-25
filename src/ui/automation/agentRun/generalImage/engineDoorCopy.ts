@@ -1,3 +1,5 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
+
 /**
  * The shortest time a check the person started shows as checking, so a 20 ms local probe is still seen. Here, not in
  * EngineDoor.tsx, because the door's body loads on demand and the status and fix rows read it without loading the door.
@@ -54,7 +56,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     /** A restarted engine takes a browser back only through its new link, and discovery cannot tell that it restarted. */
     wrongVersionBrowser: 'The image engine is a different version from this page. Restart it to match, then open the link it shows in Terminal.',
     restartDesktop: 'Restart the image engine to connect it to this window again.',
-    restartApp: 'The image engine isn’t running. Restart GIMPshop to start it.',
+    restartApp: `The image engine isn’t running. Restart ${APP_SHORT_NAME} to start it.`,
     signIn: 'The image engine is running and needs a model sign-in.',
     sandbox: 'The image engine is running, but its cut-out helper isn’t ready.',
     lost: lostSentence(CHECK_AGAIN_LABEL),

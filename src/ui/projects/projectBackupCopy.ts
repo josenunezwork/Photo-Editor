@@ -1,3 +1,4 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
 import type { ProjectArchiveManifest, RestoredProjectDetails } from '@/lib/project/projectArchive';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -43,7 +44,7 @@ export const PROJECT_BACKUP_COPY = {
   progressLabel: 'Backup progress',
   looksReading: 'Reading saved looks…',
   startFailed: 'Back Up Project could not open. Nothing was saved. Reload the page and try again.',
-  unreadableLooks: (count: number) => `${countNoun(count, 'saved look')} could not be included, because this version of GIMPshop can’t read ${count === 1 ? 'it' : 'them'}. ${count === 1 ? 'It is' : 'They are'} still in this project.`,
+  unreadableLooks: (count: number) => `${countNoun(count, 'saved look')} could not be included, because this version of ${APP_SHORT_NAME} can’t read ${count === 1 ? 'it' : 'them'}. ${count === 1 ? 'It is' : 'They are'} still in this project.`,
   looksUnread: 'Some saved looks could not be read, so they are not in this backup.',
   lookLeftOut: (name: string) => `The look “${name}” could not be included.`,
   fieldsLeftOut: 'Some project or photo details could not be included.',

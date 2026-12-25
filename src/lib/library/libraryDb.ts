@@ -22,6 +22,7 @@
  * small dedicated zustand store.
  */
 
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { isRecord } from '@/lib/guards';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { SHARED_IMAGE_QUOTA_STORE, deleteProjectImageSetRows } from './sharedImageQuota';
@@ -197,7 +198,7 @@ export class LibraryProjectMissingError extends Error {
 export class ProjectFromNewerVersionError extends Error {
   override readonly name = 'ProjectFromNewerVersionError';
   constructor() {
-    super('Nothing was changed. This project holds something this version of GIMPshop can’t read, and saving could lose it. Reload the page to update GIMPshop, then try again.');
+    super(`Nothing was changed. This project holds something this version of ${APP_SHORT_NAME} can’t read, and saving could lose it. Reload the page to update ${APP_SHORT_NAME}, then try again.`);
   }
 }
 /** Residency cap for the recent-asset side-table. */
