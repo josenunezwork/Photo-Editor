@@ -40,7 +40,7 @@ export function MaskReuseWorkspace({ review, onClose, onMakeSelection, onAddMask
 
   const facts: DialogFact[] = [
     { label: review.sourceEnabled ? COPY.enabled : COPY.disabled, tone: review.sourceEnabled ? 'success' : 'muted' },
-    { label: COPY.replacement, tone: 'warn' },
+    ...(review.replacesSelection ? [{ label: COPY.replacement, tone: 'warn' } as const] : []),
     { label: COPY.conversion, tone: 'muted' },
     { label: COPY.history, tone: 'muted' },
   ];
@@ -108,7 +108,7 @@ export function MaskReuseWorkspace({ review, onClose, onMakeSelection, onAddMask
             <DialogChecklist facts={facts} label={COPY.consequences} />
             <DialogDetails summary={COPY.moreDetails}>
               <div className="space-y-2 leading-5">
-                <p>{COPY.replacementDetail}</p>
+                {review.replacesSelection ? <p>{COPY.replacementDetail}</p> : null}
                 <p>{COPY.conversionDetail}</p>
                 <p>{COPY.historyDetail}</p>
               </div>

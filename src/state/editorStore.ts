@@ -8224,7 +8224,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || !layer || !canReplaceBackground(source, layer, subject, color, target)) return false;
 
       const { backdrop, fill, layers } = planNewBackground(source, layer, color, layerName(source, BACKGROUND_REPLACEMENT_COPY.layer), target);
-      const after = replaceLayers(source, layers, layer.id);
+      // A mask made from the selection takes it, as in `addLayerMask`.
+      const taken = !layer.hasMask && subject === source.selection ? subject : null;
+      const replaced = replaceLayers(source, layers, layer.id);
+      const after = taken ? { ...replaced, selection: null } : replaced;
       if (!admitDocumentGrowthOrWarn(source, after)) return false;
       const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
       const chosen = layer.id === source.activeLayerId;
@@ -8258,6 +8261,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             throw error;
           }
           setDocumentFromCommand(after, undefined, afterSelected, afterTarget);
+          if (taken) set({ droppedSelection: { documentId: source.id, selection: taken } });
         },
         undo: () => {
           const bridge = get().resourceBridge;
