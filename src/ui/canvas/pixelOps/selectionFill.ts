@@ -107,6 +107,27 @@ function seenOnLayer(layer: Layer, region: RectShape, seen: SeenPixels): Readbac
 }
 
 /**
+ * The first pixel of each region row on the canvas and the one after the last, two numbers a row; null when the whole
+ * region is. A straightened photo lies turned on its canvas, so the canvas edge runs askew through the region.
+ */
+function canvasRows(layer: Layer, region: RectShape, canvas: Pick<Selection, 'width' | 'height'>): Int32Array | null {
+  const mapPoint = prepareSourceToDocumentPoint(layer);
+  const point = { x: 0, y: 0 };
+  const shown = (x: number, y: number): boolean => mapPoint(region.x + x + 0.5, region.y + y + 0.5, point)
+    && point.x >= 0 && point.y >= 0 && point.x < canvas.width && point.y < canvas.height;
+  const right = region.w - 1, bottom = region.h - 1;
+  if (shown(0, 0) && shown(right, 0) && shown(0, bottom) && shown(right, bottom)) return null;
+  const rows = new Int32Array(region.h * 2);
+  for (let y = 0; y < region.h; y += 1) {
+    let from = 0, to = region.w;
+    while (from < to && !shown(from, y)) from += 1;
+    while (to > from && !shown(to - 1, y)) to -= 1;
+    rows[y * 2] = from; rows[y * 2 + 1] = to;
+  }
+  return rows;
+}
+
+/**
  * Reads only the selection plus its surround from the layer and marks what each pixel is to the fill. Every pixel the
  * selection touches at all is filled, so nothing the person is removing is ever copied from; a feathered edge then
  * blends by its own strength in `applySelectionFill`.
@@ -138,8 +159,15 @@ export function prepareSelectionFill(
 
   const changed = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
   const margin = selectionFillMargin(kind, changed.w, changed.h);
-  const rx = Math.max(0, x0 - margin), ry = Math.max(0, y0 - margin);
-  const region = { x: rx, y: ry, w: Math.min(width, x1 + 1 + margin) - rx, h: Math.min(height, y1 + 1 + margin) - ry };
+  // A crop keeps what it cut away on the layer. Nobody sees it, so the fill does not take from it either.
+  const canvas = selectionSourceRect(layer, width, height, { x: 0, y: 0, w: selection.width, h: selection.height }, 0.5)
+    ?? { x: 0, y: 0, w: width, h: height };
+  const rx = Math.max(canvas.x, x0 - margin), ry = Math.max(canvas.y, y0 - margin);
+  const region = {
+    x: rx, y: ry,
+    w: Math.min(canvas.x + canvas.w, x1 + 1 + margin) - rx,
+    h: Math.min(canvas.y + canvas.h, y1 + 1 + margin) - ry,
+  };
   const original = regionPixels(source, region, width, height);
   if (!original) return { skip: { message: pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable), tone: 'error' } };
   // Every selected pixel lies in `changed`, inside the region just read.
@@ -163,11 +191,12 @@ export function prepareSelectionFill(
 
   const pixels = new Uint8ClampedArray((seen ?? original).data);
   const state = new Uint8Array(region.w * region.h);
+  const onCanvas = canvasRows(layer, region, selection);
   const mark = (least: number): number => {
     let known = 0;
-    for (let p = 0; p < state.length; p += 1) {
-      const alpha = pixels[p * 4 + 3]!;
-      state[p] = alpha >= least ? FILL_KNOWN : FILL_IGNORED;
+    for (let y = 0, p = 0; y < region.h; y += 1) for (let x = 0; x < region.w; x += 1, p += 1) {
+      const shown = !onCanvas || (x >= onCanvas[y * 2]! && x < onCanvas[y * 2 + 1]!);
+      state[p] = shown && pixels[p * 4 + 3]! >= least ? FILL_KNOWN : FILL_IGNORED;
     }
     for (let y = 0; y < changed.h; y += 1) for (let x = 0; x < changed.w; x += 1) {
       if (coverage[y * changed.w + x] === 0) continue;
