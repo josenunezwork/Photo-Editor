@@ -3,19 +3,23 @@ import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/
 import type { Document } from '@/model/Document';
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
-import { closerLooks, cutMask, cutPart, refineSkin, shrink, type SkinPhoto } from './skinArea';
+import { closerLooks, cutPart, refineSkin, shrink, type SkinPhoto } from './skinArea';
 
 /** Skin without a face shows a face's width in about this much of the root of its area. */
 const FACELESS = 0.6;
+/** Seen from close by, this share of what looks like skin must look very much like it: clay, wood and a pancake only just do. */
+const SURE = 0.85, SURE_SHARE = 0.4;
 
 let runtime: Promise<LocalSegmentationRuntime> | null = null;
 const people = () => runtime ??= import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime')
   .then((module) => new module.LocalSegmentationRuntime()).catch((error: unknown) => { runtime = null; throw error; });
 
-interface RoughSkin { readonly mask: Uint8Array | null; /** In this picture's pixels; null without a face. */ readonly face: number | null }
+interface RoughSkin { readonly mask: Uint8Array | null; /** In this picture's pixels; null without a face. */ readonly face: number | null; readonly sure: boolean }
 
 /** The side the people model works at. */
 const MODEL_SIDE = 256;
+
+const covered = (mask: Uint8Array | null): number => mask ? mask.reduce((sum, value) => sum + (value ? 1 : 0), 0) : 0;
 
 async function roughSkin(photo: SkinPhoto, document: Document): Promise<RoughSkin> {
   const model = await people();
@@ -23,11 +27,14 @@ async function roughSkin(photo: SkinPhoto, document: Document): Promise<RoughSki
   const little = shrink(photo, step);
   const { data: rgba, height, width } = little;
   const binding = { source: little, document, documentId: document.id, revision: document.revision, generation: 0, sourceDigest: await sha256Bytes(rgba), width, height };
-  const [skin] = await model.segmentSelectionSet({ binding, rgba, kinds: ['skin'] });
+  const look = async (threshold?: number) => {
+    const [skin] = await model.segmentSelectionSet({ binding, rgba, kinds: ['skin'], ...(threshold === undefined ? {} : { threshold }) });
+    return skin ? readLocalSegmentationSelectionCandidateAlpha8(skin.candidate) : null;
+  };
   const { face } = await model.segmentSubjectAndFace({ binding, rgba });
   let cells = 0;
   for (const value of face?.grid ?? []) if (value > 0.5) cells += 1;
-  const found = skin && readLocalSegmentationSelectionCandidateAlpha8(skin.candidate);
+  const found = await look();
   let mask: Uint8Array | null = null;
   if (found) {
     mask = new Uint8Array(photo.width * photo.height);
@@ -35,6 +42,7 @@ async function roughSkin(photo: SkinPhoto, document: Document): Promise<RoughSki
   }
   return {
     mask,
+    sure: found !== null && covered(await look(SURE)) >= covered(found) * SURE_SHARE,
     // A face is about as wide as the root of its area.
     face: face && cells ? Math.sqrt(cells) * photo.width / face.preprocess.resizedWidth : null,
   };
@@ -58,9 +66,10 @@ export async function findSkin(photo: SkinPhoto, document: Document): Promise<{ 
   const whole = await roughSkin(photo, document);
   const mask = whole.mask ?? await smallPeople(photo, document);
   if (!mask) return null;
-  const faceOf = ({ face, mask }: RoughSkin) => face ?? Math.sqrt(mask ? mask.reduce((sum, value) => sum + (value ? 1 : 0), 0) : 0) * FACELESS;
+  const faceOf = ({ face, mask }: RoughSkin) => face ?? Math.sqrt(covered(mask)) * FACELESS;
   const parts = closerLooks(mask, photo.width, photo.height);
   if (parts.length === 0) {
+    if (whole.mask && !whole.sure) return null;
     const face = faceOf({ ...whole, mask });
     const coverage = refineSkin(photo, mask, face);
     return coverage && { coverage, face };
@@ -70,10 +79,10 @@ export async function findSkin(photo: SkinPhoto, document: Document): Promise<{ 
   for (const part of parts) {
     const near = cutPart(photo, part);
     const closer = await roughSkin(near, document);
-    // Where the closer look sees nothing, what the first one saw stands.
-    const rough = { ...closer, mask: closer.mask ?? cutMask(mask, photo.width, part) };
-    const face = faceOf(rough);
-    const skin = refineSkin(near, rough.mask, face);
+    // Real skin shows better from close by; where it does not, the first look was mistaken.
+    if (!closer.mask || !closer.sure) continue;
+    const face = faceOf(closer);
+    const skin = refineSkin(near, closer.mask, face);
     if (!skin) continue;
     widest = Math.max(widest, face);
     for (let y = 0; y < part.height; y += 1) coverage.set(skin.subarray(y * part.width, (y + 1) * part.width), (part.y + y) * photo.width + part.x);
