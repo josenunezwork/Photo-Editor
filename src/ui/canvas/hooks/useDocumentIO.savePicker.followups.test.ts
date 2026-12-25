@@ -51,7 +51,7 @@ function handleOn(disk: Disk, name = 'shared.gimpshop', write?: () => Promise<vo
       return (other as { disk: unknown }).disk === disk;
     },
     queryPermission: async () => 'granted',
-    getFile: async () => { await read?.(); return new File([new Uint8Array(disk.bytes)], name); },
+    getFile: async () => { await read?.(); return new File([new Uint8Array(disk.bytes)], name, { lastModified: 1 }); },
     createWritable: async () => ({ write: async (bytes: ArrayBuffer) => { await write?.(); disk.bytes = [...new Uint8Array(bytes)]; }, close: async () => {}, abort: async () => {} }),
   } as unknown as FileSystemFileHandle;
 }
