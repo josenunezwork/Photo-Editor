@@ -30,7 +30,7 @@ import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { layerStackSummaryCopyMeta, layerStackStatusText } from '@/lib/layer/layerStackStatus';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
-import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
+import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import { openNewAdjustmentLayer } from '@/lib/shell/toneAdjustmentEntry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
@@ -51,7 +51,8 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { layerStyleMenuTargets, runLayerAdjustmentRow } from './layerAdjustmentRows';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
-import { hiddenTextLayerEditRefusalMessage, lockedTextLayerEditRefusalMessage, textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { lockRefusal } from '@/ui/canvas/lockRefusal';
+import { hiddenTextLayerEditRefusalMessage, textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { Dropdown, IconButton, SearchInput, Select, type SelectOption, Tooltip } from '@/ui/primitives';
 import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
@@ -66,7 +67,8 @@ import { LAYER_TOOL_REFUSABLE_CLASS, LayerToolButton, LayerToolDivider, LayerToo
 import { layerFindHiddenHeight, layerToolsHeight } from './layerPanelHeights';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
-import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
+import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerRowLockingAncestorName, layerTreeRowIndex } from './layerTreeIndex';
+import { rowLockPress } from './LayerRowLock';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { requestPutBehind } from '@/lib/shell/putBehindRequest';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
@@ -1354,7 +1356,8 @@ export function LayersPanel() {
     const current = useEditorStore.getState().document;
     const layer = findLayerById(current?.layers, layerId);
     if (!current || !layer) return;
-    if (layerHasLockedAncestry(current, layer)) actions?.showToast(lockedTextLayerEditRefusalMessage(layer.name, !layer.locked), 'info');
+    const lock = lockRefusal(current, layer);
+    if (lock) actions?.showToast(lock.message, 'refused', lock.action);
     else if (!layerHasVisibleAncestry(current, layer)) actions?.showToast(hiddenTextLayerEditRefusalMessage(layer.name), 'info');
     else if (!actions?.editActiveTextOnCanvas?.(current.id, layerId)) actions?.showToast(textPlacementCopy.finishCurrentEdit, 'info');
   };
@@ -1801,7 +1804,7 @@ export function LayersPanel() {
       setActiveEditTarget({ kind: 'mask', layerId: layer.id });
     },
     onToggleMaskEnabled: (layer: Layer, button: HTMLButtonElement) => runLayerRowAction(button, layer.id, 'mask-toggle', () => toggleLayerMaskEnabled(layer.id)),
-    onToggleLock: (layer: Layer, button: HTMLButtonElement) => runLayerRowAction(button, layer.id, layer.locked ? 'unlock' : 'lock', () => setLayerLocked(layer.id, !layer.locked, false)),
+    onToggleLock: (layer: Layer, button: HTMLButtonElement) => { const press = rowLockPress(layer.id); if (press) runLayerRowAction(button, layer.id, press.action, press.run); },
     onToggleMaskLinked: (layer: Layer) => { if (admitEdit()) useEditorStore.getState().toggleLayerMaskLinked(layer.id); },
     onToggleCollapse: (layer: Layer, all: boolean) => { if (all) setAllGroupsCollapsed(!layer.collapsed); else toggleGroupCollapsed(layer.id); },
     onEyePointerDown: (layer: Layer, event: ReactPointerEvent<HTMLButtonElement>) => startColumnSwipe('eye', layer.id, !layer.visible, event),
@@ -2011,6 +2014,7 @@ export function LayersPanel() {
                   active={layer.id === activeLayerId}
                   batchVisibilityCount={selected && selectionCount > 1 ? selectionCount : 0}
                   blockingGroupName={layer.visible ? blockingGroupName : null}
+                  lockedGroupName={layerRowLockingAncestorName(layerTreeIndex, layer.id)}
                   canDrag={!layerFilterActive}
                   clippingBaseName={layer.clipToBelow && document ? clippingBaseForLayer(document.layers, layer.id)?.name ?? null : null}
                   depth={layerRowDepth(layerTreeIndex, layer.id)}
