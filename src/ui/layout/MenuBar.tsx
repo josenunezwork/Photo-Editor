@@ -2407,6 +2407,7 @@ export function MenuBar() {
         format: target.format,
         ...(target.maxBytes !== undefined ? { maxBytes: target.maxBytes } : {}),
         ...(target.metadata ? { metadata: target.metadata } : {}),
+        ...(target.ppi !== undefined ? { ppi: target.ppi } : {}),
         quality: target.quality ?? submission.quality,
         scale: target.scale,
         ...(target.squareSize !== undefined ? { squareSize: target.squareSize } : {}),

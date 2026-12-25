@@ -46,7 +46,7 @@ export function ExportQuickPresetChips({ active, disabled, dimensions, fileSize,
       {chips.map((chip) => {
         const size = fileSize(chip.id);
         return <button
-          aria-pressed={active === chip.id} className={`${choiceCard(active === chip.id)} flex h-10 min-w-0 flex-col justify-center rounded px-2 text-left disabled:opacity-dim`}
+          aria-pressed={active === chip.id} className={`${choiceCard(active === chip.id)} flex h-10 min-w-0 flex-col justify-center rounded px-2 text-left disabled:opacity-dim ${chip.id === 'print' ? 'col-span-2' : ''}`}
           data-export-preset={chip.id} disabled={disabled} key={chip.id}
           onClick={() => onPick(chip.id)} title={chip.title} type="button"
         >
