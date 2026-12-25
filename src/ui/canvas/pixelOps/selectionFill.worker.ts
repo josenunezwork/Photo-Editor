@@ -15,13 +15,13 @@ scope.onmessage = async (event) => {
   try {
     const image = { width, height, data: new Uint8ClampedArray(pixels) };
     const roles = new Uint8Array(state);
-    const options = { seed: 1, onProgress: (fraction: number) => scope.postMessage({ kind: 'progress', fraction }) };
+    const native = await loadTextureFillWasm();
+    const options = { seed: 1, native, onProgress: (fraction: number) => scope.postMessage({ kind: 'progress', fraction }) };
     // A surround too thin to hold one clean patch still has colours to carry across.
     let filled: Uint8ClampedArray | null = null;
     if (kind === 'texture') {
-      const native = await loadTextureFillWasm();
       const plain = keepToPlainSurround(image, roles);
-      filled = (plain && fillTexture(image, plain, { ...options, native })) ?? fillTexture(image, roles, { ...options, native });
+      filled = (plain && fillTexture(image, plain, options)) ?? fillTexture(image, roles, options);
     }
     filled ??= fillSmooth(image, roles, options);
     if (!filled) { scope.postMessage({ kind: 'no-surround' }); return; }

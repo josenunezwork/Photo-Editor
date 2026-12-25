@@ -1,4 +1,5 @@
 import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
+import { photoNeutral } from '@/lib/color/photoNeutral';
 import type { Selection } from '@/model/Selection';
 
 /**
@@ -79,5 +80,6 @@ export function histogramFromPixels(pixels: Uint8Array, bins: number, weights: U
     );
   }
 
+  histogram.neutral = photoNeutral(pixels, weights);
   return histogram;
 }
