@@ -1,0 +1,407 @@
+import { squaredDistanceTransform } from './morphology';
+
+interface OutlinePhoto { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray }
+type Rgb = readonly [number, number, number];
+
+const HALF = 128;
+const SAMPLES = 96, GATHER = 6;
+const NOISE = 12;
+
+/** A colour counts as a side's own when this share of its samples hold it: a crumb already taken in is rarer. */
+const PRODUCT_SHARE = 0.08, BACKDROP_SHARE = 0.03;
+const distances = new Float64Array(SAMPLES), nearest = new Float64Array(SAMPLES);
+/** The distance that `share` of the first `count` values do not exceed (by insertion: only a few are kept). */
+function ranked(values: Float64Array, count: number, share: number): number {
+  const keep = Math.max(1, Math.ceil(count * share));
+  let held = 0;
+  for (let i = 0; i < count; i++) {
+    const v = values[i]!;
+    if (held === keep && v >= nearest[held - 1]!) continue;
+    let j = held < keep ? held++ : keep - 1;
+    while (j > 0 && nearest[j - 1]! > v) { nearest[j] = nearest[j - 1]!; j--; }
+    nearest[j] = v;
+  }
+  return nearest[held - 1]!;
+}
+
+const length = (x: number, y: number, z: number): number => Math.sqrt(x * x + y * y + z * z);
+
+/** A deep product pixel reads as backdrop past this; at MOST_MISREAD of them the reading is not used at all. */
+const MISREAD = 0.2, MOST_MISREAD = 0.12;
+
+/** How a colour reads against the samples of both sides: -1 backdrop to 1 product. */
+function compare(r: number, g: number, b: number, product: Float64Array, backdrop: Float64Array): number {
+  let count = 0;
+  for (let i = 0; i < product.length; i += 3) distances[count++] = length(product[i]! - r, product[i + 1]! - g, product[i + 2]! - b);
+  const toProduct = ranked(distances, count, PRODUCT_SHARE);
+  count = 0;
+  for (let i = 0; i < backdrop.length; i += 3) {
+    const br = backdrop[i]!, bg = backdrop[i + 1]!, bb = backdrop[i + 2]!;
+    // The backdrop in less light is still backdrop.
+    const lit = Math.max(0.5, Math.min(1.03, (br * r + bg * g + bb * b) / Math.max(1, br * br + bg * bg + bb * bb)));
+    distances[count++] = length(br * lit - r, bg * lit - g, bb * lit - b) + 8 * Math.max(0, 1 - lit);
+  }
+  const toBackdrop = ranked(distances, count, BACKDROP_SHARE), reading = (toBackdrop - toProduct) / (toBackdrop + toProduct + NOISE);
+  // A colour both sides hold (a grey print on a grey sheet) says nothing.
+  return reading * Math.min(1, Math.max(0, ((reading < 0 ? toProduct : toBackdrop) - 12) / 14));
+}
+
+interface OutlineReading {
+  readonly box: { x: number; y: number; width: number; height: number };
+  /** Per box pixel: how the photo reads near the outline, -1 backdrop to 1 product; 0 away from it or undecided. */
+  readonly evidence: Float32Array;
+  readonly inDepth: Float64Array; readonly outDepth: Float64Array;
+  readonly reach: number; readonly unit: number; readonly contour: number;
+}
+
+/** The old backdrop shows on the new background past this many levels; a white sheet on white leaves only its own soft shade. */
+const SHOWS = 20;
+
+function readOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb): OutlineReading | null {
+  const { width, height, rgba } = photo;
+  let left = width, right = -1, top = height, bottom = -1;
+  for (let y = 0; y < height; y++) for (let x = 0, i = y * width; x < width; x++, i++) if (alpha[i]! >= HALF) {
+    if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; bottom = y;
+  }
+  if (right < 0) return null;
+  const unit = Math.max(right - left + 1, bottom - top + 1) / 850, reach = Math.max(5, Math.ceil(8 * unit)), pad = reach + Math.ceil(18 * unit) + 4;
+  left = Math.max(0, left - pad); top = Math.max(0, top - pad); right = Math.min(width - 1, right + pad); bottom = Math.min(height - 1, bottom + pad);
+  const w = right - left + 1, h = bottom - top + 1, n = w * h;
+  const inside = new Uint8Array(n), outside = new Uint8Array(n);
+  let contour = 0;
+  for (let y = 0, k = 0; y < h; y++) for (let x = 0, i = (top + y) * width + left; x < w; x++, i++, k++) if (alpha[i]! >= HALF) inside[k] = 1; else outside[k] = 1;
+  for (let y = 0, k = 0; y < h; y++) for (let x = 0; x < w; x++, k++) { if (x + 1 < w && inside[k] !== inside[k + 1]) contour++; if (y + 1 < h && inside[k] !== inside[k + w]) contour++; }
+  const inDepth = squaredDistanceTransform(outside, w, h), outDepth = squaredDistanceTransform(inside, w, h);
+  for (let k = 0; k < n; k++) { inDepth[k] = Math.sqrt(inDepth[k]!); outDepth[k] = Math.sqrt(outDepth[k]!); }
+
+  const evidence = new Float32Array(n), tile = Math.max(8, Math.round(14 * unit)), far = reach + 14 * unit;
+  const colour = (k: number, c: number) => rgba[((top + Math.floor(k / w)) * width + left + k % w) * 4 + c]!;
+  /** Colours of the deepest pixels on one side near a tile: the side as it surely is, away from the edge in question. */
+  const gather = (tx: number, ty: number, depth: Float64Array, tiles: number): Float64Array => {
+    const x0 = Math.max(0, tx - tiles * tile), x1 = Math.min(w, tx + (tiles + 1) * tile), y0 = Math.max(0, ty - tiles * tile), y1 = Math.min(h, ty + (tiles + 1) * tile);
+    const step = Math.max(1, Math.floor(Math.sqrt((x1 - x0) * (y1 - y0) / 2500))), deep: number[] = [];
+    let most = 0;
+    for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) { const d = depth[y * w + x]!; if (d >= 2 && d <= far) most = Math.max(most, Math.min(d, reach)); }
+    for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) { const d = depth[y * w + x]!; if (d >= 2 && d <= far && d >= most * 0.75) deep.push(y * w + x); }
+    const out = new Float64Array(Math.min(SAMPLES, deep.length) * 3), stride = deep.length / Math.min(SAMPLES, deep.length || 1);
+    for (let s = 0; s * 3 < out.length; s++) for (let c = 0; c < 3; c++) out[s * 3 + c] = colour(deep[Math.floor(s * stride)]!, c);
+    return out;
+  };
+  for (let ty = 0; ty < h; ty += tile) for (let tx = 0; tx < w; tx += tile) {
+    let product: Float64Array | null = null, backdrop: Float64Array | null = null, shows = false, doubted = false;
+    const bottomRow = Math.min(h, ty + tile), rightColumn = Math.min(w, tx + tile);
+    for (let y = ty; y < bottomRow; y++) for (let x = tx; x < rightColumn; x++) {
+      const k = y * w + x;
+      if (inDepth[k]! > reach || outDepth[k]! > reach) continue;
+      if (!product || !backdrop) {
+        product = gather(tx, ty, inDepth, 6); backdrop = gather(tx, ty, outDepth, 2);
+        let seen = 0;
+        for (let i = 0; i < backdrop.length; i += 3) if (Math.max(Math.abs(backdrop[i]! - background[0]), Math.abs(backdrop[i + 1]! - background[1]), Math.abs(backdrop[i + 2]! - background[2])) >= SHOWS) seen++;
+        shows = seen * 2 >= backdrop.length / 3;
+      }
+      if (product.length < GATHER * 3 || backdrop.length < GATHER * 3 || !shows && inside[k]) continue;
+      const reading = compare(colour(k, 0), colour(k, 1), colour(k, 2), product, backdrop);
+      evidence[k] = reading > 0 || shows ? reading : 0;
+      if (evidence[k]! < 0 && inside[k]) doubted = true;
+    }
+    if (!doubted || !product || !backdrop) continue;
+    // The product's own deep pixels, read the same way: where some of them read as backdrop (a print's blended edges, a
+    // grey thread), such a reading at the edge proves nothing.
+    let misread = 0;
+    for (let i = 0; i < product.length; i += 3) if (compare(product[i]!, product[i + 1]!, product[i + 2]!, product, backdrop) < -MISREAD) misread++;
+    const trust = Math.max(0, 1 - misread / Math.max(1, product.length / 3 * MOST_MISREAD));
+    for (let y = ty; y < bottomRow; y++) for (let x = tx; x < rightColumn; x++) if (evidence[y * w + x]! < 0) evidence[y * w + x]! *= trust;
+  }
+  return { box: { x: left, y: top, width: w, height: h }, evidence, inDepth, outDepth, reach, unit, contour };
+}
+
+/** One 3x3 mean over the pixels the reading covers. */
+function even(field: Float32Array, w: number, h: number, covered: Uint8Array): Float32Array {
+  const out = new Float32Array(field.length);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const k = y * w + x;
+    if (!covered[k]) continue;
+    let sum = 0, count = 0;
+    for (let j = k - w; j <= k + w; j += w) for (let i = j - 1; i <= j + 1; i++) if (covered[i]) { sum += field[i]!; count++; }
+    out[k] = sum / count;
+  }
+  return out;
+}
+
+function judgeOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb) {
+  const read = readOutline(photo, alpha, background);
+  if (!read) return null;
+  const { box, reach, unit, inDepth, outDepth, contour } = read, { width: w, height: h } = box;
+  const covered = new Uint8Array(w * h);
+  for (let k = 0; k < covered.length; k++) covered[k] = inDepth[k]! <= reach && outDepth[k]! <= reach ? 1 : 0;
+  let score = read.evidence;
+  for (let pass = 0; pass < Math.max(1, Math.round(1.5 * unit)); pass++) score = even(score, w, h, covered);
+  const fault = new Int8Array(w * h);
+  let tookIn = 0, leftOut = 0;
+  for (let k = 0; k < fault.length; k++) {
+    if (!covered[k] || Math.abs(score[k]!) <= 0.3) continue;
+    const p = ((box.y + Math.floor(k / w)) * photo.width + box.x + k % w) * 4;
+    const seen = Math.max(Math.abs(photo.rgba[p]! - background[0]), Math.abs(photo.rgba[p + 1]! - background[1]), Math.abs(photo.rgba[p + 2]! - background[2]));
+    if (seen < SHOWS) continue;
+    if (inDepth[k]! > 1.2 && score[k]! < -0.3) { fault[k] = -1; tookIn++; }
+    if (outDepth[k]! > 1.2 && score[k]! > 0.3) { fault[k] = 1; leftOut++; }
+  }
+  const { label, move } = changesFor(photo, read, score, fault);
+  let sureIn = 0, sureOut = 0;
+  for (let k = 0; k < fault.length; k++) if (move[k] && fault[k]) { if (label[k]) sureIn++; else sureOut++; }
+  const per = 1 / contour / unit;
+  return { read, label, move, tookIn: tookIn * per, leftOut: leftOut * per, sureIn: sureIn * per, sureOut: sureOut * per };
+}
+
+const CHANGE = 0.12;
+
+/** Levels the photo must step by where a mended outline runs, and how much more than where the old one ran. */
+const LEAST_STEP = 16, STEP_GAIN = 1.4;
+
+/**
+ * Takes back every change the photo does not bear out. Backdrop the outline took in goes on outside it without a step and
+ * steps where the product starts; a grey print at the edge of a cloth on a grey sheet does neither. Asked piece by piece,
+ * a piece being the joined changes within one tile.
+ */
+function dropUnsupported(photo: OutlinePhoto, box: OutlineReading['box'], label: Uint8Array, move: Uint8Array, tile: number): void {
+  const { width: w, height: h } = box, piece = new Int32Array(w * h), stack: number[] = [];
+  const colour = (x: number, y: number, c: number) => photo.rgba[((box.y + Math.max(0, Math.min(h - 1, y))) * photo.width + box.x + Math.max(0, Math.min(w - 1, x))) * 4 + c]!;
+  const step = (x: number, y: number, dx: number, dy: number) => {
+    let most = 0;
+    for (let c = 0; c < 3; c++) most = Math.max(most, Math.abs(colour(x - dx, y - dy, c) - colour(x + 3 * dx, y + 3 * dy, c)));
+    return most;
+  };
+  for (let start = 0, id = 0; start < move.length; start++) {
+    if (!move[start] || piece[start]) continue;
+    const members: number[] = [], tx = Math.floor(start % w / tile), ty = Math.floor(Math.floor(start / w) / tile), was = label[start]!;
+    let oldSum = 0, oldCount = 0, newSum = 0, newCount = 0;
+    piece[start] = ++id; stack.push(start);
+    while (stack.length) {
+      const k = stack.pop()!, x = k % w, y = (k - x) / w;
+      members.push(k);
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        const nx = x + dx, ny = y + dy, j = ny * w + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        if (move[j] && label[j] === was) {
+          if (!piece[j] && Math.floor(nx / tile) === tx && Math.floor(ny / tile) === ty) { piece[j] = id; stack.push(j); }
+        } else if (label[j] === was) { newSum += step(x, y, dx, dy); newCount++; } else { oldSum += step(x, y, dx, dy); oldCount++; }
+      }
+    }
+    const before = oldCount ? oldSum / oldCount : 0, after = newCount ? newSum / newCount : 0;
+    if (!oldCount || after < LEAST_STEP || after < STEP_GAIN * before) for (const k of members) move[k] = 0;
+  }
+}
+
+/** Every fault with the weaker pixels beside it that read the same way, less what the photo does not bear out. */
+function changesFor(photo: OutlinePhoto, { box, inDepth, outDepth, reach, unit }: OutlineReading, score: Float32Array, fault: Int8Array) {
+  const { width: w, height: h } = box, n = w * h, label = new Uint8Array(n), move = new Uint8Array(n), stack: number[] = [];
+  for (let k = 0; k < n; k++) { label[k] = inDepth[k]! > 0 ? 1 : 0; if (fault[k]) { move[k] = 1; stack.push(k); } }
+  while (stack.length) {
+    const k = stack.pop()!, x = k % w, was = label[k]!;
+    for (const j of [x > 0 ? k - 1 : -1, x + 1 < w ? k + 1 : -1, k - w, k + w]) {
+      if (j < 0 || j >= n || move[j] || label[j] !== was || inDepth[j]! > reach || outDepth[j]! > reach) continue;
+      if (was ? score[j]! < -CHANGE : score[j]! > CHANGE) { move[j] = 1; stack.push(j); }
+    }
+  }
+  dropUnsupported(photo, box, label, move, Math.max(8, Math.round(14 * unit)));
+  return { label, move };
+}
+
+/** A piece this small (share of the product), most of its rim beside changes, stood in the middle of what went. */
+const LOOSE_PIECE = 0.01, LOOSE_RIM = 0.6;
+
+/** Drops pieces the changes cut loose, or left hanging by a corner; false when a real part of the product would go. */
+function dropLoosePieces(label: Uint8Array, next: Uint8Array, w: number): boolean {
+  const n = next.length, piece = new Int32Array(n), stack: number[] = [], pieces: { members: number[]; rim: number; changed: number }[] = [];
+  const beside = (k: number) => { const x = k % w; return [x > 0 ? k - 1 : -1, x + 1 < w ? k + 1 : -1, k - w, k + w].filter(j => j >= 0 && j < n); };
+  const core = next.map((value, k) => value && beside(k).every(j => next[j]) ? 1 : 0);
+  let main = 0;
+  for (let start = 0; start < n; start++) {
+    if (!core[start] || piece[start]) continue;
+    const members: number[] = [];
+    let rim = 0, changed = 0;
+    piece[start] = pieces.length + 1; stack.push(start);
+    while (stack.length) {
+      const k = stack.pop()!;
+      members.push(k);
+      for (const j of beside(k)) {
+        if (core[j]) { if (!piece[j]) { piece[j] = piece[k]!; stack.push(j); } continue; }
+        // `j` is the piece's own rim; what lies past it tells whether the change made that rim.
+        rim++;
+        if (beside(j).some(i => !next[i] && label[i])) changed++;
+      }
+    }
+    pieces.push({ members, rim, changed });
+    main = Math.max(main, members.length);
+  }
+  for (const { members, rim, changed } of pieces) {
+    if (members.length === main || changed < rim * LOOSE_RIM) continue;
+    if (members.length > main * LOOSE_PIECE) return false;
+    for (const k of members) { next[k] = 0; for (const j of beside(k)) if (!core[j]) next[j] = 0; }
+  }
+  // Crumbs too thin to have a core of their own, left where a change was.
+  const seen = new Uint8Array(n);
+  for (let start = 0; start < n; start++) {
+    if (!next[start] || seen[start]) continue;
+    const members: number[] = [];
+    let changed = false;
+    seen[start] = 1; stack.push(start);
+    while (stack.length) {
+      const k = stack.pop()!;
+      members.push(k);
+      for (const j of beside(k)) if (next[j]) { if (!seen[j]) { seen[j] = 1; stack.push(j); } } else if (label[j]) changed = true;
+    }
+    if (changed && members.length < main * LOOSE_PIECE / 10) for (const k of members) next[k] = 0;
+  }
+  return true;
+}
+
+/** How far the old edge's soft fringe reaches past it, on the working grid. */
+const FRINGE = 4;
+
+/** One round: the changes are made and the new edge is drawn one pixel soft. Null when they would take the product apart. */
+function mendOnce(photo: OutlinePhoto, alpha: Uint8Array, { read: { box }, label, move }: NonNullable<ReturnType<typeof judgeOutline>>): Uint8Array | null {
+  const { width: w, height: h } = box, next = label.map((value, k) => move[k] ? 1 - value : value);
+  if (!dropLoosePieces(label, next, w)) return null;
+  const out = alpha.slice(), at = (x: number, y: number) => (box.y + y) * photo.width + box.x + x;
+  // Beside a change the edge is redrawn; the old edge's own soft fringe goes with the patch it belonged to.
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (next[y * w + x] || !label[y * w + x]) continue;
+    for (let ny = Math.max(0, y - FRINGE); ny <= Math.min(h - 1, y + FRINGE); ny++) for (let nx = Math.max(0, x - FRINGE); nx <= Math.min(w - 1, x + FRINGE); nx++) {
+      if (label[ny * w + nx] || out[at(nx, ny)] === 0) continue;
+      let held = false;
+      for (let my = Math.max(0, ny - 2); my <= Math.min(h - 1, ny + 2); my++) for (let mx = Math.max(0, nx - 2); mx <= Math.min(w - 1, nx + 2); mx++) if (next[my * w + mx]) held = true;
+      if (!held) out[at(nx, ny)] = 0;
+    }
+  }
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const k = y * w + x;
+    let near = false, sum = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const i = k + dy * w + dx;
+      if (next[i] !== label[i]) near = true;
+      if (next[i]) sum += (dx ? 1 : 2) * (dy ? 1 : 2);
+    }
+    if (near) out[at(x, y)] = Math.round(255 * sum / 16);
+  }
+  return out;
+}
+
+/** A hole up to this many working pixels is a pinhole; it is filled when it is this near, in levels, to the product round it. */
+const PINHOLE = 9, PINHOLE_LEVELS = 24;
+/** Fewer pinholes than this are glints or real holes. Accepted outlines had at most 3, speckled ones 6 to 100. */
+const SPECKLED = 6;
+
+/**
+ * Fills the pinholes a cut leaves in a product that shares colours with its backdrop (a grey knit on a grey sheet): the
+ * photo shows product there, in the product's own colour. A hole that shows something else stays. Null when nothing is filled.
+ */
+function fillPinholes({ width: w, height: h, rgba }: OutlinePhoto, alpha: Uint8Array, background: Rgb): Uint8Array | null {
+  const seen = new Uint8Array(w * h), stack: number[] = [];
+  const pinholes: number[][] = [];
+  for (let start = 0; start < seen.length; start++) {
+    if (seen[start] || alpha[start]! >= HALF) continue;
+    const hole: number[] = [], rim = new Set<number>();
+    let open = false;
+    seen[start] = 1; stack.push(start);
+    while (stack.length) {
+      const k = stack.pop()!, x = k % w, y = (k - x) / w;
+      if (hole.length <= PINHOLE) hole.push(k);
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { open = true; continue; }
+      for (const j of [k - 1, k + 1, k - w, k + w]) {
+        if (alpha[j]! >= HALF) { if (hole.length <= PINHOLE) rim.add(j); } else if (!seen[j]) { seen[j] = 1; stack.push(j); }
+      }
+    }
+    if (open || hole.length > PINHOLE) continue;
+    const mean = (pixels: Iterable<number>, c: number) => { let sum = 0, count = 0; for (const k of pixels) { sum += rgba[k * 4 + c]!; count++; } return sum / count; };
+    const most = (other: (c: number) => number) => Math.max(...[0, 1, 2].map(c => Math.abs(mean(hole, c) - other(c))));
+    if (most(c => mean(rim, c)) > PINHOLE_LEVELS || most(c => background[c]!) < SHOWS) continue;
+    pinholes.push([...hole, ...rim]);
+  }
+  if (pinholes.length < SPECKLED) return null;
+  const out = alpha.slice();
+  for (const pixels of pinholes) for (const k of pixels) out[k] = 255;
+  return out;
+}
+
+/** The subject's longer side on the working grid, at most about twice this. */
+const WORKING_SIDE = 850;
+
+/** The part of the photo the subject stands on, block-averaged by a whole number, so one photo always reduces to the same bytes. */
+function reduce(photo: OutlinePhoto, alpha: Uint8Array): { small: OutlinePhoto; smallAlpha: Uint8Array; x0: number; y0: number; by: number } | null {
+  const { width, height, rgba } = photo;
+  let left = width, right = -1, top = height, bottom = -1;
+  for (let y = 0; y < height; y++) for (let x = 0, i = y * width; x < width; x++, i++) if (alpha[i]! >= HALF) {
+    if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; bottom = y;
+  }
+  if (right < 0) return null;
+  const side = Math.max(right - left, bottom - top) + 1, by = Math.max(1, Math.floor(side / WORKING_SIDE)), pad = Math.ceil(side * 0.05) + 8;
+  const x0 = Math.max(0, left - pad), y0 = Math.max(0, top - pad);
+  const w = Math.floor((Math.min(width, right + 1 + pad) - x0) / by), h = Math.floor((Math.min(height, bottom + 1 + pad) - y0) / by);
+  const out = new Uint8Array(w * h * 4), outAlpha = new Uint8Array(w * h), area = by * by;
+  for (let y = 0, k = 0; y < h; y++) for (let x = 0; x < w; x++, k++) {
+    let r = 0, g = 0, b = 0, a = 0;
+    for (let sy = 0; sy < by; sy++) for (let sx = 0, i = (y0 + y * by + sy) * width + x0 + x * by; sx < by; sx++, i++) {
+      r += rgba[i * 4]!; g += rgba[i * 4 + 1]!; b += rgba[i * 4 + 2]!; a += alpha[i]!;
+    }
+    out[k * 4] = Math.round(r / area); out[k * 4 + 1] = Math.round(g / area); out[k * 4 + 2] = Math.round(b / area); out[k * 4 + 3] = 255;
+    outAlpha[k] = Math.round(a / area);
+  }
+  return { small: { width: w, height: h, rgba: out }, smallAlpha: outAlpha, x0, y0, by };
+}
+
+/** Faults, in units of the outline's own length by a 1/850 of the product, from which it is mended; a round must take off a third. */
+const MENDS = 0.004, GAIN = 0.67;
+/** Faults left after the mend past which nobody should release it unseen: old backdrop inside, and what the photo's own steps bear out. */
+const HOLDS = 0.04, HOLDS_SURE = 0.012, HOLDS_CUT = 0.02;
+/** An outline this wrong before the mend is held with the mended picture: what stays wrong in it (a gap closed over, a bitten strap) is past this reading. */
+const FAR_OFF = 0.2;
+
+/** Share of the left-out product that may still be missing for what came back to stand. */
+const PATCHY = 0.3;
+
+type Judged = NonNullable<ReturnType<typeof judgeOutline>>;
+function mendRounds(photo: OutlinePhoto, alpha: Uint8Array, before: Judged, background: Rgb, rounds: number, giveBack: boolean) {
+  let mended = alpha, judged = before;
+  const sure = (j: Judged) => j.sureIn + (giveBack ? j.sureOut : 0), all = (j: Judged) => j.tookIn + (giveBack ? j.leftOut : 0);
+  for (let round = 0; round < rounds && sure(judged) > MENDS; round++) {
+    const { label } = judged, move = giveBack ? judged.move : judged.move.map((on, k) => on && label[k] ? 1 : 0);
+    const next = mendOnce(photo, mended, { ...judged, move }), again = next && judgeOutline(photo, next, background);
+    if (!next || !again || sure(again) > sure(judged) * GAIN || all(again) > all(judged)) break;
+    mended = next; judged = again;
+  }
+  return { mended, judged };
+}
+
+/**
+ * The outline where the photo's own edge runs. Each side of an outline is read by the colours deep on that side near the
+ * same spot: a pixel inside that has the old backdrop's colour was taken in with it, a pixel outside that has the
+ * product's was left out. Such a piece changes sides only when the photo steps where the new edge would run and not where
+ * the old one ran, and nothing else moves. Backdrop the colour of the new background shows nothing and is left alone.
+ *
+ * `held` names why nobody should release what is left. A right outline comes back as the same array.
+ */
+export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, rounds = 3) {
+  const grid = reduce(photo, alpha);
+  if (!grid) return null;
+  const { small, smallAlpha, x0, y0, by } = grid, { width: w, height: h } = small, whole = fillPinholes(small, smallAlpha, background) ?? smallAlpha;
+  const before = judgeOutline(small, whole, background);
+  if (!before) return null;
+  let { mended, judged } = mendRounds(small, whole, before, background, rounds, true);
+  // Product given back in patches leaves bumps: all but a little of it comes back, or that side of the outline stays as it was.
+  if (before.sureOut > 0 && judged.leftOut > before.leftOut * PATCHY) ({ mended, judged } = mendRounds(small, whole, before, background, rounds, false));
+  const held = judged.tookIn > HOLDS || judged.sureIn > HOLDS_SURE || before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : judged.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
+  if (mended === smallAlpha) return { mask: alpha, before, after: judged, held };
+  // Only the change goes back to full size: where nothing changed the outline keeps its own values.
+  const mask = alpha.slice(), delta = (x: number, y: number) => x < 0 || y < 0 || x >= w || y >= h ? 0 : mended[y * w + x]! - smallAlpha[y * w + x]!;
+  for (let y = 0; y < h * by; y++) for (let x = 0; x < w * by; x++) {
+    const fx = (x + 0.5) / by - 0.5, fy = (y + 0.5) / by - 0.5, cx = Math.floor(fx), cy = Math.floor(fy);
+    const a = delta(cx, cy), b = delta(cx + 1, cy), c = delta(cx, cy + 1), d = delta(cx + 1, cy + 1);
+    if (!a && !b && !c && !d) continue;
+    const u = fx - cx, v = fy - cy, i = (y0 + y) * photo.width + x0 + x, change = (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+    // Where the mended grid is wholly clear or wholly product around a change, so is the full size: no trace of the old edge stays.
+    const all = [[cx, cy], [cx + 1, cy], [cx, cy + 1], [cx + 1, cy + 1]].map(([px, py]) => px! < 0 || py! < 0 || px! >= w || py! >= h ? 0 : mended[py! * w + px!]!);
+    mask[i] = Math.max(...all) === 0 ? 0 : Math.min(...all) === 255 ? 255 : Math.max(0, Math.min(255, Math.round(alpha[i]! + change)));
+  }
+  return { mask, before, after: judged, held };
+}
