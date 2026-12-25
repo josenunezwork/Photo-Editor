@@ -235,6 +235,16 @@ export function movePressAt(
 export function moveSelectionIds(target: Layer, selectedLayerIds: readonly string[] | undefined): readonly string[] | undefined {
   return selectedLayerIds && selectedLayerIds.length > 1 && selectedLayerIds.includes(target.id) ? selectedLayerIds : undefined;
 }
+/** The one a click means when several layers are picked, found as if none were. A drag from there still moves them all. */
+export function clickedOneOfSeveral(
+  document: EditorDocument,
+  point: LocalPoint,
+  mode: 'off' | 'layer' | 'group',
+  selectedLayerIds: readonly string[],
+  zoom: number,
+): Layer | null {
+  return selectedLayerIds.length > 1 ? movePressAt({ ...document, activeLayerId: null }, point, mode, [], zoom).target : null;
+}
 /** Whether a move carries only this layer's mask: the mask is being edited, and is not linked to its layer. */
 function movesMaskAlone(target: Layer, maskTargetId: string | undefined): boolean {
   return target.id === maskTargetId && target.hasMask && !target.maskLinked;

@@ -171,6 +171,20 @@ describe('Move tool with several layers selected', () => {
     expect(offsetOf('c')).toEqual({ x: 205, y: 200 });
     expect(undoLabels()).toEqual(['Move layer']);
   });
+
+  it('keeps only the layer a click lands on, so Delete takes that one', () => {
+    const { canvas } = open([raster('a', 10, 10), raster('b', 100, 100), raster('c', 200, 200)], ['a', 'b'], 'a');
+    const click = (init: MouseEventInit = {}) => {
+      pointer(canvas, 'pointerdown', { x: 110, y: 110 }, init);
+      pointer(canvas, 'pointerup', { x: 110, y: 110 }, init);
+    };
+
+    click({ shiftKey: true });
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(['a', 'b']);
+    click();
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(['b']);
+    expect(undoLabels()).toEqual([]);
+  });
 });
 
 describe('Move tool guide snapping by the visible box', () => {

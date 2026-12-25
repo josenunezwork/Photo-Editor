@@ -213,6 +213,7 @@ import {
   aspectRatioPresetValue,
   cancelledCropDragRect,
   isZoomClick,
+  clickedOneOfSeveral,
   lassoPressIsClick,
   pressMovesSelection,
   selectionMoveDelta,
@@ -6765,6 +6766,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           else commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move', editTarget?.kind === 'mask' ? editTarget.layerId : undefined), move.before,
             withCarriedSelection(move.before, ownedAfter, move.offsets, move.marks?.delta ?? { x: 0, y: 0 }));
         }
+      } else if (!move.marks && !move.copies && !event.shiftKey && !event.ctrlKey) {
+        const { activeEditTarget: edited, selectedLayerIds: several, setActiveLayer } = useEditorStore.getState();
+        const one = edited?.kind === 'mask' ? null
+          : clickedOneOfSeveral(move.before, move.start, autoSelectAtPress(toolOptions.moveAutoSelect, event), several, viewport.zoom);
+        if (one) setActiveLayer(one.id);
       }
     }
 
