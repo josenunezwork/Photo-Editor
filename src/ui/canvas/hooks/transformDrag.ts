@@ -7,6 +7,7 @@ import { layerContentSize, layerWithContentCorners } from '@/lib/layer/layerCont
 import { mapBetweenFrames, mapPoint, mappedLayer } from '@/lib/layer/layerSetTransform';
 import { guideSnapLines, heldSnapGaps, heldSnapLines, nearestPull, nearestSnapShift, type SnapAxis, type SnapGap, type SnapLine } from '@/lib/layer/layerSnapLines';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
+import { frameShapesOf } from '@/lib/vector/rectCorners';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import { layerSourceSize, type Layer } from '@/model/Layer';
@@ -171,11 +172,14 @@ function scaleStep(draft: TransformInteraction, raw: LocalPoint, keys: Transform
       corners = scaled(pulls.reduce((delta, { axis, pull }) => ({ ...delta, [axis]: landedOn(free, axis, edgeOf(free, axis) + pull!)[axis] }), raw));
     }
   }
-  // Words and shapes are drawn again at their new size, so only pixels need whole-pixel sides to stay crisp.
-  if (layer && !layer.text && !layer.vector) {
+  // Words and shapes are drawn again at their new size, so only pixels need whole-pixel sides to stay crisp, and frames
+  // for their line. A frame's side that nobody pulls stays where it was drawn.
+  const frame = Boolean(layer?.vector && frameShapesOf(layer.vector));
+  if (layer && !layer.text && (!layer.vector || frame)) {
     const at = boundsOf(corners);
-    const x0 = Math.round(at.x), y0 = Math.round(at.y);
-    const x1 = Math.max(x0 + 1, Math.round(at.x + at.w)), y1 = Math.max(y0 + 1, Math.round(at.y + at.h));
+    const whole = (now: number, was: number) => (frame && Math.abs(now - was) < SLACK ? was : Math.round(now));
+    const x0 = whole(at.x, box.x), y0 = whole(at.y, box.y);
+    const x1 = Math.max(x0 + 1, whole(at.x + at.w, box.x + box.w)), y1 = Math.max(y0 + 1, whole(at.y + at.h, box.y + box.h));
     corners = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
   }
   const at = boundsOf(corners);
