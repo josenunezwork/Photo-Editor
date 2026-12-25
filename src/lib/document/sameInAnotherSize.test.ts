@@ -61,6 +61,15 @@ describe('the same picture in another size', () => {
     expect(button!.y + button!.h - headline!.y).toBeGreaterThan(0.7 * height);
   });
 
+  it.each([[380, 380], [410, 410], [200, 500]])('leaves room between a band of %i at the top and one of %i at the foot in a wide canvas', (head, foot) => {
+    const strip = (name: string, y: number, height: number) => ({ ...part(name, 0, y, 1000, height), sourceSize: { w: 1, h: 1 } });
+    const sheet = { ...createBlankDocument(1000, 1000, 'Sheet'), layers: [part('ground', 0, 0, 1000, 1000), strip('head', 0, head), strip('foot', 1000 - foot, foot), part('words', 100, head + 20, 700, 960 - head - foot)] };
+    const { box, plan } = inSize(1600, 600, 'cover', sheet);
+    expect(plan.maps.get('words')!.a).toBeGreaterThan(0.6 * 0.5);
+    expect(box.words!.y).toBeGreaterThan(box.head!.h);
+    expect(box.words!.y + box.words!.h).toBeLessThan(box.foot!.y);
+  });
+
   it('changes nothing but the size in a canvas of the same shape', () => {
     const { box } = inSize(3200, 1200);
     for (const layer of banner().layers) {
