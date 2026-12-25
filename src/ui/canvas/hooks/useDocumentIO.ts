@@ -18,7 +18,7 @@ import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { lastCopiedLayers } from '@/state/copiedLayers';
-import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
+import { centredPlacement, copiedAiMade, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
@@ -790,6 +790,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const placement = 'size' in covering ? covering : placed(svg?.size ?? layer.size);
       const unmasked: Layer = {
         ...layer,
+        ...(options.pasted ? copiedAiMade(layer.size) : {}),
         ...(frame ? { clipToBelow: true } : {}),
         parentId: frame ? frame.parentId : parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,

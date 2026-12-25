@@ -16,7 +16,7 @@ import {
 import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
-import { exportAiMark } from '@/lib/export/aiMark';
+import { aiMadeInExport, exportAiMark } from '@/lib/export/aiMark';
 import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import { exportedNames, exportSizeTag, freeExportName, rememberExportedName } from '@/lib/export/exportedNames';
 import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
@@ -491,7 +491,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         const blob = await encodePixelsToBlob(copied.pixels, { format: 'png', scale }, true);
         return {
           blob,
-          region: scale === 1 ? copiedRegionOf(currentDocument, copied.region) : null,
+          region: scale === 1 ? copiedRegionOf(currentDocument, copied.region, aiMadeInExport(currentDocument, scope)) : null,
           kept: held && keptForPaste({ ...held, picture: blob }),
           message: held ? CLIPBOARD_COPY_IMAGE_COPY.layersCopied(held.what) : scope === 'active-layer' ? CLIPBOARD_COPY_IMAGE_COPY.layerCopied
             : clipboardImageSuccessMessage(scope === 'selection' ? 'copy-selection' : 'copy-image', scale),

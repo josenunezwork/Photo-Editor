@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { createDocument } from '@/model/Document';
+import { createRasterLayer, type Layer } from '@/model/Layer';
+
+import { chooseAiMark, exportAiMark } from './aiMark';
 import {
   embedJpegExportMetadata,
   embedJpegPixelDensity,
@@ -424,5 +428,20 @@ describe('the AI mark', () => {
       expect(alone, format).toContain('compositeWithTrainedAlgorithmicMedia');
     }
     expect(await text({ format: 'bmp', metadata: undefined })).not.toContain('digitalsourcetype');
+  });
+
+  it('follows the layers the picture shows, and the switch', () => {
+    const layer = (id: string, options: Partial<Parameters<typeof createRasterLayer>[0]> = {}) => createRasterLayer({ id, name: id, width: 2, height: 1, ...options });
+    const picture = (...layers: Layer[]) => createDocument({ name: 'Shelf', width: 2, height: 1, layers });
+    const photo = layer('photo'), painted = layer('painted', { aiMade: 'part' }), made = layer('made', { aiMade: 'all' });
+    expect(exportAiMark(picture(photo))).toBeUndefined();
+    expect(exportAiMark(picture(photo, painted))).toBe('part');
+    expect(exportAiMark(picture(photo, made))).toBe('part');
+    expect(exportAiMark(picture(made))).toBe('all');
+    expect(exportAiMark(picture(photo, { ...painted, visible: false }))).toBeUndefined();
+    expect(exportAiMark({ ...picture(photo, painted), activeLayerId: 'photo' }, 'active-layer')).toBeUndefined();
+    expect(exportAiMark({ ...picture(photo, made), activeLayerId: 'made' }, 'active-layer')).toBe('all');
+    chooseAiMark(false);
+    try { expect(exportAiMark(picture(photo, painted))).toBeUndefined(); } finally { chooseAiMark(true); }
   });
 });
