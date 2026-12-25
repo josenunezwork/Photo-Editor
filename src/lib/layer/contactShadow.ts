@@ -29,11 +29,14 @@ export function measureContactShadow(layer: Layer, pixels: Sample, mask: Sample 
     !main || candidate.pixels > main.pixels ? candidate : main, null);
   if (!largest || largest.pixels < 4) return null;
 
+  // A backrest or a lid can be cut loose from the rest: what stands over or under the main part belongs to it.
+  const parts = new Set(components.filter(({ box, pixels: size }) => size >= largest.pixels * 0.02
+    && box.x < largest.box.x + largest.box.width && box.x + box.width > largest.box.x).map(({ id }) => id));
   const footprint: { x: number; y: number }[] = [];
   let top = canvas.height, bottom = 0;
-  for (let y = largest.box.y; y < largest.box.y + largest.box.height; y++) {
-    for (let x = largest.box.x; x < largest.box.x + largest.box.width; x++) {
-      if (labels[y * width + x] !== largest.id) continue;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!parts.has(labels[y * width + x]!)) continue;
       const point = trySourceToDocumentPoint(layer, {
         x: (x + 0.5) * layer.sourceSize.w / width,
         y: (y + 0.5) * layer.sourceSize.h / height,
@@ -46,6 +49,8 @@ export function measureContactShadow(layer: Layer, pixels: Sample, mask: Sample 
   }
   const subjectHeight = bottom - top;
   if (subjectHeight <= 0 || bottom >= canvas.height - 2) return null;
+  // The floor lies below the eye. What ends this high hangs, or is fixed to the wall.
+  if (bottom < canvas.height * HIGHEST_FLOOR) return null;
   const floorBand = Math.max(2, subjectHeight * 0.08);
   const feet = findFeet(footprint, subjectHeight, bottom);
   const back = Math.min(...feet.map((foot) => foot.y));
@@ -58,24 +63,64 @@ export function measureContactShadow(layer: Layer, pixels: Sample, mask: Sample 
     const poolH = Math.min(poolW * 0.6, (bottom - back) * 1.3 + subjectHeight * 0.03);
     return {
       rect: { x: (footLeft + footRight - poolW) / 2, y: (back + bottom - poolH) / 2, w: poolW, h: poolH },
-      blur: Math.min(300, Math.max(0.7, poolH * 0.16)),
+      blur: Math.min(300, Math.max(0.7, poolH * 0.2)),
     };
   }
-  let left = canvas.width, right = 0;
-  for (const point of footprint) {
-    if (point.y < bottom - floorBand) continue;
-    left = Math.min(left, point.x);
-    right = Math.max(right, point.x);
-  }
-  const w = Math.max(4, (right - left) * 1.12);
-  const h = Math.max(2, Math.min(w * 0.18, subjectHeight * 0.055));
+  const base = findBase(footprint, bottom);
+  const w = Math.max(4, (base.right.x - base.left.x) * 1.08);
+  const thickness = Math.max(2, Math.min(w * 0.18, subjectHeight * 0.055));
+  // Seen at an angle, the base runs up from its nearest corner to one at either side. Its middle is halfway between
+  // those two, so the pool reaches all three, and the far part of it lies hidden behind the subject.
+  const middle = (base.left.y + base.right.y) / 2;
+  const h = Math.min(w * 0.6, 2 * (bottom - middle) + thickness);
   return {
-    rect: { x: (left + right - w) / 2, y: bottom - h * 0.35, w, h },
-    blur: Math.min(300, Math.max(0.7, h * 0.45)),
+    rect: { x: (base.left.x + base.right.x - w) / 2, y: middle - h / 2, w, h },
+    blur: Math.min(300, Math.max(0.7, thickness * 0.4)),
   };
 }
 
+/** No floor reaches higher than this share of the photo's height, unless it is seen from right above. */
+const HIGHEST_FLOOR = 0.4;
+/** A base seen at an angle runs no steeper than this; what does is a stem, a leg's side or a handle. */
+const STEEPEST_BASE = 0.6;
 const FOOT_COLUMNS = 96;
+
+type Spot = { readonly x: number; readonly y: number };
+
+/** The lowest point in each column, from left to right. */
+function lowerOutline(footprint: readonly Spot[]): Spot[] {
+  let minX = Infinity, maxX = -Infinity;
+  for (const point of footprint) { minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x); }
+  const step = Math.max(1e-6, (maxX - minX) / FOOT_COLUMNS);
+  const lowest: (Spot | undefined)[] = [];
+  for (const point of footprint) {
+    const column = Math.min(FOOT_COLUMNS - 1, Math.floor((point.x - minX) / step));
+    const known = lowest[column];
+    if (!known || point.y > known.y) lowest[column] = point;
+    // The outer ends of a level edge, not their column's first sample.
+    else if (point.y === known.y && column === FOOT_COLUMNS - 1) lowest[column] = point.x > known.x ? point : known;
+  }
+  return lowest.filter((spot) => spot !== undefined);
+}
+
+/** From the lowest point outward, as a board leant against the underside would run: the last corner at either side. */
+function findBase(footprint: readonly Spot[], bottom: number): { left: Spot; right: Spot } {
+  const outline = lowerOutline(footprint);
+  const start = outline.findIndex((spot) => spot.y === bottom);
+  const reach = (direction: 1 | -1): Spot => {
+    let at = start;
+    for (;;) {
+      let next = -1, flattest = STEEPEST_BASE;
+      for (let index = at + direction; index >= 0 && index < outline.length; index += direction) {
+        const slope = (outline[at]!.y - outline[index]!.y) / Math.abs(outline[index]!.x - outline[at]!.x);
+        if (slope <= flattest) { flattest = slope; next = index; }
+      }
+      if (next < 0) return outline[at]!;
+      at = next;
+    }
+  };
+  return { left: reach(-1), right: reach(1) };
+}
 
 /**
  * Where the subject reaches down to the floor: the low points of its lower outline, each parted from the next by a rise.
