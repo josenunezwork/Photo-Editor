@@ -61,7 +61,7 @@ export function filterGalleryGroups(menus: readonly { readonly label: string; re
 
 /** Settings in the small picture's own pixels, for filters whose usual marks would be too small or too many to see there. */
 const PICTURE_PARAMS: Readonly<Record<string, EditorCommandParameters>> = {
-  anisotropicSmooth: { iterations: 20, kappa: 60 },
+  anisotropicSmooth: { iterations: 15, kappa: 30 },
   cannyEdges: { sigma: 0.8 },
   crosshatchImage: { lineWidth: 0.8, spacing: 4 },
   denoiseImage: { h: 100 },
