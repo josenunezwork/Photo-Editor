@@ -170,7 +170,7 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array):
     }
   }
 
-  // Everything known that is not this ground, with a cell around it for its soft edge.
+  // Everything known that is not this ground, with two cells around it for its soft edge.
   const foreign = new Uint8Array(w * h);
   let known = 0, aside = 0;
   for (let q = 0; q < role.length; q += 1) {
@@ -182,7 +182,7 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array):
     if (company >= 2) foreign[q] = 1;
   }
   const wide = foreign.slice();
-  for (let q = 0; q < foreign.length; q += 1) if (foreign[q]) around(q, 1, (cell) => { if (role[cell] === FILL_KNOWN) wide[cell] = 1; });
+  for (let q = 0; q < foreign.length; q += 1) if (foreign[q]) around(q, 2, (cell) => { if (role[cell] === FILL_KNOWN) wide[cell] = 1; });
   for (const mark of wide) aside += mark;
   if (aside === 0 || known - aside < known * LEAST_GROUND) return null;
 
