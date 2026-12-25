@@ -333,7 +333,6 @@ export function MenuBar() {
   const redoNewest = useCallback(() => { if (!redoCanvasDraft()) redo('press'); }, [redo]);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
-  const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
   const moveActiveLayer = useEditorStore((state) => state.moveActiveLayer);
   const moveActiveLayerToBoundary = useEditorStore((state) => state.moveActiveLayerToBoundary);
@@ -2039,7 +2038,7 @@ export function MenuBar() {
         canSetGroupNormal, canSetGroupPassThrough, canStampVisible, canTextToSelection, canVectorPathToSelection,
         centerLayer, centerTextLayer, collapseAllGroupsMeta, convertToSmartObject, copyActiveLayerHandoff,
         copyActiveTextLayer, copyLayerStackSummary, cropLayerToBounds, deleteLayer, deleteSelectedLayers, document,
-        duplicateActiveLayer, editingSmartObjectContents, expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds,
+        editingSmartObjectContents, expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds,
         fitLayerToBounds, fitTextLayerToBounds, fitTextLayerToWidth, focusStackMeta, groupActiveLayer, hasActiveLayer,
         hasDocument, hasPhotoLayout, hasSelection, isolateLayerVisibility, layerBlocks, layerBoundsToSelection,
         maskClipboard, mergeDownMeta, mergeDownOrSelection, mergeKeyMergesSelection, mergeLayersMeta,
@@ -2129,7 +2128,7 @@ export function MenuBar() {
     copyLastPickedColor, copyLayerStackSummary, copyLlmAutomationPrompt, copyNavigatorViewSummary,
     copyRecentColorCssTokens, copyRecentColors, copySavedPalette, copySavedPaletteCssTokens,
     copySelectionStatus, copySingleColorCssToken, copyWorkspaceSummary, cropLayerToBounds,
-    downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
+    downloadAutomationRecipePack, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hiddenPanels, hidePanel, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection, edgesHidden,
