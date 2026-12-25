@@ -486,6 +486,15 @@ export function encodeAreaRequestMaskRgba(
 }
 
 /**
+ * Makes everything inside a mark's outline change wholly, in place; the mark still fades out beyond the outline, no
+ * further than before. The feather runs both ways from the outline (half weight), so what lay just inside it kept up to
+ * half of the photo: a removed thing that reached the outline left a faint line of itself there.
+ */
+export function changeWhollyInsideMark(weights: Float32Array): void {
+  for (let i = 0; i < weights.length; i += 1) weights[i] = Math.min(1, weights[i]! * 2);
+}
+
+/**
  * Composites a provider candidate (`candidateWidth × candidateHeight`) back over `originalCropRgba` (`cropWidth × cropHeight`)
  * through `cropFeatherMask` in linear light. Pixels with `cropFeatherMask[i] <= 0` copy `originalCropRgba` verbatim (`0` byte delta).
  */

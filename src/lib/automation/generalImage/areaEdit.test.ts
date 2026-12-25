@@ -6,6 +6,7 @@ import {
   MAX_MULTI_CANDIDATE_MASKED_AREA_REQUEST_PIXELS,
   chooseAreaProviderSize,
   clampServiceCandidateOutsideMask,
+  changeWhollyInsideMark,
   compositeAreaEditPatch,
   downsampleAreaSourceRgba,
   encodeAreaRequestMaskRgba,
@@ -239,5 +240,24 @@ describe('areaEdit', () => {
     expect(Array.from(decodeGeneralImagePixels(clamped)!)).toEqual([
       90, 95, 100, 255, 200, 210, 220, 180,
     ]);
+  });
+
+  it('leaves no line of a removed thing that reaches the outline of the mark, and nothing past where the mark fades', () => {
+    const width = 80, height = 24;
+    const mark = new Float32Array(width * height), photo = new Uint8Array(width * height * 4), clean = new Uint8Array(width * height * 4);
+    for (let i = 0; i < mark.length; i += 1) {
+      const x = i % width;
+      mark[i] = x >= 20 && x < 60 ? 1 : 0;
+      // A dark thing that fills the mark to its outline, on a light wall.
+      photo.set(x >= 20 && x < 60 ? [30, 30, 30, 255] : [200, 200, 200, 255], i * 4);
+      clean.set([200, 200, 200, 255], i * 4);
+    }
+    const weights = ensureFeatheredAreaMask(mark, width, height, { featherRadiusPx: 8 });
+    const reach = weights.map(weight => (weight > 0 ? 1 : 0));
+    changeWhollyInsideMark(weights);
+    expect(weights.map(weight => (weight > 0 ? 1 : 0))).toEqual(reach);
+    const { compositedCropRgba } = compositeAreaEditPatch(photo, weights, clean, width, height, width, height);
+    const row = Array.from({ length: width }, (_, x) => compositedCropRgba[(12 * width + x) * 4]!);
+    expect(Math.min(...row)).toBeGreaterThanOrEqual(198);
   });
 });
