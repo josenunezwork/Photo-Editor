@@ -7,7 +7,7 @@ import type { RectShape, Selection } from '@/model/Selection';
 import type { ToastTone } from '@/ui/canvas/CanvasActionsContext';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 
-import { selectionSourceRect, selectionValue } from './coverage';
+import { canvasRows, selectionSourceRect, selectionValue } from './coverage';
 import type { SelectionFillKind } from './selectionFillWorkerProtocol';
 
 /** Below this alpha a pixel's colour says little, so it is not copied from unless nothing more solid is around. */
@@ -104,27 +104,6 @@ function seenOnLayer(layer: Layer, region: RectShape, seen: SeenPixels): Readbac
     data.set(read.data.subarray(from, from + 4), p * 2);
   }
   return { data, width: region.w, height: region.h };
-}
-
-/**
- * The first pixel of each region row on the canvas and the one after the last, two numbers a row; null when the whole
- * region is. A straightened photo lies turned on its canvas, so the canvas edge runs askew through the region.
- */
-function canvasRows(layer: Layer, region: RectShape, canvas: Pick<Selection, 'width' | 'height'>): Int32Array | null {
-  const mapPoint = prepareSourceToDocumentPoint(layer);
-  const point = { x: 0, y: 0 };
-  const shown = (x: number, y: number): boolean => mapPoint(region.x + x + 0.5, region.y + y + 0.5, point)
-    && point.x >= 0 && point.y >= 0 && point.x < canvas.width && point.y < canvas.height;
-  const right = region.w - 1, bottom = region.h - 1;
-  if (shown(0, 0) && shown(right, 0) && shown(0, bottom) && shown(right, bottom)) return null;
-  const rows = new Int32Array(region.h * 2);
-  for (let y = 0; y < region.h; y += 1) {
-    let from = 0, to = region.w;
-    while (from < to && !shown(from, y)) from += 1;
-    while (to > from && !shown(to - 1, y)) to -= 1;
-    rows[y * 2] = from; rows[y * 2 + 1] = to;
-  }
-  return rows;
 }
 
 /**

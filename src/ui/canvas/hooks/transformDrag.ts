@@ -103,7 +103,7 @@ function moveStep(draft: TransformInteraction, raw: LocalPoint, shiftKey: boolea
 }
 
 /** A corner pulled anywhere, or a side slid without turning: both bend or lean the layer. */
-function distortStep(draft: TransformInteraction, raw: LocalPoint, shiftKey: boolean, scene: TransformSnapScene | null, reach: number) {
+function distortStep(draft: TransformInteraction, raw: LocalPoint, { altKey, shiftKey }: TransformDragKeys, scene: TransformSnapScene | null, reach: number) {
   const start = draft.startCorners, index = draft.handleIndex;
   if (draft.mode === 'edge') {
     const from = start[index]!, to = start[(index + 1) % 4]!;
@@ -119,7 +119,11 @@ function distortStep(draft: TransformInteraction, raw: LocalPoint, shiftKey: boo
     if (delta.x !== 0) at.x += nearestSnapShift(at, scene.lines, 'x', reach) ?? 0;
     if (delta.y !== 0) at.y += nearestSnapShift(at, scene.lines, 'y', reach) ?? 0;
   }
-  return { corners: cornersWithMovedCorner(start, index, at), lines: scene ? heldSnapLines(at, scene.lines) : [] };
+  const corners = cornersWithMovedCorner(start, index, at), lines = scene ? heldSnapLines(at, scene.lines) : [];
+  if (!altKey || !shiftKey) return { corners, lines };
+  // Photoshop's Perspective: the corner at the other end of that side goes the opposite way, so leaning walls stand up in one drag.
+  const partner = delta.x !== 0 ? [1, 0, 3, 2][index]! : 3 - index, other = start[partner]!;
+  return { corners: cornersWithMovedCorner(corners, partner, { x: other.x + start[index]!.x - at.x, y: other.y + start[index]!.y - at.y }), lines };
 }
 
 function scaleStep(draft: TransformInteraction, raw: LocalPoint, keys: TransformDragKeys, layer: Layer | null, scene: TransformSnapScene | null, reach: number) {
@@ -217,7 +221,7 @@ export function transformStep(
     return { corners, rotation: draft.rotation, marks };
   }
   const { corners, lines } = draft.distort
-    ? distortStep(draft, raw, keys.shiftKey, holds, reach)
+    ? distortStep(draft, raw, keys, holds, reach)
     : scaleStep(draft, raw, keys, layer, holds, reach);
   return { corners, rotation: draft.rotation, marks: { lines, gaps: [] as SnapGap[], text: sizeText(draft, corners, layer) } };
 }

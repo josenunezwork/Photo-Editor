@@ -2343,7 +2343,6 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/lib/automation/provider/localPlanningFailure.ts',
   'src/lib/automation/project/memory/procedureSkillRetrieval.ts',
   'src/lib/automation/agent/local/agentLocalRegionHandoff.ts',
-  'src/lib/automation/spatial/localRegionCountBound.ts',
   'src/lib/automation/spatial/regionSuggestionText.ts',
   'src/ui/automation/shared/BatchTreatmentJourney.tsx',
   'src/lib/automation/project/projectVisualAnalysis.ts',

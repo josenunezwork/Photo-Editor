@@ -29,7 +29,7 @@ export interface SpotHealSearchOptions {
    * place. Off by default: other callers replay the unshifted choice.
    */
   refine?: boolean;
-  /** The brush may hang over the edge of the image: the ring is then compared where it lies on the image. */
+  /** The brush may hang over the edge of the image or over see-through pixels: the ring is then compared where there is something to see. */
   targetPastEdge?: boolean;
   stats?: SpotHealScoreStats;
 }
@@ -209,9 +209,24 @@ export function findSpotHealSource(
   if (options.stats) options.stats.signedGradientReached = 0;
   const targetFits = inBounds(targetX, targetY, image.width, image.height, sampleRadius);
   if (!targetFits && !options.targetPastEdge) return null;
-  /** Whether the ring pixel, and the neighbours its gradient is measured to, lie on the image. */
-  const targetSeen = (ox: number, oy: number, down = 1): boolean => targetFits || (targetX + ox >= 0 && targetX + ox + 1 < image.width
-    && targetY + oy >= 0 && targetY + oy < image.height && targetY + oy + down >= 0 && targetY + oy + down < image.height);
+  const footprintIsOpaque = (centerX: number, centerY: number): boolean => {
+    // The square includes the complete brush footprint *and* every Poisson
+    // boundary sample. Literal 255 avoids semi-transparent source leakage.
+    for (let oy = -sampleRadius; oy <= sampleRadius; oy += 1) for (let ox = -sampleRadius; ox <= sampleRadius; ox += 1) {
+      if ((image.data[((centerY + oy) * image.width + centerX + ox) * 4 + 3] ?? 0) !== 255) return false;
+    }
+    return true;
+  };
+  const targetWhole = targetFits && (!options.targetPastEdge || footprintIsOpaque(targetX, targetY));
+  const solid = (x: number, y: number): boolean => (image.data[(y * image.width + x) * 4 + 3] ?? 0) !== 0;
+  /** Whether the ring pixel, and the neighbours its gradient is measured to, lie on the image and are not see-through. */
+  const targetSeen = (ox: number, oy: number, down = 1): boolean => {
+    if (targetWhole) return true;
+    const x = targetX + ox;
+    const y = targetY + oy;
+    return x >= 0 && x + 1 < image.width && y >= 0 && y < image.height && y + down >= 0 && y + down < image.height
+      && solid(x, y) && solid(x + 1, y) && solid(x, y + down);
+  };
 
   let best: SpotHealSource | null = null;
   // Bound the search rather than letting a 96px brush turn into tens of
@@ -221,14 +236,6 @@ export function findSpotHealSource(
   const maxCandidates = SPOT_HEAL_MAX_CANDIDATES;
   const rowStride = image.width * 4;
   let signedGradientReached = 0;
-  const footprintIsOpaque = (candidateX: number, candidateY: number): boolean => {
-    // The square includes the complete brush footprint *and* every Poisson
-    // boundary sample. Literal 255 avoids semi-transparent source leakage.
-    for (let oy = -sampleRadius; oy <= sampleRadius; oy += 1) for (let ox = -sampleRadius; ox <= sampleRadius; ox += 1) {
-      if ((image.data[((candidateY + oy) * image.width + candidateX + ox) * 4 + 3] ?? 0) !== 255) return false;
-    }
-    return true;
-  };
   let ringSamples = 0;
   /** `null` when the candidate has no room, or as soon as its ring alone is worse than `limit`. */
   const scoreCandidate = (candidateX: number, candidateY: number, limit = Infinity): number | null => {
@@ -365,7 +372,7 @@ export function findSpotHealSource(
         let si = ((candidateY + oy) * image.width + candidateX - sampleRadius) * 4;
         for (let ox = -sampleRadius; ox <= sampleRadius; ox += 1, ti += 4, si += 4) {
           if (inside && ox === -radius) { ox = radius; ti += radius * 8; si += radius * 8; continue; }
-          if (!targetFits && !targetSeen(ox, oy, 0)) continue;
+          if (!targetWhole && !targetSeen(ox, oy, 0)) continue;
           for (let c = 0; c < 3; c += 1) sum += ((image.data[ti + c] ?? 0) - (image.data[si + c] ?? 0)) ** 2;
         }
       }
