@@ -3,6 +3,7 @@ import type { LayerCommandBlock } from '@/lib/layer/layerAlign';
 import type { LayerClipboardFormat } from '@/lib/layer/layerCss';
 import type { LayerMergeDownActionMeta } from '@/lib/layer/layerMerge';
 import type { LayerMergeSetMeta } from '@/lib/layer/layerMergeSet';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import type { MultiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
 import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
@@ -210,6 +211,9 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     },
   });
 
+  // Locked by a group it is in, not by itself: the reason has to name the group.
+  const heldByGroup = Boolean(document && activeLayer && !activeLayer.locked && layerHasLockedAncestry(document, activeLayer));
+  const heldRow = heldByGroup ? { disabledReason: LAYER_TRANSFORM_COPY.unlockGroup } : {};
   const layerAlignmentDisabledReason = !hasDocument
     ? noDocumentReason
     : !activeLayer
@@ -218,7 +222,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
         ? 'Select a raster or text layer before aligning it'
         : activeLayer.locked
           ? 'Unlock the active layer before aligning it'
-          : undefined;
+          : heldRow.disabledReason;
   // Transform rows share the align rows' gate but must not borrow their verb.
   const layerTransformDisabledReason = !hasDocument
     ? noDocumentReason
@@ -226,7 +230,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       ? LAYER_TRANSFORM_COPY.needsLayer
       : activeLayer.locked
         ? LAYER_TRANSFORM_COPY.unlockLayer
-        : undefined;
+        : heldRow.disabledReason;
   const selectionLayerAlignmentDisabledReason = !hasDocument
     ? noDocumentReason
     : !hasSelection
@@ -390,33 +394,33 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
             label: 'Fit Layer to Canvas',
             sideEffect: 'reversible-edit',
             disabled: !canFitPixelLayer,
-            disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Canvas'),
+            disabledReason: heldRow.disabledReason ?? paletteDisabledReason('Layer', 'Fit Layer to Canvas'),
             onSelect: () => editActiveLayer((layerId) => fitLayerToBounds(layerId)),
           },
           {
             label: 'Fit Layer to Selection',
             sideEffect: 'reversible-edit',
             disabled: !canFitPixelLayerToSelection,
-            disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Selection'),
+            disabledReason: heldRow.disabledReason ?? paletteDisabledReason('Layer', 'Fit Layer to Selection'),
             onSelect: () => editActiveLayer((layerId) => fitLayerToBounds(layerId, 'selection')),
           },
           {
             label: 'Fill Layer to Canvas',
             disabled: !canFitPixelLayer,
-            disabledReason: paletteDisabledReason('Layer', 'Fill Layer to Canvas'),
+            disabledReason: heldRow.disabledReason ?? paletteDisabledReason('Layer', 'Fill Layer to Canvas'),
             onSelect: () => editActiveLayer((layerId) => fillLayerToBounds(layerId)),
           },
           {
             label: 'Fill Layer to Selection',
             disabled: !canFitPixelLayerToSelection,
-            disabledReason: paletteDisabledReason('Layer', 'Fill Layer to Selection'),
+            disabledReason: heldRow.disabledReason ?? paletteDisabledReason('Layer', 'Fill Layer to Selection'),
             onSelect: () => editActiveLayer((layerId) => fillLayerToBounds(layerId, 'selection')),
           },
           {
             label: 'Crop Layer to Canvas',
             sideEffect: 'destructive',
             disabled: !canCropPixelLayer,
-            disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Canvas'),
+            disabledReason: heldRow.disabledReason ?? paletteDisabledReason('Layer', 'Crop Layer to Canvas'),
             ...blockedRow(layerBlocks.cropCanvas),
             onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId)),
           },
@@ -424,7 +428,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
             label: 'Crop Layer to Selection',
             sideEffect: 'destructive',
             disabled: !canCropPixelLayerToSelection,
-            disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Selection'),
+            disabledReason: heldRow.disabledReason ?? paletteDisabledReason('Layer', 'Crop Layer to Selection'),
             ...blockedRow(layerBlocks.cropSelection),
             onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId, 'selection')),
           },
@@ -660,22 +664,22 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
           {
             label: 'Text',
             children: [
-              { label: 'Center Text in Canvas', disabled: !canCenterText, onSelect: () => editActiveLayer((layerId) => centerTextLayer(layerId)) },
-              { label: 'Center Text Horizontally', disabled: !canCenterText, onSelect: () => editActiveLayer((layerId) => centerTextLayer(layerId, 'horizontal')) },
-              { label: 'Center Text Vertically', disabled: !canCenterText, onSelect: () => editActiveLayer((layerId) => centerTextLayer(layerId, 'vertical')) },
+              { label: 'Center Text in Canvas', disabled: !canCenterText, ...heldRow, onSelect: () => editActiveLayer((layerId) => centerTextLayer(layerId)) },
+              { label: 'Center Text Horizontally', disabled: !canCenterText, ...heldRow, onSelect: () => editActiveLayer((layerId) => centerTextLayer(layerId, 'horizontal')) },
+              { label: 'Center Text Vertically', disabled: !canCenterText, ...heldRow, onSelect: () => editActiveLayer((layerId) => centerTextLayer(layerId, 'vertical')) },
               // Resizes the text layer — a document mutation, despite the
               // 'Fit' prefix the View menu uses for camera framing.
-              { label: 'Fit Text to Canvas', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => editActiveLayer((layerId) => fitTextLayerToBounds(layerId)) },
-              { label: 'Fit Text to Selection', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => editActiveLayer((layerId) => fitTextLayerToBounds(layerId, 'selection')) },
-              { label: 'Fit Text to Canvas Width', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => editActiveLayer((layerId) => fitTextLayerToWidth(layerId)) },
-              { label: 'Fit Text to Selection Width', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => editActiveLayer((layerId) => fitTextLayerToWidth(layerId, 'selection')) },
+              { label: 'Fit Text to Canvas', sideEffect: 'reversible-edit', disabled: !canFitText, ...heldRow, onSelect: () => editActiveLayer((layerId) => fitTextLayerToBounds(layerId)) },
+              { label: 'Fit Text to Selection', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, ...heldRow, onSelect: () => editActiveLayer((layerId) => fitTextLayerToBounds(layerId, 'selection')) },
+              { label: 'Fit Text to Canvas Width', sideEffect: 'reversible-edit', disabled: !canFitText, ...heldRow, onSelect: () => editActiveLayer((layerId) => fitTextLayerToWidth(layerId)) },
+              { label: 'Fit Text to Selection Width', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, ...heldRow, onSelect: () => editActiveLayer((layerId) => fitTextLayerToWidth(layerId, 'selection')) },
               { label: '-' },
               { label: 'Text to Selection', disabled: !canTextToSelection, onSelect: () => editActiveLayer((layerId) => textLayerToSelection(layerId)) },
               { label: 'Add Text to Selection', disabled: !canTextToSelection, onSelect: () => editActiveLayer((layerId) => textLayerToSelection(layerId, 'add')) },
               { label: 'Subtract Text from Selection', disabled: !canCombineTextWithSelection, onSelect: () => editActiveLayer((layerId) => textLayerToSelection(layerId, 'subtract')) },
               { label: 'Intersect Text with Selection', disabled: !canCombineTextWithSelection, onSelect: () => editActiveLayer((layerId) => textLayerToSelection(layerId, 'intersect')) },
               { label: '-' },
-              { label: 'Rasterize Text Layer', sideEffect: 'destructive', disabled: !canRasterizeText, onSelect: () => editActiveLayer((layerId) => rasterizeTextLayer(layerId)) },
+              { label: 'Rasterize Text Layer', sideEffect: 'destructive', disabled: !canRasterizeText, ...heldRow, onSelect: () => editActiveLayer((layerId) => rasterizeTextLayer(layerId)) },
             ],
           },
           {
@@ -684,7 +688,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
               {
                 label: 'Convert to Smart Object',
                 sideEffect: 'reversible-edit',
-                disabled: !activeLayer || activeLayer.type !== 'raster' || activeLayer.locked
+                disabled: !activeLayer || activeLayer.type !== 'raster' || activeLayer.locked || heldByGroup
                   || Boolean(activeLayer.smartObject) || Boolean(activeLayer.text) || Boolean(activeLayer.vector),
                 disabledReason: !hasDocument
                   ? noDocumentReason
@@ -696,18 +700,18 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
                       ? 'Text and shape layers already re-draw from their own contents'
                       : activeLayer.type !== 'raster'
                         ? 'Only raster layers can become Smart Objects'
-                        : activeLayer.locked ? 'This layer is locked' : undefined,
+                        : activeLayer.locked ? 'This layer is locked' : heldRow.disabledReason,
                 onSelect: () => activeLayer && convertToSmartObject(activeLayer.id),
               },
               {
                 label: 'Edit Contents',
                 sideEffect: 'external',
-                disabled: !activeLayer?.smartObject || activeLayer.locked,
+                disabled: !activeLayer?.smartObject || activeLayer.locked || heldByGroup,
                 disabledReason: !hasDocument
                   ? noDocumentReason
                   : !activeLayer?.smartObject
                   ? 'The selected layer is not a Smart Object'
-                  : activeLayer.locked ? 'This layer is locked' : undefined,
+                  : activeLayer.locked ? 'This layer is locked' : heldRow.disabledReason,
                 onSelect: () => actions?.editSmartObjectContents(),
               },
               {
@@ -727,12 +731,12 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
                 // Undo restores the marker and the pixels never changed, so this is reversible.
                 label: 'Rasterize Smart Object',
                 sideEffect: 'reversible-edit',
-                disabled: !activeLayer?.smartObject || activeLayer.locked,
+                disabled: !activeLayer?.smartObject || activeLayer.locked || heldByGroup,
                 disabledReason: !hasDocument
                   ? noDocumentReason
                   : !activeLayer?.smartObject
                   ? 'The selected layer is not a Smart Object'
-                  : activeLayer.locked ? 'This layer is locked' : undefined,
+                  : activeLayer.locked ? 'This layer is locked' : heldRow.disabledReason,
                 onSelect: () => activeLayer && rasterizeSmartObject(activeLayer.id),
               },
             ],

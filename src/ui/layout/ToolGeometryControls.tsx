@@ -4,6 +4,7 @@ import { LayerTransformFields, normalizedDegrees } from './LayerTransformFields'
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { geometryControlMeta } from '@/lib/shell/geometryControlMeta';
 import { layerContentPosition } from '@/lib/layer/layerContentGeometry';
+import { locksOn } from '@/lib/layer/layerLocks';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { groupContentBounds } from '@/lib/layer/groupContentBounds';
 import type { Layer } from '@/model/Layer';
@@ -34,12 +35,15 @@ function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'mo
   const mode = useEditorStore((state) => state.toolOptions.transformMode ?? 'scale');
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const workflow = useToolGeometryDraft();
-  const disabled = !layer || layer.type !== 'raster' || layer.locked;
+  // Its own lock, or that of a group it is in: the fields name the one to unlock.
+  const lock = useEditorStore((state) => layer && state.document ? locksOn(state.document, layer)[0] ?? null : null);
+  const held = layer && lock ? { locked: true, name: lock.name, type: layer.type } : layer;
+  const disabled = !layer || layer.type !== 'raster' || lock !== null;
   const groupDocument = useEditorStore((state) => layer?.type === 'group' ? state.document : null);
   const position = groupDocument && layer ? groupContentBounds(groupDocument, layer.id) : layer ? layerContentPosition(layer) : null;
-  const xMeta = geometryControlMeta('x', layer);
-  const yMeta = geometryControlMeta('y', layer);
-  const angleMeta = geometryControlMeta('angle', layer);
+  const xMeta = geometryControlMeta('x', held);
+  const yMeta = geometryControlMeta('y', held);
+  const angleMeta = geometryControlMeta('angle', held);
 
   return (
     <>

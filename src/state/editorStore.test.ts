@@ -4723,8 +4723,10 @@ describe('editorStore layer properties', () => {
     const clean = createRasterLayer({ id: 'clean-crop-layer', name: 'Clean crop', width: 20, height: 10, offset: { x: 10, y: 10 } });
     const outside = createRasterLayer({ id: 'outside-crop-layer', name: 'Outside crop', width: 20, height: 10, offset: { x: 150, y: 120 } });
     const group = createGroupLayer({ id: 'crop-group', name: 'Group', width: 100, height: 80 });
+    const lockedGroup = createGroupLayer({ id: 'locked-group', locked: true, name: 'Set', width: 100, height: 80 });
+    const inLockedGroup = createRasterLayer({ id: 'in-locked-group', name: 'In set', width: 20, height: 10, offset: { x: -5, y: 0 }, parentId: lockedGroup.id });
     useEditorStore.getState().setDocument(
-      createDocument({ name: 'No crop', width: 100, height: 80, layers: [locked, textLayer, clean, outside, group], activeLayerId: locked.id }),
+      createDocument({ name: 'No crop', width: 100, height: 80, layers: [locked, textLayer, clean, outside, group, inLockedGroup, lockedGroup], activeLayerId: locked.id }),
     );
 
     useEditorStore.getState().cropLayerToBounds(clean.id);
@@ -4733,6 +4735,9 @@ describe('editorStore layer properties', () => {
       resampleDrawable: () => calls.push('resampleDrawable'),
     }));
     useEditorStore.getState().cropLayerToBounds(locked.id);
+    // The group's lock holds its layers: neither cropped nor flipped.
+    useEditorStore.getState().cropLayerToBounds(inLockedGroup.id);
+    useEditorStore.getState().flipLayer(inLockedGroup.id, 'horizontal');
     useEditorStore.getState().cropLayerToBounds(textLayer.id);
     useEditorStore.getState().cropLayerToBounds(group.id);
     useEditorStore.getState().cropLayerToBounds('missing');

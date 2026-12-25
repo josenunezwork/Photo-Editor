@@ -2486,7 +2486,7 @@ function TextEditorSection({
   const textSourceSize = layerSourceSize(layer);
   const maxTextX = Math.max(0, textSourceSize.w - 1);
   const maxTextY = Math.max(0, textSourceSize.h - 1);
-  const locked = layer.locked;
+  const locked = currentDocument ? layerHasLockedAncestry(currentDocument, layer) : layer.locked;
   // Null while the text has one style and nothing in it is selected: the layer's own fields then edit it.
   const letters = typeStyle.summary;
   const shownColor = textColorDraft?.layerId === layer.id ? textColorDraft.color : letters?.color ?? typeStyle.text?.color ?? text.color;
@@ -2745,7 +2745,7 @@ function TextEditorSection({
         }}
         onChange={() => undefined}
         onFocus={(event) => {
-          if (!currentDocument || !text || layer.locked || !admitInspectorEdit()) return;
+          if (!currentDocument || !text || locked || !admitInspectorEdit()) return;
           const retained = contentDraftRef.current;
           if (retained && retained.layerId === layer.id && retained.document.id === currentDocument.id && (retained.document === currentDocument || retained.retainAfterRefusal)) return;
           const node = event.currentTarget;
