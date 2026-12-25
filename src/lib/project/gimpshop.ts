@@ -19,6 +19,8 @@ import { getOpDefinition, hasOp, isOpParamValue } from '@/engine/ops/registry';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { APP_NAME, A_SHORT_NAME } from '@/lib/brand';
 import { createDocument, type Document } from '@/model/Document';
+import type { SizeLink } from '@/model/SizeLink';
+import { parseSizeLink } from '@/lib/document/sizeLinkFile';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
 import { adoptLegacySelectionAreas, adoptStoredAdjustmentAreas, documentHasAdjustmentAreas, hasWholeLayerNodesUnderSelection, parseAdjustmentArea, readStoredAdjustmentArea, switchOffLegacySelectionNodes } from '@/model/AdjustmentArea';
@@ -211,6 +213,8 @@ export interface GimpshopManifest {
     adjustmentAreas?: GimpshopSavedSelectionManifest[];
     lutAssets?: GimpshopLutAssetManifest[];
     originalEmbeddedSources?: EmbeddedSourceManifest[];
+    /** Additive: ties this picture to its other sizes. A build from before it leaves it out and shows the same picture. */
+    sizeLink?: SizeLink;
     colorSettings: DocumentColorSettings;
     embeddedColorProfileAsset: string | null;
     /**
@@ -465,6 +469,7 @@ export async function createGimpshopArchive({
         ...(adjustmentAreas.length > 0 ? { adjustmentAreas } : {}),
         ...(lutAssets.length > 0 ? { lutAssets } : {}),
         ...(encodedSources.manifests.length > 0 ? { originalEmbeddedSources: encodedSources.manifests } : {}),
+        ...(document.sizeLink ? { sizeLink: document.sizeLink } : {}),
         colorSettings,
         embeddedColorProfileAsset,
         compositeAsset,
@@ -621,6 +626,7 @@ export async function assembleGimpshopProject(
     activeLayerId: manifest.document.activeLayerId,
     lutAssets,
     originalEmbeddedSources,
+    ...(manifest.document.sizeLink ? { sizeLink: manifest.document.sizeLink } : {}),
   });
 
   return {
@@ -756,6 +762,7 @@ function parseManifest(value: unknown): GimpshopManifest {
 
   const width = projectDimension(documentRecord.width, 'document.width');
   const height = projectDimension(documentRecord.height, 'document.height');
+  const sizeLink = parseSizeLink(documentRecord.sizeLink);
 
   const parsedLayers = reissueRepeatedEntryIds(layersValue.map(parseLayerManifest));
   assertUniqueLayerIds(parsedLayers);
@@ -803,6 +810,7 @@ function parseManifest(value: unknown): GimpshopManifest {
       lutAssets: parseLutAssetManifests(documentRecord.lutAssets),
       ...(documentRecord.originalEmbeddedSources !== undefined || manifest.version === EMBEDDED_SOURCE_PROJECT_VERSION
         ? { originalEmbeddedSources: parseEmbeddedSourceManifests(documentRecord.originalEmbeddedSources) } : {}),
+      ...(sizeLink ? { sizeLink } : {}),
       colorSettings: normalizeDocumentColorSettings(documentRecord.colorSettings),
       embeddedColorProfileAsset: nullableString(documentRecord.embeddedColorProfileAsset),
       compositeAsset: nullableString(documentRecord.compositeAsset),
