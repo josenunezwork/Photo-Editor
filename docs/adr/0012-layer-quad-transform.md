@@ -243,6 +243,26 @@ Documents saved earlier look smoother where a layer is placed small, on screen a
 results keep their pixels. Keep checks that a photo still draws as its saved picture, so
 `readEarlierCompositePixelsSrgb` draws the old way for that check alone.
 
+### The rim of a turned layer (2026-12-24)
+
+A layer that is turned, skewed or set in perspective covers part of the pixels its edges cross. Each such edge fades over
+one document pixel, by the distance of the pixel's centre from the edge, in the one place where a layer is drawn, so the
+canvas, export, thumbnails, merge and flatten agree. Edges that run along the pixel grid have no steps and stay whole
+pixels, between pixels too. So does an edge with every pixel of the photo inside it: a straightened photo stays opaque to
+its border.
+
+Two pixels covered in part never add up to a full one, so where two turned layers meet along one line (a cut-up photo
+turned as one) each pixel there goes to one of them, as before. A layer's rim therefore depends on its neighbours, and
+`sharedRimKey` belongs in the key of everything that keeps its drawing.
+
+A picture made of several draws would show each one through the next at the rim: white paper around a red overlay or
+around a photo clipped to it. `RimPainter` draws such a picture with the rim's pixels filled and fades it once. A clipping
+run without styles, and a layer closed by an opaque outside stroke, need no more drawing than before. Other styles over
+the layer cost one more pass, and a clipping base with a shadow, a glow or a stroke past its rim is drawn twice.
+
+`readEarlierCompositePixelsSrgb` draws the stepped rim again for a document with a turned layer, and the sampling from
+before 2026-12-16 for one without.
+
 ### The canvas below 100%
 
 Each screen pixel averages the document pixels beneath it, weighted by alpha. The average starts a fifth narrower just

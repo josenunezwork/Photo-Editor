@@ -4,6 +4,7 @@ import type { Layer } from '@/model/Layer';
 import type { LayerSequenceEntry } from '@/model/LayerClipping';
 
 import { effectsHash } from './ops/registry';
+import { sharedRimKey } from './layerRim';
 import type { ResourceManager } from './ResourceManager';
 
 /** What a backdrop key reads from the renderer besides the document: the layer's textures and its source revision. */
@@ -20,7 +21,7 @@ export function buildParentById(document: Document): Map<string, string | null> 
   return parentById;
 }
 
-function describeSingleLayerForBackdrop(layer: Layer, sources: BackdropKeySources): string {
+function describeSingleLayerForBackdrop(layer: Layer, document: Document, sources: BackdropKeySources): string {
   const corners = quadCorners(layer);
   const tex = sources.resources.getTexture(layer.id);
   const mask = layer.hasMask ? sources.resources.getMask(layer.id) : null;
@@ -49,6 +50,7 @@ function describeSingleLayerForBackdrop(layer: Layer, sources: BackdropKeySource
     effectsHash(layer.effects.filter((effect) => effect.enabled)),
     layer.styles.length > 0 ? JSON.stringify(layer.styles) : '',
     layer.blendIf ? JSON.stringify(layer.blendIf) : '',
+    sharedRimKey(layer, document),
   ].join(':');
 }
 
@@ -59,11 +61,11 @@ export function describeLayerTreeForBackdrop(
   sources: BackdropKeySources,
 ): string {
   if (layer.type !== 'group') {
-    return describeSingleLayerForBackdrop(layer, sources);
+    return describeSingleLayerForBackdrop(layer, document, sources);
   }
   const descendants = document.layers
     .filter((candidate) => candidate.id === layer.id || isGroupDescendant(candidate, layer.id, parentById))
-    .map((candidate) => describeSingleLayerForBackdrop(candidate, sources));
+    .map((candidate) => describeSingleLayerForBackdrop(candidate, document, sources));
   return `group(${descendants.join(';')})`;
 }
 
