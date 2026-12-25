@@ -6,6 +6,7 @@ import { Trash2 } from '@/ui/icons/startupIcons';
 import { getOpDefinition, opDisplayLabel } from '@/engine/ops/registry';
 import { isSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { useEditorStore } from '@/state/editorStore';
 import { effectAtDefaults } from '@/state/effectStateHelpers';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ADJUSTMENT_LIST_COPY, effectStackPositionText, adjustmentListActionLabel } from './adjustmentListCopy';
@@ -65,6 +66,8 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const nodeId = node?.id ?? null;
+  const width = useEditorStore((state) => state.document?.width ?? 0);
+  const height = useEditorStore((state) => state.document?.height ?? 0);
   // Unlocking a seed can give Reset something to do without the node changing.
   useSyncExternalStore(subscribeSeedLock, () => nodeId !== null && isSeedLocked(nodeId));
 
@@ -103,7 +106,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
   // A 3D LUT's full reset also clears its file reference, so it stays behind the menu with its warning.
   const lut = node?.type === '3d-lut';
   const resetRefusal = !node || lut ? null : !known ? ADJUSTMENT_LIST_COPY.unavailableHelp
-    : effectAtDefaults(node) ? ADJUSTMENT_LIST_COPY.atDefaults : null;
+    : effectAtDefaults(node, { height, width }) ? ADJUSTMENT_LIST_COPY.atDefaults : null;
   return (
     <div className="relative space-y-1.5 border-b border-border px-3 py-2" data-selected-effect-toolbar={node?.id ?? undefined}>
       {node ? <>
