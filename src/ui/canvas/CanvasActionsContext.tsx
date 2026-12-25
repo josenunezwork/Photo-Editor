@@ -44,7 +44,7 @@ import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import type { LayerPhotographicMergeActions } from '@/lib/layer/layerPhotographicMergeContract';
 import type { ReadbackPixels } from '@/engine/Compositor';
-import type { PhotoPart } from '@/ui/canvas/photoVersionPictures';
+import type { PhotoPart, PhotosForLayout } from '@/ui/canvas/photoVersionPictures';
 import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
 import type { MaskFill, NewDocumentFill } from '@/model/EditorValueTypes';
@@ -132,10 +132,12 @@ export interface NewPhotoLayoutRequest {
   readonly width: number;
   readonly height: number;
   readonly layout: PhotoLayoutRequest;
-  readonly files: readonly File[];
+  readonly photos: PhotosForLayout;
 }
 
 export interface PhotoLayoutActions {
+  /** Files as they are, and the photo of each tab given by its id as it looks now: whole and with every edit. */
+  readonly readPhotos: (photos: readonly (File | string)[]) => Promise<PhotosForLayout>;
   readonly create: (request: NewPhotoLayoutRequest) => Promise<void>;
   /** A small copy of one layer's own picture, `edge` pixels on its longer side, as a data URL. */
   readonly readPicture: (layer: Layer, edge: number) => Promise<string | null>;

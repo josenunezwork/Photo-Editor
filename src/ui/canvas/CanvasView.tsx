@@ -7442,8 +7442,9 @@ export function CanvasView() {
         editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast })));
     } catch { showToast(REVERT_COPY.failed, 'error'); }
   }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
+  const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   const { fileDrag, frameDropEvents, framesUnderDrag, openFrameAt, photoLayouts } = usePhotoFrames({
-    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, handleCanvasDrop, placeFilePicker, placeFiles,
+    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, handleCanvasDrop, otherPhotoPorts, placeFilePicker, placeFiles,
   });
   useLaunchedFiles(openFileByMode, openFileList, showToast);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
@@ -7587,7 +7588,6 @@ export function CanvasView() {
 
   useLayerCarryActions({ switchDocumentTab, copyLayersToPhoto });
 
-  const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   useAgentCanvasGateway({
     activeDocumentTabId,
     documentTabs,
