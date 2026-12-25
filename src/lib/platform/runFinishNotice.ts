@@ -1,3 +1,4 @@
+import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
 import { getPlatformHost, type PlatformNotifySection } from '@/lib/platform/host/platformHost';
 
@@ -24,10 +25,10 @@ export const RUN_FINISH_NOTICE_COPY = {
   stoppedTitle: 'Your run stopped',
   pausedStorageTitle: 'Your run paused: storage is full',
   pausedTitle: 'Your run paused',
-  noCounts: 'Return to GIMPshop Web to see the results.',
-  stoppedBody: 'Return to GIMPshop Web to see what happened.',
-  pausedStorageBody: 'Free up space, then resume it in GIMPshop Web.',
-  pausedBody: 'Return to GIMPshop Web to resume it.',
+  noCounts: `Return to ${APP_NAME} to see the results.`,
+  stoppedBody: `Return to ${APP_NAME} to see what happened.`,
+  pausedStorageBody: `Free up space, then resume it in ${APP_NAME}.`,
+  pausedBody: `Return to ${APP_NAME} to resume it.`,
   /** A named title: the project name in quotes, then what happened. */
   namedFinished: 'finished',
   namedStopped: 'stopped',
@@ -39,16 +40,13 @@ export const RUN_FINISH_NOTICE_COPY = {
   namedExportFinished: 'export finished',
   namedExportStopped: 'export stopped',
   namedExportUnconfirmed: 'export needs a look',
-  exportNoCounts: 'Return to GIMPshop Web to see the export.',
-  exportStoppedBody: 'Return to GIMPshop Web to see what was saved.',
-  exportUnconfirmedBody: 'Return to GIMPshop Web to check what was saved.',
+  exportNoCounts: `Return to ${APP_NAME} to see the export.`,
+  exportStoppedBody: `Return to ${APP_NAME} to see what was saved.`,
+  exportUnconfirmedBody: `Return to ${APP_NAME} to check what was saved.`,
 } as const;
 
-/** Product name in web-copy templates; swapped out when a desktop-shell app name is passed. */
-const WEB_APP_NAME = 'GIMPshop Web';
-
 /** Desktop app name shown in operating-system notices. */
-export const DESKTOP_APP_NAME = 'GIMPshop';
+export const DESKTOP_APP_NAME = APP_SHORT_NAME;
 
 /** Longest project name a title carries before it is shortened with an ellipsis. */
 export const RUN_FINISH_NOTICE_NAME_LIMIT = 40;
@@ -87,11 +85,11 @@ function titleFor(name: string | null, plain: string, named: string): string {
   return name === null ? plain : `“${name}” ${named}`;
 }
 
-/** The notice for an ending. A project name, when given, leads the title; `appName` replaces `GIMPshop Web` in the body. */
-export function runFinishNoticeContent(runId: string, ending: RunFinishEnding, projectName?: string | null, appName = WEB_APP_NAME): RunFinishNoticeContent {
+/** The notice for an ending. A project name, when given, leads the title; `appName` replaces `APP_NAME` in the body. */
+export function runFinishNoticeContent(runId: string, ending: RunFinishEnding, projectName?: string | null, appName = APP_NAME): RunFinishNoticeContent {
   const tag = runFinishNoticeTag(runId);
   const name = runFinishNoticeName(projectName);
-  const withApp = (body: string): string => (appName === WEB_APP_NAME ? body : body.replaceAll(WEB_APP_NAME, () => appName));
+  const withApp = (body: string): string => (appName === APP_NAME ? body : body.replaceAll(APP_NAME, () => appName));
   if (ending.kind === 'export') {
     const counts = exportCountsText(ending.exported, ending.toCheck);
     if (ending.outcome === 'completed') return { title: titleFor(name, COPY.exportFinishedTitle, COPY.namedExportFinished), body: withApp(counts || COPY.exportNoCounts), tag };
@@ -166,7 +164,7 @@ export interface RunFinishNoticeEnvironment {
   readonly focusWindow: () => void;
   /** `false`: the notice never carries the project name (counts only), but a click still opens the run. */
   readonly includeProjectName?: boolean;
-  /** App name swapped into notice bodies in place of `GIMPshop Web`; omitted on the web. */
+  /** App name swapped into notice bodies in place of `APP_NAME`; omitted on the web. */
   readonly appName?: string;
 }
 

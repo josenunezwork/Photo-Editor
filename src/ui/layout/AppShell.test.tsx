@@ -9,6 +9,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { APP_NAME } from '@/lib/brand';
 import * as photoOpening from '@/lib/shell/askPhotoOpen';
 import { createBlankDocument } from '@/model/Document';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -687,7 +688,7 @@ describe('AppShell narrow inspector drawer', () => {
     expect(alert.getAttribute('data-state')).toBe('open');
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole('button', { name: 'Reload GIMPshop Web…' }),
+        screen.getByRole('button', { name: `Reload ${APP_NAME}…` }),
       ),
     );
   });
@@ -930,12 +931,12 @@ describe('AppShell accessibility helpers', () => {
     );
 
     await user.click(
-      screen.getByRole('button', { name: 'Reload GIMPshop Web…' }),
+      screen.getByRole('button', { name: `Reload ${APP_NAME}…` }),
     );
-    await screen.findByRole('alertdialog', { name: 'Reload GIMPshop Web?' });
+    await screen.findByRole('alertdialog', { name: `Reload ${APP_NAME}?` });
     expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(2);
     const confirmation = screen.getByRole('alertdialog', {
-      name: 'Reload GIMPshop Web?',
+      name: `Reload ${APP_NAME}?`,
     });
     await waitFor(() =>
       expect(document.activeElement).toBe(
@@ -1471,7 +1472,7 @@ describe('AppShell service-worker update notice', () => {
 
       expect(showToast).toHaveBeenCalledTimes(1);
       const [message, tone, action, , policy] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }, unknown, { ending: unknown }];
-      expect(message).toBe('A new version of GIMPshop Web is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history.');
+      expect(message).toBe(`A new version of ${APP_NAME} is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history.`);
       expect(tone).toBe('info');
       expect(policy.ending).toEqual({ kind: 'condition', key: 'service-worker-update' });
       expect(action.label).toBe('Reload');

@@ -6,11 +6,12 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AdjustmentPictureFrame } from '@/ui/panels/adjust/useAdjustmentPictures';
 import { useSmallPicture, type SmallPictureShelf } from '@/ui/panels/adjust/useSmallPhotoPictures';
 import { Dialog, Tooltip } from '@/ui/primitives';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 
-import { filterGalleryGroups, useFilterGalleryPictures, type FilterGalleryTile } from './filterGalleryPictures';
+import { filterGalleryGroups, filterWallOrder, useFilterGalleryPictures, type FilterGalleryTile } from './filterGalleryPictures';
 
 type Menus = Parameters<typeof filterGalleryGroups>[0];
 type Arrow = 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp';
@@ -70,39 +71,54 @@ const Tile = memo(function Tile({ current, documentWidth, frame, index, onPick, 
   return tile.disabled && tile.reason ? <Tooltip content={tile.reason}>{button}</Tooltip> : button;
 });
 
+const ALL = 'all';
+/** Pixelize is a menu row of its own; here it stands with the filters it looks like. */
+const groupOf = (label: string) => (label === 'Pixelize' ? 'Stylize' : label);
+
 function Gallery({ menus, onPick }: { readonly menus: Menus; readonly onPick: (item: DropdownItem) => void }) {
   const document = useEditorStore((state) => state.document);
   const groups = useMemo(() => filterGalleryGroups(menus), [menus]);
-  const { frame, live, worked } = useFilterGalleryPictures(useOptionalCanvasActions(), document, groups);
+  const wall = useMemo(() => filterWallOrder(groups), [groups]);
+  const { frame, live, worked } = useFilterGalleryPictures(useOptionalCanvasActions(), document, wall);
+  const [group, setGroup] = useState(ALL);
   const [current, setCurrent] = useState<string | null>(null);
-  const reached = current ?? groups[0]?.tiles[0]?.key;
+  const names = useMemo(() => [...new Set(groups.map(({ label }) => groupOf(label)))], [groups]);
+  const tiles = useMemo(() => (group === ALL ? wall
+    : groups.filter(({ label }) => groupOf(label) === group).flatMap((entry) => entry.tiles)), [group, groups, wall]);
+  const reached = tiles.find(({ key }) => key === current)?.key ?? tiles[0]?.key;
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!/^Arrow/u.test(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+    const all = [...event.currentTarget.querySelectorAll<HTMLElement>(TILE_SELECTOR)];
     const from = (event.target as HTMLElement).closest<HTMLElement>(TILE_SELECTOR);
-    if (!from || !/^Arrow/u.test(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+    // The group buttons walk with the arrows themselves.
+    if (!from && event.target !== event.currentTarget) return;
     event.preventDefault();
-    tileToward([...event.currentTarget.querySelectorAll<HTMLElement>(TILE_SELECTOR)], from, event.key as Arrow)?.focus();
+    // The window opens with the keyboard on the wall and no tile ringed; the first arrow rings one.
+    (from ? tileToward(all, from, event.key as Arrow) : all.find((tile) => tile.dataset.filterTile === reached))?.focus();
   };
 
   return (
-    <div
-      className="space-y-4"
-      onFocus={(event) => { const key = (event.target as HTMLElement).dataset.filterTile; if (key) setCurrent(key); }}
-      onKeyDown={move}
-    >
-      {groups.map(({ label, tiles }) => (
-        <section aria-label={label} key={label}>
-          <h3 className="pb-1.5 text-[12px] font-medium text-secondary">{label}</h3>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2">
-            {tiles.map((tile, index) => (
-              <Tile
-                current={tile.key === reached} documentWidth={document?.width ?? 1} frame={frame} index={index} key={tile.key}
-                onPick={onPick} shelf={tile.type ? live : worked} tile={tile}
-              />
-            ))}
-          </div>
-        </section>
-      ))}
+    <div className="scroll-mt-6 space-y-3 outline-none" data-filter-wall onKeyDown={move} tabIndex={-1}>
+      <div className="-mx-0.5 overflow-x-auto px-0.5 py-0.5">
+        <ToggleGroup
+          items={[{ label: 'All', value: ALL }, ...names.map((name) => ({ ariaLabel: name, label: name.split(' ')[0]!, value: name }))]}
+          label="Kind of filter" onValueChange={setGroup} value={group}
+        />
+      </div>
+      <div
+        aria-label={group === ALL ? 'All filters' : group}
+        className="grid min-h-[calc(100dvh-148px)] grid-cols-[repeat(auto-fill,minmax(132px,1fr))] content-start gap-2"
+        onFocus={(event) => { const key = (event.target as HTMLElement).dataset.filterTile; if (key) setCurrent(key); }}
+        role="group"
+      >
+        {tiles.map((tile, index) => (
+          <Tile
+            current={tile.key === reached} documentWidth={document?.width ?? 1} frame={frame} index={index} key={tile.key}
+            onPick={onPick} shelf={tile.type ? live : worked} tile={tile}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -115,13 +131,13 @@ export function FilterGallery({ menus, onOpenChange, open }: {
 }) {
   const layerName = useEditorStore((state) => activeLayerOf(state.document)?.name);
   const surface = useRef<HTMLDivElement | null>(null);
-  const firstTile = useMemo(() => ({ get current() { return surface.current?.querySelector<HTMLElement>(TILE_SELECTOR) ?? null; } }), []);
+  const wall = useMemo(() => ({ get current() { return surface.current?.querySelector<HTMLElement>('[data-filter-wall]') ?? null; } }), []);
   // The picked filter opens its own settings and puts the keyboard there.
   const [picked, setPicked] = useState(false);
   return (
     <Dialog
       bindContent={(node) => { surface.current = node; }}
-      initialFocusRef={firstTile}
+      initialFocusRef={wall}
       onOpenChange={onOpenChange}
       onPresent={() => setPicked(false)}
       open={open}

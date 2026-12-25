@@ -16,6 +16,14 @@ import { runProjectShopReady, type ProjectShopReadyOutcome, type ProjectShopRead
 
 /** Focus goes to Done when it takes Cancel's place; a function made anew at each render would pull it back every time. */
 const focusOnce = (done: HTMLButtonElement | null) => done?.focus();
+/** The app puts the focus on these; after a click the browser would draw the keyboard's ring there all the same. */
+const QUIET = '[html:not([data-mo-keys])_&:focus-visible]:!shadow-none [html:not([data-mo-keys])_&:focus-visible]:!outline-transparent';
+/** As many beside each other as leave the last row fullest: eight stand four and four. */
+const COLUMNS = { 4: 'sm:grid-cols-4', 5: 'sm:grid-cols-5', 6: 'sm:grid-cols-6' } as const;
+function columnsFor(photos: number): string {
+  const gap = (columns: number) => (columns - photos % columns) % columns;
+  return COLUMNS[([6, 5, 4] as const).reduce((best, columns) => (gap(columns) < gap(best) ? columns : best))];
+}
 const NOTHING_YET: ProjectShopReadyProgress = { finished: 0, made: [], held: [] };
 
 export interface ProjectShopReadyDialogProps {
@@ -79,8 +87,8 @@ export function ProjectShopReadyDialog({ notify, onClose, project, refIds }: Pro
         onClick={() => setBefore(!before)}>{COPY.before}</button> : <span />}
       {outcome ? <div className="flex gap-2">
         {change ? <button type="button" className={TINTED} data-project-shop-ready-undo="true" onClick={() => { void undo(); }}>{COPY.undo}</button> : null}
-        <button type="button" className={PRIMARY} ref={focusOnce} onClick={onClose}>{COPY.done}</button>
-      </div> : <button type="button" className={GHOST} aria-disabled={cancelling} data-project-shop-ready-cancel="true" onClick={cancel}>{COPY.cancel}</button>}
+        <button type="button" className={`${PRIMARY} ${QUIET}`} ref={focusOnce} onClick={onClose}>{COPY.done}</button>
+      </div> : <button type="button" className={`${GHOST} ${QUIET}`} aria-disabled={cancelling} data-project-shop-ready-cancel="true" onClick={cancel}>{COPY.cancel}</button>}
     </div>}>
     <div className="grid gap-5" data-project-shop-ready={outcome ? 'done' : 'running'}>
       {outcome ? <div className="grid gap-1">
@@ -92,10 +100,10 @@ export function ProjectShopReadyDialog({ notify, onClose, project, refIds }: Pro
         <div className="h-1 overflow-hidden rounded-full bg-control-fill"><ProgressFill percent={100 * finished / total} /></div>
         <p className="text-[12px] text-secondary">{COPY.about}</p>
       </div>}
-      {made.length ? <ul className="grid grid-cols-3 gap-3 sm:grid-cols-6" data-project-shop-ready-made={made.length}>
+      {made.length ? <ul className={`grid grid-cols-3 gap-3 ${columnsFor(outcome ? made.length : total)}`} data-project-shop-ready-made={made.length}>
         {made.map((photo) => <li key={photo.id} className="min-w-0">
           <LibraryThumbnailImage value={before ? photo.before : photo.after} alt={COPY.photo(photo.title, before)} fallback={null}
-            wrapperClassName="block aspect-square overflow-hidden rounded bg-white ring-1 ring-hairline" className="h-full w-full object-contain" />
+            wrapperClassName={`block aspect-square overflow-hidden rounded ${before ? '' : 'bg-white ring-1 ring-hairline'}`} className="h-full w-full object-contain" />
           <p className="mt-1 truncate text-[11px] text-secondary" title={photo.title}>{photo.title}</p>
         </li>)}
       </ul> : null}

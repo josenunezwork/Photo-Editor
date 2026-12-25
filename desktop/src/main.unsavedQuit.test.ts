@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({
   app: {
-    enableSandbox: vi.fn(), commandLine: { appendSwitch: vi.fn() }, getPath: () => '/tmp/none', setPath: vi.fn(),
+    enableSandbox: vi.fn(), commandLine: { appendSwitch: vi.fn() }, getPath: () => '/tmp/none', setPath: vi.fn(), setName: vi.fn(),
     requestSingleInstanceLock: () => false, quit: vi.fn(), on: vi.fn(),
   },
   protocol: { registerSchemesAsPrivileged: vi.fn() },

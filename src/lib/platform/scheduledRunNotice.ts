@@ -1,4 +1,5 @@
 import type { ScheduledRun, ScheduledRunNotStartedCause, ScheduledRunOutcome } from '@/lib/automation/project/schedule/runSchedule';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import type { PlatformNotifySection } from '@/lib/platform/host/platformHost';
 
 /**
@@ -9,7 +10,7 @@ import type { PlatformNotifySection } from '@/lib/platform/host/platformHost';
 
 export const SCHEDULED_RUN_NOTICE_COPY = {
   startedTitle: 'Scheduled run started',
-  startedBody: 'Return to GIMPshop to follow it.',
+  startedBody: `Return to ${APP_SHORT_NAME} to follow it.`,
   notStartedTitle: 'A scheduled run did not start',
   missedTitle: 'A scheduled run was missed',
   missedBody: 'The app was closed at that time.',

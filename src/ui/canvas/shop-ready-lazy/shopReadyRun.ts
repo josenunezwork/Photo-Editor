@@ -13,6 +13,7 @@ import { createSourceLayerPixels } from '@/state/sourceLayerPixels';
 import type { CutoutDoubt, CutoutMend } from '@/tools/paint/cutoutMend';
 
 import { judgeShopReady, shopReadyPhoto } from './measureShopReady';
+import { lookAgain, type CutoutConcern, type FoundCutout } from './secondLook';
 import { SHOP_READY_COPY as COPY } from './shopReadyCopy';
 
 /** What made the photo as it is now, for as long as that is the newest step. */
@@ -28,7 +29,7 @@ export interface ShopReadySession {
   readonly found: Selection | null;
   readonly doubt: CutoutDoubt | null;
   /** What is not sure about a cut-out that was found without a doubt. */
-  readonly concern: 'ground' | 'shade' | null;
+  readonly concern: CutoutConcern | null;
   readonly mend: CutoutMend | null;
 }
 
@@ -135,7 +136,7 @@ function takeBack(session: ShopReadySession): boolean {
   return topStep() === session.under;
 }
 
-function sessionFrom(document: Document, layer: Layer, cutout: { readonly selection: Selection | null; readonly doubt: CutoutDoubt | null }, own: boolean,
+function sessionFrom(document: Document, layer: Layer, cutout: FoundCutout, own: boolean,
   mend: CutoutMend | null, port: ShopReadyPort, before?: ShopReadySession): ShopReadySession | null {
   const renderer = port.renderer();
   const judged = renderer && judgeShopReady(document, layer, cutout, own, renderer);
@@ -173,7 +174,10 @@ export async function makeShopReady(show: (view: ShopReadyView | null) => void):
     // Lets the card say so before the photo changes.
     await new Promise((resolve) => { requestAnimationFrame(() => { setTimeout(resolve); }); });
     if (useEditorStore.getState().document !== document) return null;
-    const session = sessionFrom(document, layer, cutout, own !== null, null, port);
+    const renderer = port.renderer();
+    const seen = own || !renderer ? cutout : await lookAgain(document, cutout, renderer, new AbortController().signal);
+    if (useEditorStore.getState().document !== document) return null;
+    const session = sessionFrom(document, layer, seen, own !== null, null, port);
     if (!session) port.notify(COPY.failed, 'error');
     return session;
   } catch {
