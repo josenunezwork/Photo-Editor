@@ -719,10 +719,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      // Bare `/` opens Ask when it is closed; if Ask is already open and visible,
+      // Photoshop's slash locks the layer's transparent pixels. With no photo open it opens Ask; if Ask is open and visible,
       // `AskComposer`'s document listener handles `/` first and calls `preventDefault`.
       if (event.key === '/' && !event.shiftKey && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
-        if (dialogs.openAsk) {
+        if (hasDocument && dialogs.runCommand) {
+          if (!event.repeat) dialogs.runCommand('editor.layer.toggle-transparency-lock');
+          event.preventDefault();
+        } else if (dialogs.openAsk) {
           dialogs.openAsk();
           event.preventDefault();
         }
@@ -1061,13 +1064,25 @@ function stepBrushTip(tool: 'brush' | 'eraser', direction: -1 | 1, toEnd: boolea
   }).catch(() => undefined);
 }
 
+/** The next layer with a row of its own: what a closed group hides, or one of `held` holds already, is passed over. */
+function nextShownLayer({ layers }: Document, from: number, direction: -1 | 1, held: readonly string[] = []): string | undefined {
+  const byId = new Map(layers.map((layer) => [layer.id, layer]));
+  const passedOver = (parentId: string | null | undefined): boolean => {
+    const parent = parentId ? byId.get(parentId) : undefined;
+    return parent !== undefined && (parent.collapsed === true || held.includes(parent.id) || passedOver(parent.parentId));
+  };
+  let at = from + direction;
+  while (layers[at] && passedOver(layers[at]!.parentId)) at += direction;
+  return layers[at]?.id;
+}
+
 /** Adds the next layer below or above the selected ones to the selection; the active layer stays the active one. */
 function extendLayerSelection(store: ReturnType<typeof useEditorStore.getState>, direction: -1 | 1): void {
   const { document, selectedLayerIds } = store;
   if (!document?.activeLayerId) return;
   const ids = document.layers.map((layer) => layer.id);
   const places = [document.activeLayerId, ...selectedLayerIds].map((id) => ids.indexOf(id)).filter((place) => place >= 0);
-  const next = ids[(direction > 0 ? Math.max(...places) : Math.min(...places)) + direction];
+  const next = nextShownLayer(document, direction > 0 ? Math.max(...places) : Math.min(...places), direction, [document.activeLayerId, ...selectedLayerIds]);
   if (next) store.setLayerSelection([...new Set([document.activeLayerId, ...selectedLayerIds, next])], document.activeLayerId);
 }
 
@@ -1083,7 +1098,7 @@ export function adjacentLayerId(document: Document, direction: -1 | 1): string |
     return null;
   }
 
-  return document.layers[index + direction]?.id ?? null;
+  return nextShownLayer(document, index, direction) ?? null;
 }
 
 /** How soon a second layer-opacity digit must follow the first to make a two-digit percentage. */
