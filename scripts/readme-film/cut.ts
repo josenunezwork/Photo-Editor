@@ -83,7 +83,7 @@ export function planCut(takes: Readonly<Record<string, TakeFrames>>, segments: r
     now += length;
   }
   // Under a card lies the picture that follows it, or the last one before it, so the card can fade over it.
-  const beside = <T>(list: readonly T[], index: number, real: (entry: T) => boolean): T | undefined => list.slice(index).find(real) ?? list.slice(0, index).findLast(real);
+  const beside = <T>(list: readonly T[], index: number, real: (entry: T) => boolean): T | undefined => list.slice(index).find(real) ?? list.slice(0, index).filter(real).at(-1);
   return {
     captions, cards, seconds: now,
     frames: frames.map((frame, index) => ({ seconds: frame.seconds, path: frame.path ?? beside(frames, index, (entry) => entry.path !== null)!.path! })),

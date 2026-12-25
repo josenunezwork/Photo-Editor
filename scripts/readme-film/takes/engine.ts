@@ -93,7 +93,7 @@ export const takes: Record<string, Take> = {
       // Wide enough to clear the rim: what lies right at the edge of a mark can leave a faint line.
       await s.key(']');
       await s.pause(300);
-      await s.drag(await Promise.all(SPOON.map((at) => s.photo(...at))), 2200);
+      await s.drag(await Promise.all(SPOON.map(([x, y]) => s.photo(x, y))), 2200);
       await s.page.getByText('This Area').first().waitFor({ timeout: 60_000 });
       await s.pause(1500);
       await s.mark('marked');
