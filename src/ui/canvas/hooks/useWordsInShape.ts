@@ -8,6 +8,7 @@ import type { Document } from '@/model/Document';
 import { findLayerById, type Layer, type TextContent } from '@/model/Layer';
 import { shapeWithWords } from '@/model/shapeWithWords';
 import { useEditorStore } from '@/state/editorStore';
+import { layerWithReadableText } from '@/state/textStyleLayer';
 import type { WordSeat } from '@/state/textInShape';
 
 import type { InlineTextEditState } from './interactionTypes';
@@ -70,7 +71,7 @@ export function commitPlacedWords(edit: InlineTextEditState, text: TextContent):
   if (!edit.placedBy || !state.document || !layer?.text || !pair || !text.content.trim() || text === layer.text) return false;
   const plan = planPointTextLayerV1(layer, text, state.document.layers);
   if (plan.kind === 'refused' || !state.cancelTextLayerCreation(layer.id, edit.placedBy)) return false;
-  const words = { ...plan.layer, name: textLayerNameAfterEdit(layer.name, layer.text.content, text.content) };
+  const words = { ...(edit.readable ? layerWithReadableText(plan.layer, edit.readable) : plan.layer), name: textLayerNameAfterEdit(layer.name, layer.text.content, text.content) };
   if (state.addShapeWithWords({ ...pair, text: words }, 'Add badge', pair.group.id)) return true;
   // No room for the new words: the badge itself was there a moment ago and goes back.
   state.addShapeWithWords(pair, 'Add badge', layer.id);
