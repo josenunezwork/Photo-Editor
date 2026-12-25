@@ -108,6 +108,12 @@ function holdsSelection(claim: Claim, state: State): boolean {
   return !!selection && state.document?.selection === selection && state.documentReplacementEpoch === claim.epoch
     && useDocumentTabsStore.getState().activeTabId === claim.tabId;
 }
+/** Other layers, or other pixels: a stroke, or its Undo, changes nothing on the document but the revision. */
+function photoMoved(before: Document | undefined, after: Document | null): boolean {
+  if (!before || !after || before.layers !== after.layers) return true;
+  return before.revision !== after.revision
+    && (Object.keys(after) as Array<keyof Document>).every((key) => key === 'revision' || before[key] === after[key]);
+}
 function facts(state: State) {
   return { source: state.document?.selection ?? null, name: state.document?.name ?? '', width: state.document?.width ?? null,
     height: state.document?.height ?? null, bounds: state.document?.selection?.bounds ? { ...state.document.selection.bounds } : null,
@@ -184,9 +190,9 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const next = capture(state);
     if (!next) return;
     const { view } = visit;
-    const photoMoved = claim.document.deref()?.layers !== state.document?.layers;
+    const moved = photoMoved(claim.document.deref(), state.document);
     visit.claim = next;
-    if (!view.applied && (view.previewBusy || !view.preview || (photoMoved && view.kind === 'edge'))) {
+    if (!view.applied && (view.previewBusy || !view.preview || (moved && view.kind === 'edge'))) {
       publish(visit, { ...view, decision: {}, preview: null, previewBusy: true, message: null });
     }
   }, [publish, retire]);

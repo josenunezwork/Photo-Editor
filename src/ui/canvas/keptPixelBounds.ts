@@ -29,7 +29,8 @@ export function keepPixelBounds(compositor: Compositor, photosAreChanging: () =>
     const revision = compositor.getSourceRevision(layer.id);
     const generation = texture.storageMutationGeneration;
     const before = known.get(layer.id);
-    if (before?.revision === revision && before.texture === texture && before.generation === generation) return before.box;
+    // No box may also mean that it could not be measured just now, so the compositor, which knows its empty layers, is asked again.
+    if (before?.revision === revision && before.texture === texture && before.generation === generation && (before.box || photosAreChanging())) return before.box;
     const box = before?.revision === revision && before.texture !== texture && photosAreChanging() ? before.box : compositor.readLayerPixelBounds(layer);
     known.set(layer.id, { box, revision, texture, generation });
     return box;

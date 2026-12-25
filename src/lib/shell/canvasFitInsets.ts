@@ -13,6 +13,8 @@ const CANVAS_DRAFT_EDGE = 12;
 const CANVAS_DRAFT_MAX_WIDTH = 640;
 /** Narrower than this, a gap beside the bottom-row controls cannot hold the bar on one row. */
 const CANVAS_DRAFT_MIN_ROW_WIDTH = 520;
+/** The Kept pill alone is short: a gap this wide holds it. */
+export const KEPT_PILL_ROW_WIDTH = 240;
 
 /**
  * The engine's result bar over a photo: its distance from the canvas edge and from the photo, the one line that hangs
@@ -34,14 +36,16 @@ export function resultBarSideRoom(canvasWidth: number, barWidth: number): number
   return free >= side ? free : null;
 }
 /**
- * What Fit keeps clear over the photo for that bar: always the bar and its line (a third of a short canvas at most).
- * Drafts that hang under it as well get the height the photo leaves free: it can start at `lowest` and be no smaller.
+ * What Fit keeps clear over the photo for that bar, its line and a row of drafts under it: a third of a short canvas at most.
+ * Drafts under one another, or beside a photo that must not shrink, get only the height it leaves free: it can start at `lowest`.
  */
-export function resultBarRoom(bar: { width: number; height: number }, canvas: { width: number; height: number }, lowest: number): number {
+export function resultBarRoom(bar: { width: number; height: number }, canvas: { width: number; height: number }, lowest: number, shrinks: boolean): number {
   const { edge, gap, line } = RESULT_BAR_SEAT;
-  const least = Math.min(edge + bar.height + line + gap, Math.round(canvas.height / 3));
+  const most = Math.round(canvas.height / 3);
+  const least = Math.min(edge + bar.height + line + gap, most);
   if (resultBarSideRoom(canvas.width, bar.width) !== null) return least;
-  return Math.max(least, Math.min(least + resultBarStack(canvas.width).height - line, lowest));
+  const { height, room } = resultBarStack(canvas.width);
+  return Math.max(least, Math.min(least + height - line, room !== null && shrinks ? most : lowest));
 }
 
 /** Reserve only visible chrome that crosses this canvas, including portals outside its DOM tree. */
@@ -62,7 +66,7 @@ export interface CanvasDraftSeat { bottom: number; centerX: number; width: numbe
  * view bar, the bell, Jobs) is wide enough; otherwise it is centred and lifted just above them. `leftInset` is the
  * vertical ruler, which the bar clears.
  */
-export function canvasDraftSeat(canvas: CanvasSeatRect, leftInset: number, height: number, seats: readonly CanvasSeatRect[]): CanvasDraftSeat {
+export function canvasDraftSeat(canvas: CanvasSeatRect, leftInset: number, height: number, seats: readonly CanvasSeatRect[], leastRow = CANVAS_DRAFT_MIN_ROW_WIDTH): CanvasDraftSeat {
   const lo = canvas.left + leftInset + CANVAS_DRAFT_EDGE;
   const hi = Math.max(lo, canvas.right - CANVAS_DRAFT_EDGE);
   const rowBottom = canvas.bottom - CANVAS_DRAFT_EDGE;
@@ -82,7 +86,7 @@ export function canvasDraftSeat(canvas: CanvasSeatRect, leftInset: number, heigh
     if (to - cursor > best.to - best.from) best = { from: cursor, to };
     cursor = Math.max(cursor, seat.right + CANVAS_SEAT_GAP);
   }
-  if (best.to - best.from >= CANVAS_DRAFT_MIN_ROW_WIDTH) return centred(best.from, best.to, CANVAS_DRAFT_EDGE);
+  if (best.to - best.from >= leastRow) return centred(best.from, best.to, CANVAS_DRAFT_EDGE);
   return centred(lo, hi, Math.max(...inRow.map(seat => canvas.bottom - seat.top)) + CANVAS_SEAT_GAP);
 }
 
