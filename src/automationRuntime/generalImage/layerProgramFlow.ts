@@ -9,7 +9,6 @@ import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automat
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
 import { createSecondDraftBook, secondTryPrompt, type SecondDraftHost } from './secondDraftRepeat';
 import { withStandingRemovalRefused } from './removalLeftStanding';
-import { isRemovalRemnantOf } from './removalRemnantOfTarget';
 import { ModelAdmissionError } from './generalImageModelTurns';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
 import { describeSurgicalDefect, type PaidSecondTryReason } from '@/lib/automation/generalImage/paidPatchPrompt';
@@ -3872,7 +3871,7 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
     for (const other of [...active.pre, ...active.post]) {
       if (other.id === layer.id || other.kind !== 'patch') continue;
       const otherMark = resolveGroundedMark(other.where, atlas, 'working', fullRect);
-      if (!otherMark || isRemovalRemnantOf(active, layer, fullCore, other, otherMark, width, height)) continue;
+      if (!otherMark) continue;
       for (let i = 0; i < count; i += 1) if (otherMark[i] && !fullCore[i]) { plaques[i] = 255; hasPlaques = true; }
     }
     if (layer.protect) {

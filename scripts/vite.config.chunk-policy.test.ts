@@ -1139,7 +1139,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/automationRuntime/generalImage/paidPatchCache.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/plannerGenerativeAdmission.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/removalLeftStanding.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/removalRemnantOfTarget.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/secondDraftRepeat.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/wholePhotoStop.ts': ['agent-image-core', 'agent-image-task'],
   'src/engine/ops/layerEffectCacheBudget.ts': ['worker-codec-core', 'editor-core'],

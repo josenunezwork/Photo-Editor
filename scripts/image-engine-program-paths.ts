@@ -13,7 +13,6 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/generalImage/paidPatchCache.ts',
   'src/automationRuntime/generalImage/plannerGenerativeAdmission.ts',
   'src/automationRuntime/generalImage/removalLeftStanding.ts',
-  'src/automationRuntime/generalImage/removalRemnantOfTarget.ts',
   'src/automationRuntime/generalImage/secondDraftRepeat.ts',
   'src/lib/automation/generalImage/assetPlacement.ts',
   'src/lib/automation/generalImage/catalogueLayerRunner.ts',
