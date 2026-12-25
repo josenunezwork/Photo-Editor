@@ -26,8 +26,10 @@ interface FillSettings {
 }
 
 const START: FillSettings = { blend: 'normal', color: '#808080', opacity: 100, preserveTransparency: false, with: 'foreground' };
+/** With an area selected on a layer, taking what is in it away is what people come for. */
+const START_SELECTED: FillSettings = { ...START, with: 'content-aware' };
 /** The last fill of this session, so a run of the same fill is two keys. */
-let lastUsed = START;
+let lastUsed: FillSettings | null = null;
 
 const COPY = {
   failed: 'Could not show this here. Fill still works.',
@@ -49,7 +51,7 @@ const LABELS: Record<FillWith, { card: string; step: string }> = {
   white: { card: 'White', step: 'Fill with white' },
 };
 const FIXED = { black: '#000000', gray: '#808080', white: '#ffffff' } as const;
-const CARDS: readonly FillWith[] = ['foreground', 'background', 'black', 'white', 'gray', 'color', 'content-aware'];
+const CARDS: readonly FillWith[] = ['content-aware', 'foreground', 'background', 'black', 'white', 'gray', 'color'];
 const BLENDS: ReadonlyArray<{ label: string; value: FillBlend }> = [
   { label: 'Normal', value: 'normal' }, { label: 'Multiply', value: 'multiply' }, { label: 'Screen', value: 'screen' },
 ];
@@ -88,8 +90,9 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
   });
   const isMask = own?.target.kind === 'mask';
   const noContentAware = isMask ? COPY.mask : place.selected ? null : COPY.noSelection;
+  const start = noContentAware ? START : START_SELECTED;
   const [draft, setDraft] = useState<FillSettings>(() => (
-    lastUsed.with === 'content-aware' && noContentAware ? { ...lastUsed, with: 'foreground' } : lastUsed
+    lastUsed?.with === 'content-aware' && noContentAware ? { ...lastUsed, with: 'foreground' } : lastUsed ?? start
   ));
   const [more, setMore] = useState(draft.blend !== 'normal' || draft.opacity !== 100);
   const [alpha, setAlpha] = useState<Float32Array | string | null>(null);
@@ -231,11 +234,11 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
       footer={(
         <FrameDialogFooter
           actionLabel="Fill"
-          atStart={draft.with === START.with && draft.blend === START.blend && draft.opacity === START.opacity && !draft.preserveTransparency}
+          atStart={draft.with === start.with && draft.blend === START.blend && draft.opacity === START.opacity && !draft.preserveTransparency}
           disabledReason={refusal}
           formId={formId}
           onCancel={() => onOpenChange(false)}
-          onReset={() => setDraft(START)}
+          onReset={() => setDraft(start)}
         />
       )}
       icon={PaintBucket}

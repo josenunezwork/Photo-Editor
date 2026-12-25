@@ -6,6 +6,8 @@ export interface HistogramData {
   blue: Uint32Array;
   max: number;
   sampleCount: number;
+  /** The color of a gray thing in these pixels (`photoNeutral`); absent when nobody looked. */
+  neutral?: readonly [number, number, number];
 }
 
 export function emptyHistogramData(bins = 256): HistogramData {
