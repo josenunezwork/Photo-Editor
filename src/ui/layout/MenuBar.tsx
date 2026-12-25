@@ -305,7 +305,7 @@ export function MenuBar() {
   const saveAsSource = useRef<ReturnType<NonNullable<typeof actions>['readProjectSaveDestination']> | null>(null);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   // A boolean, not the tool: the menu bar must not re-render on every tool switch.
-  const activeToolHidesActionBar = useEditorStore((state) => toolHidesNextStepsStrip(state.activeTool));
+  const activeToolHidesActionBar = useEditorStore((state) => toolHidesNextStepsStrip(state.activeTool) && !state.document?.selection?.bounds);
   const dirty = useEditorStore((state) => state.dirty);
   const documentStartContext = useEditorStore((state) => state.documentStartContext);
   const recentFiles = useEditorStore((state) => state.recentFiles);
