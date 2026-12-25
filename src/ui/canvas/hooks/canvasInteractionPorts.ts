@@ -1,3 +1,4 @@
+import type { DocumentCommitWitness } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { MouseEvent as ReactMouseEvent, MutableRefObject, PointerEvent } from 'react';
 import type { Compositor } from '@/engine/Compositor';
@@ -59,7 +60,7 @@ export interface CanvasInteractionPorts {
   readonly applySelection: EditorState['applySelection'];
   readonly previewDocument: EditorState['previewDocument'];
   readonly commitDocumentChange: EditorState['commitDocumentChange'];
-  readonly executeManualDocumentGeometry: (operation: DocumentGeometryOperation) => void | Promise<unknown>;
+  readonly executeManualDocumentGeometry: (operation: DocumentGeometryOperation) => void | Promise<DocumentCommitWitness | undefined>;
   readonly commitCompletedResourceCommand: EditorState['commitCompletedResourceCommand'];
   readonly setForegroundColor: EditorState['setForegroundColor'];
   readonly setBackgroundColor: EditorState['setBackgroundColor'];

@@ -42,6 +42,7 @@ import type {
   RecordedBindingV1,
   RecordedCompiledV1,
   RecordedConstraintV1,
+  RecordedCropV1,
   RecordedDocumentStepV1,
   RecordedReferenceV1,
   RecordedRoleNameV1,
@@ -78,6 +79,11 @@ export interface RecordedCompiledPlanV1 extends RecordedCompiledV1 {
    * font size, as before text scaled with its anchor. Absent: none.
    */
   readonly pinnedTextStepIds?: readonly string[];
+  /**
+   * The crops, in order. The rest of the plan says nothing of them: a renderer binds each step on the frame it was
+   * recorded on (`recordedCroppedPhotoV1`). Absent: none.
+   */
+  readonly crops?: readonly Readonly<{ stepId: string; crop: RecordedCropV1 }>[];
 }
 
 /** Why a step is held on every photo, so the sheet can name the real cause. */
@@ -156,6 +162,7 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
   const boxLayers: RecordedBoxLayerV1[] = [];
   const layerSteps: { stepId: string; layerId: string }[] = [];
   const documentSteps: RecordedDocumentStepV1[] = [];
+  const crops: { stepId: string; crop: RecordedCropV1 }[] = [];
   const unrepeatable: RecordedUnrepeatableV1[] = [];
   const hold = (stepId: string, why: RecordedUnrepeatableWhyV1, reason: RecordedHoldReasonKeyV1 = 'cannot-repeat') => {
     unrepeatable.push({ stepId, reason, why });
@@ -245,17 +252,21 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
       case 'document':
         documentSteps.push({ stepId: step.id, step: copy(step.literal), binding: copy(step.binding) });
         continue;
+      case 'crop':
+        crops.push({ stepId: step.id, crop: copy(step.literal) });
+        continue;
     }
   }
 
+  const cropped = crops.length > 0 ? { crops } : {};
   const roleProgram = buildProgram(automation.name, pre, reframe, post, queries, BASE_POLICIES);
   if (!roleProgram && (pre.length > 0 || post.length > 0 || reframe !== null)) {
     // The program did not validate: no role-tier step may run.
     for (const entry of [...layerSteps, ...boxLayers]) hold(entry.stepId, 'invalid');
     if (reframeStepId) hold(reframeStepId, 'invalid');
-    return { roleProgram: null, documentSteps, boxLayers: [], layerSteps: [], reframeStepId: null, unrepeatable, holds: [], ignoredConstraints: [] };
+    return { roleProgram: null, documentSteps, boxLayers: [], layerSteps: [], reframeStepId: null, unrepeatable, holds: [], ignoredConstraints: [], ...cropped };
   }
-  return { roleProgram, documentSteps, boxLayers, layerSteps, reframeStepId, unrepeatable, holds: [], ignoredConstraints: [] };
+  return { roleProgram, documentSteps, boxLayers, layerSteps, reframeStepId, unrepeatable, holds: [], ignoredConstraints: [], ...cropped };
 }
 
 /** The stored part of a plan (`automation.compiled`), as rec-model's validator reads it. */
@@ -351,6 +362,11 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
         break;
       }
       case 'tone': {
+        // Only a role method matches a set; a run with a crop or a text draws every photo by itself.
+        if (plan.crops || plan.documentSteps.length > 0) {
+          ignored.push(constraint);
+          break;
+        }
         const toneSync = { mode: 'set-median' as const, maxExposureEv: ROLE_PROGRAM_LIMITS.maxToneEv, matchWhiteBalance: false };
         const targets = constraint.stepId ? [layerIdOf(constraint.stepId)] : [...pre, ...post].map((layer) => layer.id);
         let hit = false;

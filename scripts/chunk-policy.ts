@@ -1277,6 +1277,8 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recorded/useRecordedReplayDraft.ts',
   // Loaded by the line above only when a photo with a recorded Look or filter is drawn.
   'src/lib/automation/recorded/recordedEffectRender.ts',
+  // Loaded the same way, for a recording with a crop.
+  'src/lib/automation/recorded/recordedCropRender.ts',
   'src/lib/automation/recorded/recordedRoleAtlas.ts',
   // Beside recordedRoleAtlas (it imports that statically; the atlas loads it back with import(), so no cycle) and
   // useRecordedReplayDraft, its static importer. RecordedAutomationHost (history-recipe-recorder) reaches it only through

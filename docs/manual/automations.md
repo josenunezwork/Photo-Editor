@@ -39,9 +39,9 @@ is refused.
 
 ## Held photos
 
-- **needs-the-app**: the automation adds or changes text or layers. The command
-  line cannot do that yet, so every photo is held and no PNGs are written. Run
-  the automation from the project in the app.
+- **needs-the-app**: the automation crops the photo, or adds or changes text or
+  layers. The command line cannot do that yet, so every photo is held and no
+  PNGs are written. Run the automation from the project in the app.
 - **has-a-person**: the automation says to skip photos with a person, and one
   was found.
 - **needs-a-look**: the edit ran, but the result is doubtful (for example a
