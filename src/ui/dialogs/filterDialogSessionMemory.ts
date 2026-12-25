@@ -1,12 +1,14 @@
 import type { EditorCommandParamSpec, EditorCommandParamValue, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 
+import { filterStartValues, growMarks } from './filterPatternSize';
+
 /**
  * The values last applied for each whole-layer filter in this session, so reopening a filter dialog
  * starts where the person left off. Held in memory only: nothing is stored, and recipes and headless
  * commands keep resolving their own parameters from the table defaults.
  */
-const applied = new Map<string, EditorCommandParameters>();
+const applied = new Map<string, { readonly growth: number; readonly values: EditorCommandParameters }>();
 
 /** Whether a value still fits its parameter, so a stale or foreign value never reaches the filter. */
 function fits(spec: EditorCommandParamSpec, value: EditorCommandParamValue | undefined): boolean {
@@ -28,21 +30,16 @@ function ownValues(method: string, values: EditorCommandParameters): EditorComma
   return kept;
 }
 
-/** The values a filter dialog opens with: its defaults, overlaid with what was last applied for it. */
-export function resolveInitialFilterDialogValues(method: string, remembered: EditorCommandParameters | undefined): EditorCommandParameters {
-  return { ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}), ...(remembered ? ownValues(method, remembered) : {}) };
-}
-
-/** Records the values a filter was just applied with. Cancel never calls this. */
-export function rememberFilterDialogValues(method: string, values: EditorCommandParameters): void {
+/** Records the values a filter was just applied with, and how large marks stood on that photo. Cancel never calls this. */
+export function rememberFilterDialogValues(method: string, values: EditorCommandParameters, growth = 1): void {
   if (!WHOLE_LAYER_FILTER_PARAMS[method]) return;
-  applied.set(method, ownValues(method, values));
+  applied.set(method, { growth, values: ownValues(method, values) });
 }
 
-/** What was last applied for this filter, merged over its defaults; null when nothing was applied yet. */
-export function rememberedFilterDialogValues(method: string): EditorCommandParameters | null {
+/** What was last applied for this filter, its marks as large on this photo as they were on that one; null when nothing was applied yet. */
+export function rememberedFilterDialogValues(method: string, growth = 1): EditorCommandParameters | null {
   const remembered = applied.get(method);
-  return remembered ? resolveInitialFilterDialogValues(method, remembered) : null;
+  return remembered ? { ...filterStartValues(method, growth), ...growMarks(method, remembered.values, growth / remembered.growth) } : null;
 }
 
 /** Forgets every remembered filter value (tests). */

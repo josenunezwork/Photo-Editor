@@ -29,6 +29,9 @@ const LEAST_RUN = 2;
 const GRAZE_SHARE = 0.1;
 const GRAZE_LEAST = 2;
 const GRAZE_MOST = 20;
+/** More than this of the hole taken up by something beside a line, in cells and as a share: that is what goes, not the line. */
+const BESIDE_LEAST = 12;
+const BESIDE_SHARE = 0.005;
 /** Ground that must be left to copy from, as a share of what was known. */
 const LEAST_GROUND = 0.2;
 
@@ -204,8 +207,8 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array):
   });
   /**
    * Whether the same thing comes out on two sides of what is being removed: a cable behind a bottle has to go on. Two
-   * drawings that end in the selection are not that, and neither is a cable seen all the way through it: that cable is
-   * what is being removed.
+   * drawings that end in the selection are not that, and neither is a cable seen all the way through it with nothing
+   * else there: that cable is what is being removed.
    */
   const goesOnBehind = (parts: readonly (readonly number[])[]): boolean => parts.some((one, index) => {
     const colors = [...new Set(one.map((q) => key[q]!))];
@@ -216,7 +219,18 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array):
     const joined = matching.filter((other) => touches(covered, other));
     if (joined.length === 0) return false;
     const seen = reachedFrom(one, (cell) => like(cell) && !ground.has(key[cell]!));
-    return joined.some((other) => !touches(seen, other));
+    if (joined.some((other) => !touches(seen, other))) return true;
+    // Something of the line's own color sits on it: what was followed is thicker than the line where it comes in.
+    if (deepest(seen, w, h) > one.length / 4 + 2) return true;
+    let holes = 0, beside = 0;
+    for (let q = 0; q < role.length; q += 1) if (role[q] === FILL_HOLE) {
+      holes += 1;
+      if (seen[q] || ground.has(key[q]!)) continue;
+      let edge = false;
+      around(q, 2, (cell) => { if (seen[cell]) edge = true; });
+      if (!edge) beside += 1;
+    }
+    return beside > Math.max(BESIDE_LEAST, holes * BESIDE_SHARE);
   });
   ground.accept(new Set(runs.filter((run) => run.step < HARD_STEP).flatMap((run) => run.cells.map((q) => key[q]!))));
   if (objects.reduce((sum, run) => sum + run.cells.length, 0) > outline.length * MOST_OBJECT) return null;

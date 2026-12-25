@@ -1,4 +1,5 @@
 import type { OpCategory } from '@/engine/ops/registry';
+import { openAnotherSize } from '@/lib/shell/anotherSizeState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -142,6 +143,7 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
       { label: '-' },
       { label: 'Image Size…', opensDialog: true, shortcut: SHORTCUTS.imageSize, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
       { label: 'Canvas Size…', opensDialog: true, shortcut: SHORTCUTS.canvasSize, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
+      { label: 'Same in Another Size…', commandId: 'editor.image.same-in-another-size', humanOnly: true, opensDialog: true, sideEffect: 'external', disabled: !hasDocument, onSelect: openAnotherSize },
       { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
       {
         label: 'Rotate & Flip',

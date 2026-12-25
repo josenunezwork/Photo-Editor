@@ -51,6 +51,7 @@ function setup(withOriginal = false) {
   const compositor = {
     caps: { maxTextureSize: 4096 },
     captureLayerResourceWitness: () => ({}),
+    readLayerSampleSrgb: () => null,
     layerResourceWitnessMatches: () => resources.get(target.id) === original,
     layerResourceAbsent: (id: string) => !resources.has(id),
     installLayerPixelsChecked: (layer: typeof target, width: number, height: number, pixels: Uint8Array) => {

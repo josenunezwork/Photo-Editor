@@ -54,7 +54,7 @@ bottom of the canvas in Pro; in Essentials the next-steps strip offers the same 
 
 The **Select** menu also offers **Subject**, **Background**, **Replace Background…**, and **Sky…**. Each opens a local review dialog: the bundled model runs on the current device, the source image never leaves the browser, and no selection or layer changes until you inspect the preview (**Replace Background…** live-previews choices on the canvas before **Keep**) and confirm (**Use Selection** for selection commands). Transparent pixels are previewed over a checkerboard so the boundary remains understandable even where the source has alpha.
 
-The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. **Sky** is labeled **Sky (Experimental)** in the review dialog because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary proposal without changing the selection.
+The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. When the outline is doubtful, as with a white product on white, the review says so: look at the edge before you use it, or choose **Mend Cut-Out**. There **Add** and **Take Away** stop at the edge of the thing your stroke lies on; **F** turns that off. **Sky** is labeled **Sky (Experimental)** in the review dialog because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary proposal without changing the selection.
 
 After reviewing a **Subject** selection, **Remove Background…** is available as a separate confirmation. It creates the existing reversible **Add Mask from Selection** layer-mask History step on the current unlocked pixel layer; it does not delete source pixels. The second confirmation is intentionally invalidated if the document, selection, active layer, or canvas changes. Use **Undo** to remove the mask, or edit the mask normally in the Layers panel.
 
@@ -724,6 +724,10 @@ canvas. **Esc** also cancels a drag in progress.
 | Mask or pixel alpha to selection (without switching layer) | **Cmd/Ctrl-click** the mask or pixel thumbnail |
 | Add / subtract / intersect mask or alpha selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
 | Cut selected pixels | **Cmd/Ctrl+X** |
+| Move selected pixels to a new layer | **Shift+Cmd/Ctrl+J** |
+| Show or hide the selection outline | **Ctrl+H**, on a Mac too |
+| Feather | **Shift+F6** |
+| Refine Edge | **Alt+Cmd/Ctrl+R** |
 | Close polygon lasso / magnetic lasso | **Enter** |
 | Remove last magnetic-lasso anchor | **Backspace** or **Delete** |
 | Cancel a marquee, lasso or magnetic lasso | **Esc** |
