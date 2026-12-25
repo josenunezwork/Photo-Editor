@@ -160,7 +160,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // The font button shows its font without them.
   'menu-rare-fonts': ['src/lib/shell/fontCatalogList.ts', 'src/lib/shell/fontShelf.ts', 'src/ui/panels/FontList.tsx', 'src/ui/panels/adjust/textPreviewFrame.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
-  'menu-rare-words-in-shape': ['src/state/photoUnderWords.ts', 'src/state/textInShape.ts'],
+  'menu-rare-words-in-shape': ['src/state/badgeCopies.ts', 'src/state/photoUnderWords.ts', 'src/state/textInShape.ts'],
   'menu-rare-command-words': [
     'src/lib/command/commandAliases.ts',
     'src/lib/command/commandPalette.ts',
@@ -327,10 +327,10 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts',
     'src/lib/document/groundRoom.ts',
-    'src/lib/document/sameInAnotherSize.ts',
-    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
-    'src/ui/canvas/another-size-lazy/anotherSize.ts',
-    'src/ui/canvas/another-size-lazy/copy.ts',
+    'src/lib/document/sameInAnotherSize.ts', 'src/lib/document/sizeNews.ts',
+    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx', 'src/ui/canvas/another-size-lazy/pixelPrints.ts',
+    'src/ui/canvas/another-size-lazy/anotherSize.ts', 'src/ui/canvas/another-size-lazy/sizeWatch.ts',
+    'src/ui/canvas/another-size-lazy/copy.ts', 'src/ui/canvas/another-size-lazy/sizeWithNews.ts', 'src/ui/canvas/another-size-lazy/updateSizes.ts',
   ],
   'menu-rare-whats-new': [
     'src/ui/whatsNew/WhatsNewDialog.tsx',
@@ -569,6 +569,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/document/documentTabs.ts',
   'src/lib/effect/effectComparison.ts',
   'src/lib/effect/effectDraftCopy.ts',
+  'src/lib/effect/effectName.ts',
   'src/lib/effect/effectSoloPreview.ts',
   'src/lib/effect/lookPresetCapture.ts',
   'src/lib/history/historyBaselineCopy.ts',
@@ -578,7 +579,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/homography.ts',
   'src/lib/image/documentColorSettings.ts',
   'src/lib/layer/layerAlign.ts',
-  'src/lib/layer/layerAlignment.ts',
+  'src/lib/layer/layerArrange.ts',
   'src/lib/layer/layerBlendPreview.ts',
   'src/lib/layer/layerContentBounds.ts',
   'src/lib/layer/layerContentGeometry.ts',
@@ -710,7 +711,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/channelsSlice.ts',
   'src/state/slices/colorSamplerSlice.ts',
   'src/state/slices/guideSlice.ts',
-  'src/state/slices/layerAlignmentSlice.ts',
   'src/state/slices/layerMaskSlice.ts',
   'src/state/slices/layerPlacementSlice.ts',
   'src/state/slices/layerStackSlice.ts',
@@ -1375,7 +1375,6 @@ export const EFFECT_SETTINGS_REUSE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['effec
 export const EXPORT_DELIVERY_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['export-delivery-review'] as const);
 export const HISTORY_RETURN_ON_DEMAND_CHUNK_NAMES = Object.freeze(['history-return'] as const);
 export const PALETTE_EXTRACTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['palette-extraction'] as const);
-export const LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-alignment'] as const);
 export const CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['channel-mixer-review'] as const);
 export const LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-version-review'] as const);
 export const SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['saved-selection-management'] as const);
@@ -1936,10 +1935,6 @@ export function marketplaceBatchOnDemandChunkRoot(name: string): string | null {
 }
 export function paletteExtractionOnDemandChunkRoot(name: string): string | null {
   return (PALETTE_EXTRACTION_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
-}
-
-export function layerAlignmentOnDemandChunkRoot(name: string): string | null {
-  return (LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function channelMixerReviewOnDemandChunkRoot(name: string): string | null {

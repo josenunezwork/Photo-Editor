@@ -4,7 +4,7 @@ A project holds photos that belong together: one shoot, a shop's new products, t
 you give all of them the same look, pick the best, see what is still to do, and export in one go. It is kept on this
 device, and your original files are never changed.
 
-[![The Projects screen with a card for each project and the search field above them](../screenshots/project-hub.jpg)](../screenshots/project-hub.jpg)
+![The Projects screen: a card for each project with some of its photos, and under its name what comes next](../screenshots/projects.webp)
 
 - [Start a project](#start-a-project)
 - [What the page shows](#what-the-page-shows)
@@ -39,7 +39,7 @@ copy.
 
 ## What the page shows
 
-[![A project with its photos, ratings and the line of steps above them](../screenshots/project-detail.jpg)](../screenshots/project-detail.jpg)
+![A project with eight product photos, some with stars, one marked and one rejected; above them the line of steps from Added to Delivered](../screenshots/project-photos.webp)
 
 The line of steps above the photos counts how far you are. Click a number to see only those photos.
 
@@ -79,6 +79,8 @@ again in this or another project. A look can also be saved to a file and
 **Project options ▸ Make Shop-Ready** puts every product on a white square at the same size, with a soft shadow. It
 starts at once and shows each photo as it is done. **Undo All** puts everything back. A photo with a doubtful cut-out, or
 with layers of its own, stays as it was and is listed.
+
+![Eight products in a project, each on a white square at the same size](../screenshots/shop-ready.webp)
 
 ### Find the photos that do not match
 
@@ -124,8 +126,8 @@ If you have a product export from your shop, **Project options ▸ Match to a Pr
 
 ## Export
 
-When the photos are kept, the page offers **Export 6 Photos** with your last settings; **Change…** opens all of them.
-**Export Photos…** is always at the top.
+When the photos are kept, the page offers **Export 6 Photos** with your last settings; **Change…** opens all of them. Before
+that, **Export Photos…** stands at the top. While the page makes its own offer, you find it under **Project options**.
 
 - JPEG, PNG or WebP, at full size or a size you type, and if you like a second size in the same export.
 - **Keep each file under** a number of KB, for shops that set a limit.

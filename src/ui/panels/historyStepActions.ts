@@ -1,6 +1,6 @@
 import { chosenBefore } from '@/lib/effect/chosenBefore';
+import { effectName } from '@/lib/effect/effectName';
 import { stepOriginOf, takeOutRefusal } from '@/lib/history/stepOrigins';
-import { opDisplayLabel } from '@/engine/ops/registry';
 import { findLayerById } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { currentHistoryIndex } from '@/state/history';
@@ -21,7 +21,7 @@ export function takeOutStep(command: Command | null): string | null {
   const layer = findLayerById(state.document.layers, origin.layerId);
   if (origin.kind === 'effect') {
     const effect = layer?.effects.find((node) => node.id === origin.nodeId);
-    const name = effect ? opDisplayLabel(effect.type) : '';
+    const name = effect ? effectName(effect) : '';
     return state.deleteEffects(COPY.takeOutLabel(name), [{ layerId: origin.layerId, nodeId: origin.nodeId }]) ? name : null;
   }
   state.setActiveLayer(origin.layerId);

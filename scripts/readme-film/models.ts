@@ -27,6 +27,9 @@ export function localModelFiles(env: NodeJS.ProcessEnv = process.env, home = hom
   ];
 }
 
+/** Where src/lib/segmentation/promptObjectModelChoice.ts keeps the yes to the object finder's download. */
+const FINDER_YES = 'gimpshop.objectFinderAllowed.v1';
+
 const CHUNK = 16 << 20;
 const ROUTE = '/__film-model/';
 
@@ -66,6 +69,8 @@ export async function seedLocalModels(page: Page, origin: string, files: readonl
     }, { cacheName: MODEL_CACHE, route: ROUTE, entries: files.map((entry) => ({ url: entry.url, chunks: Math.ceil(entry.bytes / CHUNK) })) });
     // The app deletes a short copy as damaged and then asks to download, which would look like an app fault on film.
     files.forEach((entry, index) => { if (stored[index] !== entry.bytes) throw new Error(`Only ${String(stored[index])} of ${entry.bytes.toString()} bytes reached the browser: ${entry.file}`); });
+    // The files only ever arrive after that yes. Without it Put Behind goes on as if they were missing.
+    await page.evaluate((key) => { localStorage.setItem(key, '1'); }, FINDER_YES);
   } finally {
     await page.unroute(pattern);
   }

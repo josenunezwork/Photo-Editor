@@ -75,6 +75,8 @@ export function projectArchiveRowSize(width: number, height: number): string {
 }
 
 export function projectArchiveExcludedReason(reason: string): string {
+  // The one reason that names the app, so only its last sentence is looked at.
+  if (reason.endsWith(' It is still in the original project.')) return PROJECT_ARCHIVE_RECEIPT_COPY.excludedUnreadable;
   switch (reason) {
     case 'Its pixels are not on this device.': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedPixels;
     case 'Its file could not be read (permission denied).': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedPermission;
@@ -82,7 +84,6 @@ export function projectArchiveExcludedReason(reason: string): string {
     case 'Its cloud copy has not been downloaded to this device yet.': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedCloud;
     case 'It is too large for a file that opens again.': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedTooLarge;
     case 'It has details a file could not be opened with again.': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedDetails;
-    case 'The version of GIMPshop that made this backup can’t read this photo. It is still in the original project.': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedUnreadable;
     default: return PROJECT_ARCHIVE_RECEIPT_COPY.excludedUnknown;
   }
 }

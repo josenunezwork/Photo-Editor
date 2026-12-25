@@ -38,6 +38,8 @@ Lines appear when the layer lines up with the photo, with another layer, or stan
 between three things are equal. **X** and **Y** in the settings take exact numbers.
 
 **Align** in the settings lines up one layer with the photo, or several with each other, and spreads three or more evenly.
+With several layers selected, **Each** gives all of them one width (**W**) or one height (**H**), each in its own shape.
+The same buttons stand under **Layer tools** in the Layers panel.
 
 ## Free Transform
 
@@ -49,14 +51,15 @@ Press ⌘T. The layer gets a frame.
 | A side | Stretches it |
 | Outside the frame | Turns it. ⇧ stops every 15° |
 | Inside | Moves it |
-| A corner with ⌘ held, or with **Distort** chosen | Moves only that corner, for a sign on a wall or a screen. With ⌥⇧ too, the corner beside it goes the other way: drag one top corner out and walls that lean stand upright |
+| A corner with ⌘ held, or with **Distort** chosen | Moves only that corner, for a sign on a wall or a screen |
+| A corner with ⌥⇧⌘ held, or with **Perspective** chosen | The corner beside it goes the other way: drag one top corner out and walls that lean stand upright |
 | A side with ⌘ held | Leans it |
 
 Each drag counts at once. Enter goes back to the tool you had; **Esc** during a drag puts the layer back. The settings
-have exact numbers for angle, width, height and percent, and buttons for a quarter turn and for flipping. Text and shapes
-stay sharp at any size.
+have exact numbers for angle, width, height and percent, and buttons for a quarter turn and for flipping. **Distort**,
+**Perspective**, turns and flips are also in the frame's right-click menu. Text and shapes stay sharp at any size.
 
-- **Several layers, or a group**, get one frame together. Only **Distort** needs a single layer.
+- **Several layers, or a group**, get one frame together. **Distort** and **Perspective** need a single layer.
 - **Edit ▸ Transform Again** (⌥⌘T) repeats the last change; ⌥⇧⌘T repeats it on a copy. Press it a few times for an even
   row or a fan.
 - **Layer ▸ Transform ▸ Reset Layer Transform** gives a layer its first size and angle back.
@@ -69,6 +72,8 @@ stay sharp at any size.
    shape on its side.
 3. Pull the corners, or drag inside the photo to draw a new frame. What goes away turns dark.
 4. Press **Apply** or Enter. **Esc** starts over.
+
+![A 4:5 frame with lines at the thirds around a dog on a beach; the rest of the photo is dark, and the bar has Straighten, Auto and Apply](../screenshots/crop.webp)
 
 What you cut off is still there: enlarge the canvas later, or use **Image ▸ Reveal All**, and it comes back. Flattening the
 photo ends that.
@@ -102,6 +107,11 @@ its own layer under the photo, so you can remove it later.
 size out of the open picture. Choose one or several. Each opens in its own tab and yours stays as it is. The background
 fills the new shape; words, logos and products keep their proportions and are placed again. Look through each one: the
 app follows simple rules, and you may want to move a line.
+
+![Same in Another Size with a poster shown as a square, a story, a banner and more; three of them are ticked](../screenshots/sizes.webp)
+
+The sizes stay linked. Change the date, a logo or a color in one of them, and **Update Sizes** appears beside the tabs: one
+press brings the change to all the others, and each keeps its own layout.
 
 **Show All of It** keeps a photo whole and fills the sides with its edge color. **Fill the Size** cuts what does not fit.
 

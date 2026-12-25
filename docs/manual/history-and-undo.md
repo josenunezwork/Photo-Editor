@@ -7,7 +7,7 @@ at once, look at an earlier moment, or take out one single step.
 
 Open **History**: in Pro it is in the dock at the right, in Essentials it is one of the four tabs there.
 
-[![Pro History panel previewing an earlier opacity state as a visibly soft enlarged canvas preview](../screenshots/history-scrubber.jpg)](../screenshots/history-scrubber.jpg)
+![The History panel after going back to the third of five steps: each has a small picture, and the two later ones are faded](../screenshots/history-panel.webp)
 
 | To | Do this |
 | --- | --- |
@@ -16,6 +16,7 @@ Open **History**: in Pro it is in the dock at the right, in Essentials it is one
 | Go forward again | Click a later step, or press ⇧⌘Z |
 | See how the photo came about | Press on the list and drag along it |
 | Take out one step and keep all later ones | Right-click it and choose **Take Out This Step** |
+| Bring back one place and keep the rest | Paint over it with the [History Brush](painting.md#take-something-away) (`⇧S`) |
 | Compare with that moment | Right-click it and choose **Show as Before**, then press `Y` |
 | Find a step | The magnifier above the list: type a word, or show only one kind of step |
 

@@ -31,9 +31,13 @@ These run on your computer; nothing is sent anywhere. The first time takes a mom
    whole pieces in or out. Press **Keep Selection** when it is right.
 3. Use the bar on the photo: **Cut Out** hides the rest behind a mask, so nothing is lost.
 
+Here **Subject** finds the shoe, and **Cut Out** in the bar takes the background away:
+
+![The Select menu opens, Subject puts an outline around a red shoe, and after Cut Out the shoe stands alone](../screenshots/selections-cut-out.webp)
+
 **Select ▸ Sky…** is a rough guess along the top of the photo, so look at its edge before you use it. Raise **Strictness**
-there when too much is taken. **Select Object…** marks a thing you click or draw a box around, in a photo of up to 4
-megapixels. It needs the Mac app, or the optional [image engine](general-image-editing.md) on your computer.
+there when too much is taken. Some versions of the app also have **Select Object…**, which marks a thing you click or draw a
+box around. It needs an extra model that has to be set up first; **Quick Selection** works without.
 
 Subject works best on one clear thing against a different background. On glass, thin wires, or hair of the same color as
 what is behind it, finish by hand.
@@ -89,6 +93,8 @@ you see, **This layer** only at the chosen layer. While you point, a blue line s
 ## Make the edge better
 
 **Select ▸ Refine Edge…** (⌥⌘R) opens the **Refine Selection** panel over the photo:
+
+![The Hair Brush beside a woman's curls: what is not selected lies under red, and the Refine Selection panel stands at the left](../screenshots/selections-refine-edge.webp)
 
 | Choice | What it does |
 | --- | --- |

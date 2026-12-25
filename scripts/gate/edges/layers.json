@@ -17,6 +17,6 @@
     "ask-ui": ["src/ui/automation/", "src/ui/creativeStudio/", "src/ui/canvas/agent/", "src/ui/canvas/creativePartner", "src/ui/canvas/creativeStudio", "src/ui/panels/Automation"],
     "app": ["src/*", "src/driver/", "src/theme/", "src/types/", "src/lib/hosted/", "src/ui/*", "src/ui/hosted/", "src/ui/layout/AppShell"],
     "tools": ["scripts/"],
-    "research": ["scripts/engine-eval/", "scripts/bench/", "scripts/standin/", "scripts/readme-film/", "scripts/drive/", "scripts/catalogue/proof/", "scripts/agent-invariant-gemini-canary", "scripts/agent-run-", "scripts/ai-treatment-run", "scripts/cc5-creative-planner-eval", "scripts/design-eval", "scripts/evaluate-planning-contracts", "scripts/gemini-work-judge", "scripts/gemini-workflow-canary", "scripts/project-analysis-gemini-canary", "scripts/project-target-criteria-gemini-canary", "scripts/run-agent-ladder-cassette-evidence", "scripts/run-cassette-replay-canaries"]
+    "research": ["scripts/engine-eval/", "scripts/bench/", "scripts/standin/", "scripts/readme-film/", "scripts/docs-pictures/", "scripts/drive/", "scripts/catalogue/proof/", "scripts/agent-invariant-gemini-canary", "scripts/agent-run-", "scripts/ai-treatment-run", "scripts/cc5-creative-planner-eval", "scripts/design-eval", "scripts/evaluate-planning-contracts", "scripts/gemini-work-judge", "scripts/gemini-workflow-canary", "scripts/project-analysis-gemini-canary", "scripts/project-target-criteria-gemini-canary", "scripts/run-agent-ladder-cassette-evidence", "scripts/run-cassette-replay-canaries"]
   }
 }

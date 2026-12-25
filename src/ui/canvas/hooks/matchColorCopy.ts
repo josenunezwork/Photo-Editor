@@ -1,7 +1,6 @@
 export const MATCH_COLOR_COPY = {
   menu: 'Match Color to Reference…',
   title: 'Match Color to Reference',
-  assetTitle: (reference: string) => `Match Color · ${reference}`,
   previewShown: 'Match Color preview shown.',
   history: 'Match Color',
   reference: 'Reference',

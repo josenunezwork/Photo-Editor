@@ -207,19 +207,19 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     ariaLabel: 'Text font size',
     defaultValue: 48,
     label: 'Size',
-    tooltip: 'Text font size sets the inserted text size in pixels',
+    tooltip: 'How large the letters are, in pixels (while typing ' + shortcutGlyphLabel('Shift+Cmd+<') + ' and ' + shortcutGlyphLabel('Shift+Cmd+>') + ')',
   },
   'text-letter-spacing': {
     ariaLabel: 'Letter spacing',
     defaultValue: 0,
     label: 'Letter spacing',
-    tooltip: 'Extra space between letters, in pixels',
+    tooltip: 'Extra space between letters, in pixels (for selected letters ' + shortcutGlyphLabel('Alt+←') + ' and ' + shortcutGlyphLabel('Alt+→') + ')',
   },
   'text-line-height': {
     ariaLabel: 'Text line height',
     defaultValue: 1.25,
     label: 'Line height',
-    tooltip: 'Space between lines, as a multiple of the text size',
+    tooltip: 'Space between lines, as a multiple of the text size (with letters selected ' + shortcutGlyphLabel('Alt+↑') + ' and ' + shortcutGlyphLabel('Alt+↓') + ')',
   },
   'wand-feather': {
     ariaLabel: 'Magic wand feather radius',
@@ -1013,14 +1013,6 @@ export function geometryToolGuideTooltip(activeTool: ToolId, layer: GeometryGuid
 
 // ── 9. Vector and Crop Guides ───────────────────────────────────────────────
 
-const SHAPE_KIND_STATUS_LABELS: Record<VectorToolOptions['shapeKind'], string> = {
-  ellipse: 'Ellipse',
-  line: 'Line',
-  polygon: 'Polygon',
-  rect: 'Rectangle',
-  star: 'Star',
-};
-
 export function shapeKindToggleItems(): ToolToggleOptionMeta[] {
   return [
     { value: 'rect', label: 'Rectangle', ariaLabel: 'Draw rectangle shapes', tooltip: 'Drag a rectangle; Shift constrains it to a square' },
@@ -1069,60 +1061,11 @@ export function newVectorPaint(
 }
 
 export function vectorFillSwitchMeta(): ToolSwitchOptionMeta {
-  return { label: 'Fill', tooltip: 'Fill the new shape or path with the current foreground color' };
+  return { label: 'Fill', tooltip: 'Fill the next shape or path' };
 }
 
 export function vectorStrokeSwitchMeta(): ToolSwitchOptionMeta {
-  return { label: 'Stroke', tooltip: 'Stroke the outline with the current background color' };
-}
-
-/**
- * Honest naming: new vector layers take their fill from the **foreground** swatch
- * and their stroke from the **background** swatch at creation time. Stroke is off
- * by default, so the default layer is fill-only — the chip says that rather than
- * leaving the user to discover it. Editing an existing layer's colors happens in
- * the Inspector, not here.
- */
-export function vectorStyleGuideText(options: VectorToolOptions): string {
-  if (options.vectorFillEnabled && !options.vectorStrokeEnabled) {
-    return 'Fill-only: foreground';
-  }
-
-  const parts: string[] = [];
-
-  parts.push(options.vectorFillEnabled ? 'Fill: foreground' : 'No fill');
-  parts.push(
-    options.vectorStrokeEnabled
-      ? 'Stroke: background ' + roundedInteger(options.vectorStrokeWidth) + ' px'
-      : 'No stroke',
-  );
-
-  return parts.join(' · ');
-}
-
-export function shapeToolGuideText(options: VectorToolOptions): string {
-  const shape = options.shapeKind === 'polygon'
-    ? SHAPE_KIND_STATUS_LABELS.polygon + ' ' + roundedInteger(options.shapeSides) + '-gon'
-    : options.shapeKind === 'star'
-      ? SHAPE_KIND_STATUS_LABELS.star + ' ' + roundedInteger(options.shapeSides) + '-point'
-      : options.shapeKind === 'rect' && options.shapeCornerRadius > 0
-        ? SHAPE_KIND_STATUS_LABELS.rect + ' r' + roundedInteger(options.shapeCornerRadius)
-        : shapeListChoice(options) === 'arrow' ? 'Arrow' : SHAPE_KIND_STATUS_LABELS[options.shapeKind];
-
-  return [
-    shape,
-    vectorStyleGuideText(options),
-    'Shift constrains',
-  ].join(' · ');
-}
-
-export function penToolGuideText(options: VectorToolOptions): string {
-  return [
-    'Click corner · drag smooth',
-    'Click first anchor closes',
-    vectorStyleGuideText(options),
-    'Enter commits · Esc cancels',
-  ].join(' · ');
+  return { label: 'Stroke', tooltip: 'Outline the next shape or path' };
 }
 
 /**
@@ -1159,17 +1102,5 @@ export function directSelectToolGuideText(
     shortenName(layer.name),
     vectorSelectionSummary(content, selection),
   ].join(' · ');
-}
-
-export function vectorToolGuideText(activeTool: ToolId, options: VectorToolOptions): string | null {
-  if (activeTool === 'shape') {
-    return shapeToolGuideText(options);
-  }
-
-  if (activeTool === 'pen') {
-    return penToolGuideText(options);
-  }
-
-  return null;
 }
 

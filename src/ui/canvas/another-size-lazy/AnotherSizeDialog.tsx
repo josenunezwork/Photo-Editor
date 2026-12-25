@@ -5,10 +5,12 @@ import type { Compositor } from '@/engine/Compositor';
 import type { FrameSize, Rgb } from '@/lib/document/canvasFrame';
 import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabLimit';
 import type { GroundFit } from '@/lib/document/sameInAnotherSize';
+import { linkToGive, type SizeInHand } from '@/lib/document/sizeNews';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { closeAnotherSize, useAnotherSizeDialog } from '@/lib/shell/anotherSizeState';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
+import { createId, type Layer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -21,6 +23,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 
 import { fileInSize, lookAtPicture, pictureInSize, previewInSize, readSmall, type PictureInHand } from './anotherSize';
 import { ANOTHER_SIZE_COPY as COPY } from './copy';
+import { printsOf, readPrints } from './pixelPrints';
 
 /** `dpi` is for a size that is printed; the others keep the picture's own. */
 interface NamedSize extends FrameSize { readonly name: string; readonly dpi?: number }
@@ -148,6 +151,9 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
       const live = useEditorStore.getState().document!;
       const seen = picture?.document === live ? picture : await lookAtPicture(compositor, live, new AbortController().signal);
       if (!seen) throw new Error('The picture could not be read.');
+      await readPrints(compositor, live.layers);
+      const pixels = (layer: Layer) => printsOf(compositor, layer);
+      const from: SizeInHand = { document: live, link: linkToGive(live, pixels, { family: createId('family'), size: createId('size') }), pixels };
       // All of them are read before the first tab opens, which takes the picture's pixels out of the renderer.
       for (const [index, size] of picked.entries()) {
         at = size.name;
@@ -156,9 +162,10 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
         let name = `${title} ${label}`;
         for (let copy = 2; taken.has(name); copy += 1) name = `${title} ${label} ${copy.toString()}`;
         taken.add(name);
-        files.push(await fileInSize(compositor, activeTabId, seen, size, seen.photoGround ? fit ?? seen.startFit : 'stretch', name));
+        files.push(await fileInSize(compositor, activeTabId, seen, size, seen.photoGround ? fit ?? seen.startFit : 'stretch', name, from));
         if (left.current) return;
       }
+      if (useEditorStore.getState().document === live) useEditorStore.getState().linkSizes(activeTabId, from.link);
     } catch {
       setStatus(null);
       setProblem(COPY.failed(at));

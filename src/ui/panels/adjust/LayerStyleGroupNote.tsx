@@ -28,6 +28,11 @@ export function LayerStyleGroupNote({ group }: { group: Layer }) {
       document.querySelector('[data-inspector-section="layer-effects"]')?.scrollIntoView({ block: 'nearest' });
     });
   };
+  const mergeGroup = () => {
+    // Merge takes every selected layer, and others may be selected along with the group.
+    useEditorStore.getState().setActiveLayer(group.id);
+    actions?.mergeLayers('selected');
+  };
   return (
     <section aria-label="Layer styles" className="space-y-1 border-b border-border px-3 pb-2 pt-1" data-inspector-section="layer-effects">
       <p className="text-[12px] font-semibold text-primary">Layer styles</p>
@@ -41,7 +46,7 @@ export function LayerStyleGroupNote({ group }: { group: Layer }) {
           </button>
         ) : null}
         <Tooltip content="Merge the group into one layer, which can carry a style" side="bottom">
-          <button className={BUTTON_CHIP_GHOST} onClick={() => actions?.mergeLayers('selected')} type="button">
+          <button className={BUTTON_CHIP_GHOST} onClick={mergeGroup} type="button">
             <MergeDown aria-hidden="true" className="h-3.5 w-3.5" />
             Merge Group
           </button>

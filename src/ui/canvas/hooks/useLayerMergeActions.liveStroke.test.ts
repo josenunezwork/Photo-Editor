@@ -10,7 +10,7 @@ import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { registerLiveRasterGesture, useEditorStore } from '@/state/editorStore';
-import { holdKeyForNextPhoto, pressKeyHeldForNextPhoto } from '@/ui/canvas/keyHeldForNextPhoto';
+import { holdKeyForNextPhoto, isEditAfterLostClick, pressKeyHeldForNextPhoto } from '@/ui/canvas/keyHeldForNextPhoto';
 
 import { countAsWork, saveAfterWork } from './saveAfterWork';
 import { useLayerMergeActions } from './useLayerMergeActions';
@@ -191,6 +191,41 @@ it('Cmd+S pressed while a photo is on its way saves that photo, whatever is pres
     expect(saves).toEqual(['next']);
   } finally {
     window.removeEventListener('keydown', hear);
+    useDocumentTabsStore.setState({ busy: false, activeTabId: null, arrivingTabId: null });
+  }
+});
+
+it.each([
+  { opacity: '1', picture: 'shows', made: ['pointerdown', 'pointerup', 'click', 'Delete'] },
+  { opacity: '0.001', picture: 'is not drawn yet', made: [] },
+])('a Delete never goes ahead of the click before it, made on a photo whose picture $picture', ({ made, opacity }) => {
+  document.body.innerHTML = `<section id="canvas-workspace"><canvas data-canvas-tool-surface="true"></canvas></section><div data-arriving-photo="tab" style="opacity:${opacity}"></div>`;
+  document.querySelector('section')!.getBoundingClientRect = () => ({ left: 0, top: 0, right: 9, bottom: 9 }) as DOMRect;
+  document.elementFromPoint = () => document.querySelector('canvas');
+  vi.stubGlobal('PointerEvent', class extends MouseEvent { readonly pointerId = 1; readonly pointerType = 'mouse'; });
+  useEditorStore.getState().setDocument(createBlankDocument(16, 8, 'Next'));
+  useEditorStore.setState({ hubOpen: false });
+  useDocumentTabsStore.setState({ busy: true, activeTabId: 'first', arrivingTabId: 'next' });
+  const mouse = (type: string) => new PointerEvent(type, { bubbles: true, clientX: 5, clientY: 5, detail: type === 'click' ? 1 : 0 });
+  const remove = new KeyboardEvent('keydown', { key: 'Delete' });
+  const heard: string[] = [];
+  const hear = (event: Event) => { heard.push(event instanceof KeyboardEvent ? event.key : event.type); };
+  const names = ['pointerdown', 'pointerup', 'click', 'keydown'];
+  try {
+    holdKeyForNextPhoto(mouse('pointerdown'), () => false);
+    window.dispatchEvent(mouse('pointerup'));
+    holdKeyForNextPhoto(mouse('click'), () => false);
+    holdKeyForNextPhoto(remove, () => false);
+    useDocumentTabsStore.setState({ busy: false, activeTabId: 'next', arrivingTabId: null });
+    for (const name of names) window.addEventListener(name, hear);
+    pressKeyHeldForNextPhoto(null);
+    expect(heard).toEqual(made);
+    // Pressed again once the photo is here: it counts when the click did, or after the next one.
+    expect([remove, mouse('pointerdown'), remove].map(isEditAfterLostClick)).toEqual([made.length === 0, false, false]);
+  } finally {
+    for (const name of names) window.removeEventListener(name, hear);
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
     useDocumentTabsStore.setState({ busy: false, activeTabId: null, arrivingTabId: null });
   }
 });

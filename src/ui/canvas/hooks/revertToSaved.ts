@@ -23,6 +23,7 @@ import { assertSnapshotResourcePixels, snapshotRgbaToMask } from '@/ui/canvas/sn
 import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { projectDocumentsAtOpen, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { installPreparedReopen, prepareContextReopen } from './contextRestoreSource';
+import { recordOpenedLayers } from './openedLayers';
 import { readRevertToSavedRefusal, REVERT_COPY, savedRevertSource, type SavedRevertFile, type SavedRevertSource } from './savedRevertSource';
 
 export interface RevertToSavedPorts {
@@ -192,6 +193,7 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
       if (!current() || !sameSource(source, savedRevertSource(before, useLibraryStore.getState().projects))) {
         throw new RevertRefusal(REVERT_COPY.changedMeanwhile);
       }
+      recordOpenedLayers(before.id, reloaded.document.layers, source.kind === 'version' ? source : source.saved);
       const result = useEditorStore.getState().commitDocumentRevert(before, { ...reloaded.document, id: before.id }, {
         savedSelections: reloaded.savedSelections,
         memoryBytes: retainedBytes,

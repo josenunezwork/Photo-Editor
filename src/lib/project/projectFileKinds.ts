@@ -19,11 +19,11 @@ import type { Document } from '@/model/Document';
 export const OPEN_RASTER_MIME_TYPE = 'image/openraster';
 export const PROJECT_ARCHIVE_EXTENSION = '.gimpshoproj';
 
-export function isGimpshopProjectFile(file: File): boolean {
+export function isGimpshopProjectFile(file: Pick<File, 'name' | 'type'>): boolean {
   return file.name.toLowerCase().endsWith('.gimpshop') || file.type === 'application/x-gimpshop';
 }
 
-export function isOpenRasterFile(file: File): boolean {
+export function isOpenRasterFile(file: Pick<File, 'name' | 'type'>): boolean {
   return file.name.toLowerCase().endsWith('.ora') || file.type === OPEN_RASTER_MIME_TYPE;
 }
 

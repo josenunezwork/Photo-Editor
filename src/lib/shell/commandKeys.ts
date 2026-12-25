@@ -1,4 +1,7 @@
-import { shortcutDisplayLabel } from './shortcutLabels';
+import { shortcutDisplayLabel, shortcutPlatform } from './shortcutLabels';
+
+/** Photoshop's key for Export As. A browser on the Mac closes all its windows on it, unless the page takes it. */
+const EXPORT_AS_KEY = 'Alt+Shift+Cmd+W';
 
 /**
  * Photoshop's keys for commands the menus already have. The key map runs the command by its id, with the menu's own
@@ -13,6 +16,7 @@ const COMMAND_KEYS: ReadonlyArray<readonly [id: string, keys: string]> = [
   ['editor.image.auto-color', 'Shift+Cmd+B'],
   ['editor.image.black-white', 'Alt+Shift+Cmd+B'],
   ['editor.image.content-aware-scale', 'Alt+Shift+Cmd+C'],
+  ['editor.filter.lens-correction', 'Shift+Cmd+R'],
   ['editor.layer.stamp-visible', 'Alt+Shift+Cmd+E'],
   ['editor.layer.stamp-selected', 'Alt+Cmd+E'],
   ['editor.edit.paste-into', 'Alt+Shift+Cmd+V'],
@@ -24,7 +28,11 @@ const COMMAND_KEYS: ReadonlyArray<readonly [id: string, keys: string]> = [
   ['editor.window.toggle-layers-panel', 'F7'],
   ['editor.window.toggle-color-panel', 'F6'],
   ['editor.file.quick-export', "Shift+Cmd+'"],
+  // Of two keys for one command, the first is the one shown.
+  ['editor.file.save-project-as', 'Shift+Cmd+S'],
   ['editor.file.save-project-as', 'Alt+Cmd+S'],
+  // Its row shows Shift+Cmd+E, the shorter one.
+  ['editor.file.export-as', EXPORT_AS_KEY],
   ['tool:liquify', 'Shift+Cmd+X'],
   ['editor.view.actual-size', 'Alt+Cmd+0'],
 ];
@@ -48,12 +56,38 @@ function pressed(event: KeyPress, key: string): boolean {
   return event.key === key || (key in CODES && event.code === CODES[key]);
 }
 
+/** Whether this key press is `keys`, spelled as above. */
+function isPressOf(event: KeyPress, keys: string): boolean {
+  const parts = keys.split('+');
+  const key = parts.pop()!;
+  return parts.includes('Cmd') === (event.metaKey || event.ctrlKey) && parts.includes('Alt') === event.altKey
+    && parts.includes('Shift') === event.shiftKey && pressed(event, key);
+}
+
 /** The command this key press runs, or null. */
 export function commandForKey(event: KeyPress): string | null {
-  const command = event.metaKey || event.ctrlKey;
-  return COMMAND_KEYS.find(([, keys]) => {
-    const parts = keys.split('+');
-    const key = parts.pop()!;
-    return parts.includes('Cmd') === command && parts.includes('Alt') === event.altKey && parts.includes('Shift') === event.shiftKey && pressed(event, key);
-  })?.[0] ?? null;
+  return COMMAND_KEYS.find(([, keys]) => isPressOf(event, keys))?.[0] ?? null;
+}
+
+export const isExportAsKey = (event: KeyPress): boolean => isPressOf(event, EXPORT_AS_KEY);
+
+/** Save, Export, and going to another photo or the projects: these take the photo as it stands. */
+const PHOTO_KEYS = [
+  'Cmd+S', 'Shift+Cmd+S', 'Alt+Cmd+S', 'Alt+Shift+Cmd+S', 'Shift+Cmd+E', EXPORT_AS_KEY, "Shift+Cmd+'", 'Cmd+O', 'Shift+Cmd+P',
+];
+const WINDOW_AND_VIEW_KEYS = [
+  'Cmd+K', 'Cmd+/', 'Cmd+,', 'Cmd+N', 'Cmd+0', 'Alt+Cmd+0', 'Cmd+1', 'Cmd+=', 'Cmd+-', 'Cmd+R', 'Cmd+;', 'Shift+Cmd+;', "Cmd+'",
+];
+
+/**
+ * The app's keys that also work while the cursor stands in a text field, as none of them writes text or changes the photo.
+ * Every other key stays the field's, Undo and copying among them. `photo`: what was typed belongs in the photo first.
+ *
+ * On a Mac only with Command: Control and a letter move the cursor there. Elsewhere only without Alt, which types a
+ * character together with Ctrl on many keyboards.
+ */
+export function keyWhileTyping(event: KeyPress): 'photo' | 'other' | null {
+  if (shortcutPlatform() === 'mac' ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey || event.altKey) return null;
+  if (PHOTO_KEYS.some(keys => isPressOf(event, keys))) return 'photo';
+  return WINDOW_AND_VIEW_KEYS.some(keys => isPressOf(event, keys)) || (event.key === '+' && !event.altKey) ? 'other' : null;
 }

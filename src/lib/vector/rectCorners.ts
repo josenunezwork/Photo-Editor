@@ -1,6 +1,7 @@
 import type { VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Layer } from '@/model/Layer';
+import type { RectShape } from '@/model/Selection';
 import type { Point } from '@/model/types';
 import { shapePathFromRect, type VectorContent, type VectorPath } from '@/model/VectorContent';
 
@@ -15,6 +16,14 @@ export interface RoundedRect {
 const EPSILON = 1e-3;
 const near = (a: number, b: number) => Math.abs(a - b) <= EPSILON;
 const samePoint = (a: Point | null | undefined, b: Point | null | undefined) => (a && b ? near(a.x, b.x) && near(a.y, b.y) : !a === !b);
+
+function sameAnchors(path: VectorPath, again: VectorPath): boolean {
+  const own = path.subpaths[0]?.anchors ?? [], drawn = again.subpaths[0]?.anchors ?? [];
+  return drawn.length === own.length && drawn.every((anchor, index) => {
+    const other = own[index]!;
+    return samePoint(anchor, other) && samePoint(anchor.hIn, other.hIn) && samePoint(anchor.hOut, other.hOut);
+  });
+}
 
 /**
  * The box and corner radius of a path the Rectangle tool drew, read back from its anchors. Null once an anchor has
@@ -31,12 +40,37 @@ export function roundedRectOf(path: VectorPath): RoundedRect | null {
   const rect = { x, y, w: anchors[rounded ? 2 : 1]!.x - x, h: anchors[rounded ? 4 : 2]!.y - y };
   if (!(rect.w > 0 && rect.h > 0)) return null;
   const radius = rounded ? anchors[0]!.x - x : 0;
-  const again = shapePathFromRect('rect', rect, undefined, { cornerRadius: radius }).subpaths[0]?.anchors ?? [];
-  const matches = again.length === anchors.length && again.every((anchor, index) => {
-    const own = anchors[index]!;
-    return samePoint(anchor, own) && samePoint(anchor.hIn, own.hIn) && samePoint(anchor.hOut, own.hOut);
+  return sameAnchors(path, shapePathFromRect('rect', rect, undefined, { cornerRadius: radius })) ? { ...rect, radius } : null;
+}
+
+/** The box of a path the Ellipse tool drew; null once an anchor has been moved on its own. */
+function ellipseBoxOf(path: VectorPath): RectShape | null {
+  const [subpath] = path.subpaths;
+  if (!subpath?.closed || path.subpaths.length !== 1 || subpath.anchors.length !== 4) return null;
+  const xs = subpath.anchors.map(({ x }) => x), ys = subpath.anchors.map(({ y }) => y);
+  const x = Math.min(...xs), y = Math.min(...ys), box = { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  return box.w > 0 && box.h > 0 && sameAnchors(path, shapePathFromRect('ellipse', box)) ? box : null;
+}
+
+/** A frame: a rectangle, a rounded one or an ellipse, which another box gives a new size and nothing else. */
+export interface FrameShape {
+  readonly box: RectShape;
+  readonly inBox: (box: RectShape) => VectorPath;
+}
+
+/** Every shape of `content` as a frame, in its order; null when one of them is something else. */
+export function frameShapesOf(content: VectorContent): readonly FrameShape[] | null {
+  const frames = content.shapes.map(({ path }): FrameShape | null => {
+    const rect = roundedRectOf(path);
+    if (rect) {
+      // Ends that are half circles stay so: a pill is a pill at any size.
+      const pill = rect.radius > 0 && near(rect.radius, maxCornerRadius(rect));
+      return { box: rect, inBox: (box) => { const next = { ...box, radius: 0 }; return rectPathWithRadius(next, pill ? maxCornerRadius(next) : rect.radius); } };
+    }
+    const box = ellipseBoxOf(path);
+    return box && { box, inBox: (next) => shapePathFromRect('ellipse', next) };
   });
-  return matches ? { ...rect, radius } : null;
+  return frames.length > 0 && frames.every((frame) => frame !== null) ? frames : null;
 }
 
 export const maxCornerRadius = ({ w, h }: RoundedRect): number => Math.min(w, h) / 2;

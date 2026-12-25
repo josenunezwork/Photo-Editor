@@ -17,7 +17,7 @@ import {
   indexedDirectoryEntries,
   missingGlossaryPaths,
 } from './check-docs-indexes';
-import { canonicalScreenshotNames, docsScreenshotManualHomes } from './docs-screenshot-manifest';
+import { canonicalScreenshotNames, docsScreenshotManualHomes, MOVING_PICTURE, STILL_PICTURE } from './docs-screenshot-manifest';
 import { referenceCheckedFiles, runInstructionDocChecks, trackedFiles } from './docs-check/run';
 import { sameNameFailures } from './docs-check/sameNameFiles';
 import { assertSourcePinTargetsExist } from './list-source-pins';
@@ -181,7 +181,7 @@ function markdownReferences(markdown: string): LocalReference[] {
   const references: LocalReference[] = [];
   const markdownPattern = /(!?)\[([^\]]*)\]\((?:<([^>]+)>|([^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\)/g;
   const markdownImagePattern = /!\[([^\]]*)\]\((?:<([^>]+)>|([^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\)/g;
-  const htmlPattern = /<(a|img)\b[^>]*?\b(?:href|src)="([^"]+)"[^>]*>/gi;
+  const htmlPattern = /<(a|img|source)\b[^>]*?\b(?:href|src|srcset)="([^"]+)"[^>]*>/gi;
 
   // Parse images independently as well as through the generic reference
   // pattern. In the common `[![alt](image)](image)` thumbnail idiom, the
@@ -374,6 +374,26 @@ async function assertJpeg(path: string, expected: ImageSize, maxBytes: number): 
   }
 }
 
+/** The size a .webp states and whether it moves. Clear round corners make every picture of the manual one with this header. */
+function webpShape(bytes: Buffer): ImageSize & { moves: boolean } {
+  if (bytes.length < 30 || bytes.toString('latin1', 0, 4) !== 'RIFF' || bytes.toString('latin1', 8, 16) !== 'WEBPVP8X') {
+    throw new Error('Expected extended WebP data.');
+  }
+  return { height: bytes.readUIntLE(27, 3) + 1, moves: (bytes[20]! & 0x02) !== 0, width: bytes.readUIntLE(24, 3) + 1 };
+}
+
+async function assertManualPicture(path: string, moves: boolean): Promise<void> {
+  const bytes = await readFile(resolve(root, path));
+  const actual = webpShape(bytes);
+  const expected = moves ? MOVING_PICTURE : STILL_PICTURE;
+  if (actual.moves !== moves || actual.width !== expected.width || actual.height !== expected.height) {
+    throw new Error(`${path} must be a ${moves ? 'moving' : 'still'} picture of ${expected.width.toString()}x${expected.height.toString()}, got a ${actual.moves ? 'moving' : 'still'} one of ${actual.width.toString()}x${actual.height.toString()}.`);
+  }
+  if (bytes.length > expected.maxBytes) {
+    throw new Error(`${path} must be no larger than ${expected.maxBytes.toString()} bytes; got ${bytes.length.toString()}.`);
+  }
+}
+
 const markdownByFile = new Map<string, string>();
 const markdownImageTargetsByFile = new Map<string, Set<string>>();
 
@@ -386,40 +406,30 @@ for (const file of markdownFiles) {
 
 const screenshotDirectory = resolve(root, 'docs/screenshots');
 if (
-  canonicalScreenshotNames.length !== 11 ||
+  canonicalScreenshotNames.length === 0 ||
   new Set(canonicalScreenshotNames).size !== canonicalScreenshotNames.length ||
   JSON.stringify([...canonicalScreenshotNames].sort()) !== JSON.stringify(canonicalScreenshotNames) ||
-  canonicalScreenshotNames.some((name) => !/^[a-z0-9]+(?:-[a-z0-9]+)*\.jpg$/u.test(name)) ||
-  JSON.stringify(docsScreenshotManualHomes.map(({ name }) => name)) !==
-    JSON.stringify(canonicalScreenshotNames)
+  canonicalScreenshotNames.some((name) => !/^[a-z0-9]+(?:-[a-z0-9]+)*\.webp$/u.test(name))
 ) {
-  throw new Error('The canonical screenshot manifest must contain exactly 11 unique sorted JPEG mappings.');
+  throw new Error('scripts/docs-screenshot-manifest.ts must list the pictures sorted, each once, as lowercase .webp names.');
 }
 const screenshotReadme = markdownByFile.get('docs/screenshots/README.md');
 if (!screenshotReadme) {
   throw new Error('docs/screenshots/README.md must be included in the Markdown inventory.');
 }
-const canonicalStatesSection = screenshotReadme.match(
-  /^## Canonical States\s*\n([\s\S]*?)(?=^## What the Atlas Proves\s*$)/mu,
-);
-if (!canonicalStatesSection) {
-  throw new Error('docs/screenshots/README.md must contain the Canonical States table.');
+const pictureTable = screenshotReadme.match(/^## The Pictures\s*\n([\s\S]*?)(?=^## |$(?![\s\S]))/mu);
+if (!pictureTable) {
+  throw new Error('docs/screenshots/README.md must contain the table of The Pictures.');
 }
-const canonicalStateRows = Array.from(
-  canonicalStatesSection[1].matchAll(/^\| `([^`]+\.jpg)` \|([^|]*)\|\s*$/gmu),
-  (match) => ({ name: match[1], requiredState: match[2].trim() }),
+const pictureRows = Array.from(
+  pictureTable[1].matchAll(/^\| `([^`]+\.webp)` \|([^|]*)\|\s*$/gmu),
+  (match) => ({ name: match[1], shows: match[2].trim() }),
 );
-const canonicalStateNames = canonicalStateRows.map(({ name }) => name);
 if (
-  canonicalStateRows.length !== canonicalScreenshotNames.length
-  || new Set(canonicalStateNames).size !== canonicalStateNames.length
-  || canonicalStateRows.some(({ requiredState }) => requiredState.length === 0)
-  || JSON.stringify([...canonicalStateNames].sort()) !==
-    JSON.stringify([...canonicalScreenshotNames].sort())
+  pictureRows.some(({ shows }) => shows.length === 0)
+  || JSON.stringify(pictureRows.map(({ name }) => name).sort()) !== JSON.stringify(canonicalScreenshotNames)
 ) {
-  throw new Error(
-    'The Canonical States table must contain one unique, non-empty required-state row for every canonical screenshot.',
-  );
+  throw new Error('The table of The Pictures must say in one row for every picture what it shows.');
 }
 await assertSourcePinTargetsExist(root);
 await assertDirectoryShape(
@@ -430,8 +440,8 @@ await assertDirectoryShape(
   ]),
 );
 
-for (const { name: screenshot, manual } of docsScreenshotManualHomes) {
-  await assertJpeg('docs/screenshots/' + screenshot, { height: 720, width: 1280 }, 500_000);
+for (const { name: screenshot, manual, ...picture } of docsScreenshotManualHomes) {
+  await assertManualPicture('docs/screenshots/' + screenshot, 'moves' in picture);
   const referenced = markdownImageTargetsByFile
     .get(manual)
     ?.has(resolve(screenshotDirectory, screenshot)) ?? false;

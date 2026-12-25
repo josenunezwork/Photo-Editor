@@ -1,0 +1,104 @@
+// Pictures of what stands around the photo: color, history, export, projects, automations.
+import type { CanonicalScreenshotName } from '../../docs-screenshot-manifest';
+import { STILLS } from '../../readme-film/takes';
+import { menu } from '../../readme-film/takes/hand';
+import { HUB_ASIDE, openWith, playTo, settle, type Still } from '../picture';
+
+export const around = {
+  'color-picker.webp': {
+    view: { x: 0, y: 274, width: 800 },
+    prepare: async (s) => {
+      await openWith(s, 'brunch', 'b');
+      await s.click(s.role('button', /^Foreground color/), 0);
+      await s.pause(900);
+      // Of the colors found in the photo the one with the most red over green: its berries.
+      const found = s.page.getByRole('button', { name: /^Use #/ });
+      const redness = (await found.evaluateAll((all) => all.map((one) => Number(`0x${one.getAttribute('aria-label')!.slice(5, 9)}`)))).map((pair) => (pair >> 8) - (pair & 255));
+      await s.click(found.nth(redness.indexOf(Math.max(...redness))), 0);
+      await s.pause(500);
+      await s.hover({ x: 160, y: 795 }, 0);
+      await s.idle();
+    },
+  },
+  'history-panel.webp': {
+    view: { x: 640, y: 80, width: 640 },
+    prepare: async (s) => {
+      await openWith(s, 'green-sofa', 'v');
+      await menu(s, 'Image', /^Auto Color/);
+      await s.idle();
+      await s.click(s.role('button', /^Apply Warm Sunset/), 0);
+      await s.idle();
+      await menu(s, 'Image', /^Rotate & Flip/);
+      await s.click(s.role('menuitem', /^Flip Image Horizontal/), 0);
+      await s.idle();
+      await s.click(s.role('button', /^Apply B&W Film/), 0);
+      await s.idle();
+      await s.click(s.role('button', 'History panel'), 0);
+      await s.pause(800);
+      await s.page.getByText('History', { exact: true }).last().click({ button: 'right' });
+      await s.click(s.role('menuitem', 'Fold the Others'), 0);
+      await s.pause(800);
+      await s.click(s.role('option', /Apply Warm Sunset/), 0);
+      await s.pause(800);
+      await settle(s);
+    },
+  },
+  'export.webp': {
+    view: { x: 0, y: 0, width: 1280 },
+    prepare: async (s) => {
+      await openWith(s, 'seaside-1960s', 'v');
+      await menu(s, 'File', /^Export Image/);
+      await s.pause(2500);
+      await settle(s);
+    },
+  },
+  'projects.webp': {
+    view: { x: 160, y: 80, width: 1120 },
+    prepare: async (s) => {
+      await STILLS.hub!.prepare(s);
+      await settle(s, HUB_ASIDE);
+    },
+  },
+  'project-photos.webp': {
+    view: { x: 170, y: 96, width: 1110 },
+    prepare: async (s) => {
+      await STILLS.project!.prepare(s);
+      // Stars, a pick and a reject on four of the photos.
+      const photos = s.page.getByRole('gridcell').locator('img');
+      for (const [index, keys] of [[0, '5'], [1, '4'], [2, '5p'], [6, 'x']] as const) {
+        await s.click(photos.nth(index), 0);
+        for (const key of keys) await s.key(key);
+        await s.pause(300);
+      }
+      await s.key('Escape');
+      await settle(s, HUB_ASIDE);
+    },
+  },
+  'shop-ready.webp': {
+    models: true,
+    view: { x: 170, y: 100, width: 1110 },
+    prepare: async (s) => {
+      await playTo(s, 'shop', 'grid');
+      await settle(s, HUB_ASIDE);
+    },
+  },
+  'shop-ready-one.webp': {
+    models: true,
+    view: { x: 82, y: 160, width: 906 },
+    prepare: async (s) => {
+      await openWith(s, 'blue-candle', 'v');
+      await menu(s, 'Image', /^Make Shop-Ready/);
+      await s.page.locator('[data-shop-ready-card="done"]').waitFor({ timeout: 60_000 });
+      await s.pause(600);
+      await settle(s);
+    },
+  },
+  'automation-samples.webp': {
+    models: true,
+    view: { x: 80, y: 0, width: 1120 },
+    prepare: async (s) => {
+      await playTo(s, 'record', 'previewed');
+      await settle(s, HUB_ASIDE);
+    },
+  },
+} as const satisfies Partial<Record<CanonicalScreenshotName, Still>>;

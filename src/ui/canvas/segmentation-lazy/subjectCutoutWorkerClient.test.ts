@@ -200,6 +200,21 @@ it('answers what the last look asks on the way, and ends with what it found', as
   // The page keeps its own copy, for the case that the worker fails.
   expect(alpha).toHaveLength(4);
 });
+
+it("takes the photo along for a cut-out's edge, and leaves the document its selection", async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runCutoutEdgeWorker } = await import('./subjectCutoutWorkerClient');
+  const photo = { width: 2, height: 2, data: new Uint8Array(16) }, size = { w: 2, h: 2 };
+  const subject = { id: 'thing', width: 2, height: 2, data: new Float32Array(4), bounds: { x: 0, y: 0, ...size }, feather: 0 };
+  const edge = runCutoutEdgeWorker({ photo, kept: { subject, layer: { offset: { x: 0, y: 0 }, rotation: 0, size, sourceSize: size } } });
+  const worker = FakeWorker.instances[0]!, [request, moved = []] = worker.postMessage.mock.calls[0]! as unknown as [SubjectCutoutWorkerRequest, Transferable[]?];
+  expect(moved).toHaveLength(1);
+  expect(moved[0]).toBe(photo.data.buffer);
+  const tiles = [{ rect: { x: 0, y: 0, ...size }, pixels: new Uint8Array(16) }];
+  worker.onmessage!({ data: { id: request.id, ok: true, kind: 'edge', tiles } } as MessageEvent);
+  await expect(edge).resolves.toBe(tiles);
+});
+
 it('retires idle cutout and point lanes after 120 s and transparently restarts on the next call', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('Worker', FakeWorker);

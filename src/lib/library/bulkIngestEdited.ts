@@ -13,11 +13,19 @@ import type { LibraryDocumentRef } from './types';
 
 type ReadDocuments = () => Promise<readonly LibraryDocumentRef[] | null>;
 
+/** The file an edit was made from: it stands beside the edit, or is the photo itself again once the edit was taken back. */
+function linkedOriginal({ originalHandle, source, versions }: LibraryDocumentRef): FileSystemFileHandle | undefined {
+  if (source.kind === 'snapshot') return originalHandle;
+  return source.kind === 'handle' && versions?.length ? source.handle : undefined;
+}
+
 /** A saved edit keeps the linked file beside it, or archives the imported copy as a version. */
 function mayBeEditOf(doc: LibraryDocumentRef, name: string): boolean {
-  if (doc.source.kind !== 'snapshot' || doc.replacedSource !== undefined) return false;
-  if (doc.originalHandle) return normalizeExactFileName(doc.originalHandle.name) === name;
-  return normalizeExactFileName(doc.title) === name && doc.versions?.some(version => version.sourceByteHash !== undefined) === true;
+  if (doc.replacedSource !== undefined) return false;
+  const linked = linkedOriginal(doc);
+  if (linked) return normalizeExactFileName(linked.name) === name;
+  return doc.source.kind === 'snapshot' && normalizeExactFileName(doc.title) === name
+    && doc.versions?.some(version => version.sourceByteHash !== undefined) === true;
 }
 
 async function isLinkedOriginal(doc: LibraryDocumentRef, original: FileSystemFileHandle, dropped: DroppedFile, hash: string): Promise<boolean> {
@@ -48,7 +56,8 @@ export async function isOriginalOfEditedPhoto(dropped: DroppedFile, kind: Ingest
   try {
     for (const doc of await readDocuments() ?? []) {
       if (!mayBeEditOf(doc, name)) continue;
-      if (doc.originalHandle ? await isLinkedOriginal(doc, doc.originalHandle, dropped, hash) : await isImportedVersion(doc, dropped, kind, hash, decode)) return true;
+      const linked = linkedOriginal(doc);
+      if (linked ? await isLinkedOriginal(doc, linked, dropped, hash) : await isImportedVersion(doc, dropped, kind, hash, decode)) return true;
     }
   } catch {
     // An unreadable original or version proves nothing.

@@ -6,8 +6,6 @@ How to set the app up the way you like it, arrange the panels, and find a messag
 
 **Edit ▸ Preferences…** (⌘,). Every change counts at once; there is nothing to confirm.
 
-[![Preferences dialog showing the workspace, appearance and Ask controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
-
 | Setting | What it does |
 | --- | --- |
 | **Workspace** | **Essentials** shows the tools most people need, **Pro** shows all of them. You can change any time; photos, history and keys stay the same |
@@ -15,7 +13,7 @@ How to set the app up the way you like it, arrange the panels, and find a messag
 | **Show pixel grid** | Lines around each pixel at 800% and closer |
 | **Panels and view** | **Reset Workspace** puts panels, rulers and guides back as they were at the start. Your photos are not touched |
 | **Show Ask when a photo opens** | Opens [Ask](ask.md) beside each photo |
-| **Allow paid images** | Lets Ask use an image service that costs money, within the limit you set. Off means never |
+| **Allow paid images** | Only in versions with the [image engine](general-image-editing.md): lets Ask use an image service that costs money, within the limit you set. Off means never |
 | **Storage used** | How much room your projects and safety copies take on this computer |
 
 In the Mac app there is also **Power…**: which AI service Ask uses for thinking and for pictures, what it costs, and your accounts and keys.
