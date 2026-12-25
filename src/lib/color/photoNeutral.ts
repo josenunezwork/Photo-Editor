@@ -26,9 +26,18 @@ const OPPOSITE_SHARE = 0.1;
 /** Candle light makes a gray no redder than this, and always takes about as much blue away as it adds red. Skin is redder. */
 const REDDEST_LIGHT = 0.2;
 const RED_PER_BLUE = 1.1;
+/** A lamp takes at least twice as much blue from a white thing as it adds red. */
+const LAMP_RED_PER_BLUE = 0.52;
+/** A paler group at least this strong beside the strongest is the gray: the plate, not the wooden table under it. */
+const PALER_RIVAL = 0.5;
 const TRUE_GRAY_RADIUS = 0.05;
 /** Colored light leaves no gray as it is; more of the photo than this means the found gray is beige paint in white light. */
 const TRUE_GRAY_SHARE = 0.002;
+
+/** Whether a lamp could have given a white thing this color: the logarithms of red and of blue over green. */
+export function lampCouldGive(warmth: number, coolness: number): boolean {
+  return warmth > 0 && warmth <= LAMP_RED_PER_BLUE * -coolness && Math.hypot(warmth, coolness) <= FARTHEST;
+}
 
 /**
  * Finds the grays by looking for the densest group of like colors that light could have given a gray thing. The plain
@@ -60,6 +69,7 @@ export function photoNeutral(pixels: ArrayLike<number>, weights: Uint8Array | nu
     plane[at + SIDE + 1]! += weight * right * down;
   }
 
+  const scores = new Float64Array(SIDE * SIDE);
   let best = 0, bestU = 0, bestV = 0;
   for (let row = 1; row < SIDE - 1; row += 1) for (let column = 1; column < SIDE - 1; column += 1) {
     const u = (column - CENTER) * CELL, v = (row - CENTER) * CELL;
@@ -69,7 +79,18 @@ export function photoNeutral(pixels: ArrayLike<number>, weights: Uint8Array | nu
       near += plane[(row + down) * SIDE + column + right]! / (1 + Math.abs(right)) / (1 + Math.abs(down));
     }
     const score = near * Math.exp(-(((u - v) / WARM_SPREAD) ** 2 + ((u + v) / GREEN_SPREAD) ** 2) / 2);
+    scores[row * SIDE + column] = score;
     if (score > best) { best = score; bestU = u; bestV = v; }
+  }
+  const strongU = bestU, strongV = bestV;
+  let nearest = Math.hypot(bestU, bestV);
+  if (nearest > PLAIN_CAST) for (let row = 1; row < SIDE - 1; row += 1) for (let column = 1; column < SIDE - 1; column += 1) {
+    const at = row * SIDE + column, score = scores[at]!;
+    const u = (column - CENTER) * CELL, v = (row - CENTER) * CELL, far = Math.hypot(u, v);
+    // On the other side of gray it is no paler view of the same light but a sky over sand.
+    if (score < PALER_RIVAL * best || far >= nearest || u * strongU + v * strongV < 0) continue;
+    if (score < Math.max(scores[at - 1]!, scores[at + 1]!, scores[at - SIDE]!, scores[at + SIDE]!)) continue;
+    nearest = far; bestU = u; bestV = v;
   }
 
   let share = 0;
@@ -89,6 +110,9 @@ export function photoNeutral(pixels: ArrayLike<number>, weights: Uint8Array | nu
     if ((column - CENTER) * bestU + (row - CENTER) * bestV < 0) opposite += plane[row * SIDE + column]!;
   }
   if (Math.hypot(bestU, bestV) > PLAIN_CAST && (trueGray > TRUE_GRAY_SHARE * total || opposite > OPPOSITE_SHARE * total
-    || bestU > Math.min(REDDEST_LIGHT, 0.04 + RED_PER_BLUE * Math.max(0, -bestV)))) return UNCAST;
-  return share < SMALLEST_SHARE ? UNCAST : [Math.exp(bestU), 1, Math.exp(bestV)];
+    || (bestU > Math.min(REDDEST_LIGHT, 0.04 + RED_PER_BLUE * Math.max(0, -bestV)) && !lampCouldGive(bestU, bestV)))) return UNCAST;
+  if (share < SMALLEST_SHARE) return UNCAST;
+  // What is redder than the reddest light is the cream of the wall itself, and stays.
+  const part = REDDEST_LIGHT / Math.max(REDDEST_LIGHT, bestU);
+  return [Math.exp(bestU * part), 1, Math.exp(bestV * part)];
 }

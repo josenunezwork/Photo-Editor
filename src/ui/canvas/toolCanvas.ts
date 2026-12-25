@@ -44,7 +44,7 @@ export const TOOL_CANVAS: Readonly<Record<ToolId, ToolCanvasFacts>> = {
   bucket: { ...NO_STROKE, cursor: 'cursor-crosshair', startsOffPhoto: false, altPicksColor: true, changesPixels: true, paintsOnEmptyLayer: true, onlyMovesView: false },
   gradient: { ...NO_STROKE, cursor: 'cursor-crosshair', startsOffPhoto: true, altPicksColor: true, changesPixels: true, paintsOnEmptyLayer: true, onlyMovesView: false },
   clone: { ...GPU_STROKE, cursor: 'cursor-crosshair', startsOffPhoto: false, altPicksColor: false, changesPixels: true, paintsOnEmptyLayer: true, onlyMovesView: false },
-  heal: { ...BACKUP_STROKE, cursor: 'cursor-crosshair', startsOffPhoto: false, altPicksColor: false, changesPixels: true, paintsOnEmptyLayer: true, onlyMovesView: false },
+  heal: { ...BACKUP_STROKE, cursor: 'cursor-crosshair', startsOffPhoto: true, altPicksColor: false, changesPixels: true, paintsOnEmptyLayer: true, onlyMovesView: false },
   dodgeBurn: { ...GPU_STROKE, cursor: 'cursor-crosshair', startsOffPhoto: true, altPicksColor: false, changesPixels: true, paintsOnEmptyLayer: false, onlyMovesView: false },
   sponge: { ...GPU_STROKE, cursor: 'cursor-crosshair', startsOffPhoto: true, altPicksColor: false, changesPixels: true, paintsOnEmptyLayer: false, onlyMovesView: false },
   blurSharpen: { ...GPU_STROKE, cursor: 'cursor-crosshair', startsOffPhoto: true, altPicksColor: false, changesPixels: true, paintsOnEmptyLayer: false, onlyMovesView: false },

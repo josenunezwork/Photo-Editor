@@ -21,9 +21,6 @@
  * same direction `scripts/check-ui-contract.ts` chose for its `skipComments`
  * rules, and it is the safe one here too: a missed ban is visible in review,
  * while blanking live code would hide a violation for good.
- *
- * Pointer: the trap table in `docs/plan/17-comment-audit-2026-09-16.md` § 4
- * lists the assertions this helper exists for.
  */
 
 /** Characters after which a `/` opens a regular expression rather than divides. */

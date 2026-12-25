@@ -312,7 +312,7 @@ See [Automation and LLM Tooling](../AUTOMATION.md#bounded-local-agent-runs-v2-su
 
 ## Existing editable text content amendment — implementation pending
 
-The owner-authorized [content-update contract](../../.codex/gia-existing-text-update.md)
+The owner-authorized content-update contract (`.codex/gia-existing-text-update.md`)
 adds `gimpshop.update_text_content` through the existing Agent transport. Its only
 proposal data are the active observed editable-text opaque handle and exact
 user-requested replacement content. The initial slice replaces whole content only

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-11-13 under the owner's decision that Ask is the sole AI surface. This supersedes [ADR 0087](0087-agent-autopilot-task.md) and [ADR 0088](0088-one-agent-surface.md) for the retired Autopilot and reviewed-run workspace.
+Accepted 2026-11-13 under the owner's decision that Ask is the sole AI surface. This supersedes ADR 0087 and ADR 0088 for the retired Autopilot and reviewed-run workspace.
 
 ## Decision
 

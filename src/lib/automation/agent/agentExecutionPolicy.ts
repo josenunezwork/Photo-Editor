@@ -248,7 +248,7 @@ export interface AgentExecutionPolicyOptions {
    */
   operatorReleasedProposal?: unknown;
   /**
-   * ADR 0087's opaque exact-call proof. It replaces only a rejected
+   * Autopilot's opaque exact-call proof. It replaces only a rejected
    * goal-language/value term after this classifier has retained every parser,
    * provider, region, target, and current-document fence.
    */

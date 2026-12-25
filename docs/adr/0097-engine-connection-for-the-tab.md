@@ -41,7 +41,7 @@ person to paste it again and to repeat their sharing and allowance choices.
 ## Note — 2026-11-12: the image-service choice and its limit
 
 The tab-kept setup now also holds the image-service choice from that first task (GIA-ASK,
-[`.codex/gia-ask-image-services.md`](../../.codex/gia-ask-image-services.md)): whether the person let the image service
+`.codex/gia-ask-image-services.md`): whether the person let the image service
 edit the photo, the per-task image limit they set, and the service the worker named when they agreed (`provider /
 model`). It is saved for a plain hand-started task whether the choice was on or off; handoffs and repairs are still
 never remembered. A value stored before these fields existed reads as off, and a partial or malformed choice discards

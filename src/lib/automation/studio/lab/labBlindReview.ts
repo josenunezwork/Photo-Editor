@@ -14,7 +14,7 @@
  * printed, so the shuffle is a record rather than a secret.
  * `assertBlindReviewSheetV1` proves the de-identification by searching the
  * serialized sheet for every identifier it removed, so a helpfully-added field
- * cannot silently break it. See `.codex/dt8-quality-lab.md`.
+ * cannot silently break it.
  *
  * Pure: no capability, no I/O, no clock, no network, no randomness beyond the
  * stated seed.

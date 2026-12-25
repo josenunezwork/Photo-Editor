@@ -41,8 +41,7 @@ export const MAX_TEXT_PARAGRAPH_METRIC_PX = 10_000;
  *
  * `align`, `lineHeight`, `x`, `y`, `boxWidth`, `boxHeight`, `overflow`, and the
  * three paragraph metrics are deliberately absent — they are paragraph/box level
- * and never run-scoped. See `.codex/cs3a-rich-text-runs.md` §2 and
- * `.codex/dt6a-typography.md` §2.
+ * and never run-scoped.
  */
 export interface TextRunStyle {
   readonly fontFamily?: string;
@@ -1679,8 +1678,7 @@ export function normalizeLayerSourceSizes(layers: readonly Layer[]): Layer[] {
  * `doc ? … : null` ternary or a `?? []`.
  *
  * Lives in `Layer.ts` rather than a new module because a module boundary costs install-time
- * bytes the boot budget does not have; see
- * `.codex/imp56-convention-becomes-enforcement.md` § B2.
+ * bytes the boot budget does not have.
  */
 export function findLayerById(
   layers: readonly Layer[] | null | undefined,

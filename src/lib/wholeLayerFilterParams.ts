@@ -8,8 +8,7 @@ import { formatFilterParamValue, filterOptionLabel, filterParamLabel } from './w
  * in the registry literal: no dialog, no preview, no way to dial one back except "duplicate the
  * layer and use layer opacity". For a filter whose whole value is a judgement — non-local means at
  * `h = 32` is a decision about how much texture you are willing to lose — that is the software
- * making the aesthetic call and declining to say what it was. The round that ended it is
- * `.codex/imp32-photo-action-parameters.md`.
+ * making the aesthetic call and declining to say what it was.
  *
  * WHY IT REUSES `EditorCommandParamSpec`. The four kinds in that union (`number` / `boolean` /
  * `enum` / `color`) already cover every parameter here, the validator is written and tested, and it

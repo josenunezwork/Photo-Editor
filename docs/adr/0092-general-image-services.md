@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for implementation under the owner’s 2026-10-25 instruction. GIA-C is assigned 0092 by the [General Image Agent program schedule](../../.codex/north-star-general-image-agent.md). Implementation and qualification status are recorded in PLAN.md; this record does not certify runtime availability.
+Accepted for implementation under the owner’s 2026-10-25 instruction. GIA-C is assigned 0092 by the General Image Agent program schedule (`.codex/north-star-general-image-agent.md`). Implementation and qualification status are recorded in PLAN.md; this record does not certify runtime availability.
 
 ## Decision and invariants
 
@@ -18,7 +18,7 @@ Network adapters must use current primary provider documentation, timeouts, abor
 
 The owner authorized the review-follow-up implementation. Start discloses that visual-evidence sharing permits previews, bounded requested close-ups of the same admitted source/reference/candidate buffers, and bounded program findings to the planner. The existing sharePreviews flag records that choice for V2. When off, no program reports or crops leave the device. The critic never receives author programs, reports or previous verdicts. Recipient, inputs and sharing cannot widen mid-run. Billing, image-service retry and credential authority are unchanged.
 
-Implementation and qualification follow [the feedback milestone](../../.codex/gia-feedback-investigation.md).
+Implementation and qualification follow the feedback milestone (`.codex/gia-feedback-investigation.md`).
 
 
 ## Assignment sharing and allowance amendment — 2026-10-25
@@ -31,12 +31,12 @@ The model disclosure states at most 24 requests per task and eight tasks (192 re
 assignment; continuation has its own explicit submit gesture. Image allowance remains one
 fixed assignment total. Reservations occur before dispatch, survive unknown/aborted outcomes
 and cannot be refunded by stale results. A new task receives only the remaining allowance.
-The earlier live canary remains deferred. See the [assignment contract](../../.codex/gia-multitask-assignments.md).
+The earlier live canary remains deferred. See the assignment contract (`.codex/gia-multitask-assignments.md`).
 
 
 ## Mid-task steering amendment — 2026-10-25
 
-The owner-authorized [steerable assignment](../../.codex/gia-steerable-assignment.md) sends
+The owner-authorized steerable assignment (`.codex/gia-steerable-assignment.md`) sends
 mid-task directions to the same paired provider under the task's fixed sharing choices,
 exactly as corrections do. No recipient, payload class, budget or allowance is added.
 Local activity timestamps, intent revisions, hold state and kept-step previews never leave
@@ -45,7 +45,7 @@ the device. Holding does not notify the worker or change grant expiry.
 
 ## Bounded attempt feedback amendment — 2026-10-25
 
-The [continuation refinement](../../.codex/gia-requirement-continuation.md) may send a bounded
+The continuation refinement (`.codex/gia-requirement-continuation.md`) may send a bounded
 projection of earlier task outcomes to the same paired planner only under visual-evidence
 sharing. This includes pixel-derived counts, equality/no-change findings and resulting
 progress summaries. With sharing off the new projection is absent; existing same-provider
@@ -77,11 +77,11 @@ operator-configurable and resolved once per worker session, then pinned by exact
 configuration fingerprint. Unknown pricing or availability fails explicitly and
 never silently substitutes another model. Independent tasks may overlap their
 model calls; same-task dependencies and shared local inference remain ordered.
-See [the routing specification](../../.codex/gia-model-routing.md).
+See the routing specification (`.codex/gia-model-routing.md`).
 
 ## Private intermediate auxiliary sharing amendment — research implementation
 
-**Withdrawn 2026-11-12.** The private-intermediate feature this amendment authorized was removed; see [the harness reduction spec](../../.codex/gia-harness-reduction.md). The text below is kept as the record of what was authorized; its specifications were deleted with the feature.
+**Withdrawn 2026-11-12.** The private-intermediate feature this amendment authorized was removed; see the harness reduction spec (`.codex/gia-harness-reduction.md`). The text below is kept as the record of what was authorized; its specifications were deleted with the feature.
 
 The owner-authorized private intermediate scope
 permits a separately disclosed, explicit initial auxiliary image-computation grant

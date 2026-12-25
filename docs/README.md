@@ -1,8 +1,8 @@
 # Documentation
 
 Start with the [user manual](manual/README.md) for editor tasks,
-[architecture](ARCHITECTURE.md) for implementation, and the [live plan](../PLAN.md)
-for current work. The tables below identify each document's purpose and audience.
+[architecture](ARCHITECTURE.md) for implementation, and [PLAN.md](../PLAN.md)
+for what is still open. The tables below identify each document's purpose and audience.
 
 ## Top-level documents
 
@@ -14,7 +14,6 @@ for current work. The tables below identify each document's purpose and audience
 | [design/](design/) | Target visual language for dialogs, sheets and form controls, extending the design system | Anyone building or restyling a dialog or control | Before changing a dialog, sheet or shared form control |
 | [DIRECTORY_LAYOUT.md](DIRECTORY_LAYOUT.md) | The full documented `src/` tree, checked against the real one | Contributors adding, moving or looking for source | When adding a `src/` directory, or when the short map in AGENTS.md is not enough |
 | [AUTOMATION.md](AUTOMATION.md) | Detailed contract and integration reference for recipes, projects, agents, providers, review gates, and automation authority | Automation implementers, integrators, and safety reviewers | Before changing an automation grammar, transport, execution boundary, or agent-facing contract |
-| [RETIRE1_IMPORT_MAP.md](RETIRE1_IMPORT_MAP.md) | Agent Run retirement map and shared persistence boundaries | Retirement implementers and integrators | For retirement integration and retained dependencies |
 | [run-contract.md](run-contract.md) | The files, verdicts, reason codes and exit codes that every batch tool shares (`run-v1`) | Programs that call the tools, and tool authors | Before reading a run from another program or adding an outcome to a tool |
 | [BATCH_TOOLS.md](BATCH_TOOLS.md) | Every command-line tool for many pictures: what you have, what you get, the command, and one worked example | Anyone with a folder of pictures or a price list | When a job repeats over many photos, sizes, stores or rows |
 | [GRAPHICS_PACK.md](GRAPHICS_PACK.md) | The list `graphics:pack` reads, and its limits | People and programs that write that list | When pictures must come out at several exact sizes |
@@ -34,13 +33,10 @@ for current work. The tables below identify each document's purpose and audience
 | [adr/](adr/) | Indexed architecture decision records, including declined-number gaps and decision status | Contributors, reviewers, and owners of affected boundaries | Before changing behavior governed by a decision, especially automation authority or hosted privacy |
 | [agents/](agents/) | Shared, tool-neutral playbooks for recurring implementation and verification work | Coding agents, contributors, and reviewers | Before starting a branch or landing one ([lanes and landing](agents/lanes-and-landing.md)), and when a task touches headless batch proof or the optional image runtime and its tools |
 | [bench/](bench/) | Committed numeric receipts of wall-clock benchmarks (`bench/speed/` for `npm run bench:speed`), no images or file names | Contributors claiming a speed change, and reviewers checking it | Before and after a change that claims to make a step a person waits through faster; method in [speed benchmark](agents/speed-benchmark.md) |
-| [benchmarks/](benchmarks/) | Deterministic benchmark definitions, schemas, and supporting benchmark documentation | Benchmark authors, automation evaluators, and reviewers | When running, extending, or interpreting task-success measurement |
 | [bench/](bench/) | Committed baseline receipts for measurement benches, such as the [file compatibility bench](agents/compat-corpus.md) | Contributors and reviewers comparing a change with main | When a bench asks for its baseline or a change moves a bench score |
-| [comments/](comments/) | Point-in-time persona and product-review commentary | Product designers, reviewers, and future auditors | When reconstructing the context behind a review; do not treat it as current product proof |
-| [evidence/](evidence/) | Dated evaluation ledgers and pinned evidence manifests | Verifiers, auditors, and maintainers of evaluated automation paths | When checking the provenance and limits of a historical or live-provider claim |
+| [engine-loop/](engine-loop/) | How the image engine is scored, the rules of a score, and what earlier attempts taught | People who work on the image engine | Before starting or scoring a change to the engine |
 | [generated/](generated/) | Machine-generated automation manifests, tool catalogs, commands, and sample reports | Automation integrators and maintainers | After regenerating automation artifacts or when inspecting the exact generated contract; never hand-edit these files |
 | [manual/](manual/) | Current user guidance organized by task | End users, support, product reviewers, and documentation writers | For how the shipped application behaves and how to complete a user task |
-| [plan/](plan/) | Edited historical milestone plans, acceptance criteria, and dated outcomes | Contributors and auditors researching earlier work | For historical context; use [the live plan](../PLAN.md) for current work |
 | [readme/](readme/) | Front-page product screenshots and the showcase video (`showcase.mp4`, with its GIF teaser) for the root README, captured at 1440 × 900 with the app's built-in samples or generated, unbranded demo photos; `npm run readme:film` re-films the clips and retakes the stills | Documentation authors and release maintainers | When refreshing the root README's images; the manual's images stay in screenshots/ |
 | [screenshots/](screenshots/) | Canonical documentation images plus their capture and naming contract | Documentation authors and visual verifiers | When adding, refreshing, or citing a product screenshot |
 
@@ -67,38 +63,20 @@ for current work. The tables below identify each document's purpose and audience
 - To estimate and control hosted **vendor costs**, read [HOSTED_COSTS.md](HOSTED_COSTS.md) and
   re-check its dated prices before making a budget decision.
 
-## Current guidance and historical evidence
+## What is kept here, and what is in git
 
-The manual and contributor references describe intended current behavior. Check
-implementation claims against the relevant source, configuration, and tests when
-editing them. The [capability matrix](CAPABILITY_MATRIX.md) distinguishes available
-workflows from proposals and records their authority boundaries.
-The [image engine benchmark loop](engine-loop/) records qualification procedures
-and results.
+The manual and the pages for contributors describe the app as it is today. Check them
+against the source and the tests when you edit them. The
+[capability matrix](CAPABILITY_MATRIX.md) separates what ships from what is only proposed.
 
 Finished plans, work orders, reports and their evidence are not kept in the repo. The last commit that has them
-all is `b97b12a577` (25 December 2026): `git ls-tree -r --name-only b97b12a577 .artifacts` lists a folder of it and
+all is `b97b12a577` (25 December 2026): `git ls-tree -r --name-only b97b12a577 .codex docs/plan` lists folders of it and
 `git show b97b12a577:<path>` shows one file. A decision record or a comment that names a missing page means that commit.
 
-Plans, decision records, specifications, and evaluation reports serve different
-purposes:
+- **[PLAN.md](../PLAN.md)** lists what is still open.
+- **[Specifications](../.codex/README.md)** are the few that a comment in today's code names.
+- **[Decision records](adr/README.md)** keep their own status. A change of wording does not
+  approve a draft or widen what a decision allows.
 
-- **[PLAN.md](../PLAN.md)** lists active work and recent outcomes; its archive index
-  links every earlier plan file.
-- **[Plan archives](plan/)** preserve milestone headings, requirements, results,
-  deviations, and qualification limits. Their wording was edited on 2026-09-12;
-  the earlier text remains available in Git at `ecf9920c`.
-- **[Specifications](../.codex/README.md)** retain the original assignment and later
-  implementation notes. A proposed task or acceptance criterion is not evidence
-  that it shipped or passed.
-- **[ADRs](adr/README.md)** retain their own decision status. Editorial changes do
-  not approve a draft or expand an existing authority boundary.
-- **[Evidence](evidence/)** records what was observed at a named revision and date.
-  An old passing run does not qualify today's tree, a deployment, or an external
-  service. Preserve raw receipts and pinned ledgers.
-
-When rewriting a historical account, keep the original dates and outcomes. Add a
-clearly dated correction when later evidence changes the interpretation. Do not
-replace old measurements with current ones or silently close deferred work.
-Regenerate files under `generated/` through their owning commands; do not hand-edit
-them. Run `npm run docs:check` after documentation changes.
+The files under `generated/` are written by their own commands; do not edit them by hand.
+Run `npm run docs:check` after changing a page.

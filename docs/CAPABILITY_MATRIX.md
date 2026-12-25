@@ -515,7 +515,7 @@ approval before any queued execution.
 
 **What works:** **Mark Regions Locally** starts from the AI Treatment first screen or from a strict
 regional **Choose a Regional Treatment** gap; the same shared region controls are used by other retained review flows — from **Mark a region** at the intake, or in place when a run's goal is spatial — and the
-run's identity, counters, and grant survive it ([ADR 0088](adr/0088-one-agent-surface.md)). One selected target is materialized locally; a person may draw
+run's identity, counters, and grant survive it. One selected target is materialized locally; a person may draw
 up to eight rectangles with 50% combined coverage, producing a canonical full-resolution alpha8
 mask, then choose **Content-Aware Fill**, **Opaque Cover**, or **Regional Blur**. Coordinates must be
 valid and committed before preview; editing them revokes stale results.
@@ -1159,6 +1159,5 @@ and canary evidence remain the only execution authority.
   taken before provider planning, and the matrix never carried the Autopilot task grant · one Agent
   Run intake mints every run under a declared proof rule, and a run pauses in place for a region or
   a step list · See [How To Read Agent Run Availability And Authority](#how-to-read-agent-run-availability-and-authority),
-  [Reviewed Procedure](#reviewed-procedure), [Local Region Treatment](#local-region-treatment), and
-  [ADR 0088](adr/0088-one-agent-surface.md).
+  [Reviewed Procedure](#reviewed-procedure) and [Local Region Treatment](#local-region-treatment).
 - 2026-11-15 · Updated Ask, image engine, photo-first hub, Graphite chrome, `photos:judge`, and `scripts/check-chunk-evaluation.ts` coverage to reflect ADRs 0106–0129.

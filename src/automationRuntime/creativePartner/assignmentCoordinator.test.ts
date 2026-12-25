@@ -1647,7 +1647,7 @@ describe('Creative Partner carried clauses, host preview and protection proof', 
 
 /**
  * ADR 0099: on the device a person's request may set the native effect's own range; a model-backed
- * route is still held to `.codex/cp2-runtime-and-capabilities.md` § 2 for every value it proposes.
+ * route is still held to the narrower bounds of `core/modelOperationRanges.ts` for every value it proposes.
  */
 describe('ADR 0099: Ask’s numeric bounds split by origin', () => {
   const temperature = (temperaturePermille: number) => ({ instanceId: 'temperature', scope: { kind: 'whole-photo' as const }, kind: 'temperature' as const, temperaturePermille, tintPermille: 0 });

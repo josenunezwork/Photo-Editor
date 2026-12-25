@@ -11,7 +11,7 @@
  * font model", and the scorecard header says so. A flat advance would make
  * every typographic choice invisible to the corpus it exists to measure, and a
  * model that read installed fonts would change its verdict on a CI box without
- * Georgia. See `.codex/dt8-quality-lab.md`.
+ * Georgia.
  *
  * Pure: no capability, no I/O, no clock, no randomness.
  */
