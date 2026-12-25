@@ -464,6 +464,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   undo: ['go back', 'undo last step', 'undo last change'],
   'paste photo': ['paste image', 'paste picture'],
   'remove red-eye': ['red eye', 'redeye', 'red eyes', 'remove red eye', 'remove red eyes', 'fix red eye', 'fix red eyes', 'red eye removal', 'red eye correction'],
+  'find specks': ['dust', 'specks', 'speck', 'spots', 'lint', 'scratches', 'clean', 'remove dust', 'dust removal', 'dust and scratches', 'clean dust', 'clean specks', 'remove specks', 'remove spots', 'remove lint', 'remove scratches', 'spot removal'],
   'auto levels': ['auto fix', 'auto enhance', 'auto adjust'],
   'auto color': ['color correction', 'correct color', 'auto adjust'],
   'auto contrast': ['auto fix', 'auto enhance', 'auto adjust'],

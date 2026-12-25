@@ -241,7 +241,7 @@ measure what you are about to ship.
 quality, publish, share*. The palette also lists it under its automation alias **Export As**; its
 command id is `editor.file.export-as`.
 
-A queue of several sizes reports the file it is working on — *Encoding 3 of 8…* — and **Cancel** becomes **Stop** while it runs. After Stop, the button is disabled and shows **Stopping…** while the
+A queue of several sizes reports the file it is working on — *Exporting 3 of 8…* — and **Cancel** becomes **Stop** while it runs. After Stop, the button is disabled and shows **Stopping…** while the
 current file finishes. Stop takes effect between files and cannot interrupt the current encode.
 If that file finishes successfully, its download is requested. When targets remain, the dialog
 stays open to report *Downloaded 3 of 8 files.* This count does not confirm that the
@@ -250,9 +250,9 @@ reports before it can be closed.
 
 The dialog is titled **Export Image**. Nothing you do inside it modifies the document.
 
-It opens on what an export needs: the preview, the presets as buttons, the **File name**, the
-**Format** as cards that each show the size of their file, **Quality** with the **File size** beside it when the format has one, and
-**Scale %**, **Width** and **Height** for the export size, then **Cancel** and the export button. **More options**
+It opens on what an export needs: the preview, the **File name**, the presets, each with the pixels and the file size it
+would give, the **Format** as cards that each show the size of their file, **Quality** with the **File size** beside it
+when the format has one, and the export size as **Long edge** or **Square**, then **Cancel** and the export button. **More options**
 unfolds the less-used settings described in the rest of this section — privacy and author, **Source and
 Color**, **Batch and File Limits** and **Saved Presets** — and folds them again; the choice is
 remembered on this device. Pro also always shows the background, the bit depth, **Show preview on** and
@@ -262,6 +262,9 @@ counts. When the dialog is hiding a setting that is active — Selection or Laye
 more than one size or edited size settings, extra formats, a size limit, a white or black background,
 16-bit, or metadata — one line beside **More options** names it, for example *“Also
 exporting: 3 sizes · JPEG copies · size limit”*.
+
+A second export never takes the name of the first. In another size it gets the size in its name
+(`photo-2000x2000.jpg`); in the same size, a number (`photo-2.jpg`). Type a name to use your own.
 
 When an export finishes cleanly, a completion line leads with where the file went, then the filename and
 encoded size (for example, *Sent to your browser’s downloads: photo.jpg · 412 KB*; the desktop app
@@ -302,8 +305,7 @@ The preview's header shows the output pixel dimensions.
 
 Two cases do not show a measured size:
 
-- For large outputs the size may be marked `≈`: *"Estimated from encoded sample tiles; the final file
-  size may differ."*
+- For large outputs the size is marked `≈`: it is estimated from parts of the photo, and the final size may differ.
 - For 16-bit TIFF: *"The file size is not shown for 16-bit TIFF because the preview works in 8-bit
   color."* Measuring an 8-bit snapshot and calling it a 16-bit estimate would be a lie, so the app
   declines.
@@ -320,29 +322,25 @@ review and settings; after **Use Current Photo**, review and start a new export.
 
 ### Comparing encodings
 
-In Pro or the full form, choose **Compare Formats…**, wait for the current encoded preview to settle, then choose
-**Hold Reference**. Switch between **Reference** and **Current** in the same viewport and backdrop
-while changing format or quality. The comparison lists the actual preview dimensions, encoding
-and byte size. **Use Reference Settings** restores only its format and quality.
+In Pro or the full form, choose **Compare Formats…**. Two pictures of the same place stand side by side, each with its
+format, its quality and the size of its file. Zoom or drag one and the other follows. **Compare with** chooses the
+format of the other picture, and the slider under a picture sets its quality.
 
-Comparison accepts browser-displayable encoded previews up to 2,048 px on the long edge, 4 megapixels and 8 MiB. TIFF/PDF
-source-pixel fallbacks and pending or failed previews cannot become references. Ordinary export
-limits remain unchanged.
+Click a picture to export that one: its format and quality become the export's, and the export size, background and
+everything else stay as set. **Done** or Escape goes back to the export settings.
 
-**Clear Reference** releases the held image. Changing the source, selected queue row, scale, scope,
-background or authored metadata also releases it, as does closing Export. The final export
-captures and encodes again; a matching preview does not prove identical output bytes or disk delivery.
+For an output over 2,048 px on the long edge the pictures show the middle of the photo at its own pixels, and the sizes
+are estimates, marked `≈`. TIFF, BMP and PDF cannot be compared.
 
-### Export scope
+### What to export
 
-Export scope lives under **Source and Color** in the full form and determines how the Width and
+**What to export** is under **Source and Color** in the full form and determines how the Width and
 Height of every queued size are measured. Three choices, with a plain-language explanation under
 them:
 
-- **Whole image** — *"Output uses the full visible document composite."*
-- **Selection** — *"Output is cropped to the selection bounds; feathered selection coverage becomes
-  alpha."* Disabled with *"Make a selection first."* when there is none.
-- **Layer** — *"Output is cropped to the selected layer bounds on transparency."* The active layer is
+- **Whole image** — *"The whole photo is exported, as you see it."*
+- **Selection** — *"Only the selected area is exported. Its soft edges stay soft."* Disabled with *"Make a selection first."* when there is none.
+- **Layer** — *"Only the selected layer is exported, with nothing behind it."* The active layer is
   composited alone, unclipped and reparented to the root, with the selection ignored; the result is
   cropped to its opaque bounds. Groups export with their descendants. Adjustment layers cannot be
   exported this way — the tooltip reads *"Adjustment layers need a backdrop and cannot be exported
@@ -388,7 +386,7 @@ sizes still cap the largest dimension and preserve the photo's aspect ratio.
 ### Several formats at once
 
 With PNG, JPEG or WebP as the main format, tick extra formats under **Also save as** (in **Batch and File Limits**) to
-export several encodings of the selected sizes together. **Planned Files** lists the exact names,
+export several encodings of the selected sizes together. **Files to Export** lists the exact names,
 dimensions, effective background, quality and metadata inclusion. The complete set must
 contain at most eight files; reduce sizes or formats if it exceeds that limit. Files are never
 dropped automatically. Order follows the full size queue, with the primary format first at each size.
@@ -555,7 +553,7 @@ The footer says where the files go before you press — *Goes to your browser’
 files*, or *Saves to Downloads · …* in the desktop app — and the action button names what it makes: **Export JPEG, 412 KB** for one file, **Export N Files** for several.
 With one file, the footer names it. Invalid rows still count toward
 the draft queue, and export stays unavailable until they are repaired. While encoding, the button
-reads **Encoding…** and the dialog cannot be closed.
+reads **Exporting…** and the dialog cannot be closed.
 
 **Export details** shows the settings, metadata, file names and planned dimensions chosen when the
 run started. Each file separately captures the current scoped image; these details do not freeze

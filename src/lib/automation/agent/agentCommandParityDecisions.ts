@@ -394,6 +394,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.edit.cut-pixels-at-50-percent': { tier: 'manual-only', rationale: 'Destructive and externally visible; removes pixels and writes the clipboard.' },
   'editor.edit.cut-pixels-at-75-percent': { tier: 'manual-only', rationale: 'Destructive and externally visible; removes pixels and writes the clipboard.' },
   'editor.edit.download-automation-recipe-pack': { tier: 'manual-only', rationale: 'Browser download; a one-use human gesture.' },
+  'editor.edit.find-specks': { tier: 'reviewed-local', rationale: 'Opens rings round the specks found; a person leaves out what is not dust and cleans the rest.' },
   'editor.edit.free-transform': { tier: 'reviewed-local', rationale: 'Interactive drag transform; a person sets the handles.' },
   'editor.edit.paste-place-image': { tier: 'manual-only', rationale: 'Reads external clipboard content; human gesture required.' },
   'editor.edit.paste-saved-palette': { tier: 'manual-only', rationale: 'Reads external clipboard content; human gesture required.' },

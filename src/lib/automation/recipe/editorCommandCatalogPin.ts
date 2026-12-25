@@ -66,6 +66,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Edit', id: 'editor.edit.cut-pixels-at-50-percent', requiresConfirmation: true, requiresInput: false, sideEffect: 'destructive', title: 'Cut Pixels at 50%' },
   { group: 'Edit', id: 'editor.edit.cut-pixels-at-75-percent', requiresConfirmation: true, requiresInput: false, sideEffect: 'destructive', title: 'Cut Pixels at 75%' },
   { group: 'Edit', id: 'editor.edit.download-automation-recipe-pack', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Download Automation Recipe Pack' },
+  { group: 'Edit', id: 'editor.edit.find-specks', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Find Specks' },
   { group: 'Edit', id: 'editor.edit.free-transform', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Free Transform' },
   { group: 'Edit', id: 'editor.edit.paste-place-image', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Paste Photo' },
   { group: 'Edit', id: 'editor.edit.paste-saved-palette', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Paste Saved Palette' },

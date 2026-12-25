@@ -61,6 +61,7 @@ function postHealDab(run: () => void): void {
 export class HealStrokeDabs {
   private points: HealPoint[] = [];
   private next = 0;
+  private started = false;
   private closed = false;
   private complete: (() => void) | null = null;
 
@@ -70,12 +71,16 @@ export class HealStrokeDabs {
     private readonly post = postHealDab,
   ) {}
 
+  /** True until the first dab after the press, which is applied at once, has been followed by another. */
+  get first(): boolean { return !this.started; }
+
   get pending(): boolean {
     return this.next < this.points.length;
   }
 
   append(point: HealPoint): void {
     if (this.closed || this.complete) return;
+    this.started = true;
     this.points.push(point);
     if (this.points.length === 1) this.post(this.run);
   }

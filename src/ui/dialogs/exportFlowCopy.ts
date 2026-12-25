@@ -19,7 +19,7 @@ export const EXPORT_FLOW_COPY = {
   originalNeedsActual: 'Choose 100% to compare with the original',
   /** Beside a format without a quality setting. */
   lossless: (resized: boolean) => resized ? 'Only the size changes; nothing is lost to compression.' : 'Keeps every pixel exactly as it is.',
-  wholeSourcePreview: 'Whole image source preview',
+  wholeSourcePreview: 'Your whole photo',
   samplePreview: 'Part of the photo as the file will show it',
   regionEstimate: 'Estimated from parts of the photo; the final size may differ.',
   presets: 'Presets',
@@ -29,6 +29,9 @@ export const EXPORT_FLOW_COPY = {
   presetSaved: 'Preset saved on this device.',
   presetFailed: 'Preset could not be saved on this device.',
   square: 'Square size',
+  squareShape: 'Square',
+  sizeShape: 'Output shape',
+  longEdgeHint: 'Keeps the shape of the photo.',
   squareHint: 'Fits the whole photo inside a square without cropping.',
   metadata: 'Privacy',
   keep: 'Keep',

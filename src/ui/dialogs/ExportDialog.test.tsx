@@ -66,12 +66,13 @@ vi.mock('@/lib/export/exportFormats', async (importOriginal) => {
 import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
 import { exportTargetValidationError, formatExportBytes } from '@/lib/export/exportSizePresets';
 import { disposeWarmExportSampleEncoder } from '@/lib/export/encoderWorker';
+import { forgetExportedNames, rememberExportedName } from '@/lib/export/exportedNames';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import { QUICK_EXPORT_PRESETS, loadLastExportPreset, loadQuickExportPresets, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ExportDialog } from './ExportDialog';
 import { exportByteLimitDefault } from './ExportByteLimitPanel';
-import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
+import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportQueueEditLabel, exportSelectedActionLabel, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
 import { EXPORT_BYTE_LIMIT_COPY, exportByteLimitEstimate, exportByteLimitPreview } from './exportByteLimitCopy';
 import { EXPORT_ENCODING_COMPARISON_OWNER_COPY } from './exportEncodingComparisonOwnerCopy';
@@ -537,6 +538,18 @@ describe('ExportDialog', () => {
     expect(vi.mocked(chosen.onSubmit).mock.calls[0]?.[0].targets).toEqual(opened);
   });
 
+  it('gives a second size of a photo its own file name, and remembers the name without the size', async () => {
+    const user = userEvent.setup({ delay: null });
+    rememberExportedName('campaign.jpg', '1000x1000');
+    try {
+      const { onSubmit } = renderExportDialog({ documentWidth: 1000, documentHeight: 1000 });
+      await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
+      expect((screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value).toMatch(/^campaign-2000x2000/u);
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
+      expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([{ fileName: 'campaign-2000x2000.jpg', askedFileName: 'campaign.jpg' }]);
+    } finally { forgetExportedNames(); }
+  });
+
   it('opens on the last-used settings rather than Full size when there are some', () => {
     saveLastExportPreset({ id: 'last-used', name: 'Last used', format: 'webp', quality: 0.7, background: 'transparent', metadataPolicy: 'strip-all', size: { kind: 'full' } });
     renderExportDialog({ firstExport: true });
@@ -967,6 +980,7 @@ describe('ExportDialog', () => {
     await user.click(screen.getByRole('radio', { name: 'White background' }));
     expect(presets.value).toBeNull();
     await selectValue(user, 'Export format', 'jpeg');
+    fireEvent.keyDown(await screen.findByRole('slider', { name: 'Export quality' }), { key: 'ArrowLeft' });
     await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'webp');
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'png');
@@ -1270,14 +1284,10 @@ describe('ExportDialog', () => {
     const quality = await screen.findByRole('slider', { name: 'Export quality' });
     fireEvent.keyDown(quality, { key: 'ArrowLeft' });
     expect(onQualityChange).toHaveBeenCalledWith(0.81);
-    // JPEG has no alpha: no Transparent choice, and the fill colour moves to Source and Color.
-    expect(screen.queryByRole('radio', { name: 'Transparent' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Transparent\./u })).toBeNull();
+    // JPEG has no alpha: Transparent stays in its place, refused.
+    expect(screen.getByRole('radio', { name: /^Transparent\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('radio', { name: 'White background' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByText(exportFillNote('jpeg'))).toBeTruthy();
-    expect(screen.getByText(
-      'Every format exports RGB tagged or treated as sRGB, with no CMYK separation or output-profile conversion.',
-    )).toBeTruthy();
+    expect(screen.getByText(EXPORT_WORKSPACE_COPY.colorBoundary)).toBeTruthy();
 
     await selectValue(user, 'Export format', 'webp');
     await user.click(screen.getByRole('button', { name: /Author and copyright.*Not included in WebP/u }));
@@ -1297,8 +1307,7 @@ describe('ExportDialog', () => {
 
     await selectValue(user, 'Export format', 'bmp');
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
-    expect(screen.queryByRole('radio', { name: 'Transparent' })).toBeNull();
-    expect(screen.getByText(exportFillNote('bmp'))).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /^Transparent\. Unavailable:/u })).toBeTruthy();
   });
 
   it('links width and height and remeasures the encoded-size estimate at the new scale', async () => {
@@ -1566,7 +1575,6 @@ describe('ExportDialog', () => {
     renderExportDialog({ actions, hasSelection: true, onSubmit });
 
     await user.click(screen.getByRole('radio', { name: 'Selection' }));
-    expect(screen.getByText('Output is cropped to the selection bounds; feathered selection coverage becomes alpha.')).toBeTruthy();
     await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledWith(
       expect.objectContaining({ scope: 'selection' }),
     ));
@@ -2491,6 +2499,8 @@ describe('Export for Web in Essentials', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: '200%' }));
     await user.click(screen.getByRole('checkbox', { name: 'Also export WebP' }));
     await user.click(screen.getByRole('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable }));
+    // The unit it opens in depends on whether the preview has measured the file yet.
+    await selectValue(user, EXPORT_BYTE_LIMIT_COPY.unit, 'MB');
     await user.clear(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }));
     await user.type(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }), '2');
     await user.tab();
@@ -2742,46 +2752,36 @@ describe('Export Image on a photo larger than 2048 px', () => {
     const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
     if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
   }
-  async function holdButton(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole('button', { name: EXPORT_ENCODING_COMPARISON_OWNER_COPY.launch }));
-    return screen.findByRole('button', { name: EXPORT_ENCODING_COMPARISON_COPY.hold });
-  }
-
-  it('measures the real file when the output is 2048 px or smaller, so the size limit and Compare Formats work', async () => {
+  it('measures the real file when the output is 2048 px or smaller, so the size limit works', async () => {
     const user = userEvent.setup({ delay: null });
     const actions = openOnPhoto({ kind: 'long-edge', pixels: 2048 });
     await showLimit(user);
     expect(await screen.findByText(exportByteLimitPreview(300_000, 900_000))).toBeTruthy();
     expect(screen.queryByText(EXPORT_BYTE_LIMIT_COPY.unknown)).toBeNull();
     expect(vi.mocked(actions.readExportPreviewPixels!).mock.calls.some(([request]) => request.rects)).toBe(false);
-    const hold = await holdButton(user);
-    await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBe('false'));
   });
 
-  it('keeps a held JPEG when the format changes to PNG, though JPEG fills transparency with white', async () => {
+  it('exports the picture chosen in Compare Formats at the same size, and Escape closes only the comparison', async () => {
     const user = userEvent.setup({ delay: null });
-    openOnPhoto({ kind: 'long-edge', pixels: 2048 }, 'transparent');
-    const hold = await holdButton(user);
-    expect(document.activeElement).toBe(hold);
-    await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBe('false'));
-    await user.click(hold);
-    await user.click(formatCard('png'));
-    expect(chosenFormat()).toBe('png');
-    expect(screen.getByRole('button', { name: EXPORT_ENCODING_COMPARISON_COPY.replace })).toBeTruthy();
-    expect(screen.queryByText(EXPORT_ENCODING_COMPARISON_COPY.retired)).toBeNull();
+    openOnPhoto({ kind: 'long-edge', pixels: 2048 });
+    await user.click(screen.getByRole('button', { name: EXPORT_ENCODING_COMPARISON_OWNER_COPY.launch }));
+    const pictures = await screen.findByRole('radiogroup', { name: EXPORT_ENCODING_COMPARISON_COPY.title });
+    await user.click(within(pictures).getByRole('radio', { name: /WebP/u }));
+    expect(chosenFormat()).toBe('webp');
+    expect((screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }) as HTMLInputElement).value).toBe('2048');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('radiogroup', { name: EXPORT_ENCODING_COMPARISON_COPY.title })).toBeNull();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(chosenFormat()).toBe('webp');
   });
 
-  it('checks the limit against an estimate, labelled as one, and says why Compare Formats is off at full size', async () => {
+  it('checks the limit against an estimate, labelled as one', async () => {
     const user = userEvent.setup({ delay: null });
     openOnPhoto({ kind: 'full' });
     await showLimit(user);
     expect(await screen.findByText(exportByteLimitEstimate(800_000, 900_000))).toBeTruthy();
     expect(exportByteLimitEstimate(800_000, 900_000)).toMatch(/^This file: about /u);
     expect(screen.queryByText(EXPORT_BYTE_LIMIT_COPY.unknown)).toBeNull();
-    const hold = await holdButton(user);
-    expect(hold.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.queryByText(EXPORT_ENCODING_COMPARISON_COPY.waiting)).toBeNull();
-    expect(screen.getByText(/2,048 px/u)).toBeTruthy();
   });
 });
 

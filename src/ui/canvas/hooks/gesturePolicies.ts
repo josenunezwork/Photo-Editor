@@ -16,6 +16,7 @@ import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import {
   largestFittingHealDiameter,
+  SPOT_HEAL_AUTOMATIC_MAX_RADIUS,
   spotHealAutomaticSearchPlan,
   spotHealDabRect,
   spotHealSearchHasRoom,
@@ -141,20 +142,30 @@ export function healDabGeometry(
   const { width, height } = sampleMerged ? document : target;
   if (sourcePoint) {
     const sourceRect = spotHealDabRect({ center, width, height }, diameter);
-    return sourceRect ? { targetCenter, targetRect, kind: 'sampled' as const, sourceRect, documentShift: undefined } : null;
+    return sourceRect ? { targetCenter, targetRect, brushRadius: diameter / 2, kind: 'sampled' as const, sourceRect, documentShift: undefined } : null;
   }
-  const plan = spotHealAutomaticSearchPlan(diameter / 2);
-  const searchRect = plan && spotHealSearchRect({ center, width, height }, plan);
-  return plan && searchRect ? {
+  // The brush itself never needs a reduced search; a dab enlarged to hold the spot under a large one can.
+  const reduction = Math.max(1, Math.ceil(Math.round(diameter / 2) / SPOT_HEAL_AUTOMATIC_MAX_RADIUS));
+  const plan = reduction <= 2 ? spotHealAutomaticSearchPlan(diameter / 2 / reduction) : null;
+  const scored = plan && spotHealSearchRect({
+    center: { x: center.x / reduction, y: center.y / reduction },
+    width: Math.floor(width / reduction),
+    height: Math.floor(height / reduction),
+  }, plan);
+  const searchTarget = scored && { x: center.x / reduction - scored.x, y: center.y / reduction - scored.y };
+  return plan && scored && searchTarget ? {
     targetCenter,
     targetRect,
+    brushRadius: diameter / 2,
     kind: 'automatic' as const,
-    searchRect,
+    searchRect: { x: scored.x * reduction, y: scored.y * reduction, w: scored.w * reduction, h: scored.h * reduction },
     plan,
-    searchTarget: { x: center.x - searchRect.x, y: center.y - searchRect.y },
-    reduction: 1,
+    searchTarget,
+    reduction,
     sourceFrom: (found: LocalPoint): HealSourcePlace | null => {
-      const rect = spotHealDabRect({ center: { x: searchRect.x + found.x, y: searchRect.y + found.y }, width, height }, diameter);
+      const at = reduction === 1 ? { x: scored.x + found.x, y: scored.y + found.y }
+        : { x: center.x + (found.x - Math.round(searchTarget.x)) * reduction, y: center.y + (found.y - Math.round(searchTarget.y)) * reduction };
+      const rect = spotHealDabRect({ center: at, width, height }, diameter);
       return rect && { rect };
     },
   } : null;

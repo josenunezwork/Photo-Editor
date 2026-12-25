@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { mulberry32 } from '@/lib/patchMatch';
 
+import { findSpecks } from '@/lib/specks/findSpecks';
 import { fillSmooth } from './smoothFill';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, fillTexture, type TextureFillImage } from './textureFill';
 
@@ -147,5 +148,20 @@ describe('full-size texture fill', () => {
     let low = 255;
     for (let p = 0; p < state.length; p += 1) if (state[p] === FILL_HOLE) low = Math.min(low, out[p * 4 + 1]!);
     expect(low).toBeGreaterThan(205);
+  });
+
+  it('Find Specks takes the dust off a grainy wall and leaves the stitches and the print alone', () => {
+    const random = mulberry32(11);
+    const dust = [[120, 90], [430, 150], [300, 420]] as const;
+    const isStitch = (x: number, y: number) => y >= 300 && y < 304 && x >= 60 && x < 540 && x % 30 < 14;
+    const isPrint = (x: number, y: number) => x >= 80 && x < 260 && y >= 480 && y < 540 && (x % 12 < 3 || y % 15 < 3);
+    const image = picture(600, 600, (x, y) => {
+      const grain = (random() - 0.5) * 8;
+      const speck = dust.some(([u, v]) => (x - u) ** 2 + 1.7 * (y - v) ** 2 < 12);
+      const v = (isStitch(x, y) || isPrint(x, y) ? 60 : speck ? 215 : 160) + grain;
+      return [v, v, v];
+    });
+    const { finds } = findSpecks(image);
+    expect(finds.map(({ x, y }) => [Math.round(x / 10) * 10, Math.round(y / 10) * 10]).sort((a, b) => a[1]! - b[1]!)).toEqual(dust.map((at) => [...at]));
   });
 });

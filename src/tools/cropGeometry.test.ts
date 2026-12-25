@@ -5,6 +5,7 @@ import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { proposeStraighten, straightenAbstentions } from './autoStraighten';
+import { proposeSureStraighten } from './sureStraighten';
 
 describe('constrained crop rotation', () => {
   it.each([-45, -15, -3, 0, 3, 15, 45])('keeps every corner within the source at %s degrees', degrees => {
@@ -291,5 +292,18 @@ describe('autoStraighten', () => {
     const result = degreesOf(proposeStraighten(render(400, 400, degrees, box)));
     expect(result).not.toBeNull();
     expect(Math.abs(result! + degrees)).toBeLessThan(.5);
+  });
+
+  // Crop's Auto once turned such a photo by -7.5 degrees, following the side of the vase; the table edge says +2.6.
+  it.each([-2.6, 0, 7.5])('Crop levels a photo rolled %s degrees by its table edge, not by a tapering vase', degrees => {
+    const scene: Paint = (ux, uy) => uy > -120 && uy < 110 && Math.abs(ux - 30) < 45 + (uy + 120) * .15 ? 60 : uy > 60 ? 150 : 190;
+    const result = degreesOf(proposeSureStraighten(render(480, 340, degrees, scene)));
+    expect(result).not.toBeNull();
+    expect(Math.abs(result! + degrees)).toBeLessThan(.5);
+  });
+  it('Crop leaves the angle alone when nothing in the photo says what is level', () => {
+    expect(proposeSureStraighten(render(400, 300, 0, backdrop(bar(8, 240, 18))))).toBeNull();
+    const taper: Paint = (ux, uy) => Math.abs(uy) < 110 && Math.abs(ux) < 60 + uy * .15 ? 60 : -1;
+    expect(proposeSureStraighten(render(400, 300, 3, backdrop(taper)))).toBeNull();
   });
 });

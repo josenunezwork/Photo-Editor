@@ -706,7 +706,7 @@ The live preview is on the left (**Show preview on** offers **Grid**, **White**
 or **Black**) and the controls are on the right. On a viewport at least 768 px wide and 640 px tall the preview stays in view while the
 settings column scrolls, so the picture you are judging does not leave the screen.
 
-**Export scope.** Under **More options**, in **Source and Color**; the Width and Height of every queued size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a
+**What to export.** Under **More options**, in **Source and Color**; the Width and Height of every queued size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a
 remembered scope no longer applies the dialog falls back and says so: *"Selection export was remembered, but
 this document has no active selection. Using the whole image instead."* and the equivalent for Layer.
 
