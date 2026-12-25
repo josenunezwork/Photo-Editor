@@ -118,9 +118,18 @@ function commitPlan(facts: ShopReadyFacts, switches: ShopReadySwitches): { comma
   return { command, shadowFits };
 }
 
-/** Takes our own step back, so that the next one is made on the photo as it was. */
-function takeBack({ command }: ShopReadySession): boolean {
-  return !command || useEditorStore.getState().undoExpectedCommand(command, { refusePendingEdits: true }).code === 'undone';
+/** Takes our own step back, so that the next one is made on the photo as it was. False, with the photo untouched, in the middle of another edit. */
+function takeBack(session: ShopReadySession): boolean {
+  const { effectDraft, opacityDraft, undo } = useEditorStore.getState();
+  if (!sessionStands(session)) return false;
+  if (effectDraft || opacityDraft || hasPendingRasterCommit() || shopReadyPort()?.editIsActive()) {
+    shopReadyPort()?.notify(COPY.busy, 'refused');
+    return false;
+  }
+  if (!session.command) return true;
+  // `undoExpectedCommand` would refuse a step that was undone and redone meanwhile.
+  undo();
+  return topStep() === session.under;
 }
 
 function sessionFrom(document: Document, layer: Layer, found: Selection | null, doubt: CutoutDoubt | null, own: boolean, mend: CutoutMend | null,
@@ -174,7 +183,7 @@ export async function makeShopReady(show: (view: ShopReadyView | null) => void):
 
 /** The same photo with other switches, still one step. Null when the photo is no longer ours to change. */
 export function switchShopReady(session: ShopReadySession, switches: ShopReadySwitches): ShopReadySession | null {
-  if (!sessionStands(session) || !takeBack(session)) return null;
+  if (!takeBack(session)) return sessionStands(session) ? session : null;
   const made = commit(session.facts, switches);
   if (made) return { ...session, ...made, switches };
   shopReadyPort()?.notify(COPY.failed, 'error');
@@ -185,7 +194,7 @@ export function switchShopReady(session: ShopReadySession, switches: ShopReadySw
 /** Opens the found product for mending on the photo as it was; the result is made again from what is kept. */
 export async function mendShopReady(session: ShopReadySession, publish: (session: ShopReadySession | null) => void): Promise<void> {
   const port = shopReadyPort();
-  if (!port || !sessionStands(session) || !takeBack(session)) return;
+  if (!port || !takeBack(session)) return;
   const document = useEditorStore.getState().document;
   if (!document) return;
   publish({ ...session, command: null });

@@ -14,7 +14,7 @@ export const SHOP_READY_COPY = {
     ground: 'The product is not on a plain background. Check its cut-out first.',
     shade: 'The cut-out may still hold the photo’s own shadow. Brush it away first.',
   },
-  shadowUnfit: 'There is no room for a shadow under the product. Turn on Square.',
+  shadowUnfit: 'There is no ground under the product for a shadow.',
   mend: 'Mend Cut-Out',
   useCutout: 'Use This Cut-Out',
   export: 'Export for Shop…',

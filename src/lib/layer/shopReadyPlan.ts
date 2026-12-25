@@ -122,6 +122,8 @@ function lightNodes(light: ShopReadyLight | null, document: Document): Adjustmen
 
 interface GroundShadow { readonly pools: readonly { readonly path: VectorPath; readonly alpha: number }[]; readonly blur: number }
 
+/** A base seen at an angle rises this much of the product's height at most; one that rises more is a side of something floating. */
+const MOST_RISE = 0.35;
 /** Points along each foot of the product, enough for a soft edge. */
 const FOOT_POINTS = 32;
 
@@ -135,8 +137,9 @@ function groundShadow(layer: Layer, { data, height, width }: ShopReadySample, ca
   if (!product || !base?.segments.length) return null;
   const narrowest = Math.min(...base.segments.map(({ end, start }) => end - start));
   // Between legs, a wide part that ends higher up is the underside, not a foot.
-  const feet = base.segments.filter(({ bottom, end, start }) => !base.multiSupport
-    || end - start <= narrowest * 2.5 || base.deepest - bottom <= base.scale * 0.02);
+  const feet = base.segments.filter(({ bottom, columns, end, start }) => bottom - columns.reduce((least, y) => Math.min(least, y), bottom) <= product.box.height * MOST_RISE
+    && (!base.multiSupport || end - start <= narrowest * 2.5 || base.deepest - bottom <= base.scale * 0.02));
+  if (!feet.length) return null;
   const scale = layer.size.w / width;
   const tall = product.box.height * scale;
   const pools: { path: VectorPath; alpha: number }[] = [];

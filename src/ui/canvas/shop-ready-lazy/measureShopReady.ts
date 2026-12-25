@@ -42,6 +42,16 @@ export function readBackdrop({ data, height, width }: ShopReadySample, alpha: Ui
   return { shade, plain: near >= rim.length * PLAIN_SHARE };
 }
 
+/** Whether a small copy of a photo looks like one product on a plain, light backdrop: worth offering to make it shop-ready. */
+export function looksLikeProductPhoto(sample: ShopReadySample): boolean {
+  const backdrop = readBackdrop(sample, null);
+  if (!backdrop?.plain || Math.min(...backdrop.shade) < 150) return false;
+  const pixels = sample.width * sample.height;
+  let stands = 0;
+  for (let at = 0; at < pixels * 4; at += 4) if (backdrop.shade.some((level, channel) => Math.abs(sample.data[at + channel]! - level) > PLAIN_REACH)) stands += 1;
+  return stands > pixels * 0.04 && stands < pixels * 0.9;
+}
+
 const linear = (level: number) => { const c = level / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 
 /** What a light, nearly grey backdrop says about the light. A coloured or dark one says nothing, so the light stays. */
