@@ -9,6 +9,7 @@ import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
 import { useEditorStore } from '@/state/editorStore';
 import { beginBrushStroke, extendBrushStroke, type BrushOptions, type BrushSample, type BrushStroke } from '@/tools/paint/brush';
+import type { MendPhoto, MendPoint } from '@/tools/paint/cutoutMendEdge';
 import { createSmoother, flushSmoother, smoothPath, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
@@ -20,7 +21,7 @@ import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand } from '@/ui/
 import { readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { pointerPillPlacement } from '@/ui/canvas/overlay/handleClearance';
 import { drawReadout } from '@/ui/canvas/overlay/markPainters';
-import { MendAdd, MendPick, MendTakeAway } from '@/ui/icons/glyphs/mend';
+import { MendAdd, MendEdge, MendPick, MendTakeAway } from '@/ui/icons/glyphs/mend';
 import { Redo, Undo } from '@/ui/icons/glyphs/history';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -50,6 +51,9 @@ interface Stroke {
   readonly smoother: StrokeSmoother;
   readonly options: BrushOptions;
   readonly keeps: boolean;
+  /** The line the hand drew, for a stroke that follows edges. */
+  readonly path: MendPoint[];
+  readonly photo: MendPhoto | null;
   /** A Shift-click line takes both ends on press and ignores later movement. */
   readonly straightSegment: boolean;
   lastRaw: BrushSample;
@@ -76,6 +80,33 @@ function panelSeat(review: SubjectReview): string {
   return underRight && left > PANEL_ROOM.width ? (showRulers ? 'left-10' : 'left-3') : 'right-3';
 }
 
+/** Whether the next panel opens with strokes that follow edges: as the last one was left. */
+let edgesFollowed = true;
+
+/** The photo's own pixels, for strokes that follow its edges: fetched ahead, so the first press need not wait for them. */
+function useMendPhoto(wanted: boolean): () => MendPhoto | null {
+  const document = useEditorStore((state) => state.document);
+  const held = useRef<{ readonly of: typeof document; readonly photo: MendPhoto } | null>(null);
+  useEffect(() => {
+    const { resourceBridge } = useEditorStore.getState();
+    if (!wanted || !document || held.current?.of === document) return;
+    const search = new AbortController();
+    void resourceBridge?.captureCompositeSampleAsync?.(Math.max(document.width, document.height), search.signal)
+      .then((photo) => { if (photo && !search.signal.aborted) held.current = { of: document, photo }; }).catch(() => { /* read on the press instead */ });
+    return () => { search.abort(); };
+  }, [document, wanted]);
+  return () => {
+    const { document: now, resourceBridge } = useEditorStore.getState();
+    if (!now) return null;
+    if (held.current?.of !== now) {
+      const photo = resourceBridge?.captureCompositeSample(Math.max(now.width, now.height));
+      if (!photo) return null;
+      held.current = { of: now, photo };
+    }
+    return held.current.photo;
+  };
+}
+
 /** Mending a found cut-out on the photo itself, before anything is kept: click the parts to keep, add with a brush, take away with a brush. */
 export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedRef }: CutoutMendPanelProps) {
   const { mend, doubt } = review;
@@ -94,6 +125,8 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
     brushHardness: toolOptions.brushHardness,
   }));
   const [altHeld, setAltHeld] = useState(false);
+  const [edges, setEdges] = useState(edgesFollowed);
+  const readPhoto = useMendPhoto(edges);
   const keepsSomething = useMemo(() => version >= 0 && mend.keepsSomething, [mend, version]);
   const photo = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -107,6 +140,7 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
 
   const changed = useCallback(() => { setLooked(true); setNotice(null); markDirty(); }, [markDirty]);
   const choose = (next: Way) => { setWay(next); setNotice(null); };
+  const toggleEdges = () => { edgesFollowed = !edges; setEdges(!edges); };
 
   // ── Undo ─────────────────────────────────────────────────────────────────
   const stepBack = useCallback(() => {
@@ -182,12 +216,18 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
     markDirty();
     return true;
   };
+  const lay = ({ brush: laid, keeps: kept, options, path, photo: pixels }: Stroke) => {
+    mend.paint(laid, kept, pixels && { photo: pixels, path, radius: options.size / 2 });
+  };
   const extend = (held: Stroke, samples: readonly BrushSample[]) => {
     for (const raw of samples) {
-      for (const sample of smoothPath(held.smoother, held.lastRaw, raw, toolOptions.brushSmoothing)) extendBrushStroke(held.brush, sample, held.options, null);
+      for (const sample of smoothPath(held.smoother, held.lastRaw, raw, toolOptions.brushSmoothing)) {
+        extendBrushStroke(held.brush, sample, held.options, null);
+        held.path.push(sample);
+      }
       held.lastRaw = raw;
     }
-    mend.paint(held.brush, held.keeps);
+    lay(held);
     markDirty();
   };
   const beginStroke = (event: PointerEvent<HTMLElement>) => {
@@ -199,14 +239,16 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
     const first = from ?? at;
     stroke.current = {
       pointerId: event.pointerId, options, keeps: (way === 'add') !== event.altKey, straightSegment: from !== null, lastRaw: first,
+      path: [first], photo: edges ? readPhoto() : null,
       brush: beginBrushStroke(mend.width, mend.height, { x: 0, y: 0 }, first, options, null, 0), smoother: createSmoother(first),
     };
     if (from) {
       extendBrushStroke(stroke.current.brush, at, options, null);
+      stroke.current.path.push(at);
       stroke.current.lastRaw = at;
       Object.assign(stroke.current.smoother, at);
     }
-    mend.paint(stroke.current.brush, stroke.current.keeps);
+    lay(stroke.current);
     changed();
   };
   const click = (at: LocalPoint, screen: LocalPoint) => {
@@ -256,8 +298,11 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
     if (held?.pointerId === event.pointerId) {
       event.stopPropagation();
       const last = flushSmoother(held.smoother, held.lastRaw);
-      if (last) extendBrushStroke(held.brush, last, held.options, null);
-      mend.paint(held.brush, held.keeps);
+      if (last) {
+        extendBrushStroke(held.brush, last, held.options, null);
+        held.path.push(last);
+      }
+      lay(held);
       stroke.current = null;
       lineFrom.current = held.lastRaw;
       mend.commit();
@@ -308,6 +353,7 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
       if (letter === 'v') choose('click');
       else if (letter === 'b') choose('add');
       else if (letter === 'e') choose('take-away');
+      else if (letter === 'f' && way !== 'click') toggleEdges();
       else if (letter === 'x' && way !== 'click') choose(way === 'add' ? 'take-away' : 'add');
     };
   });
@@ -417,6 +463,7 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
                   value={brush.brushSize} valueText={`${Math.round(brush.brushSize).toString()} px`} />
               </div>
               <span aria-hidden="true" className="numeric w-[52px] shrink-0 text-right text-[11px] text-secondary">{Math.round(brush.brushSize)} px</span>
+              <TooltipIconButton active={edges} label={COPY.edges} letterKeys onClick={toggleEdges} side="bottom" size="sm" tooltip={edges ? COPY.edgesOn : COPY.edgesOff}><MendEdge size={GLYPH} /></TooltipIconButton>
             </>
           ) : doubt?.kind === 'parts' ? (
             <button className="btn btn-quiet focus-ring mo-press h-7 rounded bg-button-fill px-2.5 font-medium text-primary hover:bg-button-fill-hover"

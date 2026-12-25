@@ -55,7 +55,7 @@ const EDGE_STEP = 14;
 const COLOR_COST = 0.5;
 const STEP_COST = 0.012;
 /** What is to stay starts this far behind: without an edge in between, everything in the ring goes with the stroke. */
-const HOLD_BACK = 0.9;
+const HOLD_BACK = 1.4;
 /** The hand slips now and then: under its line, color this much more at home in what is to stay is no start. */
 const SLIPPED = 0.22;
 const BUCKETS_PER_COST = 24;
@@ -218,7 +218,7 @@ function decide(map: Map, path: readonly MendPoint[], radius: number): Uint8Arra
     unlikeStroke[at] = COLOR_COST * (1 - share);
     unlikeStaying[at] = COLOR_COST * share;
     // More of what the stroke is on lies outside the ring too. It says nothing about what is to stay.
-    if (covered[at]! <= 0.02 && opposed[at]! > 0.9 && share < 0.5 && !middle[at]) { stays[at] = 1; anything = true; }
+    if (covered[at]! <= 0.02 && opposed[at]! > 0.9 && share < 0.4 && !middle[at]) { stays[at] = 1; anything = true; }
     if (middle[at] && share < SLIPPED) middle[at] = 0; else if (middle[at]) meant = true;
   }
   const goes = new Uint8Array(size);
