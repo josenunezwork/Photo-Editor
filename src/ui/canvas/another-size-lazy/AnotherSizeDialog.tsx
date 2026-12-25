@@ -19,7 +19,7 @@ import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { fileInSize, lookAtPicture, pictureInSize, type PictureInHand } from './anotherSize';
+import { fileInSize, lookAtPicture, pictureInSize, previewInSize, readSmall, type PictureInHand } from './anotherSize';
 import { ANOTHER_SIZE_COPY as COPY } from './copy';
 
 /** `dpi` is for a size that is printed; the others keep the picture's own. */
@@ -42,8 +42,8 @@ interface Preview { readonly url: string; readonly fill: Rgb | null }
 async function previewIn(compositor: Compositor, picture: PictureInHand, size: FrameSize, fit: GroundFit, signal: AbortSignal): Promise<Preview | null> {
   const scale = PREVIEW_SHARP * Math.min(PREVIEW.width / size.width, PREVIEW.height / size.height);
   const small = { width: Math.max(8, Math.round(size.width * scale)), height: Math.max(8, Math.round(size.height * scale)) };
-  const { document, fill } = pictureInSize(picture, small, fit);
-  const pixels = await compositor.captureCompositeSampleAsync(document, Math.max(small.width, small.height), signal);
+  const made = pictureInSize(picture, small, fit), { fill } = made;
+  const pixels = await readSmall(compositor, previewInSize(picture, made), Math.max(small.width, small.height), signal);
   if (!pixels || signal.aborted) return null;
   const canvas = globalThis.document.createElement('canvas');
   canvas.width = pixels.width; canvas.height = pixels.height;
@@ -52,16 +52,17 @@ async function previewIn(compositor: Compositor, picture: PictureInHand, size: F
 }
 
 function SizeCard({ chosen, disabled, onPick, pickRef, preview, size }: {
-  chosen: boolean; disabled: boolean; onPick: () => void; pickRef?: RefObject<HTMLButtonElement>; preview: Preview | undefined; size: NamedSize;
+  chosen: boolean; disabled: boolean; onPick: () => void; pickRef?: RefObject<HTMLButtonElement>; preview: Preview | null | undefined; size: NamedSize;
 }) {
   const scale = Math.min(PREVIEW.width / size.width, PREVIEW.height / size.height);
   return (
-    <button aria-label={COPY.card(size.name, size.width, size.height)} aria-pressed={chosen} className={'relative flex min-w-0 flex-col items-center rounded-floating px-1 pb-2 pt-2.5 ' + choiceCard(chosen)}
+    <button aria-label={COPY.card(size.name, size.width, size.height) + (preview === null ? `, ${COPY.noPreview}` : '')} aria-pressed={chosen} className={'relative flex min-w-0 flex-col items-center rounded-floating px-1 pb-2 pt-2.5 ' + choiceCard(chosen)}
       data-dialog-choice="" disabled={disabled} onClick={onPick} ref={pickRef} type="button">
       <span aria-hidden="true" className="grid w-full place-items-center" style={{ height: PREVIEW.height }}>
         <span className={'block overflow-hidden rounded-[2px] shadow-[0_0_0_1px_var(--control-edge)] ' + (preview && !preview.fill ? 'checkerboard' : 'bg-control-fill-hover')}
           style={{ width: Math.max(3, size.width * scale), height: Math.max(3, size.height * scale), ...(preview?.fill ? { background: `rgb(${preview.fill.join(' ')})` } : {}) }}>
           {preview ? <img alt="" className="block h-full w-full" data-size-preview={size.name} draggable={false} src={preview.url} /> : null}
+          {preview === null ? <span className="grid h-full place-items-center px-1 text-center text-[11px] leading-4 text-secondary">{COPY.noPreview}</span> : null}
         </span>
       </span>
       <span className="mt-1.5 max-w-full truncate text-[12px] font-medium leading-4 text-primary">{size.name}</span>
@@ -84,7 +85,8 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
   const [notice, setNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [previews, setPreviews] = useState<ReadonlyMap<string, Preview>>(new Map());
+  const [unseen, setUnseen] = useState(false);
+  const [previews, setPreviews] = useState<ReadonlyMap<string, Preview | null>>(new Map());
   const sizes: readonly NamedSize[] = [
     ...SIZES.filter(({ height, width }) => width !== source.width || height !== source.height), { name: COPY.own, ...own }];
   // An even or graded ground is stretched whatever was asked for: there is nothing in it to cut off.
@@ -107,6 +109,7 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
         if (seen) { setPicture(seen); return; }
         await new Promise((resolve) => { setTimeout(resolve, LOOK_AGAIN_MS); });
       }
+      if (!stop.signal.aborted) setUnseen(true);
     })();
     return () => stop.abort();
   }, [source]);
@@ -120,7 +123,7 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
         if (stop.signal.aborted) return;
         if (previews.has(keyOf(size))) continue;
         const preview = await previewIn(compositor, picture, size, ground, stop.signal).catch(() => null);
-        if (preview && !stop.signal.aborted) setPreviews((now) => new Map([...now, [keyOf(size), preview]]));
+        if (!stop.signal.aborted) setPreviews((now) => new Map([...now, [keyOf(size), preview]]));
       }
     })();
     return () => stop.abort();
@@ -172,7 +175,7 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
   const pick = (name: string) => { setProblem(null); setChosen((now) => (now.includes(name) ? now.filter((entry) => entry !== name) : [...now, name])); };
   const card = (size: NamedSize, index: number) => (
     <SizeCard chosen={chosen.includes(size.name)} disabled={status !== null} key={size.name} onPick={() => pick(size.name)} pickRef={index === 0 ? firstRef : undefined}
-      preview={previews.get(keyOf(size))} size={size} />
+      preview={unseen ? null : previews.get(keyOf(size))} size={size} />
   );
   return (
     <form className="space-y-4" id={formId} onSubmit={(event) => { event.preventDefault(); void make(); }}>
