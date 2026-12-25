@@ -34,6 +34,7 @@ export const HISTORY_RECORDER_COPY = {
   omitted: 'Settings not shown use their defaults.',
   chooseRange: 'Pick a first and last step to see what will be saved.',
   blocked: 'Some of these steps can’t be repeated on other photos. Pick a range without them.',
+  narrowed: 'Some steps can’t be repeated on other photos, so this starts with the longest part that can.',
   invalidRange: 'The last step can’t come before the first. Pick them again.',
   endpointLost: 'A step you picked is no longer in History. Pick it again.',
   stale: 'History changed, so this preview is out of date. Choose Review Current History to update it. Your name and description stay.',
