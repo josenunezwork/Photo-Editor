@@ -100,7 +100,7 @@ import { ExportFileMetadataFields, withExportFileMetadataField } from './ExportF
 import { ExportFileSizeField } from './ExportFileSizeField';
 import { ExportFolderTemplateField } from './ExportFolderTemplateField';
 import { ExportSecondSize } from './ExportSecondSize';
-import { exportEdgeOf, isTwoSizeExport, resumedSecondEdge, twoSizePresets } from './twoSizeExport';
+import { exportEdgeOf, isTwoSizeExport, startingSecondEdge, twoSizePresets } from './twoSizeExport';
 import { ExportSeveralPresets } from './ExportSeveralPresets';
 import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -620,7 +620,7 @@ export function ProjectBatchExportReviewDialog({
   const [severalIds, setSeveralIds] = useState<string[]>(() =>
     lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, savedPresets),
   );
-  const [secondEdge, setSecondEdge] = useState<number | null>(() => resumedSecondEdge(resume));
+  const [secondEdge, setSecondEdge] = useState<number | null>(() => startingSecondEdge(resume, projectId));
   const presetsChanged = useCallback((next: readonly BatchExportPreset[]) => {
     const saved = new Set(next.map(preset => preset.id));
     setSeveralIds(current => current.every(presetId => saved.has(presetId)) ? current : current.filter(presetId => saved.has(presetId)));
@@ -775,7 +775,7 @@ export function ProjectBatchExportReviewDialog({
       setSeveralIds(
         lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, saved),
       );
-      setSecondEdge(resumedSecondEdge(resume));
+      setSecondEdge(startingSecondEdge(resume, projectId));
     }
   }, [initialSettings, lookOnlyMode, open, projectId, resume, resumedSeveral]);
 
@@ -1024,13 +1024,14 @@ export function ProjectBatchExportReviewDialog({
     if (!mayExport) return;
     const lookOnly = lookOnlyMode;
     const presetRuns = severalPlan && destination.kind !== 'downloads' ? severalPlan.runs : undefined;
-    const exportSettings = lookOnly || presetRuns
+    // Two sizes are this screen's own settings twice, so they are remembered as one size is.
+    const exportSettings = lookOnly || (presetRuns && !twoSizes)
       ? normalizeBatchExportSettings(draft)
       : writeRememberedBatchExportSettings(draft);
     if (lookOnly) {
       writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
     } else if (projectId) {
-      writeRememberedSeveralPresetIds(projectId, presetRuns && !twoSizes ? presetRuns.map(run => run.presetId) : []);
+      writeRememberedSeveralPresetIds(projectId, presetRuns?.map(run => run.presetId) ?? []);
     }
     const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
     const leftOut = resume ? null : exportLeftOutText(drawnGap.notInExport);
