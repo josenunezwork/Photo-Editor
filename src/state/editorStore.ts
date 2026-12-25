@@ -34,7 +34,7 @@ import {
   recordedSelectionPayloadV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
-import { createWorkspaceSlice, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
+import { createWorkspaceSlice, type MaskGrays, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
@@ -821,6 +821,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   appearance: AppearanceState;
   experienceMode: ExperienceMode;
   maskForegroundWhite: boolean;
+  maskGrays: MaskGrays;
   foregroundColor: string;
   backgroundColor: string;
   recentColors: string[];

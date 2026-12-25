@@ -26,6 +26,7 @@ export interface WorkspaceSliceState {
   experienceMode: ExperienceMode;
   activeEditTarget?: { kind: 'layer' | 'mask'; layerId: string } | null;
   maskForegroundWhite: boolean;
+  maskGrays: MaskGrays;
   quickMaskActive?: boolean;
   foregroundColor: string;
   backgroundColor: string;
@@ -131,18 +132,30 @@ export interface WorkspaceSlicePorts<State extends WorkspaceSliceState> {
   assertWorkspaceMutationAllowed(): void;
 }
 
-/** A layer mask or the Quick Mask is painted in black and white: a tool palette, so the painting colors are never overwritten. */
+/** Greys picked for a mask, over the black and white pair `maskForegroundWhite` names; null where the pair stands. */
+export interface MaskGrays { readonly foreground: string | null; readonly background: string | null }
+export const NO_MASK_GRAYS: MaskGrays = Object.freeze({ foreground: null, background: null });
+
+/** What a picked color paints on a mask: its grey. Null when the color cannot be read. */
+export function maskInkColor(color: string): string | null {
+  const normalized = normalizeHexColor(color);
+  if (!normalized) return null;
+  const level = Math.round(Math.min(1, Math.max(0, lumaSrgb(hexToRgba(normalized)))) * 255).toString(16).padStart(2, '0');
+  return `#${level}${level}${level}`;
+}
+
+/** A layer mask or the Quick Mask is painted in black, white and greys: a tool palette, so the painting colors are never overwritten. */
 export function maskPaintActive(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'quickMaskActive'>): boolean {
   return Boolean(state.document && (state.quickMaskActive || state.activeEditTarget?.kind === 'mask'
     && state.activeEditTarget.layerId === state.document.activeLayerId && activeLayerOf(state.document)?.hasMask));
 }
 
-export function paintForegroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'quickMaskActive' | 'maskForegroundWhite' | 'foregroundColor'>): string {
-  return maskPaintActive(state) ? state.maskForegroundWhite ? '#ffffff' : '#000000' : state.foregroundColor;
+export function paintForegroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'quickMaskActive' | 'maskForegroundWhite' | 'maskGrays' | 'foregroundColor'>): string {
+  return maskPaintActive(state) ? state.maskGrays.foreground ?? (state.maskForegroundWhite ? '#ffffff' : '#000000') : state.foregroundColor;
 }
 
-export function paintBackgroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'quickMaskActive' | 'maskForegroundWhite' | 'backgroundColor'>): string {
-  return maskPaintActive(state) ? state.maskForegroundWhite ? '#000000' : '#ffffff' : state.backgroundColor;
+export function paintBackgroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'quickMaskActive' | 'maskForegroundWhite' | 'maskGrays' | 'backgroundColor'>): string {
+  return maskPaintActive(state) ? state.maskGrays.background ?? (state.maskForegroundWhite ? '#000000' : '#ffffff') : state.backgroundColor;
 }
 
 type WorkspaceColors = Pick<WorkspaceSliceState, 'foregroundColor' | 'backgroundColor'>;
@@ -268,8 +281,11 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
       const normalized = normalizeHexColor(color);
       if (!normalized) return {};
       if (scope !== 'preference' && maskPaintActive(state)) {
-        const light = lumaSrgb(hexToRgba(normalized)) >= 0.5;
-        return { maskForegroundWhite: target === 'foregroundColor' ? light : !light };
+        const ink = maskInkColor(normalized)!;
+        const key = target === 'foregroundColor' ? 'foreground' : 'background';
+        // Black or white keeps the pair opposite, so X still swaps hide and reveal; a grey replaces only its own swatch.
+        if (ink !== '#000000' && ink !== '#ffffff') return { maskGrays: { ...state.maskGrays, [key]: ink } };
+        return { maskForegroundWhite: (key === 'foreground') === (ink === '#ffffff'), maskGrays: { ...state.maskGrays, [key]: null } };
       }
       const changes = { [target]: normalized };
       if (scope === 'preference') persistColorPreferences(changes);
@@ -290,7 +306,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     cloneSource: null,
     setCloneSource: (cloneSource) => set({ cloneSource }),
     ...loadColorPreferences(),
-    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, recentColors: loadRecentColors(), savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
+    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, maskGrays: NO_MASK_GRAYS, recentColors: loadRecentColors(), savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
     setActiveTool: (activeTool) => set((state) => ({ activeTool,
       ...(activeTool === 'text' && state.textFontSizeAutomatic && state.document
         ? { toolOptions: { ...state.toolOptions, textFontSize: startingTextFontSize(state.document.width, state.document.height) } } : {}),
@@ -320,12 +336,12 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
       set({ savedColors: previous, savedPaletteUndo: null });
       return true;
     },
-    swapColors: () => { assertWorkspaceMutationAllowed(); set((state) => maskPaintActive(state) ? { maskForegroundWhite: !state.maskForegroundWhite } : { foregroundColor: state.backgroundColor, backgroundColor: state.foregroundColor }); },
+    swapColors: () => { assertWorkspaceMutationAllowed(); set((state) => maskPaintActive(state) ? { maskForegroundWhite: !state.maskForegroundWhite, maskGrays: { foreground: state.maskGrays.background, background: state.maskGrays.foreground } } : { foregroundColor: state.backgroundColor, backgroundColor: state.foregroundColor }); },
     resetColors: (scope) => {
       assertWorkspaceMutationAllowed();
       set((state) => {
         if (scope === 'preference') persistColorPreferences(DEFAULT_COLORS);
-        else if (maskPaintActive(state)) return { maskForegroundWhite: state.quickMaskActive === true };
+        else if (maskPaintActive(state)) return { maskForegroundWhite: state.quickMaskActive === true, maskGrays: NO_MASK_GRAYS };
         return DEFAULT_COLORS;
       });
     },
