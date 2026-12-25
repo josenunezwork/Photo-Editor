@@ -31,6 +31,8 @@ These run on your computer; nothing is sent anywhere. The first time takes a mom
    whole pieces in or out. Press **Keep Selection** when it is right.
 3. Use the bar on the photo: **Cut Out** hides the rest behind a mask, so nothing is lost.
 
+![Subject finds a shoe by itself, then Cut Out takes the background away](../screenshots/selections-cut-out.webp)
+
 **Select ▸ Sky…** is a rough guess along the top of the photo, so look at its edge before you use it. Raise **Strictness**
 there when too much is taken. **Select Object…** marks a thing you click or draw a box around, but only with the optional
 [local image engine](general-image-editing.md).
@@ -41,6 +43,8 @@ what is behind it, finish by hand.
 ## The bar on the photo
 
 A bar with the next steps appears as soon as something is selected. Rest on a button to read its name.
+
+![A dashed line runs around a woman with curly hair, and the bar with Cut Out lies below her on the photo](../screenshots/selections-subject.webp)
 
 - **Cut Out** hides everything else behind a mask. If the layer has a mask already, **Mend by Brush** is there instead.
 - **Content-Aware Fill** takes away what is inside and fills the hole from around it.
@@ -89,6 +93,8 @@ you see, **This layer** only at the chosen layer. While you point, a blue line s
 ## Make the edge better
 
 **Select ▸ Refine Edge…** (⌥⌘R) opens the **Refine Selection** panel over the photo:
+
+![The Hair Brush paints along curly hair on black, and single curls appear; the Refine Selection panel stands beside it](../screenshots/selections-refine-edge.webp)
 
 | Choice | What it does |
 | --- | --- |

@@ -86,7 +86,7 @@ async function take(name: CanonicalScreenshotName, url: string, { out, media }: 
   const picture: Picture = PICTURES[name];
   const target = join(media, name);
   const outDir = join(out, name.replace('.webp', ''));
-  const note = await ('play' in picture ? takeClip : (takeStill as (...of: Parameters<typeof takeStill>) => Promise<string>))(target, picture as never, url, outDir);
+  const note = 'play' in picture ? await takeClip(target, picture, url, outDir) : await takeStill(target, picture, url, outDir);
   return `${kiloBytes((await stat(target)).size)}, ${note}`;
 }
 

@@ -56,11 +56,11 @@ export async function openWith(stage: Stage, photo: string, tool: string): Promi
   await stage.page.getByText('Hints are off').waitFor({ state: 'hidden' });
 }
 
-/** Window > All Panels, off: the photo has the room to itself. */
-export async function hidePanels(stage: Stage): Promise<void> {
-  await stage.click(stage.role('menuitem', 'Window'), 0);
+/** Switches a menu entry that carries a tick, such as Window > All Panels. */
+export async function toggle(stage: Stage, menuName: string, entry: RegExp): Promise<void> {
+  await stage.click(stage.role('menuitem', menuName), 0);
   await stage.pause(300);
-  await stage.click(stage.page.getByRole('menu').getByText('All Panels', { exact: true }).last(), 0);
+  await stage.click(stage.role('menuitemcheckbox', entry), 0);
   await stage.pause(800);
 }
 

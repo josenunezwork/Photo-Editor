@@ -2,7 +2,7 @@
 import type { CanonicalScreenshotName } from '../../docs-screenshot-manifest';
 import { STILLS } from '../../readme-film/takes';
 import { menu } from '../../readme-film/takes/hand';
-import { addAdjustment, bendCurve, hidePanels, openWith, playTo, settle, type Still } from '../picture';
+import { addAdjustment, bendCurve, openWith, playTo, settle, type Still } from '../picture';
 
 /** The lake at dusk with a headline behind its mountain: the README's first picture, with every kind of layer in it. */
 const dusk = STILLS.editor!.prepare;
@@ -32,7 +32,7 @@ export const editing = {
       await s.key('6'); // 60% opacity
       await s.pause(400);
       await s.hover(row('Alpine lake'), 0);
-      await s.click(s.role('button', 'Lock layer Alpine lake'), 0);
+      await s.click(s.role('button', /^Lock layer Alpine lake/), 0);
       await s.click(row('Dusk'), 0);
       await settle(s);
     },
@@ -86,7 +86,7 @@ export const editing = {
     },
   },
   'adjustments-curves.webp': {
-    view: { x: 480, y: 234, width: 800 },
+    view: { x: 480, y: 221, width: 800 },
     prepare: async (s) => {
       await openWith(s, 'desk-lamp3', 'v');
       await addAdjustment(s, 'Curves');
@@ -142,11 +142,10 @@ export const editing = {
     },
   },
   'crop.webp': {
-    view: { x: 0, y: 40, width: 1096 },
+    view: { x: 0, y: 42, width: 1088 },
     prepare: async (s) => {
       await openWith(s, 'beach-dog', 'c');
-      await hidePanels(s);
-      await s.click(s.role('button', '4:5'), 0);
+      await s.click(s.role('radio', '4:5'), 0);
       await s.pause(500);
       // Sideways, until the whole dog is in it.
       await s.drag([await s.photo(0.5, 0.2), await s.photo(0.6, 0.2)], 400);

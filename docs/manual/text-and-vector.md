@@ -26,6 +26,8 @@ The first field in the tool's settings shows ready styles in your own words: **H
 **Editorial**, **Caption**, **Handwritten Note**, **On a label** and more. Rest on one to see it on the photo. To keep your
 own, set up a text, open **Type styles** in the **Adjust** panel and save it there.
 
+![The words First light over a mountain lake, and below them a list that shows them in each ready style](../screenshots/text-styles.webp)
+
 ### Fonts
 
 The font field shows each font in its own letters, and you can type to search. To use the fonts of your computer, press **Load

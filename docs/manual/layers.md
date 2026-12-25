@@ -3,8 +3,6 @@
 A layer is a sheet that lies over your photo. What you put on a sheet of its own can be moved, faded, hidden or thrown
 away later, and the photo below stays as it was. The **Layers** panel lists the sheets, the topmost first.
 
-[![Pro workspace showing the layered sample stack and selected text-layer Adjust panel](../screenshots/pro-workspace.jpg)](../screenshots/pro-workspace.jpg)
-
 ## Work above the photo
 
 1. Open a photo. It is one layer.
@@ -15,6 +13,8 @@ away later, and the photo below stays as it was. The **Layers** panel lists the 
 4. Press the eye of a layer to see the photo without it.
 
 ## What a row shows
+
+![The Layers panel: a group with its mask, a text layer at 60%, a Curves layer and the photo with a padlock](../screenshots/layers-panel.webp)
 
 | Part | What it does |
 | --- | --- |
@@ -80,6 +80,8 @@ the modes without opening the list.
 
 A mask hides part of a layer without deleting it. White shows, black hides, gray is in between.
 
+![A brush paints on the mask of a black and white layer, and a dress in the photo gets its red back](../screenshots/layers-mask.webp)
+
 1. Choose the layer. If part of the photo is selected, only that part will stay visible.
 2. Press the mask button at the foot of the panel. ⌥-click it to start with everything hidden.
 3. Paint with the Brush: black hides, white brings back. **X** swaps the two colors.
@@ -108,6 +110,8 @@ group, or only the layer it is clipped to.
 ## Put a layer behind something in the photo
 
 Words behind a person’s head, or a product in front of a new sign:
+
+![A running shoe stands in front of the word VITAL; the Layers panel has the word in a group with a mask in the shape of the shoe](../screenshots/layers-put-behind.webp)
 
 1. Place the words or the picture over the photo and choose their layer.
 2. **Layer ▸ Put Behind…**

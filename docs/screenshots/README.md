@@ -1,77 +1,27 @@
-# Documentation Screenshots
+# The pictures of the manual
 
-These are the canonical product captures used by the task-shaped manual, root README, User Guide,
-and Architecture guide. They document deterministic product states rather than isolated marketing
-crops. `scripts/docs-screenshot-manifest.ts` is the source of truth for the canonical file set and
-its manual homes. Capture updates manually and validate references,
-dimensions, alt text, and file budgets with `npm run docs:check`.
-
-## Capture Contract
-
-- Chromium, dark color scheme, animations disabled, and a clean browser profile.
-- Set **Show Ask when a photo opens** explicitly off for this atlas, so opening fixture photos
-  preserves each state's intended layout. The Ask state opens Ask with the top-bar button.
-- 1600 × 900 CSS-pixel layout at device scale 0.8, producing 1280 × 720 JPEG files.
-- Editor-state captures use the bundled **Sample document** at canvas zoom 47%. Most select
-  **Editable headline text**; the non-destructive-adjustment state deliberately selects **Base
-  gradient plate**, the layer that receives the asserted effect.
-- The Project Hub capture uses the clean-profile **Start** section before any document is opened.
-- The Ask capture opens `samples/scene.png` through the ordinary Open input. This keeps its
-  whole-photo example independent of the layered sample's Inspector demonstration. Supported
-  opaque layer stacks can also receive on-device whole-photo drafts.
-- Project Detail uses three bundled sample images. The fixture uses no credentials, user files, or hosted state.
-
-- No transient toast, tooltip, busy state, browser error, or horizontal viewport overflow.
-- Lowercase kebab-case filenames and a 500 KB maximum per image.
-Capture candidates outside the canonical directory. Inspect every image and confirm the product
-state below before replacing any canonical files. `docs:check` verifies the committed images
-and their references, dimensions, alt text and byte budgets.
-
-The wider logical viewport keeps the complete Pro dock visible while retaining a compact 16:9 documentation asset.
-Do not replace these with crops: each image should show the editor state and the surrounding chrome honestly.
-
-## Canonical States
-
-| File | Required state |
-| --- | --- |
-| `project-hub.jpg` | Clean-profile Start section, Essentials mode, with the primary start actions and layered-sample shortcut visible. |
-| `essentials-workspace.jpg` | Essentials mode, Focus Dock on Layers, contextual next-action strip visible. |
-| `command-center.jpg` | Same Essentials document with the outcome-first command center open on its contextual next-action cards. |
-| `preferences.jpg` | Same Essentials document with Preferences open, including workspace, appearance, and workspace controls. |
-| `pro-workspace.jpg` | Same document and zoom in Pro mode, widened split dock with Layers selected, its active row in view, and Inspector visible. |
-| `non-destructive-adjustment.jpg` | Pro Inspector after one real Brightness-Contrast node is added to Base gradient plate at Brightness 0.1 and Contrast 0.1; the scenario proves a canvas-pixel delta, native Undo/Redo, and exact pixel restoration before resetting. |
-| `export-for-web.jpg` | Pro mode, **File > Export for Web** in its full form, PNG, Grid preview, **Layer** scope, transparent 474 × 152 source capture. |
-| `pixel-provenance.jpg` | Read-only inspection of a fixed layered-sample texel, with real GPU checkpoint tables visible and no revision/history change. |
-| `history-scrubber.jpg` | Two real edits in History while the earlier opacity state is visually scrubbed; the current revision and undo stack remain unchanged. The visible enlargement blur records the current 112 px preview-cache behavior. |
-| `project-detail.jpg` | Local **Scene Study** project read top to bottom from its header: three bundled images dropped on the project, the import result and the reject's saved result, a rating, a pick and a reject in frame. The saved blue colour is checked in Project options → Color Label, then the menu closes for the capture. The panel is taller than this viewport, so the **Notes** disclosure sits below the fold; it is asserted open and its saved value asserted, not shown. |
-| `ask-checked-draft.jpg` | Ask on `samples/scene.png` after a warmer on-device draft settles: the reply and composer beside the photo; Strength, Before, Discard and enabled Keep on the photo bar; More Options closed. Revision, History and effect count remain unchanged, and the scenario observes no request to a non-app origin. The initial Ask screen is retained separately in the test output. |
-
-## What the Atlas Proves
-
-Each image is paired with semantic browser assertions for the state named above. Those checks establish that the
-required controls and data were present, read-only views did not mutate revision/history, and the page had no browser
-errors or horizontal viewport overflow at capture time. The images remain illustrations, not substitutes for keyboard,
-screen-reader, persistence-failure, cross-browser, or short-phone tests. A caption must not claim behavior that is not
-visible in the image or asserted by its capture scenario.
-
-The whole-window composition is intentional: it also exposes collisions, weak hierarchy, misleading copy, and control
-density that a cropped dialog shot would hide. This file is the capture contract and the list of states.
-
-### No pictures of a real provider
-
-Do not replace a picture of this set with one from a real provider: it shows one result on one day and cannot be
-taken again.
-
-Refresh the set whenever the Project Hub, command center, Preferences, workspace toggle, Focus Dock,
-Pro dock, sample document, adjustment Inspector, canvas action strip, Export for Web, provenance,
-Ask, History, or Project Detail layout changes materially. After capture, inspect
-every manifest image at full resolution and run:
+One command takes all of them again in the running app, for example after a change of the app's name, logo or look:
 
 ```bash
-npm run docs:check
-git diff -- docs/screenshots
-git diff --check
+npm run docs:pictures -- --serve dev
 ```
 
-The social preview is maintained separately as `public/og-image.svg`. Run `npm run docs:og-image` after changing its
-copy or design; `public/og-image.jpg` is the generated 1200 × 630 asset consumed by Open Graph and Twitter metadata.
+It needs about fifteen minutes and leaves `.tmp/docs-pictures/sheet.png`, one sheet with every picture. Look at it before you
+commit. Names take only those pictures, and `--url` uses an app that already runs:
+
+```bash
+npm run docs:pictures -- --url http://127.0.0.1:5173/ crop looks-grid
+```
+
+- **What a picture shows** is in `scripts/docs-pictures/pictures/`: the steps that lead there, and the part of the window that
+  is seen. The photos are the made-up ones of the README's film, which the repo does not hold; `GIMPSHOP_FILM_PHOTOS` names
+  their folder.
+- **A new picture** needs a line in `scripts/docs-screenshot-manifest.ts`, its steps, a row in the table below and a place in
+  its page. The compiler and `npm run docs:check` name what is missing.
+- **Come close.** One picture shows one thing. The alternative text says what one sees, because some readers hear it instead.
+- **A moving picture** only where a still cannot explain it. These need `ffmpeg`; `FFMPEG` names it when it is not on the path.
+
+## The Pictures
+
+| File | What it shows |
+| --- | --- |

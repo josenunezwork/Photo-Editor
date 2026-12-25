@@ -2,7 +2,7 @@
 import type { CanonicalScreenshotName } from '../../docs-screenshot-manifest';
 import { STILLS } from '../../readme-film/takes';
 import { menu } from '../../readme-film/takes/hand';
-import { hidePanels, openWith, playTo, settle, type Still } from '../picture';
+import { openWith, playTo, settle, toggle, type Still } from '../picture';
 
 export const around = {
   'start-page.webp': {
@@ -18,13 +18,15 @@ export const around = {
     },
   },
   'color-picker.webp': {
-    view: { x: 0, y: 290, width: 800 },
+    view: { x: 0, y: 274, width: 800 },
     prepare: async (s) => {
       await openWith(s, 'brunch', 'b');
       await s.click(s.role('button', /^Foreground color/), 0);
       await s.pause(900);
-      // The second of the photo's own colors, the red of its berries.
-      await s.click(s.page.getByRole('button', { name: /^Use #/ }).nth(1), 0);
+      // Of the colors found in the photo the one with the most red over green: its berries.
+      const found = s.page.getByRole('button', { name: /^Use #/ });
+      const redness = (await found.evaluateAll((all) => all.map((one) => Number(`0x${one.getAttribute('aria-label')!.slice(5, 9)}`)))).map((pair) => (pair >> 8) - (pair & 255));
+      await s.click(found.nth(redness.indexOf(Math.max(...redness))), 0);
       await s.pause(500);
       await s.hover({ x: 160, y: 795 }, 0);
       await s.idle();
@@ -94,7 +96,7 @@ export const around = {
       await STILLS.project!.prepare(s);
       // Stars, a pick and a reject on four of the photos.
       const photos = s.page.getByRole('gridcell').locator('img');
-      for (const [index, keys] of [[0, '5'], [1, '4'], [4, '5p'], [6, 'x']] as const) {
+      for (const [index, keys] of [[0, '5'], [1, '4'], [2, '5p'], [6, 'x']] as const) {
         await s.click(photos.nth(index), 0);
         for (const key of keys) await s.key(key);
         await s.pause(300);
@@ -121,15 +123,15 @@ export const around = {
       await s.idle();
       // The same photo once more, as it was taken, beside the finished one.
       await s.openPhoto('navy-backpack');
-      await hidePanels(s);
-      await menu(s, 'View', /^Two Up/);
-      await s.pause(1200);
+      await toggle(s, 'Window', /^All Panels/);
+      await toggle(s, 'View', /^Two Up/);
+      await s.pause(700);
       await settle(s);
     },
   },
   'automation-samples.webp': {
     models: true,
-    view: { x: 0, y: 0, width: 1280 },
+    view: { x: 96, y: 8, width: 1088 },
     prepare: async (s) => {
       await playTo(s, 'record', 'previewed');
       await settle(s);
