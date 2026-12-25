@@ -63,7 +63,8 @@ dimmed one says why it cannot be used on this layer.
 
 ## Smooth the skin in a portrait
 
-**Filter ▸ Blur ▸ Smooth Skin** evens out blotches, redness and shine and keeps the pores.
+**Filter ▸ Blur ▸ Smooth Skin** evens out blotches, redness and shine and keeps the pores. Red
+cheeks, a red nose or chin move towards the skin's own tone. Freckles stay, and dark skin keeps its depth and warmth.
 
 1. Select the photo layer and choose **Smooth Skin**. It finds the skin on this device and leaves out eyes, brows, lips and hair.
 2. In **Adjust**, set **Smoothing** and **Spot size**. **Strength**, under **More settings**, fades the whole effect.

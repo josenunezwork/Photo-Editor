@@ -39,7 +39,7 @@ import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHi
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
 import { edgeSafeDetailFragmentShader } from '@/engine/shaders/ops/edgeSafeDetail';
 import { clarityGuideSigma } from './edgeSafeDetail';
-import { CLARITY_GUIDE, guidedCoefficients, type PassTools, smoothSkinCoefficients, smoothSkinPass } from './guidedPasses';
+import { CLARITY_GUIDE, guidedCoefficients, type PassArea, type PassTools, smoothSkinCoefficients, smoothSkinPass } from './guidedPasses';
 import { smoothSkinAmount, smoothSkinSpotSigma } from './smoothSkin';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
@@ -849,7 +849,7 @@ export class OpExecutor {
           ? this.applyMaskedGaussianBlur(current, samplingMask, width, height, numberParam(effect, 'stdDevX', 1.5), numberParam(effect, 'stdDevY', 1.5))
           : samplingMask && effect.type === 'color-fill' && effect.params.subjectSafeMask === true
             ? this.applyMaskedColorFill(effect, current, samplingMask, width, height)
-            : this.applyNode(effect, current, width, height);
+            : this.applyNode(effect, current, width, height, area);
 
         if (opacity < 1) {
           const faded = this.mixTextures(current, pending.texture, width, height, opacity);
@@ -1056,7 +1056,7 @@ export class OpExecutor {
     this.programCache.clear();
   }
 
-  private applyNode(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+  private applyNode(node: AdjustmentNode, source: Texture, width: number, height: number, area: PassArea | null): Framebuffer {
     switch (node.type) {
       case 'brightness-contrast':
         return this.applyPoint(node, source, width, height, 0);
@@ -1161,7 +1161,7 @@ export class OpExecutor {
         }
         return this.applyClarity(node, source, width, height);
       case 'smooth-skin':
-        return this.applySmoothSkin(node, source, width, height);
+        return this.applySmoothSkin(node, source, width, height, area);
       case 'split-toning':
         return this.applySplitToning(node, source, width, height);
       case 'chromatic-aberration':
@@ -1701,11 +1701,11 @@ export class OpExecutor {
     );
   }
 
-  private applySmoothSkin(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+  private applySmoothSkin(node: AdjustmentNode, source: Texture, width: number, height: number, area: PassArea | null): Framebuffer {
     if (smoothSkinAmount(node) <= 0) return this.copyToTemp(source, width, height);
     const tools = this.passTools(width, height);
-    return this.withIntermediateBlur(`skin:${String(smoothSkinSpotSigma(node))}`, width, height,
-      () => smoothSkinCoefficients(tools, source, node), (coefficients) => smoothSkinPass(tools, source, coefficients, node));
+    return this.withIntermediateBlur(`skin:${String(smoothSkinSpotSigma(node))}:${adjustmentAreaKey(node.area)}`, width, height,
+      () => smoothSkinCoefficients(tools, source, node, area), (coefficients) => smoothSkinPass(tools, source, coefficients, node, area !== null));
   }
 
   /** What passes in files of their own need, for one size of picture. */
