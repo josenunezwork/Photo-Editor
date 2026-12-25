@@ -8478,6 +8478,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       setGroupsCollapsed,
       changeLayerVisibility,
       admitDocumentGrowthOrWarn,
+      renderTextLayerPixels,
     }), createPhotoFrameSlice({
       get,
       settlePendingStroke: () => {
