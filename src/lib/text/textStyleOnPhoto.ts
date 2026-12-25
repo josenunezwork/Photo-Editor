@@ -1,20 +1,12 @@
 import type { Point } from '@/model/types';
 import type { TextAlign, TextContent } from '@/model/Layer';
 
-import { READABLE_TEXT_STRENGTH, type ReadableText } from './readableText';
+import { readableStrengthFor, type ReadableText } from './readableText';
+import type { TextInkVerdict } from './textInk';
 import { measureTextEditingLayout, textFrameBox } from './textFrame';
 import { keepTextLinesInPlace } from './textLinePlace';
 import { formatTextRuns, wholeTextStyle } from './textRunFormatting';
 import { MAX_STYLED_TEXT_SIZE, MIN_STYLED_TEXT_SIZE, type TextStylePatch, type TextStylePreset } from './textStylePresets';
-
-export interface TextInkVerdict {
-  /** The photo under the words is light, so dark letters read better. */
-  readonly dark: boolean;
-  /** Share of the photo there, 0 to 1, on which that ink is the better one. */
-  readonly agree: number;
-  /** Share of the photo there, 0 to 1, that the letters hardly stand out from. */
-  readonly clash: number;
-}
 
 /** What a style needs to know of the photo it lands on. Without `judge` the photo is taken for a dark, calm one. */
 export interface PhotoForTextStyle {
@@ -32,12 +24,10 @@ export interface TextInStyle {
 
 /** A photo with this short side takes a ready-made style at the sizes it is written in. */
 const WRITTEN_FOR_PX = 1000;
+/** For a photo that cannot be read just now. */
+const UNJUDGED_STRENGTH = 50;
 /** Room left between the words and the edge of the photo, as a share of its short side. */
 const EDGE_SHARE = 0.04;
-/** More of the photo than this too close to the letters' own color, and they get a shadow. */
-const CLASH_LIMIT = 0.12;
-/** Where a photo is too lively for dark letters alone, light ones in a dark shadow read better, unless this much of it is light. */
-const LIGHT_PHOTO = 0.7;
 
 function frameOf(text: TextContent) {
   try { return textFrameBox(text, measureTextEditingLayout(text)); } catch { return null; }
@@ -114,6 +104,13 @@ function textOnPhoto(text: TextContent, photo: PhotoForTextStyle, origin: Point)
   return { ...placed, x: Math.round(placed.x + within(left, frame.w, photo.width) - left), y: Math.round(placed.y + within(top, frame.h, photo.height) - top) };
 }
 
+/** The weakest shadow that makes these words stand out where they are; its strength is 0 where they already do. */
+export function readableAsNeeded(text: TextContent, photo: PhotoForTextStyle, origin: Point): ReadableText {
+  const frame = frameOf(text);
+  const verdict = frame && photo.judge?.({ x: origin.x + text.x + frame.x, y: origin.y + text.y, w: frame.w, h: frame.h }, text.color, text.color);
+  return { strength: verdict ? readableStrengthFor(verdict.veil.light) : UNJUDGED_STRENGTH };
+}
+
 /**
  * Text wearing a style on this photo: sized for it, kept on it, in the ink that reads there, and with a shadow where the
  * photo is too lively for ink alone. `origin` is where the layer's own pixels start on the photo; null for a turned or
@@ -132,9 +129,9 @@ export function textInStyle(before: TextContent, preset: TextStylePreset, photo:
   if (origin) text = textOnPhoto(text, photo, origin);
   const frame = origin && photo.judge ? frameOf(text) : null;
   const verdict = frame && origin ? photo.judge!({ x: origin.x + text.x + frame.x, y: origin.y + text.y, w: frame.w, h: frame.h }, patch.color, ready.darkColor) : null;
-  const isDark = verdict !== null && verdict.dark && (verdict.clash <= CLASH_LIMIT || verdict.agree >= LIGHT_PHOTO);
+  // The ink that needs the weaker shadow; where neither needs one, the one most of the photo is for.
+  const isDark = verdict !== null && (verdict.veil.dark === verdict.veil.light ? verdict.dark : verdict.veil.dark < verdict.veil.light);
   if (isDark) text = { ...text, color: ready.darkColor };
-  if (ready.ground) return { readable: { color: isDark ? ready.ground.dark : ready.ground.light, kind: 'ground', strength: 100 }, text };
-  const kept = worn?.kind === 'shadow' ? worn : null;
-  return { readable: kept ?? (verdict && verdict.clash > CLASH_LIMIT ? { kind: 'shadow', strength: READABLE_TEXT_STRENGTH } : null), text };
+  const strength = verdict ? readableStrengthFor(isDark ? verdict.veil.dark : verdict.veil.light) : 0;
+  return { readable: strength > 0 ? { strength } : null, text };
 }

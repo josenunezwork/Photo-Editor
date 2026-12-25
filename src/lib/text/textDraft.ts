@@ -19,7 +19,7 @@ export interface TextDraftFrame {
   readonly selection: TextInputSelection;
   /** Number of ordered session splices needed to recreate this exact frame. */
   readonly spliceCount: number;
-  /** The shadow or ground that keeps the words readable. */
+  /** The shadow that keeps the words readable. */
   readonly readable?: ReadableText | null;
   /** The style chosen during this edit, while it still shapes lines to come: a headline's second line is typed quiet. */
   readonly style?: TextStylePreset;
@@ -180,7 +180,7 @@ export function resizeTextDraft(session: TextDraftSession, text: TextContent, co
   };
 }
 
-/** Puts a style, a shadow or a ground on the draft as one Undo step. */
+/** Puts a style or a shadow on the draft as one Undo step. */
 export function dressTextDraft(session: TextDraftSession, worn: Pick<TextDraftFrame, 'currentText' | 'readable' | 'style'>, coalesce = false): TextDraftSession {
   if (session.composition) return session;
   return {

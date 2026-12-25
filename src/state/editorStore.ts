@@ -315,7 +315,7 @@ export interface TextSpliceCommitRequest {
   readonly splices: readonly TextSplice[];
   /** Styles of single letters in `finalContent` as the draft shows them; null for none. Left out, the splices carry the stored ones. */
   readonly runs?: TextContent['runs'] | null;
-  /** The shadow or ground chosen during the edit; null takes it away. Left out, the layer keeps its own. */
+  /** The shadow chosen during the edit; null takes it away. Left out, the layer keeps its own. */
   readonly readable?: ReadableText | null;
 }
 
@@ -1178,7 +1178,8 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
    * Puts a group with its live shape and text on top of everything as one History step, and selects `selectedLayerId`.
    * Null when there was no room. `cancelTextLayerCreation` takes the step back while nothing came after it.
    */
-  addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string) => Command | null;
+  /** `replaces` is a text layer whose words it took over, which goes in the same step. */
+  addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -7798,25 +7799,36 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         throw error;
       }
     },
-    addShapeWithWords: ({ group, shape, text }, label, selectedLayerId) => {
+    addShapeWithWords: ({ group, shape, text }, label, selectedLayerId, replaces) => {
       settleRasterEditsBeforeHistoryMoves();
       const before = get().document;
       if (!before) return null;
       const made = [group, shape, text];
-      const withMade = (document: Document) => replaceLayers(document, [...document.layers, ...made], selectedLayerId);
+      const old = findLayerById(before.layers, replaces);
+      if (replaces && (!old?.text || old.locked || old.hasMask)) return null;
+      const kept = old && createId('replaced-text');
+      const withMade = (document: Document) => replaceLayers(document, [...document.layers.filter((layer) => layer !== old), ...made], selectedLayerId);
       if (!admitDocumentGrowthOrWarn(before, withMade(before))) return null;
       const dispose = () => { for (const { id } of [shape, text]) get().resourceBridge?.disposeLayer(id); };
+      const bringBack = () => { dispose(); if (old && kept) get().resourceBridge?.replaceLayer(kept, old.id); };
+      let hasCopy = false;
+      const oldSize = old && layerSourceSize(old);
       try {
         runDocumentCommand(label, withMade, () => {
           try {
             for (const layer of [shape, text]) get().resourceBridge?.createLayer(layer);
             renderVectorLayerPixels(shape);
             renderTextLayerPixels(text);
+            if (old && kept) {
+              if (!hasCopy) get().resourceBridge?.copyLayer(old.id, kept);
+              hasCopy = true;
+              get().resourceBridge?.disposeLayer(old.id);
+            }
           } catch (error) {
             dispose();
             throw error;
           }
-        }, dispose, undefined, undefined, { consumesFreshCanvas: true });
+        }, bringBack, kept ? [kept] : undefined, oldSize ? oldSize.w * oldSize.h * 8 : undefined, { consumesFreshCanvas: true });
       } catch (error) {
         // The graphics card had no room, and the notice has said so.
         if (error instanceof TextureRefusedError) return null;

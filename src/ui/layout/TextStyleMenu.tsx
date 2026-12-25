@@ -49,7 +49,7 @@ export function TextStyleMenu({ active, custom, document, layer, onPick, words }
           tabIndex={-1}
         >
           <Suspense fallback={<div className="h-[400px]" />}>
-            <TextStylePictures activeId={active?.id ?? ''} columns={3} custom={custom} document={document} layer={layer}
+            <TextStylePictures activeId={active?.id ?? ''} columns={3} custom={custom} document={document} layer={layer} onLeave={() => setOpen(false)}
               onPick={(preset, photo) => { setOpen(false); onPick(preset, photo); }} words={words} />
           </Suspense>
         </Popover.Content>

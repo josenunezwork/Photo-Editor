@@ -1214,7 +1214,7 @@ export function ToolOptionsBar() {
             actions?.focusInlineText?.();
           },
           readableControl: inlineTextStyle || selectedTextLayer
-            ? <ReadableTextOption draft={inlineTextStyle !== null} layerId={selectedTextLayer?.id} readable={readable} /> : null,
+            ? <ReadableTextOption draft={inlineTextStyle !== null} layerId={inlineTextScope?.layerId ?? selectedTextLayer?.id} readable={readable} text={inlineTextStyle ?? selectedTextLayer?.text} /> : null,
           styleMenu: <TextStyleMenu active={textStyleWorn} custom={customTextStylePresets} document={document} layer={selectedTextLayer}
             onPick={applyTextToolStylePreset} words={options.textContent} />,
         }) : null}
@@ -2771,9 +2771,9 @@ function compactClampNotice(field: string, typed: number, committed: number, uni
   return clampNoticeText(field, typed, committed, unit);
 }
 
-function ReadableTextOption({ draft, layerId, readable }: { draft: boolean; layerId: string | undefined; readable: ReadableTextState | null }) {
+function ReadableTextOption({ draft, layerId, readable, text }: { draft: boolean; layerId: string | undefined; readable: ReadableTextState | null; text: TextContent | null | undefined }) {
   const actions = useCanvasActions();
-  const { end, setStrength, toggle } = useReadableText({ actions, draft, layerId, readable, runEdit: (edit) => inlineTextDraftAdmission(actions).runEdit(edit) });
+  const { end, setStrength, toggle } = useReadableText({ actions, draft, layerId, readable, runEdit: (edit) => inlineTextDraftAdmission(actions).runEdit(edit), text });
   return (
     <div className="flex items-center gap-2">
       <Tooltip content={READABLE_TEXT_COPY.hint}>
@@ -2788,9 +2788,9 @@ function ReadableTextOption({ draft, layerId, readable }: { draft: boolean; laye
         label={READABLE_TEXT_COPY.strength}
         layerScrub={{ end, tick: setStrength }}
         max={100}
-        min={1}
+        min={0}
         onValue={(value) => { setStrength(value); end(); }}
-        tooltip={READABLE_TEXT_COPY.strengthLabel}
+        tooltip={readable.strength === 0 ? READABLE_TEXT_COPY.notNeeded : READABLE_TEXT_COPY.strengthLabel}
         value={readable.strength}
       /> : null}
     </div>

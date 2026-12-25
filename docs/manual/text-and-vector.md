@@ -355,14 +355,20 @@ A Type Style is a saved typography patch: alignment, bold, color, font family, f
 optional weight, optional width, italic, tracking, and line height. It does **not** carry
 content or position.
 
-Twelve styles are ready-made: Hero, Headline and Line, Poster, Editorial, Price, Label, Before / After, Size and
-Measure, Caption, Annotation, Handwritten Note and Mono Label. They are shown as pictures of your own words on your
+Ten styles are ready-made: Hero, Headline and Line, Poster, Editorial, Before / After, Size and Measure, Caption,
+Annotation, Handwritten Note and Mono Label. They are shown as pictures of your own words on your
 own photo, and they fit that photo:
 
 - the size follows the photo's shorter side, and words too wide for the photo get smaller;
 - the letters are light on a dark photo and dark on a light one;
-- a lively photo adds a soft shadow (see [Readable](#readable-on-any-photo));
-- Headline and Line sets every line after the first smaller and lighter; Price and Label have a ground.
+- where letters would not stand out, a soft shadow comes with them, as weak as it can be (see
+  [Readable](#readable-on-any-photo));
+- Headline and Line sets every line after the first smaller and lighter.
+
+On a [badge](#badges) a style changes the lettering only: the words keep their color and their place in the shape.
+
+**On a label**, after the last style, opens the badges with your own words in them. Pills, blocks and price tags are
+as long as the words need. The badge takes the place of the text, in one History step labeled `Put on a label`.
 
 A style you saved is applied exactly as you saved it, except that the words stay where they are.
 
@@ -379,8 +385,9 @@ A style you saved is applied exactly as you saved it, except that the words stay
 ### Readable on any photo
 
 **Readable** in the Adjust panel, and the same switch in the Text tool's options bar, puts a soft shadow round the
-words: dark round light letters, light round dark ones. **Strength** sets how much. It works while you type as
-well. The shadow is stored as ordinary layer styles, follows the size and color of the letters, and goes when you
+words: dark round light letters, light round dark ones. It starts with as much as the
+words need where they stand, which is 0 % where they already stand out, and **Strength** changes that. It works while
+you type as well. The shadow is stored as ordinary layer styles, follows the size and color of the letters, and goes when you
 turn the switch off.
 
 ### Saving your own

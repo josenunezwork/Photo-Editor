@@ -30,7 +30,7 @@ interface Props {
   /** Where the frame is drawn, and from a point round the text's origin to the screen pixels there. */
   readonly frameHost?: HTMLElement | null;
   readonly projectFrame?: (point: Point) => Point | null;
-  /** The shadow or ground the finished text will have. */
+  /** The shadow the finished text will have. */
   readonly readable?: ReadableText | null;
   readonly room?: TextOriginRoom;
   readonly screenScale?: number;

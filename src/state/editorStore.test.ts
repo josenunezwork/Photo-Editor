@@ -6037,10 +6037,10 @@ describe('editorStore.applyTextStylePreset', () => {
 
   it('keeps a readable shadow through a new size, leaves other layer styles alone, and undoes in one step', () => {
     useEditorStore.getState().newDocument(400, 300, 'transparent');
-    useEditorStore.getState().addTextLayer({ caps: 'all', color: '#ffffff', content: 'Open late', fontSize: 40, readable: { kind: 'shadow', strength: 60 } });
+    useEditorStore.getState().addTextLayer({ caps: 'all', color: '#ffffff', content: 'Open late', fontSize: 40, readable: { strength: 60 } });
     const { id, text } = activeLayer();
     expect(text?.caps).toBe('all');
-    expect(readableTextOf(activeLayer().styles)).toEqual({ kind: 'shadow', strength: 60 });
+    expect(readableTextOf(activeLayer().styles)).toEqual({ strength: 60 });
     useEditorStore.getState().addLayerStyle('inner-shadow');
 
     const small = Number(activeLayer().styles.find((style) => style.type === 'outer-glow')?.params.size);

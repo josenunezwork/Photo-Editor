@@ -20,8 +20,6 @@ export interface ReadyTextStyle {
   /** `patch.color` is for a dark photo; this one is for a light photo. */
   readonly darkColor: string;
   readonly caps?: TextCaps;
-  /** The words stand on a ground of their own, in these colors under `patch.color` and under `darkColor`. */
-  readonly ground?: { readonly light: string; readonly dark: string };
   /** Every line after the first: smaller and thinner. `size` is a share of the first line's. */
   readonly quietLines?: { readonly size: number; readonly weight: number };
 }
@@ -79,18 +77,6 @@ export const TEXT_STYLE_PRESETS: TextStylePreset[] = [
     label: 'Editorial',
     patch: { align: 'left', bold: false, color: '#fbf6ec', fontFamily: SERIF_FONT, fontSize: 66, italic: true, letterSpacing: 0, lineHeight: 1.18 },
     ready: { darkColor: '#2a211b' },
-  },
-  {
-    id: 'text-price',
-    label: 'Price',
-    patch: { align: 'center', bold: true, color: '#ffffff', fontFamily: DEFAULT_TEXT_FONT_FAMILY, fontSize: 84, fontWeight: 800, italic: false, letterSpacing: -1.2, lineHeight: 1.36 },
-    ready: { darkColor: '#ffffff', ground: { light: '#d01228', dark: '#d01228' } },
-  },
-  {
-    id: 'text-label',
-    label: 'Label',
-    patch: { align: 'center', bold: true, color: '#ffffff', fontFamily: DEFAULT_TEXT_FONT_FAMILY, fontSize: 38, fontWeight: 600, italic: false, letterSpacing: 1.4, lineHeight: 1.5 },
-    ready: { darkColor: '#101014', caps: 'all', ground: { light: '#17171b', dark: '#ffffff' } },
   },
   {
     id: 'text-before-after',

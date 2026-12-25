@@ -14,6 +14,13 @@ import { createTextContent, layerSourceSize, type Layer, type TextContent } from
 import { useCanvasActions, useInlineTextScope, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { Tooltip } from '@/ui/primitives';
+import { BadgeDrawing } from '@/ui/badges/BadgeDrawing';
+import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
+import { badgeForWords, layOutBadge, ownBadgeWords } from '@/ui/badges/makeBadge';
+import { BADGE_DESIGNS, seatBadge } from '@/lib/badge/badgeDesigns';
+import { activeLayerOf } from '@/model/Layer';
+import { shapeWithWords } from '@/model/shapeWithWords';
+import { useEditorStore } from '@/state/editorStore';
 import { textStylePresetPreviewFrame } from './stylePresetPreviewFrame';
 import { useStylePresetPreview } from './useStylePresetPreview';
 
@@ -21,13 +28,14 @@ const COPY = {
   group: 'Type styles',
   quietLine: 'and a quiet line',
   remove: (label: string) => 'Delete ' + label,
+  label: 'On a label',
+  labelHint: 'Your words on a badge that moves with them',
 } as const;
 
 const FIRST_LINE = 16;
 const QUIET_LINE = 24;
 /** Words fill most of a tile, and small type still shows some of the photo round it. */
 const WORDS_SHARE = 0.86;
-const WORDS_ON_GROUND_SHARE = 0.72;
 const LEAST_SHARE_OF_PHOTO = 0.14;
 
 function cutAtWord(line: string, limit: number): string {
@@ -76,8 +84,7 @@ function StylePicture({ backdrop, photo, preset, standing }: {
     const { boxHeight: _height, boxWidth: _width, overflow: _overflow, paragraphs: _paragraphs, runs: _runs, ...plain } = text;
     const worn = textInStyle({ ...plain, content: sampleWords(text.content, preset) }, preset, photo, origin, layer ? readableTextOf(layer.styles) : null);
     const frame = textFrameBox(worn.text, measureTextEditingLayout(worn.text));
-    const share = worn.readable?.kind === 'ground' ? WORDS_ON_GROUND_SHARE : WORDS_SHARE;
-    const cropW = Math.max(frame.w / share, frame.h * 1.3 * width / height, photo.width * LEAST_SHARE_OF_PHOTO);
+    const cropW = Math.max(frame.w / WORDS_SHARE, frame.h * 1.3 * width / height, photo.width * LEAST_SHARE_OF_PHOTO);
     const cropH = cropW * height / width;
     const inside = (at: number, size: number, whole: number) => (size >= whole ? (whole - size) / 2 : Math.max(0, Math.min(whole - size, at)));
     const left = inside(origin.x + worn.text.x + frame.x + frame.w / 2 - cropW / 2, cropW, photo.width);
@@ -91,8 +98,8 @@ function StylePicture({ backdrop, photo, preset, standing }: {
     // Measured again: a system font sets small letters wider, and the words must still stand in the middle.
     let small = scaledText(worn.text, scale, 0, 0);
     let set = textFrameBox(small, measureTextEditingLayout(small));
-    if (set.w > width * share) {
-      small = scaledText(worn.text, scale * width * share / set.w, 0, 0);
+    if (set.w > width * WORDS_SHARE) {
+      small = scaledText(worn.text, scale * width * WORDS_SHARE / set.w, 0, 0);
       set = textFrameBox(small, measureTextEditingLayout(small));
     }
     small = { ...small, x: width / 2 - set.x - set.w / 2, y: height / 2 - set.h / 2 };
@@ -104,6 +111,37 @@ function StylePicture({ backdrop, photo, preset, standing }: {
   return <>
     <canvas aria-hidden="true" className="absolute inset-0 h-full w-full" ref={groundRef} />
     <canvas aria-hidden="true" className="absolute inset-0 h-full w-full" ref={wordsRef} />
+  </>;
+}
+
+const LABEL_TILE = { w: 264, h: 76 };
+const LABEL_DESIGN = BADGE_DESIGNS.find(({ id }) => id === 'block')!;
+
+/** The words on a badge of their own length, over the photo behind them. */
+function LabelPicture({ backdrop, photo, standing: { origin, text } }: { backdrop: HTMLCanvasElement | null; photo: PhotoUnderText; standing: Standing }) {
+  const pictureRef = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const canvas = pictureRef.current;
+    const pen = canvas?.getContext('2d');
+    if (!canvas || !pen || !backdrop) return;
+    canvas.width = LABEL_TILE.w * 2;
+    canvas.height = LABEL_TILE.h * 2;
+    const w = backdrop.width, h = Math.min(backdrop.height, w * LABEL_TILE.h / LABEL_TILE.w);
+    const middle = (origin.y + text.y + text.fontSize / 2) * backdrop.height / photo.height;
+    pen.drawImage(backdrop, 0, Math.max(0, Math.min(backdrop.height - h, middle - h / 2)), w, h, 0, 0, canvas.width, canvas.height);
+  }, [backdrop, origin, photo, text]);
+  const badge = useMemo(() => {
+    const words = { ...text, content: cutAtWord(ownBadgeWords(text), QUIET_LINE) };
+    const design = badgeForWords(LABEL_DESIGN, words, { w: photo.width, h: photo.height })?.design ?? LABEL_DESIGN;
+    const measure = Math.min(LABEL_TILE.h * 0.62 / design.h, LABEL_TILE.w * WORDS_SHARE / design.w);
+    const { box } = seatBadge(design, LABEL_TILE, { corner: 'top-left' }, measure);
+    const light = photo.judge?.({ x: 0, y: 0, w: photo.width, h: photo.height }, '#ffffff', '#161616')?.dark;
+    return layOutBadge({ colors: light ? { fill: '#161616', ink: '#ffffff' } : { fill: '#ffffff', ink: '#161616' }, design, fontFamily: text.fontFamily, frame: LABEL_TILE, measure,
+      place: { corner: 'top-left', slide: { x: (LABEL_TILE.w - box.w) / 2 - box.x, y: (LABEL_TILE.h - box.h) / 2 - box.y } }, under: null, words: words.content });
+  }, [photo, text]);
+  return <>
+    <canvas aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" ref={pictureRef} />
+    <svg aria-hidden="true" className="absolute inset-0 h-full w-full" viewBox={`0 0 ${LABEL_TILE.w.toString()} ${LABEL_TILE.h.toString()}`}><BadgeDrawing badge={badge} /></svg>
   </>;
 }
 
@@ -119,7 +157,7 @@ function paintedBackdrop({ picture }: PhotoUnderText): HTMLCanvasElement | null 
 }
 
 /** Type styles as pictures: the person's own words in each, on their own photo. Resting on one shows it on the photo itself. */
-export function TextStylePictures({ activeId, columns, custom, document, layer, onDelete, onPick, shown, words }: {
+export function TextStylePictures({ activeId, columns, custom, document, layer, onDelete, onLeave, onPick, shown, words }: {
   activeId?: string;
   columns: 2 | 3;
   custom: readonly TextStylePreset[];
@@ -127,6 +165,8 @@ export function TextStylePictures({ activeId, columns, custom, document, layer, 
   /** The text layer the styles are for; null for text being placed or still to come. */
   layer: Layer | null;
   onDelete?: (id: string) => void;
+  /** Called when something else opens in place of the styles. */
+  onLeave?: () => void;
   onPick: (preset: TextStylePreset, photo: PhotoUnderText) => void;
   /** Which styles to show, when a search leaves some out. */
   shown?: ReadonlySet<string>;
@@ -163,6 +203,16 @@ export function TextStylePictures({ activeId, columns, custom, document, layer, 
     (preset) => actions?.previewInlineTextStyle?.(preset && { photo, preset }),
   );
   const locked = layer?.locked === true;
+  const edited = document.layers.find(({ id }) => id === editedId);
+  const canTakeLabel = !shown && !edited?.hasMask && !(edited && shapeWithWords(document, edited));
+  const putOnLabel = () => {
+    if (locked || actions?.finishInlineText?.() === false) return;
+    preview.stop();
+    onLeave?.();
+    const text = activeLayerOf(useEditorStore.getState().document);
+    const panel = useBadgePanelStore.getState();
+    if (text?.text?.content.trim()) panel.openForText(text.id); else panel.setOpen(true);
+  };
   const tile = (preset: TextStylePreset, saved: boolean) => {
     if (shown && !shown.has(preset.id)) return null;
     const active = preset.id === activeId;
@@ -205,6 +255,17 @@ export function TextStylePictures({ activeId, columns, custom, document, layer, 
     <div aria-label={COPY.group} className={clsx('grid gap-x-1.5 gap-y-2', columns === 3 ? 'grid-cols-3' : 'grid-cols-2')} role="group">
       {custom.map((preset) => tile(preset, true))}
       {TEXT_STYLE_PRESETS.map((preset) => tile(preset, false))}
+      {canTakeLabel ? (
+        <Tooltip content={locked ? textPlacementCopy.unlockToStyle : COPY.labelHint} side="bottom">
+          <button aria-disabled={locked || undefined} aria-label={COPY.label} className={clsx('group/preset focus-ring mo-press col-span-2 block min-w-0 rounded text-left', locked && 'cursor-not-allowed opacity-dim')}
+            onClick={putOnLabel} type="button">
+            <span className={clsx('relative block overflow-hidden rounded bg-control-fill', columns === 3 ? 'h-[76px]' : 'h-[64px]')}>
+              <LabelPicture backdrop={backdrop} photo={photo} standing={standing} />
+            </span>
+            <span className="block truncate px-0.5 pt-1 text-[11px] leading-4 text-secondary group-hover/preset:text-primary">{COPY.label}</span>
+          </button>
+        </Tooltip>
+      ) : null}
     </div>
   );
 }

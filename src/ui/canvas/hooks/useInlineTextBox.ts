@@ -162,7 +162,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
       state.setForegroundColor(lettering.color);
     } finally { followsOptions.current = true; }
   }, [change, changeLayout, inStyle, inputRef, sessionRef]);
-  /** The shadow or ground that keeps the words readable; a drag of its strength is one step. */
+  /** The shadow that keeps the words readable; a drag of its strength is one step. */
   const changeReadable = useCallback((readable: ReadableText | null) => {
     change(readable ? 'readable' : null, undefined, (session, joins) => (sameReadableText(session.current.readable ?? null, readable)
       ? session : dressTextDraft(session, { currentText: session.current.currentText, readable, style: session.current.style }, joins)));

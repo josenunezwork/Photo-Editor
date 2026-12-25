@@ -11,7 +11,7 @@ export function layerWithReadableText(layer: Layer, readable: ReadableText | nul
   return layer.text ? { ...layer, styles: stylesWithReadableText(layer.styles, layer.text, readable, drawnScale(layer)) } : layer;
 }
 
-/** Its letters' shadow or ground again at the right size and color, once the letters changed. */
+/** Its letters' shadow again at the right size and color, once the letters changed. */
 export function layerWithReadableRefit(before: Layer, after: Layer): Layer {
   if (!before.text || !after.text || after.styles.length === 0) return after;
   const styles = refitReadableText(after.styles, before.text, after.text, drawnScale(before));

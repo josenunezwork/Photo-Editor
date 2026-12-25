@@ -130,7 +130,7 @@ import {
 } from '@/state/editorStore';
 import { effectAtDefaults } from '@/state/effectStateHelpers';
 import { untouchedTopEffectId } from '@/lib/effect/untouchedEffect';
-import { useCanvasActions, useInlineTextScope } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions, useInlineTextScope, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
 import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
 import { useInspectorTextStyle } from '@/ui/panels/adjust/useInspectorTextStyle';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
@@ -139,7 +139,7 @@ import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, SearchInp
 import { FoldMotion, ListMotion } from '@/ui/primitives/layoutMotion';
 import { FontBrowser } from './FontBrowser';
 import { READABLE_TEXT_COPY, useReadableText } from './useReadableText';
-import { READABLE_TEXT_STRENGTH, readableTextOf } from '@/lib/text/readableText';
+import { readableTextOf } from '@/lib/text/readableText';
 import { alignmentInPlace } from '@/lib/text/textStyleOnPhoto';
 import { BlendIfWidget } from './adjust/BlendIfWidget';
 import { ParamControl, ParamControlList } from './adjust/ParamControl';
@@ -2326,9 +2326,10 @@ function TextEditorSection({
     [filteredBuiltInTextStylePresets, filteredCustomTextStylePresets]);
   const placeholderWords = useEditorStore((state) => state.toolOptions.textContent);
   const inlineScope = useInlineTextScope();
+  const inlineDraftText = useInlineTextStyle();
   const canvasDraftIsThis = inlineScope?.layerId === layer.id;
   const readable = canvasDraftIsThis ? inlineScope?.readable ?? null : readableTextOf(layer.styles);
-  const readableText = useReadableText({ actions, draft: canvasDraftIsThis, layerId: layer.id, readable, runEdit: runInspectorEdit });
+  const readableText = useReadableText({ actions, draft: canvasDraftIsThis, layerId: layer.id, readable, runEdit: runInspectorEdit, text: canvasDraftIsThis ? inlineDraftText ?? layer.text : layer.text });
   const visibleTextStylePresetCount = filteredBuiltInTextStylePresets.length + filteredCustomTextStylePresets.length;
   const totalTextStylePresetCount = countTextStylePresets(customTextStylePresets);
   const textStylePresetEmptyState = visibleTextStylePresetCount === 0 ? textStylePresetSearchEmptyState(textStyleSearch) : null;
@@ -2868,7 +2869,7 @@ function TextEditorSection({
             <span className="shrink-0"><Switch checked={readable !== null} disabledReason={locked ? textPlacementCopy.unlockToStyle : undefined} label={READABLE_TEXT_COPY.label} onChange={readableText.toggle} /></span>
           </Tooltip>
           {readable ? <div className="min-w-0 flex-1">
-            <Slider ariaLabel={READABLE_TEXT_COPY.strengthLabel} label="" defaultValue={READABLE_TEXT_STRENGTH} disabled={locked} max={100} min={1}
+            <Slider ariaLabel={READABLE_TEXT_COPY.strengthLabel} label="" disabled={locked} max={100} min={0}
               onChange={readableText.setStrength} onCommit={readableText.end} value={readable.strength} valueText={readable.strength.toString() + '%'} />
           </div> : null}
         </div>
@@ -2934,7 +2935,7 @@ function TextEditorSection({
           {textStylesOpen && currentDocument ? <Suspense fallback={null}>
             <TextStylePictures columns={2} custom={customTextStylePresets} document={currentDocument} layer={layer} onDelete={textPreset.openDelete}
               onPick={(preset, photo) => { if (actions?.wearInlineTextStyle?.(preset, photo)) return; runInspectorEdit(() => applyTextStylePreset(preset.id, undefined, photo)); }}
-              shown={shownTextStyleIds} words={placeholderWords} />
+              shown={textStyleSearch.trim() ? shownTextStyleIds : undefined} words={placeholderWords} />
           </Suspense> : null}
           </div>
         </div>
