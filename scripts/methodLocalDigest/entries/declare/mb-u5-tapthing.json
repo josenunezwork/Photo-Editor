@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-tapthing",
+  "files": [
+    "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only adds classScores(), a new method that hands back a copy of the raw class scores through the same private run every other method uses, and narrows the type of one parameter to the two fields it reads. No existing method changed a line, no saved Look calls the new one, and localSegmentationRuntime.test.ts passes unchanged."
+}
