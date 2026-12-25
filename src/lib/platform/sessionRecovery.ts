@@ -42,9 +42,8 @@ import {
 import {
   decodeRecoveryPixelResourceAsync,
   encodeRecoveryPixelResourceAsync,
-  getRecoveryResourcePoolSize,
 } from './recoveryResourceClient';
-export { getRecoveryResourcePoolSize };
+import { getRecoveryResourcePoolSize } from './recoveryResourcePoolSize';
 export { hasRecoverySavepoint, noteRecoverySavepoint, recoverySavepointCovers } from './recoverySavepoints';
 export { isTiledRecoverySession, recoveryCheckpointNewerThanSave, recoveryCheckpointWitnessFromOffer } from './recoverySessionOffer';
 import {

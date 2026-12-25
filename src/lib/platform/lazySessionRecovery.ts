@@ -7,7 +7,6 @@
 import type { RecoveryCheckpointWitness } from './sessionRecovery';
 
 export type * from './sessionRecovery';
-export { getRecoveryResourcePoolSize } from './recoveryResourceClient';
 export { hasRecoverySavepoint, noteRecoverySavepoint, recoverySavepointCovers } from './recoverySavepoints';
 export { isTiledRecoverySession, recoveryCheckpointNewerThanSave, recoveryCheckpointWitnessFromOffer } from './recoverySessionOffer';
 
