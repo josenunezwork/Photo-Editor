@@ -33,5 +33,6 @@ export const GIVE_EDIT_COPY = {
   lut: 'Has no room for another 3D LUT',
   busy: 'Is open in another window',
   missing: 'Is no longer in this project',
+  notSaved: 'Could not be opened or saved',
   unreadable: 'Its original file could not be read',
 } as const;

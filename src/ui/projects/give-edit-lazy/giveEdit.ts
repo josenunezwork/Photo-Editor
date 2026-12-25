@@ -36,6 +36,8 @@ export interface GiveEditResult {
   /** By photo: the step in the History of one that was open, which Undo takes back there too. */
   readonly steps: ReadonlyMap<string, OpenPhotoStep>;
   readonly refused: readonly { readonly title: string; readonly reason: string }[];
+  /** What saving said about some photos, such as a 16-bit one stored in 8, once each. */
+  readonly notes: ReadonlySet<string>;
 }
 
 export interface GiveEditRun {
@@ -48,7 +50,7 @@ export interface GiveEditRun {
 }
 
 /** Edits the photo in the editor's hands and saves it as the project's new version. The version before stays stored. */
-async function editAndSave(run: GiveEditRun, ref: LibraryDocumentRef, isolationToken?: DocumentIsolationToken): Promise<LibraryDocumentRef> {
+async function editAndSave(run: GiveEditRun, ref: LibraryDocumentRef, notes: Set<string>, isolationToken?: DocumentIsolationToken): Promise<LibraryDocumentRef> {
   const opened = useEditorStore.getState().document;
   if (!opened) throw new PhotoRefused(COPY.missing);
   if (fullResolutionBlockReason(opened.id) !== null) await awaitPendingFullResolutionUpgrade(opened.id);
@@ -60,13 +62,21 @@ async function editAndSave(run: GiveEditRun, ref: LibraryDocumentRef, isolationT
   store.commitDocumentChange(COPY.step, before, edited.document, isolationToken ? { isolationToken } : undefined);
   const after = useEditorStore.getState().document;
   if (!after || after === before) throw new PhotoRefused(COPY.missing);
-  // One notice tells of the whole run, so the save's own words are left out.
-  return saveProjectEdit(run.project.id, ref, after, { ...run.actions, showToast: () => undefined }, 'editable',
-    { expectedHead: projectPhotoHead(ref) ?? undefined });
+  const command = store.history === useEditorStore.getState().history ? undefined : useEditorStore.getState().history.undoStack.at(-1);
+  try {
+    // One notice tells of the whole run, so the save's own words go into it.
+    return await saveProjectEdit(run.project.id, ref, after, { ...run.actions, showToast: (message: string) => { notes.add(message); } }, 'editable',
+      // A photo in a tab is held to the version that tab opened: an older one must not go over a newer.
+      isolationToken ? { expectedHead: projectPhotoHead(ref) ?? undefined } : {});
+  } catch (error) {
+    // A photo in a tab must not be left with an edit the project does not have.
+    if (!isolationToken && command) useEditorStore.getState().undoExpectedCommand(command);
+    throw error;
+  }
 }
 
 /** Everything Undo needs is read before the save: the save replaces the stored small picture. */
-async function giveToPhoto(run: GiveEditRun, ref: LibraryDocumentRef, steps: Map<string, OpenPhotoStep>): Promise<ProjectHeadRevertReceipt> {
+async function giveToPhoto(run: GiveEditRun, ref: LibraryDocumentRef, steps: Map<string, OpenPhotoStep>, notes: Set<string>): Promise<ProjectHeadRevertReceipt> {
   const { actions, project } = run;
   const beforeThumbnail = await libraryThumbnailDataUrl(ref.thumbnail);
   const { tabs, activeTabId } = useDocumentTabsStore.getState();
@@ -78,14 +88,14 @@ async function giveToPhoto(run: GiveEditRun, ref: LibraryDocumentRef, steps: Map
   if (open) {
     await actions.switchDocumentTab(open.tabId);
     if (useEditorStore.getState().document !== open.document) throw new PhotoRefused(COPY.unsaved);
-    saved = await editAndSave(run, ref);
+    saved = await editAndSave(run, ref, notes);
     const command = useEditorStore.getState().history.undoStack.at(-1);
     if (command?.label === COPY.step) steps.set(ref.id, { tabId: open.tabId, command });
   } else if (linked?.ok) {
-    saved = await actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, ref, lease.mutationAuthority.isolationToken), hub);
+    saved = await actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, ref, notes, lease.mutationAuthority.isolationToken), hub);
   } else if (ref.source.kind === 'snapshot') {
     saved = await actions.withTransientLibrarySnapshotDocument({ tileDocumentId: ref.source.tileDocumentId, title: ref.title },
-      (lease) => editAndSave(run, ref, lease.mutationAuthority.isolationToken), hub);
+      (lease) => editAndSave(run, ref, notes, lease.mutationAuthority.isolationToken), hub);
   } else throw new PhotoRefused(COPY.placeholder);
 
   if (saved.source.kind !== 'snapshot') throw new Error(COPY.missing);
@@ -133,6 +143,7 @@ async function takeBackInTab({ command, tabId }: OpenPhotoStep, project: Library
 export async function giveEditToPhotos(run: GiveEditRun): Promise<GiveEditResult> {
   const given: ProjectHeadRevertReceipt[] = [];
   const steps = new Map<string, OpenPhotoStep>();
+  const notes = new Set<string>();
   const refused: { title: string; reason: string }[] = [];
   const homeTabId = useDocumentTabsStore.getState().activeTabId;
   for (const [index, photoId] of run.photoIds.entries()) {
@@ -142,16 +153,16 @@ export async function giveEditToPhotos(run: GiveEditRun): Promise<GiveEditResult
       const ref = refOf(await loadProjectStrict(run.project.id), run.project, photoId);
       if (!ref) throw new PhotoRefused(COPY.missing);
       ({ title } = ref);
-      const receipt = await withProjectPhotoWrite(run.project.id, photoId, () => automationExecutionGate.runExclusive(() => giveToPhoto(run, ref, steps)));
+      const receipt = await withProjectPhotoWrite(run.project.id, photoId, () => automationExecutionGate.runExclusive(() => giveToPhoto(run, ref, steps, notes)));
       if (typeof receipt === 'string') throw new PhotoRefused(COPY.busy);
       given.push(receipt);
     } catch (error) {
-      refused.push({ title, reason: error instanceof PhotoRefused ? error.message : projectLinkedFailureMessage(error) });
+      refused.push({ title, reason: error instanceof PhotoRefused ? error.message : projectLinkedFailureMessage(error, COPY.notSaved) });
     }
     run.onDone(index + 1);
   }
   await backToTab(homeTabId, run.actions);
-  return { given, refused, steps };
+  return { given, refused, steps, notes };
 }
 
 /** Where one photo stood when Undo left it, which is what Redo starts from. */

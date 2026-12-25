@@ -9,7 +9,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { makeSingleLayerDocument } from '@/test/factories';
-import { clearProjectDocumentLinks } from '@/ui/projects/projectDocumentLinkage';
+import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { giveEditChange, giveEditToPhotos, type GiveEditActions } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 
@@ -46,7 +46,11 @@ beforeEach(async () => {
       const document = stored.get(tileDocumentId);
       if (!document) throw new Error('The stored photo is gone.');
       useEditorStore.setState({ document });
-      try { return await run({ mutationAuthority: {} }); } finally { useEditorStore.setState({ document: null }); }
+      const isolationToken = useEditorStore.getState().acquireDocumentIsolation(document.id);
+      try { return await run({ mutationAuthority: { isolationToken } }); } finally {
+        useEditorStore.getState().releaseDocumentIsolation(isolationToken, () => true);
+        useEditorStore.setState({ document: null });
+      }
     }),
   } as unknown as GiveEditActions;
   const project: LibraryProject = { id: 'p', name: 'Set', createdAt: 1, updatedAt: 1, documents: [photo('a'), photo('b'), photo('c')] };
@@ -97,7 +101,34 @@ it('names a photo that cannot be opened and goes on with the others', async () =
   stored.delete('tiles-b');
   const { given, refused } = await give(['b', 'c', 'gone']);
   expect(given.map(({ refId }) => refId)).toEqual(['c']);
-  expect(refused).toEqual([{ title: 'b.jpg', reason: expect.any(String) }, { title: '', reason: COPY.missing }]);
+  expect(refused).toEqual([{ title: 'b.jpg', reason: COPY.notSaved }, { title: '', reason: COPY.missing }]);
+});
+
+/** Photo b in the tab on screen, opened from the project as `tile`. */
+function openB(tile: string): Document {
+  const document = stored.get('tiles-b')!;
+  rememberProjectDocumentLink(document.id, projectDocumentLink('p', photo('b', { kind: 'snapshot', tileDocumentId: tile, fidelity: 'editable' }), document.revision, 1));
+  useEditorStore.setState({ document });
+  useDocumentTabsStore.setState({ activeTabId: 'tab-b', tabs: [{ id: 'tab-b', title: 'b', dirty: false }] as never });
+  return document;
+}
+
+it('edits a photo that is open in its tab, and Undo steps back there too', async () => {
+  const document = openB('tiles-b');
+  const { given, steps } = await give(['b']);
+  expect(useEditorStore.getState().document!.layers[0]!.effects).toHaveLength(1);
+  expect(await giveEditChange({ id: 'p', createdAt: 1 }, given, steps, actions).kept!.undo()).toMatchObject({ restored: 1 });
+  expect(useEditorStore.getState().document!.layers).toEqual(document.layers);
+  expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'tiles-c']);
+});
+
+it('never saves an older photo from a tab over a newer one in the project', async () => {
+  const document = openB('older');
+  const { given, refused } = await give(['b']);
+  expect(given).toEqual([]);
+  expect(refused).toHaveLength(1);
+  expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'tiles-c']);
+  expect(useEditorStore.getState().document!.layers).toEqual(document.layers);
 });
 
 it('stops between two photos and keeps what is done', async () => {

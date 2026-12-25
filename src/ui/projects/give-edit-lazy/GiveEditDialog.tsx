@@ -42,9 +42,9 @@ function refusalOf(project: LibraryProject, ref: LibraryDocumentRef): string | n
 }
 
 /** One notice for the whole run, and one step in the project's Undo. */
-function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, refused, steps }: GiveEditResult, edit: GivenEdit, actions: CanvasActions): void {
+function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, notes, refused, steps }: GiveEditResult, edit: GivenEdit, actions: CanvasActions): void {
   const { showToast } = actions;
-  const details = refused.map(({ reason, title }) => ({ message: title ? `${title}: ${reason}` : reason }));
+  const details = [...refused.map(({ reason, title }) => (title ? `${title}: ${reason}` : reason)), ...notes].map((message) => ({ message }));
   const policy = { ...shownEverywhere(operationNotificationPolicy(null, 'success'), NOTICE_KEY), ending: { kind: 'timed', delayMs: UNDO_MS }, replaceKey: NOTICE_KEY } as const;
   if (given.length === 0) {
     if (refused.length > 0) showToast(COPY.givenNone, 'refused', undefined, details, policy);
