@@ -13,9 +13,9 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogEmpty
 
 export interface MaskReuseWorkspaceProps {
   review: MaskReuseReview;
-  onClose: (returnToLayers?: boolean) => void;
+  onClose: () => void;
   onMakeSelection: () => void;
-  onAddMask: (id: string, path: string) => void;
+  onAddMask: (id: string) => void;
   bindContent: (node: HTMLElement | null) => void;
   readDocument: () => Document | null;
 }
@@ -37,7 +37,6 @@ export function MaskReuseWorkspace({ review, onClose, onMakeSelection, onAddMask
   const visible = rows.filter((row) => row.path.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const selected = visible.find((row) => row.id === destinationId && !row.reason);
   const choosing = review.phase === 'destination';
-  const complete = review.phase === 'complete';
 
   const facts: DialogFact[] = [
     { label: review.sourceEnabled ? COPY.enabled : COPY.disabled, tone: review.sourceEnabled ? 'success' : 'muted' },
@@ -49,12 +48,10 @@ export function MaskReuseWorkspace({ review, onClose, onMakeSelection, onAddMask
   const footer = (
     <>
       <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => onClose()} ref={closeRef} type="button">
-        {complete ? COPY.close : COPY.cancel}
+        {COPY.cancel}
       </button>
-      {complete ? (
-        <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => onClose(true)} type="button">{COPY.return}</button>
-      ) : choosing ? (
-        <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!selected} onClick={() => { if (selected) onAddMask(selected.id, selected.path); }} type="button">{COPY.add}</button>
+      {choosing ? (
+        <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!selected} onClick={() => { if (selected) onAddMask(selected.id); }} type="button">{COPY.add}</button>
       ) : (
         <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={review.phase !== 'source'} onClick={onMakeSelection} type="button">{COPY.make}</button>
       )}
@@ -106,8 +103,6 @@ export function MaskReuseWorkspace({ review, onClose, onMakeSelection, onAddMask
               <p className="text-[12px] leading-5 text-secondary">{COPY.activation}</p>
             </DialogDetails>
           </div>
-        ) : complete ? (
-          <DialogChecklist facts={[{ label: COPY.selectionMade, tone: 'success' }, { label: COPY.maskAdded, tone: 'success' }]} label={COPY.title} />
         ) : (
           <div className="min-w-0 space-y-2">
             <DialogChecklist facts={facts} label={COPY.consequences} />
@@ -120,7 +115,6 @@ export function MaskReuseWorkspace({ review, onClose, onMakeSelection, onAddMask
             </DialogDetails>
           </div>
         )}
-        {review.destinationPath ? <p className="break-words text-[12px] text-primary">{COPY.destination}: {review.destinationPath}</p> : null}
         <p aria-atomic="true" className="break-words text-[12px] leading-5 text-secondary empty:hidden" role="status">{review.message ?? ''}</p>
       </div>
     </Dialog>

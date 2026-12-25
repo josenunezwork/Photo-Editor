@@ -96,7 +96,7 @@ import { MenuBar } from './MenuBar';
 import { editorCommandDescriptor, executePreparedEditorCommand, prepareEditorCommandExecution } from '@/lib/automation/recipe/editorCommandExecution';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
-import { closeLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
+import { closeLayerUngroupQuestion, useLayerUngroupQuestion } from '@/ui/dialogs/layerUngroupQuestion';
 import { PINNED_EDITOR_COMMANDS, type PinnedEditorCommand } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import { resolveThemeMode } from '@/lib/platform/appearance';
 import { useEditorStore } from '@/state/editorStore';
@@ -261,7 +261,7 @@ const BASELINE_WORKSPACE = {
 
 afterEach(() => {
   cleanup();
-  closeLayerUngroupReview();
+  closeLayerUngroupQuestion();
   useEditorStore.setState({ ...BASELINE_WORKSPACE });
 
   if (resolveThemeMode(useEditorStore.getState().appearance.theme) === 'light') {
@@ -271,7 +271,7 @@ afterEach(() => {
 
 describe('editor command catalog pin', () => {
   it('requires human UI input for Ungroup and opens review without a headless mutation', async () => {
-    const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10, opacity: 0.5 });
     const child = createRasterLayer({ id: 'child', name: 'Child', width: 10, height: 10, parentId: group.id });
     useEditorStore.getState().setDocument(createDocument({ name: 'Ungroup input', width: 10, height: 10, layers: [child, group], activeLayerId: group.id }));
     useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false });
@@ -288,7 +288,7 @@ describe('editor command catalog pin', () => {
     await act(async () => {
       await executePreparedEditorCommand(prepareEditorCommandExecution(sources, { id: 'editor.layer.ungroup-layer', allowUi: true }));
     });
-    expect(useLayerUngroupReviewStore.getState().review).toMatchObject({ groupId: group.id, phase: 'review' });
+    expect(useLayerUngroupQuestion.getState().asked).toMatchObject({ groupId: group.id });
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
   });

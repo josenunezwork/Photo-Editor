@@ -374,37 +374,6 @@ export function layerFilterEmptyBody(query: string, colorLabel: LayerListColorFi
   return colorLabel === 'none' ? 'Every layer has a label.' : 'No layer is ' + labelText + '.';
 }
 
-export function layerColorFilterOptionMeta(
-  colorLabel: LayerListColorFilter,
-  count: number,
-  active: boolean
-): LayerRowActionMeta {
-  const action = active ? 'Showing' : 'Filter';
-  const countText = ', ' + countNoun(count, 'layer');
-
-  if (colorLabel === 'all') {
-    const label = active ? 'Showing all layer labels' : 'Show all layer labels';
-    return {
-      ariaLabel: label + countText,
-      tooltip: label + countText,
-    };
-  }
-
-  if (colorLabel === 'none') {
-    const label = action + ' unlabeled layers';
-    return {
-      ariaLabel: label + countText,
-      tooltip: label + countText,
-    };
-  }
-
-  const label = action + ' ' + colorLabel.toLowerCase() + ' labeled layers';
-  return {
-    ariaLabel: label + countText,
-    tooltip: label + countText,
-  };
-}
-
 export function layerFilterCountMeta(
   matchingLayerCount: number,
   shownLayerCount: number,

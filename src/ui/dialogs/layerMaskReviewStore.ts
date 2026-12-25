@@ -49,7 +49,6 @@ export interface LayerMaskReview {
   readonly visit: object;
   readonly documentId: string;
   readonly layerId: string;
-  readonly operation: Operation;
   readonly facts: MaskFacts;
   readonly origin: MaskReviewOrigin;
   readonly phase: 'review' | 'retired' | 'dispatching' | 'published' | 'uncertain' | 'load-failed';
@@ -84,7 +83,8 @@ export function releaseOpening(intent = openingIntent): void {
   if (openingIntent === intent) openingIntent = null;
 }
 
-/** The mask visit observes presentation only; it cannot admit or replay an editor command. */
+/** The mask visit observes presentation only; it cannot admit or replay an editor command. Another window or tab is no
+ * departure: the question waits, and the store watch still retires it when the layer it is about changes. */
 function watchOpening(visit: object, origin: MaskReviewOrigin): void {
   const document = globalThis.document;
   const intent: OpeningIntent = {
@@ -142,21 +142,16 @@ function watchOpening(visit: object, origin: MaskReviewOrigin): void {
       || intent.sources.some((source) => !source.closed && source.node.deref()?.contains(target))) return;
     retire();
   };
-  const observeVisibility = () => { if (document.visibilityState !== 'visible') retire(); };
   observer.observe(document.body, { subtree: true, childList: true, attributes: true,
     attributeFilter: ['data-state', 'data-gimpshop-focus-layer'], attributeOldValue: true });
   document.addEventListener('pointerdown', observeGesture, true);
   document.addEventListener('keydown', observeGesture, true);
   document.addEventListener('focusin', observeFocus, true);
-  document.addEventListener('visibilitychange', observeVisibility);
-  window.addEventListener('blur', retire);
   intent.dispose = () => {
     observer.disconnect();
     document.removeEventListener('pointerdown', observeGesture, true);
     document.removeEventListener('keydown', observeGesture, true);
     document.removeEventListener('focusin', observeFocus, true);
-    document.removeEventListener('visibilitychange', observeVisibility);
-    window.removeEventListener('blur', retire);
   };
 }
 
@@ -310,6 +305,7 @@ function executeSimpleLayerMaskOperation(
   }, undefined, undoableNotificationPolicy(source.id, newest));
 }
 
+/** Delete never asks: one Undo brings the mask back. Apply asks only when the layer's effects, group or clipping would look different. */
 export function requestLayerMaskReview(operation: Operation, layerId: string, origin?: MaskReviewOrigin, showToast?: ShowNotification): void {
   const state = useEditorStore.getState(), document = state.document;
   const matches = document?.layers.filter((layer) => layer.id === layerId);
@@ -319,7 +315,7 @@ export function requestLayerMaskReview(operation: Operation, layerId: string, or
   closeLayerMaskReview();
   if (useLayerMaskReviewStore.getState().review) return;
   const facts = factsFor(document, layer);
-  if (!hasLayerMaskConsequences(facts)) {
+  if (operation === 'delete' || !hasLayerMaskConsequences(facts)) {
     executeSimpleLayerMaskOperation(operation, layerId, state, showToast);
     return;
   }
@@ -329,7 +325,7 @@ export function requestLayerMaskReview(operation: Operation, layerId: string, or
   const claim = capture(state);
   if (!claim || !current(claim, useEditorStore.getState())) return;
   const visit = {};
-  const review: LayerMaskReview = { visit, documentId: document.id, layerId, operation, facts,
+  const review: LayerMaskReview = { visit, documentId: document.id, layerId, facts,
     origin: origin ?? { opener: opener instanceof HTMLElement && opener !== globalThis.document.body
       && opener !== globalThis.document.documentElement ? new WeakRef(opener) : null, panel: null, query: null, color: null, filterKey: null },
     phase: 'review', message: null };
