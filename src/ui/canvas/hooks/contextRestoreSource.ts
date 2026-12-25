@@ -83,7 +83,7 @@ function preparedLayers(document: EditorDocument, layers: PreparedReopenLayer[],
 
 /** A `.gimpshop` project, decoded the way `openProject` decodes it. */
 async function prepareProject(file: File, maxTextureSize: number): Promise<PreparedContextReopen> {
-  const { documentWithProjectSelection, parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+  const { documentWithProjectSelection, fitCanvasMask, parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
   const { readProjectLayerDepth } = await import('./documentDepth');
   const project = await parseGimpshopProject(file);
   const assets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
@@ -104,7 +104,7 @@ async function prepareProject(file: File, maxTextureSize: number): Promise<Prepa
       const maskAsset = model.hasMask ? manifestLayer?.maskAsset : undefined;
       if (maskAsset) {
         const image = await decodeBlobToImageData(projectAssetBlob(project, maskAsset));
-        layers[layers.length - 1] = { ...entry, mask: { width: image.width, height: image.height, data: imageDataToMask(image) } };
+        layers[layers.length - 1] = { ...entry, mask: fitCanvasMask(model, { width: image.width, height: image.height, data: imageDataToMask(image) }, project.document) };
       }
     }
   } catch (error) {
