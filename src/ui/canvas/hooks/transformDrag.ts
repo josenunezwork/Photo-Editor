@@ -148,10 +148,11 @@ function scaleStep(draft: TransformInteraction, raw: LocalPoint, keys: Transform
   const size = { x: box.w, y: box.h };
   // Where along the frame, 0 to 1, stand the edge that lands, the handle, and the point the drag sizes from.
   const share = (axis: SnapAxis) => {
-    const handle = side[axis] < 0 ? 0 : 1;
+    const handle = side[axis] < 0 ? 0 : 1, still = keys.altKey ? 0.5 : 1 - handle;
     const edge = (shown[axis] + handle * (axis === 'x' ? shown.w : shown.h) - box[axis]) / size[axis];
-    // A few words in a wide box end far from its side, and then the side itself lands.
-    return { handle, lands: Math.abs(edge - handle) < 0.25 ? edge : handle, still: keys.altKey ? 0.5 : 1 - handle };
+    // How far the letters go for each step of the hand. Where they hardly follow it, the frame's own side lands.
+    const follows = (edge - still) / (handle - still);
+    return follows > 0.1 ? { handle, still, lands: edge, follows } : { handle, still, lands: handle, follows: 1 };
   };
   const edgeOf = (corners: TransformCorners, axis: SnapAxis) => {
     const at = boundsOf(corners);
@@ -170,7 +171,8 @@ function scaleStep(draft: TransformInteraction, raw: LocalPoint, keys: Transform
     if (!scene || side[axis] === 0) return null;
     const at = boundsOf(corners);
     const line = axis === 'x' ? { ...at, x: edgeOf(corners, 'x'), w: 0 } : { ...at, y: edgeOf(corners, 'y'), h: 0 };
-    return nearestSnapShift(line, scene.lines, axis, reach);
+    // A few words in a wide frame go slower than the hand: caught from nearer, they hold it no longer than twice the usual way.
+    return nearestSnapShift(line, scene.lines, axis, reach * Math.min(1, 2 * share(axis).follows));
   };
 
   let corners = free;
