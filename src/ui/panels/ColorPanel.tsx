@@ -12,7 +12,7 @@ import { Pipette } from '@/ui/icons/toolIcons';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
-import { maskPaintActive, paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
+import { maskInkColor, maskPaintActive, paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard } from '@/lib/clipboard/clipboardText';
 import { PHOTO_PICK_CONTROL } from '@/lib/color/photoColorSource';
@@ -66,7 +66,7 @@ import {
 import { ConfirmDialog, Dropdown, IconButton, ToggleGroup, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
-import { clamp01, hexToRgba, hsvToRgb, lumaSrgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
+import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
 import { isPartialColorText, parseColorText } from '@/lib/color/colorText';
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
@@ -109,7 +109,7 @@ import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldC
 type ColorTarget = 'foreground' | 'background';
 
 /** While a mask is the edit target the panel shows the black and white pair painting uses. */
-export const COLOR_PANEL_MASK_NOTE = 'Painting a mask: colors are black and white.';
+export const COLOR_PANEL_MASK_NOTE = 'Painting a mask: colors become shades of gray.';
 
 /** Sections share the panel's own surface and one left edge; space divides them, not boxes. */
 const SECTION_CLASS = 'pt-1';
@@ -249,8 +249,7 @@ function ColorPanelBody() {
   const trySwatchAt = (node: EventTarget) => {
     const color = node instanceof Element ? node.closest<HTMLElement>('[data-try-color]')?.dataset.tryColor : undefined;
     if (!color) { clearTriedColor(); return; }
-    // A mask takes only black or white, so a click would give the nearer one.
-    tryColor(activeColorTarget, maskPainting ? lumaSrgb(hexToRgba(color)) >= 0.5 ? '#ffffff' : '#000000' : color);
+    tryColor(activeColorTarget, maskPainting ? maskInkColor(color) ?? color : color);
   };
 
   const selectColorTarget = (target: ColorTarget) => {
