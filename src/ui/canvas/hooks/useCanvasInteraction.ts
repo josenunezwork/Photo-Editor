@@ -3815,7 +3815,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const closeOpenLassoTrace = () => {
     const live = interactionRef.current;
     if (live?.type === 'lasso' && live.mode === 'polygon') commitPolygonLasso(live.points);
-    else if (live?.type === 'magneticLasso') commitMagneticLasso(withMagneticEdgeShown(live));
+    else if (live?.type === 'magneticLasso') commitMagneticLasso(live);
   };
 
   const onCanvasClick = (event: ReactMouseEvent<HTMLElement>) => {
