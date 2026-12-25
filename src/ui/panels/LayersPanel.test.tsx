@@ -1439,7 +1439,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await user.keyboard('{Enter}');
 
     expect(uploadMask).toHaveBeenCalledWith(copy.id, 2, 1, new Float32Array([1, 0]));
-    expect(state().document?.selection).toBe(before?.selection);
+    expect(state().document?.selection).toBeNull();
+    expect(state().droppedSelection?.selection).toBe(before?.selection);
     expect(state().history.undoStack).toHaveLength(historyBefore + 1);
     expect(screen.queryByRole('button', { name: fromSelection })).toBeNull();
     expect(copyRow.getByText(editingMask)).toBeTruthy();

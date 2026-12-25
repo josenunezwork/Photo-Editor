@@ -50,6 +50,7 @@ export interface LayerMaskSliceState {
   resourceBridge: LayerResourceBridge | null;
   activeEditTarget: MaskEditTarget;
   selectedLayerIds: string[];
+  droppedSelection: { readonly documentId: string; readonly selection: Selection } | null;
   maskClipboard: LayerMaskClipboard | null;
 }
 
@@ -260,13 +261,17 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       const growth = roomForMask(before, layer);
       const owner = growth?.layer ?? layer;
       const room = growth && rasterizedShapeReplay(() => get().resourceBridge, layer, growth);
-      const after = updateLayer(before, layer.id, () => ({
+      const masked = updateLayer(before, layer.id, () => ({
         ...owner,
         hasMask: true,
         maskEnabled: true,
         maskLinked: true,
         maskProperties: undefined,
       }));
+      // The mask takes the selection, as a new adjustment layer does: left live it would stop every stroke that
+      // mends the mask at the very edge being mended. Reselect brings it back.
+      const taken = fill === 'selection' || fill === 'selection-inverted' ? before.selection : null;
+      const after = taken ? { ...masked, selection: null } : masked;
       const label = fill === 'black' ? 'Add black mask' : fill === 'selection' ? 'Add mask from selection' : fill === 'selection-inverted' ? 'Hide selection with mask' : 'Add white mask';
 
       // A mask retains 4 B/px beside its owner (plus a dummy source for
@@ -322,7 +327,10 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         do: () => {
           createMaskOnLiveBridge();
           publishCommandDocument(after);
-          set({ activeEditTarget: { kind: 'mask', layerId: layer.id }, selectedLayerIds: beforeSelectedLayerIds });
+          set({
+            activeEditTarget: { kind: 'mask', layerId: layer.id }, selectedLayerIds: beforeSelectedLayerIds,
+            ...(taken ? { droppedSelection: { documentId: before.id, selection: taken } } : {}),
+          });
         },
         undo: () => {
           removeMaskOnLiveBridge();

@@ -1,5 +1,5 @@
 import { useCallback, type MutableRefObject } from 'react';
-import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
+import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, colorRangeSampleReferences, type ColorRangeSettings } from '@/lib/color/colorRange';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { Selection } from '@/model/Selection';
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -109,6 +109,7 @@ export function useWandSelectionWork({
         operation: {
           kind: 'color-range',
           reference: colorRangeReference(settings.color),
+          samples: colorRangeSampleReferences(settings.samples),
           antialias: settings.antialias,
           criterion: settings.criterion,
           threshold: clampColorRangeThreshold(settings.threshold),
