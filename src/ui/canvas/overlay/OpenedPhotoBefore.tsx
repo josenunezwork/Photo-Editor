@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useStore } from 'zustand';
 
-import { chosenBeforeOf, useChosenBefore } from '@/lib/effect/chosenBefore';
+import { chosenBefore, chosenBeforeOf } from '@/lib/effect/chosenBefore';
 import type { EffectComparisonGeometry } from '@/lib/effect/effectComparison';
 import { forgetOpenedPhoto, openedPhotoOf, type OpenedPhoto } from '@/lib/effect/openedPhoto';
 import { openedPhotoPlacement } from '@/lib/effect/openedPhotoPlacement';
@@ -59,7 +60,7 @@ function shrunkFor(picture: Picture, scale: number): Picture {
 export function OpenedPhotoBefore({ canvasSize: { dpr }, document: photoNow, geometry: { beforeRect, visibleDocumentRect: shown }, viewport }: Readonly<{
   canvasSize: CanvasSize; document: Document; geometry: EffectComparisonGeometry; viewport: Viewport;
 }>) {
-  const chosen = useChosenBefore(() => chosenBeforeOf(photoNow.id));
+  const chosen = useStore(chosenBefore, () => chosenBeforeOf(photoNow.id));
   const opened = chosen ? null : openedPhotoOf(photoNow.id);
   const applied = useEditorStore((state) => state.history.undoStack);
   const [ready, setReady] = useState<{ photo: OpenedPhoto; picture: Picture } | null>(null);

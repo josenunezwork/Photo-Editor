@@ -6,7 +6,7 @@
  * from, or last saved to. Only a `File` reference is kept, in memory, never pixels. This is not the reopen source in
  * `contextReopenSources.ts`: that one leaves as soon as a GPU checkpoint covers the document, and never follows a save.
  */
-import { useChosenBefore } from '@/lib/effect/chosenBefore';
+import { chosenBefore } from '@/lib/effect/chosenBefore';
 import { pruneOpenedPhotos } from '@/lib/effect/openedPhoto';
 import type { LibraryProject } from '@/lib/library/types';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
@@ -57,8 +57,8 @@ export function savedRevertFileFor(documentId: string): SavedRevertFile | null {
 export function pruneSavedRevertFiles(liveDocumentIds: ReadonlySet<string>): void {
   for (const id of [...savedFiles.keys()]) if (!liveDocumentIds.has(id)) savedFiles.delete(id);
   pruneOpenedPhotos(liveDocumentIds);
-  const chosen = useChosenBefore.getState().chosen;
-  if (chosen && !liveDocumentIds.has(chosen.documentId)) useChosenBefore.setState({ chosen: null });
+  const chosen = chosenBefore.getState().chosen;
+  if (chosen && !liveDocumentIds.has(chosen.documentId)) chosenBefore.setState({ chosen: null });
 }
 
 export function savedRevertSource(document: Document, projects: readonly LibraryProject[]): SavedRevertSource | 'none' | 'changed-in-project' {

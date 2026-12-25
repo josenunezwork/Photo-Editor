@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { createStore } from 'zustand/vanilla';
 
 import type { Command } from '@/state/history';
 
@@ -13,10 +13,10 @@ export interface ChosenBefore {
   readonly picture: HTMLCanvasElement;
 }
 
-/** One at a time: a second choice, or going back to the opened photo, lets the picture go. */
-export const useChosenBefore = create<{ chosen: ChosenBefore | null }>(() => ({ chosen: null }));
+/** One at a time: a second choice, or going back to the opened photo, lets the picture go. Without React: a worker reaches this file through the comparison rules. */
+export const chosenBefore = createStore<{ chosen: ChosenBefore | null }>(() => ({ chosen: null }));
 
 export const chosenBeforeOf = (documentId: string | undefined): ChosenBefore | null => {
-  const { chosen } = useChosenBefore.getState();
+  const { chosen } = chosenBefore.getState();
   return chosen?.documentId === documentId ? chosen : null;
 };

@@ -1,4 +1,4 @@
-import { useChosenBefore } from '@/lib/effect/chosenBefore';
+import { chosenBefore } from '@/lib/effect/chosenBefore';
 import { stepOriginOf, takeOutRefusal } from '@/lib/history/stepOrigins';
 import { opDisplayLabel } from '@/engine/ops/registry';
 import { findLayerById } from '@/model/Layer';
@@ -45,7 +45,7 @@ export function showStepAsBefore(index: number, label: string, report: (text: st
     let picture: HTMLCanvasElement | null = null;
     try { picture = pictureNow(); } finally { at.jumpToHistory(back); }
     if (!picture) { report(COPY.notReached); return; }
-    useChosenBefore.setState({ chosen: { documentId, step: at.history.undoStack.at(-1) ?? null, label, width, height, picture } });
+    chosenBefore.setState({ chosen: { documentId, step: at.history.undoStack.at(-1) ?? null, label, width, height, picture } });
     useEditorStore.getState().setCompareEffectsEnabled(true);
   };
   if (start.jumpToHistory(index, take) === 'ran') take();

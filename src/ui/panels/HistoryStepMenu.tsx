@@ -2,7 +2,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useEffect, useState, type RefObject } from 'react';
 
 import { openedPhotoOf } from '@/lib/effect/openedPhoto';
-import { chosenBeforeOf, useChosenBefore } from '@/lib/effect/chosenBefore';
+import { chosenBeforeOf, chosenBefore } from '@/lib/effect/chosenBefore';
 import { stepOriginOf, takeOutRefusal } from '@/lib/history/stepOrigins';
 import { currentHistoryIndex, type Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
@@ -65,7 +65,7 @@ export function HistoryStepMenu({ nameAt, timelineRef }: Readonly<{
               if (name !== null) actions?.showToast(COPY.takenOut(name), 'success');
             }} /> : null}
           {isChosen && openedPhotoOf(document.id)
-            ? <Row label={COPY.openedAsBefore} run={() => { useChosenBefore.setState({ chosen: null }); }} />
+            ? <Row label={COPY.openedAsBefore} run={() => { chosenBefore.setState({ chosen: null }); }} />
             : <Row label={COPY.asBefore} reason={beforeReason} run={() => { showStepAsBefore(menu.index, menu.name, report); }} />}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
