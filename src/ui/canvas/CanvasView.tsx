@@ -7,6 +7,8 @@ import { readPointedLayerRow } from '@/lib/layer/pointedLayerRow';
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { copyShownPhoto } from './copyShownPhoto';
+import { layerCarryTakes, useLayerCarryActions } from './layerCarry';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitPlacedWords, edgesWithShape, selectShapeWithWords, undoPlacedWords, useWordsInShape } from './hooks/useWordsInShape';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
@@ -1388,6 +1390,7 @@ export function CanvasView() {
         || reachesOpeningWaitCard(event)
         // Ask is keeping photos behind the project page, where Stop, scrolling and looking around stay in use.
         || hubKeepLetsThrough(event)
+        || layerCarryTakes(event)
       ) {
         return;
       }
@@ -4846,6 +4849,8 @@ export function CanvasView() {
     setLoadedDocument,
     switchDocumentTab,
     prepareAskSetPaging,
+    loadDocumentTabAhead,
+    copyLayersToPhoto,
     refreshPagedTabBytes,
     syncLiveDocumentTab,
     withRevertedDocumentState,
@@ -4910,6 +4915,8 @@ export function CanvasView() {
       if (!captureStillAllowed()) return refused();
       const active = useEditorStore.getState().document;
       if (active) await paging.hydrateDocumentResources(compositor, active);
+      // The checkpoint has room for one photo. The other one of Two Up is safe in the page store, as every tab at rest is.
+      await paging.pageOtherDocuments(compositor, documentTabsRef.current);
       if (!captureStillAllowed()) return refused();
       syncLiveDocumentTab(activeDocumentTabIdRef.current);
 
@@ -7724,6 +7731,8 @@ export function CanvasView() {
     showToast,
   });
 
+  useLayerCarryActions({ switchDocumentTab, copyLayersToPhoto });
+
   useAgentCanvasGateway({
     activeDocumentTabId,
     documentTabs,
@@ -7744,6 +7753,9 @@ export function CanvasView() {
       publishCreativeStudioSelection,
       releaseCreativeStudioReview,
       prepareAskSetPaging,
+      loadDocumentTabAhead,
+      applyOpenText: () => { if (inlineTextEditRef.current) commitInlineTextEdit(); },
+      copyShownPhoto: () => (compositorRef.current?.isContextLost() === false ? copyShownPhoto(canvasRef, dirtyRef, renderNowRef.current) : null),
       previewAskSetLook: async (document, look, mode) => {
         const renderer = compositorRef.current;
         if (!renderer) throw new Error('Renderer unavailable');
@@ -8521,7 +8533,7 @@ export function CanvasView() {
         key={`webgl-canvas-${canvasGeneration.toString()}`}
         ref={canvasRef}
       />
-      {!hubOpen && document && hubOpenTransitionFrame ? <ArrivingPhoto document={document} frame={hubOpenTransitionFrame} viewport={viewport} /> : null}
+      {!hubOpen && document && hubOpenTransitionFrame && !hubOpenTransitionFrame.beside ? <ArrivingPhoto document={document} frame={hubOpenTransitionFrame} viewport={viewport} /> : null}
       {historyScrubPreview ? (
         <img
           alt=""

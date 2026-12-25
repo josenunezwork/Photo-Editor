@@ -6,6 +6,8 @@ type SetState<State> = (
   partial: Partial<ViewportSliceState> | ((state: State) => Partial<ViewportSliceState>),
 ) => void;
 
+type PhotoSize = Pick<Document, 'width' | 'height'>;
+
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 64;
 const FIT_MARGIN = 56;
@@ -24,7 +26,7 @@ export function hasMeasuredCanvas(canvasSize: CanvasSize): boolean {
   );
 }
 
-export function fitViewport(document: Document | null, canvasSize: InsetCanvasSize, padding = FIT_MARGIN): Viewport {
+export function fitViewport(document: PhotoSize | null, canvasSize: InsetCanvasSize, padding = FIT_MARGIN): Viewport {
   if (!document || !hasMeasuredCanvas(canvasSize) || document.width <= 0 || document.height <= 0) {
     return { zoom: 1, panX: 0, panY: 0 };
   }
@@ -45,7 +47,7 @@ export function fitViewport(document: Document | null, canvasSize: InsetCanvasSi
 }
 
 /** The view Fit gives now: clear of the bottom controls and of an effect pill that is only passing through. */
-export function fitToWindowViewport(state: Pick<ViewportSliceState, 'canvasSize' | 'document'>): Viewport {
+export function fitToWindowViewport(state: { readonly canvasSize: InsetCanvasSize; readonly document: PhotoSize | null }): Viewport {
   const { canvasSize, document } = state;
   return fitViewport(document, {
     ...canvasSize,

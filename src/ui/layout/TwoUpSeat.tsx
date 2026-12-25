@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
-import { Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 
+import { useHubOpenTransitionFrame } from '@/lib/shell/hubOpenTransition';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
@@ -10,7 +11,7 @@ import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { WaitLine } from '@/ui/primitives/Waiting';
 
 import { retryableSurface } from './LazySurfaceBoundary';
-import { publishTwoUpWidth, TWO_UP_SPLITTER_PX, twoUpPaneStyle } from './twoUpSeatLayout';
+import { publishTwoUpWidth, twoUpColumn, twoUpGrid } from './twoUpSeatLayout';
 import { TWO_UP_SEAT_COPY as COPY } from './twoUpSeatCopy';
 
 // `stage`: a failed load floats over the canvas in a notice of its own width, so the canvas keeps the whole stage.
@@ -37,25 +38,27 @@ function passFocusOn(): void {
   queueMicrotask(() => document.querySelector<HTMLElement>('[data-two-up-close], [data-surface-seat="stage"] button')?.focus());
 }
 
-/** Holds the pane's place at the pane's own width while its code loads, so the canvas moves once and the wait is in view. */
+/** Holds the second half's place while its code loads, so the canvas moves once and the wait is in view. */
 function TwoUpOpening() {
   const ref = useRef<HTMLElement | null>(null);
-  const share = useTwoUpStore((state) => state.share);
   useLayoutEffect(() => {
-    const { setOpening } = useTwoUpStore.getState();
+    const { setOpening, setSplit } = useTwoUpStore.getState();
     setOpening(true);
+    setSplit(true);
     const pane = ref.current;
     const unpublish = pane ? publishTwoUpWidth(pane) : undefined;
     return () => {
       setOpening(false);
+      setSplit(false);
       unpublish?.();
       if (pane?.contains(document.activeElement)) passFocusOn();
     };
   }, []);
   return (
     <>
-      <div aria-hidden="true" className="shrink-0 bg-panel" style={{ width: TWO_UP_SPLITTER_PX }} />
-      <section aria-label={COPY.name} className="flex min-h-0 shrink-0 flex-col bg-canvas" data-two-up-opening="true" ref={ref} style={twoUpPaneStyle(share)}>
+      <div aria-hidden="true" className="border-b border-hairline bg-panel" style={{ gridColumn: 1, gridRow: 1 }} />
+      <div aria-hidden="true" className="bg-panel" style={{ gridColumn: 2, gridRow: '1 / 3' }} />
+      <section aria-label={COPY.name} className="flex min-h-0 min-w-0 flex-col bg-canvas" data-two-up-opening="true" ref={ref} style={{ gridColumn: 3, gridRow: '1 / 3' }}>
         <header className="flex h-9 shrink-0 items-center border-b border-hairline bg-panel pl-3 pr-1">
           <span className="wait-quiet min-w-0 flex-1 truncate text-[12px] text-secondary">{COPY.opening}</span>
           <button aria-label={COPY.close} className={BUTTON_ICON} onClick={closeTwoUp} title={COPY.close} type="button"><X aria-hidden="true" className="h-4 w-4" /></button>
@@ -64,6 +67,28 @@ function TwoUpOpening() {
         <WaitLine className="border-b border-hairline bg-panel px-3 py-2" long={COPY.openingLong} status={COPY.opening} />
       </section>
     </>
+  );
+}
+
+/**
+ * The canvas, and in Two Up the second photo beside it. The canvas is one element in one place of the tree and only its
+ * grid column changes, so it never remounts. It comes last, so it covers its own photo's picture without a z-index of
+ * its own, which would hold its floating chrome under the panels.
+ */
+export function TwoUpStage({ children, seat }: { children: ReactNode; seat: ReactNode }) {
+  const split = useTwoUpStore((state) => state.split);
+  const share = useTwoUpStore((state) => state.share);
+  const canvasOnRight = useTwoUpStore((state) => state.canvasOnRight);
+  const frame = useHubOpenTransitionFrame();
+  const openId = useEditorStore((state) => state.document?.id);
+  // The canvas has changed sides and still holds the photo it left: the picture beneath shows until it has drawn.
+  const undrawn = split && frame?.beside === true && frame.documentId === openId;
+  return (
+    <div className={`min-h-0 min-w-0 flex-1 ${split ? 'grid' : 'flex'}`} style={split ? twoUpGrid(share) : undefined}>
+      {seat}
+      <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${undrawn ? 'opacity-0' : ''}`}
+        style={split ? { gridColumn: twoUpColumn(canvasOnRight), gridRow: 2 } : undefined}>{children}</div>
+    </div>
   );
 }
 

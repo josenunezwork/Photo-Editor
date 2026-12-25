@@ -275,6 +275,12 @@ export interface CanvasActions extends AutomationCanvasActions {
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
   /** Human-only local previews; absent from the closed automation command surface. */
   prepareAskSetPaging?: () => Promise<void>;
+  /** Two Up only: loads the second photo before it is asked for, when both fit in memory. */
+  loadDocumentTabAhead?: (tabId: string) => Promise<void>;
+  /** Keeps the text being typed on the photo, as a click elsewhere does, before a person goes to another photo. */
+  applyOpenText?: () => void;
+  /** The photo as the canvas shows it now, at screen resolution and in the same turn. Null when it cannot draw. */
+  copyShownPhoto?: () => HTMLCanvasElement | null;
   previewAskSetLook?: (document: Document, look: KeptAskLook, mode: AskSetMode) => Promise<AskSetPreview>;
   captureAskSetReference?: (document: Document) => Promise<AskSetReferenceStatistics>;
   sampleAskSetDocument?: (document: Document, maxEdge?: number) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array }>;
