@@ -4,6 +4,7 @@ import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativeP
 import { createBlankDocument, type Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { RedoCopyMissingError } from '@/state/graphicsMemoryNotice';
 import { proveCreativePartnerKeptLayerFromAreaV1 } from './creativePartnerKeptProof';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
@@ -109,6 +110,22 @@ it.each([[0, 'Area Copy'], [1, 'Lifted Area']] as const)('cut %i publishes one H
   useEditorStore.getState().redo();
   expect(f.resident.get(kept.layerId)).toEqual(expected.layer);
   expect(f.resident.get(f.base)).toEqual(expected.remaining ?? before);
+});
+
+it('keeps a lift when the graphics card has no room for the copy Redo needs: Undo works, and Redo says why it cannot', () => {
+  const f = setup(), before = f.resident.get(f.base)!.slice(), copy = f.bridge.copyLayerChecked;
+  f.bridge.copyLayerChecked = (from, to) => !to.startsWith('op-final') && copy(from, to);
+  const kept = commitLayerFromAreaKeepV1({ document: f.document, history: f.history, renderer: f.renderer, bridge: f.bridge as unknown as LayerResourceBridge,
+    graph: f.graph(1), mask: markAlpha(), cut: true, guard: guardFor(f) });
+  if (kept.code !== 'committed') throw new Error(kept.code);
+  useEditorStore.getState().undo();
+  const undone = useEditorStore.getState();
+  expect(undone.document).toBe(f.document);
+  expect(f.resident.get(f.base)).toEqual(before);
+  expect(() => undone.redo()).toThrow(RedoCopyMissingError);
+  expect(useEditorStore.getState().document).toBe(f.document);
+  expect(f.resident.get(f.base)).toEqual(before);
+  expect(f.resident.has(kept.layerId)).toBe(false);
 });
 
 it.each([0, 1] as const)('cut %i refuses without History when the installed layer does not match the mark, and leaves the photo layer as it was', cut => {
