@@ -153,7 +153,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
         const photo = readsPhoto
           ? await useEditorStore.getState().resourceBridge?.captureCompositeSampleAsync?.(Math.max(source.width, source.height), signal) : undefined;
         if (signal.aborted) return;
-        if (readsPhoto && !photo) { publish(token, decision, null); return; }
+        if (readsPhoto && photo?.width !== source.width) { publish(token, decision, null); return; }
         const worker = getSharedRefinementWorker();
         const onmessage = ({ data }: MessageEvent<RefinementWorkerResponse>) => {
           if (signal.aborted || data.requestId !== requestId) return;
