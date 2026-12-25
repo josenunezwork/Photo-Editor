@@ -1,17 +1,24 @@
 {
-  "base": "1fba2195a9bd2e960153e6c27a1be7e9b409cb593cb057337567cf4de3e7d760",
-  "result": "b6c1faadb95072b8fe2b9c667d66748ed3fd1f9c19382d7ec4f57d79b5141634",
+  "base": "f9a4f1a7e6eb411af4a63feb6d285681e9dcb62df7c2d5ed7e6d92f85c5c7d62",
+  "result": "bf6e630fd1970f35395c204fe5683fc11d53c22018fdfeb18bd4090fc9bbac8e",
   "declarations": [
     {
-      "lane": "mb-u5-docscut",
+      "lane": "mb-u5-fixsuggest",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
-        "src/lib/automation/core/modelOperationRanges.ts",
-        "src/lib/marketplace/qualification.ts",
-        "src/lib/segmentation/sam31Protocol.ts"
+        "src/lib/automation/generalImage/methodLocalCloserOutline.ts",
+        "src/lib/automation/generalImage/methodLocalPixels.ts",
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "src/lib/automation/generalImage/methodLocalSam.ts",
+        "src/lib/automation/project/jobs/projectMethodCandidate.ts",
+        "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
+        "src/lib/marketplace/outlineFromPhoto.ts",
+        "src/lib/segmentation/localObjectSubject.ts",
+        "src/lib/selection/photoSteps.ts",
+        "src/lib/selection/subjectBackgroundFill.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Comments only: each lost a pointer to a work order or diary page that left the repo. The syntax trees of the four files were compared with main, comments left out, and every leaf is equal, so no saved Look, limit or qualification can come out differently."
+      "kind": "identity-change",
+      "reason": "A photo whose quick outline keeps old background is outlined by the object model before it is held. With an outline that model drew, product in the backdrop's colour is not counted as backdrop where the photo has its edge at the outline, and is not opened as a gap where the model is sure of it, in the draft and in Keep. Photos the quick outline answers, and the count and picture for an outline drawn by colour, are unchanged."
     }
   ]
 }

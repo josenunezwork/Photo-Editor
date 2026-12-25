@@ -73,7 +73,7 @@ import { isPartialColorText, parseColorText } from '@/lib/color/colorText';
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
 import { layersASwatchColors } from '@/state/swatchLayers';
-import { carrySwatch, colorSelected, swatchHint, useMarkedInContentField } from '@/ui/panels/color/colorSelectedLayers';
+import { carrySwatch, pressSwatchOnLayers, swatchHint, useMarkedInContentField } from '@/ui/panels/color/swatchColoring';
 import { SavedColorName } from '@/ui/panels/color/SavedColorName';
 import { SampleColorActions } from '@/ui/panels/color/SampleColorActions';
 import { CapturedColorComparisonLauncher } from '@/ui/panels/color/CapturedColorComparisonLauncher';
@@ -221,7 +221,7 @@ function ColorPanelBody() {
   }), [actions, activeColorTarget, swatchLayers, wordsMarked]);
   // A swatch also colors the selected text and shapes; the color field, the sliders and the hex stay the paint's own.
   const pressSwatch = (color: string) => {
-    if (activeColorTarget === 'foreground') colorSelected(color, actions);
+    if (activeColorTarget === 'foreground') pressSwatchOnLayers(color, actions);
     setActiveColor(color);
   };
   const parsedHexDraft = parseColorText(hexDraft);

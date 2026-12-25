@@ -1,6 +1,7 @@
 import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { renderTextToPixels } from '@/lib/text/text';
+import type { ShapeLayerGrowth } from '@/lib/vector/shapeSourcePlan';
 import { renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
@@ -40,9 +41,10 @@ function runAll(steps: readonly LayerPixels[], way: 'redo' | 'undo', shown: Docu
 
 /**
  * Several texts and shapes changed in one History step, with the pixels of each. The store's own text and shape edits
- * make one step per layer. False, with nothing changed, when there is no memory for it.
+ * make one step per layer. `growth` is for a shape among them that needs a wider layer. False, with nothing changed,
+ * when there is no memory for it.
  */
-export function recolorTogether(label: string, before: Document, colored: ReadonlyMap<string, Layer>): boolean {
+export function recolorTogether(label: string, before: Document, colored: ReadonlyMap<string, Layer>, growth?: ShapeLayerGrowth | null): boolean {
   const store = useEditorStore;
   const { history, resourceBridge } = store.getState();
   const after: Document = { ...before, layers: before.layers.map(layer => colored.get(layer.id) ?? layer) };
@@ -65,20 +67,20 @@ export function recolorTogether(label: string, before: Document, colored: Readon
   });
   const pixelsOf = (layer: Layer, next: Layer): LayerPixels | null => {
     if (next.vector) {
-      const source = shapes.prepare({ layer, previousLayer: layer, next: next.vector });
+      const source = shapes.prepare({ layer, previousLayer: layer, next: next.vector, growth: growth?.layer.id === layer.id ? growth : null });
       return source && source !== 'refused' ? { redo: () => source.redo(before, after), undo: source.undo, retire: source.retire,
         bytes: source.memoryBytes, backupIds: source.backupIds ?? [] } : null;
     }
     const beforeId = createId('text-before');
     const source = createTextSourceHistory({
-      layer, beforeId, getState: store.getState, onCleanupFailure: () => undefined,
+      layer, beforeId, plannedLayer: next, getState: store.getState, onCleanupFailure: () => undefined,
       render: (drawn, width, height) => renderTextToPixels(drawn.text!, width, height),
       // Only a store without a canvas draws this way, and that one has left above.
       renderCurrent: () => undefined,
       admit: (keptBytes, _perPixel, workingBytes = 0) => admit(keptBytes, workingBytes),
     });
     return { redo: shown => source.redo(shown, after), undo: shown => source.undo(before, shown), retire: source.retire,
-      bytes: source.memoryBytes ?? 0, backupIds: [beforeId] };
+      bytes: source.memoryBytes ?? 0, backupIds: source.usesGpuBackup ? [beforeId] : [] };
   };
 
   const done: LayerPixels[] = [];

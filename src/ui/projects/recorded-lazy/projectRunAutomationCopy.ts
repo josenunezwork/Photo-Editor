@@ -17,7 +17,7 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   openInEditor: 'Open in Editor',
   /** Why a chosen automation can't run on a whole project, known from its steps before any photo is read. */
   refused: Object.freeze({
-    'resizes-canvas': 'Changes the canvas size, which needs the editor.',
+    'resizes-canvas': 'Sets the size before a crop, or twice.',
     'needs-the-editor': 'Has a step that needs the editor.',
     'cannot-repeat': "Has a step that can't repeat on other photos.",
     'nothing-to-do': 'No step changes a photo.',

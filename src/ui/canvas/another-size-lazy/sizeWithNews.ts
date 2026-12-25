@@ -183,7 +183,7 @@ export function sizeWithNews(giver: SizeInHand, receiver: SizeInHand, news: read
     change.parts.add(item.part);
     told.set(item.to.id, change);
   }
-  const gone = new Set(news.flatMap((item) => (item.kind === 'gone' ? [item.to.id] : [])));
+  const goes = new Map(news.flatMap((item) => (item.kind === 'gone' ? [[item.key, item.to] as const] : []))), gone = new Set([...goes.values()].map(({ id }) => id));
   const canvases = Math.sqrt(mine.width * mine.height / (his.width * his.height));
 
   let lutAssets = mine.lutAssets;
@@ -289,7 +289,7 @@ export function sizeWithNews(giver: SizeInHand, receiver: SizeInHand, news: read
   layers = layers.map((layer) => (stillThere(layer.parentId) === layer.parentId ? layer : { ...layer, parentId: stillThere(layer.parentId) }));
 
   const fresh = news.flatMap((item) => (item.kind === 'new' ? [item.from] : []));
-  const seats = seatsForNew(fresh, giver, laid, layers, idHere, mine);
+  const seats = seatsForNew(fresh, giver, laid, layers, goes, idHere, mine);
   const isNew = new Set(fresh.map(({ id }) => id));
   const moves = (from: Layer) => { const id = isNew.has(from.id) ? undefined : idHere.get(layerKey(giver.link, from.id)); return id !== undefined && [...told.values()].some((change) => change.from === from && change.parts.has('group')); };
   // A group goes first, so that what belongs in it finds it.
@@ -325,18 +325,22 @@ export function sizeWithNews(giver: SizeInHand, receiver: SizeInHand, news: read
 
 /**
  * Where new things go: where the rule puts them, or on the same plate, and if something stands there now, in the nearest
- * free room, smaller if need be. What belongs together, such as the words on a badge, stays together.
+ * free room, smaller if need be. What belongs together, such as the words on a badge, stays together. One that comes for a
+ * layer that `goes`, such as words for the picture made of them, stands where that one stood.
  */
-function seatsForNew(fresh: readonly Layer[], giver: SizeInHand, laid: LaidOut | null, here: readonly Layer[], idHere: ReadonlyMap<string, string>, canvas: FrameSize): Map<string, LayerSetMap> {
+function seatsForNew(fresh: readonly Layer[], giver: SizeInHand, laid: LaidOut | null, here: readonly Layer[], goes: ReadonlyMap<string, Layer>, idHere: ReadonlyMap<string, string>, canvas: FrameSize): Map<string, LayerSetMap> {
   const seats = new Map<string, LayerSetMap>();
-  const sets = new Map<LayerSetMap, Layer[]>();
+  const sets = new Map<LayerSetMap, Layer[]>(), taken: ContentBox[] = [];
   for (const layer of fresh) {
-    const map = laid?.plan.maps.get(layer.id);
-    if (map) sets.set(map, [...sets.get(map) ?? [], layer]);
+    const map = laid?.plan.maps.get(layer.id), old = goes.get(layerKey(giver.link, layer.id)), box = laid?.boxOf(layer);
+    if (map && old && box && stands(old)) {
+      const was = layerContentBounds(old), scale = Math.min(was.w / box.w, was.h / box.h), align = (layer.text ?? old.text)?.align;
+      seats.set(layer.id, evenMap(scale, was.x + (was.w - box.w * scale) * (align === 'center' ? 0.5 : align === 'right' ? 1 : 0) - box.x * scale, was.y - box.y * scale));
+      taken.push(was);
+    } else if (map) sets.set(map, [...sets.get(map) ?? [], layer]);
   }
   const twins = new Map(giver.document.layers.map((layer) => [idHere.get(layerKey(giver.link, layer.id)), layer]));
   const short = Math.min(canvas.width, canvas.height), air = 0.02 * short;
-  const taken: ContentBox[] = [];
   for (const [rule, members] of sets) {
     const own = unionBox(members.flatMap((layer) => (stands(layer) ? laid!.boxOf(layer) ?? [] : [])));
     const put = (map: LayerSetMap) => { for (const { id } of members) seats.set(id, map); if (own) taken.push(mapped(own, map)); };

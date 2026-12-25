@@ -192,6 +192,8 @@ export type PromptSourceReader = (maxEdge: number) => Promise<PromptFrame | null
 
 const shapeKey = (shape: ArrayLike<number>) => Array.from(shape).join('x');
 const DEFAULT_IDLE_MS = 3 * 60_000;
+/** Decodes in one turn of {@link PromptSegmentationRuntime.decodeMany}: about 30 ms, the longest a click waits for it. */
+const MANY_POINTS_TURN = 5;
 /** Window embeddings kept beside the photo's own; a third window evicts the oldest. */
 export const PROMPT_ZOOM_RESIDENT_MAX = 2;
 
@@ -524,6 +526,34 @@ export class PromptSegmentationRuntime {
       const alpha = snapMaskEdge(merged, source.rgba, width, height);
       return { width, height, alpha, tiles: tiles.length, accepted: answers.length, refineMs: this.now() - started };
     });
+  }
+
+  /** The encoded photo's own pixels, for the look for its things; throws when `sampleKey` is not resident. */
+  residentFrame(sampleKey: string): PromptFrame {
+    const resident = this.resident?.sampleKey === sampleKey ? this.resident : null;
+    const frame = resident?.pendingSource ?? resident?.source;
+    if (!frame) throw new PromptSegmentationUnavailableError('not-encoded');
+    return frame;
+  }
+
+  /**
+   * The three raw outlines at each of many points (in the pixels of a `width` x `height` photo), handed to `read` one
+   * point after another. Every {@link MANY_POINTS_TURN} points are a turn of their own in the queue, so a click made
+   * meanwhile is answered next and not after all of them.
+   */
+  async decodeMany(sampleKey: string, points: readonly PromptPoint[], width: number, height: number, read: (index: number, logits: Float32Array, iou: Float32Array) => void, signal?: AbortSignal): Promise<void> {
+    for (let from = 0; from < points.length; from += MANY_POINTS_TURN) {
+      await this.enqueue(async () => {
+        signal?.throwIfAborted();
+        const resident = this.resident;
+        if (!resident || resident.sampleKey !== sampleKey || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
+        const state = await this.ready(signal);
+        for (let i = from; i < Math.min(points.length, from + MANY_POINTS_TURN); i++) {
+          const { logits, iou } = await this.runDecoder(state, resident, this.math.sparsePrompt(state.constants, [points[i]!], width, height), signal);
+          read(i, logits, iou);
+        }
+      });
+    }
   }
 
   /** Drops the resident photo (new document, closed photo). */

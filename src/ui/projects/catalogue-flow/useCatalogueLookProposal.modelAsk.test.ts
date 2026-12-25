@@ -18,7 +18,7 @@ vi.mock('./useProjectLookAuthoring', () => ({
   readSource: vi.fn(),
   useProjectLookAuthoring: ({ onLookSaved }: { onLookSaved: (saved: object) => void }) => ({
     version: mocks.version, trials: [], samples: [], previousTrials: [], trialProgress: null, failedSuggestedTrials: [],
-    projectPhotoIds: ['a', 'b'], settings: {}, remaining: [], allAccepted: true, proof: {}, saving: false,
+    projectPhotoIds: ['a', 'b'], settings: {}, remaining: [], allAccepted: true, proof: {}, saving: false, trialNeed: { photos: 0 },
     acceptSamples: async () => undefined, save: async () => { mocks.save(); onLookSaved({ look: 'saved' }); },
   }),
 }));

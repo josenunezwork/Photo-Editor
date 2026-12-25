@@ -21,6 +21,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodBrandMarks.ts',
   'src/lib/automation/generalImage/methodLookPresentation.ts',
   'src/lib/automation/generalImage/methodLocalSam.ts',
+  'src/lib/automation/generalImage/methodLocalCloserOutline.ts',
   'src/lib/automation/generalImage/methodLocalPrintedPanel.ts',
   'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts',
   'src/lib/automation/generalImage/sceneModelTypes.ts',
@@ -178,6 +179,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/selection/subjectMattePreparation.ts',
   'src/lib/selection/contactShadowRoi.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
+  'src/lib/selection/photoSteps.ts',
   'src/lib/selection/keptShadowTears.ts',
   'src/lib/selection/backdropPatchShapes.ts',
   'src/lib/selection/areaAverage.ts',
@@ -292,10 +294,10 @@ const SPLIT_BASELINE_DIGEST = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d
  */
 const SAME_LOOK_CODE_DIGESTS = ['68db006600507d1f11cd82c89d893e5d1a01aa1ac1dd419b539dc8e1b2f73785'] as const;
 // Written only by `scripts/methodLocalDigest/cli.ts --settle`; scripts/methodLocalDigest/codeParts.ts says what each covers.
-const LOCAL_METHOD_LOOK_DIGEST: string = 'e678283a09e15315d9630e7cb508f7a60002a46cc5746cfcefd0701f82172dca';
-const LOCAL_METHOD_TONE_DIGEST: string = '17e2b30e21004f5ab0f6e29e188b108c91e808cccdac4bbd70adcd013e80827f';
+const LOCAL_METHOD_LOOK_DIGEST: string = 'f1114c9bf230e59391e88bbab567e709680f4eeaa44ee0eb24317ddc6339711d';
+const LOCAL_METHOD_TONE_DIGEST: string = '151ea1b8b2240917a53722b4358068bbdbed1210d2978decc417f7af8ab25d21';
 /** For what is stored per photo file (prepared photos, result basis): the code any Look binds. */
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = '17e2b30e21004f5ab0f6e29e188b108c91e808cccdac4bbd70adcd013e80827f';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = '151ea1b8b2240917a53722b4358068bbdbed1210d2978decc417f7af8ab25d21';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';
