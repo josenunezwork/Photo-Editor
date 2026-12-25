@@ -160,6 +160,7 @@ import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { returningTabView } from './returningTabView';
+import { twoUpArrival, type TwoUpArrival } from '@/state/twoUpStore';
 import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
@@ -1427,22 +1428,34 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const { residentTabBytes } = await import('./documentTabPaging');
     commitDocumentTabState(documentTabsRef.current.map(tab => ({ ...tab, memoryBytes: residentTabBytes(renderer, tab) })));
   }, [commitDocumentTabState, compositorRef, documentTabsRef]);
-  const prepareAskSetPaging = useCallback(async (resourceVisitOwned = false) => {
+  const prepareAskSetPaging = useCallback(async (resourceVisitOwned = false, keepLoadedId?: string) => {
     const renderer = compositorRef.current;
     if (!renderer) return;
-    const { pageInactiveDocument, acquireDocumentResourceVisit } = await import('./documentTabPaging');
+    const { pageOtherDocuments, acquireDocumentResourceVisit } = await import('./documentTabPaging');
     const release = resourceVisitOwned ? undefined : await acquireDocumentResourceVisit(renderer);
     try {
       if (!resourceVisitOwned && (tabTransitionRef.current || useEditorStore.getState().automationDocumentIsolationActive)) throw new Error('Photo paging waits for the document change.');
-      for (const tab of documentTabsRef.current) {
-        if (tab.session?.document) {
-          try { await pageInactiveDocument(renderer, tab.session.document); }
-          catch { /* Failed scratch writes retain their textures; the next resource visit retries them. */ }
-        }
-      }
+      await pageOtherDocuments(renderer, documentTabsRef.current, keepLoadedId);
       await refreshPagedTabBytes();
     } finally { release?.(); }
   }, [compositorRef, documentTabsRef, refreshPagedTabBytes, tabTransitionRef]);
+
+  // Two Up: the pointer is over the second photo, so a click there is likely. Loading it now makes that click quick.
+  const loadDocumentTabAhead = useCallback(async (tabId: string) => {
+    const renderer = compositorRef.current;
+    const tabOf = (id: string) => documentTabsRef.current.find((tab) => tab.id === id);
+    const mayLoad = () => !tabTransitionRef.current && !useEditorStore.getState().automationDocumentIsolationActive && !sourceDocumentEditIsActive()
+      && activeDocumentTabIdRef.current !== tabId && twoUpArrival(tabId) !== null;
+    if (!renderer || !mayLoad()) return;
+    const { acquireDocumentResourceVisit, loadDocumentAhead, photosFitTogether } = await import('./documentTabPaging');
+    const release = await acquireDocumentResourceVisit(renderer);
+    try {
+      const [open, ahead] = [tabOf(activeDocumentTabIdRef.current), tabOf(tabId)];
+      if (!mayLoad() || compositorRef.current !== renderer || !open || !ahead?.session?.document || !photosFitTogether(open, ahead)) return;
+      await loadDocumentAhead(renderer, ahead.session.document);
+      await refreshPagedTabBytes();
+    } catch { /* The switch itself loads it again, and says so if it cannot. */ } finally { release(); }
+  }, [activeDocumentTabIdRef, compositorRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, tabTransitionRef]);
 
   const hydratePagedDocument = useCallback(async (document: EditorDocument) => {
     const renderer = compositorRef.current;
@@ -1456,13 +1469,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     finally { await refreshPagedTabBytes(); }
   }, [compositorRef, refreshPagedTabBytes, showToast]);
 
-  const pageSourceForTransition = useCallback(async (tab: DocumentTabSession) => {
+  const pageSourceForTransition = useCallback(async (tab: DocumentTabSession, keepLoaded = false) => {
     const renderer = compositorRef.current;
     const session = tab.session;
     if (!renderer || !session?.document) return;
     const source = session.document;
     await awaitPendingFullResolutionUpgrade(source.id);
-    const { pageTransitionDocument, captureDocumentTabPreview } = await import('./documentTabPaging');
+    const { pageTransitionDocument, captureDocumentTabPreview, keepLeftDocumentLoaded } = await import('./documentTabPaging');
     let preview = tab.preview;
     let previewRevision = tab.previewRevision;
     try {
@@ -1470,6 +1483,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       previewRevision = source.revision;
     } catch { /* Display-only encoding cannot block preserving the full-size photo. */ }
     commitDocumentTabState(documentTabsRef.current.map(candidate => candidate.id === tab.id ? { ...candidate, preview, ...(previewRevision !== undefined ? { previewRevision } : {}) } : candidate));
+    if (keepLoaded) {
+      keepLeftDocumentLoaded(renderer, source);
+      return;
+    }
     await pageTransitionDocument(renderer, source, session.history, () => tabTransitionRef.current
       && useEditorStore.getState().document === source);
     await refreshPagedTabBytes();
@@ -1554,6 +1571,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const restoreLiveDocumentTab = useCallback((
     tab: DocumentTabSession,
     transitionToken?: DocumentTransitionToken,
+    beside: TwoUpArrival | null = null,
   ) => {
     if (!tab.session) {
       setDocument(null, { transitionToken });
@@ -1562,7 +1580,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
     useEditorStore.getState().restoreDocumentSession(tab.session, undefined, transitionToken);
     const { viewport, viewportFollowsCanvas } = tab.session;
-    if (viewportFollowsCanvas) {
+    // From the second half of Two Up a photo comes over as it stood there, not as this tab was last left.
+    if (beside?.kind === 'view') useEditorStore.getState().setViewport(beside.viewport);
+    else if (viewportFollowsCanvas || beside?.kind === 'fit') {
       if (hasMeasuredCanvas(useEditorStore.getState().canvasSize)) useEditorStore.getState().fitToWindow();
     } else {
       const { panX, panY } = returningTabView(tab.session);
@@ -2376,18 +2396,23 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         } }));
         const captured = captureLiveDocumentTab(currentTabId);
         const arriving = targetTab.session?.document;
+        const isBeside = arriving !== undefined && arriving !== null && twoUpArrival(targetTabId) !== null;
+        const keepLoaded = isBeside && compositorRef.current !== null && (await import('./documentTabPaging')).photosFitTogether(captured, targetTab);
         // A picture older than the photo's last change would show the old version first, then the new one.
-        if (targetTab.preview && arriving && (targetTab.previewRevision ?? arriving.revision) === arriving.revision) {
+        if (isBeside) setHubOpenTransitionFrame({ src: '', width: arriving.width, height: arriving.height, documentId: arriving.id, beside: true });
+        else if (targetTab.preview && arriving && (targetTab.previewRevision ?? arriving.revision) === arriving.revision) {
           setHubOpenTransitionFrame({ src: targetTab.preview, width: arriving.width, height: arriving.height,
             viewport: returningTabView(targetTab.session!), documentId: arriving.id });
         }
-        await pageSourceForTransition(captured);
+        await pageSourceForTransition(captured, keepLoaded);
         if (targetTab.session?.document) await hydratePagedDocument(targetTab.session.document);
         const latestTargetTab = capturedLosses.tab(targetTab);
+        // Read last: the second photo can still be moved while this one is on its way.
+        const besideView = isBeside ? twoUpArrival(targetTabId) : null;
         commitDocumentTabState(capturedLosses.tabs(documentTabsRef.current), targetTabId);
-        restoreLiveDocumentTab(latestTargetTab, transitionToken);
+        restoreLiveDocumentTab(latestTargetTab, transitionToken, besideView);
         syncLiveDocumentTab(targetTabId);
-        await prepareAskSetPaging(true);
+        await prepareAskSetPaging(true, keepLoaded ? captured.session?.document?.id : undefined);
         // Observation follows the native publication, never a fulfilled void promise.
         if (observer) try {
           const state = useEditorStore.getState();
@@ -3977,6 +4002,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
   return {
     prepareAskSetPaging,
+    loadDocumentTabAhead,
     refreshPagedTabBytes,
     captureLiveDocumentTab,
     closeDocumentTab,

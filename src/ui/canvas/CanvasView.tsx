@@ -4802,6 +4802,7 @@ export function CanvasView() {
     setLoadedDocument,
     switchDocumentTab,
     prepareAskSetPaging,
+    loadDocumentTabAhead,
     refreshPagedTabBytes,
     syncLiveDocumentTab,
     withRevertedDocumentState,
@@ -4866,6 +4867,9 @@ export function CanvasView() {
       if (!captureStillAllowed()) return refused();
       const active = useEditorStore.getState().document;
       if (active) await paging.hydrateDocumentResources(compositor, active);
+      if (!captureStillAllowed()) return refused();
+      // The checkpoint has room for one photo. The other one of Two Up is safe in the page store, as every tab at rest is.
+      await paging.pageOtherDocuments(compositor, documentTabsRef.current);
       if (!captureStillAllowed()) return refused();
       syncLiveDocumentTab(activeDocumentTabIdRef.current);
 
@@ -7837,6 +7841,21 @@ export function CanvasView() {
       publishCreativeStudioSelection,
       releaseCreativeStudioReview,
       prepareAskSetPaging,
+      loadDocumentTabAhead,
+      applyOpenText: () => { if (inlineTextEditRef.current) commitInlineTextEdit(); },
+      copyShownPhoto: () => {
+        const canvas = canvasRef.current;
+        if (!canvas || !compositorRef.current || compositorRef.current.isContextLost() || !renderNowRef.current) return null;
+        // The drawing buffer is empty once a frame has been shown, so draw and copy in one turn.
+        dirtyRef.current = true;
+        renderNowRef.current(performance.now());
+        if (dirtyRef.current) return null;
+        const copy = window.document.createElement('canvas');
+        copy.width = canvas.width;
+        copy.height = canvas.height;
+        copy.getContext('2d')?.drawImage(canvas, 0, 0);
+        return copy;
+      },
       previewAskSetLook: async (document, look, mode) => {
         const renderer = compositorRef.current;
         if (!renderer) throw new Error('Renderer unavailable');
@@ -8611,7 +8630,7 @@ export function CanvasView() {
         key={`webgl-canvas-${canvasGeneration.toString()}`}
         ref={canvasRef}
       />
-      {!hubOpen && document && hubOpenTransitionFrame ? <ArrivingPhoto document={document} frame={hubOpenTransitionFrame} viewport={viewport} /> : null}
+      {!hubOpen && document && hubOpenTransitionFrame && !hubOpenTransitionFrame.beside ? <ArrivingPhoto document={document} frame={hubOpenTransitionFrame} viewport={viewport} /> : null}
       {historyScrubPreview ? (
         <img
           alt=""
