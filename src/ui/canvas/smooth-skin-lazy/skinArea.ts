@@ -15,6 +15,8 @@ const DARKER = 26, LIGHTER = 46, REDDER = 26, PALER = 15, YELLOWER = 17;
 const TURN = 4.5, LIP_CORE = 9.5, CORE_SHARE = 0.1, CLOSE_BY = 0.13;
 /** Skin in shade is as strong in colour as the skin in light or stronger; brows, lashes and hair are weaker. So shade may be this much darker again. */
 const SHADE = 1;
+/** Skin darker than this counts as dark for that, wholly so a little further down. */
+const DEEP = 46;
 /** Those distances are for skin this light; on darker or shaded skin a brow or a lip differs by less, in proportion. */
 const LIGHT = 62;
 /** What did not pass still counts this much, so a place where nothing did is compared with itself. */
@@ -88,8 +90,11 @@ export function refineSkin({ data, height, width }: SkinPhoto, found: Uint8Array
       const light = lab[0][i]! - l[i]!, red = lab[1][i]! - a[i]!, yellow = lab[2][i]! - b[i]!;
       darker[i] = -light;
       const near = Math.min(1, Math.max(0.3, l[i]! / LIGHT));
-      const strength = Math.hypot(lab[1][i]! - 128, lab[2][i]! - 128) / Math.max(1, Math.hypot(a[i]! - 128, b[i]! - 128));
-      const dark = DARKER * (1 + SHADE * Math.min(1, Math.max(0, (strength - 0.85) / 0.25)));
+      // Lab's own colour weakens towards black, so on dark skin the shade is held to less of it.
+      const deep = Math.min(1, Math.max(0, (DEEP - l[i]!) / 12));
+      const fade = Math.min(1, (lab[0][i]! + 16) / (l[i]! + 16)) ** (deep / 2);
+      const strength = Math.hypot(lab[1][i]! - 128, lab[2][i]! - 128) / Math.max(1, Math.hypot(a[i]! - 128, b[i]! - 128)) / fade;
+      const dark = DARKER * (1 + SHADE * Math.min(1, Math.max(0, (strength - 0.85 - deep * 0.1) / (0.25 - deep * 0.1))));
       const far = Math.hypot(light < 0 ? light / dark : light / LIGHTER, red > 0 ? red / REDDER : red / PALER, yellow / YELLOWER) / near;
       const turn = lipTurn(lab[1][i]!, lab[2][i]!, nearA[i]!, nearB[i]!) / near;
       darker[i]! /= near;
@@ -175,12 +180,6 @@ export function cutPart({ data, width }: SkinPhoto, part: PhotoPart): SkinPhoto 
     out.set(data.subarray(from, from + part.width * 4), y * part.width * 4);
   }
   return { width: part.width, height: part.height, data: out };
-}
-
-export function cutMask(mask: Uint8Array, width: number, part: PhotoPart): Uint8Array {
-  const out = new Uint8Array(part.width * part.height);
-  for (let y = 0; y < part.height; y += 1) out.set(mask.subarray((part.y + y) * width + part.x, (part.y + y) * width + part.x + part.width), y * part.width);
-  return out;
 }
 
 export function enlarge(plane: Float32Array, width: number, height: number, toWidth: number, toHeight: number): Float32Array {
