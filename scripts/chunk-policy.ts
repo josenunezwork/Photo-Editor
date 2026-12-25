@@ -326,6 +326,7 @@ const START_UP_SHARED_SOURCE_PATHS = [
 /** Mend Cut-Out works on what the subject finder found, so it is stored with it and not in every install. */
 const CUTOUT_MEND_SOURCE_PATHS = [
   'src/tools/paint/cutoutMend.ts',
+  'src/tools/paint/cutoutMendEdge.ts',
   'src/ui/canvas/segmentation-lazy/CutoutMendPanel.tsx',
   'src/ui/canvas/segmentation-lazy/cutoutMendCopy.ts',
 ] as const;
