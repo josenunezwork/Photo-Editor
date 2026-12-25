@@ -185,7 +185,9 @@ export async function runProjectShopReady(project: LibraryProject, refs: readonl
   };
   const save = async (ref: LibraryDocumentRef, photo: PhotoToSave, fileDigest: string | null) => {
     try {
-      const result = await withProjectPhotoWrite(project.id, ref.id, () => keep(project, ref, photo, fileDigest, ends));
+      const result = await withProjectPhotoWrite(project.id, ref.id, async () => (
+        // The write lock refuses other tabs only; this tab may have opened the photo since it was found.
+        isProjectPhotoOpenInThisTab(project.id, ref.id) ? 'editor-busy' as const : keep(project, ref, photo, fileDigest, ends)));
       if (typeof result === 'string') throw new HeldBack(COPY.reasons.open);
       kept.push(result);
       made.push({ id: ref.id, title: ref.title, before: result.before.thumbnail, after: result.thumbnail });
