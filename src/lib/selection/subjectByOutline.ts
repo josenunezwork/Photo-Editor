@@ -2,7 +2,7 @@
 // there, and a difference in brightness is as often shade. What is left is the outline: a product's is sharp, however
 // faint, and a shadow's is soft. A place is product when nearly every way out of it meets such an edge.
 
-import { withoutPatternedWall } from './subjectAcrossSurfaces';
+import { squareMost, withoutPatternedWall } from './subjectAcrossSurfaces';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
@@ -179,4 +179,42 @@ function outlined(lines: Float32Array, rgb: Float32Array, w: number, h: number):
   if (onEdge < LEAST_ON_EDGE) return null;
   openHandles(seed, edge, rgb, w, n, largest.length, Math.round(Math.max(w, h) * HANDLE));
   return { width: w, height: h, seed, onEdge };
+}
+
+/** Thinnest piece that is taken over from an outline, as a share of the photo: a thinner one is the two edges lying apart. */
+const LEAST_THICK = 0.012;
+/** Share of the product that the old answer may have beside it, print that sticks out say; with more it holds shade, and the outline alone is better. */
+const MOST_BESIDE = 0.025;
+/** Side the pieces are looked for at. */
+const JOIN_SIDE = 750;
+
+/**
+ * An answer whose edge is sharp but that lacks whole pieces of the product, together with those pieces from `outlined`.
+ * Loose bits of `mask` outside the product, a mark in a corner say, go. All are 0 to 255 at the photo's size.
+ */
+export function joinOutlined(mask: Uint8Array, outlined: Uint8Array, width: number, height: number): Uint8Array {
+  const scale = Math.min(1, JOIN_SIDE / Math.max(width, height)), w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale)), n = w * h;
+  const old = new Uint8Array(n), whole = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const x = i % w, from = Math.floor(((i - x) / w + 0.5) * height / h) * width + Math.floor((x + 0.5) * width / w);
+    old[i] = Number(mask[from]! >= 128); whole[i] = Number(outlined[from]! >= 128);
+  }
+  const thick = Math.max(2, Math.round(Math.max(w, h) * LEAST_THICK / 2)), lacks = whole.map((v, i) => Number(v && !old[i]));
+  // Grown a little further than it was shrunk, so that no seam is left between a piece and the old edge.
+  const added = squareMost(squareMost(lacks, w, h, thick, 0), w, h, thick + 2, 1), kept = new Uint8Array(n);
+  let beside = 0;
+  for (const cells of pieces(i => old[i]! > 0, n, w)) {
+    let inside = 0;
+    for (const i of cells) inside += whole[i]!;
+    if (inside * 2 >= cells.length) { beside += cells.length - inside; for (const i of cells) kept[i] = 1; }
+  }
+  if (beside > whole.reduce((sum, v) => sum + v, 0) * MOST_BESIDE) return outlined;
+  // Slivers shut in between a piece and the old edge.
+  for (const cells of pieces(i => !kept[i] && !added[i], n, w)) if (cells.every(i => whole[i])) for (const i of cells) added[i] = 1;
+  const near = squareMost(kept, w, h, 2, 1), grown = squareMost(added, w, h, 1, 1), out = new Uint8Array(mask.length);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x, at = Math.min(h - 1, Math.floor((y + 0.5) * h / height)) * w + Math.min(w - 1, Math.floor((x + 0.5) * w / width));
+    out[i] = Math.max(near[at] ? mask[i]! : 0, grown[at] ? outlined[i]! : 0);
+  }
+  return out;
 }

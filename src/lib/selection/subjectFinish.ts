@@ -1,5 +1,5 @@
 import { findSubjectAcrossSurfaces } from './subjectAcrossSurfaces';
-import { findSubjectByOutline } from './subjectByOutline';
+import { findSubjectByOutline, joinOutlined } from './subjectByOutline';
 import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
 import { fitSubjectOutline } from './subjectOutline';
 
@@ -28,15 +28,33 @@ const SURE_EXPLAINED = 0.98, SURE_ON_EDGE = 0.97;
 const FAINT_EDGE = 4;
 /** Share of a product found by its outline that an earlier answer must lack to be replaced, and most of it that may lie outside. */
 const OUTLINE_ADDS = 0.06, OUTLINE_DROPS = 0.12;
+/** The same for an answer the finder is sure of: only a white plate with little more than its rim found gives way. */
+const SURE_ADDS = 0.2, SURE_DROPS = 0.03;
 
-/** Whether the product in `seed` holds a real piece that `mask` lacks, and nearly all that `mask` has. */
-function addsTo(mask: Uint8Array, width: number, height: number, seed: Uint8Array, w: number, h: number): boolean {
+/** Most of either side of the photo that the line where a wall meets a table takes, and most of the product that may be missing when such a line is dropped. */
+const LINE = 0.03, LINE_LACKS = 0.02;
+
+/** Whether `mask` runs off both sides of the photo as a thin line, and not off its top or foot: the line where a wall meets a table. */
+function holdsTableLine(mask: Uint8Array, width: number, height: number): boolean {
+  for (let x = 0; x < width; x += 1) if (mask[x]! >= 128 || mask[(height - 1) * width + x]! >= 128) return false;
+  // Thin a good way in as well: a product's own foot near the side is not.
+  for (const share of [0.01, 0.02, 0.03, 0.04, 0.05, 0.06]) for (const x of [Math.round(width * share), width - 1 - Math.round(width * share)]) {
+    let on = 0;
+    for (let y = 0; y < height; y += 1) if (mask[y * width + x]! >= 128) on += 1;
+    if (!on || on > height * LINE) return false;
+  }
+  return true;
+}
+
+/** Whether the product in `seed` holds a real piece that `mask` lacks, and nearly all that `mask` has; or, where `mask` holds a table's line, nearly all of the product is in it. */
+function betters(mask: Uint8Array, width: number, height: number, seed: Uint8Array, w: number, h: number, sure: boolean): boolean {
   let area = 0, missing = 0, extra = 0;
   for (let i = 0; i < w * h; i += 1) {
     const x = i % w, on = mask[Math.floor(((i - x) / w + 0.5) * height / h) * width + Math.floor((x + 0.5) * width / w)]! >= 128;
     if (seed[i]) { area += 1; if (!on) missing += 1; } else if (on) extra += 1;
   }
-  return missing >= area * OUTLINE_ADDS && extra <= area * OUTLINE_DROPS;
+  if (missing >= area * (sure ? SURE_ADDS : OUTLINE_ADDS) && extra <= area * (sure ? SURE_DROPS : OUTLINE_DROPS)) return true;
+  return missing <= area * LINE_LACKS && holdsTableLine(mask, width, height);
 }
 
 /**
@@ -63,12 +81,12 @@ export async function finishFoundSubject(
       if (alpha?.length === width * height) result = { alpha, unsure: whole.notched || whole.explained < SURE_EXPLAINED || whole.onEdge < SURE_ON_EDGE };
     }
   }
-  // White on white: neither colour nor contrast tells the product there, its faint sharp outline does. Always worth a look.
-  if (result === found && (!found || found.unsure)) {
+  // White on white: neither colour nor contrast tells the product there, its faint sharp outline does. Always said to be worth a look.
+  if (result === found) {
     const outline = findSubjectByOutline(small);
-    if (outline && (!found || addsTo(found.alpha, width, height, outline.seed, outline.width, outline.height))) {
+    if (outline && (!found || betters(found.alpha, width, height, outline.seed, outline.width, outline.height, !found.unsure))) {
       const alpha = await atFullSize(outline.seed, outline.width, outline.height, FAINT_EDGE);
-      if (alpha?.length === width * height) result = { alpha, unsure: true };
+      if (alpha?.length === width * height) result = { alpha: found?.byContrast === false && !holdsTableLine(found.alpha, width, height) ? joinOutlined(found.alpha, alpha, width, height) : alpha, unsure: true };
     }
   }
   if (!result) return null;

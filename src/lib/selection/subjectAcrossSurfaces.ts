@@ -214,7 +214,7 @@ function throughHandles(seed: Uint8Array, unlike: Float32Array, change: (i: numb
 }
 
 /** Grows (`value` 1) or shrinks (`value` 0) `plane` by a square of half width `radius`. */
-function squareMost(plane: Uint8Array, w: number, h: number, radius: number, value: 0 | 1): Uint8Array {
+export function squareMost(plane: Uint8Array, w: number, h: number, radius: number, value: 0 | 1): Uint8Array {
   let from = plane;
   for (const [step, length, next, lines] of [[1, w, w, h], [w, h, 1, w]] as const) {
     const to = from.slice();
