@@ -1,4 +1,5 @@
 import { onePhotoRemovalConsequence, photoRemovalConsequence } from './projectDeleteCopy';
+import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryDocumentSource, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
@@ -25,7 +26,7 @@ export const PROJECT_DETAIL_COPY = {
   addCurrentLabel: (title: string): string => `Add “${title}”`,
   /** An empty project's page: the empty box is the drop target, so it says so first. */
   emptyDropTitle: 'Drop photos or a folder here',
-  emptyDropBody: 'Add 3 or more and GIMPshop suggests one look for all of them. Your files stay where they are.',
+  emptyDropBody: `Add 3 or more and ${APP_SHORT_NAME} suggests one look for all of them. Your files stay where they are.`,
   /** While files hover the page: which project the drop adds to. */
   dropToAdd: (name: string) => `Drop to add to ${name}`,
   /** The header menu holding Add Photos… and Add Folder… once a project has photos. */
@@ -87,7 +88,7 @@ export const PROJECT_DETAIL_COPY = {
   get archivePartialRequested(): string {
     return savesGoStraightToDownloads()
       ? 'Backup saved to Downloads.'
-      : 'Sent the backup to your browser downloads. Check it arrived before asking for another copy; GIMPshop Web cannot confirm it saved.';
+      : `Sent the backup to your browser downloads. Check it arrived before asking for another copy; ${APP_NAME} cannot confirm it saved.`;
   },
   get archivePartialFailed(): string {
     return savesGoStraightToDownloads() ? 'Couldn’t save the backup to Downloads. Try again.' : 'Couldn’t request the browser download. Try again.';
@@ -109,7 +110,7 @@ export const PROJECT_DETAIL_COPY = {
   openLinkedFileMissing: 'The original file is no longer where this photo was added from. Put it back there, then try again.',
   openLinkedPermissionDenied: 'Permission to read the linked file was denied. Click Try Again and grant access to open it.',
   openLinkedPanelPermissionDenied: 'Permission to read the linked file was denied. Open it again and grant access.',
-  openLinkedFolderAccessLost: 'GIMPshop Web can no longer read the folder this photo was added from. If the folder was moved or renamed, put it back, then try again.',
+  openLinkedFolderAccessLost: `${APP_NAME} can no longer read the folder this photo was added from. If the folder was moved or renamed, put it back, then try again.`,
   openDocumentFailed: 'Couldn’t confirm the photo opened. Check your open tabs before trying again.',
   openVersionFailed: 'Couldn’t confirm the version opened. Check your open tabs before trying again.',
   openVersionCopy: (description: string): string => `Open a copy of ${description}`,
@@ -222,8 +223,8 @@ export const PROJECT_FOOTER_COPY = {
   created: 'Created',
   lastOpened: 'Last opened',
   timesOpened: 'Times opened',
-  browserStorage: 'GIMPshop storage',
-  desktopStorage: 'GIMPshop on this Mac',
+  browserStorage: `${APP_SHORT_NAME} storage`,
+  desktopStorage: `${APP_SHORT_NAME} on this Mac`,
   storageUsage: (used: string, quota: string) => `${used} of ${quota}`,
   storageEviction: 'Your browser may clear saved projects when space runs low.',
 } as const;

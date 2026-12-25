@@ -21,6 +21,7 @@ import {
 } from 'ag-psd';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
+import { APP_NAME } from '@/lib/brand';
 import {
   MAX_RGBA8_BUFFER_BYTES,
   checkedRgba8BufferByteLength,
@@ -1120,8 +1121,8 @@ export function createPhotoshopDocument({
       versionInfo: {
         fileVersion: 1,
         hasRealMergedData: Boolean(composite),
-        readerName: 'GIMPshop Web',
-        writerName: 'GIMPshop Web',
+        readerName: APP_NAME,
+        writerName: APP_NAME,
       },
     },
     width,

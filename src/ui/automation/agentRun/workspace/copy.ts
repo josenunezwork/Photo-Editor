@@ -1,4 +1,5 @@
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
+import { APP_NAME } from '@/lib/brand';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export function agentRunProviderRecipientLabelV1(
@@ -31,7 +32,7 @@ export function agentBrowserProviderSpendSentenceV1({
   readonly maxTurns: number;
   readonly recipientLabel: string;
 }): string {
-  return `This run can send at most ${countNoun(maxProviderRequests, 'request')} to ${recipientLabel} — up to ${countNoun(maxTurns, 'turn')}, and up to ${countNoun(maxProviderRequestsPerTurn, 'request')} in a turn when a reply has to be corrected. Each request can carry the goal, a bounded observation, and the consented preview images. These are request counts, never a cost or a price: GIMPshop Web cannot see what your provider charges for them.`;
+  return `This run can send at most ${countNoun(maxProviderRequests, 'request')} to ${recipientLabel} — up to ${countNoun(maxTurns, 'turn')}, and up to ${countNoun(maxProviderRequestsPerTurn, 'request')} in a turn when a reply has to be corrected. Each request can carry the goal, a bounded observation, and the consented preview images. These are request counts, never a cost or a price: ${APP_NAME} cannot see what your provider charges for them.`;
 }
 
 export const AGENT_CANVAS_REPLY_FALLBACK_TITLE = 'this edit';

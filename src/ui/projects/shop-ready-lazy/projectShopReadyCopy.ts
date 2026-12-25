@@ -1,3 +1,4 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { CutoutDoubt } from '@/tools/paint/cutoutMend';
 
@@ -27,7 +28,7 @@ export const PROJECT_SHOP_READY_COPY = {
   done: 'Done',
   notAllBack: (count: number) => `${countNoun(count, 'photo')} stayed shop-ready: the original changed or could not be read.`,
   undoFailed: 'The photos could not be put back. Try again.',
-  unreadable: 'This project has photos from a newer version of GIMPshop. Update the app first.',
+  unreadable: `This project has photos from a newer version of ${APP_SHORT_NAME}. Update the app first.`,
   photo: (title: string, before: boolean) => `${title}, ${before ? 'before' : 'shop-ready'}`,
   reasons: {
     layers: 'It already has more than one layer.',

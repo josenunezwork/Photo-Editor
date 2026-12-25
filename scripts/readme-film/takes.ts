@@ -2,6 +2,7 @@
 // cuts from the takes. Nothing here may reach a model provider: only on-device paths are played.
 import type { Segment } from './cut';
 import type { Stage } from './stage';
+import { APP_NAME } from '@/lib/brand';
 
 export interface Take {
   readonly scheme: 'dark' | 'light';
@@ -429,8 +430,8 @@ export interface Clip {
   readonly segments: readonly Segment[];
 }
 
-const TITLE = 'GIMPshop Web\nA layered photo editor that runs in your browser';
-const END = 'GIMPshop Web\nRuns in your browser. Everything you saw ran on this device.\nOpen source, MIT';
+const TITLE = `${APP_NAME}\nA layered photo editor that runs in your browser`;
+const END = `${APP_NAME}\nRuns in your browser. Everything you saw ran on this device.\nOpen source, MIT`;
 
 export const CLIPS = {
   recolour: {

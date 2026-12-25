@@ -1,3 +1,4 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { documentSetupSummary, presetSizeLabel, type DocumentSetupFill, type DocumentSizePreset } from '@/lib/document/documentPresets';
 import { isSupportedImageType } from '@/lib/image/imageFileSupport';
 import { altKeyLabel } from './cloneSourceRoutes';
@@ -95,7 +96,7 @@ export function emptyCanvasActionMeta(action: EmptyCanvasActionId): EmptyCanvasA
 
   if (action === 'open') {
     return {
-      ariaLabel: 'Open an image or GIMPshop project from disk',
+      ariaLabel: `Open an image or ${APP_SHORT_NAME} project from disk`,
       label: 'Open File',
       subtitle: 'Image or .gimpshop project',
       tooltip: 'Pick an image or .gimpshop project from disk',
@@ -185,13 +186,13 @@ export function emptyCanvasDropOverlayMeta(
 
   if (hasDocument) {
     return {
-      ariaLabel: 'Drop image to place as a layer, or drop GIMPshop project to open it',
+      ariaLabel: `Drop image to place as a layer, or drop ${APP_SHORT_NAME} project to open it`,
       label: FILE_DROP_OVERLAY_LABELS.place,
     };
   }
 
   return {
-    ariaLabel: 'Drop image or GIMPshop project to open it',
+    ariaLabel: `Drop image or ${APP_SHORT_NAME} project to open it`,
     label: FILE_DROP_OVERLAY_LABELS.open,
   };
 }

@@ -65,6 +65,7 @@ import {
   publishAutomationJobCoordinator,
   setActiveAutomationJobInTab,
 } from '@/automationRuntime/automationJobCoordinatorStore';
+import { APP_NAME } from '@/lib/brand';
 import { subscribeLegacyAutomationJobNotifications } from './automationJobNotifications';
 
 // Re-exported so every existing consumer keeps importing the hook from the
@@ -120,8 +121,8 @@ function runnerCapability(): AutomationExecutionCapability {
 export function automationJobRunnerMessage(runner: AutomationJobRunnerState): string | null {
   if (runner.capability.available) return runner.latestPumpFailure;
   if (runner.capability.reason === 'web-locks-rejected') return 'Runner unavailable: this browser rejected the Web Locks request. Keep Activity open and reload in a secure browser context before resuming queued work.';
-  if (runner.capability.reason === 'insecure-context') return 'Runner unavailable: open GIMPshop Web over HTTPS so this browser can coordinate the local runner.';
-  return 'Runner unavailable: this browser does not provide Web Locks. Open GIMPshop Web in a secure, supported browser before resuming queued work.';
+  if (runner.capability.reason === 'insecure-context') return `Runner unavailable: open ${APP_NAME} over HTTPS so this browser can coordinate the local runner.`;
+  return `Runner unavailable: this browser does not provide Web Locks. Open ${APP_NAME} in a secure, supported browser before resuming queued work.`;
 }
 
 /** Permission prompts are allowed only from an explicit, synchronous UI action. */

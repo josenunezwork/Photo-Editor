@@ -1,3 +1,4 @@
+import { APP_SHORT_NAME } from './brand';
 import {
   chmodSync,
   existsSync,
@@ -1014,14 +1015,14 @@ describe('stayAlive', () => {
   describe('hiddenNotice', () => {
     it('says the app is still working, or still watching the folder by its granted name', () => {
       expect(hiddenNotice('work', 'Incoming')).toEqual({
-        title: 'GIMPshop is still working',
+        title: `${APP_SHORT_NAME} is still working`,
         body: 'Closing the window doesn’t stop it. Click the Dock icon to see how it’s going.',
       });
       expect(hiddenNotice('watch', 'Incoming')).toEqual({
-        title: 'GIMPshop is still watching “Incoming”',
+        title: `${APP_SHORT_NAME} is still watching “Incoming”`,
         body: 'New photos are added while the window is closed. Click the Dock icon to open it.',
       });
-      expect(hiddenNotice('watch', null).title).toBe('GIMPshop is still watching a folder');
+      expect(hiddenNotice('watch', null).title).toBe(`${APP_SHORT_NAME} is still watching a folder`);
     });
 
     it('uses none of the words the app never shows', () => {
