@@ -1,3 +1,5 @@
+import { convexHull } from '@/lib/vector/vectorPaintHull';
+
 import { findSubjectAcrossSurfaces } from './subjectAcrossSurfaces';
 import { findSubjectByOutline, joinOutlined } from './subjectByOutline';
 import { completePerson } from './subjectPerson';
@@ -33,6 +35,8 @@ const FAINT_EDGE = 4;
 const OUTLINE_ADDS = 0.06, OUTLINE_DROPS = 0.12;
 /** The same for an answer the finder is sure of: only a white plate with little more than its rim found gives way. */
 const SURE_ADDS = 0.2, SURE_DROPS = 0.03;
+/** How much of the new outline a sure answer must span to give way, and to be doubted: a rim spans its plate, a mug never the board it stands on. */
+const SURE_SPANS = 0.9, DOUBT_SPANS = 0.8;
 
 /** Most of either side of the photo that the line where a wall meets a table takes, and most of the product that may be missing when such a line is dropped. */
 const LINE = 0.03, LINE_LACKS = 0.02;
@@ -49,6 +53,30 @@ function holdsTableLine(mask: Uint8Array, width: number, height: number): boolea
   return true;
 }
 
+/** The share of the product in `seed` that lies within the convex hull of what `old` has of it. */
+function spanned(old: Uint8Array, seed: Uint8Array, w: number, h: number): number {
+  const ends: { x: number; y: number }[] = [];
+  for (let y = 0; y < h; y += 1) {
+    let first = -1, last = -1;
+    for (let x = 0; x < w; x += 1) if (old[y * w + x] && seed[y * w + x]) { if (first < 0) first = x; last = x; }
+    if (first >= 0) ends.push({ x: first, y }, { x: last + 1, y }, { x: first, y: y + 1 }, { x: last + 1, y: y + 1 });
+  }
+  const hull = convexHull(ends);
+  let area = 0, within = 0;
+  for (let y = 0; y < h; y += 1) {
+    let from = Infinity, to = -Infinity;
+    hull.forEach((a, k) => {
+      const b = hull[(k + 1) % hull.length]!, at = y + 0.5;
+      if ((a.y <= at) === (b.y <= at)) return;
+      const x = a.x + (b.x - a.x) * (at - a.y) / (b.y - a.y);
+      from = Math.min(from, x);
+      to = Math.max(to, x);
+    });
+    for (let x = 0; x < w; x += 1) if (seed[y * w + x]) { area += 1; if (x + 0.5 >= from && x + 0.5 <= to) within += 1; }
+  }
+  return within / Math.max(1, area);
+}
+
 /** 'better' when the product in `seed` holds a real piece that `mask` lacks, and nearly all that `mask` has, or `mask` holds a table's line beside it; 'doubt' when that is so but not plain enough to overrule a sure answer. */
 function compare(mask: Uint8Array, width: number, height: number, seed: Uint8Array, w: number, h: number, sure: boolean): 'better' | 'doubt' | null {
   let area = 0, missing = 0, extra = 0;
@@ -58,9 +86,9 @@ function compare(mask: Uint8Array, width: number, height: number, seed: Uint8Arr
     old[i] = Number(on);
     if (seed[i]) { area += 1; if (!on) missing += 1; } else if (on) extra += 1;
   }
-  if (missing >= area * (sure ? SURE_ADDS : OUTLINE_ADDS) && extra <= area * (sure ? SURE_DROPS : OUTLINE_DROPS)) return 'better';
+  if (missing >= area * (sure ? SURE_ADDS : OUTLINE_ADDS) && extra <= area * (sure ? SURE_DROPS : OUTLINE_DROPS) && (!sure || spanned(old, seed, w, h) >= SURE_SPANS)) return 'better';
   if (missing <= area * LINE_LACKS && holdsTableLine(mask, width, height)) return 'better';
-  if (missing < area * OUTLINE_ADDS || extra > area * OUTLINE_DROPS) return null;
+  if (missing < area * OUTLINE_ADDS || extra > area * OUTLINE_DROPS || spanned(old, seed, w, h) < DOUBT_SPANS) return null;
   // An opening is no missing piece: only what lacks at the outside counts, where one gets to from the photo's edge.
   const outside = Array.from({ length: w * h }, (_, i) => i).filter(i => !old[i] && (i < w || i >= w * (h - 1) || i % w === 0 || i % w === w - 1));
   for (const i of outside) old[i] = 1;

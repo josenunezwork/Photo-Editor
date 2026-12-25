@@ -195,6 +195,10 @@ describe('the last look at a found subject', () => {
     const result = (await finishFoundSubject(null, w, h, ports(photo)))!;
     expect(result.unsure).toBe(true);
     expect(result.alpha.reduce((sum, v, i) => sum + Number(v > 127 !== box(i % w, Math.floor(i / w))), 0)).toBeLessThan(100 * 110 * 0.05);
+    // A thing the finder is sure of stays by itself, though the board it stands on has an outline too.
+    const mug = plane(w, h, (x, y) => Math.hypot(x - 180, y - 125) < 26);
+    const table = scene(w, h, (x, y) => mug[y * w + x] ? [30, 60, 120] : box(x, y) ? [190, 150, 110] : [235, 235, 234]);
+    expect(await finishFoundSubject({ alpha: mug, unsure: false }, w, h, ports(table))).toMatchObject({ alpha: mug, unsure: false });
   });
 
   it('gives a person the patches of plain shirt the model left out, and takes the plain wall back', async () => {
