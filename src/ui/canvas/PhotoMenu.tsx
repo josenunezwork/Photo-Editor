@@ -8,11 +8,13 @@ import {
 
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
+import type { TransformMode } from '@/model/EditorValueTypes';
 import { findLayerById, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createIcon, SOLID } from '@/ui/icons/createIcon';
 import { Contrast } from '@/ui/icons/moreIcons';
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
+import { DistortFrame, PerspectiveFrame, ScaleFrame } from '@/ui/icons/glyphs/extra-slim-options';
 import { PutBehind } from '@/ui/icons/glyphs/layer';
 import { Bandage, Magnet, Shapes, TransformBox } from '@/ui/icons/toolIcons';
 import { LayerName } from '@/ui/primitives/LayerName';
@@ -39,6 +41,7 @@ const ICONS: Record<CanvasContextIcon, ComponentType<LucideProps>> = {
   'flip-h': FlipHorizontal, 'flip-v': FlipVertical, 'rotate-left': RotateCcw, 'rotate-right': RotateCw,
   modify: SlidersHorizontal, new: Plus, outline: Spline, paste: ClipboardPaste, position: Scaling, refine: Feather, replace: ImagePlus, reselect: RotateCcw,
   rulers: Ruler, 'select-all': BoxSelect, snap: Magnet, subject: PersonStanding, text: Type, transform: TransformBox,
+  scale: ScaleFrame, distort: DistortFrame, perspective: PerspectiveFrame,
 };
 
 function RowIcon({ icon, label }: { icon: CanvasContextIcon | undefined; label: string }) {
@@ -97,14 +100,14 @@ function useMenuView({ getCommands, picker, subscribeCommands, thing }: Pick<Bod
   const commands = useSyncExternalStore(subscribeCommands, getCommands);
   const document = useEditorStore((state) => state.document);
   const selectedCount = useEditorStore((state) => state.selectedLayerIds.length);
-  const inFrame = useEditorStore((state) => state.activeTool === 'transform');
+  const frame = useEditorStore((state) => state.activeTool === 'transform' ? state.toolOptions.transformMode ?? 'scale' : null);
   if (!document) return null;
   const { point } = picker;
   const layer = 'layerId' in thing ? findLayerById(document.layers, thing.layerId) : null;
   const guide = thing.kind === 'guide' ? document.guides.find((candidate) => candidate.id === thing.guideId) ?? null : null;
   const facts = {
     hasSelection: document.selection !== null,
-    inFrame,
+    frame,
     inside: point !== undefined && point.x >= 0 && point.y >= 0 && point.x < document.width && point.y < document.height,
     locked: layer?.locked === true,
   };
@@ -130,8 +133,9 @@ function PhotoMenuBody({ afterClose, getCommands, labelId, layers, live, onRunCo
   const view = lastRef.current;
   if (!view) return null;
 
-  const runAction = (action: 'edit-text' | 'edit-guide' | 'delete-guide') => {
+  const runAction = (action: 'edit-text' | 'edit-guide' | 'delete-guide' | TransformMode) => {
     openerRef.current?.focus({ preventScroll: true });
+    if (action === 'scale' || action === 'distort' || action === 'perspective') { useEditorStore.getState().updateToolOptions({ transformMode: action }); return; }
     if (action === 'edit-text') { if (view.editText) actions?.editActiveTextOnCanvas?.(view.editText.documentId, view.editText.layerId); return; }
     if (thing.kind !== 'guide') return;
     if (action === 'edit-guide') afterClose(() => { requestGuideEdit(thing.guideId); });

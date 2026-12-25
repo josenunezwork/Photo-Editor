@@ -569,6 +569,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/document/documentTabs.ts',
   'src/lib/effect/effectComparison.ts',
   'src/lib/effect/effectDraftCopy.ts',
+  'src/lib/effect/effectName.ts',
   'src/lib/effect/effectSoloPreview.ts',
   'src/lib/effect/lookPresetCapture.ts',
   'src/lib/history/historyBaselineCopy.ts',

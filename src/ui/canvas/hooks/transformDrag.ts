@@ -112,18 +112,19 @@ function distortStep(draft: TransformInteraction, raw: LocalPoint, { altKey, shi
     const from = start[index]!, to = start[(index + 1) % 4]!;
     const length = Math.hypot(to.x - from.x, to.y - from.y);
     const along = length > 0 ? ((to.x - from.x) * raw.x + (to.y - from.y) * raw.y) / (length * length) : 0;
-    const delta = shiftKey ? { x: (to.x - from.x) * along, y: (to.y - from.y) * along } : raw;
+    const delta = shiftKey || draft.perspective ? { x: (to.x - from.x) * along, y: (to.y - from.y) * along } : raw;
     const slid = cornersWithMovedCorner(start, index, { x: from.x + delta.x, y: from.y + delta.y });
     return { corners: cornersWithMovedCorner(slid, (index + 1) % 4, { x: to.x + delta.x, y: to.y + delta.y }), lines: [] };
   }
-  const delta = shiftKey ? oneAxis(raw) : raw;
+  const both = draft.perspective || (altKey && shiftKey);
+  const delta = shiftKey || both ? oneAxis(raw) : raw;
   const at = { x: start[index]!.x + delta.x, y: start[index]!.y + delta.y, w: 0, h: 0 };
   if (scene) {
     if (delta.x !== 0) at.x += nearestSnapShift(at, scene.lines, 'x', reach) ?? 0;
     if (delta.y !== 0) at.y += nearestSnapShift(at, scene.lines, 'y', reach) ?? 0;
   }
   const corners = cornersWithMovedCorner(start, index, at), lines = scene ? heldSnapLines(at, scene.lines) : [];
-  if (!altKey || !shiftKey) return { corners, lines };
+  if (!both) return { corners, lines };
   // Photoshop's Perspective: the corner at the other end of that side goes the opposite way, so leaning walls stand up in one drag.
   const partner = delta.x !== 0 ? [1, 0, 3, 2][index]! : 3 - index, other = start[partner]!;
   return { corners: cornersWithMovedCorner(corners, partner, { x: other.x + start[index]!.x - at.x, y: other.y + start[index]!.y - at.y }), lines };

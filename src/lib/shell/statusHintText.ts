@@ -2,8 +2,12 @@ import { type SelectionToolId, isSelectionTool } from '@/lib/selection/selection
 import { shortcutAccessibleLabel } from '@/lib/shell/shortcutAria';
 import { shortcutGlyphLabel, SHORTCUTS, currentPlatformLabel, shortcutPlatform, altKeyName, TOOL_SHORTCUTS } from '@/lib/shell/shortcutLabels';
 import { AskAreaHintMode, AskAreaFinderState, StatusHintContext, QUICK_MASK_REFUSAL_HINT, GRADIENT_TARGET_REQUIRED_HINT, ToolTooltipMeta, StatusHintMeta } from '@/lib/shell/statusHints';
+import type { TransformMode } from '@/model/EditorValueTypes';
 import { type ToolId, type ToolIdInFamily, toolHasFamily, TOOL_LABELS, toolsInFamily } from '@/model/toolRegistry';
 
+
+/** Every byte of the object finder is on this device, and it is not ready to answer yet. */
+export const OBJECT_FINDER_STARTS = 'Getting the object finder ready…';
 
 export const WAND_TOOL_HINT = 'Click to select similar pixels; hover to preview.';
 /** What a rerouted brush, pencil or eraser stroke does while quick mask is on. */
@@ -13,7 +17,7 @@ export const QUICK_MASK_PAINT_HINT = 'Drag to paint the selection mask; ' + shor
  * What a click or drag does while Ask's Point or Brush is armed. The Esc words
  * follow what Esc does there, as Ask's own composer line says them: a Point
  * click ends the mode by itself, so Esc only cancels; Esc ends Brush and keeps
- * what was brushed. Only a running download says the finder is getting ready.
+ * what was brushed.
  */
 
 export function askAreaHintText(
@@ -24,6 +28,9 @@ export function askAreaHintText(
   if (state.finder === 'downloading') {
     // No Esc words: Esc ends the mode but not the download, which Ask's own Cancel stops.
     return 'Downloading the object finder…';
+  }
+  if (state.finder === 'preparing') {
+    return OBJECT_FINDER_STARTS;
   }
   if (state.finder === 'finding') {
     return 'Finding the object…';
@@ -342,7 +349,8 @@ export function healStatusHint(platform = currentPlatformLabel(), sampled = fals
 export const TRANSFORM_ROTATING_HINT = 'Drag around the layer to turn it; Shift snaps to 15°; release applies, Esc cancels.';
 /** Transform's idle hints. Esc and Enter belong to Distort only. */
 
-export function transformStatusHint(mode: 'scale' | 'distort' | undefined, platform = currentPlatformLabel()): string {
+export function transformStatusHint(mode: TransformMode | undefined, platform = currentPlatformLabel()): string {
+  if (mode === 'perspective') return 'Drag a corner to pull both corners of its side, for leaning walls; release applies, Undo reverts.';
   if (mode === 'distort') {
     return 'Drag a corner to distort (Shift+' + altKeyName(platform) + ': both corners of a side, for leaning walls); release applies, Undo reverts.';
   }

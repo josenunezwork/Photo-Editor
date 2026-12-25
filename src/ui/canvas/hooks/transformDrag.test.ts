@@ -110,6 +110,11 @@ describe('bending with Corners', () => {
     expect(step(bent, [12, 7], { shiftKey: true }, false).corners[1]).toEqual({ x: 192, y: 100 });
   });
 
+  it('takes the corner beside it the other way in Perspective, with no keys held', () => {
+    expect(step({ mode: 'corner', distort: true, perspective: true, handleIndex: 1 }, [12, 7], {}, false).corners)
+      .toEqual([{ x: 88, y: 100 }, { x: 192, y: 100 }, { x: 180, y: 140 }, { x: 100, y: 140 }]);
+  });
+
   it('leans the layer when a side is slid along itself', () => {
     expect(step({ mode: 'edge', distort: true, handleIndex: 0 }, [20, 6], { shiftKey: true }, false).corners)
       .toEqual([{ x: 120, y: 100 }, { x: 200, y: 100 }, { x: 180, y: 140 }, { x: 100, y: 140 }]);

@@ -4687,8 +4687,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     });
     const picker = { x: point.x, y: point.y, layerIds };
     const area = { documentId: document.id, x: docPoint.x, y: docPoint.y };
-    // Ask, while open, marks what is under the pointer and shows that mark's menu instead.
-    if (layerIds.length > 0 && announceAskArea({ ...area, layerIds, pickLayer: () => setLayerPicker(picker) })) {
+    // Ask, while open, marks what is under the pointer and shows that mark's menu instead; never through a frame being pulled.
+    if (activeTool !== 'transform' && activeTool !== 'crop' && layerIds.length > 0 && announceAskArea({ ...area, layerIds, pickLayer: () => setLayerPicker(picker) })) {
       return;
     }
     if (activate && thing.kind === 'layers') live.setLayerSelection(live.selectedLayerIds, activate);
@@ -5746,7 +5746,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         mode: transformHandle.kind === 'body' ? 'quad-move' : transformHandle.kind,
         ...(transformSet
           ? { set: { target: transformSet, memberIds: transformSet.members.map(({ id }) => id) } }
-          : { distort: toolOptions.transformMode === 'distort' || event.ctrlKey || event.metaKey }),
+          : { distort: (toolOptions.transformMode ?? 'scale') !== 'scale' || event.ctrlKey || event.metaKey, perspective: toolOptions.transformMode === 'perspective' }),
         lockAspect: true,
         layerId: layer?.id ?? document.activeLayerId ?? transformSet!.members[0]!.id,
         before: document,

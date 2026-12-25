@@ -1,5 +1,5 @@
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
-import { planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { planDocumentGeometry, type CropOperation } from '@/lib/document/documentGeometry';
 import { rotatePointAround, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { traceAlphaBaseSupports } from '@/lib/selection/groundedContactShadow';
 import { planNewShapeLayer } from '@/lib/vector/shapeSourcePlan';
@@ -37,10 +37,14 @@ export interface ShopReadyFacts {
   } | null;
 }
 
+/** The mask of a hidden group or adjustment layer lies on the canvas, so the frame cuts and turns it too. */
+export interface ShopReadyMaskCut { readonly before: Layer; readonly after: Layer; readonly crop: CropOperation }
+
 export interface ShopReadyPlan {
   readonly after: Document;
   /** The photo's layer gets its mask with this step. */
   readonly masked: boolean;
+  readonly maskCuts: readonly ShopReadyMaskCut[];
   readonly backdrop: Layer | null;
   readonly shadow: Layer | null;
 }
@@ -201,11 +205,17 @@ export function planShopReady(before: Document, facts: ShopReadyFacts, switches:
   const angle = switches.straighten ? facts.turn : 0;
   const cutout = switches.background ? facts.cutout : null;
   let after: Document = { ...before, selection: null };
+  let maskCuts: ShopReadyMaskCut[] = [];
   if (angle !== 0 || switches.square) {
     const frame = frameFor(before, facts, switches, angle, Math.min(16384, limits.maxTextureSize));
-    const plan = planDocumentGeometry(after, { kind: 'crop', x: frame.x, y: frame.y, width: frame.w, height: frame.h, angle, pastEdges: true });
+    const crop: CropOperation = { kind: 'crop', x: frame.x, y: frame.y, width: frame.w, height: frame.h, angle, pastEdges: true };
+    const plan = planDocumentGeometry(after, crop);
     if (plan.kind === 'refused') throw new Error(`The frame was refused: ${plan.reason}.`);
-    if (plan.kind === 'planned') after = plan.after;
+    if (plan.kind === 'planned') {
+      after = plan.after;
+      maskCuts = plan.resourceEntries.flatMap(({ mask, movedMaskCrop }, at) =>
+        mask ? [{ before: before.layers[at]!, after: plan.after.layers[at]!, crop: movedMaskCrop ?? crop }] : []);
+    }
   }
   const at = after.layers.findIndex((layer) => layer.id === facts.layerId);
   const placed = after.layers[at];
@@ -223,5 +233,5 @@ export function planShopReady(before: Document, facts: ShopReadyFacts, switches:
   const layers = [...after.layers];
   layers.splice(at, 1, ...(backdrop ? [backdrop] : []), ...(shadow ? [shadow] : []), photo);
   const changed = angle !== 0 || switches.light || cutout !== null || after.width !== before.width || after.height !== before.height;
-  return changed ? { after: { ...after, layers, activeLayerId: photo.id }, masked: cutout !== null, backdrop, shadow } : null;
+  return changed ? { after: { ...after, layers, activeLayerId: photo.id }, masked: cutout !== null, maskCuts, backdrop, shadow } : null;
 }

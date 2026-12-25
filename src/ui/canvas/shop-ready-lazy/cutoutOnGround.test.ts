@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
+import { planShopReady } from '@/lib/layer/shopReadyPlan';
+import { createDocument } from '@/model/Document';
+import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
+
+import { restoreCanvasMask } from './canvasMasks';
 import { cutoutOnGround, GROUND_GRID } from './cutoutOnGround';
 import { lightFrom } from './measureShopReady';
+import { installShopReady } from './shopReadyRun';
 
 const SIDE = GROUND_GRID, GROUND = [176, 192, 200] as const, CUP = [186, 176, 158] as const;
 const cup = (x: number, y: number) => x >= 120 && x < 220 && y >= 100 && y < 240;
@@ -36,4 +42,28 @@ describe('a second look at a cut-out on a coloured ground', () => {
   it('never takes the colour of the ground for the colour of the light', () => {
     expect(lightFrom({ shade: [173, 190, 198], plain: true }, null)).toBeNull();
   });
+});
+
+it('cuts the mask of a hidden layer with the photo and can give it back: a project whose mask has another size does not open', () => {
+  const size = { width: 6, height: 2 }, shown = createRasterLayer({ name: 'Photo', ...size });
+  const hidden = { ...createGroupLayer({ name: 'Hidden', ...size, hasMask: true, visible: false }), maskProperties: { offset: { x: 1, y: 0 } } };
+  const whole = { ...size, row: [0, 255, 0, 0, 0, 0] }, stored = new Map([[hidden.id, whole]]);
+  const bridge = {
+    createMask: ({ id, sourceSize }: Layer) => { stored.set(id, { width: sourceSize.w, height: sourceSize.h, row: [] }); },
+    readMaskPixels: ({ id }: Layer) => {
+      const { height, row, width } = stored.get(id)!;
+      return { width, height, data: Uint8Array.from({ length: width * height * 4 }, (_, at) => row[(at >> 2) % width]!) };
+    },
+    uploadMaskTopDown: (id: string, width: number, height: number, data: Float32Array) => {
+      expect([width, height]).toEqual([stored.get(id)!.width, stored.get(id)!.height]);
+      stored.set(id, { width, height, row: Array.from(data.subarray(0, width), (value) => value * 255) });
+    },
+  } as unknown as Parameters<typeof installShopReady>[3];
+  const plan = planShopReady(createDocument({ name: 'Photo', ...size, layers: [shown, hidden] }), { layerId: shown.id, turn: 0, light: null, cutout: null },
+    { straighten: false, background: false, shadow: false, light: false, square: true }, { maxTextureSize: 64, reach: () => 0 })!;
+  const masks = installShopReady(plan, null, shown, bridge);
+  // The square is the photo's columns 2 and 3; the mask lies one pixel to the right of its own.
+  expect(stored.get(hidden.id)).toEqual({ width: 2, height: 2, row: [255, 0] });
+  for (const mask of masks) restoreCanvasMask(mask, bridge);
+  expect(stored.get(hidden.id)).toEqual(whole);
 });
