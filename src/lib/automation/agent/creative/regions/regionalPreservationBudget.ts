@@ -52,9 +52,9 @@ export type CreativePreservationProofPathV1 = 'region-registry-proof' | 'region-
  * independent working reservation.
  *
  * Every measured term comes from the CP10 carrier census
- * (`experiments/cp10/nativeProductAccounting.ts` + `measureCreativeProofPathV1`, receipts under
- * `experiments/cp10/receipts/`), which walks each path with the real
- * adapter, Compositor and compiler and reports the peak simultaneously reachable carrier bytes.
+ * (`experiments/cp10/nativeProductAccounting.ts` + `measureCreativeProofPathV1`), which walks each
+ * path with the real adapter, Compositor and compiler and reports the peak simultaneously reachable
+ * carrier bytes.
  * The carrier slope was identical on both backends, so each shape is structural rather than one run's
  * artifact. Charged terms take the measured carrier count and round the measured plane bytes up to
  * the next multiple of four; callers add their own fixed safety margin on top.
