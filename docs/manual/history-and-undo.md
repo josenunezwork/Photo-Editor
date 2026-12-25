@@ -16,6 +16,7 @@ Open **History**: in Pro it is in the dock at the right, in Essentials it is one
 | Go forward again | Click a later step, or press ⇧⌘Z |
 | See how the photo came about | Press on the list and drag along it |
 | Take out one step and keep all later ones | Right-click it and choose **Take Out This Step** |
+| Bring back one place and keep the rest | Paint over it with the [History Brush](painting.md#take-something-away) (`⇧S`) |
 | Compare with that moment | Right-click it and choose **Show as Before**, then press `Y` |
 | Find a step | The magnifier above the list: type a word, or show only one kind of step |
 

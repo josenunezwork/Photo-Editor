@@ -39,11 +39,13 @@ export function placementInSet(set: PlacedSet | undefined, image: Size): ReturnT
 
 /**
  * The frame an image goes into, if any, and where: the one pointed at, with the photo it `replaced`, or the next empty
- * one. A piece copied from this same photo goes back to its place, unless the frame was chosen for it.
+ * one. A piece copied from this same photo goes back to its place, unless the frame was chosen for it. Pasted `into` a
+ * selection it goes there and in no frame.
  */
-export function frameForPlacedImage(document: Document, image: Size, { intoFrame, pasted, placedSet }: {
-  readonly intoFrame?: string; readonly pasted?: boolean; readonly placedSet?: PlacedSet;
+export function frameForPlacedImage(document: Document, image: Size, { into, intoFrame, pasted, placedSet }: {
+  readonly into?: boolean; readonly intoFrame?: string; readonly pasted?: boolean; readonly placedSet?: PlacedSet;
 }) {
+  if (into) return null;
   const covered = (frame: Layer | null | undefined, replaced: Layer | null = null) => (
     frame ? { frame, replaced, scale: 1, ...coveringPlacement(image, photoFrameBox(frame)) } : null);
   const pointedAt = document.layers.find((frame) => frame.id === intoFrame && isPhotoFrame(frame));

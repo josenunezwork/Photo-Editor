@@ -100,7 +100,7 @@ import { ExportFileMetadataFields, withExportFileMetadataField } from './ExportF
 import { ExportFileSizeField } from './ExportFileSizeField';
 import { ExportFolderTemplateField } from './ExportFolderTemplateField';
 import { ExportSecondSize } from './ExportSecondSize';
-import { exportEdgeOf, isTwoSizeExport, startingSecondEdge, twoSizePresets } from './twoSizeExport';
+import { exportEdgeOf, isTwoSizeExport, startingSecondEdge, twoSizePresets, writtenEdge } from './twoSizeExport';
 import { ExportSeveralPresets } from './ExportSeveralPresets';
 import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -620,7 +620,8 @@ export function ProjectBatchExportReviewDialog({
   const [severalIds, setSeveralIds] = useState<string[]>(() =>
     lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, savedPresets),
   );
-  const [secondEdge, setSecondEdge] = useState<number | null>(() => startingSecondEdge(resume, projectId));
+  const [typedSecondEdge, setSecondEdge] = useState<number | null>(() => startingSecondEdge(resume, projectId));
+  const secondEdge = typedSecondEdge === null ? null : writtenEdge(typedSecondEdge, draft);
   const presetsChanged = useCallback((next: readonly BatchExportPreset[]) => {
     const saved = new Set(next.map(preset => preset.id));
     setSeveralIds(current => current.every(presetId => saved.has(presetId)) ? current : current.filter(presetId => saved.has(presetId)));

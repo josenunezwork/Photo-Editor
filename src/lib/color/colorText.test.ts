@@ -13,7 +13,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal('CSS', { supports: (_: string, value: string) => value in BROWSER });
   context.getImageData.mockImplementation(() => ({ data: BROWSER[context.fillStyle] }));
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as null);
+  vi.stubGlobal('OffscreenCanvas', class { getContext() { return context; } });
 });
 afterEach(() => {
   vi.unstubAllGlobals();

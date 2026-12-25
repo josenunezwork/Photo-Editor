@@ -2,8 +2,9 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PNG } from 'pngjs';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerStyleType, type TextContent, type TextParagraph, type TextRun, type Layer } from '@/model/Layer';
-import { createDocument, type Document, createBlankDocument } from '@/model/Document';
+import { createDocument, remapImportedDocumentIds, type Document, createBlankDocument } from '@/model/Document';
 import { createLutAsset } from '@/model/LutAsset';
+import type { SizeLink } from '@/model/SizeLink';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createDocumentColorSettings, MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/colorProfile';
 import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
@@ -148,6 +149,20 @@ describe('.gimpshop Blend If', () => {
   it('still opens a pre-IMP48 archive that has no Blend If at all', async () => {
     const parsed = await parseGimpshopProject(projectFile(await simpleProjectArchive()));
     expect(parsed.document.layers[0]).not.toHaveProperty('blendIf');
+  });
+});
+
+describe('.gimpshop sizes of one picture', () => {
+  it('keeps them linked in a saved file, though its layers get new ids, and opens a file whose link is damaged', async () => {
+    const sizeLink: SizeLink = { family: 'family', size: 'square', fit: 'cover', keys: { group: 'first' },
+      layers: { first: { by: 'poster', parts: { shown: { own: 'shown', version: 'shown~1', by: 'poster', seen: ['shown'] } } }, other: { by: 'poster', parts: {}, gone: true } } };
+    const layer = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
+    const saved = await createGimpshopArchive({ document: createDocument({ name: 'Square', width: 10, height: 10, layers: [layer], sizeLink }),
+      readLayerPixels: () => null, readMaskPixels: () => null, viewport: { zoom: 1, panX: 0, panY: 0 } });
+    const { document } = remapImportedDocumentIds((await parseGimpshopProject(projectFile(saved))).document);
+    expect(document.sizeLink).toEqual({ ...sizeLink, keys: { [document.layers[0]!.id]: 'first' } });
+    const damaged = rewriteProjectArchive(saved, (manifest) => { manifest.document.sizeLink = { ...sizeLink, layers: [] , keys: 7 }; });
+    expect((await parseGimpshopProject(projectFile(damaged))).document).not.toHaveProperty('sizeLink');
   });
 });
 

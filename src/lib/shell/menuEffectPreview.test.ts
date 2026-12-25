@@ -1,6 +1,7 @@
 import { registerProgramWarmup } from './programWarmupRequest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OP_DEFINITIONS } from '@/engine/ops/registry';
+import { measurementOf } from '@/lib/effect/measuredOnPhoto';
 import { newNodeForPhoto } from '@/lib/effect/patternSize';
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
@@ -132,7 +133,10 @@ describe('menu effect presets', () => {
     item.onSelect();
     expect(capture).toHaveBeenCalledOnce();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-    expect(useEditorStore.getState().document!.layers[0]!.effects[0]!.params.levels).toEqual(autoContrastMap(histogram));
+    const [node] = useEditorStore.getState().document!.layers[0]!.effects;
+    expect(node!.params.levels).toEqual(autoContrastMap(histogram));
+    // Without this Paste Adjustments would give another photo these values instead of measuring it.
+    expect(measurementOf(node!)?.command).toBe('Auto Contrast');
   });
   it('does not apply a prepared preview after document, history, epoch or renderer drift', () => {
     for (const drift of ['document', 'history', 'epoch', 'renderer'] as const) {

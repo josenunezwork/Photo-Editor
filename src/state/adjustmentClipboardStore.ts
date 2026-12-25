@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import type { AutoEnhanceCommandLabel } from '@/lib/shell/autoEnhanceCopy';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Layer } from '@/model/Layer';
 import type { LutAsset } from '@/model/LutAsset';
@@ -12,6 +13,8 @@ export interface CopiedAdjustment {
   readonly node: AdjustmentNode;
   readonly label: string;
   readonly bound: PhotoBoundReason | null;
+  /** The Auto command whose values these are: it can measure the photo that gets the paste. */
+  readonly measuredBy?: AutoEnhanceCommandLabel;
   /** The adjustment layer it was on; null when it was on the picture itself. */
   readonly layer: Pick<Layer, 'id' | 'name' | 'opacity' | 'blendMode' | 'clipToBelow' | 'blendIf'> | null;
   readonly lut?: LutAsset;

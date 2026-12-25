@@ -32,6 +32,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import type { Document as EditorDocument } from '@/model/Document';
 import { createId, findLayerById } from '@/model/Layer';
+import { keptForPaste } from '@/state/copiedLayers';
 import { useEditorStore } from '@/state/editorStore';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, CompositeSnapshot } from '@/ui/canvas/CanvasActionsContext';
@@ -139,7 +140,9 @@ function samePixels(current: EditorDocument | null, captured: EditorDocument): b
 }
 
 type LoadedCompositeExportActions = Omit<CompositeExportActions, 'copyCompositeToClipboard' | 'deepColorExportAvailable' | 'discardPreparedExport' | 'readExportPreviewPixels' | 'exportComposite' | 'quickExportPng'> & {
-  readonly prepareClipboardCopy: (openedId: string, requestedScale?: ClipboardImageScale, requestedScope?: ClipboardCopyScope) => Promise<PreparedImageCopy & { readonly message: string }>;
+  /** `holdLayers` keeps the chosen layers for a paste in this app; only Copy passes it. */
+  readonly prepareClipboardCopy: (openedId: string, requestedScale?: ClipboardImageScale, requestedScope?: ClipboardCopyScope,
+    holdLayers?: typeof import('./pasteCopiedLayers').holdChosenLayers) => Promise<PreparedImageCopy & { readonly message: string }>;
   readonly clipboardCopyFailure: (openedId: string, error: unknown) => string;
 };
 
@@ -462,7 +465,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
   };
 
   /** The PNG for a copy whose clipboard write has already begun; `message` announces it once the clipboard has it. */
-  const prepareClipboardCopy = async (openedId: string, requestedScale?: ClipboardImageScale, requestedScope?: ClipboardCopyScope): Promise<PreparedImageCopy & { readonly message: string }> => {
+  const prepareClipboardCopy: LoadedCompositeExportActions['prepareClipboardCopy'] = async (openedId, requestedScale, requestedScope, holdLayers) => {
       // Until the full photo has loaded, the canvas holds a smaller stand-in for it.
       await awaitPendingFullResolutionUpgrade(openedId);
       const compositor = compositorRef.current;
@@ -470,19 +473,28 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
       if (currentDocument?.id !== openedId) throw new ImageCopyRefusal(CLIPBOARD_COPY_IMAGE_COPY.changed);
       if (!compositor) throw new Error('No renderer.');
       const selected = Boolean(currentDocument.selection?.bounds);
-      const scope = requestedScope ?? (selected ? 'selection' : 'document');
+      const scope = requestedScope && requestedScope !== 'layers' ? requestedScope : selected ? 'selection' : 'document';
       if (scope === 'selection' && !selected) throw new ImageCopyRefusal(CLIPBOARD_SELECTION_COPY.empty);
-      const copied = await clipboardCopyPixels(compositor, currentDocument, scope);
-      if (!copied || (scope !== 'document' && !hasVisiblePixels(copied.pixels.data))) {
-        throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.transparent : CLIPBOARD_COPY_IMAGE_COPY.layerTransparent);
+      // Held before the first wait: a layer deleted right after the copy is still pasted.
+      const held = scope === 'document' ? holdLayers?.(compositor, currentDocument) : null;
+      try {
+        const copied = await clipboardCopyPixels(compositor, currentDocument, scope);
+        if (!copied || (scope !== 'document' && !hasVisiblePixels(copied.pixels.data))) {
+          throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.transparent : CLIPBOARD_COPY_IMAGE_COPY.layerTransparent);
+        }
+        const { scale } = checkedClipboardImageTargetDimensions(copied.region.w, copied.region.h, requestedScale);
+        const blob = await encodePixelsToBlob(copied.pixels, { format: 'png', scale }, true);
+        return {
+          blob,
+          region: scale === 1 ? copiedRegionOf(currentDocument, copied.region) : null,
+          kept: held && keptForPaste({ ...held, picture: blob }),
+          message: held ? CLIPBOARD_COPY_IMAGE_COPY.layersCopied(held.what) : scope === 'active-layer' ? CLIPBOARD_COPY_IMAGE_COPY.layerCopied
+            : clipboardImageSuccessMessage(scope === 'selection' ? 'copy-selection' : 'copy-image', scale),
+        };
+      } catch (error) {
+        held?.release();
+        throw error;
       }
-      const { scale } = checkedClipboardImageTargetDimensions(copied.region.w, copied.region.h, requestedScale);
-      return {
-        blob: await encodePixelsToBlob(copied.pixels, { format: 'png', scale }, true),
-        region: scale === 1 ? copiedRegionOf(currentDocument, copied.region) : null,
-        message: scope === 'active-layer' ? CLIPBOARD_COPY_IMAGE_COPY.layerCopied
-          : clipboardImageSuccessMessage(scope === 'selection' ? 'copy-selection' : 'copy-image', scale),
-      };
   };
 
   const clipboardCopyFailure = (openedId: string, error: unknown): string => fullResolutionBlockReason(openedId) ?? clipboardCopyFailureMessage(error);

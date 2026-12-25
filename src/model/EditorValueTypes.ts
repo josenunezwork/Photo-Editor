@@ -127,7 +127,7 @@ export interface DuplicateLayerOptions {
   edge?: readonly import('@/lib/selection/cutoutEdgeColor').CutoutEdgeTile[];
   /** Put the copies here, as a drop would, instead of above their sources. */
   dropAt?: { readonly targetId: string; readonly position: LayerDropPosition };
-  /** Copy exactly these layers, and let `place` move the copies, in the same History step. `copyIds` leads from a layer to its copy. */
+  /** Copy exactly these layers, and let `place` move the copies, name them and change their words, in the same History step. `copyIds` leads from a layer to its copy. */
   moved?: { readonly layerIds: readonly string[]; readonly place: (withCopies: Document, copyIds: ReadonlyMap<string, string>) => Document };
 }
 
@@ -250,10 +250,14 @@ export interface ToolOptionsState {
   shapeCornerRadius: number;
   /** Shape tool: only read when `shapeKind` is 'line'. The list calls a line with a head an Arrow. */
   shapeLineHeads: ShapeLineHeads;
-  /** Shape/Pen tools: fill the new vector layer with the foreground color at creation. */
+  /** Shape/Pen tools: whether the new vector layer is filled. */
   vectorFillEnabled: boolean;
-  /** Shape/Pen tools: stroke the new vector layer with the background color at creation. */
+  /** Shape/Pen tools: the last fill used, `#rrggbb`; null before there was one, when the foreground color is taken. */
+  vectorFillColor: string | null;
+  /** Shape/Pen tools: whether the new vector layer has an outline. */
   vectorStrokeEnabled: boolean;
+  /** Shape/Pen tools: the last outline used, `#rrggbb`; null before there was one (`nextShapeColors`). */
+  vectorStrokeColor: string | null;
   /** Shape/Pen tools: stroke width in document pixels. */
   vectorStrokeWidth: number;
   cropAspectRatio: CropAspectRatioPreset;

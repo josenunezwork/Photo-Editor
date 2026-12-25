@@ -1,7 +1,9 @@
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { autoCommandParams } from '@/lib/autoEnhance';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
-import { adjustmentsLeftBehind, copyAdjustmentsOf, documentWithAdjustments } from '@/lib/effect/copiedAdjustments';
+import { adjustmentsLeftBehind, copyAdjustmentsOf, documentWithAdjustments, type AdjustmentsPasted } from '@/lib/effect/copiedAdjustments';
 import { fittedLeftOutText } from '@/lib/effect/fittedSteps';
+import { noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { operationNotificationPolicy, shownEverywhere, undoableNotificationPolicy } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
@@ -57,7 +59,32 @@ export function giveEditToProject(document: Document, showToast: CanvasActions['
   else showToast?.(copied ? COPY.noProjectPhotos : nothingCopied(document), 'refused');
 }
 
-export type PasteOutcome = { readonly ok: true; readonly document: Document } | { readonly ok: false; readonly reason: PasteRefusal };
+/**
+ * The adjustments as this photo gets them: what an Auto command measured is measured again here, with everything under it
+ * already in place, and left out when the photo needs none of it. Null when the photo could not be measured.
+ */
+export async function measuredForPhoto(tab: DocumentTabSession, items: readonly CopiedAdjustment[], layerId: string | null,
+  measurePhoto: CanvasActions['measurePhoto']): Promise<readonly CopiedAdjustment[] | null> {
+  const document = photoInTab(tab);
+  if (!document) return items;
+  const layer = tab.id === useDocumentTabsStore.getState().activeTabId ? layerId : null;
+  return await measurePhoto?.(document, async (tonesUnder) => {
+    let own = items;
+    for (const item of items) {
+      if (!item.measuredBy) continue;
+      const version = documentWithAdjustments(document, own, layer);
+      // Refused for a reason of its own, which the paste gives.
+      if (!version.ok) continue;
+      const tones = await tonesUnder(version.document, version.nodes.get(item)!.id);
+      if (!tones) return null;
+      const params = autoCommandParams(item.measuredBy, tones);
+      own = own.flatMap((held) => (held !== item ? [held] : params ? [{ ...item, node: { ...item.node, params: { ...item.node.params, ...params } } }] : []));
+    }
+    return own;
+  }) ?? null;
+}
+
+export type PasteOutcome = Extract<AdjustmentsPasted, { ok: true }> | { readonly ok: false; readonly reason: PasteRefusal };
 
 /** What a paste would make of this photo, or why it cannot take it. Changes nothing. */
 export function previewPaste(tab: DocumentTabSession, items: readonly CopiedAdjustment[], layerId: string | null): PasteOutcome {
@@ -67,6 +94,7 @@ export function previewPaste(tab: DocumentTabSession, items: readonly CopiedAdju
   const { effectDraft, history, opacityDraft } = isOpen ? useEditorStore.getState() : tab.session!;
   if (effectDraft || opacityDraft) return { ok: false, reason: 'unfinished' };
   if (fullResolutionBlockReason(document.id)) return { ok: false, reason: 'opening' };
+  if (items.length === 0) return { ok: false, reason: 'no-need' };
   const pasted = documentWithAdjustments(document, items, isOpen ? layerId : null);
   if (!pasted.ok) return pasted;
   const { admitted } = admitDocumentByteGrowth({ beforeDocument: document, afterDocument: pasted.document, historyBytes: history.estimatedMemoryBytes, history });
@@ -80,6 +108,8 @@ function pasteInto(tab: DocumentTabSession, items: readonly CopiedAdjustment[], 
   if (!outcome.ok) return outcome.reason;
   const before = photoInTab(tab)!;
   const store = useEditorStore.getState();
+  // Copied from here again, they are measured again.
+  for (const [{ label, measuredBy }, { id, params }] of outcome.nodes) if (measuredBy) noteMeasuredOnPhoto(id, label, params, measuredBy);
   if (tab.id !== useDocumentTabsStore.getState().activeTabId) {
     const command = store.commitToParkedTab(tab.id, COPY.step, (current) => (current === before ? outcome.document : current));
     return command ? { tabId: tab.id, command, documentId: before.id } : 'changed';
@@ -129,8 +159,8 @@ function showPasted(steps: readonly PastedStep[], message: string, onlyThis: boo
     });
 }
 
-/** Pastes into each tab as one step of that photo's own History. A photo that refuses is named, and the others go on. */
-export function pasteAdjustments(tabIds: readonly string[], items: readonly CopiedAdjustment[], layerId: string | null, actions: NoticeActions): void {
+/** Pastes into each tab what is meant for it, as one step of that photo's own History. A photo that refuses is named, and the others go on. */
+export function pasteAdjustments(forTabs: ReadonlyMap<string, readonly CopiedAdjustment[]>, layerId: string | null, actions: NoticeActions): void {
   const { activeTabId, busy, tabs, transitioning } = useDocumentTabsStore.getState();
   if (busy || transitioning) {
     actions.showToast(COPY.waitForTab, 'refused');
@@ -138,7 +168,9 @@ export function pasteAdjustments(tabIds: readonly string[], items: readonly Copi
   }
   const steps: PastedStep[] = [];
   const refused: string[] = [];
-  for (const tab of tabs.filter(({ id }) => tabIds.includes(id))) {
+  for (const tab of tabs) {
+    const items = forTabs.get(tab.id);
+    if (!items) continue;
     let result: PastedStep | PasteRefusal;
     try { result = pasteInto(tab, items, layerId); } catch { result = 'changed'; }
     if (typeof result === 'string') refused.push(`${tab.displayTitle ?? tab.title}: ${PASTE_REFUSAL_TEXT[result]}`);
@@ -149,6 +181,6 @@ export function pasteAdjustments(tabIds: readonly string[], items: readonly Copi
     return;
   }
   const onlyThis = steps.length === 1 && steps[0]!.tabId === activeTabId && refused.length === 0;
-  showPasted(steps, pastedText(items.length, steps.length, onlyThis), onlyThis, actions, refused);
+  showPasted(steps, pastedText(Math.max(...[...forTabs.values()].map(({ length }) => length)), steps.length, onlyThis), onlyThis, actions, refused);
   void actions.refreshTabPictures?.(steps.map(({ tabId }) => tabId));
 }
