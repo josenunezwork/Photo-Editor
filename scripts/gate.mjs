@@ -597,18 +597,23 @@ const ARTIFACT_SCRIPTS = ['vite.config.ts', 'scripts/gate/build.mjs', 'scripts/c
 /** The gate steps that make or read the production build. */
 export const ARTIFACT_STEPS = ['build', 'privacy-inspection', 'bundle-budget', 'chunk-evaluation'];
 
+/** Every file the production build or a check that reads it can reach: a read of all of src/. @param {string} [root] */
+export const artifactImports = (root = ROOT) =>
+  importedFiles([...ARTIFACT_SCRIPTS, ...listFiles(root, 'src').filter(file => !INFRASTRUCTURE_TEST_FILE.test(file))], root);
+
 /**
  * Why this change needs the production build, or null when no changed file can alter the build or the verdict of a check
  * that reads it. Test files under src/ count: Tailwind scans them, so a class name in a test reaches the shipped CSS.
  * @param {{ full?: boolean }} options @param {string[] | null} changed @param {string} [root]
+ * @param {() => Set<string>} [imports] a caller asking about many changes walks the sources once (artifactImports)
  */
-export function artifactReason(options, changed, root = ROOT) {
+export function artifactReason(options, changed, root = ROOT, imports = () => artifactImports(root)) {
   if (options.full) return 'full';
   if (changed === null) return 'changed files unknown';
   const direct = changed.find(file => ARTIFACT_INPUTS.test(file));
   if (direct) return `changed: ${direct}`;
   if (!changed.length) return null;
-  const imported = importedFiles([...ARTIFACT_SCRIPTS, ...listFiles(root, 'src').filter(file => !INFRASTRUCTURE_TEST_FILE.test(file))], root);
+  const imported = imports();
   const trigger = changed.find(file => imported.has(file));
   return trigger ? `changed: ${trigger}` : null;
 }
@@ -683,6 +688,10 @@ const AGENTIC_SCRIPTS = ['vite.config.ts', 'scripts/check-chunk-evaluation.ts', 
 const NOT_BUILT_ALONE = /^src\/.*\.(?:md|snap|(?:test|spec)\.[cm]?[jt]sx?)$/;
 const BUNDLE_PINS = /^scripts\/bundle-(?:baseline|growth-allowances)\.json$/;
 
+/** Every file the agentic build or its checks can reach: a read of all of src/. @param {string} [root] */
+export const agenticImports = (root = ROOT) =>
+  importedFiles([...AGENTIC_SCRIPTS, ...listFiles(root, 'src').filter(file => !NOT_BUILT_ALONE.test(file))], root);
+
 /**
  * Why this change needs the agentic build, or null. Every file the web build takes in counts, but not the bundle pins
  * (only the web budget reads them) and not a test or note that no source imports (Tailwind scans tests for the
@@ -691,15 +700,16 @@ const BUNDLE_PINS = /^scripts\/bundle-(?:baseline|growth-allowances)\.json$/;
  * closed the cycle that stopped Ask opening there on 2026-12-22. Following imports from the entry would leave out only
  * 270 of 4,282 source files, and wrongly: `import.meta.glob` reaches some of them.
  * @param {{ full?: boolean }} options @param {string[] | null} changed @param {string} [root]
+ * @param {() => Set<string>} [imports] see artifactReason
  */
-export function agenticReason(options, changed, root = ROOT) {
+export function agenticReason(options, changed, root = ROOT, imports = () => agenticImports(root)) {
   if (options.full) return 'full';
   if (changed === null) return 'changed files unknown';
   const candidates = changed.filter(file => !BUNDLE_PINS.test(file));
   const direct = candidates.find(file => ARTIFACT_INPUTS.test(file) && !NOT_BUILT_ALONE.test(file));
   if (direct) return `changed: ${direct}`;
   if (!candidates.length) return null;
-  const imported = importedFiles([...AGENTIC_SCRIPTS, ...listFiles(root, 'src').filter(file => !NOT_BUILT_ALONE.test(file))], root);
+  const imported = imports();
   const trigger = candidates.find(file => imported.has(file));
   return trigger ? `changed: ${trigger}` : null;
 }
@@ -713,11 +723,12 @@ const PRIVACY_INSPECTION = ['vite-node', '--script', 'scripts/inspect-client-pri
  * 2026-12-22). A scoped landing runs these steps when agenticReason names a file; `--full` always does.
  * It builds after the web build, in its own folder, and leaves the web dist and its reuse stamp alone.
  * @param {{ full?: boolean, only?: string }} options @param {string[] | null} changed @param {string} [root]
+ * @param {() => Set<string>} [imports] see artifactReason
  * @returns {{ lines: string[], steps: import('./gate.mjs').GateStep[] }}
  */
-export function agenticSteps(options, changed, root = ROOT) {
+export function agenticSteps(options, changed, root = ROOT, imports = undefined) {
   if (options.only) return { lines: [], steps: [] };
-  const reason = agenticReason(options, changed, root);
+  const reason = agenticReason(options, changed, root, imports);
   if (!reason) return { lines: ['SKIP agentic: no changed file reaches the agentic build or its checks'], steps: [] };
   // Vite runs vite.config.ts's closing hook in the check too, so every step names the same folder and mode.
   // The build reuses minified chunks like gate/build.mjs does: the emitted bytes are the same, and it takes 34-52 s for 59.

@@ -16,6 +16,7 @@ import { captureProjectDocumentTargets } from './projectDocumentBatch';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { projectUndoMessage, undoProjectGridChange } from './projectGridUndo';
 import { flagProjectTriage } from './projectTriageActions';
+import { photoPutBack } from './shop-ready-lazy/projectShopReadyRun';
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
 afterEach(() => { useProjectTriageStore.setState({ view: null }); vi.unstubAllGlobals(); });
@@ -116,4 +117,14 @@ it('says what an undo restored, what it left alone and why', () => {
   expect(done(0, 1, 2)).toBe('Nothing to undo: 1 photo changed again since and 2 photos no longer in this project.');
   expect(projectUndoMessage('flag', { status: 'gone', restored: 0, changedSince: 0, missing: 0 })).toBe(COPY.undoProjectGone);
   expect(projectUndoMessage('flag', { status: 'deleted', restored: 0, changedSince: 0, missing: 0 })).toBe(COPY.undoProjectDeleted);
+});
+
+it('puts a photo back as it was before Make Shop-Ready, keeping what was marked since, and never one saved again', () => {
+  const before = { ...photo('a'), sourceByteHash: 'first', thumbnail: 'old' };
+  const made: LibraryDocumentRef = { ...photo('a'), width: 9, height: 9, layerCount: 3, thumbnail: 'new', rating: 4, source: { kind: 'snapshot', tileDocumentId: 'made' },
+    versions: [{ id: 'v', tileDocumentId: 'tile-a', savedAt: 2, estimatedBytes: 1, revisionAtSave: 1 }] };
+  const kept = { before, tileDocumentId: 'made' };
+  expect(photoPutBack(made, kept)).toEqual({ ...before, rating: 4 });
+  expect(photoPutBack({ ...made, source: { kind: 'snapshot', tileDocumentId: 'later' } }, kept)).toBeNull();
+  expect(photoPutBack({ ...made, versions: [] }, kept)).toBeNull();
 });

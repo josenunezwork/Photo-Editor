@@ -16,6 +16,7 @@ import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/c
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+import '@/test/askLateModules';
 
 const effects = vi.hoisted(() => ({ createSession: vi.fn() }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {

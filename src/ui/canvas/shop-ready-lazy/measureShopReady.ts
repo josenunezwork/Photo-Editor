@@ -7,6 +7,7 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { proposeStraightenForDocument } from '@/tools/cropGeometry';
+import { cutoutDoubt, type CutoutDoubt } from '@/tools/paint/cutoutMend';
 import { proposeSureStraighten, SURE_STRAIGHTEN_SAMPLE_EDGE } from '@/tools/sureStraighten';
 
 const SAMPLE_EDGE = 1280;
@@ -25,7 +26,8 @@ export function readBackdrop({ data, height, width }: ShopReadySample, alpha: Ui
     const whole = y < deep || y >= height - deep;
     for (let x = 0; x < width; x += whole || x < deep || x >= width - deep - 1 ? 1 : width - 2 * deep) {
       const at = y * width + x;
-      if (!alpha || alpha[at]! < 8) rim.push(at * 4);
+      // Beside a photo that was turned there is nothing, which is no backdrop.
+      if (data[at * 4 + 3]! > 250 && (!alpha || alpha[at]! < 8)) rim.push(at * 4);
     }
   }
   if (rim.length < 2 * (width + height) * deep * 0.25) return null;
@@ -169,14 +171,19 @@ export function measureShopReady(document: Document, layer: Layer, product: Sele
   const data = new Uint8Array(photo.data);
   const coverage = product ? documentSelectionToSource(product, layer) : null;
   const alpha = coverage?.bounds ? smallAlpha(coverage, width, height) : null;
-  const backdrop = readBackdrop({ width, height, data }, alpha);
   if (alpha) for (let at = 0; at < alpha.length; at += 1) data[at * 4 + 3] = alpha[at]!;
-  const tilt = alpha ? measureProductTilt({ width, height, data }) : null;
+  // How it leans and what light it is in are read as shown: a person may have turned or brightened the photo before.
+  const seen = renderer.captureCompositeSample({ ...document, selection: null }, SAMPLE_EDGE);
+  const shown = { width: seen.width, height: seen.height, data: new Uint8Array(seen.data) };
+  const shownAlpha = alpha && product ? smallAlpha(product, shown.width, shown.height) : null;
+  const backdrop = readBackdrop(shown, shownAlpha);
+  if (shownAlpha) for (let at = 0; at < shownAlpha.length; at += 1) shown.data[at * 4 + 3] = shownAlpha[at]!;
+  const tilt = shownAlpha ? measureProductTilt(shown) : null;
   const turn = tilt ? -tilt.degrees * Math.PI / 180
     : proposeStraightenForDocument(document, (bare) => proposeSureStraighten(renderer.captureCompositeSample(bare, SURE_STRAIGHTEN_SAMPLE_EDGE)))?.angle ?? 0;
   return {
     backdrop,
-    hardShade: alpha !== null && keepsHardShade({ width, height, data }, alpha),
+    hardShade: shownAlpha !== null && keepsHardShade(shown, shownAlpha),
     facts: {
       layerId: layer.id,
       turn: Math.abs(turn) < LEAST_TURN ? 0 : turn,
@@ -184,4 +191,37 @@ export function measureShopReady(document: Document, layer: Layer, product: Sele
       cutout: product && coverage && alpha ? { coverage, outline: shopReadyOutline(product), sample: { width, height, data } } : null,
     },
   };
+}
+
+/** The one photo in a document this works on, or why there is none. */
+export function shopReadyPhoto({ layers }: Document): Layer | 'layers' | 'locked' | 'masked' {
+  const shown = layers.filter((layer) => layer.visible);
+  const [photo] = shown;
+  if (shown.length !== 1 || !photo || photo.type !== 'raster' || photo.text || photo.vector || photo.clipToBelow || photo.quad) return 'layers';
+  if (photo.locked) return 'locked';
+  return photo.hasMask ? 'masked' : photo;
+}
+
+export interface ShopReadyJudged {
+  readonly facts: ShopReadyFacts;
+  readonly found: Selection | null;
+  readonly doubt: CutoutDoubt | null;
+  /** What is not sure about a cut-out that was found without a doubt. */
+  readonly concern: 'ground' | 'shade' | null;
+  /** The cut-out can be used without a person looking at it first. */
+  readonly sure: boolean;
+}
+
+/** Whether what was found can go on white as it is. `own` is a cut-out a person made. Null when the photo cannot be read. */
+export function judgeShopReady(document: Document, layer: Layer, cutout: { readonly selection: Selection | null; readonly doubt: CutoutDoubt | null },
+  own: boolean, renderer: Compositor): ShopReadyJudged | null {
+  const product = cutout.doubt?.kind === 'parts' && cutout.selection ? withoutCornerMarks(cutout.selection) : null;
+  const found = product ?? cutout.selection, doubt = product ? cutoutDoubt(product, false) : cutout.doubt;
+  const measured = measureShopReady(document, layer, found, renderer);
+  if (!measured) return null;
+  // On a floor or a table a wrong edge is easily missed, so a person looks at that cut-out first.
+  const concern = own || doubt ? null : !measured.backdrop?.plain ? 'ground' : measured.hardShade ? 'shade' : null;
+  const sure = measured.facts.cutout !== null && !doubt && !concern;
+  // What lies round a doubtful product may be more of it, so it says nothing about the light.
+  return { facts: sure ? measured.facts : { ...measured.facts, light: null }, found, doubt, concern, sure };
 }
