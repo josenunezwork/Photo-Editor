@@ -1,6 +1,5 @@
 import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import type { Compositor } from '@/engine/Compositor';
-import { fitHardCutoutEdge, hasHardOutline } from '@/lib/selection/hardCutoutEdge';
 import { createSubjectSelection, type SubjectSelectionPorts } from '@/lib/selection/subjectSelection';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { useEditorStore } from '@/state/editorStore';
@@ -171,12 +170,14 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
     publish,
-    fitEdge: (source, subject) => {
+    fitEdge: async (source, subject) => {
+      // Loaded on first use; without it the outline is as the finder left it.
+      const edge = await import('@/lib/selection/hardCutoutEdge').catch(() => null);
       const renderer = readRenderer(), document = useEditorStore.getState().document;
-      if (!renderer || document !== source.identity || !hasHardOutline(subject, source.width, source.height)) return subject;
+      if (!edge || !renderer || document !== source.identity || !edge.hasHardOutline(subject, source.width, source.height)) return subject;
       const sample = renderer.captureCompositeSample(withoutSelection(document), Math.max(source.width, source.height));
       markDirty();
-      return fitHardCutoutEdge(subject, sample);
+      return edge.fitHardCutoutEdge(subject, sample);
     },
     notify: message => { if (!answersRefusals || !ANSWERED_ON_PHOTO[message]) notify(message); },
   });
