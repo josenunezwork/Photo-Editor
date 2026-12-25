@@ -2,6 +2,8 @@
   "lane": "mb-u5-edges",
   "files": [
     "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/marketplace/outlineFromPhoto.ts",
+    "src/lib/selection/backdropPatchShapes.ts",
     "src/lib/selection/keptShadowTears.ts",
     "src/lib/selection/subjectBackgroundFill.ts"
   ],
