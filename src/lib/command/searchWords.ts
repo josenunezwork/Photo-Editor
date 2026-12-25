@@ -1,0 +1,215 @@
+/**
+ * The words people use for what Search Commands can do. Data only: `commandPaletteSearch` reads it, Ask does not, so a
+ * phrase added here never makes Ask offer a tool. A target is the menu and the registered title.
+ */
+
+/**
+ * What a person says of the photo ("too dark", "less yellow"), under the commands that answer it, likeliest first.
+ * `plainWordKeys` also reads each with "make" or "turn" before it and "photo" after it, so list the bare words.
+ */
+const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: readonly string[]]> = [
+  [['Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
+    'brighten', 'lighten', 'darken', 'brighter', 'lighter', 'darker', 'too dark', 'too bright', 'too light', 'more light', 'less light',
+    'less bright', 'less dark', 'more brightness', 'increase brightness', 'brighten up', 'underexposed', 'overexposed']],
+  [['Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
+    'more contrast', 'less contrast', 'increase contrast', 'add contrast', 'reduce contrast', 'washed out', 'looks flat']],
+  [['Image > Shadows-Highlights', 'Tools > Dodge / Burn'], [
+    'remove glare', 'less glare',
+    'bring out shadows', 'brighten shadows', 'lighten shadows', 'lift shadows', 'dark shadows', 'recover highlights', 'darken highlights', 'blown out', 'backlit', 'recover sky', 'less shine', 'less shiny', 'too shiny', 'too much shine']],
+  [['Image > Hue-Saturation', 'Image > Vibrance'], [
+    'saturate', 'more color', 'more colorful', 'more saturated', 'more saturation', 'less color', 'less colorful', 'less saturated', 'less saturation', 'too colorful', 'duller']],
+  [['Image > Vibrance', 'Image > Hue-Saturation', 'Image > Clarity'], ['pop', 'colors pop', 'more vivid', 'more vibrant', 'brighter colors']],
+  [['Image > Black & White', 'Image > Desaturate'], ['black and white', 'into black and white', 'to black and white', 'remove color', 'remove colors', 'no color', 'without color', 'colorless']],
+  [['Image > Color Temperature', 'Image > Color Balance', 'Image > Auto White Balance'], [
+    'less yellow', 'too yellow', 'more yellow', 'less orange', 'too orange', 'less blue', 'too blue', 'more blue', 'warmer', 'cooler', 'colder', 'too warm', 'too cold', 'too cool']],
+  [['Image > Color Balance', 'Image > Selective Color', 'Image > Auto White Balance'], [
+    'less green', 'too green', 'more green', 'less red', 'too red', 'more red', 'less pink', 'too pink', 'less purple', 'less magenta']],
+  [['Image > Auto Color', 'Image > Auto White Balance'], ['fix color', 'fix colors', 'wrong colors', 'colors look wrong']],
+  [['Image > Auto Contrast', 'Image > Auto Levels', 'Image > Auto Color'], ['better', 'look better', 'improve', 'improve photo', 'enhance', 'fix photo', 'fix image', 'fix picture']],
+  [['Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
+    'sharp', 'sharper', 'crisper', 'clearer', 'more sharp', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus']],
+  // "Blurry" alone complains; "make it blurry" asks.
+  [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'softer', 'too sharp']],
+  [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur face', 'blur faces', 'hide face', 'blur part']],
+  [['Image > Dehaze'], ['remove haze', 'remove fog', 'less hazy', 'less foggy', 'hazy', 'foggy', 'too hazy']],
+  [['Filter > Film Grain'], ['add grain', 'more grain', 'grainier']],
+  [['Image > Canvas Size'], [
+    'bigger canvas', 'larger canvas', 'smaller canvas', 'wider canvas', 'taller canvas', 'increase canvas', 'increase canvas size', 'extend canvas', 'expand canvas', 'enlarge canvas',
+    'resize canvas', 'reduce canvas', 'shrink canvas', 'grow canvas', 'canvas bigger', 'canvas larger', 'canvas smaller', 'canvas wider', 'canvas taller', 'more canvas',
+    'more space', 'more room', 'add space', 'add margin', 'add border', 'more space around', 'add space around', 'extend background', 'extend edges']],
+  [['Image > Image Size'], ['smaller', 'bigger', 'larger', 'enlarge', 'reduce', 'too big', 'too small', 'increase size', 'image larger', 'change resolution', 'increase resolution', 'higher resolution', 'fewer pixels']],
+  [['Tools > Crop'], ['cut edges', 'cut off edges', 'cut off', 'trim edges', 'remove edges', 'crop edges', 'cut down']],
+  [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['tilted', 'crooked', 'fix crooked', 'less crooked', 'straight', 'not straight', 'slanted', 'level horizon', 'crooked horizon']],
+  [['Image > Rotate 90° CW', 'Image > Rotate 90° CCW'], ['sideways', 'on its side']],
+  [['Select > Subject', 'Select > Replace Background'], ['cut out person', 'cut out subject', 'cut out object', 'extract person', 'extract subject', 'isolate person', 'isolate subject']],
+  [['Select > Replace Background'], ['background white', 'background transparent', 'new background', 'different background', 'clear background', 'no background', 'white backdrop']],
+  [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
+    'remove something', 'remove thing', 'get rid of something', 'remove spot', 'remove spots', 'remove dust', 'remove scratch', 'remove scratches', 'remove pimple', 'remove pimples', 'remove acne',
+    'remove blemish', 'remove blemishes', 'remove wrinkles', 'remove mole', 'remove wires', 'remove stain', 'remove watermark', 'remove text', 'remove shadow', 'fix skin', 'clean up', 'retouch']],
+  [['Layer > Add Text Layer', 'Tools > Text'], ['write', 'write on', 'add words', 'add writing', 'add letters', 'put text on', 'text on', 'type on', 'add name', 'add date']],
+  [['Tools > Brush', 'Tools > Pencil'], ['draw', 'draw on', 'paint on', 'doodle', 'scribble']],
+  [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
+  [['File > Place as Layer'], [
+    'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
+  [['File > Export for Web'], [
+    'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
+  [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
+  [['File > Revert to Saved', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original']],
+  [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
+  [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
+  [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
+  // Below: what people ask of a photo in words no menu uses.
+  [['Tools > Dodge / Burn', 'Image > Shadows-Highlights', 'Image > Brightness-Contrast'], ['brighten face', 'brighter face', 'lighten face', 'dark face', 'brighten eyes', 'brighter eyes', 'under eye', 'dark circles', 'eye bags']],
+  [['Tools > Dodge / Burn', 'Tools > Sponge'], ['whiten teeth', 'whiter teeth', 'white teeth', 'teeth', 'yellow teeth', 'teeth whitening']],
+  [['Image > Surface Blur', 'Tools > Healing Brush', 'Tools > Blur / Sharpen Brush'], ['smooth skin', 'soften skin', 'smoother skin', 'skin smoothing', 'skin', 'soft skin', 'airbrush skin', 'even skin', 'beautify', 'beauty']],
+  [['Tools > Healing Brush', 'Image > Surface Blur'], ['wrinkles', 'wrinkle', 'pimple', 'pimples', 'acne', 'spots', 'scar', 'freckles', 'scratches', 'dust', 'stain', 'lint']],
+  [['Tools > Healing Brush', 'Tools > Clone', 'Edit > Content-Aware Fill'], [
+    'erase something', 'erase object', 'erase person', 'erase people', 'delete object', 'delete person', 'remove logo', 'remove cable', 'remove tattoo', 'remove reflection', 'remove glasses', 'photobomb', 'power lines']],
+  [['Tools > Liquify', 'Edit > Free Transform'], ['slim', 'slimmer', 'thinner', 'slim face', 'slim body', 'slim waist', 'smaller nose', 'bigger eyes', 'bigger lips', 'reshape', 'body', 'waist', 'nose', 'skinny']],
+  [['Image > Hue-Saturation', 'Image > Selective Color', 'Select > Color Range'], [
+    'change color of', 'different color', 'other color', 'new color', 'hair color', 'eye color', 'change hair color', 'change eye color', 'color change', 'swap color']],
+  [['Image > Color Temperature', 'Image > Color Balance'], ['warm up', 'bluer', 'yellower', 'more orange', 'warmth', 'golden hour', 'remove yellow', 'remove yellow tint', 'remove orange', 'remove blue', 'remove tint', 'remove color cast', 'color cast', 'less warm', 'less cool', 'more warm']],
+  [['Image > Color Balance', 'Image > Selective Color'], ['redder', 'greener', 'pinker', 'purpler', 'remove green', 'remove red']],
+  [['Image > Clarity', 'Filter > Film Grain'], ['texture', 'more texture', 'more detail', 'more details', 'crisp', 'crispy', 'punchy', 'punch', 'structure', 'definition']],
+  [['Image > Shadows-Highlights', 'Image > Levels'], ['lighting', 'fix lighting', 'better light', 'too much contrast', 'harsh light', 'whites', 'blacks', 'dynamic range']],
+  [['Image > Curves', 'Image > Levels', 'Image > Shadows-Highlights'], ['tone', 'tone curve', 'tones', 'midtones']],
+  [['Image > Auto Levels', 'Image > Auto Contrast', 'Image > Auto Color'], ['one click fix', 'one click', 'quick fix', 'one tap', 'fix', 'fix everything', 'auto', 'automatic']],
+  [['Filter > Sharpen', 'Filter > Unsharp Mask'], ['unblur', 'deblur', 'remove blur', 'fix blur', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
+  [['Select > Background', 'Filter > Gaussian Blur', 'Filter > Tilt-Shift'], [
+    'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field', 'shallow depth of field', 'out of focus background']],
+  [['Filter > Pixelize', 'Tools > Blur / Sharpen Brush'], [
+    'censor', 'pixelate', 'pixelate face', 'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'blur text', 'hide text', 'redact', 'anonymize', 'black out']],
+  [['Image > Canvas Size'], ['expand image', 'expand photo', 'extend image', 'extend photo', 'uncrop', 'outpaint', 'outpainting', 'zoom out photo', 'border', 'borders', 'polaroid', 'passe partout', 'letterbox', 'square with white', 'fit square', 'no crop square']],
+  [['Edit > Content-Aware Fill', 'Window > Ask'], ['generative fill', 'ai fill', 'generative expand', 'inpaint', 'inpainting', 'generate image', 'ai image', 'fill in']],
+  [['Tools > Crop'], ['passport', 'passport photo', 'id photo', 'cut photo', 'cut image', 'crop to circle', 'recrop', 'cut out part', 'composition', 'rule of thirds']],
+  [['Tool Options > Crop: Square (1:1)', 'File > Prepare Image Sizes'], ['square', 'square photo', 'square for instagram', 'instagram square', 'instagram post', 'instagram photo', 'square format', 'profile picture', 'profile photo', 'avatar', '1:1', 'facebook post']],
+  [['Tool Options > Crop: 9:16', 'File > Prepare Image Sizes'], ['instagram story', 'story size', 'instagram reel', 'reels', 'stories', 'tiktok', 'phone wallpaper', 'vertical photo']],
+  [['Tool Options > Crop: 16:9', 'File > Prepare Image Sizes'], ['youtube', 'youtube thumbnail', 'thumbnail', 'widescreen', 'banner', 'desktop wallpaper', 'landscape']],
+  [['File > Make Marketplace-Ready Images', 'File > Prepare Image Sizes', 'Select > Replace Background'], [
+    'ready for shop', 'for shop', 'for my shop', 'shop', 'shop photo', 'shop photos', 'shop ready', 'for store', 'for my store', 'store', 'webshop', 'web shop', 'online shop', 'online store', 'for amazon', 'for etsy', 'for ebay', 'for shopify',
+    'product photo', 'product photos', 'packshot', 'listing', 'sell', 'to sell']],
+  [['Edit > Free Transform'], ['tilted building', 'fix tilted building', 'leaning building', 'keystone', 'scale', 'scale layer', 'resize layer', 'resize object', 'resize logo', 'stretch', 'warp', 'distort', 'make object smaller', 'transform layer', 'rotate layer', 'resize text']],
+  [['Image > Rotate Image by Angle', 'Tool Options > Straighten'], ['rotate little', 'rotate bit', 'rotate slightly']],
+  [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['horizon', 'uneven']],
+  [['Layer > Add Contact Shadow', 'Layer Effects Presets > Apply Soft Shadow FX'], ['shadow under product', 'shadow under', 'add shadow', 'shadow', 'product shadow', 'soft shadow', 'floor shadow']],
+  [['Layer > Duplicate Layer', 'Layer > Flip Layer Vertical'], ['reflection', 'add reflection', 'mirror reflection', 'water reflection']],
+  [['Tools > Text', 'Layer > Add Text Layer'], ['bold', 'italic', 'change font', 'font size', 'bigger text', 'text size', 'edit text', 'change text', 'emoji', 'add emoji', 'emojis', 'letters', 'words', 'lettering', 'typography', 'title', 'subtitle', 'headline', 'quote', 'underline']],
+  [['Tools > Shape', 'Tool Options > Draw Arrow'], ['line', 'lines', 'straight line', 'triangle', 'draw arrow line', 'draw shape']],
+  [['Tools > Shape', 'Tools > Marquee'], ['rectangle', 'oval', 'ellipse', 'draw rectangle around']],
+  [['Tool Options > Rounded Corners'], ['round corners', 'rounded edges', 'round edges', 'rounded']],
+  [['Layer Effects Presets > Apply Outline FX', 'Tools > Brush'], ['stroke', 'outline text', 'text outline', 'white outline', 'add outline']],
+  [['Image > Black & White', 'Image > Desaturate'], ['gray', 'grays', 'b&w', 'b w', 'monochrome', 'noir']],
+  [['Select > Replace Background', 'Select > Subject'], ['without background', 'transparent', 'transparency', 'png background', 'knock out', 'cutout', 'silhouette', 'green screen', 'black background', 'colored background', 'solid background', 'studio background', 'plain background']],
+  [['File > Place as Layer', 'Window > Go to Layers Panel'], ['double exposure', 'overlap photos', 'blend photos', 'blend images', 'blend two photos', 'merge photos', 'merge images', 'join photos', 'join images', 'two photos', 'combine two pictures', 'superimpose', 'face swap', 'photo on photo', 'picture in picture', 'next to each other', 'signature', 'add signature']],
+  [['Window > Go to Layers Panel'], ['multiply', 'screen blend', 'overlay', 'soft light', 'hard light', 'color dodge', 'color burn', 'layer', 'fill opacity', 'where layers', 'where are my layers', 'see through']],
+  [['Looks > Browse Looks', 'Filter > Repeat Last Filter'], ['filter', 'lut', 'luts', 'preset', 'style', 'styles', 'aesthetic', 'mood', 'moody', 'effect', 'color grading', 'color grade']],
+  [['Look Presets > Apply Matte Fade Look', 'Looks > Browse Looks'], ['fade', 'faded', 'matte']],
+  [['File > Open', 'Image > Exposure', 'Image > Color Temperature'], ['camera raw', 'raw', 'raw photo', 'develop']],
+  [['File > Open'], ['import', 'import photo', 'import image', 'choose photo', 'load image']],
+  [['File > Export Image', 'File > Quick Export'], ['share', 'share photo', 'send photo', 'send to friend', 'publish', 'quality', 'jpeg quality', 'jpg', 'jpeg', 'smaller file size', 'file smaller', 'make file smaller', 'too many mb', 'file too big']],
+  [['View > New Guide', 'View > Show Guides', 'View > Show Rulers'], ['guides', 'guide', 'guidelines', 'guide lines']],
+  [['File > Revert to Saved', 'Window > Go to History Panel', 'Edit > Undo'], ['start over', 'start again', 'go back to start', 'back to start', 'undo my changes', 'undo changes', 'reset everything', 'discard changes']],
+  [['Filter > Glow', 'Filter > Gaussian Blur'], ['soft focus', 'hazy look']],
+  [['Tools > Clone', 'Layer > Stamp Visible'], ['stamp', 'clone stamp', 'rubber stamp', 'copy part', 'duplicate object', 'copy object']],
+  [['Tools > Brush', 'Tools > Bucket Fill'], ['coloring', 'color in', 'coloring in', 'highlighter', 'marker']],
+  [['Layer > Duplicate Layer', 'Layer > Layer via Copy'], ['copy layer', 'clone layer', 'double layer']],
+  [['Layer > Move Layer Up', 'Layer > Move Layer to Top'], ['bring forward', 'move forward', 'layer up', 'in front']],
+  [['Layer > Move Layer Down', 'Layer > Move Layer to Bottom'], ['send backward', 'send backwards', 'move backward', 'layer down']],
+  [['Layer > Move Layer to Top'], ['bring to front', 'to front', 'on top']],
+  [['Layer > Move Layer to Bottom'], ['send to back', 'to back', 'behind']],
+  [['Filter > Oil Paint', 'Image > Painterly (Anisotropic Kuwahara)'], ['painting', 'like painting', 'into painting', 'oil painting', 'painted', 'watercolor', 'watercolour']],
+  [['Filter > Sketch', 'Image > Ink Sketch (XDoG)'], ['drawing', 'like drawing', 'into drawing', 'pencil drawing', 'line art', 'line drawing']],
+  [['Tools > Color Picker'], ['pick color', 'pick color from', 'match this color', 'what color', 'get color']],
+  [['Window > Go to Color Panel', 'Tools > Color Picker'], ['color wheel', 'color palette', 'choose color', 'choose colors', 'palette']],
+  [['Select > Subject', 'Select > Replace Background'], ['cut out dog', 'cut out product', 'cut out of', 'cut out from']],
+  [['Help > Keyboard Shortcuts', 'Help > About GIMPshop Web'], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support']],
+];
+
+/**
+ * What the app has no command for. The search says so in a line of its own and lists the nearest things that do exist,
+ * so a person is never led to a command that only sounds right. `words` match a whole search; `anywhere` also inside one.
+ */
+export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nearest: readonly string[]; readonly words: readonly string[]; readonly anywhere?: true }> = [
+  { says: 'Only still photos here: there is no video editing. Closest:', nearest: ['File > Open', 'File > Export Image'], anywhere: true,
+    words: ['video', 'videos', 'movie', 'film clip', 'mp4', 'slideshow', 'slide show', 'music'] },
+  { says: 'Nothing here can move: a photo is saved as a still picture. Closest:', nearest: ['File > Export Image', 'File > Open'], anywhere: true,
+    words: ['animate', 'animated', 'animation', 'gif', 'gifs'] },
+  { says: 'There is no collage maker. Place each photo as a layer, then arrange them:', nearest: ['File > Place as Layer', 'Image > Canvas Size'], anywhere: true,
+    words: ['collage', 'photo grid', 'photo collage', 'mood board', 'moodboard'] },
+  { says: 'There is no code maker. A code saved as a picture can be placed:', nearest: ['File > Place as Layer'], anywhere: true,
+    words: ['qr', 'qr code', 'qrcode', 'barcode', 'bar code'] },
+  { says: 'There is no print command. Export the photo, then print the file:', nearest: ['File > Export Image'],
+    words: ['print', 'print out', 'printer', 'print photo'] },
+  { says: 'Text cannot follow a curve. Closest:', nearest: ['Tools > Text', 'Layer > Add Text Layer'],
+    words: ['curved text', 'curve text', 'text on curve', 'text on path', 'arc text', 'arched text', 'circular text', 'text in circle', 'bend text', 'warp text', 'wavy text'] },
+  { says: 'There is no ready shape for this. Build it from simple ones, or draw it with the Pen:', nearest: ['Tools > Shape', 'Tools > Pen'],
+    words: ['speech bubble', 'add speech bubble', 'speech balloon', 'thought bubble', 'callout', 'heart', 'add heart', 'heart shape'] },
+  { says: 'This is not one step here. Its two halves:', nearest: ['Image > Surface Blur', 'Filter > High Pass'],
+    words: ['frequency separation'] },
+];
+
+/** The parts of a photo one command selects: a change asked of one of them is that command first, then the change. */
+export const PHOTO_REGIONS: ReadonlyArray<{ readonly select: string; readonly name: string; readonly words: readonly string[] }> = [
+  { select: 'Select > Sky', name: 'the sky', words: ['sky', 'skies', 'clouds'] },
+  { select: 'Select > Background', name: 'the background', words: ['background', 'backdrop'] },
+  { select: 'Select > Subject', name: 'the subject', words: ['subject', 'person', 'people', 'man', 'woman', 'girl', 'boy', 'dog', 'cat', 'car', 'product', 'foreground'] },
+];
+
+/**
+ * Whole searches for one command that `COMMAND_PHRASES` cannot hold, because Ask reads that table and either answers
+ * these words with other tools or leaves them to the engine. Each value is the menu and the registered title.
+ */
+export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly string[]>> = {
+  ...Object.fromEntries(PLAIN_WORDS.flatMap(([targets, phrases]) => phrases.map((phrase) => [phrase, targets]))),
+  ...Object.fromEntries(NO_COMMAND_FOR.flatMap(({ nearest, words }) => words.map((phrase) => [phrase, nearest]))),
+  download: 'File > Export for Web',
+  'zoom to fit': 'View > Fit on Screen',
+  ai: 'Window > Ask',
+  chat: 'Window > Ask',
+  inverse: 'Select > Invert',
+  'select inverse': 'Select > Invert',
+  'inverse selection': 'Select > Invert',
+  'dark mode': 'View > Dark',
+  'dark theme': 'View > Dark',
+  'night mode': 'View > Dark',
+  'light mode': 'View > Light',
+  'light theme': 'View > Light',
+  // Opacity, blend mode and layer styles are controls inside a panel, so the words lead to that panel.
+  layers: 'Window > Go to Layers Panel',
+  opacity: 'Window > Go to Layers Panel',
+  'layer opacity': 'Window > Go to Layers Panel',
+  'blend mode': 'Window > Go to Layers Panel',
+  'blend modes': 'Window > Go to Layers Panel',
+  'blending mode': 'Window > Go to Layers Panel',
+  adjustment: 'Window > Go to Adjust Panel',
+  adjustments: 'Window > Go to Adjust Panel',
+  'layer style': 'Window > Go to Adjust Panel',
+  'layer styles': 'Window > Go to Adjust Panel',
+  'layer effects': 'Window > Go to Adjust Panel',
+  'quick selection': 'Tools > Magic Wand',
+  'quick selection tool': 'Tools > Magic Wand',
+  'quick select': 'Tools > Magic Wand',
+  'smart object': 'Layer > Convert to Smart Object',
+  'remove object': ['Tools > Healing Brush', 'Edit > Content-Aware Fill'],
+  'remove person': ['Tools > Healing Brush', 'Edit > Content-Aware Fill'],
+  'remove people': ['Tools > Healing Brush', 'Edit > Content-Aware Fill'],
+  upscale: 'Image > Image Size',
+  'new tab': 'File > New',
+  tabs: 'Window > Open Documents',
+  'switch tab': 'Window > Open Documents',
+  'switch tabs': 'Window > Open Documents',
+  'side by side': ['View > Two Up', 'View > Show Before and After'],
+  'split view': 'View > Two Up',
+  'split screen': 'View > Two Up',
+  '2 up': 'View > Two Up',
+  'two up': 'View > Two Up',
+  'single view': 'View > Two Up',
+  'compare documents': 'View > Two Up',
+  'compare photos': 'View > Two Up',
+  'reset layout': 'Window > Reset Workspace',
+  'reset panels': 'Window > Reset Workspace',
+  'default workspace': 'Window > Reset Workspace',
+  swatches: 'Window > Go to Color Panel',
+  'group layers': ['Layer > Group Selected Layers', 'Layer > Group Layer'],
+  'save copy': 'File > Save Project As',
+};

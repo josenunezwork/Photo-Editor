@@ -1,4 +1,5 @@
-import { drawPreparedBoundedCanvas, snapshotCanvas2dContext, snapshotCanvasToBlob, type PreparedBoundedPngSource, type SnapshotEncodeCanvas } from './snapshotEncode';
+import { MAX_LIBRARY_THUMBNAIL_BYTES } from '@/lib/library/thumbnailBudget';
+import { blobToDataUrl, drawPreparedBoundedCanvas, snapshotCanvas2dContext, snapshotCanvasToBlob, type PreparedBoundedPngSource, type SnapshotEncodeCanvas } from './snapshotEncode';
 
 /** Tried in order at one size, so a detailed photo gives up a little quality before it gives up any size. */
 const QUALITIES = [0.82, 0.7, 0.6, 0.5] as const;
@@ -33,4 +34,23 @@ export async function encodePhotoThumbnail(source: PreparedBoundedPngSource, sca
     blob = await snapshotCanvasToBlob(canvas, type, quality);
   }
   return blob;
+}
+
+/** A card is up to 300 px wide on a screen with two dots to the pixel. */
+export const STORED_PICTURE_EDGE = 512;
+const STORED_PICTURE_EDGES = [STORED_PICTURE_EDGE, 384, 256, 192, 128, 64] as const;
+
+/** The picture as a stored thumbnail: the largest size that fits what one may take, or null when none does. */
+export async function encodeStoredPicture(source: PreparedBoundedPngSource): Promise<string | null> {
+  const maxBytes = thumbnailImageBytes(MAX_LIBRARY_THUMBNAIL_BYTES);
+  const sourceEdge = Math.max(source.width, source.height);
+  let triedEdge = Number.POSITIVE_INFINITY;
+  for (const maxEdge of STORED_PICTURE_EDGES) {
+    const edge = Math.min(maxEdge, sourceEdge);
+    if (edge === triedEdge) continue;
+    triedEdge = edge;
+    const blob = await encodePhotoThumbnail(source, edge / sourceEdge, maxBytes);
+    if (blob.size <= maxBytes) return blobToDataUrl(blob);
+  }
+  return null;
 }

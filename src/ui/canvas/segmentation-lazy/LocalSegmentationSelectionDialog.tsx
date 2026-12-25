@@ -282,7 +282,7 @@ export function LocalSegmentationSelectionDialog({
         {candidate
           ? <canvas aria-label="Selection preview overlay" className="max-h-[55vh] w-full rounded-floating bg-inset object-contain" ref={canvasRef} role="img" />
           : (
-            <div className="checkerboard flex min-h-[148px] items-center justify-center rounded-floating px-4 text-center" data-selection-preview-placeholder="">
+            <div className="flex min-h-[148px] bg-inset items-center justify-center rounded-floating px-4 text-center" data-selection-preview-placeholder="">
               <p className="rounded-full bg-elevated px-3 py-1 text-[12px] text-secondary shadow-sm">Choose Find {targetLabel} to preview the selection.</p>
             </div>
           )}

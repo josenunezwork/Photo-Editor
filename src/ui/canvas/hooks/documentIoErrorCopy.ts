@@ -8,6 +8,11 @@ export const DOCUMENT_IO_ERROR_COPY = {
   openNamed: (name: string) => `“${name}” could not be opened. It may be damaged or only partly downloaded. The file and your open work are unchanged.`,
   alreadyOpen: (name: string) => `“${name}” is already open, so its tab is shown.`,
   switchTab: 'The editor could not switch tabs. Your current work is still open. Try switching again.',
+  /** Why the photo in front cannot be left. They name it, because they are also read on the project page. */
+  photoBusy: 'Your last change is still being worked out. Try again when it is done.',
+  textNotFinished: (photo: string) => `The text you are typing on “${photo}” could not be finished. Go back to it, press Apply or Cancel, then try again.`,
+  editNotFinished: (photo: string) => `An edit on “${photo}” is still open. Finish or cancel it on the photo, then try again.`,
+  strokeNotFinished: (photo: string) => `You are still drawing on “${photo}”. Finish that first, then try again.`,
   closeTab: 'The editor could not confirm the tab closed. Check which tabs are open and save your work before trying again.',
   closedCleanup: 'The tab closed, but the editor could not finish freeing its memory. If the editor slows down, save your other work and reload.',
   openFile: (name: string) => `“${name}” could not be opened. The file is unchanged. Check that it can be opened elsewhere, then try again.`,

@@ -98,6 +98,7 @@ export async function renderProjectThumbnail(request: ProjectThumbnailRequest): 
     const smaller = new OffscreenCanvas(Math.max(1, Math.round(canvas.width * scale)), Math.max(1, Math.round(canvas.height * scale)));
     const context = smaller.getContext('2d');
     if (context) {
+      context.imageSmoothingQuality = 'high';
       context.drawImage(canvas, 0, 0, smaller.width, smaller.height);
       durableUrl = await bounded(smaller, [0.82, 0.68, 0.5]);
     }
