@@ -1,6 +1,6 @@
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
-import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
+import { byteSizeText } from '@/lib/shell/byteFormat';
 import type { Document } from '@/model/Document';
 
 import {
@@ -111,11 +111,10 @@ export interface PredictedDocumentByteGrowthInput {
  * Exhaustive refusal copy — one complete sentence per code. A new code fails
  * compilation here before it can ship silent.
  */
-const REFUSAL_COPY: Record<DocumentByteAdmissionRefusalCode, (predictedBytes: number, ceilingBytes: number) => string> = {
-  'document-bytes-over-ceiling': (predictedBytes, ceilingBytes) => {
-    const [predicted, ceiling] = byteSizeAndLimit(predictedBytes, ceilingBytes);
-    return `This change would take the photo to about ${predicted} of memory, above the ${ceiling} in-session safety limit, so nothing was changed. Merge or delete layers you no longer need, or work at a smaller size, then try again.`;
-  },
+const REFUSAL_COPY: Record<DocumentByteAdmissionRefusalCode, (ceilingBytes: number) => string> = {
+  // Undo keeps a deleted layer until its step is cleared, so deleting alone makes no room (see `memoryLimitNotice`).
+  'document-bytes-over-ceiling': (ceilingBytes) =>
+    `This would pass the photo's ${byteSizeText(ceilingBytes)} memory limit, so nothing was changed. Choose a smaller size, or delete layers and try again to clear the Undo steps that hold them.`,
   'document-bytes-not-estimable': () =>
     'The editor could not tell whether this change fits in memory, so nothing was changed.',
 };
@@ -125,7 +124,7 @@ function refuse(code: DocumentByteAdmissionRefusalCode, predictedBytes: number, 
     admitted: false,
     refusal: {
       code,
-      message: REFUSAL_COPY[code](predictedBytes, ceilingBytes),
+      message: REFUSAL_COPY[code](ceilingBytes),
       predictedBytes,
       ceilingBytes,
     },

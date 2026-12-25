@@ -1,14 +1,10 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_SELECTION_WORKSPACE_COPY = {
-  select: 'Select matches',
-  add: 'Add matches',
-  collectScope: 'Collect exact matches only. Context rows are excluded unless they also match.',
-  filtersRequired: 'Use search, label, type, or state filters to collect exact matches',
   noFilters: 'Use search, label, type, or state filters before collecting matches. The selection was not changed.',
   noMatches: 'No layers match these filters. The selection was not changed.',
-  review: 'Review selected layers',
   list: 'Selected layers',
+  closeList: 'Close selected layers',
   empty: 'No layers are selected.',
   active: 'Active',
   outside: 'Outside filters',
@@ -24,14 +20,6 @@ export const LAYER_SELECTION_WORKSPACE_COPY = {
   appliedWithFailure: 'The layers were selected, but something went wrong afterward. Check which layers are selected before continuing.',
   alreadySelected: 'These layers are already selected.',
 } as const;
-
-export function layerSelectionReviewLabel(count: number): string {
-  return LAYER_SELECTION_WORKSPACE_COPY.review + ' · ' + countNoun(count, 'layer');
-}
-
-export function layerSelectionMatchCount(count: number): string {
-  return countNoun(count, 'exact match', 'exact matches');
-}
 
 export function layerSelectionRemoveLabel(name: string, path: string): string {
   return 'Remove “' + name + '” from selection · ' + path;

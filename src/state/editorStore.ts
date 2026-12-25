@@ -141,7 +141,7 @@ import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/
 import { createAdjustmentNode, createNewAdjustmentNode, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
-import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
+import type { EssentialPanelDockPanelId, PanelColumnId, PanelDockPanelId } from '@/lib/shell/panelDock';
 import { mergeEditorStoreSlices, type EditorStoreCore } from './editorStoreSlices';
 import { createParkedTabCommands, type ParkedTabCommands } from './parkedTabCommands';
 import { noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
@@ -171,6 +171,7 @@ import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplaceme
 import { canReplaceBackground, planNewBackground, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
+import type { ShapeWithWords } from '@/model/shapeWithWords';
 import { drawnOnPhoto, growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
@@ -221,6 +222,7 @@ import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry'
 
 import {
   clearHistory as clearHistoryState,
+  detachOldestSteps,
   createHistoryState,
   detachHistory,
   disposeHistoryCommands,
@@ -240,7 +242,9 @@ import {
   type HistoryTrimSignal,
 } from './history';
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
-import { graphicsMemoryNotice } from './graphicsMemoryNotice';
+import { historyStepTaken, isMemoryRefusal, type HistoryRoom } from './memoryLimitNotice';
+import { pixelFailureReason } from './graphicsMemoryNotice';
+import { createMemoryRefusalNotices } from './memoryRefusalNotices';
 import { createLayerCropReplay } from './layerCropReplay';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
@@ -742,6 +746,8 @@ export const HISTORY_MEMORY_EVICTION_WARNING_MESSAGE =
 export interface DocumentByteAdmissionWarning {
   id: number;
   message: string;
+  /** The History steps the notice offers to clear. */
+  room?: HistoryRoom | null;
 }
 
 class CleanupAggregateError extends Error {
@@ -834,6 +840,8 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
   textFontSizeAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
+  panelOrder: readonly PanelColumnId[];
+  hiddenPanels: readonly PanelColumnId[];
   panelDockFocusRequest: PanelDockFocusRequest | null;
   panelDockFocusGeneration: number;
   panelWidth: number;
@@ -904,6 +912,10 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
   acknowledgePanelDockFocus: (generation: number) => void;
   setPanelWidth: (width: number) => void;
   togglePanel: (panel: PanelId) => void;
+  movePanel: WorkspaceSliceActions['movePanel'];
+  hidePanel: WorkspaceSliceActions['hidePanel'];
+  showPanel: WorkspaceSliceActions['showPanel'];
+  resetPanels: WorkspaceSliceActions['resetPanels'];
   toggleRulers: () => void;
   toggleGuides: () => void;
   toggleAnnotations: () => void;
@@ -1066,6 +1078,8 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
    */
   jumpToHistory: (entryIndex: number, whenLoaded?: () => void) => 'ran' | 'loading';
   clearHistory: () => void;
+  /** Gives up the steps a refused edit offered to clear, as far as History still holds them. Answers how many went. */
+  clearHistoryRoom: (room: HistoryRoom) => number;
   dismissHistoryMemoryWarning: () => void;
   dismissDocumentByteAdmissionWarning: () => void;
   flipLayer: (layerId: string | undefined, axis: LayerFlipAxis) => void;
@@ -1154,6 +1168,11 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
   ) => void;
   /** False when the path was not added: the person has been told why, and the caller still holds the path. */
   addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => boolean;
+  /**
+   * Puts a group with its live shape and text on top of everything as one History step, and selects `selectedLayerId`.
+   * Null when there was no room. `cancelTextLayerCreation` takes the step back while nothing came after it.
+   */
+  addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string) => Command | null;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -2721,7 +2740,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   // documentTabs byte policy whether the pure after-model still fits before any resource-bridge
   // call or history entry exists. A refusal is never a silent early-return — it publishes a
   // one-time warning on the HistoryMemoryWarning toast channel and reports `false` to the caller.
-  let nextDocumentByteAdmissionWarningId = 0;
+  const { historyStepError, tellGraphicsMemoryRefusal, tellHistoryStepRefusal, tellOverLimit, tellRefusedEdit } = createMemoryRefusalNotices(get, set);
   const admitDocumentGrowthOrWarn = (beforeDocument: Document, afterDocument: Document): boolean => {
     const verdict = admitDocumentByteGrowth({
       beforeDocument,
@@ -2734,13 +2753,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return true;
     }
 
-    nextDocumentByteAdmissionWarningId += 1;
-    set({
-      documentByteAdmissionWarning: {
-        id: nextDocumentByteAdmissionWarningId,
-        message: verdict.refusal.message,
-      },
-    });
+    tellOverLimit(verdict.refusal, get().history, beforeDocument);
     return false;
   };
 
@@ -2792,8 +2805,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       additionalCommandHistoryBytes: expectedHistoryBytes - existingHistoryBytes,
     });
     if (verdict.admitted) return true;
-    nextDocumentByteAdmissionWarningId += 1;
-    set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: verdict.refusal.message } });
+    tellOverLimit(verdict.refusal, state.history, state.document);
     return false;
   };
 
@@ -3029,9 +3041,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const runQueuedHistorySteps = (steps: readonly QueuedHistoryStep[]): void => {
     for (let index = 0; index < steps.length; index += 1) {
       const step = steps[index]!;
-      if (step === 'undo') get().undo();
-      else if (step === 'redo') get().redo();
-      else {
+      if (step === 'undo' || step === 'redo') {
+        if (!historyStepTaken(() => { get()[step](); })) {
+          reportDroppedJumps(steps.slice(index + 1));
+          return;
+        }
+      } else {
         let outcome: 'ran' | 'loading' | 'threw' = 'threw';
         try {
           // Still waiting on a load of its own: that wait now owes the caller its call.
@@ -3198,13 +3213,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     do: () => setDocumentFromCommand(afterEndpoint.resolve()),
     undo: () => setDocumentFromCommand(resolveBefore()),
   });
-
-  /** True when `error` was a full graphics card, which the person then reads about. */
-  const tellGraphicsMemoryRefusal = (error: unknown, during: 'edit' | 'undo' | 'redo'): boolean => {
-    const historyMemoryWarning = graphicsMemoryNotice(error, during);
-    if (historyMemoryWarning) set({ historyMemoryWarning });
-    return historyMemoryWarning !== null;
-  };
 
   const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
     assertHistoryTransactionIdle();
@@ -4062,8 +4070,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || source.resourceBridge.installLayerPixelsChecked !== bridgeMethods.install || source.resourceBridge.captureLayerResourceSnapshot !== bridgeMethods.capture
         || source.resourceBridge.restoreLayerResourceSnapshotChecked !== bridgeMethods.restoreSnapshot || source.resourceBridge.maxTextureSize !== bridgeMethods.maxTextureSize))) return false;
     if (plan.kind === 'refused') {
-      nextDocumentByteAdmissionWarningId += 1;
-      set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: TEXT_SOURCE_MEASUREMENT_REFUSAL } });
+      tellRefusedEdit(TEXT_SOURCE_MEASUREMENT_REFUSAL);
       return false;
     }
     const after = plan.kind === 'grow'
@@ -4074,8 +4081,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       || !source.resourceBridge.restoreLayerResourceSnapshotChecked || !source.resourceBridge.installLayerPixelsChecked
       || !Number.isSafeInteger(source.resourceBridge.maxTextureSize)
       || plan.layer.sourceSize.w > source.resourceBridge.maxTextureSize! || plan.layer.sourceSize.h > source.resourceBridge.maxTextureSize!)) {
-      nextDocumentByteAdmissionWarningId += 1;
-      set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: TEXT_SOURCE_GROWTH_REFUSAL } });
+      tellRefusedEdit(TEXT_SOURCE_GROWTH_REFUSAL);
       return false;
     }
     const beforeId = createId('text-before');
@@ -4122,8 +4128,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || bridge.captureLayerResourceSnapshot !== methods.capture || bridge.restoreLayerResourceSnapshotChecked !== methods.restoreSnapshot
         || bridge.maxTextureSize !== methods.maxTextureSize))) return true;
     if (!plannedText) {
-      nextDocumentByteAdmissionWarningId += 1;
-      set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: TEXT_SOURCE_MEASUREMENT_REFUSAL } });
+      tellRefusedEdit(TEXT_SOURCE_MEASUREMENT_REFUSAL);
       return true;
     }
     runTextDocumentCommand(label, layer.id, current => updateLayer(current, layer.id,
@@ -4232,7 +4237,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const added = addAdjustments(before, layer.id, [node]);
-    if (!added.ok) return refuseDocumentEdit(added.message);
+    if (!added.ok) return tellRefusedEdit(added.message);
     const after = added.document;
 
     executeCommand({
@@ -4261,19 +4266,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const histogram = (bridge?.captureSelectionHistogram ?? bridge?.captureHistogram)?.(layer);
 
     if (!histogram || histogram.sampleCount === 0) {
-      // CanvasView already projects this one-shot refused-mutation channel as
-      // an error toast. Auto enhance performed no document or history work.
-      nextDocumentByteAdmissionWarningId += 1;
-      set({
-        documentByteAdmissionWarning: {
-          id: nextDocumentByteAdmissionWarningId,
-          message: autoEnhanceHistogramRefusalMessage(
-            label,
-            layer.type,
-            histogram ? 'empty' : 'unavailable',
-          ),
-        },
-      });
+      // Auto enhance performed no document or history work.
+      const reason = autoEnhanceHistogramRefusalMessage(label, layer.type, histogram ? 'empty' : 'unavailable');
+      tellRefusedEdit(histogram ? reason : pixelFailureReason(reason));
       return;
     }
 
@@ -4282,18 +4277,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     appendConfiguredNode(node, label);
   };
 
-  /** One-shot refusal toast (CanvasView projects `documentByteAdmissionWarning`) for an edit that changed nothing. */
-  const refuseDocumentEdit = (message: string) => {
-    nextDocumentByteAdmissionWarningId += 1;
-    set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message } });
-  };
-
   const applyLayerStylePresetDefinition = (preset: LayerStylePreset, options?: DocumentMutationOptions, swap = false) => {
     if (preset.styles.length === 0) return;
     const target = activeLayerOf(get().document);
     const refusal = target ? layerStyleTargetRefusal(target) : null;
     if (refusal) {
-      refuseDocumentEdit(refusal);
+      tellRefusedEdit(refusal);
       return;
     }
     const styles = instantiateStylePreset(preset);
@@ -4311,7 +4300,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (!targetId) return;
     const target = findLayerById(get().document?.layers, targetId);
     if (target?.text && target.locked) {
-      refuseDocumentEdit('Unlock the text layer to change its style.'); // textPlacementCopy.unlockToStyle (a UI module)
+      tellRefusedEdit('Unlock the text layer to change its style.'); // textPlacementCopy.unlockToStyle (a UI module)
       return;
     }
     runTextDocumentCommand('Apply ' + preset.label + ' text style', targetId, (document) => {
@@ -6229,9 +6218,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           documentReplacementEpochBefore,
           replay?.token,
         );
-      } catch (error) {
+      } catch (thrown) {
+        const error = historyStepError(thrown, documentBefore);
         // Told, so a press ends here. A program that asked still needs to know that nothing was undone.
-        if (tellGraphicsMemoryRefusal(error, 'undo') && request === 'press') return;
+        if (tellHistoryStepRefusal(error, 'undo') && request === 'press') return;
         throw error;
       }
       keepViewAfterReplay(result.command, result.history, documentBefore);
@@ -6357,7 +6347,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
         }
         } catch (error) {
-          cursorFatalError = error;
+          cursorFatalError = historyStepError(error, documentBefore);
         }
         const currentHistory = get().history;
         const expectedCursorHistory = cursorPublicationHistory ?? result.history;
@@ -6374,6 +6364,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           cursorNotificationErrors,
           cursorFatalError,
         );
+      } catch (error) {
+        // Told below, so a press ends here, as it does for Undo.
+        if (request !== 'press' || !isMemoryRefusal(error)) throw error;
+        return;
       } finally {
         const terminalReplayFailure = activeHistoryReplay?.terminalFailure === true
           || resourceReplayQuarantinedCommands.has(result.command);
@@ -6402,7 +6396,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
         } finally {
           activeHistoryTransaction = null;
-          tellGraphicsMemoryRefusal(cursorFatalError, 'redo');
+          tellHistoryStepRefusal(cursorFatalError, 'redo');
         }
         if (historyJumpDepth === 0) {
           try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
@@ -6451,8 +6445,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           return 'loading';
         }
         const before = get().history;
-        get().undo();
-        if (get().history === before) {
+        if (!historyStepTaken(() => { get().undo(); }) || get().history === before) {
           break;
         }
       }
@@ -6471,8 +6464,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           return 'loading';
         }
         const before = get().history;
-        get().redo();
-        if (get().history === before) {
+        if (!historyStepTaken(() => { get().redo(); }) || get().history === before) {
           break;
         }
         remainingRedo -= 1;
@@ -6528,6 +6520,33 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (cleanupError) {
         throw cleanupError;
       }
+      } finally {
+        activeHistoryTransaction = null;
+      }
+    },
+    clearHistoryRoom: ({ lastUndo, lastUndone }) => {
+      assertHistoryTransactionIdle();
+      settleRasterEditsBeforeHistoryMoves();
+      assertDocumentMutationAllowed();
+      const history = get().history;
+      const through = (stack: readonly Command[], last: WeakRef<Command> | null) => {
+        const command = last?.deref();
+        return command ? stack.indexOf(command) + 1 : 0;
+      };
+      const undoSteps = through(history.undoStack, lastUndo);
+      const undoneSteps = through(history.redoStack, lastUndone);
+      if (undoSteps + undoneSteps === 0) return 0;
+      activeHistoryTransaction = historyTransactionSentinel;
+      try {
+        const detached = detachOldestSteps(history, undoSteps, undoneSteps);
+        cleanHistory.carry(history, detached.history);
+        try {
+          set({ history: detached.history });
+        } finally {
+          // Published before its subscribers ran, so the steps are released even when one of them throws.
+          try { disposeCommandsThatRemainDetached(detached.retiredCommands); } catch { publishHistoryCleanupWarning(); }
+        }
+        return undoSteps + undoneSteps;
       } finally {
         activeHistoryTransaction = null;
       }
@@ -7054,7 +7073,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const node = createNewAdjustmentNode(type);
       const label = opDisplayLabel(type);
       const added = addAdjustments(before, layer.id, [node]);
-      if (!added.ok) return refuseDocumentEdit(added.message);
+      if (!added.ok) return tellRefusedEdit(added.message);
       const after = added.document;
       const command: Command = {
         icon: 'adjustment',
@@ -7078,7 +7097,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (review && (before !== review.source || layer.type !== 'raster' || layer.locked
         || hasPendingRasterCommit() || !Number.isFinite(review.opacity) || review.opacity <= 0 || review.opacity > 1)) return false;
       const draft = buildLutEffect(before, layer.id, asset, review?.opacity);
-      if (!draft.ok) { refuseDocumentEdit(draft.message); return false; }
+      if (!draft.ok) { tellRefusedEdit(draft.message); return false; }
       const { node, addedAsset } = draft;
       const after = review ? { ...draft.after, revision: before.revision + 1 } : draft.after;
       executeCommand({
@@ -7110,7 +7129,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (nodes.length === 0) return;
 
       const added = addAdjustments(before, layer.id, nodes);
-      if (!added.ok) return refuseDocumentEdit(added.message);
+      if (!added.ok) return tellRefusedEdit(added.message);
       const after = added.document;
       const lastId = nodes[nodes.length - 1]?.id ?? null;
       executeCommand({
@@ -7769,6 +7788,37 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         throw error;
       }
     },
+    addShapeWithWords: ({ group, shape, text }, label, selectedLayerId) => {
+      settleRasterEditsBeforeHistoryMoves();
+      const before = get().document;
+      if (!before) return null;
+      const made = [group, shape, text];
+      const withMade = (document: Document) => replaceLayers(document, [...document.layers, ...made], selectedLayerId);
+      if (!admitDocumentGrowthOrWarn(before, withMade(before))) return null;
+      const dispose = () => { for (const { id } of [shape, text]) get().resourceBridge?.disposeLayer(id); };
+      try {
+        runDocumentCommand(label, withMade, () => {
+          try {
+            for (const layer of [shape, text]) get().resourceBridge?.createLayer(layer);
+            renderVectorLayerPixels(shape);
+            renderTextLayerPixels(text);
+          } catch (error) {
+            dispose();
+            throw error;
+          }
+        }, dispose, undefined, undefined, { consumesFreshCanvas: true });
+      } catch (error) {
+        // The graphics card had no room, and the notice has said so.
+        if (error instanceof TextureRefusedError) return null;
+        throw error;
+      }
+      const after = get().document;
+      const command = after && publishedCommandsByDocument.get(after);
+      if (!after || !command || after === before) return null;
+      textLayerCreations.set(command, { before, after, epoch: get().documentReplacementEpoch });
+      set({ activeLayerId: selectedLayerId, selectedLayerIds: [selectedLayerId], effectSoloTarget: null, selectedEffectId: null });
+      return command;
+    },
     addContactShadow: (source, target, shadow) => {
       const state = get();
       if (state.document !== source || activeLayerOf(source) !== target || !state.resourceBridge
@@ -7813,21 +7863,33 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const bridge = get().resourceBridge;
       const growth = !bridge || canGrowVectorLayer(bridge) ? growShapeLayer(layer, next, document, bridge?.maxTextureSize ?? Infinity) : null;
       const drawn = growth?.layer.vector ?? next;
-      const source = vectorSourceHistory.prepare({ layer, previousLayer, next: drawn, growth,
-        undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
+      let source: ReturnType<typeof vectorSourceHistory.prepare>;
+      try {
+        source = vectorSourceHistory.prepare({ layer, previousLayer, next: drawn, growth,
+          undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
+      } catch (error) {
+        if (tellGraphicsMemoryRefusal(error, 'edit')) return;
+        throw error;
+      }
       if (source === 'refused') return;
       const historyOptions = { ...options, ...(source?.ownStep ? { coalesceKey: undefined, undoDocument: undefined } : {}), onRetire: source?.retire };
-      runDocumentCommand(
-        label.trim() || 'Edit vector shape',
-        (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
-          current.vector && !current.locked ? growth?.layer ?? { ...current, vector: next } : current
-        )),
-        source?.redo,
-        source?.undo,
-        source?.backupIds,
-        source?.memoryBytes,
-        historyOptions,
-      );
+      try {
+        runDocumentCommand(
+          label.trim() || 'Edit vector shape',
+          (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
+            current.vector && !current.locked ? growth?.layer ?? { ...current, vector: next } : current
+          )),
+          source?.redo,
+          source?.undo,
+          source?.backupIds,
+          source?.memoryBytes,
+          historyOptions,
+        );
+      } catch (error) {
+        // The graphics card had no room, and the notice has said so.
+        if (error instanceof TextureRefusedError) return;
+        throw error;
+      }
 
       // Structural edits (delete anchor) shift the positional indices; clamp
       // the selection against the committed content rather than letting the
@@ -8004,7 +8066,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     setAdjustmentArea: (layerId, nodeId, to) => {
       const { document } = get();
       const moved = document ? moveAdjustmentArea(document, layerId, nodeId, to) : null;
-      if (moved && !moved.ok) return refuseDocumentEdit(moved.message);
+      if (moved && !moved.ok) return tellRefusedEdit(moved.message);
       runDocumentCommand(to === 'whole' ? 'Cover whole layer' : 'Use current selection', (current) => {
         const next = moveAdjustmentArea(current, layerId, nodeId, to);
         return next.ok ? next.document : current;
@@ -8406,7 +8468,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }), createLayerStyleSlice({
       get,
       set,
-      refuse: (message) => refuseDocumentEdit(message),
+      refuse: (message) => tellRefusedEdit(message),
       commitDocumentChange: (label, buildNext, resourceDo, resourceUndo, backupIds, memoryBytes, options) => runDocumentCommand(
         label,
         buildNext,

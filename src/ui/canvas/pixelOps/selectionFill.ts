@@ -1,4 +1,5 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/textureFill';
 import { layerSourceSize, type Layer } from '@/model/Layer';
@@ -88,7 +89,7 @@ export function prepareSelectionFill(
   const rx = Math.max(0, x0 - margin), ry = Math.max(0, y0 - margin);
   const region = { x: rx, y: ry, w: Math.min(width, x1 + 1 + margin) - rx, h: Math.min(height, y1 + 1 + margin) - ry };
   const original = regionPixels(source, region, width, height);
-  if (!original) return { skip: { message: PIXEL_EDIT_FAILURE_COPY.unreadable, tone: 'error' } };
+  if (!original) return { skip: { message: pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable), tone: 'error' } };
   // Every selected pixel lies in `changed`, inside the region just read.
   let opaque = 0;
   for (let y = 0; y < changed.h; y += 1) for (let x = 0; x < changed.w; x += 1) {

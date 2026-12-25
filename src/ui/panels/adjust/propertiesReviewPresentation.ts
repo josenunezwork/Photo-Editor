@@ -39,7 +39,7 @@ export function drawerDeparted(drawer: Element | null, records: MutationRecord[]
 }
 
 export function panelPresented(panel: HTMLDivElement, ownReview?: HTMLElement, options?: PanelPresentedOptions): boolean {
-  if (!panel.isConnected || globalThis.document.visibilityState !== 'visible' || inspectorNumericDraftActive(panel) || previewDeparted([])) return false;
+  if (!panel.isConnected || (!ownReview && globalThis.document.visibilityState !== 'visible') || inspectorNumericDraftActive(panel) || previewDeparted([])) return false;
   const checkComputedStyle = options?.checkComputedStyle ?? true;
   const allowOwnReviewInert = options?.allowOwnReviewInert ?? false;
   for (let element: HTMLElement | null = panel; element; element = element.parentElement) {

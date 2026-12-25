@@ -95,7 +95,9 @@ export function AskPanelRail() {
             if (panel === 'history') clearKeptLanded();
             useAgentWorkspaceStore.setState({ askDockExpanded: true });
             const editor = useEditorStore.getState();
-            editor.focusPanel(panel);
+            // Pro keeps the other panels as the person arranged them; Essentials shows one at a time.
+            if (editor.experienceMode === 'essentials') editor.focusPanel(panel);
+            else if (editor.collapsedPanels[panel]) editor.togglePanel(panel);
             editor.requestPanelDockFocus(panel);
           }}>
           <Icon aria-hidden="true" className="h-4 w-4" />

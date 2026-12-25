@@ -58,6 +58,8 @@ export const NewGuideDialog = retryableSurface(async () => ({ default: (await im
 export const FilterDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterDialog')).FilterDialog }), 'Photo Action', 'dialog', { title: null });
 export const FilterPreviewHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterPreviewHost')).FilterPreviewHost }), 'Photo Action Preview', 'inline');
 export const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-24px))]', rows: 6, title: 'Open Recent' });
+// Search Commands and the Shape options ask for it through `badgePanelStore`.
+export const BadgePanel = retryableSurface(async () => ({ default: (await import('@/ui/badges/BadgePanel')).BadgePanel }), 'Badges', 'dialog', { widthClass: 'w-[min(380px,calc(100vw-24px))]', rows: 6 });
 export const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range', 'dialog', { rows: 6 });
 export const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importSavedSelectionDialog()).SavedSelectionDialog }), 'Saved Selection', 'dialog', { title: null });
 // First-use (`menu-rare-lazy/`, not precached, not idle-warmed): no offline path needs these three, so they load
@@ -69,7 +71,6 @@ export const ShortcutsDialog = retryableSurface(async () => ({ default: (await i
 export const AboutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/AboutDialog')).AboutDialog }), 'About', 'dialog', { title: null });
 export const DocumentInfoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/info/DocumentInfoDialog')).DocumentInfoDialog }), 'Document Info', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 });
 export const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });
-export const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup', 'dialog', { title: null });
 export const PasteAdjustmentsDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PasteAdjustmentsDialog')).PasteAdjustmentsDialog }), 'Paste Adjustments', 'dialog', { widthClass: DIALOG_WIDTH_LG, rows: 8 });
 // First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.
 export const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 2, title: null });

@@ -35,18 +35,8 @@ function Chip({ icon: Icon, children }: { icon: LucideIcon; children: string }) 
 export function LayerGroupingDialog({ review, reviewToken, documentName, phase, message, bindContent, onPresent, onApply, onRefresh, onClose }: LayerGroupingDialogProps) {
   const [draft, setDraft] = useState({ token: reviewToken, name: review.suggestedName });
   const inputRef = useRef<HTMLInputElement>(null);
-  const successCloseRef = useRef<HTMLButtonElement>(null);
   const refreshRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (phase === 'applied') {
-      const button = successCloseRef.current;
-      if (!button) return;
-      const dom = button.ownerDocument;
-      if (dom.activeElement === dom.body || button.closest('[data-layer-grouping-dialog]')?.contains(dom.activeElement)) {
-        button.focus({ preventScroll: true });
-      }
-      return;
-    }
     // A retired or uncertain review disables the field and Apply; rescue only focus that was stranded by that.
     const button = refreshRef.current;
     if (phase === 'ready' || !button) return;
@@ -68,8 +58,7 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           if (onPresent()) {
-            if (phase === 'applied') successCloseRef.current?.focus({ preventScroll: true });
-            else if (enabled) { inputRef.current?.focus({ preventScroll: true }); inputRef.current?.select(); }
+            if (enabled) { inputRef.current?.focus({ preventScroll: true }); inputRef.current?.select(); }
             else if (event.target instanceof HTMLElement) event.target.focus({ preventScroll: true });
           }
         }}
@@ -87,12 +76,7 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
           </div>
           <IconButton label={phase === 'ready' ? COPY.close : COPY.done} onClick={onClose} size="sm"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
         </div>
-        {phase === 'applied' ? <div className={DIALOG_BODY_CLASS + ' space-y-4 pt-1'}>
-          <p className="flex items-start gap-2 rounded-floating bg-success-surface px-3 py-2.5 text-[13px] leading-5 text-primary" role="status">{message}</p>
-          <div className={DIALOG_FOOTER_CLASS}>
-            <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} ref={successCloseRef} type="button">{COPY.done}</button>
-          </div>
-        </div> : <div className={DIALOG_BODY_CLASS + ' space-y-4 pt-1'}>
+        <div className={DIALOG_BODY_CLASS + ' space-y-4 pt-1'}>
           <div className="space-y-1.5">
             <label className={DIALOG_SECTION_LABEL_CLASS + ' block'} htmlFor={fieldId}>{COPY.name}</label>
             <input aria-describedby={fieldId + '-hint'} className={TEXT_FIELD_CLASS.dialog}
@@ -162,7 +146,7 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
             <button className={DIALOG_SUBMIT_BUTTON_CLASS}
               disabled={!enabled} onClick={() => onApply(name)} type="button">{COPY.apply}</button>
           </div>
-        </div>}
+        </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   </DialogPrimitive.Root>;

@@ -1,5 +1,6 @@
 import { OP_PRESETS } from '@/engine/ops/presets';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import type { Selection } from '@/model/Selection';
 
 /** The normalized layer kinds the contextual command surface cares about. */
@@ -120,10 +121,13 @@ const FRESH_BLANK_CANVAS: readonly Candidate[] = [
   },
 ];
 
+const CONTENT_AWARE_FILL = 'editor.edit.content-aware-fill';
+const MASK_FROM_SELECTION = 'editor.layer.add-mask-from-selection';
+
 /** Most needed first: what sits past the third seat is one press further away, under More. */
 const SELECTION: readonly Candidate[] = [
   {
-    id: 'editor.edit.content-aware-fill',
+    id: CONTENT_AWARE_FILL,
     label: 'Content-Aware Fill',
     historyLabel: 'Content-aware fill',
     rationale: 'Remove the selection and rebuild its background.',
@@ -132,7 +136,7 @@ const SELECTION: readonly Candidate[] = [
       || context.activeLayerType !== 'raster' || context.activeLayerLocked,
   },
   {
-    id: 'editor.layer.add-mask-from-selection',
+    id: MASK_FROM_SELECTION,
     label: 'Add Mask',
     preview: { kind: 'place', place: 'mask' },
     rationale: 'Show only the selected area. The rest is hidden, not deleted.',
@@ -170,6 +174,24 @@ const SELECTION: readonly Candidate[] = [
     rationale: 'Drop the selection and keep the photo as it is.',
   },
 ];
+
+/** A subject just selected is there to be kept, so cutting it out leads and filling over it goes under More. */
+const SUBJECT_SELECTION: readonly Candidate[] = [
+  ...SELECTION.filter(({ id }) => id === MASK_FROM_SELECTION).map((step) => ({
+    ...step, label: 'Cut Out', rationale: 'Show only the subject. The rest is hidden, not deleted.',
+  })),
+  ...SELECTION.filter(({ id }) => id !== MASK_FROM_SELECTION && id !== CONTENT_AWARE_FILL),
+  ...SELECTION.filter(({ id }) => id === CONTENT_AWARE_FILL).map((step) => ({ ...step, inMenu: true as const })),
+];
+
+const SUBJECT_CHANGES: ReadonlySet<string> = new Set([SUBJECT_SELECTION_COPY.subject, SUBJECT_SELECTION_COPY.mendHistory]);
+
+/** Whether the newest change is the selection of a subject, so the steps offered are those for a subject. */
+export function selectedSubjectIsNewest({ newestChangeLabel }: Pick<ContextualEditorContext, 'newestChangeLabel'>): boolean {
+  return typeof newestChangeLabel === 'string' && SUBJECT_CHANGES.has(newestChangeLabel);
+}
+
+const selectionCandidates = (context: ContextualEditorContext) => (selectedSubjectIsNewest(context) ? SUBJECT_SELECTION : SELECTION);
 
 const NO_ACTIVE_LAYER: readonly Candidate[] = [
   {
@@ -398,7 +420,7 @@ function candidatePlan(context: ContextualEditorContext): CandidatePlan {
   }
 
   if (context.hasSelection) {
-    return { steps: SELECTION, fill: [...(context.isFreshBlankCanvas ? FRESH_BLANK_CANVAS : primaryCandidates(context)), ...FALLBACKS] };
+    return { steps: selectionCandidates(context), fill: [...(context.isFreshBlankCanvas ? FRESH_BLANK_CANVAS : primaryCandidates(context)), ...FALLBACKS] };
   }
 
   if (context.severalLayers) {
@@ -459,7 +481,7 @@ const SELECTION_EDGE: readonly Candidate[] = [
 
 /** Every step for a selection that can run now, by command id. */
 export function selectionSteps(context: ContextualEditorContext, commands: readonly PaletteCommand[]): ReadonlyMap<string, ContextualCommandSuggestion> {
-  const wanted = new Map([...SELECTION, ...SELECTION_EDGE].filter((candidate) => !candidate.wouldFail?.(context)).map((candidate) => [candidate.id, candidate]));
+  const wanted = new Map([...selectionCandidates(context), ...SELECTION_EDGE].filter((candidate) => !candidate.wouldFail?.(context)).map((candidate) => [candidate.id, candidate]));
   const steps = new Map<string, ContextualCommandSuggestion>();
   for (const command of commands) {
     const candidate = wanted.get(command.id);

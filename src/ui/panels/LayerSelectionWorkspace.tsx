@@ -1,18 +1,16 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 
-import { ChevronDown, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
 import type { Document } from '@/model/Document';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useEditorStore } from '@/state/editorStore';
-import { Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { TooltipIconButton } from '@/ui/primitives';
 import {
   LAYER_SELECTION_WORKSPACE_COPY as COPY,
   layerSelectionCoveredBy,
   layerSelectionGroupScope,
-  layerSelectionMatchCount,
   layerSelectionRemoveLabel,
-  layerSelectionReviewLabel,
 } from './layerSelectionWorkspaceCopy';
 import {
   layerSelectionContextIsCurrent,
@@ -23,6 +21,12 @@ import {
   type LayerSelectionWorkspaceContext,
 } from './layerSelectionWorkspaceModel';
 
+/** What Find's menu asks for; the list and what it says stay here. */
+export interface LayerSelectionActions {
+  readonly collect: (kind: 'select' | 'add') => void;
+  readonly review: () => void;
+}
+
 interface Props {
   readonly context: LayerSelectionWorkspaceContext & { readonly document: Document };
   readonly matchingLayerIds: ReadonlySet<string>;
@@ -30,13 +34,9 @@ interface Props {
   readonly filterActive: boolean;
   readonly filterKey: string;
   readonly setLayerSelection: (ids: readonly string[], activeId?: string) => void;
-  /** Select/Add matches follow the panel's find tools; the review row needs a selection of more than one layer. */
-  readonly showMatches: boolean;
-  /**
-   * Collapsing an open review of a single-layer selection removes the review control itself; the panel then moves
-   * focus to a neighbour so it does not fall to the page.
-   */
-  readonly onReviewControlRemoved?: () => void;
+  readonly actionsRef: Ref<LayerSelectionActions>;
+  /** Closing the list removes the button that had focus; the panel then puts the keyboard back on Find's menu. */
+  readonly onReviewClosed: () => void;
 }
 
 interface SelectionWitness extends Omit<LayerSelectionWorkspaceContext, 'document'> {
@@ -45,6 +45,7 @@ interface SelectionWitness extends Omit<LayerSelectionWorkspaceContext, 'documen
 
 interface Outcome {
   readonly text: string;
+  readonly confirmed: boolean;
   readonly sequence: number;
   readonly witness: SelectionWitness;
   readonly filterKey: string;
@@ -102,7 +103,7 @@ function restoreRemovalFocus(claim: RemovalFocus, context: LayerSelectionWorkspa
     ?? claim.oldIds.slice(0, removedIndex).reverse().find((id) => remaining.has(id));
   const target = [...claim.host.querySelectorAll<HTMLButtonElement>('[data-selection-remove-id]')]
     .find((button) => button.dataset.selectionRemoveId === nextId)
-    ?? claim.host.querySelector<HTMLButtonElement>('[data-selection-disclosure]');
+    ?? claim.host.querySelector<HTMLButtonElement>('[data-selection-close]');
   if (target && !target.disabled && target.ownerDocument === dom && focusVisible(target)) {
     target.focus();
   }
@@ -110,13 +111,13 @@ function restoreRemovalFocus(claim: RemovalFocus, context: LayerSelectionWorkspa
 
 /** The selected-member list is independent of the layer treegrid and never navigates its rows. */
 export function LayerSelectionWorkspace({
-  context, matchingLayerIds, displayedLayerIds, filterActive, filterKey, setLayerSelection, showMatches,
-  onReviewControlRemoved,
+  context, matchingLayerIds, displayedLayerIds, filterActive, filterKey, setLayerSelection, actionsRef,
+  onReviewClosed,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const focusRef = useRef<SelectionAttempt | null>(null);
-  const listId = useId();
+  const hostRef = useRef<HTMLElement>(null);
   const projection = useMemo(() => expanded ? projectLayerSelection(
     context.document, context.selectedLayerIds, context.activeLayerId, displayedLayerIds, filterActive,
   ) : null, [expanded, context.document, context.selectedLayerIds, context.activeLayerId, displayedLayerIds, filterActive]);
@@ -141,14 +142,16 @@ export function LayerSelectionWorkspace({
     else focusRef.current = null;
   };
 
-  const runSelection = (request: LayerSelectionRequest, button: HTMLButtonElement) => {
+  /** `button` is the list's own Remove; a request from Find's menu has none, and that menu is still open when it asks. */
+  const runSelection = (request: LayerSelectionRequest, button?: HTMLButtonElement) => {
     if (focusRef.current?.phase === 'executing') return;
     focusRef.current = null;
-    const dom = button.ownerDocument;
-    const host = button.closest<HTMLElement>('[data-layer-selection-workspace]');
-    if (!button.isConnected || !host || !focusVisible(host) || dom !== globalThis.document
-      || dom.visibilityState !== 'visible' || dom.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)) return;
-    const claim: RemovalFocus | null = request.kind === 'remove' && dom.activeElement === button
+    const host = hostRef.current;
+    if (!host) return;
+    const dom = host.ownerDocument;
+    if (button && (!button.isConnected || !focusVisible(host) || dom !== globalThis.document
+      || dom.visibilityState !== 'visible' || dom.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR))) return;
+    const claim: RemovalFocus | null = request.kind === 'remove' && button && dom.activeElement === button
       ? { source: button, host, oldIds: projection?.members.map((member) => member.id) ?? [], removedId: request.layerId,
         filterKey, witness: null }
       : null;
@@ -165,48 +168,37 @@ export function LayerSelectionWorkspace({
       else focusRef.current = null;
     }
     if (witness && host.isConnected) {
-      const text = settlement.text;
-      setOutcome((previous) => ({ text, witness, filterKey, sequence: (previous?.sequence ?? 0) + 1 }));
+      const { confirmed, text } = settlement;
+      setOutcome((previous) => ({ confirmed, text, witness, filterKey, sequence: (previous?.sequence ?? 0) + 1 }));
     }
   };
 
-  const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
-  const collectionUnavailable = !filterActive || matchingLayerIds.size === 0;
-  // An open review stays until collapsed, so removing a member down to one does not pull the list from under focus.
-  const showReview = context.selectedLayerIds.length > 1 || expanded;
-  // With nothing to show, only the live region stays mounted, so an outcome is still announced.
-  const empty = !showMatches && !showReview && !filterActive;
+  useImperativeHandle(actionsRef, () => ({
+    collect: (kind) => runSelection({ kind }),
+    review: () => {
+      setExpanded(true);
+      // The menu that asked is still closing; it leaves the keyboard where this puts it.
+      requestAnimationFrame(() => hostRef.current?.querySelector<HTMLButtonElement>('[data-selection-close]')?.focus({ preventScroll: true }));
+    },
+  }));
+
+  // The rows show a selection that worked, so it is only announced; a refusal is also written.
+  const written = Boolean(outcomeCurrent && !outcome?.confirmed);
   return (
-    <section aria-label={empty ? undefined : COPY.review} className={empty ? 'sr-only' : 'shrink-0 overflow-hidden rounded'} data-layer-selection-workspace="true"
-      onFocusCapture={retireFocus} onKeyDownCapture={retireFocus} onPointerDownCapture={retireFocus}>
-      {showMatches ? <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
-        <Tooltip content={filterActive ? COPY.collectScope : COPY.filtersRequired}>
-          <button aria-disabled={collectionUnavailable} className={buttonClass}
-            onClick={(event) => runSelection({ kind: 'select' }, event.currentTarget)} type="button">
-            {COPY.select}
-          </button>
-        </Tooltip>
-        <Tooltip content={filterActive ? COPY.collectScope : COPY.filtersRequired}>
-          <button aria-disabled={collectionUnavailable} className={buttonClass}
-            onClick={(event) => runSelection({ kind: 'add' }, event.currentTarget)} type="button">
-            {COPY.add}
-          </button>
-        </Tooltip>
-        {filterActive ? <span className="text-[11px] text-secondary">{layerSelectionMatchCount(matchingLayerIds.size)}</span> : null}
-      </div> : null}
-      {showReview ? <button aria-controls={expanded ? listId : undefined} aria-expanded={expanded}
-        className={'focus-ring flex min-h-7 w-full items-center gap-1 px-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover' + (showMatches ? ' border-t border-border' : '')}
-        data-selection-disclosure="true" onClick={() => {
-          retireFocus();
-          const removesControl = expanded && context.selectedLayerIds.length <= 1;
-          setExpanded((value) => !value);
-          if (removesControl) onReviewControlRemoved?.();
-        }} type="button">
-        <ChevronDown aria-hidden="true" className={'h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-pro' + (expanded ? ' rotate-180' : '')} />
-        <span>{layerSelectionReviewLabel(context.selectedLayerIds.length)}</span>
-      </button> : null}
+    <section aria-label={expanded ? COPY.list : undefined} className={expanded || written ? 'shrink-0 overflow-hidden rounded bg-control-fill' : 'sr-only'} data-layer-selection-workspace="true"
+      onFocusCapture={retireFocus} onKeyDownCapture={retireFocus} onPointerDownCapture={retireFocus} ref={hostRef}>
       {expanded && projection ? (
-        <div className="border-t border-border" id={listId}>
+        <div>
+          <div className="flex items-center justify-between gap-2 pl-2">
+            <h3 className="text-[12px] font-medium text-primary">{COPY.list}</h3>
+            <TooltipIconButton className="btn btn-ghost" data-selection-close="true" label={COPY.closeList} onClick={() => {
+              retireFocus();
+              setExpanded(false);
+              onReviewClosed();
+            }} side="left" size="sm" tooltip={COPY.closeList}>
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
+            </TooltipIconButton>
+          </div>
           <p className="px-2 pt-1.5 text-[11px] leading-4 text-secondary">{COPY.targetScope}</p>
           {projection.hasSelectedGroup ? <p className="px-2 pt-1 text-[11px] leading-4 text-secondary">{COPY.groupScope}</p> : null}
           {!projection.scopeResolved ? <p className="mx-2 mt-1 rounded border border-warn-border bg-warn-surface p-1.5 text-[11px] text-primary">{COPY.unresolvedScope}</p> : null}
@@ -238,7 +230,7 @@ export function LayerSelectionWorkspace({
           {projection.members.length === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.empty}</p> : null}
         </div>
       ) : null}
-      <div aria-atomic="true" aria-live="polite" className={outcomeCurrent ? 'border-t border-border px-2 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'} data-selection-outcome="true">
+      <div aria-atomic="true" aria-live="polite" className={written ? 'border-t border-border px-2 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'} data-selection-outcome="true">
         {outcomeCurrent && outcome ? outcome.text + (outcome.sequence % 2 === 1 ? '\u200B' : '') : ''}
       </div>
     </section>

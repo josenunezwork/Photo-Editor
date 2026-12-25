@@ -239,6 +239,25 @@ export function rowPassesPasteToCanvas(target: EventTarget | null): boolean {
   return !hasOpenModalLayer() && isDocumentNavigationBoundary(target, DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR);
 }
 
+/**
+ * A popover beside the photo (Align, a tool's More, a swatch) edits the document while it stays open, so Undo and Redo
+ * pressed there reach the document. It answers as its opener would: one opened from Ask, a dialog or a menu keeps its keys.
+ */
+export function historyChordSurvivesPopover(event: HistoryShortcutEvent & Pick<KeyboardEvent, 'target'>): boolean {
+  if (!documentHistoryShortcut(event) || !(event.target instanceof HTMLElement)
+    || (isTextEntryTarget(event.target) && !isNonTextInput(event.target))) return false;
+  const seen = new Set<Element>();
+  let from: Element | null = event.target;
+  while (from && !isAutomationWorkspaceTarget(from)) {
+    const owner: Element | null = from.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR);
+    if (!owner) return true;
+    if (seen.has(owner) || !owner.id || !owner.matches('[data-radix-popper-content-wrapper] [role="dialog"]')) return false;
+    seen.add(owner);
+    from = owner.ownerDocument.querySelector('[aria-controls="' + CSS.escape(owner.id) + '"]');
+  }
+  return false;
+}
+
 interface CommandPaletteKeyboardEvent {
   altKey?: boolean;
   ctrlKey: boolean;

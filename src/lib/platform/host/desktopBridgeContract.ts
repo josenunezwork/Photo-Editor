@@ -114,6 +114,8 @@ export const DESKTOP_MAX_SEGMENT_POINTS = 64;
 export const DESKTOP_MAX_SEGMENT_MASKS = 4;
 /** Most files one `files.takeOpened` reply (or `files.opened` event) may carry. */
 export const DESKTOP_MAX_OPENED_FILES = 100;
+/** Most file names one `files.keepOpened` request or reply may carry. */
+export const DESKTOP_MAX_KEPT_FILES = 64;
 export const DESKTOP_AI_CLIS = Object.freeze(['codex', 'claude', 'agy'] as const);
 export type DesktopAiCli = (typeof DESKTOP_AI_CLIS)[number];
 export const DESKTOP_MAX_AI_LOCAL = 32;
@@ -630,7 +632,7 @@ const SYSTEM_KEYS = new Set([
   'Cmd+Z', 'Cmd+Shift+Z', 'Cmd+X', 'Cmd+C', 'Cmd+V', 'Alt+Cmd+Shift+V', 'Cmd+A',
 ]);
 /** The words of the rows macOS and main draw. A row or submenu of the page may not pass for one. */
-const SYSTEM_WORDS = /^(?:about|quit|hide|services|settings|preferences|hide others|show all|close|close photo|close window|close all|undo|redo|cut|copy|paste|paste and match style|delete|select all|minimi[sz]e|zoom|bring all to front|(?:toggle|enter|exit) full screen)$/u;
+const SYSTEM_WORDS = /^(?:about|new from clipboard|quit|hide|services|settings|preferences|hide others|show all|close|close photo|close window|close all|undo|redo|cut|copy|paste|paste and match style|delete|select all|minimi[sz]e|zoom|bring all to front|(?:toggle|enter|exit) full screen)$/u;
 
 /** As in Photoshop for the Mac: Cmd+M is Curves, and main's own Minimize takes Control+Cmd+M. */
 const CURVES = { id: 'editor.image.curves', key: 'Cmd+M' };
@@ -645,7 +647,7 @@ export function isMenuShortcut(id: string, value: unknown): value is string {
 }
 
 /** Words only: a slash or backslash must stand between spaces ("Pinch / Bulge"), so no label can hold a path or an address. */
-function isMenuLabel(value: unknown): value is string {
+export function isMenuLabel(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '' && value.length <= DESKTOP_MAX_MENU_LABEL_LENGTH
     && !CONTROL_OR_FORMAT.test(value) && !/[^ ][\\/]|[\\/][^ ]/u.test(value)
     && !SYSTEM_WORDS.test(value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').replace(/ (?:gimpshop|web)\b/gu, '').replace(/[ .]+$/u, '').trimStart());
@@ -722,6 +724,9 @@ const empty: Parse<Readonly<Record<string, never>>> = input => (hasExactKeys(inp
 const nothing: Parse<null> = input => (input === null ? null : undefined);
 const grantOnly: Parse<{ readonly grantId: string }> = input => (
   hasExactKeys(input, ['grantId']) && isGrantId(input.grantId) ? { grantId: input.grantId } : undefined
+);
+const fileNames: Parse<{ readonly names: readonly string[] }> = input => (
+  hasExactKeys(input, ['names']) && arrayOf(input.names, DESKTOP_MAX_KEPT_FILES, isSafeFileName) ? { names: [...input.names] } : undefined
 );
 const engineStatus: Parse<DesktopEngineStatus> = input => (isEngineStatus(input) ? { state: input.state } : undefined);
 const providerOnly: Parse<{ readonly provider: DesktopKeyProvider }> = input => (
@@ -999,6 +1004,26 @@ export const DESKTOP_CHANNELS = Object.freeze({
     section: 'files',
     request: (input: unknown): { readonly name: string } | undefined => (
       hasExactKeys(input, ['name']) && isSafeFileName(input.name) ? { name: input.name } : undefined
+    ),
+    response: nothing,
+  },
+  // Opens again a file the system once opened with the app, by its file name only. It arrives through `files.opened`.
+  'files.reopen': {
+    section: 'files',
+    request: (input: unknown): { readonly name: string } | undefined => (
+      hasExactKeys(input, ['name']) && isSafeFileName(input.name) ? { name: input.name } : undefined
+    ),
+    response: nothing,
+  },
+  // The names Recents lists now. Main forgets where any other listed file was, and answers which it can open again.
+  'files.keepOpened': { section: 'files', request: fileNames, response: fileNames },
+  // Shows the system's Share menu for the person's own finished picture; they choose there who gets it.
+  'files.share': {
+    section: 'files',
+    request: (input: unknown): DesktopNamedFile | undefined => (
+      hasExactKeys(input, ['name', 'bytes']) && isSafeFileName(input.name) && isNonEmptyBytes(input.bytes)
+        ? { name: input.name, bytes: input.bytes }
+        : undefined
     ),
     response: nothing,
   },

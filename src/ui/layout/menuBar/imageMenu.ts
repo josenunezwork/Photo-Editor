@@ -51,9 +51,9 @@ export interface ImageMenuContext extends Pick<EditorState,
   hasSelection: boolean;
   menuEffectPreview: ReturnType<typeof useMenuEffectPreviewBindings>;
   opItemsForCategories: (categories: OpCategory[]) => DropdownItem[];
-  openCropToSelectionDialog: () => void;
+  cropToSelection: () => void;
   openFilterDialog: (method: string, label: string) => void;
-  openFlattenImageDialog: () => void;
+  flattenImage: () => void;
   paletteDisabledReason: (menuLabel: string, title: string) => string;
   setCanvasDialogOpen: (open: boolean) => void;
   setCasDialogOpen: (open: boolean) => void;
@@ -70,8 +70,8 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     bakedFilterAvailability, bakedFilterRefusal, canAddEffect, canCutPixels, flipDocument, hasDocument,
-    hasMatchColorReference, hasRasterBelow, hasSelection, menuEffectPreview, openCropToSelectionDialog, openFilterDialog,
-    openFlattenImageDialog, opItemsForCategories, paletteDisabledReason, rotateDocument, setCanvasDialogOpen,
+    hasMatchColorReference, hasRasterBelow, hasSelection, menuEffectPreview, cropToSelection, openFilterDialog,
+    flattenImage, opItemsForCategories, paletteDisabledReason, rotateDocument, setCanvasDialogOpen,
     setCasDialogOpen, setRotateDialogOpen, setScaleDialogOpen, setTrimDialogOpen,
   } = context;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
@@ -147,11 +147,11 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
         ],
       },
       { label: '-' },
-      { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
+      { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: cropToSelection },
       { label: 'Trim…', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setTrimDialogOpen(true) },
       { label: 'Reveal All', commandId: 'editor.image.reveal-all', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => actions?.revealAll?.() },
       { label: '-' },
-      { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
+      { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: flattenImage },
     ],
     paletteOnly: [
       // Filter ▸ Stylize ▸ Dither is the one Dither row in the menus; the baked Floyd–Steinberg

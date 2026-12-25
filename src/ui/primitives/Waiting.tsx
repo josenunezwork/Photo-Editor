@@ -12,7 +12,7 @@ import { WAITING_COPY as COPY } from './waitingCopy';
  * sentence saying what is happening. `WAIT_QUIET_MS` is also the delay of `.wait-quiet` in `src/theme/energy.css`.
  */
 export const WAIT_QUIET_MS = 300;
-export const WAIT_LONG_MS = 8000;
+export const WAIT_LONG_MS = 3000;
 export type WaitStage = 'quiet' | 'shown' | 'long';
 
 /** Dialog-shaped waits on screen now. A wait that takes over from one of them continues it instead of blinking out. */

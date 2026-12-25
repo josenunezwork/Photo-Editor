@@ -6,7 +6,7 @@ export const EFFECT_COLOR_REVIEW_COPY = {
   loadFailed: 'Could not open. Close this and try again; the color picker still works.',
   unavailable: 'Select one effect on an unlocked layer and finish any preview or number entry first. Only solid six-digit HEX colors can be edited here; the color picker still works.',
   retired: 'The effect changed. Reopen to keep editing.',
-  applied: 'Color updated. You can undo it.',
+  applied: 'Color updated.',
   unchanged: 'Nothing to change.',
   refused: 'The color was not applied. Check the effect, then try again.',
   unconfirmed: 'Could not confirm the change. Check the effect and History before trying again.',

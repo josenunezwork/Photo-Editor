@@ -764,7 +764,7 @@ describe('the system menu', () => {
     const all = (items: Item[]): Item[] => items.flatMap(item => [item, ...all(item.submenu ?? [])]);
     const built: Item[][] = [];
     const menu = createAppMenu(
-      { openSettings: () => undefined, isPackaged: true, choose: id => calls.push(id), editText: action => calls.push(`text ${action}`) },
+      { openSettings: () => undefined, newFromClipboard: () => undefined, isPackaged: true, choose: id => calls.push(id), editText: action => calls.push(`text ${action}`) },
       {
         buildFromTemplate: template => { built.push(all(template as Item[])); return { getMenuItemById: (id: string) => built.at(-1)!.find(item => item.id === id) } as never; },
         setApplicationMenu: () => undefined,

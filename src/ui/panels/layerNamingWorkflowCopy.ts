@@ -10,6 +10,6 @@ export const LAYER_NAMING_WORKFLOW_COPY = {
   refused: 'No names were changed. Close this and check Layers before trying again.',
   uncertain: 'Could not confirm the new names. Check Layers and History before trying again.',
   noChange: 'The proposed names are unchanged. No Undo step was added.',
-  applied: (count: number) => `Renamed ${countNoun(count, 'layer')} in one Undo step.`,
+  applied: (count: number) => `Renamed ${countNoun(count, 'layer')}.`,
   close: 'Close',
 } as const;

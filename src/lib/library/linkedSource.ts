@@ -1,5 +1,6 @@
 import { mimeForName } from '@/lib/platform/desktopFileOpen';
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { askReadPermission } from '@/lib/platform/fsAccess';
+import { beginOpening } from '@/lib/platform/openingWait';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryDocumentSource } from '@/lib/library/types';
 
@@ -29,7 +30,7 @@ export type LinkedReadResult =
   | { readonly ok: false; readonly reason: 'unavailable' }
   /** The read check refused; the file was not opened. */
   | { readonly ok: false; readonly reason: 'denied' }
-  /** `stillWanted` said no after the check; the file was not opened. */
+  /** `stillWanted` said no after the check, or the person cancelled the wait; the file was not opened. */
   | { readonly ok: false; readonly reason: 'cancelled' }
   /** Opening the file failed: gone from disk, or this tab lost access. `error` is the original rejection. */
   | { readonly ok: false; readonly reason: 'missing' | 'no-access'; readonly error: DOMException };
@@ -143,16 +144,26 @@ export async function readLinkedFile(source: LibraryDocumentSource, options: Rea
   if (isFolderLinkedSource(source)) return readFolderLinkedFile(source, options);
   if (!isLinkedSource(source)) return { ok: false, reason: 'unavailable' };
   const { handle } = source;
-  const check = options.permission === undefined ? (options.prompt ? ensureReadPermission : queryOnly) : options.permission;
-  if (check && !await check(handle)) return { ok: false, reason: 'denied' };
+  if (options.permission === undefined && options.prompt) {
+    const answer = await askReadPermission(handle);
+    if (answer !== 'granted') return { ok: false, reason: answer === 'cancelled' ? 'cancelled' : 'denied' };
+  } else {
+    const check = options.permission === undefined ? queryOnly : options.permission;
+    if (check && !await check(handle)) return { ok: false, reason: 'denied' };
+  }
   if (options.stillWanted && !options.stillWanted()) return { ok: false, reason: 'cancelled' };
   if (options.opened) return { ok: true, file: options.opened };
+  // A file on a network drive or in the cloud can take for ever. Only a read the person asked for says so.
+  const opening = options.prompt ? beginOpening(handle.name, 'reading') : null;
   try {
-    return { ok: true, file: await handle.getFile() };
+    return { ok: true, file: opening ? await opening.race(handle.getFile()) : await handle.getFile() };
   } catch (error) {
+    if (opening?.signal.aborted) return { ok: false, reason: 'cancelled' };
     if (error instanceof DOMException && UNREADABLE_NAMES.includes(error.name)) {
       return { ok: false, reason: error.name === 'NotFoundError' ? 'missing' : 'no-access', error };
     }
     throw error;
+  } finally {
+    opening?.end();
   }
 }

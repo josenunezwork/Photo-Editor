@@ -10,6 +10,7 @@ import { SeparableResampler } from './gl/separableResample';
 import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import { captureRawTextureSnapshot, captureRawTextureSnapshotAsync, restoreRawTextureSnapshot, type RawTextureSnapshot } from './gl/rawTextureSnapshot';
 import { captureRawTextureTileAsync, rawTileGlY, rawTextureTilesEqual, restoreRawTextureTiles, type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
+import { incompleteTargetError } from './gl/textureRefusedError';
 import { BoundedGeometryCheckpoint, compactGeometryTile, geometryCheckpointSpill, packFloat32ToHalfWords } from './boundedGeometryCheckpoint';
 
 export const GEOMETRY_TILE_SIZE = 256;
@@ -514,7 +515,7 @@ export class BoundedDocumentGeometry {
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, output.handle, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Geometry target is incomplete.');
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw incompleteTargetError(gl, 'Geometry target is incomplete.');
     gl.disable(gl.BLEND);
     gl.disable(gl.DITHER);
     gl.viewport(0, 0, after.width, after.height);

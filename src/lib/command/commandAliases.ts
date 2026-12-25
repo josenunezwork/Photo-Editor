@@ -124,6 +124,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'new layer': 'create add raster pixel blank transparent layer',
   'new group': 'create folder group layers organize',
   'add text layer': 'create type font caption label text add headline title overlay words watermark',
+  'add badge': 'badge price sale sticker label tag new discount percent off offer ribbon burst seal pill flag promo',
   'add contact shadow': 'drop shadow ground shadow floor shadow product shadow',
   'new curves adjustment layer': 'create adjustment layer curves tone contrast nondestructive',
   'new levels adjustment layer': 'histogram adjustment create adjustment layer levels black white point nondestructive',

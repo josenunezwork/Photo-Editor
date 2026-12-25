@@ -281,7 +281,7 @@ describe('useLayerMergeActions', () => {
       const compositor = {
         invalidate: vi.fn(),
         readCompositePixelsSrgb: vi.fn((target: EditorDocument) => {
-          capturedPreview = target;
+          capturedPreview ??= target; // Later reads compare the photo before and after.
           return { width: target.width, height: target.height, data: new Uint8Array(target.width * target.height * 4) };
         }),
         uploadPixelsToLayer: vi.fn(),

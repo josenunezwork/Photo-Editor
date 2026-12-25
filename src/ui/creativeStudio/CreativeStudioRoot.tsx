@@ -414,7 +414,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
       setApprovedCandidateDigest(null);
       setGenerationState('idle');
       setStatus(null);
-      actions.showToast('Creative Studio created a new local, unsaved editable document.', 'success');
+      actions.showToast('Opened as a new photo. It is not saved yet.', 'success');
       (onPublished ?? onClose)();
       return;
     }

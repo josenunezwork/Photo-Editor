@@ -78,7 +78,7 @@ function presented(owner: Owner, state: BookmarkReturnLiveState): boolean {
     && !state.hubOpen && !state.zenMode && state.showPanels === owner.showPanels && state.experienceMode === owner.experienceMode
     && (state.experienceMode === 'essentials' ? state.activeEssentialPanel === 'history' : !state.collapsedPanels.history)
     && panel.dataset.historyDocumentId === owner.documentId && returnReviewVisible(panel)
-    && panel.ownerDocument.visibilityState !== 'hidden' && panel.ownerDocument.hasFocus();
+    && (owner.visit.phase !== 'loading' || (panel.ownerDocument.visibilityState !== 'hidden' && panel.ownerDocument.hasFocus()));
 }
 function exact(owner: Owner, state: BookmarkReturnLiveState): boolean {
   return state.document === owner.document.deref() && state.history === owner.history.deref()
@@ -137,7 +137,9 @@ function observeReturnVisit(
       else if (owner.visit.phase === 'reviewed') publish(owner, 'stale');
     }
   });
-  const visibility = () => { if (page.visibilityState === 'hidden') depart(); };
+  // Once shown, another window leaves the review as it is; the store watch marks it stale if the photo moves on.
+  const away = () => { if (owner.visit.phase === 'loading') depart(); };
+  const visibility = () => { if (owner.visit.phase === 'loading' && page.visibilityState === 'hidden') depart(); };
   const pendingInteraction = (event: Event) => {
     const target = event.target;
     if (owner.visit.phase === 'loading' && target !== owner.opener.deref()
@@ -147,7 +149,7 @@ function observeReturnVisit(
   page.addEventListener('pointerdown', pendingInteraction, true);
   page.addEventListener('keydown', pendingInteraction, true);
   page.addEventListener('focusin', pendingInteraction, true);
-  view?.addEventListener('blur', depart);
+  view?.addEventListener('blur', away);
   view?.addEventListener('pagehide', depart);
   owner.drain = () => inspectDrawer(observer?.takeRecords());
   owner.stop = () => {
@@ -156,7 +158,7 @@ function observeReturnVisit(
     page.removeEventListener('pointerdown', pendingInteraction, true);
     page.removeEventListener('keydown', pendingInteraction, true);
     page.removeEventListener('focusin', pendingInteraction, true);
-    view?.removeEventListener('blur', depart);
+    view?.removeEventListener('blur', away);
     view?.removeEventListener('pagehide', depart);
   };
 }

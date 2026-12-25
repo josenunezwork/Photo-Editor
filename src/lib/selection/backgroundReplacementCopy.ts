@@ -11,6 +11,7 @@ export const BACKGROUND_REPLACEMENT_COPY = {
   continue: 'Choose Backdrop',
   cancel: 'Cancel',
   keep: 'Keep',
+  mend: 'Mend Cut-Out',
   /** The group made when the photo is several layers together. */
   group: 'Photo',
   removeHistory: 'Remove background',

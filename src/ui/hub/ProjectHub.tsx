@@ -58,6 +58,7 @@ import { SAMPLE_PHOTO } from './samplePhoto';
 import { useOpenRecentWork } from '@/ui/dialogs/recent/useOpenRecentWork';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { HubDropOverlay } from './HubDropOverlay';
+import { useOpeningWait } from '@/ui/primitives/useOpeningWait';
 import { HubOpeningPhoto } from './HubOpeningPhoto';
 import { useHubOpeningPhoto } from './hubOpeningPhotoStore';
 import { deviceNeverHadLibrary, noteLibraryHydrated } from './hubFirstRun';
@@ -239,6 +240,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
   const actions = useOptionalCanvasActions();
   const openingPhoto = useHubOpeningPhoto();
+  const openingWaitShown = useOpeningWait() !== null;
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
@@ -947,7 +949,7 @@ export function ProjectHub(props: ProjectHubProps) {
     >
       <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
       {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
-      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="wait-quiet pointer-events-none absolute inset-0 z-cover grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
+      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy && !openingWaitShown ? <div className="wait-quiet pointer-events-none absolute inset-0 z-cover grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-floating border border-hairline bg-elevated px-4 py-3 text-[13px] text-primary shadow-floating">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:pl-2 sm:pr-4" data-hub-header>

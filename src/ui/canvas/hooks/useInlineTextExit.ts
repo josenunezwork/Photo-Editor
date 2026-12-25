@@ -110,6 +110,7 @@ export function useInlineTextExit({ containerRef, editRef, reopen, showToast }: 
       ...operationNotificationPolicy(documentId, 'info'),
       ending: { kind: 'timed', delayMs: ACTION_NOTIFICATION_DELAY_MS },
       replaceKey: 'inline-text-emptied',
+      untilNextEdit: true,
     });
   }, [editRef, showToast]);
 

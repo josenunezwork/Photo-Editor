@@ -1,3 +1,4 @@
+import type { QuantizeImage } from '@/lib/medianCut';
 import type { Document } from '@/model/Document';
 
 const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
@@ -44,6 +45,27 @@ export function documentPhotoThumbnail(document: Document | null, thumbnails: Re
 
 let lastRead: { url: string; colors: Promise<readonly string[]> } | null = null;
 
+/** The main colors of a small picture of the photo, dark to light. */
+export async function pictureMainColors(picture: QuantizeImage): Promise<readonly string[]> {
+  const { medianCutPalette } = await import('@/lib/medianCut');
+  const candidates = medianCutPalette(picture, { colors: PHOTO_CANDIDATES });
+  // Averages of a photo are mostly greys, so each next swatch is the one farthest from those kept, vivid ones first.
+  const vivid = (color: readonly number[]) => 60 + Math.max(...color) - Math.min(...color);
+  const kept: Array<[number, number, number]> = [];
+  while (kept.length < PHOTO_COLORS) {
+    let best: { color: [number, number, number]; score: number } | null = null;
+    for (const color of candidates) {
+      const gap = Math.min(442, ...kept.map((other) => Math.hypot(...other.map((channel, index) => channel - color[index]!))));
+      if (gap >= NEAR && gap * vivid(color) > (best?.score ?? 0)) best = { color, score: gap * vivid(color) };
+    }
+    if (!best) break;
+    kept.push(best.color);
+  }
+  const light = ([r, g, b]: readonly number[]) => 0.299 * r! + 0.587 * g! + 0.114 * b!;
+  return kept.sort((a, b) => light(a) - light(b))
+    .map((color) => '#' + color.map((channel) => Math.round(channel).toString(16).padStart(2, '0')).join(''));
+}
+
 async function readMainColors(url: string): Promise<readonly string[]> {
   try {
     const image = new Image();
@@ -55,23 +77,7 @@ async function readMainColors(url: string): Promise<readonly string[]> {
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) return [];
     context.drawImage(image, 0, 0);
-    const { medianCutPalette } = await import('@/lib/medianCut');
-    const candidates = medianCutPalette(context.getImageData(0, 0, canvas.width, canvas.height), { colors: PHOTO_CANDIDATES });
-    // Averages of a photo are mostly greys, so each next swatch is the one farthest from those kept, vivid ones first.
-    const vivid = (color: readonly number[]) => 60 + Math.max(...color) - Math.min(...color);
-    const kept: Array<[number, number, number]> = [];
-    while (kept.length < PHOTO_COLORS) {
-      let best: { color: [number, number, number]; score: number } | null = null;
-      for (const color of candidates) {
-        const gap = Math.min(442, ...kept.map((other) => Math.hypot(...other.map((channel, index) => channel - color[index]!))));
-        if (gap >= NEAR && gap * vivid(color) > (best?.score ?? 0)) best = { color, score: gap * vivid(color) };
-      }
-      if (!best) break;
-      kept.push(best.color);
-    }
-    const light = ([r, g, b]: readonly number[]) => 0.299 * r! + 0.587 * g! + 0.114 * b!;
-    return kept.sort((a, b) => light(a) - light(b))
-      .map((color) => '#' + color.map((channel) => Math.round(channel).toString(16).padStart(2, '0')).join(''));
+    return await pictureMainColors(context.getImageData(0, 0, canvas.width, canvas.height));
   } catch {
     return [];
   }

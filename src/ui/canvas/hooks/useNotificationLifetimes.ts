@@ -23,7 +23,8 @@ export function useNotificationLifetimes(
   setToasts: Dispatch<SetStateAction<EditorNotification[]>>,
   notices?: readonly EditorNotification[],
 ) {
-  // Observe both History stacks so Undo/Redo and any later edit on the same document retire stale edit toasts.
+  // Observe both History stacks so Undo/Redo and any later edit on the same document retire stale edit toasts
+  // and the reason an earlier try was refused.
   useEffect(() => useEditorStore.subscribe((state, previous) => {
     const { undoStack, redoStack } = state.history;
     if (undoStack === previous.history.undoStack && redoStack === previous.history.redoStack) return;
@@ -32,7 +33,7 @@ export function useNotificationLifetimes(
       const next = current.filter((notice) => {
         if (notificationWasUndone(notice, redoStack)) return false;
         if (notice.subject.kind === 'document' && notice.subject.documentId === activeDocumentId
-          && notificationWasSuperseded(notice, undoStack)) {
+          && (notice.untilNextEdit || notificationWasSuperseded(notice, undoStack))) {
           return false;
         }
         return true;

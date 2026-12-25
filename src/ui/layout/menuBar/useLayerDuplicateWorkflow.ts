@@ -3,8 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { LAYER_DUPLICATE_REQUEST, type LayerDuplicateRequest } from '@/lib/layer/layerDuplicateRequest';
 import { undoableNotificationPolicy } from '@/lib/platform/notifications';
-import { clippingBaseForLayer } from '@/model/LayerClipping';
-import { expandedLayerTreeIds, isLayerCountHistoryLabel, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
+import { isLayerCountHistoryLabel } from '@/state/layerStateHelpers';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { undoNotificationAction } from '@/ui/canvas/documentEditNotifications';
 import { LAYER_DUPLICATE_COPY } from '@/ui/dialogs/layerDuplicateCopy';
@@ -295,7 +294,7 @@ export function useLayerDuplicateWorkflow() {
       || before.document.layers.some((layer) => layer.id === copy.id)) return;
     const document = after.document;
     const epoch = after.documentReplacementEpoch;
-    actions?.showToast(LAYER_DUPLICATE_COPY.created(copy.name), 'success',
+    actions?.showToast(LAYER_DUPLICATE_COPY.created(copy.name, after.selectedLayerIds.length), 'success',
       undoNotificationAction(document, epoch, command, LAYER_DUPLICATE_COPY.undo), undefined, undoableNotificationPolicy(document.id, command));
   }, [actions]);
 
@@ -358,13 +357,8 @@ export function useLayerDuplicateWorkflow() {
       return;
     }
     const includeSelection = options.includeSelection ?? false;
-    const roots = operationLayerIdsForRequestedLayer(document, before.selectedLayerIds, layer.id, 'structural', includeSelection);
-    const included = expandedLayerTreeIds(document, roots);
-    const surprising = document.layers.some((candidate) => {
-      const base = clippingBaseForLayer(document.layers, candidate.id);
-      return base && included.has(candidate.id) !== included.has(base.id);
-    });
-    if (!options.options && !surprising) {
+    // The copy lands above the source's whole clipping stack, so no other layer changes its base: nothing to ask, Undo takes it back.
+    if (!options.options) {
       before.duplicateActiveLayer({}, includeSelection);
       announceCopy(before, useEditorStore.getState());
       return;

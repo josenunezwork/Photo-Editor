@@ -2306,6 +2306,8 @@ function TextEditorSection({
     const request = textPreset.consumeReveal();
     if (textStylesOpen && textStyleSearch === '') focusStylePresetResult(textSectionRef.current, request, 'data-type-preset-id');
   });
+  // A confirmed save closes onto the new preset, as Save Look does; a refused one stays open and says why.
+  const saveAndShowType = () => { textPreset.save(); textPreset.show(showSavedType); };
   const showSavedType = (id: string) => {
     if (!useEditorStore.getState().customTextStylePresets.some(preset => preset.id === id)) return false;
     setTextStyleSearch(''); onTextStylesOpenChange(true); return true;
@@ -2915,7 +2917,7 @@ function TextEditorSection({
       {restFolded ? null : handoff}
       </div>
       <p role="status" aria-live="polite" aria-atomic="true" className="text-[12px] text-secondary">{textPreset.notice}</p>
-      <TextStylePresetWorkspace review={textPreset.review} onNameChange={textPreset.changeName} onSave={textPreset.save}
+      <TextStylePresetWorkspace review={textPreset.review} onNameChange={textPreset.changeName} onSave={saveAndShowType}
         onRefresh={textPreset.refresh} onClose={textPreset.close} onShow={() => textPreset.show(showSavedType)} />
       <ConfirmDialog key={textPreset.deletion?.visit ?? 'closed-type-delete'}
         body={deleteStylePresetText(textPreset.deletion?.label ?? '')} confirmLabel={STYLE_PRESET_COPY.delete}
@@ -3192,6 +3194,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
     const request = stylePreset.consumeReveal();
     if (stylePresetSearch === '') focusStylePresetResult(styleSectionRef.current, request, 'data-fx-preset-id');
   });
+  const saveAndShowFX = () => { stylePreset.save(); stylePreset.show(showSavedFX); };
   const showSavedFX = (id: string) => {
     if (!useEditorStore.getState().customLayerStylePresets.some(preset => preset.id === id)) return false;
     setStylePresetSearch(''); return true;
@@ -3692,7 +3695,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
       </div>
       <p role="status" aria-live="polite" aria-atomic="true" className="px-3 text-[12px] text-secondary">{stylePreset.notice}</p>
       <p role="status" aria-live="polite" className="sr-only">{copyNotice}</p>
-      <LayerStylePresetWorkspace review={stylePreset.review} onNameChange={stylePreset.changeName} onSave={stylePreset.save}
+      <LayerStylePresetWorkspace review={stylePreset.review} onNameChange={stylePreset.changeName} onSave={saveAndShowFX}
         onRefresh={stylePreset.refresh} onClose={stylePreset.close} onShow={() => stylePreset.show(showSavedFX)}
         paramLabel={(type, name) => STYLE_PARAM_SPECS[type].find(spec => spec.name === name)?.label ?? name} />
       <ConfirmDialog key={stylePreset.deletion?.visit ?? 'closed-fx-delete'}
