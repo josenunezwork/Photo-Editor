@@ -80,11 +80,11 @@ export function useBackgroundReplacement({
   }, [choosing]);
 
   // Worked out while the colors are being looked at, once the panel stands still, so that Keep does not wait for it.
-  const edges = backdropReview?.target.edges;
+  const readyEdges = backdropReview?.target.readyEdges;
   useEffect(() => {
-    const later = edges && setTimeout(edges, 400);
+    const later = readyEdges && setTimeout(() => { void readyEdges(); }, 400);
     return () => clearTimeout(later);
-  }, [edges]);
+  }, [readyEdges]);
 
   const show = useCallback((review: BackdropReview, color: string | null) => {
     const { selection, source, target } = review;
@@ -173,14 +173,18 @@ export function useBackgroundReplacement({
     } catch { showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'); }
   }, [backdropPreviewRef, backdropReview, closeBackdropReview, mend, receive, reviewBackdrop, showToast]);
 
-  const keepBackdrop = useCallback((color: string | null) => {
+  const keepBackdrop = useCallback(async (): Promise<boolean | 'same'> => {
     if (!backdropReview || editIsActive()) return false;
-    if (color !== null && color.toLowerCase() === backdropReview.ground) return 'same';
+    const { bridge, ground, selection, source, target } = backdropReview;
     try {
-      const { source, bridge, selection, target } = backdropReview;
-      return useEditorStore.getState().replaceLayerBackground(source, bridge, selection, color, target);
+      await target.readyEdges?.();
+      // Kept is what shows now: while this waited, another color may have been picked, or the panel closed.
+      const shown = backdropPreviewRef.current?.spec;
+      if (shown?.target !== target || editIsActive()) return false;
+      if (shown.color !== null && shown.color.toLowerCase() === ground) return 'same';
+      return useEditorStore.getState().replaceLayerBackground(source, bridge, selection, shown.color, target);
     } catch { return false; }
-  }, [backdropReview, editIsActive]);
+  }, [backdropPreviewRef, backdropReview, editIsActive]);
 
   // Make Shop-Ready finds and mends its product the same way; its card asks for both through here.
   useEffect(() => registerShopReadyPort({

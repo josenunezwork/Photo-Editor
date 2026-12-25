@@ -1,4 +1,6 @@
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { documentSelectionToSource, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
+import type { Selection } from '@/model/Selection';
 
 // A cut-out's edge is photographed against its old background: the outermost pixels are a mix of both, and on a new
 // background they show as a line of the old wall. The batches unmix that while they lay the new background
@@ -96,6 +98,46 @@ export function cutoutEdgeTiles(photo: CutoutEdgePhoto): CutoutEdgeTile[] {
     for (let channel = 0; channel < 3; channel += 1) tile.pixels[to + channel] = Math.round(linearToSrgbChannel(colors.rgb[n * 3 + channel]!) * 255);
   });
   return [...tiles.values()];
+}
+
+interface Pixels { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
+
+/** A layer's own picture and what stays of it: its mask, or a selection of the document `layer` lies in. Plain data, which a worker can take. */
+export interface CutoutEdgeJob {
+  readonly photo: Pixels;
+  readonly kept: { readonly mask: Pixels } | { readonly subject: Selection; readonly layer: RasterLayerGeometry };
+  /** What stays goes on a layer of its own, where the rest of each square is clear. */
+  readonly alone?: boolean;
+}
+
+/** How much of each of the photo's pixels stays, 0 to 255, or null when that is told for another size. */
+function keptOf({ kept, photo: { height, width } }: CutoutEdgeJob): Uint8Array | null {
+  const bytes = new Uint8Array(width * height);
+  if ('mask' in kept) {
+    const { mask } = kept;
+    if (mask.width !== width || mask.height !== height) return null;
+    for (let at = 0; at < bytes.length; at += 1) bytes[at] = mask.data[at * 4]!;
+    return bytes;
+  }
+  const coverage = documentSelectionToSource(kept.subject, kept.layer);
+  if (coverage.width !== width || coverage.height !== height) return null;
+  for (let at = 0; at < bytes.length; at += 1) bytes[at] = Math.round(coverage.data[at]! * 255);
+  return bytes;
+}
+
+/** `cutoutEdgeTiles` for a layer as it is stored: some 0.2 s for 4 megapixels, so it belongs in a worker. */
+export function cutoutEdge(job: CutoutEdgeJob): CutoutEdgeTile[] {
+  const { alone, photo: { data: rgba, height, width } } = job, kept = keptOf(job);
+  const tiles = kept ? cutoutEdgeTiles({ width, height, rgba, kept }) : [];
+  if (alone && kept) for (const { pixels, rect } of tiles) {
+    for (let y = 0; y < rect.h; y += 1) {
+      for (let x = 0; x < rect.w; x += 1) {
+        const alpha = (y * rect.w + x) * 4 + 3;
+        pixels[alpha] = Math.round(pixels[alpha]! * kept[(rect.y + y) * width + rect.x + x]! / 255);
+      }
+    }
+  }
+  return tiles;
 }
 
 /** The kept pixels within `depths` of the outside, and how deep each one lies: 0 outside, 255 beyond the rim. */

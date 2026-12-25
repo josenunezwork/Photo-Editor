@@ -8,8 +8,6 @@ On Windows and Linux, read ⌘ as **Ctrl** and ⌥ as **Alt**. ⇧ is **Shift**.
 
 Press ⌘K, type a word, press Enter.
 
-[![Essentials Search Commands showing contextual next-action cards over the sample document](../screenshots/command-center.jpg)](../screenshots/command-center.jpg)
-
 - It finds every command, tool, filter and look, in Essentials also those that the menus there leave out.
 - **Your own words work:** "resize", "black and white", "mirror", "too dark". A typing mistake is no problem.
 - **A number works too:** "blur 12" prepares that blur for you to look at.

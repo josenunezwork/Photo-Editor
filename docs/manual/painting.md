@@ -58,8 +58,12 @@ are not part of the photo’s file. Brush and Eraser each remember their tip.
 scratch or a fold, starting beside the photo where it runs over the edge. **Spot Healing** finds good surroundings by
 itself. If it takes the wrong ones, choose **Sampled** and ⌥-click the place it should copy from.
 
+![The Healing Brush halfway along a white scratch in the sky of an old photo: where it has been, the scratch is gone](../screenshots/painting-heal.webp)
+
 **Dust all over.** **Edit ▸ Find Specks…** rings what it finds. The slider goes from few to many; click a ring to leave
 that speck alone. **Clean Specks** does them all in one step.
+
+![An old seaside photo with a small ring around every speck, and a bar that offers to clean all of them](../screenshots/painting-specks.webp)
 
 **A thing.** Select it with a little room around it and choose **Edit ▸ Content-Aware Fill**. It fills the hole from the
 photo around it. **Smooth Fill** suits plain sky or a studio wall. For something large, or in front of a busy
