@@ -7,12 +7,6 @@ export class FboPool {
   /** Bounds retained idle GPU allocations when document dimensions churn. */
   private static readonly MAX_IDLE_FRAMEBUFFERS = 32;
   /**
-   * Below this many bytes a framebuffer counts toward {@link MAX_IDLE_FRAMEBUFFERS} by its share of them, though never
-   * less than 1/8. Twenty styled layers of different sizes use about 75 small ones a frame, and a plain count destroyed
-   * and re-created half of them every time. The bound on bytes is what it was: 32 of this size.
-   */
-  private static readonly SMALL_BYTES = 4 * 1024 * 1024;
-  /**
    * Byte bound on the idle set, because the count bound above cannot see size:
    * a 64x64 idle framebuffer and a 4096x3072 RGBA16F one each cost it exactly
    * 1, so the same 32 slots are 12 MiB of one document and 3 GiB of another.
@@ -26,6 +20,12 @@ export class FboPool {
    * happily retains 32 of them.
    */
   private static readonly MAX_IDLE_BYTES = 256 * 1024 * 1024;
+  /**
+   * Below this many bytes (8 MiB) a framebuffer counts toward {@link MAX_IDLE_FRAMEBUFFERS} by its share of them, though
+   * never less than 1/8: a plain count destroyed and re-created the small ones of twenty styled layers every frame.
+   * Small ones alone then stop at the byte bound, which 32 of this size reach too.
+   */
+  private static readonly SMALL_BYTES = FboPool.MAX_IDLE_BYTES / FboPool.MAX_IDLE_FRAMEBUFFERS;
   /**
    * How long a framebuffer must go unused before its bytes are charged against
    * {@link MAX_IDLE_BYTES}, counted in acquisitions. One composite of a heavy

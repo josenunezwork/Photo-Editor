@@ -62,7 +62,7 @@ describe('FboPool ownership', () => {
   it('evicts the oldest idle allocations across distinct size buckets', () => {
     mocks.created.length = 0;
     const pool = new FboPool(gl, formats);
-    const leased = Array.from({ length: 33 }, (_, index) => pool.acquire(1024, 512 + index));
+    const leased = Array.from({ length: 33 }, (_, index) => pool.acquire(1024, 1024 + index));
     for (const framebuffer of leased) pool.release(framebuffer);
 
     expect(mocks.created[0]?.destroy).toHaveBeenCalledTimes(1);
