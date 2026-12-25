@@ -3,6 +3,8 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+// Loaded with the file, not by the first task: its modules would otherwise load inside a test's time limit.
+import '@/automationRuntime/generalImage/generalImageProgramTask';
 import { createGeneralImageTaskController as createTaskControllerUnderTest } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHoldTestHelper';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -39,6 +41,9 @@ function collectTsFiles(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
+
+// Read while the file loads, where no limit runs: on a busy machine the disk can take 20 s for all of src/.
+const PRODUCTION_SOURCES = collectTsFiles(SRC_ROOT).map(file => ({ file, text: readFileSync(file, 'utf8') }));
 
 function createTestHost(docWidth: number, docHeight: number, baseRgba: Uint8Array) {
   const layerBuffers = new Map<string, { width: number; height: number; offset: { x: number; y: number }; data: Uint8Array }>();
@@ -207,8 +212,7 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
 
     // 3) No production caller in src/ may pass permissionMask, mask, or canonicalRegion into canvas.publish / publishComposition.
     const violations: string[] = [];
-    for (const file of collectTsFiles(SRC_ROOT)) {
-      const text = readFileSync(file, 'utf8');
+    for (const { file, text } of PRODUCTION_SOURCES) {
       const callMatches = [...text.matchAll(/\b(?:canvas|port|host)\.(?:publish|publishComposition)\s*\(\s*\{([\s\S]*?)\}\s*\)/g)];
       for (const match of callMatches) {
         const argBlock = match[1]!;
