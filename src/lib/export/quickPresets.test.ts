@@ -57,6 +57,14 @@ describe('quick export presets', () => {
     expect(saveLastExportPreset(settings)).toBe(true);
     expect(loadLastExportMetadata(owner)).toBeUndefined();
   });
+  it('sends each photo out as it last went out, whatever another photo did in between', () => {
+    const print = { ...QUICK_EXPORT_PRESETS[3]!, fileName: 'poster.jpg' }, web = { ...QUICK_EXPORT_PRESETS[0]!, fileName: 'square.jpg' };
+    saveLastExportPreset(print, undefined, 'poster');
+    saveLastExportPreset(web, undefined, 'square');
+    expect(loadLastExportPreset('poster')).toEqual(print);
+    expect(loadLastExportPreset('square')).toEqual(web);
+    expect(loadLastExportPreset('new photo')).toEqual(web);
+  });
   it('keeps legacy named preset settings without reading or resaving authored values', () => {
     const settings = { ...QUICK_EXPORT_PRESETS[0]!, quality: .73 };
     const legacy = { ...settings, metadata: { author: 'Previous author' } };

@@ -2,6 +2,7 @@ import { isSupportedOpPresetNode } from '@/engine/ops/presets';
 import { getOpDefinition, opDisplayLabel } from '@/engine/ops/registry';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
+import { measuredOnPhotoLabel } from './measuredOnPhoto';
 
 export interface EffectQuickStartOption {
   category: string;
@@ -84,7 +85,8 @@ export function effectOpacityPercent(node: Pick<AdjustmentNode, 'opacity'>): num
 
 export function effectRowMetaText(node: AdjustmentNode): string {
   const definition = getOpDefinition(node.type);
-  const parts: string[] = [definition.category];
+  // "Channel Mixer" alone does not tell a person who pressed Auto White Balance what it is.
+  const parts: string[] = [measuredOnPhotoLabel(node) ?? definition.category];
   const percent = effectOpacityPercent(node);
 
   // Full strength is the ordinary case, so the row only mentions a faded adjustment.

@@ -4,6 +4,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, type Lu
 import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { getOpDefinition, opDisplayLabel } from '@/engine/ops/registry';
+import { measuredOnPhotoLabel } from '@/lib/effect/measuredOnPhoto';
 import { isSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
@@ -101,7 +102,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
   // An undo offer that only repeats the selected adjustment's name says nothing the title does not.
   const spoken = outcome || (undoLabel && !(node && undoLabel === label) ? undoLabel : '');
   const switchedOff = Boolean(node && known && !node.enabled && !node.disabledReason);
-  const subline = [node?.area ? ADJUSTMENT_LIST_COPY.selectedArea : '', switchedOff ? ADJUSTMENT_LIST_COPY.hiddenNow : ''].filter(Boolean).join(' · ');
+  const subline = [node && measuredOnPhotoLabel(node), node?.area ? ADJUSTMENT_LIST_COPY.selectedArea : '', switchedOff ? ADJUSTMENT_LIST_COPY.hiddenNow : ''].filter(Boolean).join(' · ');
   if (!node && !message) return spoken ? <p aria-live="polite" className="sr-only" role="status">{spoken}</p> : null;
   // A 3D LUT's full reset also clears its file reference, so it stays behind the menu with its warning.
   const lut = node?.type === '3d-lut';

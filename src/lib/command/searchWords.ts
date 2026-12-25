@@ -12,7 +12,8 @@ import { APP_NAME } from '@/lib/brand';
 const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: readonly string[]]> = [
   [['Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
     'brighten', 'lighten', 'darken', 'brighter', 'lighter', 'darker', 'too dark', 'too bright', 'too light', 'more light', 'less light',
-    'less bright', 'less dark', 'more brightness', 'increase brightness', 'brighten up', 'underexposed', 'overexposed']],
+    'less bright', 'less dark', 'more brightness', 'increase brightness', 'brighten up', 'underexposed', 'overexposed', 'dark photo', 'dark picture']],
+  [['Image > Curves', 'Image > Shadows-Highlights', 'Image > Levels'], ['dark room', 'room too dark', 'bright window', 'window too bright']],
   [['Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
     'more contrast', 'less contrast', 'increase contrast', 'add contrast', 'reduce contrast', 'washed out', 'looks flat']],
   [['Image > Shadows-Highlights', 'Tools > Dodge / Burn'], [
@@ -23,7 +24,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Vibrance', 'Image > Hue-Saturation', 'Image > Clarity'], ['pop', 'colors pop', 'more vivid', 'more vibrant', 'brighter colors']],
   [['Image > Black & White', 'Image > Desaturate'], ['black and white', 'into black and white', 'to black and white', 'remove color', 'remove colors', 'no color', 'without color', 'colorless']],
   [['Image > Color Temperature', 'Image > Color Balance', 'Image > Auto White Balance'], [
-    'less yellow', 'too yellow', 'more yellow', 'less orange', 'too orange', 'less blue', 'too blue', 'more blue', 'warmer', 'cooler', 'colder', 'too warm', 'too cold', 'too cool']],
+    'less yellow', 'too yellow', 'more yellow', 'less orange', 'too orange', 'less blue', 'too blue', 'more blue', 'warmer', 'cooler', 'colder', 'too warm', 'too cold', 'too cool',
+    'yellow light', 'yellow lamp', 'lamp light', 'yellow cast', 'orange light', 'blue light', 'color cast', 'same light']],
   [['Image > Color Balance', 'Image > Selective Color', 'Image > Auto White Balance'], [
     'less green', 'too green', 'more green', 'less red', 'too red', 'more red', 'less pink', 'too pink', 'less purple', 'less magenta']],
   [['Image > Auto Color', 'Image > Auto White Balance'], ['fix color', 'fix colors', 'wrong colors', 'colors look wrong']],
@@ -63,7 +65,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
   [['File > New from Photos', 'Layer > Change Photo Layout', 'File > Place as Layer'], [
     'collage', 'make collage', 'photo collage', 'photo grid', 'grid', 'grid of photos', 'layout', 'photo layout', 'layouts', 'template', 'templates', 'mood board', 'moodboard',
-    'photos in one', 'several photos', 'photos in grid', 'photos in row', 'diptych', 'triptych', 'multiple photos']],
+    'photos in one', 'several photos', 'photos in grid', 'photos in row', 'diptych', 'triptych', 'multiple photos',
+    'photos side by side', 'two photos side by side', 'pictures side by side', 'photos next to each other', 'two photos next to each other', 'pictures next to each other']],
   [['File > New from Photos', 'View > Show Before and After'], ['before after', 'before after photo', 'before and after photo', 'before after picture', 'before and after picture', 'comparison photo']],
   [['Layer > New Rectangle Frame', 'Layer > New Rounded Frame', 'Layer > New Circle Frame'], ['frame', 'frames', 'photo frame', 'picture frame', 'add frame', 'placeholder', 'image frame']],
   [['Layer > New Circle Frame'], ['round photo', 'circle photo', 'photo in circle', 'photo in shape', 'round frame']],

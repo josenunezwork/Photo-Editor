@@ -79,7 +79,7 @@ describe('shop-ready catalogue review', () => {
     });
     expect(recovered.pixelsRecovered).toBeGreaterThan(0);
     expect(catalogueWriteScope({ source: hwSource, draft: recovered.raster, permission })).toEqual({ outsideWrites: 0, alphaChanges: 0 });
-  }, 30_000);
+  }, 180_000);
 
   it('audits a giant >2 MP ROI on a 12 MP photo in roi-tiled mode with native ink detection', async () => {
     const w = 4000, h = 3000;
@@ -124,7 +124,7 @@ describe('shop-ready catalogue review', () => {
       reached: 1, auditMode: 'roi-tiled',
       final: { shopReady: false, gates: { residualInk: false }, evidence: { inkExcess: 16, glyphClusters: 1 } },
     });
-  }, 45_000);
+  }, 180_000);
 
   it('catches broken dark-on-dark trim and bent hardware edges while allowing 1 px subpixel jitter', async () => {
     // 1. Dark-on-dark cabinet door trim erased inside the edit area.

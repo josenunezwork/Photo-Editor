@@ -36,7 +36,7 @@ export function rememberExportRun(run: ExportRunRecord, documentName: string | u
     ...main, id: 'last-used', name: 'Last used', metadataPolicy: first.metadataPolicy ?? 'strip-location',
     fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes, wantedQuality, ...print,
     scope: run.scope, bitDepth: first.bitDepth, ...(repeated && repeated.length > files.length ? { files: [...repeated] } : files.length > 1 ? { files } : {}),
-  }, run.documentId !== null && metadata ? { documentId: run.documentId, replacementEpoch, values: metadata } : undefined);
+  }, run.documentId !== null && metadata ? { documentId: run.documentId, replacementEpoch, values: metadata } : undefined, run.documentId);
 }
 
 export interface RepeatedFile extends QuickExportFile { readonly scale: number }

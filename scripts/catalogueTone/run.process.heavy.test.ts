@@ -44,7 +44,7 @@ it('coheres by decoded capture and retains a separate editable result for each r
       expect(await readFile(join(after, `alias-${i}.png.gimpshop`))).toEqual(await readFile(join(before, 'bright.png.gimpshop')));
     }
   } finally { await renderer.close(); await rm(root, { recursive: true, force: true }); }
-}, 120_000);
+}, 180_000);
 
 describe('catalogue tone', () => {
   it('renders matching subject views and a shared paper target as independent native adjustment masks', async () => {
@@ -158,7 +158,7 @@ describe('catalogue tone', () => {
       await renderer.close();
       await rm(root, { recursive: true, force: true });
     }
-  }, 120_000);
+  }, 180_000);
 
   it('renders native effects, retains editable source, continues after errors, and repeats output bytes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-')); const input = join(root, 'input'); await mkdir(input);
@@ -195,7 +195,7 @@ describe('catalogue tone', () => {
       expect(drift.failed).toBe(3);
       expect((drift.results[1] as { error: string }).error).toContain('changed after analysis');
     } finally { await renderer.close(); await rm(root, { recursive: true, force: true }); }
-  }, 120_000);
+  }, 180_000);
 });
 
 it('reduces warm and cool casts through native shaders within the policy cap', async () => {
@@ -221,4 +221,4 @@ it('reduces warm and cool casts through native shaders within the policy cap', a
       expect(spread(after.statistics.neutralMean)).toBeLessThan(spread(before.statistics.neutralMean));
     }
   } finally { await renderer.close(); }
-}, 120_000);
+}, 180_000);

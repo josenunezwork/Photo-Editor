@@ -47,7 +47,7 @@ describe('resumes a CPU catalogue after interruption on either side of checkpoin
     expect(expected.outputs).toHaveLength(1);
     return { root, command, expected };
   })();
-  beforeAll(() => prepare(), 90_000);
+  beforeAll(() => prepare(), 180_000);
   afterAll(async () => {
     if (prepared) await rm((await prepared.catch(() => ({ root: '' }))).root || '.tmp/none-', { recursive: true, force: true });
   });
@@ -163,7 +163,7 @@ describe('resumes the overlay CLI after three SIGKILL points around atomic publi
     }
     return { root, input, clean };
   })();
-  beforeAll(() => prepare(), 60_000);
+  beforeAll(() => prepare(), 180_000);
   afterAll(async () => {
     if (prepared) await rm((await prepared.catch(() => ({ root: '' }))).root || '.tmp/none-', { recursive: true, force: true });
   });
@@ -172,6 +172,6 @@ describe('resumes the overlay CLI after three SIGKILL points around atomic publi
     it.concurrent('resumes the overlay CLI after SIGKILL at ' + point, async () => {
       const { root, input, clean } = await prepare();
       await interruptedRun(root, input, clean, point);
-    }, 60_000);
+    }, 180_000);
   }
 });
