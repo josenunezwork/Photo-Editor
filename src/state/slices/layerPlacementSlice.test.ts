@@ -417,6 +417,11 @@ describe('layerStackSlice.selectionCopy', () => {
     it('cuts in one History step, and Undo or a refused write puts the source pixels back', () => {
       const before = documentWithSelection();
       state().setDocument(before);
+      // Several selected layers: nothing is cut, and nothing is duplicated instead.
+      state().setLayerSelection(['src', 'top'], 'src');
+      state().duplicateActiveLayer({ cut: true, fromSelection: true }, false);
+      expect(labels()).toEqual([]);
+      state().setLayerSelection(['src'], 'src');
       state().duplicateActiveLayer({ cut: true, fromSelection: true }, false);
       const cutId = state().document!.activeLayerId!;
       expect(labels()).toEqual(['Layer via cut']);
