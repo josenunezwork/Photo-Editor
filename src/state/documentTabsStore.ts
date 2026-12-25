@@ -13,8 +13,13 @@ export interface DocumentTabsState {
   tabs: DocumentTabSession[];
   activeTabId: string | null;
   busy: boolean;
-  /** The tab a switch is on its way to: the strip shows it as chosen while its photo is fetched. Null at rest. */
+  /**
+   * The tab a switch is on its way to, null at rest. While it is set, that photo is the one in front: the strip, the canvas
+   * and the window title show it, and what still tells of the photo being left says that it waits (`PhotoOnItsWay`).
+   */
   arrivingTabId: string | null;
+  /** The photo a person asked for last; null while a switch belongs to other work, which nobody may send elsewhere. */
+  askedTabId: string | null;
   transitioning: boolean;
   /** Opaque transient authority; its concrete shape remains local to canvas automation. */
   automationLease: unknown;
@@ -26,6 +31,11 @@ export interface DocumentTabsState {
   /** Puts a tab in front of `beforeId`, or last for null. False when nothing moved or the strip is changing documents. */
   moveBefore: (tabId: string, beforeId: string | null) => boolean;
   setBusy: (busy: boolean) => void;
+  /**
+   * A person asks for a photo; call it before the switch. True when a switch they asked for is under way: it goes to this
+   * photo instead, and there is nothing more to start.
+   */
+  askForTab: (tabId: string) => boolean;
   setTransitioning: (transitioning: boolean) => void;
   setAutomationLease: (lease: unknown) => void;
   setAutomationIsolation: (isolation: unknown) => void;
@@ -49,11 +59,15 @@ export function activeTabSavepointMatches(
     && state.savedDocumentByTabId.get(state.activeTabId) === document;
 }
 
+/** The one answer to which photo is in front: the one on its way, or else the open one. */
+export const tabInFront = (state: Pick<DocumentTabsState, 'activeTabId' | 'arrivingTabId'>): string | null => state.arrivingTabId ?? state.activeTabId;
+
 export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
   tabs: [],
   activeTabId: null,
   busy: false,
   arrivingTabId: null,
+  askedTabId: null,
   transitioning: false,
   automationLease: null,
   automationIsolation: null,
@@ -84,7 +98,17 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
     return true;
   },
   // The one place that ends a switch, whether it worked or not.
-  setBusy: (busy) => set({ busy, arrivingTabId: null }),
+  setBusy: (busy) => set({ busy, arrivingTabId: null, ...(busy ? {} : { askedTabId: null }) }),
+  askForTab: (tabId) => {
+    const { arrivingTabId, askedTabId, tabs } = get();
+    if (arrivingTabId === null) {
+      set({ askedTabId: tabId });
+      return false;
+    }
+    if (askedTabId === null || !tabs.some((tab) => tab.id === tabId)) return false;
+    if (tabId !== arrivingTabId) set({ arrivingTabId: tabId, askedTabId: tabId });
+    return true;
+  },
   setTransitioning: (transitioning) => set({ transitioning }),
   setAutomationLease: (automationLease) => set({ automationLease }),
   setAutomationIsolation: (automationIsolation: unknown) => set({ automationIsolation }),

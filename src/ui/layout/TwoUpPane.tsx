@@ -7,7 +7,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { formatZoomPercent, nextZoomPercent, VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import type { Viewport } from '@/model/EditorValueTypes';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { tabInFront, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { fitToWindowViewport } from '@/state/slices/viewportSlice';
 import { provideTwoUpArrival, TWO_UP_DEFAULT_SHARE, twoUpTabId, useTwoUpStore, type TwoUpView } from '@/state/twoUpStore';
@@ -39,7 +39,7 @@ export function TwoUpPane() {
   const canvasOnRight = useTwoUpStore((state) => state.canvasOnRight);
   const tabId = useDocumentTabsStore((state) => twoUpTabId(state, chosen));
   const activeTabId = useDocumentTabsStore((state) => state.activeTabId);
-  const arrivingTabId = useDocumentTabsStore((state) => state.arrivingTabId);
+  const chosenTabId = useDocumentTabsStore(tabInFront);
   const activateRef = useRef<(byKeyboard: boolean) => void>(() => {});
   const actions = useCanvasActionsView();
   const actionsRef = useRef(actions);
@@ -68,6 +68,7 @@ export function TwoUpPane() {
     if (tabId === null || !actions || useDocumentTabsStore.getState().busy) return;
     if (!byKeyboard) swallowSecondPress();
     actions.applyOpenText?.();
+    useDocumentTabsStore.getState().askForTab(tabId);
     await actions.switchDocumentTab(tabId);
     // The chrome is inert during a switch, which drops focus; a second press then switches back.
     if (byKeyboard) requestAnimationFrame(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-two-up-switch]')?.focus(); });
@@ -76,7 +77,6 @@ export function TwoUpPane() {
   const onActivate = useCallback((byKeyboard: boolean) => activateRef.current(byKeyboard), []);
 
   if (tabId === null || activeTabId === null) return null;
-  const chosenTabId = arrivingTabId ?? activeTabId;
   const halves = [
     { id: canvasOnRight ? tabId : activeTabId, onRight: false },
     { id: canvasOnRight ? activeTabId : tabId, onRight: true },

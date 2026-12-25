@@ -66,13 +66,16 @@ export function settlePlacedSet({ cells, layerIds, looseIds, ...set }: PlacedSet
   const { document, history } = store;
   if (document?.id !== set.start.id || layerIds.length === 0 || !layerIds.every((id) => document.layers.some((layer) => layer.id === id))) return;
   // An edit made while the files loaded has closed the step: the photos stay where they are.
-  if (looseIds.length > 0 && looseIds.length < cells.length && history.undoStack.at(-1)?.coalesceKey === set.coalesceKey) {
-    const closed = placementCells(document, looseIds.length);
+  const gaps = looseIds.length > 0 && looseIds.length < cells.length;
+  if ((gaps || looseIds.length > 1) && history.undoStack.at(-1)?.coalesceKey === set.coalesceKey) {
+    const closed = gaps ? placementCells(document, looseIds.length) : [];
     const layers = document.layers.map((layer) => {
       const cell = closed[looseIds.indexOf(layer.id)];
       return cell ? { ...layer, ...sizeAndOffset(cellPlacement(layerSourceSize(layer), cell)) } : layer;
     });
-    store.commitDocumentChange(setLabel(layerIds.length), document, replaceLayers(document, layers, document.activeLayerId), setHistory({ ...set, cells, layerIds, looseIds }));
+    // Also with no gap to close: this last part of the step is what tells Redo to select them all.
+    store.commitDocumentChange(setLabel(layerIds.length), document, replaceLayers(document, layers, looseIds.length > 1 ? looseIds.at(-1)! : document.activeLayerId),
+      { ...setHistory({ ...set, cells, layerIds, looseIds }), ...(looseIds.length > 1 ? { selectedLayerIdsAfter: looseIds } : {}) });
   }
   // Photos in frames are not picked together: a drag of one is meant for that one.
   if (looseIds.length > 1) useEditorStore.getState().setLayerSelection(looseIds, looseIds.at(-1));

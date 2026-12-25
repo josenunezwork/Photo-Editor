@@ -7,7 +7,7 @@ import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/hos
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { projectImportFeedback } from '@/ui/projects/projectImportResult';
-import { requestDropProject } from './hubDropProject';
+import { joinFolderNotes, requestDropProject } from './hubDropProject';
 import { HUB_FOLDER_MATCH_COPY } from './hubFolderMatchCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
@@ -26,6 +26,17 @@ export const FOLDER_TABS_UNREADABLE_NOTICE = 'Couldn’t read these photos from 
 // The shell's listing caps: deepest level it enters and names it returns (folders included).
 const GRANT_MAX_DEPTH = 6;
 const GRANT_MAX_LISTED = 5000;
+
+/** What a folder scan left out, a sentence each. */
+function folderScanNotes({ limitReached, skippedDirectoriesAtMaxDepth, unreadableDirectories = 0 }: {
+  limitReached: boolean; skippedDirectoriesAtMaxDepth: number; unreadableDirectories?: number;
+}): string[] {
+  return [
+    ...(limitReached ? [folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES)] : []),
+    ...(skippedDirectoriesAtMaxDepth > 0 ? [folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH)] : []),
+    ...(unreadableDirectories > 0 ? [folderScanUnreadableSubfoldersNotice(unreadableDirectories)] : []),
+  ];
+}
 
 function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
@@ -85,25 +96,14 @@ async function pickGrantedFolderAsProject(
   const folderSource = source.record;
   const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
   const { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
-  if (skippedDirectoriesAtMaxDepth > 0) {
-    projectImportFeedback(() => deps.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
-  }
   const limitReached = listingCut;
-  if (limitReached) {
-    projectImportFeedback(() => deps.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
-  }
+  const notes = folderScanNotes({ limitReached, skippedDirectoriesAtMaxDepth });
   if (photos.length === 0) {
-    // A cut listing with no photos in it is not an empty folder: the limit notice already said why.
-    if (!limitReached) {
-      if (skippedImages.length > 0) {
-        const { ingestSummaryToast } = await import('@/lib/library/bulkIngestSummary');
-        projectImportFeedback(() => deps.showToast(ingestSummaryToast({
-          added: 0, skipped: [...skippedImages], total: skippedImages.length, stopped: false,
-        }), 'info'));
-      } else {
-        projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
-      }
-    }
+    // A cut listing with no photos in it is not an empty folder: the limit note says why.
+    const reason = limitReached ? null : skippedImages.length > 0
+      ? (await import('@/lib/library/bulkIngestSummary')).ingestSummaryToast({ added: 0, skipped: [...skippedImages], total: skippedImages.length, stopped: false })
+      : PROJECTS_SECTION_COPY.importFolderEmpty;
+    projectImportFeedback(() => deps.showToast(joinFolderNotes(reason, notes), 'info'));
     return 'empty';
   }
   // Names only: these hold no bytes.
@@ -115,7 +115,7 @@ async function pickGrantedFolderAsProject(
     files,
     handles: files.map(() => null),
     folderName: folderSource.name,
-    folderScan: { limitReached },
+    folderScan: { limitReached, notes },
     folderSource,
     paths,
     sizes,
@@ -193,24 +193,20 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
       maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
       maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
     });
-    if (skippedDirectoriesAtMaxDepth > 0) {
-      projectImportFeedback(() => deps.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
-    }
-    if (unreadableDirectories > 0) {
-      projectImportFeedback(() => deps.showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info'));
-    }
+    const limitReached = folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
+    const notes = folderScanNotes({ limitReached, skippedDirectoriesAtMaxDepth, unreadableDirectories });
     if (entries.length === 0) {
       if (unreadableFiles.length > 0) {
-        projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderFailed, 'error'));
+        projectImportFeedback(() => deps.showToast(joinFolderNotes(PROJECTS_SECTION_COPY.importFolderFailed, notes), 'error'));
         return 'failed';
       }
       if (skippedImages.length > 0) {
-        projectImportFeedback(() => deps.showToast(ingestSummaryToast({
+        projectImportFeedback(() => deps.showToast(joinFolderNotes(ingestSummaryToast({
           added: 0, skipped: [...skippedImages], total: skippedImages.length, stopped: false,
-        }), 'info'));
+        }), notes), 'info'));
         return 'empty';
       }
-      projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
+      projectImportFeedback(() => deps.showToast(joinFolderNotes(PROJECTS_SECTION_COPY.importFolderEmpty, notes), 'info'));
       return 'empty';
     }
 
@@ -221,16 +217,12 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
 
     const files = entries.map(entry => entry.file);
     const handles = entries.map(entry => entry.handle);
-    const limitReached = folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
-    if (limitReached) {
-      projectImportFeedback(() => deps.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
-    }
     deps.beforeRequest?.();
     requestDropProject({
       files,
       handles,
       folderName: directory.name,
-      folderScan: { limitReached },
+      folderScan: { limitReached, notes },
       ...(preSkipped.length > 0 ? { preSkipped } : {}),
       openInTabs: () => { void deps.openFileList(files, {}, handles); },
       onAlreadyInProject: (match) => {

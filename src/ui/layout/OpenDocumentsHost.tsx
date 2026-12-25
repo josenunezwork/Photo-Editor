@@ -5,6 +5,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
 
+import { readDocumentTabSave } from './documentTabSaveText';
 import { OpenDocumentsButton } from './OpenDocumentsButton';
 import type { OpenDocumentsVisit } from './useOpenDocumentsLauncher';
 
@@ -16,6 +17,9 @@ export function OpenDocumentsHost({ visit, onClose }: {
 }) {
   const actions = useCanvasActionsView();
   const tabUnsaved = useDocumentTabUnsaved();
+  // A save changes the words without changing whether the tab is unsaved.
+  useEditorStore((state) => state.savedProjectName);
+  useEditorStore((state) => state.savedProjectDestination);
   const documentTabs = actions?.documentTabs;
   const tabs = useMemo(() => {
     if (!documentTabs) return EMPTY_DOCUMENT_TABS;
@@ -29,6 +33,7 @@ export function OpenDocumentsHost({ visit, onClose }: {
   return (
     <OpenDocumentsButton activeTabId={actions?.activeDocumentTabId ?? null}
       busy={!actions || actions.documentTabsBusy} open showTrigger={false}
+      saveText={(tab) => readDocumentTabSave(tab).text}
       tabs={tabs}
       onOpenChange={(open) => { if (!open) onClose(visit); }}
       onActivate={async (tabId, isCurrentRequest) => {

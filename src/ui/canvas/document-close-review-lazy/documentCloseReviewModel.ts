@@ -6,6 +6,7 @@ import type { Document } from '@/model/Document';
 import { useDocumentTabsStore, type DocumentTabsState } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
+import { readDocumentTabSave } from '@/ui/layout/documentTabSaveText';
 
 export type CloseDocumentTab = (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;
 export type CloseEditorState = ReturnType<typeof useEditorStore.getState>;
@@ -16,6 +17,8 @@ export interface CloseTabFact {
   readonly ordinal: number;
   readonly current: boolean;
   readonly dirty: boolean;
+  /** Whether it was saved, in the status bar's words. */
+  readonly saveText: string;
   readonly memoryBytes: number;
   readonly preview?: string;
 }
@@ -83,8 +86,9 @@ export function captureCloseReviewSource(method: CloseDocumentTab): CloseReviewS
     const document = tab.id === tabs.activeTabId ? editor.document : tab.session?.document;
     const history = tab.id === tabs.activeTabId ? editor.history : tab.session?.history;
     if (!document || !history || facts.length >= MAX_DOCUMENT_TABS) return null;
+    const { text: saveText, unsaved } = readDocumentTabSave(tab);
     facts.push({ id: tab.id, name: tab.title.slice(0, 1024), ordinal: index + 1,
-      current: tab.id === tabs.activeTabId, dirty: tab.id === tabs.activeTabId ? editor.dirty : tab.dirty,
+      current: tab.id === tabs.activeTabId, dirty: unsaved, saveText,
       memoryBytes: tab.memoryBytes, preview: tab.preview, document: new WeakRef(document), history: new WeakRef(history) });
   }
   return { owner: { tabId: tabs.activeTabId, document: new WeakRef(editor.document), epoch: editor.documentReplacementEpoch },
@@ -128,7 +132,7 @@ export function closeSourceMatches(source: CloseReviewSource, method: CloseDocum
 
 export function detachedCloseFact(target: CloseTabFact): CloseTabFact {
   return { id: target.id, name: target.name, ordinal: target.ordinal, current: target.current,
-    dirty: target.dirty, memoryBytes: target.memoryBytes, preview: target.preview };
+    dirty: target.dirty, saveText: target.saveText, memoryBytes: target.memoryBytes, preview: target.preview };
 }
 
 export function closeReviewResults(facts: readonly CloseTabFact[], query: string, unsavedOnly: boolean): readonly CloseTabFact[] {

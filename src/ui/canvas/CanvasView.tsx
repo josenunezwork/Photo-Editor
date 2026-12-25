@@ -54,8 +54,6 @@ import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpoin
 import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
-import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
-import { windowTitle } from '@/lib/shell/windowTitle';
 import { createRecoveryStorageRetry } from './recoveryStorageRetry';
 import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
@@ -106,8 +104,8 @@ import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
 import type { PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
-import { addLayer, getLayerAndDescendantIds, remapImportedDocumentIds as remapImportedProjectIds, type Document as EditorDocument } from '@/model/Document';
-import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import { getLayerAndDescendantIds, remapImportedDocumentIds as remapImportedProjectIds, type Document as EditorDocument } from '@/model/Document';
+import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, setTextDraftSelection, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
@@ -264,6 +262,9 @@ import {
 import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { holdKeyForNextPhoto, isPasteChord, notePhotoLeaving, pressKeyHeldForNextPhoto } from '@/ui/canvas/keyHeldForNextPhoto';
+import { useWindowTitle } from '@/ui/canvas/hooks/useWindowTitle';
+import { photoPressedMeanwhile } from '@/ui/canvas/photoPressedMeanwhile';
+import { goToPhoto } from '@/ui/layout/stepPhoto';
 import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import {
   conditionNotificationPolicy,
@@ -282,8 +283,7 @@ import { countNoun, numberText } from '@/lib/shell/copyFormat';
 import { prepareRemoveBackgroundReview } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
-import { checkedRgba8BufferByteLength, MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
-import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
 import { filterHistoryLabel } from '@/lib/wholeLayerFilterParams';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
@@ -378,9 +378,6 @@ import {
   stepInteractiveEffectPreview,
   usesUnsettledHoverViewportPreview,
 } from '@/lib/effect/interactiveEffectViewportPreview';
-import {
-  sanitizeFileName,
-} from '@/lib/project/projectFileKinds';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 // Type-only: erased at build time, so this names the module without importing it.
 import type { AgentSelectionInspectionPairV1 } from './agent/agentSelectionInspectionPair';
@@ -396,7 +393,7 @@ import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastTone } from './CanvasActionsContext';
+import { useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
 import type { LutAsset } from '@/model/LutAsset';
@@ -484,7 +481,9 @@ import { CircleItReviewMount, LocalSegmentationFirstUse, SamSelectionFirstUse, t
 import { canvasActionApplied, canvasActionAppliedAtRevision, canvasActionNoOp } from './canvasActionOutcomes';
 import { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
 export { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
-import { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
+import { runPlaceDocumentCompositeCopy } from './runPlaceDocumentCompositeCopy';
+import { useCanvasBackdropTheme } from './useCanvasBackdropTheme';
+import { useEscapeCancelsPlacement } from './useEscapeCancelsPlacement';
 export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
 import { isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, normalizeProjectFileName } from './canvasFileRouting';
 import { createCanvasIdleRenderController, installObservedDirtyRef, installObservedPresenceRef } from './canvasIdleRenderController';
@@ -525,7 +524,8 @@ import { useCompositeSnapshot } from './hooks/useCompositeSnapshot';
 // Then regions of the JSX, whose state and refs stay here: overlay/CropActionStripSeat.tsx,
 // overlay/InlineTextSeat.tsx, ArchiveImportDialogs.tsx. Then callbacks, each behind one hook called
 // where they stood: hooks/useTiledSessionRestore.ts, hooks/useContentAwareScale.ts,
-// hooks/useReviewedMaskFills.ts, hooks/useCompositeSnapshot.ts.
+// hooks/useReviewedMaskFills.ts, hooks/useCompositeSnapshot.ts, useCanvasBackdropTheme.ts, useEscapeCancelsPlacement.ts;
+// and runPlaceDocumentCompositeCopy.ts, the body of that action.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -1379,6 +1379,7 @@ export function CanvasView() {
     return () => window.clearTimeout(timer);
   }, [documentTabsBusy, tabOperationBusyRef]);
 
+  const photoOpenerRef = useRef<{ switchDocumentTab: (tabId: string) => Promise<void> } | null>(null);
   useEffect(() => {
     const blockUserInputDuringTabTransition = (event: Event) => {
       // A paste is aimed at the text nearest the last click, not at the keyboard (`useCanvasKeyboardInteraction`).
@@ -1401,6 +1402,8 @@ export function CanvasView() {
       ) {
         return;
       }
+      const pressedTabId = photoPressedMeanwhile(event);
+      if (pressedTabId !== null) void goToPhoto(pressedTabId, () => photoOpenerRef.current);
       holdKeyForNextPhoto(event);
       if (event.cancelable && !isPasteChord(event)) event.preventDefault();
       event.stopImmediatePropagation();
@@ -2410,19 +2413,12 @@ export function CanvasView() {
     }
   }, [document?.annotations, openAnnotationId]);
 
-  useEffect(() => {
-    if (!annotationPlacementActive && !pixelProvenancePlacementActive) {
-      return undefined;
-    }
-
-    const cancelPlacement = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !editorSurfaceKeysSuspended()) {
-        setAnnotationPlacementActive(false);
-        setPixelProvenancePlacementActive(false);
-      }
-    };
-    return addCanvasKeyListener(window, 'keydown', cancelPlacement);
-  }, [annotationPlacementActive, pixelProvenancePlacementActive]);
+  useEscapeCancelsPlacement({
+    annotationPlacementActive,
+    pixelProvenancePlacementActive,
+    setAnnotationPlacementActive,
+    setPixelProvenancePlacementActive,
+  });
 
   useEffect(() => {
     cloneAlignedOffsetRef.current = null;
@@ -2436,15 +2432,7 @@ export function CanvasView() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not rerun clone-mode cleanup on every render and dispose the active clone backup.
   }, [cloneAlignedOffsetRef, toolOptions.cloneSampleMerged]);
 
-  const hubProjectName = useLibraryStore((state) => state.hubProjectId === null ? null : state.projects.find(project => project.id === state.hubProjectId)?.name ?? null);
-  const hubSection = useLibraryStore((state) => state.hubSection);
-  // A save to the linked Project clears the tab dot; the title's dot follows the same rule.
-  const projectSaveEpoch = useProjectCollectionSaveStore((state) => state.epoch);
-  const libraryProjects = useLibraryStore((state) => state.projects);
-  useEffect(() => {
-    const titleName = labeledDocumentTabs(documentTabs).find(tab => tab.id === activeDocumentTabId)?.title ?? document?.name ?? 'GIMPshop Web';
-    window.document.title = windowTitle({ hubOpen, hubProjectName, hubSection, photoTitle: document ? titleName : null, dirty: documentShowsUnsaved(dirty, document, useDocumentTabsStore.getState().savedDocumentByTabId.has(activeDocumentTabId), libraryProjects) });
-  }, [activeDocumentTabId, dirty, document, documentTabs, hubOpen, hubProjectName, hubSection, libraryProjects, projectSaveEpoch]);
+  useWindowTitle(initialDocumentTabRef.current!.id, documentShowsUnsaved, useProjectCollectionSaveStore((state) => state.epoch));
 
   useEffect(() => {
     // Not `registerUnloadGuard`: that one stops refusing once the desktop "photos are being worked on" sheet is
@@ -2984,30 +2972,7 @@ export function CanvasView() {
     };
   }, [canvasGeneration, syncCanvasStageSize]);
 
-  // Keep the GPU viewport backdrop in sync with the active theme, and force a
-  // redraw so the change shows immediately (even with no document open).
-  useEffect(() => {
-    const compositor = compositorRef.current;
-
-    if (compositor) {
-      compositor.setBackdrop(canvasBackdropRgb(themeMode));
-      dirtyRef.current = true;
-    }
-  }, [themeMode]);
-
-  useEffect(() => {
-    const handleResolvedTheme = () => {
-      const compositor = compositorRef.current;
-
-      if (compositor) {
-        compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
-        dirtyRef.current = true;
-      }
-    };
-
-    window.addEventListener(APPEARANCE_RESOLVED_EVENT, handleResolvedTheme);
-    return () => window.removeEventListener(APPEARANCE_RESOLVED_EVENT, handleResolvedTheme);
-  }, []);
+  useCanvasBackdropTheme(compositorRef, dirtyRef, themeMode);
 
   useEffect(() => {
     let warmStrokeFrame = 0;
@@ -4747,6 +4712,8 @@ export function CanvasView() {
     secondFrame: number | null;
     settled: boolean;
     timer: number | null;
+    /** Ends work that only looks for a selection: a person who goes to another photo no longer wants it. */
+    dropOnLeaving?: () => void;
   }>());
   /**
    * The one whole-layer CPU filter Worker host for this canvas (GR1 Lane H).
@@ -4874,6 +4841,7 @@ export function CanvasView() {
     nativeSave: saveProject,
     readDestination: readProjectSaveDestination,
   });
+  photoOpenerRef.current = { switchDocumentTab };
   autosaveSaveProjectActionRef.current = (tabId?: string) => {
     // Write straight to the opened `.gimpshop` file handle or download a `.gimpshop` file,
     // bypassing IndexedDB Library storage when browser storage itself is unavailable or failing.
@@ -4922,6 +4890,9 @@ export function CanvasView() {
 
     const paging = await import('./hooks/documentTabPaging');
     const releaseCheckpointVisit = await paging.acquireDocumentResourceVisit(compositor);
+    // A person who goes to another photo waits for this visit, so the capture ends there; the change arms the next autosave.
+    const photoChange = new AbortController();
+    const stopWatching = useDocumentTabsStore.subscribe((state) => { if (state.busy) photoChange.abort(); });
     try {
       if (!captureStillAllowed()) return refused();
       const active = useEditorStore.getState().document;
@@ -4975,7 +4946,7 @@ export function CanvasView() {
       const pagedSignature = pagedSignatureBeforeCapture;
       // A checkpoint never holds an open opacity or effect preview: resuming one would publish it as a conflict.
       if (captureStillCurrent() && (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature)) {
-        while (isAskUserTyping()) {
+        while (isAskUserTyping() && !photoChange.signal.aborted) {
           await yieldToAskInput(undefined, { background: true });
         }
         if (!captureStillAllowed()) return refused();
@@ -4984,7 +4955,7 @@ export function CanvasView() {
           const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             // The last checkpoint stays restorable until this capture is about to rewrite its pixel arrays.
-            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, undefined, () => { resourceCheckpointRef.current = null; })
+            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, () => { resourceCheckpointRef.current = null; })
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
           if (captureStillCurrent()) {
@@ -5015,7 +4986,7 @@ export function CanvasView() {
     } catch {
       resourceCheckpointRef.current = null;
       return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
-    } finally { releaseCheckpointVisit(); }
+    } finally { stopWatching(); releaseCheckpointVisit(); }
 
     // The capture may have been dropped or refused; the stored copy is written
     // only from the context and tab list this run started from.
@@ -5035,6 +5006,7 @@ export function CanvasView() {
         ...checkpointPixels(compositor),
         onLostMasks: (settled) => { reportLostMasks(settled, 'noticed', showToast); },
         onTabSaved: (tabId) => { savedTabIds.push(tabId); },
+        mustGiveWay: () => tabTransitionRef.current,
         takePicture: async (tab, saved) => (await import('./snapshot/recoveryPicture')).takeRecoveryPicture(compositor, tab, saved),
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
@@ -5188,7 +5160,8 @@ export function CanvasView() {
     timer = window.setTimeout(runOrDefer, contextCheckpointDelayMs(resourceCheckpointRef.current?.tabs, document.id));
 
     return () => window.clearTimeout(timer);
-  }, [autosaveDeferMs, autosaveRecovery, dirty, document, history]);
+  // A photo change ends the autosave it finds running, also one that comes back to this photo: `documentTabsBusy` arms the next.
+  }, [autosaveDeferMs, autosaveRecovery, dirty, document, documentTabsBusy, history]);
 
   const hasInlineTextDraft = useCallback((documentId: string) => inlineTextEditRef.current?.documentId === documentId, []);
   const {
@@ -5212,87 +5185,8 @@ export function CanvasView() {
     showToast,
   });
 
-  const placeDocumentCompositeCopy = useCallback(async (request: PlaceDocumentCompositeCopyRequest): Promise<PlaceDocumentCompositeCopyResult> => {
-    return automationExecutionGate.runExclusive(async () => {
-      const compositor = compositorRef.current;
-      const source = request.expectedSourceDocument;
-      const target = request.expectedTargetDocument;
-      const targetCurrent = useEditorStore.getState().document;
-      const sourceResident = documentTabsRef.current.some((tab) => tab.session?.document === source && source.revision === request.expectedSourceRevision);
-      if (!compositor || !sourceResident || source === target || !compositeSnapshotIdentityMatches(targetCurrent, target, target.id, request.expectedTargetRevision)) return Object.freeze({ status: 'stale' as const });
-      if (!placeDocumentCompositeCopyFitsReadbackBound(source.width, source.height)) return Object.freeze({ status: 'limit-exceeded' as const });
-      const historyBefore = useEditorStore.getState().history;
-      const initialBridge = useEditorStore.getState().resourceBridge;
-      if (!initialBridge || typeof initialBridge.installLayerPixelsChecked !== 'function') return Object.freeze({ status: 'unavailable' as const });
-      let pixels: ReadbackPixels;
-      try {
-        pixels = readPixelOnlyDocumentOutput(
-          'inter-document-composite-copy',
-          source,
-          (target) => compositor.readCompositePixelsSrgb(target),
-        );
-        checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Placed document composite');
-        if (pixels.width !== source.width || pixels.height !== source.height || !placeDocumentCompositeCopyFitsReadbackBound(pixels.width, pixels.height)) return Object.freeze({ status: 'limit-exceeded' as const });
-      } catch { return Object.freeze({ status: 'failed' as const }); }
-      const sourceDigest = await digestPlacedDocumentCompositePixels(pixels.data);
-      const targetStillCurrent = useEditorStore.getState().document;
-      const sourceStillResident = documentTabsRef.current.some((tab) => tab.session?.document === source && source.revision === request.expectedSourceRevision);
-      if (!sourceStillResident || !compositeSnapshotIdentityMatches(targetStillCurrent, target, target.id, request.expectedTargetRevision)) return Object.freeze({ status: 'stale' as const });
-      // This caller-owned predicate is a one-shot revocation fence only. It
-      // is checked after async readback/digest work and before every point
-      // that could install a resource or publish history.
-      if (!placeDocumentCompositeCopyIsCurrent(request.assertCurrent)) return Object.freeze({ status: 'stale' as const });
-      const layer = createRasterLayer({ name: sanitizeFileName(request.layerName?.trim() || 'Placed composite'), width: pixels.width, height: pixels.height });
-      const draft = addLayer(target, layer);
-      const after = { ...draft, revision: target.revision };
-      const installedBridgeRef: { current: LayerResourceBridge | null } = { current: null };
-      const install = () => {
-        const bridge = useEditorStore.getState().resourceBridge;
-        if (!bridge || bridge.installLayerPixelsChecked?.(layer, pixels.width, pixels.height, pixels.data) !== true) throw new Error('The placed composite could not be installed exactly.');
-        installedBridgeRef.current = bridge;
-      };
-      const undo = () => useEditorStore.getState().resourceBridge?.disposeLayer(layer.id);
-      if (!placeDocumentCompositeCopyIsCurrent(request.assertCurrent)) return Object.freeze({ status: 'stale' as const });
-      try { install(); } catch { return Object.freeze({ status: 'failed' as const }); }
-      if (!retainPlacedDocumentCompositeResource(request.assertCurrent, () => installedBridgeRef.current?.disposeLayer(layer.id))) {
-        return Object.freeze({ status: 'stale' as const });
-      }
-      if (useEditorStore.getState().resourceBridge !== initialBridge || !documentTabsRef.current.some((tab) => tab.session?.document === source && source.revision === request.expectedSourceRevision) || !compositeSnapshotIdentityMatches(useEditorStore.getState().document, target, target.id, request.expectedTargetRevision)) {
-        try { installedBridgeRef.current?.disposeLayer(layer.id); } catch { /* checked installer already owns best-effort cleanup */ }
-        return Object.freeze({ status: 'stale' as const });
-      }
-      const label = 'Place document composite';
-      if (!retainPlacedDocumentCompositeResource(request.assertCurrent, () => installedBridgeRef.current?.disposeLayer(layer.id))) {
-        return Object.freeze({ status: 'stale' as const });
-      }
-      try {
-        const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(label, target, after, install, undo, undefined, pixels.data.byteLength);
-        const publishedState = useEditorStore.getState();
-        const publishedTarget = publishedState.document;
-        const publishedCommand = publishedState.history.undoStack[publishedState.history.undoStack.length - 1];
-        // Return the document published by this exact synchronous command,
-        // together with its immediately-adjacent history transition. Do not
-        // ask a tab/session mirror to reconstruct this after React catches up.
-        if (witness?.documentId === target.id
-          && witness.revision === target.revision + 1
-          && publishedTarget
-          && publishedTarget !== target
-          && publishedTarget.id === target.id
-          && publishedTarget.revision === witness.revision
-          && publishedState.history.undoStack.length === historyBefore.undoStack.length + 1
-          && publishedCommand?.label === label) {
-          return Object.freeze({ status: 'placed' as const, historyLabel: label, sourceDigest, targetRevisionAfter: witness.revision, publicationWitness: Object.freeze({ targetAfter: publishedTarget, documentId: target.id, revisionBefore: target.revision, revisionAfter: witness.revision, generationBefore: request.expectedTargetGeneration, generationAfter: request.expectedTargetGeneration + 1, historyEntryId: `place-document-composite-${witness.revision}` }) });
-        }
-        const live = useEditorStore.getState();
-        if (live.document?.id === target.id && live.document.revision === target.revision + 1 && live.document.layers.some((candidate) => candidate.id === layer.id) && live.history !== historyBefore) return Object.freeze({ status: 'uncertain' as const });
-      } catch {
-        const live = useEditorStore.getState();
-        if (live.document?.id === target.id && live.document.revision === target.revision + 1 && live.document.layers.some((candidate) => candidate.id === layer.id) && live.history !== historyBefore) return Object.freeze({ status: 'uncertain' as const });
-      }
-      try { installedBridgeRef.current?.disposeLayer(layer.id); } catch { /* no publication witness: clean provisional resource */ }
-      return Object.freeze({ status: 'failed' as const });
-    }).catch(() => Object.freeze({ status: 'unavailable' as const }));
-  }, [documentTabsRef]);
+  const placeDocumentCompositeCopy = useCallback((request: PlaceDocumentCompositeCopyRequest) =>
+    runPlaceDocumentCompositeCopy(request, { compositorRef, documentTabsRef }), [documentTabsRef]);
 
   const generalImage = useMemo(() => createLazyGeneralImageCanvasPort(
     () => __AGENTIC_PROVIDERS__

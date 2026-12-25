@@ -41,6 +41,11 @@ const MAX_RIM_SAMPLES = 320;
 /** The brush repairs fully up to this share of its radius (`HEAL_HARDNESS_MIN_AUTOMATIC`). */
 const FULL_SHARE = 0.8;
 
+/** The share of a rim that must be seen for it to say anything about the surroundings. */
+const SEEN_RIM = 0.6;
+/** The same for a brush over the photo's border, where at a corner three quarters of every rim lie off the photo. */
+const SEEN_RIM_PAST_EDGE = 0.15;
+
 const rimBand = (radius: number) => Math.max(2, Math.min(6, radius * 0.25));
 const reachOf = (radius: number) => Math.min(radius * REACH, radius + MAX_REACH_PAST) + REACH_EXTRA;
 
@@ -107,6 +112,8 @@ export function findSpotUnderBrush(
   const endOf = (to: number) => starts[Math.min(rings, Math.ceil(to))]!;
   const sourceIndex = (i: number) => ((top + Math.floor(i / side)) * width + left + (i % side)) * 4;
 
+  const pastEdge = center.x < radius || center.y < radius || center.x + radius > width || center.y + radius > height;
+  const seenRim = pastEdge ? SEEN_RIM_PAST_EDGE : SEEN_RIM;
   const rim = new Int32Array(MAX_RIM_SAMPLES * 2);
   const scratch = new Float32Array(MAX_RIM_SAMPLES * 2);
   const collect = (from: number, to: number): number => {
@@ -119,8 +126,7 @@ export function findSpotUnderBrush(
       if (d < from || d >= to) continue;
       if (seen++ % stride === 0 && count < rim.length) rim[count++] = outward[k]!;
     }
-    // A rim that is mostly outside the photo or see-through says nothing about the surroundings.
-    return seen < area * 0.6 ? 0 : count;
+    return seen < area * seenRim ? 0 : count;
   };
 
   const planes: [Plane, Plane, Plane] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
