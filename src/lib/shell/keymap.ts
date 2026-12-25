@@ -98,7 +98,7 @@ export interface GlobalKeymapActions {
   canSaveCurrentDocumentInHub?: () => boolean;
   saveCurrentDocument?: () => Promise<boolean>;
   leaveEditorForProjectHub?: () => Promise<void>;
-  copyCompositeToClipboard: () => Promise<void>;
+  copyCompositeToClipboard: (scale?: undefined, scope?: 'layers') => Promise<void>;
   cutPixelsToClipboard: () => Promise<void>;
   showToast?: (message: string, tone: 'info') => void;
   fitToWindow: () => void;
@@ -510,7 +510,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (key === 'c') {
           if (hasDocument) {
-            void actions?.copyCompositeToClipboard();
+            void actions?.copyCompositeToClipboard(undefined, 'layers');
           }
 
           event.preventDefault();

@@ -194,7 +194,7 @@ import { selectMenu } from './menuBar/selectMenu';
 import { viewMenu } from './menuBar/viewMenu';
 import { cutSelectionToLayer, FillDialogMount, openFillDialog, withSelectionEdges } from './fillAndCut';
 import { fillKeepingTransparency } from './fillKeepingTransparency';
-import { pasteIntoRow, transformAgainRows } from './menuBar/handRows';
+import { copyMergedRow, pasteIntoRow, transformAgainRows } from './menuBar/handRows';
 import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { windowMenu } from './menuBar/windowMenu';
@@ -1829,12 +1829,12 @@ export function MenuBar() {
           },
           {
             commandId: 'editor.edit.copy-composite',
-            label: 'Copy Composite',
+            label: 'Copy',
             sideEffect: 'external',
             shortcut: SHORTCUTS.copy,
             disabled: !hasDocument,
-            onSelect: () => actions?.copyCompositeToClipboard(),
-          },
+            onSelect: () => actions?.copyCompositeToClipboard(undefined, 'layers'),
+          }, copyMergedRow(actions, hasDocument),
           // The one hard-coded Cmd chord left in src/ui and src/lib. On Windows
           // and Linux it named a key the keyboard does not have — in the row,
           // in the palette result, and in the palette option's own aria-label —
@@ -1842,7 +1842,7 @@ export function MenuBar() {
           // No SHORTCUTS entry: keymap.test.ts requires every SHORTCUTS value to
           // appear as a cheat-sheet row, this chord already has one, and paste
           // is the browser's own event with no keymap branch.
-          { commandId: 'editor.edit.paste-place-image', label: 'Paste Photo', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() }, pasteIntoRow(actions, hasDocument, hasSelection),
+          { commandId: 'editor.edit.paste-place-image', commandTitle: 'Paste Photo', label: 'Paste', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() }, pasteIntoRow(actions, hasDocument, hasSelection),
           {
             label: 'Cut Pixels at Scale',
             disabled: !canCutPixels,
@@ -1859,14 +1859,14 @@ export function MenuBar() {
             }),
           },
           {
-            label: 'Copy Composite at Scale',
+            label: 'Copy Merged at Scale',
             disabled: !hasDocument,
             disabledReason: noDocumentReason,
             children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
               const percent = clipboardImageScalePercent(scale);
               return {
                 commandId: 'editor.edit.copy-composite-at-' + percent.toString() + '-percent',
-                label: 'Copy Composite at ' + percent.toString() + '%',
+                label: 'Copy Merged at ' + percent.toString() + '%',
                 sideEffect: 'external' as const,
                 disabled: !hasDocument,
                 onSelect: () => actions?.copyCompositeToClipboard(scale),
