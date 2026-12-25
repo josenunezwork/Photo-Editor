@@ -63,10 +63,10 @@ beforeAll(() => {
 afterAll(() => { vi.unstubAllGlobals(); });
 beforeEach(() => { mocks.mounts = 0; });
 
-/** The page suggests a look only on a project with three photos or more. */
+/** The page suggests a look only on a project with three photos or more, and not once every one is edited by hand. */
 afterEach(() => publishAskSetGrid(null));
 
-const threePhotos = () => project('project-1', ['ref-1', 'ref-2', 'ref-3'].map(id => ({ ...versionedDocument(), id, title: id })));
+const threePhotos = () => project('project-1', ['ref-1', 'ref-2', 'ref-3'].map(id => ({ ...versionedDocument(), id, title: id, versions: [] })));
 const tile = (ordinal: number, checked: boolean) => ({
   id: `tile-${ordinal.toString()}`, ordinal, name: `ref-${ordinal.toString()}`, projectId: 'project-1', projectRefId: `ref-${ordinal.toString()}`, tabId: null,
   status: 'ready', beforeUrl: 'blob:before', afterUrl: 'blob:after', checked, skipped: false, isReferenceSource: false, hasFace: false, isBlurry: false,
