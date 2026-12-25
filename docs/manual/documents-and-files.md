@@ -58,7 +58,7 @@ filled with; **Transparent** leaves it see-through.
 **File ▸ New from Photos…** puts two to four photos side by side in one picture. Choose a layout, drop the photos into its frames, and set the
 gap, the margin and round corners.
 
-**File ▸ Samples** opens ready examples to play with.
+To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 
 ## Put one photo into another
 

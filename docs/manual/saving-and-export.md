@@ -5,7 +5,7 @@ website, a shop, a print or a friend. You usually do both.
 
 | You want | Use |
 | --- | --- |
-| To go on working later | **File ▸ Save** (⌘S) |
+| To go on working later | Save, ⌘S |
 | A finished picture | **Export…** at the top right, or ⇧⌘E |
 | The same export again, without the window | **File ▸ Quick Export** (⇧⌘') |
 | The picture in another program right now | ⌘C, or drag the small photo at the top right out of the window |
@@ -21,8 +21,10 @@ website, a shop, a print or a friend. You usually do both.
 - **A `.gimpshop` file you opened** is written back to that file. Browsers other than Chrome and Edge cannot do that and download a new
   file instead.
 
-To have a file to keep somewhere else or send on, choose **File ▸ Save Project File**, or **Save Project As…** for a name of your
-own. **File ▸ Save All** saves every open photo.
+To have a file to keep somewhere else or send on, choose **File ▸ Save Project File**, or **Save Project As…** for a name of
+your own (**Save a Copy as File…** for a photo from a project). **File ▸ Save All** saves every open photo.
+
+**Projects** keeps 8 bits per color. If your photo has 16, as some TIFF and RAW files do, save it as a file: that keeps all 16.
 
 The bottom left corner says whether everything is saved. **File ▸ Revert to Saved** goes back to the last saved state; ⌘Z undoes
 even that while the photo is open.
@@ -76,18 +78,19 @@ There is no CMYK export; print shops convert sRGB themselves.
 
 ## Copy instead of export
 
-- ⌘C copies what you see, or only the part inside a selection. **Edit ▸ Copy Composite at Scale** makes it smaller.
+- ⌘C copies what you see, or only the part inside a selection. **Edit ▸ Copy Composite at Scale**, in Pro, makes it
+  smaller.
 - Right-click a layer and choose **Copy Pixels** to copy that layer alone, see-through parts included.
 
 ## Files with layers
 
-**File ▸ Export Layered File** (in Essentials, search for it with ⌘K):
+Choose **File ▸ Export Layered File** and one of these:
 
 | Choose | For | What changes |
 | --- | --- | --- |
 | **Photoshop (.psd)** | Photoshop and many others | Layers, groups, masks and most layer styles stay. A layer you adjusted or turned is written the way it looks. Adjustment layers are left out, and only plain single lines stay text |
 | **OpenRaster (.ora)** | GIMP, Krita | Layers, groups and opacity stay. Masks, styles and adjustments do not |
-| **OpenRaster, Flattened** | The exact look, in one layer | Everything is drawn into one picture |
+| **OpenRaster — Flattened (.ora)** | The exact look, in one layer | Everything is drawn into one picture |
 | **SVG (.svg)** | Drawing programs, websites | Shapes and text stay sharp. Photos go in as pictures |
 
 A list of what will change appears before the file is made.
