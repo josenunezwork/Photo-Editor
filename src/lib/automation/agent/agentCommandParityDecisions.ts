@@ -9,8 +9,8 @@
  * Every pinned command needs a row, because a command with no row is
  * indistinguishable from one nobody considered, and a command registered with
  * scalar params and no seed can become agent-reachable without anyone deciding
- * it should be — `.codex/imp18-a-parity-gate.md` has the case that produced this
- * table.
+ * it should be. Both happened before this table: of eleven new commands ten were
+ * unreachable and one reachable, and nobody had decided either.
  *
  * ## What "reachable" means here (read this before adding a row)
  * **Reachability means the Agent Run typed tool surface — `AGENT_TOOL_NAMES` in

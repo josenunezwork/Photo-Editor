@@ -1840,8 +1840,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/core/agentPositiveGoalGrammar.ts' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/canvas/agent/agentDisplayedTransientFrameInspection.ts' },
-  // CR6: the Look feature behind the reserved `agent-look` root (north-star
-  // §11 item 8; `.codex/cr6-marks-on-the-photo.md` §6). Only a human Look
+  // CR6: the Look feature behind the reserved `agent-look` root.
+  // Only a human Look
   // gesture in the already-open Agent Run workspace fetches these four, and
   // the single value edge into them — `run/agentLookEntry.ts`'s dynamic
   // `import()` — deliberately stays in `agent-run` beside the intake that

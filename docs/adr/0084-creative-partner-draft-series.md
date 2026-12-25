@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for implementation, 2026-09-06, under the owner's instruction to implement the accepted CP program through completion. Assigned CP-E by the committed [CP0 schedule](../../.codex/cp0-contracts-and-decisions.md) at 4fa231a2; root is author/integrator. This is architectural acceptance, not a product-user sharing or publication gesture. No sibling may reuse this number.
+Accepted for implementation, 2026-09-06, under the owner's instruction to implement the accepted CP program through completion. Assigned CP-E by the committed CP0 schedule (`.codex/cp0-contracts-and-decisions.md`) at 4fa231a2; root is author/integrator. This is architectural acceptance, not a product-user sharing or publication gesture. No sibling may reuse this number.
 
 ## Decision and invariants
 
@@ -24,4 +24,4 @@ Qualification includes 0/1/23/overflow accounting, 9-ready/1-failed/13-not-start
 
 ## Evidence and rollout
 
-The [CP execution ledger](../../.codex/cp-execution-ledger.md) records exact implementation, native, mounted, artifact and quality evidence separately. [CP4](../../.codex/cp4-execution-and-verification.md) defines packet ownership and blocking joins. Preserve legacy behavior until each new path qualifies; the existence of this record does not make an unmounted feature complete.
+The CP execution ledger (`.codex/cp-execution-ledger.md`) records exact implementation, native, mounted, artifact and quality evidence separately. CP4 (`.codex/cp4-execution-and-verification.md`) defines packet ownership and blocking joins. Preserve legacy behavior until each new path qualifies; the existence of this record does not make an unmounted feature complete.

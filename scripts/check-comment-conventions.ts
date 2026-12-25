@@ -20,9 +20,8 @@
  * its recorded number also fails until the entry is lowered in the same commit.
  * A file absent from a backlog must be at zero.
  *
- * Pointer: `.codex/trim1-20260916-comment-conventions.md` § Wave 3 states the
- * seven rules and why rule 4 may never be widened to inline tags; the fixtures
- * that pin each rule are in `check-comment-conventions.test.ts`.
+ * Rule 4 may never be widened to inline tags: tests find some comments by them.
+ * The fixtures that pin each rule are in `check-comment-conventions.test.ts`.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';

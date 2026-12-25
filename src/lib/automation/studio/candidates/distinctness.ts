@@ -1,7 +1,5 @@
 /**
- * Creative Studio V1 layout distinctness — a spec-space metric. A1's definition
- * here supersedes the one-bit inventory axis in `.codex/cs4-real-council.md`;
- * every other axis, threshold and rule below is that spec's.
+ * Creative Studio V1 layout distinctness — a spec-space metric.
  *
  * Identity is not distinctness. Three layouts can carry three different digests
  * and still be one composition with the type nudged and the filter swapped: the

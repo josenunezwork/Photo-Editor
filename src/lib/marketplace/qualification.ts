@@ -72,7 +72,7 @@ export interface QualificationFeasibilityInput {
   readonly occlusionBox?: Rect | null;
 }
 
-// Scale-dependent tolerances and zero-tolerance invariants from docs/engine-loop/feasibility-classes.md §4.
+// Tolerances by size (a card of 800–2048 px, a 12–24 MP photo at its own size), and what may not happen at any size.
 export const TIER_THRESHOLDS = {
   marketplaceCard: {
     outerHaloP95Luma: 3.5,
