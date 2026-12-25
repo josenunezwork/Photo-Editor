@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { histogramFromPixels } from '@/engine/histogram';
+import { histogramFromPixels, selectionSampleWeights } from '@/engine/histogram';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
+import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
 import { useEditorStore, type ScopeSourceData } from '@/state/editorStore';
+import { canvasArea } from '@/ui/canvas/measuredArea';
 
 function serializeEnabledEffects(effects: readonly AdjustmentNode[], lutAssets: Document['lutAssets']) {
   return effects.filter(effect => effect.enabled).map(effect => ({
@@ -43,6 +45,8 @@ export function buildCurveInputSignature(
       sourceRevision: getSourceRevision?.(layer.id) ?? 0,
       size: layer.size,
       sourceSize: layer.sourceSize ?? null,
+      // Only what the canvas shows is counted, so a crop or a move counts again.
+      place: { offset: layer.offset, rotation: layer.rotation, quad: layer.quad ?? null, width: document.width, height: document.height },
       content: { text: layer.text ?? null, vector: layer.vector ?? null, smartObject: layer.smartObject ?? null },
       effects: serializeEnabledEffects(layer.effects.slice(0, index), document.lutAssets),
     });
@@ -105,6 +109,14 @@ export function buildCurveInputSignature(
   });
 }
 
+/** Which samples of a photo layer the canvas shows. Null counts them all: an adjustment layer's input is the canvas itself. */
+function shownSamples(layerId: string, { height, width }: ScopeSourceData): Uint8Array | null {
+  const { document } = useEditorStore.getState();
+  const layer = document?.layers.find(entry => entry.id === layerId);
+  if (!document || layer?.type !== 'raster') return null;
+  return selectionSampleWeights(canvasArea(document), width, height, prepareSourceToDocumentPoint({ ...layer, sourceSize: { w: width, h: height } }));
+}
+
 /** Keep a bounded input sample steady while the curve itself is being steered. */
 export function useCurveInput(nodeId?: string) {
   const document = useEditorStore(state => state.document);
@@ -144,7 +156,7 @@ export function useCurveInput(nodeId?: string) {
       if (cancelled) return;
       const apply = (sample: ScopeSourceData | null | undefined) => {
         if (cancelled) return;
-        setInput(sample ? { owner, signature, sample, histogram: histogramFromPixels(sample.data, 256) } : null);
+        setInput(sample ? { owner, signature, sample, histogram: histogramFromPixels(sample.data, 256, shownSamples(layerId, sample)) } : null);
         // Pixels can move on the GPU without a later document render (late
         // pixel restore, async commit). Re-read the live signature once the
         // sample lands and capture again if it no longer matches.

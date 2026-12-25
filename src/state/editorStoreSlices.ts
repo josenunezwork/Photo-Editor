@@ -9,7 +9,6 @@ import type { createBrushTipLibrarySlice } from './slices/brushTipSlice';
 import type { createChannelsSlice } from './slices/channelsSlice';
 import type { createColorSamplerSlice } from './slices/colorSamplerSlice';
 import type { createGuideSlice } from './slices/guideSlice';
-import type { createLayerAlignmentSlice } from './slices/layerAlignmentSlice';
 import type { createLayerMaskSlice } from './slices/layerMaskSlice';
 import type { createLayerPlacementSlice } from './slices/layerPlacementSlice';
 import type { createLayerPropertyDraftSlice } from './slices/layerPropertyDraftSlice';
@@ -29,7 +28,7 @@ import type { createWorkspaceSlice } from './slices/workspaceSlice';
 type EditorStoreSliceKeys = keyof (
   ReturnType<typeof createAnnotationSlice> & ReturnType<typeof createBrushTipLibrarySlice>
   & ReturnType<typeof createChannelsSlice> & ReturnType<typeof createColorSamplerSlice> & ReturnType<typeof createGuideSlice>
-  & ReturnType<typeof createLayerAlignmentSlice> & ReturnType<typeof createLayerMaskSlice>
+  & ReturnType<typeof createLayerMaskSlice>
   & ReturnType<typeof createLayerPlacementSlice> & ReturnType<typeof createLayerPropertyDraftSlice>
   & ReturnType<typeof createLayerStackSlice> & ReturnType<typeof createLayerStyleSelectionSlice>
   & ReturnType<typeof createLayerStyleSlice> & ReturnType<typeof createLayerThumbnailSlice>

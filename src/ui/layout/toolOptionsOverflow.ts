@@ -77,7 +77,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
   /** Shape and Pen. */
   vector: ['vector-guide'],
   picker: ['picker-guide', 'picker-sample-size'],
-  move: ['move-distribute', 'move-align'],
+  move: ['move-distribute', 'move-size', 'move-align'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ToolOptionsGroupId =

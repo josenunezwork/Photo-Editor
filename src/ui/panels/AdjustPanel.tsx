@@ -67,6 +67,7 @@ import {
   effectStackToggleMeta,
   filterEffectPresets,
 } from '@/lib/effect/effectMeta';
+import { effectName, madeByMatchColor, matchedReference } from '@/lib/effect/effectName';
 import { blendIfSummary } from '@/lib/shell/blendIfMeta';
 import { HISTOGRAM_COPY, histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
@@ -1502,7 +1503,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           stateToggle={selectedNode ? <SelectedEffectStateControls
             eligible={selectedEffectId === selectedNode.id && activeLayer.effects.filter((node) => node.id === selectedNode.id).length === 1}
             known={hasOp(selectedNode.type)}
-            label={hasOp(selectedNode.type) ? opDisplayLabel(selectedNode.type) : selectedNode.type}
+            label={effectName(selectedNode)}
             node={selectedNode}
             onToggle={() => effectBrowser.mutate(selectedNode.id, 'selected-toggle')}
           /> : null}
@@ -1556,7 +1557,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           <>
             {/* A duplicated layer retains effect IDs; the key keeps numeric drafts with their exact owner. */}
             <div
-              aria-label={adjustmentListEditorLabel(hasOp(selectedNode.type) ? opDisplayLabel(selectedNode.type) : selectedNode.type)}
+              aria-label={adjustmentListEditorLabel(effectName(selectedNode))}
               className="focus-ring border-b border-border px-3 py-2"
               data-effect-editor={selectedNode.id}
               onKeyDown={(event) => {
@@ -3893,11 +3894,13 @@ function EffectStrengthSummary({ layerId, nodeId }: { layerId: string; nodeId: s
 function LutFileLine({ lutAssets, node }: { lutAssets: DocumentLutAssets | undefined; node: AdjustmentNode }) {
   const assetId = typeof node.params.assetId === 'string' ? node.params.assetId : '';
   const asset = assetId && lutAssets && Object.prototype.hasOwnProperty.call(lutAssets, assetId) ? lutAssets[assetId] : undefined;
+  const matched = madeByMatchColor(node);
+  const source = matched && asset?.title ? matchedReference(asset.title) : asset?.title;
   return (
     <div className="flex items-baseline justify-between gap-2 py-1 text-[11px]">
-      <span className="shrink-0 text-muted">{ADJUSTMENT_LIST_COPY.lutFile}</span>
-      <span className="min-w-0 truncate text-secondary" title={asset?.title ?? undefined}>
-        {asset?.title || ADJUSTMENT_LIST_COPY.lutUntitled}
+      <span className="shrink-0 text-muted">{matched ? ADJUSTMENT_LIST_COPY.matchedTo : ADJUSTMENT_LIST_COPY.lutFile}</span>
+      <span className="min-w-0 truncate text-secondary" title={source ?? undefined}>
+        {source || ADJUSTMENT_LIST_COPY.lutUntitled}
       </span>
     </div>
   );

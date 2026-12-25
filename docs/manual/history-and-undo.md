@@ -7,7 +7,7 @@ at once, look at an earlier moment, or take out one single step.
 
 Open **History**: in Pro it is in the dock at the right, in Essentials it is one of the four tabs there.
 
-[![Pro History panel previewing an earlier opacity state as a visibly soft enlarged canvas preview](../screenshots/history-scrubber.jpg)](../screenshots/history-scrubber.jpg)
+![The History panel after going back to the third of five steps: each has a small picture, and the two later ones are faded](../screenshots/history-panel.webp)
 
 | To | Do this |
 | --- | --- |

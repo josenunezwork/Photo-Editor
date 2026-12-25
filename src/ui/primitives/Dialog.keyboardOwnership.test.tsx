@@ -97,7 +97,7 @@ describe('keyboard ownership while a modal dialog is open', () => {
     // Shift+Backslash before-peek, through the keymap's own ignore rule.
     expect(isEditableTarget(document.body)).toBe(true);
     expect(shouldIgnoreGlobalEditorKeymapEvent({
-      altKey: false, ctrlKey: false, defaultPrevented: false, isComposing: false, key: '|', keyCode: 220,
+      altKey: false, code: 'Backslash', ctrlKey: false, defaultPrevented: false, isComposing: false, key: '|', keyCode: 220,
       metaKey: false, shiftKey: true, target: document.body,
     })).toBe(true);
   });

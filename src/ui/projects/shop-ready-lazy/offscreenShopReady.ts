@@ -62,8 +62,8 @@ export async function findIn(renderer: Compositor, document: Document, signal: A
       return edge.hasHardOutline(subject, width, height) ? edge.fitHardCutoutEdge(subject, renderer.captureCompositeSample(document, whole)) : subject;
     },
     finish: async (_source, found, stop) => {
-      const last = await import('@/lib/selection/subjectFinish');
-      return last.finishFoundSubject(found, width, height, {
+      const { finishSubject } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
+      return finishSubject(found, width, height, {
         preview: () => sample(1500, stop),
         full: () => sample(whole, stop),
         refine: async (seed, grid) => {
@@ -73,7 +73,7 @@ export async function findIn(renderer: Compositor, document: Document, signal: A
           const { refineFullSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutFull');
           return photo && refineFullSubjectCutout(width, height, photo.data, seed, grid, stop);
         },
-      });
+      }, stop);
     },
     notify: (message) => { refusal = message; },
   });

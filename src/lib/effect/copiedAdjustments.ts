@@ -1,4 +1,4 @@
-import { getOpDefinition, hasOp, opDisplayLabel, opFindsItsArea, type OpCategory } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opFindsItsArea, type OpCategory } from '@/engine/ops/registry';
 import { withoutAdjustmentArea } from '@/model/AdjustmentArea';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 import { replaceLayers, updateLayer, type Document } from '@/model/Document';
@@ -7,6 +7,7 @@ import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest } from '@/model/LutAsset';
 import type { CopiedAdjustment, CopiedAdjustments, PhotoBoundReason } from '@/state/adjustmentClipboardStore';
 import { insertionIndexAboveActive } from '@/state/layerStateHelpers';
+import { effectName } from './effectName';
 import { fittedStepLabels } from './fittedSteps';
 import { measuredOnPhotoLabel } from './measuredOnPhoto';
 
@@ -67,7 +68,7 @@ function copyLayer(document: Document, layer: Layer): CopiedAdjustment[] {
     const bound: PhotoBoundReason | null = node.area ? 'area' : isMasked ? 'mask' : measured ? 'measured' : isPlacedByHand(node) ? 'placed' : null;
     const lut = typeof node.params.assetId === 'string' ? document.lutAssets[node.params.assetId] : undefined;
     return {
-      node: withoutAdjustmentArea(node), label: measured ?? opDisplayLabel(node.type), bound,
+      node: withoutAdjustmentArea(node), label: measured ?? effectName(node), bound,
       layer: layer.type === 'adjustment' ? { id, name, opacity, blendMode, clipToBelow, ...(blendIf ? { blendIf } : {}) } : null,
       ...(lut ? { lut } : {}),
     };

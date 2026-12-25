@@ -8,8 +8,6 @@ On Windows and Linux, read ⌘ as **Ctrl** and ⌥ as **Alt**. ⇧ is **Shift**.
 
 Press ⌘K, type a word, press Enter.
 
-[![Essentials Search Commands showing contextual next-action cards over the sample document](../screenshots/command-center.jpg)](../screenshots/command-center.jpg)
-
 - It finds every command, tool, filter and look, in Essentials also those that the menus there leave out.
 - **Your own words work:** "resize", "black and white", "mirror", "too dark". A typing mistake is no problem.
 - **A number works too:** "blur 12" prepares that blur for you to look at.
@@ -139,7 +137,7 @@ The Mac app has no browser tabs, so all three keys work there.
 
 ## If a key does nothing
 
-- **The cursor is in a text field, a menu or a window.** Click the photo and try again.
-- **You are on the projects page.** Only a few keys work there: ⌘K, ⌘N, ⌘O, `?` and ⇧⌘P to go back.
+- **The cursor is in a text field, a menu or a window.** Click the photo and try again. ⌘S, ⇧⌘E, ⌘K and the zoom keys work while you type, too.
+- **You are on the projects page.** Only a few keys work there: ⌘K, ⌘N, ⌘O and `?`. Esc goes back to the photo.
 - **You are typing on the photo.** Letters are text then. Finish with ⌘Enter.
 - **Esc closes one thing at a time:** first a preview, then the comparison, then a mask view, then the view with only the photo.
