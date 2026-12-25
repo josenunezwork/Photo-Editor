@@ -3,9 +3,10 @@ import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import type { Point } from '@/model/types';
 
 const within = (at: number, size: number, whole: number, was: number, wasSize: number): number => {
-  // Words the person let hang over the edge stay there.
-  if (was < 0 || was + wasSize > whole) return at;
-  return size >= whole ? (whole - size) / 2 : Math.max(0, Math.min(whole - size, at));
+  // A line this let hang over both edges shrinks about its middle, back onto the photo; words the person let hang over one stay there.
+  const hung = wasSize > whole && Math.abs(was - (whole - wasSize) / 2) <= 1;
+  if (!hung && (was < 0 || was + wasSize > whole)) return at;
+  return hung || size >= whole ? (whole - size) / 2 : Math.max(0, Math.min(whole - size, at));
 };
 
 /**

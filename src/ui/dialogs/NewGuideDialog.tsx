@@ -237,7 +237,7 @@ export function NewGuideDialog({
       tone="tool"
     >
       <form
-        className="-mt-3 space-y-3"
+        className="-mt-2 space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
           if (disabledReason !== null) return;

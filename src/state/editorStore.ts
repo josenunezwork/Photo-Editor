@@ -135,6 +135,7 @@ import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } f
 import { requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import {
   autoEnhanceHistogramRefusalMessage,
+  NO_COLOR_CAST_FOUND,
   type AutoEnhanceCommandLabel,
 } from '@/lib/shell/autoEnhanceCopy';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
@@ -4242,7 +4243,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     });
   };
 
-  const buildAutoNode = (label: AutoEnhanceCommandLabel, build: (histogram: import('@/model/Histogram').HistogramData) => AdjustmentNode) => {
+  /** `build` answers with the adjustment, or with why there is nothing to adjust. */
+  const buildAutoNode = (label: AutoEnhanceCommandLabel, build: (histogram: import('@/model/Histogram').HistogramData) => AdjustmentNode | string) => {
     settleRasterEditsBeforeHistoryMoves();
     const document = get().document;
     const layer = activeLayerOf(document);
@@ -4262,6 +4264,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const node = build(histogram);
+    if (typeof node === 'string') return tellRefusedEdit(node);
     noteMeasuredOnPhoto(node.id, label, node.params);
     appendConfiguredNode(node, label);
   };
@@ -7090,8 +7093,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     applyAutoWhiteBalance: () => {
       buildAutoNode('Auto White Balance', (histogram) => {
-        const node = createAdjustmentNode('channel-mixer');
         const gains = autoWhiteBalanceGains(histogram);
+        // An adjustment that changes nothing would pass for an answer.
+        if (histogram.neutral && Object.values(gains).every((gain) => Math.abs(gain - 1) < 0.01)) return NO_COLOR_CAST_FOUND;
+        const node = createAdjustmentNode('channel-mixer');
         node.params = { ...node.params, rr: gains.rr, gg: gains.gg, bb: gains.bb };
         return node;
       });

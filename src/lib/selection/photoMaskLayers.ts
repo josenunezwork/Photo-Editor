@@ -22,6 +22,8 @@ export interface PhotoMaskTarget {
   readonly copiesBelow: readonly string[];
   /** The plain layer already under the photo, whose place a new color takes. */
   readonly ground?: Layer;
+  /** The photo, when it lies on another picture: a new color then fills its frame, so that the rest of the picture stays. */
+  readonly frame?: Layer | null;
   /** The old background's color out of the edge, worked out on the first call: a big photo takes a moment. */
   readonly edges?: () => readonly CutoutEdge[];
 }
@@ -39,6 +41,16 @@ export function layersWithPhotoMask(layers: readonly Layer[], layer: Layer, hidd
     : hidden.includes(candidate.id) ? { ...candidate, visible: false } : candidate));
 }
 
+/** The layer a new color goes on, right under the cut-out: as large as the picture, or in the photo's own frame, turned and bent as that is. */
+export function newGround({ height, width }: Document, cutOut: Layer, name: string, target?: PhotoMaskTarget): Layer {
+  const { frame } = target ?? {}, { parentId } = cutOut;
+  if (!frame) return createRasterLayer({ name, width, height, parentId });
+  const { offset, quad, rotation, size, sourceSize } = frame;
+  // One color needs no more pixels than are seen, nor more than the photo has.
+  const pixels = { w: Math.max(1, Math.min(sourceSize.w, Math.round(size.w))), h: Math.max(1, Math.min(sourceSize.h, Math.round(size.h))) };
+  return { ...createRasterLayer({ name, width: size.w, height: size.h, offset, rotation, sourceSize: pixels, parentId }), ...(quad ? { quad } : {}) };
+}
+
 /** A layer that already has its mask needs a colour to put under it; one without needs a subject the size of the photo. */
 export function canReplaceBackground(source: Document, layer: Layer, subject: Selection | null, color: string | null, target?: PhotoMaskTarget): boolean {
   if (!(layer.type === 'raster' || (target && layer.type === 'group')) || layer.locked || layer.clipToBelow) return false;
@@ -52,7 +64,7 @@ export function planNewBackground(source: Document, layer: Layer, color: string 
   const base = (target?.document ?? source).layers;
   const layers = layersWithPhotoMask(base, layer, color === null ? target?.copiesBelow : undefined).filter((kept) => color === null || kept !== target?.ground);
   if (color === null) return { backdrop: null, fill: undefined, layers };
-  const backdrop = createRasterLayer({ name: target?.ground?.name ?? name, width: source.width, height: source.height, parentId: layer.parentId });
+  const backdrop = newGround(source, layer, target?.ground?.name ?? name, target);
   layers.splice(layers.findIndex(({ id }) => id === layer.id), 0, backdrop);
   return { backdrop, fill: rgbaToLinearTuple(hexToRgba(color)), layers };
 }
