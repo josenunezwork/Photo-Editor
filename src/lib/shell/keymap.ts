@@ -714,7 +714,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       // Photoshop's comma and period: the brush tip before or after this one, the first or last with Shift.
       if ((event.code === 'Comma' || event.code === 'Period') && /^[,.<>]$/.test(event.key) && (store.activeTool === 'brush' || store.activeTool === 'eraser')) {
-        stepBrushTip(store.activeTool, event.code === 'Comma' ? -1 : 1, event.shiftKey, actions?.showToast);
+        stepBrushTip(store.activeTool, event.code === 'Comma' ? -1 : 1, event.shiftKey);
         event.preventDefault();
         return;
       }
@@ -1053,12 +1053,11 @@ function unlessCanvasTakes(event: KeyboardEvent, run: () => void): void {
   window.setTimeout(() => { if (!claimed()) run(); }, 0);
 }
 
-function stepBrushTip(tool: 'brush' | 'eraser', direction: -1 | 1, toEnd: boolean, notify: GlobalKeymapActions['showToast']): void {
+/** The brush ring and the options row show the new tip, so nothing is said. */
+function stepBrushTip(tool: 'brush' | 'eraser', direction: -1 | 1, toEnd: boolean): void {
   void import('./brushTipChoices').then(({ chooseBrushTip, steppedBrushTip }) => {
     const { decodedBrushTips, toolOptions, updateToolOptions } = useEditorStore.getState();
-    const choice = steppedBrushTip(decodedBrushTips, toolOptions, tool, direction, toEnd);
-    updateToolOptions(chooseBrushTip(choice, tool));
-    notify?.(choice.name, 'info');
+    updateToolOptions(chooseBrushTip(steppedBrushTip(decodedBrushTips, toolOptions, tool, direction, toEnd), tool));
   }).catch(() => undefined);
 }
 
