@@ -44,7 +44,7 @@ import {
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy, type RecoveryHoldReason } from '@/lib/platform/recoveryHold';
-import { beginOpening, OpeningCancelled, type OpeningWait } from '@/lib/platform/openingWait';
+import { beginOpening, OpeningCancelled } from '@/lib/platform/openingWait';
 import { announceReplacedFile, onFileReplacedElsewhere } from '@/lib/platform/replacedFiles';
 import { operationNotificationPolicy, quietNotificationPolicy, snapshotNotificationDetails, type NotificationTone, type ShowNotification } from '@/lib/platform/notifications';
 import {
@@ -63,7 +63,6 @@ import {
 } from '@/lib/platform/fsAccess';
 import type { decodeToDocument } from '@/lib/image/open';
 import { isSupportedImageFile, isSvgFile } from '@/lib/image/imageFileSupport';
-import { isTiffSignature } from '@/lib/image/openableImageFile';
 import {
   clearHubOpenTransitionFrame,
   registerPendingFullResolutionUpgrade,
@@ -74,7 +73,7 @@ import { beginHubOpeningPhoto, settleHubOpeningPhoto } from '@/ui/hub/hubOpening
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
-import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, documentTextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import {
   decodeBlobToImageData,
   downloadBlob,
@@ -177,6 +176,7 @@ import type { LayerCopyRequest } from '@/ui/canvas/layerCarry';
 import type { CanvasInteraction, CloneSession, InlineTextEditState, LiquifySession, MoveSession, StrokeSession } from './interactionTypes';
 import type { BatchOpenFileOptions, DocumentIOActions, DocumentIOPorts, DocumentTabFailureFeedback, FilePickerMode, LifecycleOpenOptions, LoadedProjectLayer, OpenProjectRuntimeOptions, OpenPublicationEffect, RepairOpenOptions } from './documentIoContracts';
 import { LayeredPlaceRefusal, UnsupportedOpenFile, decodeOrExplain, explainedFailure, fileOpenFailure, joinNotes, openFailureReason, placeBatchStoppedMessage, readOpenedImageNotes, refuseCameraRaw, sizeRefusal } from './documentOpenFailure';
+import { cancelledOpenings, deferOpenPublication, flushOpenPublicationEffects, raceReleasing, readEditorLayeredTiff, refuseCancelledOpening, waitForDocumentIdle } from './documentOpenSteps';
 export type { DocumentIOActions, DocumentIOPorts, FilePickerMode } from './documentIoContracts';
 
 import type {
@@ -199,80 +199,10 @@ import type {
 
 // ── 1. IO and Lifecycle Contracts ─────────────────────────────────────────────
 
-function deferOpenPublication(options: LifecycleOpenOptions | OpenProjectRuntimeOptions, effect: OpenPublicationEffect): void {
-  (options.deferPublication ?? ((immediate) => immediate()))(effect);
-}
-
-/**
- * The Photoshop layers of a layered TIFF for File > Open, drop and recents, or `null` to open the flat
- * image. A non-TIFF costs a 4-byte read and never loads the layer reader. The layers are used only when
- * the reader keeps them (they composite to the TIFF's first image, no lossy warning, a sound group
- * chain) and the document and every layer fit `maxTextureSize`, which the flat path would otherwise resize to.
- */
-async function readEditorLayeredTiff(file: File, maxTextureSize: number): Promise<ParsedPhotoshopDocument | null> {
-  try {
-    if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
-    const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
-    // The flat path's document name (open.ts `documentNameFromFile`), so both opens title the tab alike.
-    const layered = await readTiffPhotoshopLayersFromFile(file, file.name.replace(/\.[^.]+$/, '') || 'Imported image');
-    if (!layered) return null;
-    // Every layer counts, visible or hidden: the layered open refuses any that exceeds the limit,
-    // where the flat path would have opened the file.
-    const { document, layerAssets, maskAssets } = layered.parsed;
-    if (documentTextureLimitError(document, maxTextureSize)) return null;
-    for (const asset of [...Object.values(layerAssets), ...Object.values(maskAssets)]) {
-      if (textureLimitError(asset, maxTextureSize)) return null;
-    }
-    return layered.parsed;
-  } catch {
-    // An unreadable file (or a failed reader chunk) is the flat path's to report, exactly as before.
-    return null;
-  }
-}
-
-function flushOpenPublicationEffects(effects: readonly OpenPublicationEffect[]): void {
-  for (const effect of effects) {
-    try {
-      effect();
-    } catch {
-      // Publication succeeded; best-effort Recents or toast observers cannot undo it.
-    }
-  }
-}
-
 /** A write to a file, from its first byte until its outcome is published. `lost`: someone else took the file since. */
 interface FileWrite {
   readonly handle: FileSystemFileHandle;
   lost: boolean;
-}
-
-/** Waits up to 30 s for a tab change or Ask variant to finish; the caller still checks what it finds. */
-async function waitForDocumentIdle(tabIsBusy: () => boolean): Promise<boolean> {
-  const busy = () => tabIsBusy() || useEditorStore.getState().automationDocumentIsolationActive;
-  for (let tries = 0; tries < 600 && busy(); tries += 1) {
-    await new Promise<void>((done) => { setTimeout(done, 50); });
-  }
-  return !busy();
-}
-
-/** `work`, or a rejection as soon as the person cancels; `release` then frees what the late answer brings. */
-function raceReleasing<T>(wait: OpeningWait | undefined, work: Promise<T>, release: (late: T) => void): Promise<T> {
-  if (!wait) return work;
-  return wait.race(work).catch((error: unknown) => {
-    if (wait.signal.aborted) void work.then(release, () => undefined);
-    throw error;
-  });
-}
-
-/** Openings the person cancelled. Their decoders may still answer, after the tab they were for has gone. */
-const cancelledOpenings = new WeakSet<DocumentTransitionToken>();
-
-/**
- * Call before anything a late answer could reach outside its own new layers: the published document, the selection
- * texture, and above all `disposeAll`, which would take the pixels of the photo the person went back to.
- */
-function refuseCancelledOpening(token: DocumentTransitionToken | undefined): void {
-  if (token && cancelledOpenings.has(token)) throw new OpeningCancelled();
 }
 
 export interface DocumentLifecyclePorts {

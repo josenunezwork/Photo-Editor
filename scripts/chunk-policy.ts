@@ -260,11 +260,19 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/ui/automation/shared/EditorCommandRegistry.tsx',
 ] as const;
 
+/** Mend Cut-Out works on what the subject finder found, so it is stored with it and not in every install. */
+const CUTOUT_MEND_SOURCE_PATHS = [
+  'src/tools/paint/cutoutMend.ts',
+  'src/ui/canvas/segmentation-lazy/CutoutMendPanel.tsx',
+  'src/ui/canvas/segmentation-lazy/cutoutMendCopy.ts',
+] as const;
+
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
 export const AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS = Object.freeze([
   ...AUTOMATION_RUNTIME_SOURCE_PATHS.map((path) => ({ chunk: 'AutomationRoot', match: 'exact' as const, path })),
   ...WORK_RECOVERY_SOURCE_PATHS.map((path) => ({ chunk: 'work-recovery', match: 'exact' as const, path })),
   ...START_UP_SHARED_SOURCE_PATHS.map((path) => ({ chunk: 'start-up-shared', match: 'exact' as const, path })),
+  ...CUTOUT_MEND_SOURCE_PATHS.map((path) => ({ chunk: 'local-segmentation', match: 'exact' as const, path })),
   ...Object.entries(BACKGROUND_FEATURE_SOURCE_PATHS).flatMap(([chunk, paths]) =>
     paths.map((path) => ({ chunk, match: 'exact' as const, path }))),
 ]);
