@@ -271,6 +271,8 @@ export function findSubjectAcrossSurfaces(photo: Photo): SubjectAcrossSurfaces |
     if (cells.length < n * LEAST_TONGUE) break;
     if (cells.reduce((sum, i) => sum + shade[i]!, 0) >= cells.length * TONGUE_SHADE) { cut = true; for (const i of cells) seed[i] = 0; }
   }
+  // What hung on the product by its shade alone goes with it.
+  if (cut) for (const cells of pieces(seed, w, h).slice(1)) for (const i of cells) seed[i] = 0;
   // Enclosed ground is product, unless it is seen through a handle.
   const outside = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) outside[i] = seed[i] ? 0 : 1;
