@@ -314,6 +314,8 @@ export interface LayerPickerState {
 export interface InlineTextEditState {
   newLayer?: Layer;
   creationCommand?: Command;
+  /** The step that added the shape these words are on, when they opened with it: Undo with nothing typed takes that back. */
+  placedBy?: Command;
   bounds: SelectionBounds;
   baseContent: string;
   baseRevision: number;

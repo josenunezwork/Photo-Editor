@@ -42,6 +42,7 @@ src/
       pixelOps/      # canvas-scoped pixel helpers and checked raster-operation transactions
       segmentation-lazy/ # first-use local-segmentation UI and runtime boundary
       snapshot/      # bounded capture, encoding, hydration, and export-region helpers
+    badges/          # the Badges sheet and the group it makes
     primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
     automation/      # review, consent, previews, recovery, and operator controls
       agentRun/       # Ask, image engine, and shared review controls
@@ -119,6 +120,7 @@ src/
       recorded/       # recorded automations: record once, generalize, compile, replay per photo
       spatial/        # review-gated local region drafts, receipts, and provenance
       studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
+    badge/           # drawn badges: designs, their words by region, colors and the calmest corner
     clipboard/       # clipboard image and text transport helpers
     color/           # color math, contrast, harmony, ranges, samplers, tones, picker controls
     command/         # command palette ranking/core and command aliases

@@ -260,6 +260,7 @@ import {
   magneticSegmentEndsClose,
   snapAngleEndpoint,
   movePressAt,
+  wordsOfShapeAt,
   moveHistoryLabel,
   moveSelectionIds,
   moveTargetOffsets,
@@ -4786,11 +4787,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       event.preventDefault();
       return;
     }
-    const layer = textLayerAtDocumentPoint(document, docPoint);
+    const layer = textLayerAtDocumentPoint(document, docPoint)
+      ?? (activeTool === 'move' ? wordsOfShapeAt(document, docPoint) : null);
 
     if (layer && beginInlineTextEdit(layer)) {
       moveRef.current = null;
-      publishPreviewDocument(document);
+      // Opening the text made it the current layer, which `document` from before does not know.
+      publishPreviewDocument(useEditorStore.getState().document ?? document);
       event.preventDefault();
       return;
     }

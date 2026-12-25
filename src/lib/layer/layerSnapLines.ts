@@ -17,6 +17,8 @@ export interface SnapLine {
   readonly to: number;
   /** Set on the two lines through the middle of the canvas. */
   readonly canvasCenter?: true;
+  /** Set on the middle of a shape that words are dragged over: it takes their middle only, never one of their sides. */
+  readonly middleOnly?: true;
 }
 
 const EPSILON = 1e-6;
@@ -29,8 +31,16 @@ const edgesOf = (box: ContentBox, axis: SnapAxis) => {
   return [start, start + size / 2, start + size];
 };
 
-/** The canvas comes first, so it wins a tie with a layer that fills it. Lines off the canvas are left out. */
-export function layerSnapLines(canvas: { readonly width: number; readonly height: number }, layers: readonly ContentBox[]): SnapLine[] {
+/** What of `box` can land on `line`. */
+const landingEdges = (box: ContentBox, line: SnapLine) => (line.middleOnly ? edgesOf(box, line.axis).slice(1, 2) : edgesOf(box, line.axis));
+
+/**
+ * The canvas comes first, so it wins a tie with a layer that fills it. Lines off the canvas are left out. `middles` are
+ * the boxes among `layers` whose middle lines are `middleOnly`.
+ */
+export function layerSnapLines(
+  canvas: { readonly width: number; readonly height: number }, layers: readonly ContentBox[], middles?: ReadonlySet<ContentBox>,
+): SnapLine[] {
   const frame = { x: 0, y: 0, w: canvas.width, h: canvas.height };
   return (['x', 'y'] as const).flatMap((axis) => {
     const limit = spanOf(frame, axis).size;
@@ -39,6 +49,7 @@ export function layerSnapLines(canvas: { readonly width: number; readonly height
       return edgesOf(box, axis).flatMap((position, index): SnapLine[] => (position < 0 || position > limit ? [] : [{
         axis, position, from: across.start, to: across.start + across.size,
         ...(box === frame && index === 1 ? { canvasCenter: true as const } : {}),
+        ...(index === 1 && middles?.has(box) ? { middleOnly: true as const } : {}),
       }]));
     });
   });
@@ -54,7 +65,7 @@ export function nearestSnapShift(box: ContentBox, lines: readonly SnapLine[], ax
   let best: number | null = null;
   for (const line of lines) {
     if (line.axis !== axis) continue;
-    for (const edge of edgesOf(box, axis)) {
+    for (const edge of landingEdges(box, line)) {
       const shift = line.position - edge;
       if (Math.abs(shift) <= reach + EPSILON && (best === null || Math.abs(shift) < Math.abs(best) - EPSILON)) best = shift;
     }
@@ -66,7 +77,7 @@ export function nearestSnapShift(box: ContentBox, lines: readonly SnapLine[], ax
 export function heldSnapLines(box: ContentBox, lines: readonly SnapLine[]): SnapLine[] {
   const held: SnapLine[] = [];
   for (const line of lines) {
-    if (!edgesOf(box, line.axis).some((edge) => Math.abs(edge - line.position) <= HALF_PIXEL)) continue;
+    if (!landingEdges(box, line).some((edge) => Math.abs(edge - line.position) <= HALF_PIXEL)) continue;
     const across = spanOf(box, line.axis === 'x' ? 'y' : 'x');
     const same = held.findIndex((other) => other.axis === line.axis && Math.abs(other.position - line.position) <= EPSILON);
     const prior = held[same];

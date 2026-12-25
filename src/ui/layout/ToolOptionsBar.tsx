@@ -124,6 +124,8 @@ import { BrushStrokePreview } from './BrushStrokePreview';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
+import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
+import { Badge } from '@/ui/icons/glyphs/badge';
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
@@ -1283,6 +1285,9 @@ export function ToolOptionsBar() {
               onValueChange={(value) => updateToolOptions(shapeListOptions(value))}
               value={shapeListChoice(options)}
             />
+          ) : null}
+          {activeTool === 'shape' && document ? (
+            <GlyphAction detail={toolOptionsBarCopy.badges.detail} glyph={Badge} label={toolOptionsBarCopy.badges.label} onPress={() => useBadgePanelStore.getState().setOpen(true)} />
           ) : null}
           {activeTool === 'shape' && shapeKindUsesSides(options.shapeKind) ? (
             <SliderField

@@ -170,6 +170,7 @@ import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplaceme
 import { canReplaceBackground, planNewBackground, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
+import type { ShapeWithWords } from '@/model/shapeWithWords';
 import { drawnOnPhoto, growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
@@ -1152,6 +1153,11 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   ) => void;
   /** False when the path was not added: the person has been told why, and the caller still holds the path. */
   addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => boolean;
+  /**
+   * Puts a group with its live shape and text on top of everything as one History step, and selects `selectedLayerId`.
+   * Null when there was no room. `cancelTextLayerCreation` takes the step back while nothing came after it.
+   */
+  addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string) => Command | null;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -7830,6 +7836,37 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (error instanceof TextureRefusedError) return false;
         throw error;
       }
+    },
+    addShapeWithWords: ({ group, shape, text }, label, selectedLayerId) => {
+      settleRasterEditsBeforeHistoryMoves();
+      const before = get().document;
+      if (!before) return null;
+      const made = [group, shape, text];
+      const withMade = (document: Document) => replaceLayers(document, [...document.layers, ...made], selectedLayerId);
+      if (!admitDocumentGrowthOrWarn(before, withMade(before))) return null;
+      const dispose = () => { for (const { id } of [shape, text]) get().resourceBridge?.disposeLayer(id); };
+      try {
+        runDocumentCommand(label, withMade, () => {
+          try {
+            for (const layer of [shape, text]) get().resourceBridge?.createLayer(layer);
+            renderVectorLayerPixels(shape);
+            renderTextLayerPixels(text);
+          } catch (error) {
+            dispose();
+            throw error;
+          }
+        }, dispose, undefined, undefined, { consumesFreshCanvas: true });
+      } catch (error) {
+        // The graphics card had no room, and the notice has said so.
+        if (error instanceof TextureRefusedError) return null;
+        throw error;
+      }
+      const after = get().document;
+      const command = after && publishedCommandsByDocument.get(after);
+      if (!after || !command || after === before) return null;
+      textLayerCreations.set(command, { before, after, epoch: get().documentReplacementEpoch });
+      set({ activeLayerId: selectedLayerId, selectedLayerIds: [selectedLayerId], effectSoloTarget: null, selectedEffectId: null });
+      return command;
     },
     addContactShadow: (source, target, shadow) => {
       const state = get();

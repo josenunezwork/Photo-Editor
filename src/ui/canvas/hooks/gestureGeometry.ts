@@ -28,6 +28,7 @@ import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocumen
 import type { MarqueeAspectRatioPreset } from '@/model/EditorValueTypes';
 import type { Guide, GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
+import { shapeWithWords } from '@/model/shapeWithWords';
 import { createSelectionFromNormalizedMask, type PointShape, type RectShape, type Selection } from '@/model/Selection';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { textSourceInkBounds } from '@/ui/canvas/inlineTextDraftBounds';
@@ -160,10 +161,21 @@ export function textLayerAtDocumentPoint(document: EditorDocument, point: LocalP
 export function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
   return layersAtDocumentPoint(document, point).find((layer) => layer.text && layerHasLockedAncestry(document, layer)) ?? null;
 }
+/** The words of the shape under `point`, which a double-click anywhere on that shape opens. */
+export function wordsOfShapeAt(document: EditorDocument, point: LocalPoint): Layer | null {
+  const top = layersAtDocumentPoint(document, point)[0];
+  const words = top && shapeWithWords(document, top)?.text;
+  return words && !layerHasLockedAncestry(document, words) ? words : null;
+}
+
 /** The unlocked layer Auto-select picks up. One inside a locked group is as locked as the group. */
-function autoSelectTarget(document: EditorDocument, hits: readonly Layer[], mode: 'layer' | 'group'): Layer | null {
+function autoSelectTarget(document: EditorDocument, hits: readonly Layer[], mode: 'layer' | 'group', isPicked: (layer: Layer) => boolean): Layer | null {
   const hit = hits.find((layer) => !layerHasLockedAncestry(document, layer)) ?? null;
-  return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
+  if (!hit) return null;
+  if (mode === 'group') return nearestLayerGroup(document, hit) ?? hit;
+  // A shape with its words moves as one thing; either half still moves alone once it is picked in the Layers panel.
+  const whole = isPicked(hit) ? null : shapeWithWords(document, hit);
+  return whole ? whole.group : hit;
 }
 /**
  * What a Move press lands on. A locked layer on top stops the press where it is clearly visible, so a drag on locked
@@ -179,11 +191,11 @@ export function movePressAt(
   if (mode === 'off') return { target: activeLayerOf(document), lockedOnTop: null };
   // A hover asks this on every move, so the layers are hit-tested once.
   const hits = layersAtDocumentPoint(document, point);
-  const target = autoSelectTarget(document, hits, mode);
-  if (!hits[0] || !layerHasLockedAncestry(document, hits[0])) return { target, lockedOnTop: null };
-  const reached = hits.find((layer) => !layerHasLockedAncestry(document, layer));
   const picked = (layer: Layer | null | undefined) => Boolean(layer)
     && (layer!.id === document.activeLayerId || selectedLayerIds.includes(layer!.id));
+  const target = autoSelectTarget(document, hits, mode, picked);
+  if (!hits[0] || !layerHasLockedAncestry(document, hits[0])) return { target, lockedOnTop: null };
+  const reached = hits.find((layer) => !layerHasLockedAncestry(document, layer));
   if (picked(target) || picked(reached)) return { target, lockedOnTop: null };
   // Last, because it reads pixels.
   const lockedOnTop = hits.slice(0, reached ? hits.indexOf(reached) : undefined)
@@ -253,13 +265,21 @@ export function moveTargetVisibleBounds(document: EditorDocument, offsets: Recor
 }
 /** The artwork boxes of every visible pixel layer a drag leaves behind. */
 export function stillLayerBoxes(document: EditorDocument, moves: (layerId: string) => boolean): ContentBox[] {
-  return document.layers
-    .filter((layer) => layer.type === 'raster' && !moves(layer.id) && layerHasVisibleAncestry(document, layer))
-    .map(layerContentBounds);
+  return stillLayers(document, moves).map(layerContentBounds);
+}
+function stillLayers(document: EditorDocument, moves: (layerId: string) => boolean): Layer[] {
+  return document.layers.filter((layer) => layer.type === 'raster' && !moves(layer.id) && layerHasVisibleAncestry(document, layer));
+}
+/** What a drag can line up with. Words dragged alone find the middle of a shape with their own middle. */
+export function snapLinesPast(document: EditorDocument, moves: (layerId: string) => boolean): { readonly boxes: ContentBox[]; readonly lines: SnapLine[] } {
+  const still = stillLayers(document, moves), boxes = still.map(layerContentBounds);
+  const moving = document.layers.filter((layer) => moves(layer.id));
+  const wordsAlone = moving.length > 0 && moving.every((layer) => layer.text);
+  return { boxes, lines: layerSnapLines(document, boxes, wordsAlone ? new Set(boxes.filter((_, index) => still[index]!.vector)) : undefined) };
 }
 /** The lines a Move drag can land on: the canvas and every visible pixel layer the drag leaves behind. */
 export function moveSnapLines(document: EditorDocument, offsets: Record<string, LocalPoint>): SnapLine[] {
-  return layerSnapLines(document, stillLayerBoxes(document, (id) => Boolean(offsets[id])));
+  return snapLinesPast(document, (id) => Boolean(offsets[id])).lines;
 }
 /**
  * The outlines the Move tool draws, one per layer or group named. A pixel layer

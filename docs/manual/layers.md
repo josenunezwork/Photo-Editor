@@ -237,6 +237,8 @@ From the **Layer** menu, with more options:
 - **Layer ▸ Groups ▸ New Group…** opens a dialog with a **Name** field; the name is required. Its summary
   reads `… · Group layer · Empty, blends with layers below · 1600 × 1000 px`.
 - **Layer ▸ Add Text Layer…**
+- **Layer ▸ Add Badge…** puts a price, a discount or a "New" on the photo; see
+  [Badges](text-and-vector.md#badges).
 - **Layer ▸ Add Contact Shadow** adds a grounded contact shadow below the active raster layer.
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels Adjustment Layer**,
   **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**, and **New White Balance Adjustment Layer**.

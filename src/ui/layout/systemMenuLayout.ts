@@ -30,7 +30,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['flatten-image'],
   ],
   Layer: [
-    ['new-layer', 'New Adjustment Layer', 'add-text-layer'],
+    ['new-layer', 'New Adjustment Layer', 'add-text-layer', 'add-badge'],
     ['rename-layer', 'Duplicate', 'delete-layer'],
     ['Masks', 'create-clipping-mask', 'add-contact-shadow'],
     ['Transform', 'Align & Snap', 'Arrange'],

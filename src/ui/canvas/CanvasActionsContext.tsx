@@ -40,6 +40,7 @@ import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import type { LayerPhotographicMergeActions } from '@/lib/layer/layerPhotographicMergeContract';
 import type { Document } from '@/model/Document';
+import type { Command } from '@/state/history';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
 import type { TextContent } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
@@ -287,7 +288,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Human-only fresh checkpoint review; absent from AutomationCanvasActions. */
   reviewRecoveryCheckpoints?: () => void;
   startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, refit?: boolean, drawHorizon?: boolean) => boolean;
-  editActiveTextOnCanvas?: (documentId: string, layerId: string) => boolean;
+  /** `placedBy` is the step that just added this text with its shape; see `InlineTextEditState`. */
+  editActiveTextOnCanvas?: (documentId: string, layerId: string, placedBy?: Command) => boolean;
   hasInlineTextDraft?: (documentId: string) => boolean;
   /** Live style of an open inline text draft; human-only, absent from AutomationCanvasActions. */
   inlineTextStyle?: TextContent | null;
