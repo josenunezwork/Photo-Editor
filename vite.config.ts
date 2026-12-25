@@ -481,8 +481,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['menu-rare-schedule-start', 'src/ui/projects/away/unattendedRun.ts'],
     ['mask-reuse', 'src/ui/dialogs/layerMaskReviewConfirm.ts'],
     ['recorded-leaf', 'src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts'],
-    // Import-free; recorded text, Ask's text edits and Creative Studio read it, all on demand.
-    ['recorded-leaf', 'src/lib/text/fontPresence.ts'],
     ['agent-preparation-shared', 'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts'],
     ['agent-ask-rules', 'src/lib/automation/agent/creativePartner/photoCorrection.ts'],
     ['agent-run', 'src/lib/shell/askKeys.ts'],
@@ -532,6 +530,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'projectThumbnail.worker', match: 'exact', path: 'src/lib/library/projectThumbnailRender.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/thumbnailBudget.ts' },
   { chunk: 'tile-store', match: 'exact', path: 'src/lib/platform/tileStore.ts' },
+  { chunk: 'recovery-worker-client', match: 'exact', path: 'src/lib/platform/recoveryResourceClient.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/image/fastHeaderProbe.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/image/downsamplePixelBuffer.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/library/projectGridDerivativeStore.ts' },
@@ -559,7 +558,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/cropOperationRect.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts' },
   // The set preview worker gives backdrop back (Ask's rules would bring the page along); the edge fit loads on first use, not with every segmentation worker.
-  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit'] as const)
+  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/hardCutoutEdge'] as const)
     .map((name): ManualChunkSourcePin => ({ chunk: 'agent-set-pixels', match: 'exact', path: `src/lib/${name}.ts` })),
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
@@ -582,8 +581,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts' },
-  { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskLimits.ts' },
-  { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/localSegmentationAcceptedStore.ts' },
+  { chunk: 'menu-rare-approved-mask', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskLimits.ts' },
+  { chunk: 'menu-rare-approved-mask', match: 'exact', path: 'src/lib/automation/spatial/localSegmentationAcceptedStore.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/spatial/localSegmentation.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts' },
@@ -1000,7 +999,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Copy, facts and small controls that several project, hub and dialog chunks share. Each was a file of a few hundred
   // bytes; they import start-up code only, so holding them together loads no other chunk.
   ...([
-    'src/lib/automation/project/context/contextTypes.ts',
     'src/lib/automation/project/jobs/jobOutcomeCopy.ts',
     'src/lib/automation/project/keepJoin/keepJoinPick.ts',
     'src/lib/library/batchExportCopy.ts',
@@ -1013,15 +1011,19 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/library/projectPhotoTabCopy.ts',
     'src/lib/library/projectThumbnailCache.ts',
     'src/lib/library/transparentLookBackground.ts',
+    'src/lib/library/brandKitColors.ts',
     'src/lib/project/warningSummaryLine.ts',
     'src/lib/shell/askDocumentPaging.ts',
     'src/lib/shell/askEnergyChrome.ts',
+    'src/lib/shell/gridRoving.ts',
     'src/lib/shell/paidImageGenerationPreference.ts',
     'src/ui/dialogs/projectSaveDetailsCopy.ts',
     'src/ui/dialogs/selectionPreviewInk.ts',
     'src/ui/hooks/useBeforePress.ts',
+    'src/ui/hooks/useThrottledLiveAnnouncement.ts',
     'src/ui/hub/brandKitsCopy.ts',
     'src/ui/primitives/Checkbox.tsx',
+    'src/ui/primitives/ProgressFill.tsx',
     'src/ui/primitives/TextField.tsx',
     'src/ui/primitives/busyRefusal.ts',
     'src/ui/primitives/clampNotice.tsx',
@@ -1178,18 +1180,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // they were an install-precached chunk that no precached code reached.
   { chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/motion.ts' },
   { chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/compareSplit.tsx' },
-  // The approved-mask authority graph, evicted from boot when `CanvasView`
-  // stopped importing it eagerly. It stays install-precached in `assets/` —
-  // this is a boot-parse eviction, not an on-demand network family, and the
-  // local mask capability must keep working offline.
-  //
-  // The pin exists for the NAME, not the routing: unpinned, Rollup emitted the
-  // store pair as `assets/localSegmentationAcceptedStore-*.js`, and
-  // `check-segmentation-lazy-boundary.ts` rightly reds on any `assets/` chunk
-  // whose file name says "local segmentation" — the playbook's "a chunk name is
-  // a product contract, not a substring heuristic". Naming the whole graph once
-  // also spends one chunk of framing instead of two.
-  { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/approvedMaskAuthority.ts' },
+  // The approved-mask authority graph. Only Ask and the subject finder make an approved mask, and both are stored in the
+  // background, so this is too. `check-segmentation-lazy-boundary.ts` refuses an `assets/` chunk named after segmentation.
+  { chunk: 'menu-rare-approved-mask', match: 'exact', path: 'src/lib/automation/spatial/approvedMaskAuthority.ts' },
   // The recipe runner loads on demand from AutomationWorkspaceHost. Its exact
   // pins precede broader automation pins so shared directory names cannot move
   // the runner into the install precache.
@@ -2096,6 +2089,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodReviewRasters.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodPrepareItem.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCandidate.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodEarlierDrawing.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodExecutor.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodKeep.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodLibrary.ts' },

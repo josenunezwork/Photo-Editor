@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { SMALL_LAYERS_AVERAGED_AT } from '@/lib/automation/project/jobs/projectMethodEarlierDrawing';
 import type { ProjectMethodKeepWork, ProjectMethodKeepWorkResult } from './projectMethodKeep.worker';
 
 // The keep worker reports the full-size facts of a result it built itself, and only then. Storage, decoding and
@@ -11,16 +12,19 @@ const io = vi.hoisted(() => ({
   posted: [] as unknown[],
   listCasHashes: vi.fn(async () => new Set<string>(['existing-hash'])),
   throwPrepare: false,
+  shades: { now: 0, earlier: 0, beforeAveraging: 0 },
+  endedAt: 0,
 }));
-const pixels = () => ({ width: 1, height: 1, data: new Uint8Array(4) });
+const pixels = (shade = 0) => ({ width: 1, height: 1, data: Uint8Array.of(shade, 0, 0, 0) });
 vi.mock('@/engine/Compositor', () => ({
   Compositor: class {
     caps = { maxTextureSize: 8192 };
-    readCompositePixelsSrgb = pixels;
-    readEarlierCompositePixelsSrgb = pixels;
-    readLayerPixelsSrgb = pixels;
-    readMaskPixelsSrgb = pixels;
-    captureCompositeSample = pixels;
+    readCompositePixelsSrgb = () => pixels(io.shades.now);
+    readEarlierCompositePixelsSrgb = (_document: unknown, beforeAveraging = false) =>
+      pixels(beforeAveraging ? io.shades.beforeAveraging : io.shades.earlier);
+    readLayerPixelsSrgb = () => pixels();
+    readMaskPixelsSrgb = () => pixels();
+    captureCompositeSample = () => pixels();
     uploadPixelsToLayer() { /* stand-in */ }
     disposeLayerResource() { /* stand-in */ }
     releaseDocumentPagingResources() { /* stand-in */ }
@@ -30,7 +34,7 @@ vi.mock('@/engine/Compositor', () => ({
 vi.mock('@/lib/automation/core/digest', () => ({ sha256Bytes: async () => 'digest' }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   readMethodCandidate: async () => io.candidate,
-  loadItemWithJob: async () => ({ job: { plan: {} }, item: { methodResult: { payloadDigest: 'draft' } } }),
+  loadItemWithJob: async () => ({ job: { plan: {} }, item: { endedAt: io.endedAt, methodResult: { payloadDigest: 'draft' } } }),
 } }));
 vi.mock('@/lib/automation/project/jobs/projectMethodCandidate', () => ({
   materializeProjectMethodCandidate: async () => ({ kind: 'full', record: io.materialized }),
@@ -41,7 +45,7 @@ vi.mock('@/lib/automation/project/jobs/projectMethodPlan', () => ({
 }));
 vi.mock('@/lib/automation/project/jobs/projectMethodResultResources', () => ({
   buildProjectMethodResources: () => ({ after: { id: 'after', width: 1, height: 1, dpi: 72, layers: [] }, rasters: [], upload() { /* stand-in */ } }),
-  sameVisibleProjectMethodPixels: () => true,
+  sameVisibleProjectMethodPixels: (actual: Uint8Array, stored: Uint8Array) => actual.every((value, i) => value === stored[i]),
 }));
 vi.mock('@/lib/automation/project/jobs/projectMethodTiming', () => ({
   measureProjectMethodTiming: (_name: string, run: () => unknown) => run(), startProjectMethodTiming: () => () => undefined,
@@ -97,6 +101,7 @@ beforeEach(() => {
   io.reviewRasterValid = false;
   io.posted = [];
   io.throwPrepare = false;
+  io.shades = { now: 0, earlier: 0, beforeAveraging: 0 };
   io.listCasHashes.mockClear();
 });
 
@@ -163,3 +168,12 @@ it('lists CAS hashes once across multiple keeps in one worker lifetime and inval
   await keep();
   expect(io.listCasHashes).toHaveBeenCalledTimes(2);
 });
+
+it.each([[0, -1, true], [0, 0, false], [1, -1, false]])(
+  'prepares a photo that only drew as saved before small layers were averaged (%i shades off, result made %i ms from the change): %s',
+  async (off, age, prepared) => {
+    io.shades = { now: 9, earlier: 9, beforeAveraging: off };
+    io.endedAt = SMALL_LAYERS_AVERAGED_AT + age;
+    await io.handler!({ data: work });
+    expect(io.posted[0] !== null).toBe(prepared);
+  });

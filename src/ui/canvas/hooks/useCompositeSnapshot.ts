@@ -12,7 +12,7 @@ import type { CompositeSnapshot, CompositeSnapshotRequest } from '@/ui/canvas/Ca
 import { attachSourceRawDigest, compositeSnapshotIdentityMatches } from '@/ui/canvas/compositeSnapshotIdentity';
 import { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound } from '@/ui/canvas/placeDocumentCompositeCopy';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from '@/ui/canvas/snapshot/boundedCompositeSnapshot';
-import { scopedExportPixelsAsync, scopedExportPixels } from '@/ui/canvas/snapshot/exportRegions';
+import { scopedExportPixelsAsync, scopedExportPixels } from '@/ui/canvas/lazyCanvasEditing';
 import { encodePhotoThumbnail } from '@/ui/canvas/snapshot/photoThumbnailEncode';
 import { blobToDataUrl, encodePreparedBoundedPng, prepareBoundedPngSource } from '@/ui/canvas/snapshot/snapshotEncode';
 import type { DocumentIOPorts } from './documentIoContracts';

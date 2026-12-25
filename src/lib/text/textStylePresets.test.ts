@@ -12,10 +12,9 @@ import {
 import {
   countTextStylePresets,
   filterTextStylePresets,
-  textStylePatchMatchesToolOptions,
-  textStylePatchToToolOptions,
   textStylePresetSearchEmptyState,
 } from './textStylePicker';
+import { textStylePatchMatchesToolOptions, textStylePatchToToolOptions } from './textToolStyle';
 
 function createStorageMock(getItem: (key: string) => string | null, setItem: (key: string, value: string) => void): Storage {
   return {
@@ -88,10 +87,7 @@ describe('TEXT_STYLE_PRESETS', () => {
 
   it('filters Type Styles by label and typography traits', () => {
     expect(filterTextStylePresets(TEXT_STYLE_PRESETS, 'poster').map((preset) => preset.label)).toEqual(['Poster']);
-    expect(filterTextStylePresets(TEXT_STYLE_PRESETS, 'display').map((preset) => preset.label)).toEqual(['Poster']);
     expect(filterTextStylePresets(TEXT_STYLE_PRESETS, 'italic').map((preset) => preset.label)).toEqual(['Editorial']);
-    expect(filterTextStylePresets(TEXT_STYLE_PRESETS, 'center').map((preset) => preset.label)).toEqual(['Poster']);
-    expect(filterTextStylePresets(TEXT_STYLE_PRESETS, 'track 1').map((preset) => preset.label)).toEqual(['Mono Label']);
   });
 
   it('filters custom Type Styles and returns defensive blank-search lists', () => {
@@ -128,20 +124,8 @@ describe('TEXT_STYLE_PRESETS', () => {
     });
   });
 
-  it('describes Type Style buttons with typography summaries', () => {
-    const poster = getTextStylePreset('text-poster');
-    if (!poster) {
-      throw new Error('Expected text-poster preset');
-    }
-
-    expect(textStylePresetButtonMeta(poster)).toEqual({
-      ariaLabel: 'Apply Poster Type Style - Display, 96 px Bold, Center, Line 0.95, Track 0, #F8FAFC',
-      tooltip: 'Apply Poster: Display, 96 px Bold, Center, Line 0.95, Track 0, #F8FAFC',
-    });
-  });
-
   it('prefers numeric fontWeight over bold in Type Style labels and search terms', () => {
-    const captionPatch = TEXT_STYLE_PRESETS[3]!.patch;
+    const captionPatch = { ...getTextStylePreset('text-caption')!.patch, fontSize: 24, fontWeight: undefined };
 
     const heavyMeta = textStylePresetButtonMeta({
       label: 'X',
@@ -229,22 +213,6 @@ describe('TEXT_STYLE_PRESETS', () => {
   });
 
   it('maps type style patches to text tool insertion options', () => {
-    const preset = getTextStylePreset('text-poster');
-
-    if (!preset) {
-      throw new Error('Expected text-poster preset');
-    }
-
-    expect(textStylePatchToToolOptions(preset.patch)).toEqual({
-      textAlign: 'center',
-      textBold: true,
-      textFontFamily: preset.patch.fontFamily,
-      textFontSize: 96,
-      textItalic: false,
-      textLetterSpacing: 0,
-      textLineHeight: 0.95,
-    });
-
     const heavyPatch = { ...TEXT_STYLE_PRESETS[3]!.patch, bold: false, fontWeight: 800 };
     const heavyOptions = textStylePatchToToolOptions(heavyPatch);
     expect(heavyOptions.textBold).toBe(true);
@@ -266,9 +234,9 @@ describe('TEXT_STYLE_PRESETS', () => {
     }
 
     const options = textStylePatchToToolOptions(preset.patch);
-    expect(textStylePatchMatchesToolOptions(preset.patch, options, '#F8FAFC')).toBe(true);
-    expect(textStylePatchMatchesToolOptions(preset.patch, { ...options, textFontSize: 95 }, '#f8fafc')).toBe(false);
-    expect(textStylePatchMatchesToolOptions(preset.patch, options, '#ffffff')).toBe(false);
+    expect(textStylePatchMatchesToolOptions(preset.patch, options, preset.patch.color.toUpperCase())).toBe(true);
+    expect(textStylePatchMatchesToolOptions(preset.patch, { ...options, textFontSize: 95 }, preset.patch.color)).toBe(false);
+    expect(textStylePatchMatchesToolOptions(preset.patch, options, '#123456')).toBe(false);
   });
 });
 

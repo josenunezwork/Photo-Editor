@@ -16,19 +16,15 @@
  * u-raredialogs: About, Preferences and the handoff fallback are NOT here either. No offline path needs them, and
  * this chunk is install-precached and idle-warmed, so MenuBar imports each directly from the first-use
  * `menu-rare-dialogs` chunk (`menu-rare-lazy/`, never precached). Saved Selection and Keyboard
- * Shortcuts are likewise in `menu-rare-*` chunks, warmed beside this one. Recent Files stays: it reopens photos offline.
+ * Shortcuts are likewise in `menu-rare-*` chunks, warmed beside this one, as is `rareMenuBarDialogs.ts`.
+ * Recent Files stays: it reopens photos offline. Selection Adjust stays: it stands in when the refinement panel cannot load.
  */
 export { CanvasSizeDialog } from '@/ui/dialogs/CanvasSizeDialog';
 export { DocumentSizeDialog } from '@/ui/dialogs/DocumentSizeDialog';
-export { DuplicateLayerDialog } from '@/ui/dialogs/DuplicateLayerDialog';
 export { NewGroupDialog } from '@/ui/dialogs/NewGroupDialog';
-export { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
 export { NewLayerDialog } from '@/ui/dialogs/NewLayerDialog';
 export { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
 export { RenameLayerDialog } from '@/ui/dialogs/RenameLayerDialog';
 export { SaveProjectAsDialog } from '@/ui/dialogs/SaveProjectAsDialog';
 export { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
 export { SizeOnlyDialog } from '@/ui/dialogs/SizeOnlyDialog';
-export { TextLayerDialog } from '@/ui/dialogs/TextLayerDialog';
-export { RotateImageDialog } from '@/ui/dialogs/RotateImageDialog';
-export { TrimDialog } from '@/ui/dialogs/TrimDialog';

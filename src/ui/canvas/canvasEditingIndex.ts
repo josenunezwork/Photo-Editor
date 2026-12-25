@@ -1,0 +1,24 @@
+// Re-exports only: the code of `lazyCanvasEditing.ts`, in one file so that it arrives in one request.
+export { allStrokeDabs, beginBrushStroke, clearPendingStrokeBounds, combinedPendingStrokeDirtyRect, combinedStrokeCoveredGridTileRects, combinedStrokeDirtyRect, combinedStrokeTightTileRects, consumePendingStrokeDabs, coverageToTextureBytes, coverageToTextureBytesRegion, extendBrushStroke, forkBrushStroke, joinBrushStroke, selectionClipTexelShift, settleJoinedStroke, strokeCoverageSource, strokeCoverageStore, strokeDirtyRect, strokeHasCoverage, strokePendingDirtyRect, strokeSelectionClip } from '@/tools/paint/brush';
+export { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
+export { applyLiquifyPath } from '@/tools/paint/liquify';
+export { composeQuickMaskSelection } from '@/tools/paint/quickMaskStroke';
+export { largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
+export { calmHealRim } from '@/tools/paint/spotUnderBrush';
+export { DEFAULT_DECIMATION_TOLERANCE, LivewireWorkerHost, buildCostMap, computeLivewireLinkField, decimatePath, livewireRegion, regionContainsPoint, regionExceedsBudget, traceLivewirePath } from '@/tools/select/livewire';
+export { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint } from '@/ui/canvas/contextRestoreApply';
+export { brushOptionsForRasterEffect, cloneSessionMachine, coalescedDocSamples, convolveSessionMachine, discardUnchangedFullDrawable, liquifySessionMachine, populateCoalescedDocSamples, smudgeSessionMachine, strokeAxisLocker, tileRectsNearCoverage, tryScheduleAsyncLayerTileCommit } from '@/ui/canvas/hooks/layerSessionMachines';
+export { rasterizeQuickMaskTint, refreshQuickMaskTintRegion } from '@/ui/canvas/overlay/quickMaskOverlay';
+export { drawLassoDragOverlay, drawMagneticLassoDragOverlay, drawMarqueeDragOverlay, drawSelectionCarryReadout } from '@/ui/canvas/overlay/selectionDragOverlay';
+export { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
+export { applyBucketFillToDrawable, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
+export { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
+export { aimHealDab } from '@/ui/canvas/pixelOps/healDabAim';
+export { clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge, rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
+export { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, healStrokeTileRects } from '@/ui/canvas/pixelOps/healStroke';
+export { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
+export { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, turnedHealCoverage, turnedHealDabGeometry } from '@/ui/canvas/pixelOps/healTurnedLayer';
+export { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects, regionTileRects } from '@/ui/canvas/pixelOps/regionTileHistory';
+export { applySelectionEdit } from '@/ui/canvas/pixelOps/selectionEdit';
+export { coverageEffectForTool, coverageFlushFingerprint, spotHealLayerIsEligible } from '@/ui/canvas/pixelOps/strokeSamples';
+export { scopedExportPixels, scopedExportPixelsAsync, selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from '@/ui/canvas/snapshot/exportRegions';

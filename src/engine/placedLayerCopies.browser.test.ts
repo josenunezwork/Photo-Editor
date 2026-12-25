@@ -134,6 +134,24 @@ describe('layers drawn smaller than their pixels', () => {
     expect(result.error).toBe(0);
   }, 60_000);
 
+  it('draws a turned small layer as before 2026-12-16 only when asked, and never as a photo that differs', async () => {
+    const result = await run<{ now: number; stepped: number; otherPhoto: number; otherAngle: number; after: number; error: number }>(`
+      const fine = photo(240, 200), other = fine.slice();
+      // One small patch of another colour, as a retouched photo would have.
+      for (let y = 90; y < 98; y += 1) for (let x = 110; x < 118; x += 1) other.set([255, 0, 0, 255], (y * 240 + x) * 4);
+      renderer.uploadPixelsToLayer('a', 240, 200, fine);
+      const layer = { ...layers.createRasterLayer({ id: 'a', name: 'A', width: 240, height: 200 }), size: { w: 60, h: 50 }, offset: { x: 50, y: 45 }, rotation: 0.3 };
+      const model = (part, revision) => ({ ...docs.createDocument({ id: 'd', name: 'D', width: 160, height: 140, layers: [{ ...layer, ...part }] }), revision });
+      const first = model({}, 1), before = (shown) => Array.from(renderer.readEarlierCompositePixelsSrgb(shown, true).data);
+      const now = read(first), saved = before(first);
+      const stepped = worst(saved, renderer.readEarlierCompositePixelsSrgb(first).data), after = worst(now, read(first));
+      const otherAngle = worst(saved, before(model({ rotation: 0.305 }, 2)));
+      renderer.uploadPixelsToLayer('a', 240, 200, other);
+      return { now: worst(saved, now), stepped, after, otherAngle, otherPhoto: worst(saved, before(model({}, 3))), error: renderer.gl.getError() };`);
+    for (const difference of [result.now, result.stepped, result.otherPhoto, result.otherAngle]) expect(difference).toBeGreaterThan(20);
+    expect(result).toMatchObject({ after: 0, error: 0 });
+  }, 60_000);
+
   it('smooths the rim of a turned layer, and neither the photo it fills nor the join of two layers turned together', async () => {
     const result = await run<{ steps: number[]; inside: number; filled: number; join: number; kept: number; overlay: boolean; earlier: number[] }>(`
       const W = 160, H = 140, angle = 0.3, cos = Math.cos(angle), sin = Math.sin(angle);

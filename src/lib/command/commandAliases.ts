@@ -45,6 +45,9 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'export for web': 'save download render image png jpg jpeg webp avif tiff pdf bmp export for web publish optimize quality share social print compress',
   'copy to clipboard': 'clipboard copy composite',
 
+  // Help
+  'what’s new': 'whats new features tour updates changes news release notes',
+
   // Edit
   'command palette': 'commands search actions launcher run',
   undo: 'revert back step history',

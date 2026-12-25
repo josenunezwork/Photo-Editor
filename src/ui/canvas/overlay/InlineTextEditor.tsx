@@ -6,6 +6,7 @@ import type { Point } from '@/model/types';
 import type { TextEditingLayout } from '@/lib/text/textEditing';
 import { measureTextEditingLayout, textFrameBox } from '@/lib/text/textFrame';
 import { renderTextToPixels } from '@/lib/text/text';
+import { readableTextFilter, type ReadableText } from '@/lib/text/readableText';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
 import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 import type { InlineTextPress } from '@/ui/canvas/hooks/interactionTypes';
@@ -29,6 +30,8 @@ interface Props {
   /** Where the frame is drawn, and from a point round the text's origin to the screen pixels there. */
   readonly frameHost?: HTMLElement | null;
   readonly projectFrame?: (point: Point) => Point | null;
+  /** The shadow the finished text will have. */
+  readonly readable?: ReadableText | null;
   readonly room?: TextOriginRoom;
   readonly screenScale?: number;
   readonly text: TextContent;
@@ -139,7 +142,7 @@ function reducedMotion(): boolean {
   try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
 }
 
-export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutChange, onScale, controlsHost, frameHost, projectFrame, openedAt, room = ON_ITS_OWN_PIXELS, screenScale = zoom }: Props) {
+export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutChange, onScale, controlsHost, frameHost, projectFrame, openedAt, readable = null, room = ON_ITS_OWN_PIXELS, screenScale = zoom }: Props) {
   const { composing, inputRef, presentation } = useInlineTextInput();
   const placeholder = useEditorStore(state => state.toolOptions.textContent);
   const empty = value === '';
@@ -456,7 +459,7 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
       {selectionRects.map((rect, index) => <span className="absolute" data-inline-text-selection="true" key={'selection-' + index.toString()}
         style={{ backgroundColor: 'var(--canvas-ink)', opacity: bandOpacity, left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
-      <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ ...(empty ? { opacity: PLACEHOLDER_OPACITY } : {}), left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
+      <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ ...(empty ? { opacity: PLACEHOLDER_OPACITY } : {}), filter: readableTextFilter(text, readable), left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
       {selection.anchor === selection.focus ? (
         <span
           className="absolute"

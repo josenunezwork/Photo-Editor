@@ -1,14 +1,14 @@
 {
-  "base": "cbc5aac5d33854c4c6befa2216c1a4677e1edfe28f677004170cfe412b04366a",
-  "result": "a690890c0d051928caf1aa959f72d2d68cd030b30382f0d322b704167f06855a",
+  "base": "6abdbc39561533ddcddae15bba4ebcfbfe1e2c7741ae362b6ee8e220a6627e56",
+  "result": "70c6a558b537d4ce0fa4e592c55411eff901c8aa7cbb5b204c7456867ffe5080",
   "declarations": [
     {
-      "lane": "mb-u5-smooth",
+      "lane": "mb-u5-oldkeep",
       "files": [
-        "src/model/Selection.ts"
+        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "borderSelection only gained two optional arguments whose defaults are the two calls it made before (growSelection and shrinkSelection with the same radius). Only the editor's Select > Modify panel passes them; every other caller passes at most three arguments and runs the same code. growSelection, shrinkSelection and the feather are untouched, and Selection.test.ts passes unchanged."
+      "reason": "The worker only gains one more exact comparison of the photo with its own saved picture, asked after the two existing ones said no and only for results made before 2026-12-16T23:28:11Z. It decides whether Keep may go on; the result, its layers and its composite are built by the same unchanged lines from the same inputs, so no saved Look, prepared photo or hold comes out differently. projectMethodKeep.worker.test.ts covers the accepted and both refused cases."
     }
   ]
 }
