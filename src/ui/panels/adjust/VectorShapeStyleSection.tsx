@@ -4,7 +4,6 @@ import { clsx } from 'clsx';
 import { InspectorMetricCell } from './InspectorMetricCell';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
-import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
 import { vectorSectionDisabledReason } from '@/lib/shell/adjustPanelNotes';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
 import {
@@ -16,6 +15,7 @@ import {
   vectorStrokeJoinOptions,
 } from '@/lib/vector/vectorPanelOptions';
 import { maxCornerRadius, rectPathWithRadius, roundedRectOf } from '@/lib/vector/rectCorners';
+import { pathEnclosesArea, pathFillPaints } from '@/lib/vector/vector';
 import { anchorAt, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import type { Document } from '@/model/Document';
 import { createId, findLayerById, type Layer } from '@/model/Layer';
@@ -28,13 +28,15 @@ import { useEditorStore } from '@/state/editorStore';
 import { ColorSwatch, DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
 import { SwitchFace } from '@/ui/primitives/Switch';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
-import { Dial, type DialGesture } from '@/ui/primitives/Dial';
+import { Dial } from '@/ui/primitives/Dial';
 
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from '@/ui/layout/LineHeadsSegment';
 
 import { undoColorPick } from './undoColorPick';
 import { useVectorStyleTarget, type VectorStyleGesture } from './useVectorStyleTarget';
 import { VECTOR_STYLE_COPY as COPY, vectorAppearancePosition, vectorStyleToggleLabel, vectorStyleToggleTooltip, vectorStyleColorLabel } from './vectorSectionCopy';
+import { StrokeChoice, VectorLengthRow } from './VectorStyleControls';
+import { vectorStepGesture } from './vectorStepGesture';
 
 export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; selection: VectorAnchorRef | null }) {
   const layerId = layer.id;
@@ -43,9 +45,8 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const lostControlRef = useRef<LostControl | null>(null);
   const ordinalRef = useRef<HTMLInputElement>(null);
   const [focusRequest, setFocusRequest] = useState(0);
-  // Why a typed shape number, stroke width or dash became its min or max: shown under that
-  // field until its next commit.
-  const [clampNotice, setClampNotice] = useState(null as { field: 'ordinal' | 'width' | 'dash' | 'radius'; visit: number; text: string } | null);
+  // Why a typed shape number became the first or last, until the next commit.
+  const [clampNotice, setClampNotice] = useState(null as string | null);
   const focusedRequestRef = useRef(0);
   useLayoutEffect(() => {
     if (focusedRequestRef.current === focusRequest) return;
@@ -59,6 +60,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const { shape, apply } = target;
   const editDisabled = editDisabledReason !== null || shape === null;
   const rect = shape ? roundedRectOf(shape.path) : null;
+  const fills = shape !== null && pathFillPaints(shape.path);
   const gradient = shape?.fill.gradient ?? null;
   const gradientStart = gradient?.stops[0]?.color ?? shape?.fill.color ?? '#3b82f6';
   const gradientEnd = gradient?.stops[gradient.stops.length - 1]?.color ?? '#000000';
@@ -66,12 +68,6 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const dash = shape?.stroke.dash;
   const customDash = dash !== undefined && (dash.offset !== 0 || dash.pattern.some((length) => length !== dash.pattern[0]));
   const count = content.shapes.length;
-  // The shape chooser starts a new visit on the very commit it explains, so only the style
-  // fields are tied to the visit their figure was typed in.
-  const noticeFor = (field: 'ordinal' | 'width' | 'dash' | 'radius') =>
-    (clampNotice?.field === field && (field === 'ordinal' || clampNotice.visit === target.visit) ? clampNotice.text : null);
-  const clampHandler = (field: 'ordinal' | 'width' | 'dash' | 'radius', label: string) => (typed: number, committed: number) =>
-    setClampNotice({ field, visit: target.visit, text: clampNoticeText(label, typed, committed) });
   const buttonClass = 'btn btn-quiet focus-ring mo-press flex min-h-8 min-w-0 items-center justify-center gap-1 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
   return (
@@ -103,7 +99,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 <DraftNumberInput key={'ordinal-' + target.chooserVisit} inputRef={ordinalRef} label={COPY.ordinal}
                   disabled={target.ordinal === null} disabledTooltip={COPY.chooseTooltip}
                   max={count} min={1} step={1} value={target.ordinal === null ? 1 : target.ordinal + 1}
-                  onClamp={clampHandler('ordinal', COPY.ordinal)}
+                  onClamp={(typed, committed) => setClampNotice(clampNoticeText(COPY.ordinal, typed, committed))}
                   onCommit={value => { setClampNotice(null); target.choose(Math.round(value) - 1); }} />
               </div>
               <Tooltip content={COPY.next} side="top">
@@ -115,7 +111,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 </button>
               </Tooltip>
             </div>
-            <ClampNotice text={noticeFor('ordinal')} />
+            <ClampNotice text={clampNotice} />
             <p className="text-[11px] leading-4 text-muted">{COPY.scope}</p>
           </>
         ) : null}
@@ -136,7 +132,8 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
       </div>
       <p aria-live="polite" className="text-[11px] leading-4 text-secondary empty:sr-only" role="status">{target.refusal}</p>
       {shape ? <StyleDraftRegion focusTarget={headingRef} key={target.visit} lostControl={lostControlRef}>
-          <div className="grid grid-cols-2 gap-2">
+          {/* A straight line has nothing to fill. */}
+          {fills ? <div className="grid grid-cols-2 gap-2">
             <VectorStyleToggle
               checked={shape?.fill.enabled ?? false}
               disabled={editDisabled}
@@ -156,9 +153,9 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 gesture,
               )}
             />
-          </div>
+          </div> : null}
 
-          {shape.fill.enabled ? (
+          {fills && shape.fill.enabled ? (
             <>
               <div className="grid grid-cols-2 gap-2">
                 <VectorStyleToggle
@@ -246,7 +243,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   {gradient.kind === 'linear' ? (
                     <div className="flex items-center gap-2">
                       <Dial
-                        createGesture={() => angleGesture(gradient.angleDeg, (angle, gesture) => apply(
+                        createGesture={() => vectorStepGesture(gradient.angleDeg, (angle, gesture) => apply(
                           (target) => { if (target.fill.gradient?.kind === 'linear') target.fill.gradient.angleDeg = angle % 360; },
                           COPY.editGradientAngle,
                           gesture,
@@ -313,26 +310,20 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
 
           {shape.stroke.enabled ? (
             <>
-              <InspectorMetricCell disabled={editDisabled}>
-                <DraftNumberInput
-                  className="!text-primary"
-                  variant="inline"
-                  disabled={editDisabled}
-                  label={COPY.strokeWidth}
-                  math
-                  unit="px"
-                  max={512}
-                  min={0}
-                  onClamp={clampHandler('width', COPY.strokeWidth)}
-                  onCommit={(width) => { setClampNotice(null); apply(
-                    (target) => { target.stroke.width = Math.max(0, width); },
-                    COPY.editStrokeWidth,
-                  ); }}
-                  step={1}
-                  value={shape?.stroke.width ?? 0}
-                />
-              </InspectorMetricCell>
-              <ClampNotice text={noticeFor('width')} />
+              <VectorLengthRow
+                disabled={editDisabled}
+                eased
+                kind="size"
+                label={COPY.strokeWidth}
+                max={512}
+                onSet={(width, gesture) => apply(
+                  (target) => { target.stroke.width = Math.max(0, width); },
+                  COPY.editStrokeWidth,
+                  gesture,
+                )}
+                takeBack={target.takeBack}
+                value={shape.stroke.width}
+              />
 
               {pathTakesHeads(shape.path) ? (
                 <div className="flex items-center justify-between gap-2">
@@ -349,104 +340,94 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 </div>
               ) : null}
 
-              <div className="grid grid-cols-3 gap-2">
-                <div className="min-w-0 space-y-1">
-                  <span aria-hidden="true" className="block text-[11px] text-muted">{COPY.align}</span>
-                  <Select
+              {/* Only what changes this stroke: a line has no inside, an unbroken outline no ends, a straight line no corners. */}
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {pathEnclosesArea(shape.path) ? (
+                  <StrokeChoice
+                    accessibleLabel={COPY.strokeAlign}
                     disabled={editDisabled}
-                    label={COPY.strokeAlign}
+                    kind="align"
+                    label={COPY.align}
                     onChange={(value) => apply(
                       (target) => { target.stroke.align = value as VectorStrokeAlign; },
                       COPY.editStrokeAlign,
                     )}
                     options={vectorStrokeAlignOptions()}
-                    value={shape?.stroke.align ?? VECTOR_STROKE_DEFAULT_ALIGN}
+                    value={shape.stroke.align ?? VECTOR_STROKE_DEFAULT_ALIGN}
                   />
-                </div>
-                <div className="min-w-0 space-y-1">
-                  <span aria-hidden="true" className="block text-[11px] text-muted">{COPY.cap}</span>
-                  <Select
+                ) : null}
+                {shape.path.subpaths.some(({ anchors, closed }) => closed || anchors.length > 2) ? (
+                  <StrokeChoice
+                    accessibleLabel={COPY.strokeJoin}
                     disabled={editDisabled}
-                    label={COPY.strokeCap}
-                    onChange={(value) => apply(
-                      (target) => { target.stroke.cap = value as VectorStrokeCap; },
-                      COPY.editStrokeCap,
-                    )}
-                    options={vectorStrokeCapOptions()}
-                    value={shape?.stroke.cap ?? VECTOR_STROKE_DEFAULT_CAP}
-                  />
-                </div>
-                <div className="min-w-0 space-y-1">
-                  <span aria-hidden="true" className="block text-[11px] text-muted">{COPY.join}</span>
-                  <Select
-                    disabled={editDisabled}
-                    label={COPY.strokeJoin}
+                    kind="join"
+                    label={COPY.join}
                     onChange={(value) => apply(
                       (target) => { target.stroke.join = value as VectorStrokeJoin; },
                       COPY.editStrokeJoin,
                     )}
                     options={vectorStrokeJoinOptions()}
-                    value={shape?.stroke.join ?? VECTOR_STROKE_DEFAULT_JOIN}
+                    value={shape.stroke.join ?? VECTOR_STROKE_DEFAULT_JOIN}
                   />
-                </div>
+                ) : null}
+                {dash !== undefined || shape.path.subpaths.some(({ closed }) => !closed) ? (
+                  <StrokeChoice
+                    accessibleLabel={COPY.strokeCap}
+                    disabled={editDisabled}
+                    kind="cap"
+                    label={COPY.cap}
+                    onChange={(value) => apply(
+                      (target) => { target.stroke.cap = value as VectorStrokeCap; },
+                      COPY.editStrokeCap,
+                    )}
+                    options={vectorStrokeCapOptions()}
+                    value={shape.stroke.cap ?? VECTOR_STROKE_DEFAULT_CAP}
+                  />
+                ) : null}
               </div>
 
-              <InspectorMetricCell disabled={editDisabled}>
-                <DraftNumberInput
-                  className="!text-primary"
-                  variant="inline"
-                  disabled={editDisabled}
-                  label={COPY.strokeDash}
-                  math
-                  unit="px"
-                  max={512}
-                  min={0}
-                  onClamp={clampHandler('dash', COPY.strokeDash)}
-                  onCommit={(length) => { setClampNotice(null); apply(
-                    (target) => {
-                      const dash = vectorStrokeDashFor(Math.max(0, length));
-
-                      if (dash) {
-                        target.stroke.dash = dash;
-                      } else {
-                        delete target.stroke.dash;
-                      }
-                    },
-                    COPY.editStrokeDash,
-                  ); }}
-                  step={1}
-                  value={vectorStrokeDashLength(shape?.stroke ?? {})}
-                />
-              </InspectorMetricCell>
-              <ClampNotice text={noticeFor('dash')} />
+              <VectorLengthRow
+                defaultValue={0}
+                disabled={editDisabled}
+                eased
+                kind="amount"
+                label={COPY.strokeDash}
+                max={512}
+                onSet={(length, gesture) => apply(
+                  (target) => {
+                    const next = vectorStrokeDashFor(Math.max(0, length));
+                    if (next) target.stroke.dash = next;
+                    else delete target.stroke.dash;
+                  },
+                  COPY.editStrokeDash,
+                  gesture,
+                )}
+                takeBack={target.takeBack}
+                value={vectorStrokeDashLength(shape.stroke)}
+              />
 
               {customDash ? <p className="text-[11px] leading-4 text-muted">{COPY.dashScope}</p> : null}
             </>
           ) : null}
 
           {rect ? (
-            <>
-              <InspectorMetricCell disabled={editDisabled}>
-                <DraftNumberInput
-                  className="!text-primary"
-                  variant="inline"
-                  disabled={editDisabled}
-                  label={COPY.cornerRadius}
-                  math
-                  unit="px"
-                  max={Math.floor(maxCornerRadius(rect))}
-                  min={0}
-                  onClamp={clampHandler('radius', COPY.cornerRadius)}
-                  onCommit={(radius) => { setClampNotice(null); apply(
-                    (target) => { target.path = rectPathWithRadius(rect, radius); },
-                    COPY.editCornerRadius,
-                  ); }}
-                  step={1}
-                  value={Math.round(rect.radius)}
-                />
-              </InspectorMetricCell>
-              <ClampNotice text={noticeFor('radius')} />
-            </>
+            <VectorLengthRow
+              defaultValue={0}
+              disabled={editDisabled}
+              kind="amount"
+              label={COPY.cornerRadius}
+              max={Math.floor(maxCornerRadius(rect))}
+              onSet={(radius, gesture) => apply(
+                (target) => {
+                  const current = roundedRectOf(target.path);
+                  if (current) target.path = rectPathWithRadius(current, radius);
+                },
+                COPY.editCornerRadius,
+                gesture,
+              )}
+              takeBack={target.takeBack}
+              value={Math.round(rect.radius)}
+            />
           ) : null}
       </StyleDraftRegion> : null}
     </div>
@@ -473,14 +454,26 @@ function StyleDraftRegion({ children, focusTarget, lostControl }: {
     const heading = focusTarget.current;
     // Undo and Redo draw the fields anew. The key was pressed on one of them, and the next key is meant for it too.
     const lost = lostControl.current;
+    let waiting = 0;
     lostControl.current = null;
     if (lost && root && heading && root.ownerDocument.activeElement === heading) {
       const controls = [...root.querySelectorAll<HTMLElement>(CONTROLS)];
       const control = controls.find((candidate) => controlName(candidate) === lost.name)
         ?? (controls.length === lost.count ? controls[lost.index] : undefined);
       control?.focus({ preventScroll: true });
+      // A slider's thumb is not drawn, so takes no focus, until its track has counted it.
+      if (control && root.ownerDocument.activeElement === heading) {
+        waiting = requestAnimationFrame(() => {
+          waiting = 0;
+          if (root.ownerDocument.activeElement === heading) control.focus({ preventScroll: true });
+        });
+      }
     }
     return () => {
+      if (waiting) {
+        cancelAnimationFrame(waiting);
+        lostControl.current = lost;
+      }
       const focused = root?.ownerDocument.activeElement;
       if (root && focused && root.contains(focused) && heading?.isConnected
         && heading.getClientRects().length > 0) {
@@ -529,38 +522,6 @@ function VectorStyleToggle({
       </button>
     </Tooltip>
   );
-}
-
-/** The dial's last run of step keys: the angle it began on, for the taps that join it. */
-let angleKeyRun: { readonly key: string; readonly start: number } | null = null;
-
-/** One drag of the gradient's dial, or one run of taps: every tick is live on the photo and joins one History step; ending where it began leaves none. */
-function angleGesture(start: number, write: (angle: number, gesture: VectorStyleGesture) => void, undoStep: typeof undoColorPick): DialGesture | null {
-  const undoDocument = useEditorStore.getState().document;
-  if (!undoDocument) return null;
-  const stepKeys = heldStepKeyRun();
-  const key = stepKeys ?? createId('vector-angle-gesture');
-  const joins = stepKeys !== undefined && angleKeyRun?.key === stepKeys
-    && useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey === stepKeys;
-  if (stepKeys !== undefined && !joins) angleKeyRun = { key: stepKeys, start };
-  const runStart = joins ? angleKeyRun!.start : start;
-  let last = start;
-  let written: Document | null = null;
-  const takeBack = () => undoStep(written && { key, document: written });
-  return {
-    preview: (angle) => {
-      const { document, history } = useEditorStore.getState();
-      // Another edit, an undo or a reload in between ends the drag.
-      if (written && (document !== written || history.undoStack.at(-1)?.coalesceKey !== key)) return false;
-      write(angle, { key, undoDocument });
-      written = useEditorStore.getState().document;
-      last = angle;
-      return true;
-    },
-    commit: () => { if (last === runStart) takeBack(); },
-    // The run's earlier taps are already kept; only this one goes back.
-    cancel: () => { if (joins && start !== runStart) write(start, { key, undoDocument }); else takeBack(); },
-  };
 }
 
 /**
