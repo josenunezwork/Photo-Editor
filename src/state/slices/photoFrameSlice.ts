@@ -1,3 +1,4 @@
+import { withoutFittedSteps } from '@/lib/effect/fittedSteps';
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import {
   isLayoutPart, isPhotoFrame, layersInPhotoFrame, newLayoutPartShapeId, newPhotoFrameShapeId, photoFrameBox, photoFrameHolding, photoFramesInOrder,
@@ -216,7 +217,7 @@ export function createPhotoFrameSlice<State extends PhotoFrameSliceState>(ports:
       const { w, h } = layerSourceSize(old);
       let backedUp = false;
       runDocumentCommand(label, (document) => replaceLayers(document, document.layers.map((layer) => (layer.id === oldId
-        ? { ...photo, blendMode: old.blendMode, effects: old.effects, opacity: old.opacity, visible: old.visible } : layer)), photo.id), () => {
+        ? { ...photo, blendMode: old.blendMode, effects: withoutFittedSteps(old.effects), opacity: old.opacity, visible: old.visible } : layer)), photo.id), () => {
         const bridge = get().resourceBridge;
         try {
           if (!backedUp) {

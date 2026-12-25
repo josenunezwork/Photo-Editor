@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { cloneParamValue, createNewAdjustmentNode, getOpDefinition, hasOp, type OpCategory, opDisplayLabel } from '@/engine/ops/registry';
+import { cloneParamValue, createNewAdjustmentNode, getOpDefinition, hasOp, type OpCategory, opDisplayLabel, opFindsItsArea } from '@/engine/ops/registry';
 import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
@@ -9,6 +9,7 @@ import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/m
 import { addAdjustments } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
+import { requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import { useEditorStore } from '@/state/editorStore';
 
 /** The Filter menu's categories: the effects Filter ▸ Repeat (Cmd/Ctrl+F) can repeat, beside the filter dialogs. */
@@ -158,6 +159,7 @@ export function repeatLastFilterBlockReason(
   }
   if (!layer || layer.type === 'group') return REPEAT_LAST_FILTER_COPY.noLayer;
   if (!filter) return REPEAT_LAST_FILTER_COPY.noFilter;
+  if (opFindsItsArea(filter.type) && layer.type !== 'raster') return REPEAT_LAST_FILTER_COPY.noPhotoLayer;
   return null;
 }
 
@@ -184,6 +186,11 @@ export function repeatLastFilter(actions?: RepeatFilterCanvasActions, filter: La
     const run = (actions as Readonly<Record<string, unknown>> | null | undefined)?.[filter.method] as PhotoActionRunner | undefined;
     if (!run) return false;
     void run(undefined, filter.params, 'selection');
+    return true;
+  }
+  // It finds the skin of the photo in hand anew: the last photo's area, or none, would smooth the wrong places.
+  if (opFindsItsArea(filter.type)) {
+    requestSmoothSkin({ amount: Number(filter.params.amount), opacity: filter.opacity });
     return true;
   }
   const before = state.document!;

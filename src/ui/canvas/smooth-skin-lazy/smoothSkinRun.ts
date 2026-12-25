@@ -3,10 +3,11 @@ import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { documentSelectionToSource } from '@/lib/layer/layerTransform';
 import { asLoadFailure, needsConnection } from '@/lib/segmentation/modelStart';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
+import type { SmoothSkinSettings } from '@/lib/shell/smoothSkinRequest';
 import { ADJUSTMENT_AREA_LIMIT_MESSAGE, MAX_ADJUSTMENT_AREA_DOCUMENT_BYTES } from '@/model/AdjustmentArea';
 import { adjustmentAreaBytesTotal, adjustmentAreaFor, documentAdjustmentAreaRecords, rememberAdjustmentArea, type AdjustmentAreaRecord } from '@/model/adjustmentAreaRecords';
 import { updateLayer, type Document } from '@/model/Document';
-import { activeLayerOf, type Layer } from '@/model/Layer';
+import { activeLayerOf, findLayerById, type Layer } from '@/model/Layer';
 import { createSavedSelection } from '@/model/SavedSelection';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { openNewAdjustmentLayer } from '@/lib/shell/toneAdjustmentEntry';
@@ -41,33 +42,57 @@ function areaRecord(photo: SkinPhoto, skin: Float32Array | null, document: Docum
   return selection.bounds ? createSavedSelection({ id: `area-${crypto.randomUUID()}`, name: 'Area', selection, maxBytes: Infinity }) : null;
 }
 
+const samePixels = (a: SkinPhoto, b: SkinPhoto): boolean =>
+  a === b || (a.width === b.width && a.height === b.height && a.data.every((value, index) => value === b.data[index]));
+
 let looking = false;
 
 /** Finds the skin on the photo in hand and puts Smooth Skin on it: one live filter, one step. Says why when it cannot. */
-export async function addSmoothSkin(): Promise<void> {
+export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void> {
   const port = shopReadyPort();
   const opened = useEditorStore.getState().document;
+  const chosen = activeLayerOf(opened);
   if (!port || !opened || looking) return;
   const policy = { subject: { kind: 'document', documentId: opened.id }, ending: { kind: 'timed', delayMs: 5200 }, replaceKey: 'smooth-skin' } as const;
-  const say = (message: string, tone: 'info' | 'refused' | 'error') => { port.notify(message, tone, undefined, undefined, tone === 'error' ? undefined : policy); };
-  if (activeLayerOf(opened)?.type !== 'raster') { say(COPY.pickPhoto, 'refused'); return; }
-  if (port.editIsActive() || hasPendingRasterCommit()) { say(COPY.busy, 'refused'); return; }
-  const worn = activeLayerOf(opened)?.effects.filter((effect) => effect.type === 'smooth-skin' && effect.enabled).at(-1);
+  const say = (message: string, tone: 'info' | 'refused' | 'error') => {
+    // A notice about this photo is not shown over another one.
+    const isHere = useEditorStore.getState().document?.id === opened.id;
+    port.notify(message, tone, undefined, undefined, tone === 'error' || !isHere ? undefined : policy);
+  };
+  const isBusy = () => {
+    const { automationDocumentIsolationActive, automationIsolationQuarantine } = useEditorStore.getState();
+    return port.editIsActive() || hasPendingRasterCommit() || automationDocumentIsolationActive || Boolean(automationIsolationQuarantine);
+  };
+  /** The photo as it is now; null when it has gone. */
+  const inHand = () => {
+    const { document } = useEditorStore.getState();
+    const layer = document?.id === opened.id ? findLayerById(document.layers, chosen!.id) : null;
+    return document && layer?.type === 'raster' ? { document, layer } : null;
+  };
+  const read = (layer: Layer): SkinPhoto | null => {
+    const pixels = port.renderer()?.readLayerSampleSrgb(layer, LOOK_EDGE)?.pixels;
+    return pixels ? { width: pixels.width, height: pixels.height, data: new Uint8Array(pixels.data) } : null;
+  };
+  if (chosen?.type !== 'raster') { say(COPY.pickPhoto, 'refused'); return; }
+  if (isBusy()) { say(COPY.busy, 'refused'); return; }
+  const worn = chosen.effects.filter((effect) => effect.type === 'smooth-skin' && effect.enabled).at(-1);
   // Chosen again, it shows the one that is there; with something selected it is for another place.
   if (worn && !opened.selection?.bounds) { openNewAdjustmentLayer(() => { useEditorStore.getState().selectEffect(worn.id); }); return; }
   looking = true;
   try {
     await awaitPendingFullResolutionUpgrade(opened.id);
-    const document = useEditorStore.getState().document;
-    const layer = activeLayerOf(document);
-    if (document?.id !== opened.id || layer?.type !== 'raster') return;
-    const pixels = port.renderer()?.readLayerSampleSrgb(layer, LOOK_EDGE)?.pixels;
-    if (!pixels) { say(COPY.failed, 'error'); return; }
+    const asked = inHand();
+    if (!asked) { say(COPY.moved, 'refused'); return; }
+    const photo = read(asked.layer);
+    if (!photo) { say(COPY.failed, 'error'); return; }
     say(COPY.finding, 'info');
-    const photo: SkinPhoto = { width: pixels.width, height: pixels.height, data: new Uint8Array(pixels.data) };
-    const skin = await findSkin(photo, document);
-    // The photo moved on meanwhile: what was found may no longer lie where the skin is.
-    if (useEditorStore.getState().document !== document) return;
+    const skin = await findSkin(photo, asked.document);
+    const now = inHand();
+    // A selection made, a layer moved, an adjustment added meanwhile: the skin lies where it was found, and the step goes
+    // on with the photo as it is. Only other pixels would make it wrong.
+    const after = now && now.document !== asked.document ? read(now.layer) : photo;
+    if (!now || isBusy() || !after || !samePixels(photo, after)) { say(COPY.moved, 'refused'); return; }
+    const { document, layer } = now;
     const found = areaRecord(photo, skin?.coverage ?? null, document, layer);
     if (!found) { say(COPY.none, 'refused'); return; }
     const record = rememberAdjustmentArea(found);
@@ -76,13 +101,14 @@ export async function addSmoothSkin(): Promise<void> {
     const node = createNewAdjustmentNode('smooth-skin');
     const source = layer.sourceSize ?? layer.size;
     if (skin) node.params.spotSize = Math.min(200, Math.max(2, Math.round(skin.face * SPOT_SHARE * source.w / photo.width)));
+    if (settings) { node.params.amount = settings.amount; node.opacity = settings.opacity; }
     const placed = { ...node, area: adjustmentAreaFor(record, [record.width, 0, 0, 0, record.height, 0, 0, 0, 1]) };
-    const after = updateLayer(document, layer.id, (current) => ({ ...current, effects: [...current.effects, placed] }));
+    const edited = updateLayer(document, layer.id, (current) => ({ ...current, effects: [...current.effects, placed] }));
     openNewAdjustmentLayer(() => {
       const { commitDocumentChange, selectEffect } = useEditorStore.getState();
-      if (!commitDocumentChange(COPY.history, document, after)) return;
+      if (!commitDocumentChange(COPY.history, document, edited)) return;
       port.markDirty();
-      selectEffect(node.id);
+      if (document.activeLayerId === layer.id) selectEffect(node.id);
     });
   } catch (error) {
     say(needsConnection(await asLoadFailure(error)) ? COPY.offline : COPY.failed, 'error');

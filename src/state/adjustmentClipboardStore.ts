@@ -21,6 +21,8 @@ export interface CopiedAdjustments {
   readonly documentId: string;
   readonly photoName: string;
   readonly items: readonly CopiedAdjustment[];
+  /** Names of those that fit only the photo they are on, so they are not among the items. */
+  readonly leftBehind?: readonly string[];
 }
 
 /** What Paste Adjustments opens for: one layer of the open photo (null: its picture), or every other open photo. */

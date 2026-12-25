@@ -175,7 +175,7 @@ instead of guessing a replacement; import the LUT again to create a new reversib
 | Motion Blur | Smear detail along an angle to suggest camera movement or speed. | Distance (20 px), Angle (0°) |
 | Radial Blur | Blur around a center point with spin or zoom for rotation or dolly motion. | Mode (Spin / Zoom), Amount (20), Center X (0.5), Center Y (0.5) |
 | Tilt-Shift | Blur outside a focus band for miniature and depth-of-field looks. | Blur (14), Focus center (0.5), Focus width (0.22), Orientation (Horizontal / Vertical) |
-| Smooth Skin | Even out blotches, redness and shine on skin and keep the pores. It finds the skin on this device (not eyes, brows, lips or hair), or uses your selection. | Smoothing (50 %), Spot size (from the face, 2…200 px) |
+| Smooth Skin | Even out blotches, redness and shine on skin and keep the pores. It finds the skin on this device (not eyes, brows, lips or hair), or uses your selection. Repeat finds the skin of the next photo anew; Looks, copied adjustments and recordings leave it out. | Smoothing (50 %), Spot size (from the face, 2…200 px) |
 
 #### Sharpen (3) — Filter ▸ Sharpen
 

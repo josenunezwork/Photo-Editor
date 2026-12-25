@@ -1,4 +1,4 @@
-import { getOpDefinition, hasOp, opDisplayLabel, type OpCategory } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opDisplayLabel, opFindsItsArea, type OpCategory } from '@/engine/ops/registry';
 import { withoutAdjustmentArea } from '@/model/AdjustmentArea';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 import { replaceLayers, updateLayer, type Document } from '@/model/Document';
@@ -7,6 +7,7 @@ import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest } from '@/model/LutAsset';
 import type { CopiedAdjustment, CopiedAdjustments, PhotoBoundReason } from '@/state/adjustmentClipboardStore';
 import { insertionIndexAboveActive } from '@/state/layerStateHelpers';
+import { fittedStepLabels } from './fittedSteps';
 import { measuredOnPhotoLabel } from './measuredOnPhoto';
 
 /** The parts of an edit a person can leave out of a paste, in the order they are listed. */
@@ -61,7 +62,7 @@ function adjustmentLayersOver(document: Document, picture: Layer): Layer[] {
 function copyLayer(document: Document, layer: Layer): CopiedAdjustment[] {
   const { blendIf, blendMode, clipToBelow, id, name, opacity } = layer;
   const isMasked = layer.type === 'adjustment' && layer.hasMask && layer.maskEnabled;
-  return layer.effects.filter((node) => node.enabled && hasOp(node.type)).map((node) => {
+  return layer.effects.filter((node) => node.enabled && hasOp(node.type) && !opFindsItsArea(node.type)).map((node) => {
     const measured = measuredOnPhotoLabel(node);
     const bound: PhotoBoundReason | null = node.area ? 'area' : isMasked ? 'mask' : measured ? 'measured' : isPlacedByHand(node) ? 'placed' : null;
     const lut = typeof node.params.assetId === 'string' ? document.lutAssets[node.params.assetId] : undefined;
@@ -73,16 +74,24 @@ function copyLayer(document: Document, layer: Layer): CopiedAdjustment[] {
   });
 }
 
+function copiedLayers(document: Document, layerIds?: readonly string[]): Layer[] {
+  if (layerIds) return document.layers.filter(({ id }) => layerIds.includes(id));
+  const picture = pictureLayerOf(document);
+  return picture ? [picture, ...adjustmentLayersOver(document, picture)] : [];
+}
+
+/** The adjustments a copy leaves on the photo, by name: they were fitted to what it shows. */
+export const adjustmentsLeftBehind = (document: Document, layerIds?: readonly string[]): string[] =>
+  fittedStepLabels(copiedLayers(document, layerIds).flatMap(({ effects }) => effects));
+
 /**
  * The adjustments a person sees at work on the photo, bottom first: those on its picture and the adjustment layers over
  * it. With `layerIds`, only what those layers hold. Pixels, crop and masks are never part of it.
  */
 export function copyAdjustmentsOf(document: Document, layerIds?: readonly string[]): CopiedAdjustments | null {
-  const picture = pictureLayerOf(document);
-  const layers = layerIds ? document.layers.filter(({ id }) => layerIds.includes(id))
-    : picture ? [picture, ...adjustmentLayersOver(document, picture)] : [];
-  const items = layers.flatMap((layer) => copyLayer(document, layer));
-  return items.length > 0 ? { documentId: document.id, photoName: document.name.trim() || 'Untitled', items } : null;
+  const items = copiedLayers(document, layerIds).flatMap((layer) => copyLayer(document, layer));
+  const leftBehind = adjustmentsLeftBehind(document, layerIds);
+  return items.length > 0 ? { documentId: document.id, photoName: document.name.trim() || 'Untitled', items, ...(leftBehind.length > 0 ? { leftBehind } : {}) } : null;
 }
 
 const settingsOf = (nodes: readonly AdjustmentNode[]): string => JSON.stringify(nodes.map(({ opacity = 1, params, type }) => [type, opacity, params]));

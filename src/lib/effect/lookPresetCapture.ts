@@ -1,4 +1,5 @@
 import { isSupportedOpPresetNode, type OpPreset, type OpPresetNode } from '@/engine/ops/presets';
+import { opFindsItsArea } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
 export interface LookCaptureRow {
@@ -7,7 +8,7 @@ export interface LookCaptureRow {
   readonly type: AdjustmentNode['type'];
   readonly enabled: boolean;
   readonly strength: number;
-  readonly exclusion: 'lut' | 'unsupported' | 'unavailable-params' | null;
+  readonly exclusion: 'lut' | 'fitted' | 'unsupported' | 'unavailable-params' | null;
   readonly node: OpPresetNode | null;
 }
 
@@ -16,7 +17,7 @@ export function captureLookPreset(effects: readonly AdjustmentNode[]): readonly 
   return effects.map((effect, index) => {
     const metadata = { id: effect.id, index, type: effect.type, enabled: effect.enabled, strength: effect.opacity ?? 1 };
     if (!isSupportedOpPresetNode(effect)) return { ...metadata, node: null,
-      exclusion: metadata.type === '3d-lut' ? 'lut' as const : 'unsupported' as const };
+      exclusion: metadata.type === '3d-lut' ? 'lut' as const : opFindsItsArea(metadata.type) ? 'fitted' as const : 'unsupported' as const };
     try {
       const node: OpPresetNode = { type: effect.type, enabled: effect.enabled, opacity: effect.opacity,
         params: JSON.parse(JSON.stringify(effect.params)) as AdjustmentNode['params'] };

@@ -139,7 +139,7 @@ import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
+import { createAdjustmentNode, opFindsItsArea, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelColumnId, PanelDockPanelId } from '@/lib/shell/panelDock';
@@ -415,7 +415,7 @@ function operatorNodeRecipeMintV1(
   node: AdjustmentNode,
   adjustment: boolean,
 ): OperatorHistoryRecipeMintV1 | null {
-  if (node.type === '3d-lut') return null;
+  if (node.type === '3d-lut' || opFindsItsArea(node.type)) return null;
   return {
     producer: adjustment ? 'operator-add-adjustment' : 'operator-add-effect',
     step: {
@@ -7914,6 +7914,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get().applySelection(selection, 'replace', 'Vector path to selection');
     },
     addAdjustmentLayer: (type) => {
+      if (type === 'smooth-skin') return requestSmoothSkin();
       flushPendingRasterCommit();
       const before = get().document;
 

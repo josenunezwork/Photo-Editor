@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { createNewAdjustmentNode } from '@/engine/ops/registry';
+import { createNewAdjustmentNode, opFindsItsArea } from '@/engine/ops/registry';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
@@ -39,7 +39,7 @@ export function menuEffectPreviewPreset(
   const photo = useEditorStore.getState().document;
   const node = photo ? newNodeForPhoto(type, photo) : createNewAdjustmentNode(type);
   // Smooth Skin is not known before the skin is found, so a pointer passing over it shows nothing.
-  if (node.type === '3d-lut' || node.type === 'smooth-skin') return null;
+  if (node.type === '3d-lut' || opFindsItsArea(node.type)) return null;
   if ('auto' in source) {
     const histogram = captureHistogram();
     if (!histogram?.sampleCount) return null;

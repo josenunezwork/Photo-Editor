@@ -2,6 +2,7 @@ import { type Compositor } from '@/engine/Compositor';
 import { type LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { graphicsMemoryJustRefused, TextureRefusedError } from '@/engine/gl/textureRefusedError';
+import { fittedStepLabels, fittedTakenOffText, withoutFittedSteps } from '@/lib/effect/fittedSteps';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes, documentTabsMemoryBytes } from '@/lib/document/documentTabs';
 import { applyHomography, homographyFromRect, isRenderableQuad } from '@/lib/homography';
@@ -87,8 +88,11 @@ export async function executeReplaceContents({
     sourceProvenance: provenance,
     sourceSize: { w: nextSource.width, h: nextSource.height },
     ...place,
+    effects: withoutFittedSteps(target.effects),
     ...(old ? { hasMask: true } : {}),
   };
+  const lost = fittedStepLabels(target.effects);
+  const told = (message: string) => (lost.length > 0 ? `${message} ${fittedTakenOffText(lost)}` : message);
   const documentWith = (replaced: Layer): EditorDocument => ({
     ...currentDocument,
     layers: currentDocument.layers.map((layer) => layer === target ? replaced : layer),
@@ -260,7 +264,7 @@ export async function executeReplaceContents({
     if (outcome && command && shown.document) {
       const undo = undoNotificationAction(shown.document, shown.documentReplacementEpoch, command);
       const cutNext = outcome === 'whole';
-      showToast(REPLACE_CONTENTS_COPY.cutOut[outcome](target.name), 'success', outcome === 'not-found' ? undo : { ...undo, second: {
+      showToast(told(REPLACE_CONTENTS_COPY.cutOut[outcome](target.name)), 'success', outcome === 'not-found' ? undo : { ...undo, second: {
         label: cutNext ? REPLACE_CONTENTS_COPY.cutOutToo : REPLACE_CONTENTS_COPY.showWhole,
         run: () => {
           undo.run();
@@ -272,7 +276,7 @@ export async function executeReplaceContents({
       } }, undefined, undoableNotificationPolicy(currentDocument.id, command));
       return;
     }
-    showDocumentEditSuccess(showToast, target.smartObject?.originalSourceId ? smartObjectPreviewCopy.replacedOriginal : REPLACE_CONTENTS_COPY.success(target.name), witness);
+    showDocumentEditSuccess(showToast, told(target.smartObject?.originalSourceId ? smartObjectPreviewCopy.replacedOriginal : REPLACE_CONTENTS_COPY.success(target.name)), witness);
   } finally {
     if (typeof ImageBitmap !== 'undefined' && opened.bitmap instanceof ImageBitmap) opened.bitmap.close();
   }
