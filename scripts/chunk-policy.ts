@@ -281,6 +281,11 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Offers a download, so it needs the network anyway.
   'menu-rare-model-offer': ['src/ui/projects/away/ObjectModelAskLine.tsx'],
   'menu-rare-approved-mask': ['src/ui/canvas/pixelOps/spatialRegionalGaussianBlur.ts'],
+  'menu-rare-photo-layout': [
+    'src/lib/layer/photoLayouts.ts',
+    'src/ui/dialogs/PhotoLayoutDialog.tsx',
+    'src/ui/dialogs/photoLayoutCopy.ts',
+  ],
   'menu-rare-match-color': [
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
     'src/ui/canvas/pixelOps/matchColorRun.ts',
@@ -512,6 +517,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/layer/layerStyleSelection.ts',
   'src/lib/layer/layerTransform.ts',
   'src/lib/layer/layerUngroup.ts',
+  'src/lib/layer/photoFrame.ts',
   'src/lib/library/imageCollectionSchema.ts',
   'src/lib/library/imageCollectionTransactions.ts',
   'src/lib/library/libraryDb.ts',
@@ -627,6 +633,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/layerStyleSelectionSlice.ts',
   'src/state/slices/layerStyleSlice.ts',
   'src/state/slices/layerThumbnailSlice.ts',
+  'src/state/slices/photoFrameSlice.ts',
   'src/state/slices/presetSlices.ts',
   'src/state/slices/quickMaskSlice.ts',
   'src/state/slices/recentFilesSlice.ts',

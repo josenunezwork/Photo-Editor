@@ -161,7 +161,12 @@ const LAYERED_IMAGE_TYPE = /photoshop|openraster|psd/u;
 export function emptyCanvasDropOverlayMeta(
   hasDocument: boolean,
   drag?: { readonly count: number; readonly type: string; readonly altKey?: boolean } | null,
+  frames?: { readonly over: 'fill' | 'replace' | null; readonly empty: number },
 ): EmptyCanvasDropOverlayMeta {
+  if (hasDocument && drag && !drag.altKey && frames && (drag.count > 1 ? frames.empty > 0 : isSupportedImageType(drag.type) && (frames.over || frames.empty > 0))) {
+    const label = drag.count > 1 ? 'Drop to fill the frames' : frames.over === 'replace' ? 'Drop to replace this photo' : 'Drop to fill the frame';
+    return { ariaLabel: label, label };
+  }
   if (drag && drag.count > 1) {
     const label = `Drop to open ${countNoun(drag.count, 'file')} in tabs`;
     return { ariaLabel: label, label };

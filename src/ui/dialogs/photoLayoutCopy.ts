@@ -1,0 +1,29 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
+
+/** Words of File ▸ New from Photos and Layer ▸ Change Photo Layout. */
+export const PHOTO_LAYOUT_COPY = {
+  newTitle: MENU_ROW_NAMES.newFromPhotos,
+  changeTitle: MENU_ROW_NAMES.changeLayout,
+  create: 'Create',
+  apply: 'Apply',
+  layout: 'Layout',
+  size: 'Size',
+  gap: 'Gap',
+  line: 'Line',
+  margin: 'Margin',
+  corners: 'Corners',
+  background: 'Background',
+  color: 'Color',
+  none: 'None',
+  choose: 'Choose Photos…',
+  addMore: 'Add Photos…',
+  drop: 'Drop photos here, or choose them',
+  remove: (name: string) => `Take out ${name}`,
+  photo: (index: number, name: string) => `Photo ${index.toString()}, ${name}. Drag it, or use the arrow keys, to change the order.`,
+  emptyFrame: (index: number) => `Frame ${index.toString()} is empty. Choose photos.`,
+  tooMany: (extra: number) => `${countNoun(extra, 'photo')} more than this layout holds. ${extra === 1 ? 'It stays' : 'They stay'} out.`,
+  tooFew: 'This layout has fewer frames than there are photos',
+  preview: 'Layout preview',
+  pixels: 'px',
+} as const;

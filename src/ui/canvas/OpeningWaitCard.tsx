@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { getOpeningWait } from '@/lib/platform/openingWait';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { useOpeningWait } from '@/ui/primitives/useOpeningWait';
@@ -37,8 +38,9 @@ export function OpeningWaitCard() {
       event.stopImmediatePropagation();
       waitRef.current.answer('cancel');
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => { window.removeEventListener('keydown', onKeyDown, true); };
+    return addCanvasKeyListener(window, 'keydown', onKeyDown, {
+      capture: true, runsBehindHub: 'cancels an opening, which the start screen can begin too',
+    });
   }, [shown]);
 
   // A question takes the keyboard and gives it back; a plain wait leaves it where the person has it.

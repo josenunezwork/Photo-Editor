@@ -57,6 +57,8 @@ export interface OverlayLiveSignature {
   readonly moveSelection: unknown;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
+  /** The photo frame a dragged photo or file would land in. */
+  readonly frameTarget: string | null;
   /** `brushRingHiddenRef.current` — no ring while panning or picking a color. */
   readonly brushRingHidden: boolean;
   /** `brushRingStateRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
@@ -119,6 +121,7 @@ export function overlayRepaintIsRedundant(
   if (painted === null) return false;
   return painted.reducedMotion === live.reducedMotion
     && painted.antsCommittedStep === live.antsCommittedStep
+    && painted.frameTarget === live.frameTarget
     && painted.antsPreviewStep === live.antsPreviewStep
     && painted.surfaceWidth === live.surfaceWidth
     && painted.surfaceHeight === live.surfaceHeight

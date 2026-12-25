@@ -1,4 +1,4 @@
-# Draft ADR: the Mac app opens recent files by name, reads the clipboard on request and shares
+# ADR 2118 — Draft ADR: the Mac app opens recent files by name, reads the clipboard on request and shares
 
 Status: accepted, 2026-12-24. Decided by the Mac app lane, under the owner's standing word to decide and record.
 

@@ -212,11 +212,10 @@ import { useOpeningWait } from '@/ui/primitives/useOpeningWait';
 import { OpeningWaitCard, reachesOpeningWaitCard } from './OpeningWaitCard';
 import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
 import { useLaunchedFiles } from './hooks/useLaunchedFiles';
-import { useWindowFileDrop } from './hooks/useWindowFileDrop';
+import { photoFrameTarget } from './photoFrameTarget';
+import { drawPhotoFrames } from './overlay/photoFramePainter';
+import { usePhotoFrames } from './hooks/usePhotoFrames';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
-import {
-  getHandleFromDataTransferItem,
-} from '@/lib/platform/fsAccess';
 import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { RecentFileKind } from '@/lib/recent/recentFiles';
@@ -3695,6 +3694,7 @@ export function CanvasView() {
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
         motionStep: overlayMotionStep(),
         moveMarks: moveRef.current?.marks ?? null,
+        frameTarget: photoFrameTarget(),
         moveHover: readPointedLayerRow() ?? (activeTool === 'move' ? moveHoverRef.current : null),
         moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
@@ -3749,6 +3749,7 @@ export function CanvasView() {
       context.setTransform(canvasSize.dpr, 0, 0, canvasSize.dpr, 0, 0);
       context.clearRect(0, 0, canvasSize.width, canvasSize.height);
 
+      if (framed) drawPhotoFrames(context, toScreen, framed, liveSignature.frameTarget, canvasInk);
       drawPixelGrid();
       drawGuides(paintFrame);
       if (snapMarks && document) drawGuideSnapMarks(context, viewport, document, snapMarks, { now: frameNow, reducedMotion: liveSignature.reducedMotion }, canvasInk);
@@ -7536,6 +7537,7 @@ export function CanvasView() {
     openLibrarySnapshotInTab,
     openPickedFiles,
     openRecentEntry,
+    placeFiles,
     // CR9 § 3A — one additive action: the exact-editable transient lease.
     withTransientLibrarySnapshotDocument,
   } = useDocumentIO({
@@ -7590,14 +7592,9 @@ export function CanvasView() {
         editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast });
     } catch { showToast(REVERT_COPY.failed, 'error'); }
   }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
-  const handleWindowDrop = useCallback((event: DragEvent) => {
-    const files = Array.from(event.dataTransfer?.files ?? []);
-    const handles = Array.from(event.dataTransfer?.items ?? [])
-      .filter(item => item.kind === 'file')
-      .map(item => getHandleFromDataTransferItem(item));
-    void handleCanvasDrop(files, handles, event.altKey);
-  }, [handleCanvasDrop]);
-  const fileDrag = useWindowFileDrop(handleWindowDrop);
+  const { fileDrag, frameDropEvents, framesUnderDrag, openFrameAt, photoLayouts } = usePhotoFrames({
+    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, handleCanvasDrop, placeFilePicker, placeFiles,
+  });
   useLaunchedFiles(openFileByMode, openFileList, showToast);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
 
@@ -7852,6 +7849,7 @@ export function CanvasView() {
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
       openNewDocumentSetup,
+      photoLayouts,
       placeFilePicker,
       replaceContentsFilePicker,
       editSmartObjectContents: () => void editSmartObjectContents(),
@@ -8209,7 +8207,7 @@ export function CanvasView() {
   const emptyPasteMeta = emptyCanvasActionMeta('paste');
   const emptySampleMeta = emptyCanvasActionMeta('sample');
   const sampleTourItems = emptyCanvasSampleTourItems();
-  const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen, fileDrag);
+  const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen, fileDrag, framesUnderDrag);
   const inlineTextLayer = inlineTextEdit
     ? inlineTextEdit.newLayer ?? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
     : null;
@@ -8462,11 +8460,8 @@ export function CanvasView() {
       tabIndex={-1}
       onClick={(event) => { if (isCanvasToolTarget(event)) onCanvasClick(event); }}
       onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
-      onDoubleClick={(event) => { if (isCanvasToolTarget(event)) onCanvasDoubleClick(event); }}
-      onDrop={(event) => {
-        event.preventDefault();
-        handleWindowDrop(event.nativeEvent);
-      }}
+      onDoubleClick={(event) => { if (isCanvasToolTarget(event)) { onCanvasDoubleClick(event); openFrameAt(event); } }}
+      {...frameDropEvents}
       onPointerCancel={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
       onLostPointerCapture={(event) => {
         if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
