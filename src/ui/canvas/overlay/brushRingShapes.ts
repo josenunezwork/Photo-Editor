@@ -1,4 +1,5 @@
 import { changedBrushValue, type BrushRingMetrics, type BrushInHand } from '@/lib/shell/brushCursorRing';
+import type { BrushTip } from '@/tools/paint/brushTip';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { inkAlpha } from '@/ui/canvas/overlay/canvasInk';
 import { overlayPulse, overlayPulseLevel } from '@/ui/canvas/overlay/overlayMotion';
@@ -22,7 +23,7 @@ export const TINY_BRUSH_RADIUS = 5;
 const FALLOFF_STEPS = 16;
 const TRAIL_MIN_GAP = 3;
 
-const RING_LIGHT = '#ececf0';
+export const BRUSH_RING_LIGHT = '#ececf0';
 
 // ── The ring's answer to a new size or hardness ───────────────────────────
 
@@ -64,8 +65,8 @@ export function brushRingAnswerLevel(answer: BrushRingAnswer, now: number, still
 }
 
 /** The dab's fill: the paint itself for a tool that lays it, a neutral light for the rest. Weaker than a real dab, so the photo stays readable. */
-export function brushFalloffInk(paint: string | null): (alpha: number) => string {
-  return (alpha) => inkAlpha(paint ?? RING_LIGHT, alpha * (paint ? 0.7 : 0.6));
+export function brushFalloffInk(paint: string | null, strength = 1): (alpha: number) => string {
+  return (alpha) => inkAlpha(paint ?? BRUSH_RING_LIGHT, alpha * strength * (paint ? 0.7 : 0.6));
 }
 
 /**
@@ -96,7 +97,7 @@ export function drawBrushSign(context: CanvasRenderingContext2D, at: LocalPoint,
   context.strokeStyle = 'rgba(0,0,0,0.7)';
   context.lineWidth = 4;
   context.stroke();
-  context.strokeStyle = inkAlpha(RING_LIGHT, 0.95);
+  context.strokeStyle = inkAlpha(BRUSH_RING_LIGHT, 0.95);
   context.lineWidth = 2;
   context.stroke();
   context.lineCap = cap;
@@ -126,11 +127,45 @@ function traceBrush(context: CanvasRenderingContext2D, center: LocalPoint, { out
   else context.arc(center.x, center.y, outerRadius + grow, 0, Math.PI * 2);
 }
 
+const tipPictures = new WeakMap<BrushTip, { readonly color: string; readonly picture: HTMLCanvasElement }>();
+
+/** An image tip in one color, drawn once and kept until the tip or the color changes. */
+function tipPicture(tip: BrushTip, color: string): HTMLCanvasElement | null {
+  const kept = tipPictures.get(tip);
+  if (kept?.color === color) return kept.picture;
+  const picture = document.createElement('canvas');
+  picture.width = tip.width;
+  picture.height = tip.height;
+  const context = picture.getContext('2d');
+  if (!context) return null;
+  const image = context.createImageData(tip.width, tip.height);
+  tip.mask.forEach((amount, index) => { image.data[index * 4 + 3] = Math.round(amount * 255); });
+  context.putImageData(image, 0, 0);
+  context.globalCompositeOperation = 'source-in';
+  context.fillStyle = color;
+  context.fillRect(0, 0, tip.width, tip.height);
+  tipPictures.set(tip, { color, picture });
+  return picture;
+}
+
+/** The image tip itself, at the size and turn it stamps. */
+export function drawBrushTip(context: CanvasRenderingContext2D, center: LocalPoint, radius: number, tip: BrushTip, degrees: number, color: string, alpha: number): void {
+  const picture = tipPicture(tip, color);
+  if (!picture) return;
+  const scale = 2 * radius / Math.max(tip.width, tip.height);
+  context.save();
+  context.globalAlpha *= alpha;
+  context.translate(center.x, center.y);
+  context.rotate(degrees * Math.PI / 180);
+  context.drawImage(picture, -tip.width * scale / 2, -tip.height * scale / 2, tip.width * scale, tip.height * scale);
+  context.restore();
+}
+
 export function drawBrushFalloff(
   context: CanvasRenderingContext2D,
   center: LocalPoint,
   metrics: BrushRingMetrics,
-  adjusting: NonNullable<BrushRingState['adjusting']>,
+  adjusting: Pick<NonNullable<BrushRingState['adjusting']>, 'hardness' | 'linear'>,
   ink: (alpha: number) => string,
 ): void {
   const fill = context.createRadialGradient(center.x, center.y, 0, center.x, center.y, metrics.outerRadius);
