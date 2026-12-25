@@ -75,7 +75,11 @@ export interface DropProjectRequest {
   readonly handles: readonly (FileSystemFileHandle | null)[];
   readonly folderName: string | null;
   /** Present for an explicit folder picker import and its scan result. */
-  readonly folderScan?: { readonly limitReached: boolean };
+  readonly folderScan?: {
+    readonly limitReached: boolean;
+    /** What the scan left out, in sentences for the import's one notice. */
+    readonly notes?: readonly string[];
+  };
   /**
    * A desktop folder grant (desktop only). With it, each photo is linked by grant and the path at its
    * index in `paths`; `files` then only name the photos and hold no bytes, and the new project keeps
@@ -97,6 +101,11 @@ export interface DropProjectRequest {
    * this runs with that project instead. Anything uncertain still creates the project.
    */
   readonly onAlreadyInProject?: (match: FolderMatch) => void;
+}
+
+/** One folder gets one notice: what happened first, then what the scan left out. */
+export function joinFolderNotes(message: string | null, notes: readonly string[] = []): string {
+  return [...(message ? [message] : []), ...notes].join(' ');
 }
 
 /** Saved with the new project: the desktop folder grant it was imported from, when there is one. */

@@ -16,13 +16,14 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { foldRefusedSubmenu, menuFamily, refusedWhole } from '@/ui/layout/menuBar/menuFamilies';
 import { filterTitle, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
+import { usePaletteCommands } from '@/ui/layout/menuBar/usePaletteCommands';
 
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
-import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
 import { canDragFileOut } from '@/lib/export/dragOut';
@@ -115,7 +116,7 @@ import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { recentFilesClearSummary } from '@/lib/recent/recentFiles';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
-import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteCssTokensText, savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
+import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { SelectionCombineMode } from '@/model/Selection';
@@ -445,7 +446,6 @@ export function MenuBar() {
   const canReselect = useEditorStore((state) => reselectableSelection(state) !== null);
   const invertSelection = useEditorStore((state) => state.invertSelection);
   const clearRecentFiles = useEditorStore((state) => state.clearRecentFiles);
-  const clearRecentColors = useEditorStore((state) => state.clearRecentColors);
   const toggleRulers = useEditorStore((state) => state.toggleRulers);
   const toggleGuides = useEditorStore((state) => state.toggleGuides);
   const toggleAnnotations = useEditorStore((state) => state.toggleAnnotations);
@@ -1418,122 +1418,18 @@ export function MenuBar() {
         actions?.showToast(clipboardErrorMessage(error, 'Could not copy ' + target + ' CSS token.'), 'error');
       });
   }, [actions]);
-  /** Says what changed in the saved palette, or that the browser refused to store it. */
-  const reportPaletteChange = useCallback((change: () => string) => {
-    let message: string;
-    try { message = change(); }
-    catch { actions?.showToast(SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, 'error'); return; }
-    actions?.showToast(message, 'success');
-  }, [actions]);
-  const saveContrastPair = useCallback(() => {
-    const state = useEditorStore.getState();
-
-    reportPaletteChange(() => savedPaletteReceiptMessage(state.addSavedColors([state.foregroundColor, state.backgroundColor])));
-  }, [reportPaletteChange]);
-  const copySavedPaletteCssTokens = useCallback(() => {
-    const state = useEditorStore.getState();
-
-    if (state.savedColors.length === 0) {
-      actions?.showToast('Save colors before copying palette CSS tokens.', 'refused');
-      return;
-    }
-
-    void copyTextToClipboard(savedPaletteCssTokensText(state.savedColors))
-      .then(() => actions?.showToast('Copied saved palette CSS tokens', 'success'))
-      .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy saved palette CSS tokens.'), 'error');
-      });
-  }, [actions]);
-  const copySavedPalette = useCallback(() => {
-    const state = useEditorStore.getState();
-
-    if (state.savedColors.length === 0) {
-      actions?.showToast('Save colors before copying the saved palette.', 'refused');
-      return;
-    }
-
-    void copyPaletteToClipboard(state.savedColors)
-      .then((count) => actions?.showToast('Copied ' + count.toString() + ' saved ' + (count === 1 ? 'color' : 'colors'), 'success'))
-      .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy saved palette.'), 'error');
-      });
-  }, [actions]);
-  const pasteSavedPalette = useCallback(() => {
-    void readPaletteFromClipboard()
-      .then((colors) => {
-        actions?.showToast(savedPaletteReceiptMessage(useEditorStore.getState().addSavedColors(colors)), 'success');
-      })
-      .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX/CSS palette.'), 'error');
-      });
-  }, [actions]);
-  const copyRecentColors = useCallback(() => {
-    const state = useEditorStore.getState();
-
-    if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before copying recent colors.', 'refused');
-      return;
-    }
-
-    void copyPaletteToClipboard(state.recentColors)
-      .then((count) => actions?.showToast('Copied ' + count.toString() + ' recent ' + (count === 1 ? 'color' : 'colors'), 'success'))
-      .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy recent colors.'), 'error');
-      });
-  }, [actions]);
-  const copyRecentColorCssTokens = useCallback(() => {
-    const state = useEditorStore.getState();
-
-    if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before copying recent color CSS tokens.', 'refused');
-      return;
-    }
-
-    void copyTextToClipboard(savedPaletteCssTokensText(state.recentColors))
-      .then(() => actions?.showToast('Copied recent color CSS tokens', 'success'))
-      .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy recent color CSS tokens.'), 'error');
-      });
-  }, [actions]);
-  const saveRecentColors = useCallback(() => {
-    const state = useEditorStore.getState();
-
-    if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before saving recent colors.', 'refused');
-      return;
-    }
-
-    reportPaletteChange(() => savedPaletteReceiptMessage(state.addSavedColors(state.recentColors)));
-  }, [actions, reportPaletteChange]);
-  const clearRecentColorsFromMenu = useCallback(() => {
-    const state = useEditorStore.getState();
-
-    if (state.recentColors.length === 0) {
-      actions?.showToast('No recent colors to clear.', 'refused');
-      return;
-    }
-
-    clearRecentColors();
-    actions?.showToast('Cleared recent colors', 'success');
-  }, [actions, clearRecentColors]);
-  const sortSavedPalette = useCallback(() => {
-    const state = useEditorStore.getState();
-
-    if (state.savedColors.length <= 1) {
-      actions?.showToast('Save at least 2 colors before sorting the palette.', 'refused');
-      return;
-    }
-
-    reportPaletteChange(() => {
-      const { retained } = state.sortSavedColorsByHue();
-      return retained.length.toString() + ' retained ' + (retained.length === 1 ? 'color' : 'colors') + ' sorted by hue';
-    });
-  }, [actions, reportPaletteChange]);
-  const undoSavedPaletteChange = useCallback(() => {
-    if (useEditorStore.getState().undoSavedPaletteChange()) {
-      actions?.showToast('Restored the previous saved palette', 'success');
-    }
-  }, [actions]);
+  const {
+    saveContrastPair,
+    copySavedPaletteCssTokens,
+    copySavedPalette,
+    pasteSavedPalette,
+    copyRecentColors,
+    copyRecentColorCssTokens,
+    saveRecentColors,
+    clearRecentColorsFromMenu,
+    sortSavedPalette,
+    undoSavedPaletteChange,
+  } = usePaletteCommands(actions);
   const copyDocumentStatus = useCallback(() => {
     const state = useEditorStore.getState();
 

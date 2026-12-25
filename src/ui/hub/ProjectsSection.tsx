@@ -88,7 +88,7 @@ import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest'
 import { PROJECT_GRID_SIZES } from '@/ui/projects/projectGridViewState';
 import { CLOSED_PROJECTS_COPY, unreadablePhotosRefusal } from '@/ui/projects/unreadable-photos/unreadablePhotosCopy';
 import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
-import { clearPendingDropProjects, dropProjectFolderSource, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropPreviews, type DropProjectRequest } from './hubDropProject';
+import { clearPendingDropProjects, dropProjectFolderSource, getPendingDropProjectCount, joinFolderNotes, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropPreviews, type DropProjectRequest } from './hubDropProject';
 import { dropIngestSources, DROP_STAGING_PROJECT_ID, DROP_PREVIEW_LIMIT, createDropPreviews } from './hubDropPreviews';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { START_SECTION_COPY } from './startSectionCopy';
@@ -951,6 +951,8 @@ export function ProjectsSection() {
         ? { ...current, phase: 'stopping' }
         : current));
     };
+    const folderNotes = drop.folderScan?.notes ?? [];
+    const withNotes = (message: string) => joinFolderNotes(message, folderNotes);
     const toastAction = { label: START_SECTION_COPY.openInTabs, run: openInTabs };
     setDropLanding({
       id: landingId, projectId: null, name: reservation.name, total: drop.files.length, done: 0,
@@ -1027,7 +1029,7 @@ export function ProjectsSection() {
       if (controller.signal.aborted && !summary.storageFull) {
         projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectStoppedEmpty, 'info', toastAction));
       } else {
-        projectImportFeedback(() => actions?.showToast(dropProjectNothingReadNotice(summary), 'error', toastAction));
+        projectImportFeedback(() => actions?.showToast(withNotes(dropProjectNothingReadNotice(summary)), 'error', toastAction));
       }
       return;
     }
@@ -1052,20 +1054,20 @@ export function ProjectsSection() {
     // The person chose tabs during the save itself: the project is complete, so it stays, but they
     // are not taken to it.
     if (switchedToTabs) {
-      projectImportFeedback(() => actions?.showToast(savedNotice, 'success'));
+      projectImportFeedback(() => actions?.showToast(withNotes(savedNotice), 'success'));
       return;
     }
 
     // Every staged photo was saved, so the import's own count is the project's count.
     const scanLimitReached = drop.folderScan?.limitReached ?? false;
-    const partial = added < summary.total || summary.skipped.length > 0 || summary.stopped || scanLimitReached;
+    const partial = added < summary.total || summary.skipped.length > 0 || summary.stopped || scanLimitReached || folderNotes.length > 0;
     let reviewable = false;
     if (partial) {
       const route = drop.folderScan ? 'folder' : 'detail-drop';
       reviewable = publishImportResult(captureImportResult(project.id, route), {
         kind: 'returned', summary, sources,
         ...(dropPreSkipped.length > 0 ? { preSkippedCount: dropPreSkipped.length } : {}),
-        scanLimitReached,
+        scanLimitReached, folderNotes,
       });
     }
     const navigation = useLibraryStore.getState();
@@ -1075,11 +1077,11 @@ export function ProjectsSection() {
     if (getPendingDropProjectCount() > 0 || !stillOnProjects) {
       clearLanding();
       const message = partial ? bulkIngest.ingestSummaryToast(summary, project.name, reviewable) : savedNotice;
-      projectImportFeedback(() => actions?.showToast(message, partial ? 'info' : 'success', toastAction));
+      projectImportFeedback(() => actions?.showToast(withNotes(message), partial ? 'info' : 'success', toastAction));
       return;
     }
     // The project page opens with the summary standing on it (with Open in Tabs), so a toast would say it twice.
-    if (partial && !reviewable) projectImportFeedback(() => actions?.showToast(bulkIngest.ingestSummaryToast(summary), 'info', toastAction));
+    if (partial && !reviewable) projectImportFeedback(() => actions?.showToast(withNotes(bulkIngest.ingestSummaryToast(summary)), 'info', toastAction));
     else if (!partial) projectImportFeedback(() => actions?.showToast(savedNotice, 'success', toastAction));
     setShowPhotos({ projectId: project.id, ids: staged.map(ref => ref.id) });
     navigation.selectHubProject(project.id);

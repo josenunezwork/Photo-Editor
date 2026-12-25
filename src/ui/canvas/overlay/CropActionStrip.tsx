@@ -5,6 +5,7 @@ import { MoreHorizontal } from 'lucide-react';
 
 import type { RectShape } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { lockedCropRatioName, useCropSession } from '@/tools/cropSession';
 import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
 import { BUTTON_CHIP, BUTTON_GHOST, BUTTON_ICON, BUTTON_ICON_TOGGLE, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -311,7 +312,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                   void onAuto().then(result => {
                     if (result === 'unsure') report(cropActionStripCopy.autoUnsure, true);
                     else report(result === 'turned' ? cropActionStripCopy.autoProposed : result === 'level' ? cropActionStripCopy.autoLevel : '');
-                  }).catch(() => report(cropActionStripCopy.autoFailed, true)).finally(() => setAnalysing(false));
+                  }).catch(() => report(pixelFailureReason(cropActionStripCopy.autoFailed, 'other'), true)).finally(() => setAnalysing(false));
                 }} type="button">{cropActionStripCopy.auto}</button>
               </Tooltip>
               <Tooltip content={cropActionStripCopy.drawHint} side="bottom">
