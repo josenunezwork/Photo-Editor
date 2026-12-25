@@ -129,6 +129,11 @@ describe('autoWhiteBalanceGains', () => {
     expect(spread(levelled)).toBeLessThan(4);
   });
 
+  it('leaves the colors of a beige product alone when true grays stand beside it', () => {
+    const histogram = histogramFromPixels(photo([[[214, 190, 160], 900], [[120, 120, 120], 30]]), 256);
+    expect(autoWhiteBalanceGains(histogram)).toEqual({ rr: 1, gg: 1, bb: 1 });
+  });
+
   it('does not turn a brass key on white black', () => {
     const histogram = histogramFromPixels(photo([[[255, 255, 255], 800], [[150, 125, 20], 200]]), 256);
     const { red } = autoColorMap(histogram);

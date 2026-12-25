@@ -19,13 +19,19 @@ const CLUSTER_RADIUS = 0.05;
 /** A smaller share of the photo than this is no evidence. */
 const SMALLEST_SHARE = 0.1;
 
+/** From this far off, a found gray must not stand beside true ones. */
+const PLAIN_CAST = 0.12;
+const TRUE_GRAY_RADIUS = 0.05;
+/** Colored light leaves no gray as it is; more of the photo than this means the found gray is beige paint in white light. */
+const TRUE_GRAY_SHARE = 0.002;
+
 /**
  * Finds the grays by looking for the densest group of like colors that light could have given a gray thing. The plain
  * average of all colors does not do: an orange table would count as orange light, and the correction would turn grays blue.
  */
 export function photoNeutral(pixels: ArrayLike<number>, weights: Uint8Array | null = null): PhotoNeutral {
   const plane = new Float64Array(SIDE * SIDE);
-  let total = 0;
+  let total = 0, trueGray = 0;
   for (let index = 0; index < pixels.length; index += 4) {
     if (pixels[index + 3]! < 128 || (weights && !weights[index / 4])) continue;
     const red = pixels[index]!, green = pixels[index + 1]!, blue = pixels[index + 2]!;
@@ -37,7 +43,9 @@ export function photoNeutral(pixels: ArrayLike<number>, weights: Uint8Array | nu
     // Squared: a pale wall says more about the light than a dark blue door does.
     const weight = light * light;
     total += weight;
-    const x = Math.log(red / green) / CELL + CENTER, y = Math.log(blue / green) / CELL + CENTER;
+    const warmth = Math.log(red / green), coolness = Math.log(blue / green);
+    if (Math.hypot(warmth, coolness) < TRUE_GRAY_RADIUS) trueGray += weight;
+    const x = warmth / CELL + CENTER, y = coolness / CELL + CENTER;
     if (x < 0 || y < 0 || x >= SIDE - 1 || y >= SIDE - 1) continue;
     // Shared between the four nearest cells, which keeps the average color of a group exact.
     const column = Math.floor(x), row = Math.floor(y), right = x - column, down = y - row, at = row * SIDE + column;
@@ -71,5 +79,6 @@ export function photoNeutral(pixels: ArrayLike<number>, weights: Uint8Array | nu
     if (!sum) break;
     bestU = sumU / sum; bestV = sumV / sum; share = sum / total;
   }
+  if (Math.hypot(bestU, bestV) > PLAIN_CAST && trueGray > TRUE_GRAY_SHARE * total) return UNCAST;
   return share < SMALLEST_SHARE ? UNCAST : [Math.exp(bestU), 1, Math.exp(bestV)];
 }
