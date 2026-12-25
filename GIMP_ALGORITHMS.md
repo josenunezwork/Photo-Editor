@@ -1950,8 +1950,9 @@ three evaluations collapse to the identical remap and the op is exactly §7.1.
 
 - **Sampling** is bilinear, from the same `sampleBilinear()` helper every Distort op uses.
 - **Out-of-bounds source coordinates produce transparent black** (`vec4(0)`), not a clamped edge
-  pixel and not a mirrored one. This matches the existing Distort family (`twirl`, `ripple`,
-  `waves`, `pinch`, `lens-distortion`, `polar-coords` all return `vec4(0.0)` outside `0..1` UV), so
+  pixel and not a mirrored one. This matches the existing Distort family (`twirl`, `pinch`,
+  `lens-distortion` and `polar-coords` return `vec4(0.0)` outside `0..1` UV, as do `ripple` and
+  `waves` nodes without the hidden `mirroredFrame: 1`; new ones mirror the picture there), so
   the corners a barrel correction opens up read as transparency the user can crop or `zoom` away.
 - The op is a single fragment pass; it never allocates per pixel on the CPU.
 

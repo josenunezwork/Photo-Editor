@@ -1,14 +1,14 @@
 {
-  "base": "c4a9799df58b454c60af6c8fbf0ec184c745261baee0aa91a95cce5cdd254c3f",
-  "result": "7ba3d64ed50d146da8aa6ef6ed50fcaf665c8cc458bf06a594275ed121aa7691",
+  "base": "7ba3d64ed50d146da8aa6ef6ed50fcaf665c8cc458bf06a594275ed121aa7691",
+  "result": "3b27056f3acc00289a35741e33ad7e5ea71732b6f7247ca066c23855705219e1",
   "declarations": [
     {
-      "lane": "mb-u5-fixmatch",
+      "lane": "mb-u5-fixkernels",
       "files": [
-        "src/lib/pixelOps/filtersWasm.ts"
+        "src/engine/ops/registry.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the Match Color wrapper and its export match_color_rgba are gone; no Look calls them. filters.wasm was rebuilt from the same source without that function. Median, retinex, resize, NLM, Kuwahara, TV, anisotropic, XDoG, bilateral, SLIC, CLAHE, Catmull-Rom, detail-transfer composite and harmonic SOR gave the same bytes with the old and the new file on a smooth and a noisy picture, and inpaintSource.wasm.test.ts proves the patch search against JS bit for bit."
+      "reason": "Ripple, Waves and Comic gain a hidden versioned setting that only a node a person adds now carries, and Oil Paint's Radius may go up to 16 instead of 6. The CPU renderer a method or a prepared photo is drawn with refuses all four operations (cpuAdjustmentOps.ts), and a stored node without the setting, or with a radius up to 6, keeps the older rule bit for bit: the oilPaintAlpha and stylizeAlpha browser tests compare Oil Paint and Comic with the older shader text, and Ripple and Waves only gain one line that is off without the setting. No saved Look, prepared photo or hold comes out differently."
     }
   ]
 }

@@ -18,7 +18,7 @@ const STARTS: Readonly<Partial<Record<AdjustmentOpType, { readonly edges?: Sizes
   'box-blur': { sized: { radiusX: 4, radiusY: 4 } },
   'chromatic-aberration': { sized: { amount: 6 } },
   clouds: { set: { amount: 0.42, scale: 5 } },
-  comic: { edges: { edge: 0.4 }, set: { levels: 8 } },
+  comic: { set: { edge: 1, levels: 6 } },
   'edge-detect': { edges: { amount: 1 } },
   emboss: { set: { elevation: 90 }, sized: { depth: 2.5 } },
   'film-grain': { set: { intensity: 0.2 }, sized: { size: 1 } },

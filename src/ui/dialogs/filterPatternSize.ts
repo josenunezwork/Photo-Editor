@@ -14,8 +14,7 @@ const STARTS: Readonly<Record<string, EditorCommandParameters>> = {
   generateNormalMap: { strength: 3 },
   inkSketch: { epsilon: 0.35, phi: 8 },
   oilPaintImage: { radius: 8 },
-  retinexImage: { alpha: 200, beta: 100, clip: 4 },
-  stippleImage: { density: 0.2, dotRadius: 3, iterations: 5 },
+  stippleImage: { density: 0.12, dotRadius: 1, iterations: 3 },
   superpixelMosaic: { compactness: 40 },
   surfaceBlur: { radius: 6, rangeSigma: 45 },
 };

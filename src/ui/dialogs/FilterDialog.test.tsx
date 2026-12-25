@@ -300,7 +300,7 @@ describe('FilterDialog', () => {
     const onValuesChange = renderDialog('stippleImage', { density: 0.1, iterations: 3, dotRadius: 2, seed: 42 });
     fireEvent.click(screen.getByRole('button', { name: 'Lock seed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(onValuesChange).toHaveBeenLastCalledWith({ density: 0.2, iterations: 5, dotRadius: 3, seed: 42 });
+    expect(onValuesChange).toHaveBeenLastCalledWith({ density: 0.12, iterations: 3, dotRadius: 1, seed: 42 });
   });
 
   it('disables Apply Filter with an inline notice when selection misses a clippable filter layer, while keeping unclipped filters enabled', () => {
