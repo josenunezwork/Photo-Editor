@@ -8,6 +8,7 @@ import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import type { PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
+import { registerShopReadyPort, type ShopReadyCutout } from '@/lib/shell/shopReadyState';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 import { hasPendingRasterCommit, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -146,6 +147,28 @@ export function useBackgroundReplacement({
       return useEditorStore.getState().replaceLayerBackground(source, bridge, selection, color, target);
     } catch { return false; }
   }, [backdropReview, editIsActive]);
+
+  // Make Shop-Ready finds and mends its product the same way; its card asks for both through here.
+  useEffect(() => registerShopReadyPort({
+    editIsActive,
+    find: async () => {
+      let found: ShopReadyCutout | null = null;
+      const { document: source } = useEditorStore.getState();
+      await selectSubject('subject', 'replace', false, {
+        action: BACKGROUND_REPLACEMENT_COPY.continue, backdrop: WHITE,
+        accept: (from, selection, doubt) => { found = { source: from, selection, doubt }; return true; },
+        refused: (doubt) => { if (source) found = { source, selection: null, doubt }; },
+      });
+      return found;
+    },
+    markDirty: () => { dirtyRef.current = true; },
+    mend: ({ accept, action, back, doubt, found, history, mend: mended }) => mend({
+      ...(mended ? { mend: mended } : {}), found, doubt, history, action, back, backdrop: WHITE,
+      accept: (_source, selection, _doubt, next) => { accept(selection, next); return true; },
+    }),
+    notify: showToast,
+    renderer: () => compositorRef.current,
+  }), [compositorRef, dirtyRef, editIsActive, mend, selectSubject, showToast]);
 
   return { backdropReview, closeBackdropReview, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor };
 }

@@ -127,6 +127,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/badges/BadgePanel.tsx',
     'src/ui/badges/makeBadge.ts',
   ],
+  'menu-rare-shop-ready': [
+    'src/lib/layer/shopReadyPlan.ts',
+    'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
+    'src/ui/canvas/shop-ready-lazy/measureShopReady.ts',
+    'src/ui/canvas/shop-ready-lazy/shopReadyCopy.ts',
+    'src/ui/canvas/shop-ready-lazy/shopReadyRun.ts',
+  ],
   // The Add adjustment list shows plain names until they are stored.
   'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
   // The font button shows its font without them.

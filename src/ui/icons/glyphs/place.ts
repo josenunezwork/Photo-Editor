@@ -12,3 +12,5 @@ export const RotateRight = glyph('rotate-right', TURN);
 export const RotateLeft = mirrored('rotate-left', TURN);
 export const FlipHorizontal = glyph('flip-horizontal', 'M8 1.75V3.25M8 6V7.25M8 10V11.25M8 13.75V14.25M10.75 4.25V11.75H14.25Z', 'M6 3.5V12.5H1.25Z');
 export const FlipVertical = glyph('flip-vertical', 'M1.75 8H3.25M6 8H7.25M10 8H11.25M13.75 8H14.25M4.25 10.75H11.75V14.25Z', 'M3.5 6H12.5V1.25Z');
+/** A shop's bag: the photo made ready to sell with. */
+export const ShopReady = glyph('shop-ready', 'M3.25 5.25H12.75L13.75 13.75H2.25ZM5.5 7.75V4.75A2.5 2.5 0 0 1 10.5 4.75V7.75');

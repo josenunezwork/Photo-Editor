@@ -23,6 +23,15 @@ function withoutSelection(document: Document): Document {
 /** Takes a found subject somewhere other than the selection. False when it has said why it cannot. */
 export type ReviewedSubjectReceiver = (source: Document, selection: Selection, doubt: CutoutDoubt | null, mend: CutoutMend | null) => boolean;
 
+/** Where a found subject goes instead of the selection. */
+export interface SubjectNextStep {
+  readonly accept: ReviewedSubjectReceiver;
+  readonly action: string;
+  readonly backdrop: string | null;
+  /** Takes a refusal a person could answer by pointing at the product; without it that is said or opened for mending. */
+  readonly refused?: (doubt: CutoutDoubt) => void;
+}
+
 /** A cut-out open for mending on the photo. Nothing reaches the document before `keep`. */
 export interface SubjectReview {
   readonly mend: CutoutMend;
@@ -259,7 +268,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
   };
   return { ...selection, review,
     async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal?: AbortSignal,
-      onReview?: (review: SubjectReview) => void, next?: { readonly accept: ReviewedSubjectReceiver; readonly action: string; readonly backdrop: string | null }) {
+      onReview?: (review: SubjectReview) => void, next?: SubjectNextStep) {
       const history = SUBJECT_SELECTION_COPY[target], accept = next?.accept;
       const open = (found: Selection | null, doubt: CutoutDoubt | null) => {
         const opened = review({
@@ -280,10 +289,14 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         accept(document, found, doubt, null);
         return 'review';
       };
-      answersRefusals = onReview !== undefined;
+      answersRefusals = onReview !== undefined || next?.refused !== undefined;
       try {
         const result = await selection.select(target, mode, signal, target === 'subject' && (onReview || accept) ? reviewOrPublish : undefined);
         const doubt = answersRefusals && result.status === 'no-op' ? ANSWERED_ON_PHOTO[result.reason] : undefined;
+        if (doubt && next?.refused) {
+          next.refused(doubt);
+          return { status: 'review' as const };
+        }
         return doubt && open(null, doubt) ? { status: 'review' as const } : result;
       } finally { answersRefusals = false; }
     },
