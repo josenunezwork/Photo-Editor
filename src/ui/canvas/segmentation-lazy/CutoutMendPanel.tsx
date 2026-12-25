@@ -29,7 +29,7 @@ import { Slider } from '@/ui/primitives/Slider';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
-import { cutoutDoubtLine } from '../overlay/cutoutDoubtLine';
+import { cutoutDoubtLine } from '@/ui/canvas/overlay/cutoutDoubtLine';
 import { CUTOUT_MEND_COPY as COPY } from './cutoutMendCopy';
 import type { SubjectReview } from './subjectSelectionCanvas';
 
