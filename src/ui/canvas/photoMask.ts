@@ -92,7 +92,7 @@ export function findPhotoMaskTarget(document: Document, subject: Selection, rend
   const found = photoMaskTarget(document, subject, COPY.group, (a, b) => renderer !== null && showSamePicture(renderer, a, b));
   if (found.status === 'ready') {
     const { copiesBelow, document: masked, layer } = found.target;
-    return { ...found.target, frame: photoOnAnother(masked, layer, copiesBelow), edges: edgesOf(masked, layer, subject, renderer) };
+    return { ...found.target, frame: photoOnAnother(masked, layer, copiesBelow, (under) => plainColor(under, renderer) !== null), edges: edgesOf(masked, layer, subject, renderer) };
   }
   refuse(found.status === 'locked' ? COPY.locked(found.name) : COPY.noPhoto, 'refused');
   return null;
@@ -105,23 +105,29 @@ export function findCutOutPhoto(document: Document, renderer: Compositor | null,
   const layer = picked && groundUnder(document, picked, renderer) ? picked : maskedPhotoLayer(document);
   if (!layer) return undefined;
   if (!layerMaskEditLockedReason(document, layer)) {
-    return { layer, document, copiesBelow: [], frame: photoOnAnother(document, layer, [], groundUnder(document, layer, renderer)?.layer), edges: edgesOf(document, layer, null, renderer) };
+    return { layer, document, copiesBelow: [], frame: photoOnAnother(document, layer, [], (under) => plainColor(under, renderer) !== null), edges: edgesOf(document, layer, null, renderer) };
   }
   refuse(COPY.locked(layer.name), 'refused');
   return null;
 }
 
+/** The one color of a plain layer, which hides all that lies under it, or null. */
+function plainColor(layer: Layer, renderer: Compositor | null): string | null {
+  if (layer.type !== 'raster' || !layer.visible || layer.opacity !== 1
+    || layer.hasMask || layer.effects.length > 0 || layer.styles.length > 0 || layer.blendMode !== 'normal') return null;
+  const data = renderer?.readLayerSampleSrgb(layer, 64)?.pixels.data;
+  return !data || data.length < 4 || data[3] !== 255 || data.some((value, at) => Math.abs(value - data[at % 4]!) > 1) ? null : byteRgbaToHex(data, 0);
+}
+
 /** The plain layer right under a cut-out, its one color and whether it lies where a new one would, or null when something else lies there. */
 export function groundUnder(document: Document, cutOut: Layer, renderer: Compositor | null): { layer: Layer; color: string; fills: boolean } | null {
   const { height, layers, width } = document, ground = layers[layers.indexOf(cutOut) - 1];
-  if (!ground || ground.type !== 'raster' || ground.parentId !== cutOut.parentId || !ground.visible || ground.opacity !== 1
-    || ground.hasMask || ground.effects.length > 0 || ground.styles.length > 0 || ground.blendMode !== 'normal') return null;
-  const data = renderer?.readLayerSampleSrgb(ground, 64)?.pixels.data;
-  if (!data || data.length < 4 || data[3] !== 255 || data.some((value, at) => Math.abs(value - data[at % 4]!) > 1)) return null;
+  const color = ground?.parentId === cutOut.parentId ? plainColor(ground, renderer) : null;
+  if (!ground || color === null) return null;
   const { x, y, w, h } = layerDocumentBounds(ground);
-  const photo = photoOnAnother(document, cutOut, [], ground);
+  const photo = photoOnAnother(document, cutOut, [], (under) => under === ground);
   const fills = photo ? frame(ground) === frame(photo) : !ground.rotation && !ground.quad && x <= 0 && y <= 0 && x + w >= width && y + h >= height;
-  return { layer: ground, color: byteRgbaToHex(data, 0), fills };
+  return { layer: ground, color, fills };
 }
 
 /** Whether other pictures lie under a layer, and none of them is the same one: a masked copy blends into its own photo and keeps its edge. */

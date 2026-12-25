@@ -86,15 +86,16 @@ function fillsDocument(document: Document, layer: Layer): boolean {
 
 /**
  * The photo that is cut out, when it lies on another picture: a new background fills its frame then and not the whole
- * picture. Null for a photo with nothing under it, and for one on a plain `ground` that fills the picture already.
+ * picture. Null where nothing is seen under it and its copies, or first a plain canvas that fills the picture.
  */
-export function photoOnAnother(document: Document, cutOut: Layer, copiesBelow: readonly string[], ground?: Layer): Layer | null {
-  const { layers } = document, inside = (layer: Layer) => lineage(document, layer).includes(cutOut);
+export function photoOnAnother(document: Document, cutOut: Layer, copiesBelow: readonly string[], isPlain: (layer: Layer) => boolean): Layer | null {
+  const { layers } = document;
   // The layers of one photo lie in a group, retouches over the photo itself.
-  const photo = cutOut.type === 'group' ? layers.find((layer) => layer.type === 'raster' && inside(layer)) : cutOut;
-  if (!photo || fillsDocument(document, photo) || (ground && fillsDocument(document, ground))) return null;
-  return layers.slice(0, layers.indexOf(cutOut)).some((layer) => layer.type === 'raster' && layer !== ground && !inside(layer) && !copiesBelow.includes(layer.id)
-    && layerHasVisibleAncestry(document, layer) && (!isPicture(layer) || layerHasPaint(layer))) ? photo : null;
+  const photo = cutOut.type === 'group' ? layers.find((layer) => layer.type === 'raster' && lineage(document, layer).includes(cutOut)) : cutOut;
+  if (!photo || fillsDocument(document, photo)) return null;
+  const under = layers.slice(0, layers.indexOf(cutOut)).reverse().find((layer) => layer.type === 'raster' && !copiesBelow.includes(layer.id)
+    && layerHasVisibleAncestry(document, layer) && (!isPicture(layer) || layerHasPaint(layer)));
+  return under && !(fillsDocument(document, under) && isPlain(under)) ? photo : null;
 }
 
 /** The picture layer a person takes for the photo: the topmost one seen that fills the document, else the topmost one seen. */
