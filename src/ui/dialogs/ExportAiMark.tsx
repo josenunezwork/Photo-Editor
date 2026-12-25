@@ -1,12 +1,21 @@
 import { useStore } from 'zustand';
 
-import { aiMarkChoice, chooseAiMark } from '@/lib/export/aiMark';
 import type { ExportFormat } from '@/lib/export/exportFormats';
 import { formatCarriesAiMark } from '@/lib/export/metadata';
+import { aiMadeInExport, aiMarkChoice, chooseAiMark } from '@/lib/layer/aiMark';
+import type { Document } from '@/model/Document';
 import type { AiMade } from '@/model/Layer';
+import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { Switch } from '@/ui/primitives';
 
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
+
+/** What the picture says about AI, and what of it goes into the file: of the chosen scope, and of a preset, which takes the whole photo. */
+export function useExportAiMark(document: Document | undefined, scope: ExportScope) {
+  const on = useStore(aiMarkChoice, (choice) => choice.on);
+  const aiMade = document && aiMadeInExport(document, scope);
+  return { aiMade, inFile: on ? aiMade : undefined, inPreset: on && document ? aiMadeInExport(document) : undefined };
+}
 
 /** One quiet line, only for a picture an image model painted on. */
 export function ExportAiMark({ aiMade, disabled, format }: { aiMade: AiMade; disabled: boolean; format: ExportFormat }) {

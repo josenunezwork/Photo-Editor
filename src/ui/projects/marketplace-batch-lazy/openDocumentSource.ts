@@ -1,4 +1,4 @@
-import { exportAiMark } from '@/lib/export/aiMark';
+import { exportAiMark } from '@/lib/layer/aiMark';
 import type { Document } from '@/model/Document';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { COPY } from './marketplaceBatchCopy';

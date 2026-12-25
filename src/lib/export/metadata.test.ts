@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { chooseAiMark, exportAiMark } from '@/lib/layer/aiMark';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 
-import { chooseAiMark, exportAiMark } from './aiMark';
 import {
   embedJpegExportMetadata,
   embedJpegPixelDensity,

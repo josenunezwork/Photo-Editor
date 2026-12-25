@@ -204,7 +204,7 @@ describe('layerProgramKeep', () => {
     const size = { width: 16, height: 16 };
     const place = { section: 'pre' as const, roi: { x: 2, y: 2, width: 4, height: 4 } };
     const execution = (order: readonly string[]) => makeExecution({
-      traces: order.map(layerId => ({ layerId, section: 'pre' })) as LayerProgramExecutionResult['traces'],
+      traces: order.map(layerId => ({ layerId, section: 'pre' })) as unknown as LayerProgramExecutionResult['traces'],
       retainedPatches: [{ ...place, layerId: 'painted', sourceSize: size, workingSource: null, detail: 'none',
         patch: { width: 4, height: 4, data: makeSolidRgba(4, 4, [200, 10, 10]) }, alpha: new Uint8Array(16).fill(255), band: new Uint8Array(16) }],
       retainedAdjustments: [{ ...place, layerId: 'look', name: 'Look', node: { type: 'exposure', params: { exposure: 0.3 } },

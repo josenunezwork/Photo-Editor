@@ -23,8 +23,8 @@ import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } fro
 import { createId, createRasterLayer, layerSourceSize, normalizeLayerTextStyles, type AiMade, type Layer } from '@/model/Layer';
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { formatBytes } from '@/lib/document/documentStats';
-import { exportAiMark } from '@/lib/export/aiMark';
 import { aiMadeIn } from '@/lib/layer/aiMade';
+import { exportAiMark } from '@/lib/layer/aiMark';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';

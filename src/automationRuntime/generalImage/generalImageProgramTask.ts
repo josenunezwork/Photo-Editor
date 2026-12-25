@@ -8,6 +8,7 @@ import { classifyPatchFeasibility, countPatchFeasibility } from '@/lib/automatio
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
 import { noteAiMadePixels } from '@/lib/automation/generalImage/aiMadePixels';
+import { generativeLayerIds, modelPaintedLayerIds, noteModelPainted } from './modelPaintedLayers';
 import {
   coverReviewChangesWithRemainder, GENERAL_IMAGE_REVIEW_DIFFERENCE_GAIN, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
   type ReviewCropPair, type UncoveredChange,
@@ -57,7 +58,7 @@ import {
   withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
 import { deriveProgramChecks, normRectToPixelRect, pixelRectToNormRect, REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
-import { describeConcreteFixForDoubt, FALLBACK_TRACE_PREFIX, repairLayerProgramDraft } from '@/lib/automation/generalImage/layerProgramRepair';
+import { describeConcreteFixForDoubt, repairLayerProgramDraft } from '@/lib/automation/generalImage/layerProgramRepair';
 import { PAID_SURGICAL_TRACE_PREFIX } from '@/lib/automation/generalImage/surgicalRepair';
 import type {
   CandidateRankerFn,
@@ -248,8 +249,6 @@ export interface GeneralImageProgramSession {
   paidPatchCache?: PaidPatchCache;
   /** Removal layers that already used their one paid call this session (see LayerProgramFlowInput.spentPaidRemovals). */
   spentPaidRemovals?: Set<string>;
-  /** Sources, as JSON, that a trained image model painted for this session (`onModelPainted`): `cache` keeps their patches. */
-  modelPainted?: Set<string>;
   feasibilityHold?: FeasibilityApproval;
   feasibilityOverride?: FeasibilityApproval;
   feasibilityCounts?: { reached: number; classP: number; classE: number; classH: number };
@@ -844,24 +843,6 @@ export function pasteBackLockMask(
   const pixels = encodeGeneralImagePixels(mask.width, mask.height, rgba);
   if (!pixels) throw new Error('Could not encode the paste-back mask.');
   return { asset: { ...mask, ...pixels }, rgba };
-}
-
-function generativeLayerIds(program: LayerProgram): Set<string> {
-  return new Set([...program.pre, ...program.post]
-    .filter(layer => layer.kind === 'patch' && 'generative' in layer.source)
-    .map(layer => layer.id));
-}
-
-/**
- * The patches of a draft that a trained image model painted: the paid ones, and those of a Source in `painted`. A small
- * repair inside a layer keeps no Source of its own, so it counts once `painted` holds any.
- */
-function aiMadeLayerIdsOf(
-  program: LayerProgram, patches: LayerProgramExecutionResult['retainedPatches'], paid: ReadonlySet<string>, painted: ReadonlySet<string> = new Set(),
-): ReadonlySet<string> {
-  const made = new Set([...paid, ...[...program.pre, ...program.post]
-    .filter(layer => layer.kind === 'patch' && painted.has(JSON.stringify(layer.source))).map(layer => layer.id)]);
-  return new Set(patches.map(patch => patch.layerId).filter(id => made.has(id) || (painted.size > 0 && id.startsWith(FALLBACK_TRACE_PREFIX))));
 }
 
 /**
@@ -1841,7 +1822,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.set({ workerSourceOutcomes: Object.freeze([...(ports.view().workerSourceOutcomes ?? []), Object.freeze({ ...outcome, summary: outcome.summary.slice(0, 300) })]
           .slice(-WORKER_SOURCE_OUTCOME_LIMIT)) });
       },
-      onModelPainted: painted => { (activeSession.modelPainted ??= new Set()).add(JSON.stringify(painted)); },
+      onModelPainted: painted => { noteModelPainted(activeSession.cache, painted); },
       dispatchGenerativeSource,
     });
 
@@ -2205,7 +2186,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         const zone = paidRemovalZone(layer.source);
         if (zone) paidZones.set(layer.id, zone);
       }
-      const aiMadeLayerIds = aiMadeLayerIdsOf(prog, execution.retainedPatches, paidLayerIds, activeSession.modelPainted);
+      const aiMadeLayerIds = modelPaintedLayerIds(activeSession.cache, prog, execution.retainedPatches, paidLayerIds);
       if (aiMadeLayerIds.size > 0) noteAiMadePixels(pixels);
       const issuedFrameKeep = canIssueLayerProgramKeep
         ? issueLayerProgramFrameKeep({

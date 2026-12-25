@@ -1,7 +1,7 @@
+import type { AiMade } from '@/lib/aiMadeType';
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { Document } from '@/model/Document';
-import type { AiMade } from '@/model/Layer';
 
 import type { ExportMetadata } from './metadata';
 import type { ExportMetadataPolicy } from './exportFlowSettings';

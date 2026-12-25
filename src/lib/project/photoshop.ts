@@ -27,8 +27,8 @@ import {
   checkedRgba8BufferByteLength,
   validateProjectDimension,
 } from '@/lib/dimensions';
-import { exportAiMark } from '@/lib/export/aiMark';
 import { exportMetadataXmp, fileMetadata } from '@/lib/export/metadata';
+import { exportAiMark } from '@/lib/layer/aiMark';
 import { errorMessage } from '@/lib/platform/errors';
 import {
   MAX_EMBEDDED_ICC_PROFILE_BYTES,

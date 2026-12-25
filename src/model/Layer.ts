@@ -1,3 +1,4 @@
+import type { AiMade } from '@/lib/aiMadeType';
 import type { MaskProperties } from '@/lib/layer/maskProperties';
 import { isEmbeddedSourceId } from './EmbeddedSource';
 import { isRecord } from '@/lib/guards';
@@ -1219,8 +1220,7 @@ export function normalizeSmartObject(value: unknown): SmartObjectContent | undef
   return isEmbeddedSourceId(record.originalSourceId) ? { ...content, originalSourceId: record.originalSourceId } : content;
 }
 
-/** How much of a picture an image model painted: `all` of it, or a `part` beside or under pixels of the photo. */
-export type AiMade = 'all' | 'part';
+export type { AiMade };
 
 export interface Layer {
   id: string;
@@ -1242,7 +1242,7 @@ export interface Layer {
   quad?: LayerQuad;
   /** Present only when a raster was created from a user-supplied file. */
   sourceProvenance?: RasterSourceProvenance;
-  /** Present when these pixels came from an image model; an exported file then says so. See `lib/export/aiMark.ts`. */
+  /** Present when these pixels came from an image model; an exported file then says so. See `lib/layer/aiMark.ts`. */
   aiMade?: AiMade;
   hasMask: boolean;
   maskEnabled: boolean;

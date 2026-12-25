@@ -39,7 +39,7 @@ keys, `data-` attributes and chunk names keep their older words, because changin
 | Recent files | The names of files opened before; no pictures (`recentFiles.ts`) | `src/lib/recent/` | a bare "recent" |
 | Export encoder | Turns finished pixels into the bytes of one format (`exportEncoders.ts`); `exportFormats.ts` lists the formats | `src/lib/export/` | encode, encoding |
 | Export size presets | Saved sets of sizes for an export (`exportSizePresets.ts`) | `src/lib/export/`, `src/ui/dialogs/` | workspace |
-| AI mark | The entry in a file that says an image model painted the picture or a part of it. A layer remembers it (`aiMade`), `aiMark.ts` holds the switch, `metadata.ts` writes it | `src/lib/export/`, `src/model/` | watermark, AI label |
+| AI mark | The entry in a file that says an image model painted the picture or a part of it. A layer remembers it (`aiMade`), `aiMark.ts` holds the switch, `metadata.ts` writes it | `src/lib/layer/`, `src/lib/export/` | watermark, AI label |
 
 ## Projects and Ask
 

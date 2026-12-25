@@ -1,4 +1,4 @@
-import { pngWithAiMark } from '@/lib/export/aiMark';
+import { pngWithAiMark } from '@/lib/layer/aiMark';
 import { photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';

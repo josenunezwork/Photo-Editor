@@ -1,6 +1,6 @@
+import type { AiMade } from '@/lib/aiMadeType';
 import { checkedRgba16BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import type { AiMade } from '@/model/Layer';
 
 import type { PixelBuffer16 } from './exportFormats';
 import type { ExportMetadata } from './metadata';

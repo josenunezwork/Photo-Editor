@@ -676,6 +676,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     return issued.sourceKey;
   };
   const layersForPlan = (
+    target: Document,
     plan: GeneralImageCompositionPlan,
     source: GeneralImageAsset,
     region: GeneralImageRegionResource,
@@ -688,7 +689,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     const cutout = (name: string, transform?: Readonly<{ x: number; y: number; scale: number; rotation: number }>): CompositionLayer => {
       const layer = createRasterLayer({
         name: sanitizeFileName(name.trim() || 'Object cutout'), width: source.width, height: source.height,
-        hasMask: true, ...(transform ? {
+        hasMask: true, aiMade: aiMadeIn(target), ...(transform ? {
           offset: { x: transform.x, y: transform.y },
           rotation: transform.rotation,
           sourceSize: { w: source.width, h: source.height },
@@ -2528,7 +2529,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         }
         if (!generalImageSignalIsLive(signal)) return null;
         if (resolvedCanonicalRegionKey === null && resolvedWholePhotoScope === null) return null;
-        const layers = layersForPlan(stagedPlan, stagedSource, region, protectionMask);
+        const layers = layersForPlan(target, stagedPlan, stagedSource, region, protectionMask);
         if (!layers || !generalImageSignalIsLive(signal)) return null;
         if (stagedPlan.kind === 'text-behind-subject' && layers[0]?.pixels) {
           const refusal = textVisibility(layers[0].pixels, suppliedPixels, region, protectionMask);

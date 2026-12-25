@@ -1,6 +1,6 @@
+import type { AiMade } from '@/lib/aiMadeType';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import { concatenateBytes as concatenate } from '@/lib/bytes';
-import type { AiMade } from '@/model/Layer';
 import type { ExportFormat } from './exportFormats';
 import { normalizeImageDpi, pixelsPerMeterFromDpi } from './resolution';
 

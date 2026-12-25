@@ -45,6 +45,6 @@ export function exportAiMark(document: Document, scope?: 'active-layer' | 'docum
 export async function pngWithAiMark(png: Blob, document: Document): Promise<Blob> {
   const aiMade = exportAiMark(document);
   if (!aiMade) return png;
-  const { embedPngExportMetadata, fileMetadata } = await import('./metadata');
+  const { embedPngExportMetadata, fileMetadata } = await import('@/lib/export/metadata');
   return new Blob([embedPngExportMetadata(new Uint8Array(await png.arrayBuffer()), fileMetadata(undefined, aiMade)) as BlobPart], { type: png.type });
 }
