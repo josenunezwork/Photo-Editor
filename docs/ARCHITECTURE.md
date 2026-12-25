@@ -1118,6 +1118,7 @@ in **Automation Architecture** because they are separately lazy review surfaces.
 - `src/ui/panels/FontBrowser.tsx` + `src/lib/shell/fontCatalog.ts`: curated stacks plus an explicit, permission-gated Local Font Access
   flow. Numeric Weight and Width controls map onto variable-font `wght`/`wdth` behavior where the browser font supports it.
 - `src/ui/panels/`: layers, properties, history, color, scopes, and navigator panels.
+- `src/ui/badges/`: the Badges sheet and the group with a shape and a text it makes; `src/lib/badge/` holds the drawn designs, their words by region, colors and the calmest corner.
 - `src/ui/primitives/`: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
 - `src/ui/icons/`: the hand-drawn icons that replace a library drawing, one module per loading tier (`startupIcons.ts` is the only one start-up may import).
 

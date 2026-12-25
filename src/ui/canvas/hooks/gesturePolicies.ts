@@ -181,7 +181,7 @@ export function healLayerRefusal(document: EditorDocument, layer: Layer | null):
 export function canvasDraftOf(live: CanvasInteraction): CanvasDraft | null {
   if (!live) return null;
   switch (live.type) {
-    case 'pen': return { kind: live.type, label: 'Pen anchor', points: live.anchors };
+    case 'pen': return { kind: live.type, label: 'Pen anchor', points: live.continues ? live.anchors.slice(live.continues.startCount - 1) : live.anchors };
     case 'magneticLasso': return { kind: live.type, label: 'Lasso point', points: live.anchors };
     case 'lasso': return live.mode === 'polygon'
       ? { kind: live.mode, label: 'Lasso point', points: live.points }

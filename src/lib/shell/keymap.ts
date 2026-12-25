@@ -30,6 +30,7 @@ import {
   commandChordSurvivesBoundary,
   documentHistoryShortcut,
   editorKeymapAllowedInHub,
+  historyChordSurvivesPopover,
   isCommandPaletteShortcut,
   isDocumentNavigationBoundary,
   isGridNavigationBoundary,
@@ -179,7 +180,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       }
 
       if (
-        (isStandardEditableTarget(event.target) && !commandChordSurvivesBoundary(event)
+        (isStandardEditableTarget(event.target) && !commandChordSurvivesBoundary(event) && !historyChordSurvivesPopover(event)
           && !(event.code === 'Backslash' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
             && store.activeEditTarget?.kind === 'mask' && isGridNavigationBoundary(event.target)))
         || event.repeat && event.code === 'Space'

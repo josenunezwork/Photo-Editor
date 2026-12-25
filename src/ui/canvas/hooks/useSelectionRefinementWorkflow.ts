@@ -29,6 +29,8 @@ interface Claim {
   askSurface: string;
   askPanels: boolean;
 }
+/** What was last applied with each adjustment: opening it again and pressing Enter repeats it. */
+const appliedRadii: Partial<Record<RefinementKind, number>> = {};
 let nextVisitId = 0;
 
 export interface SelectionRefinementView {
@@ -248,7 +250,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const state = useEditorStore.getState(), claim = committedPresentation(canvas) ? capture(state) : null;
     const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]') ?? globalThis.document.activeElement;
     const visit: Visit = {
-      view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { ...REFINEMENT_START_RADII }, preview: null, previewBusy: true, applied: false, mode: 'overlay',
+      view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { ...REFINEMENT_START_RADII, ...appliedRadii }, preview: null, previewBusy: true, applied: false, mode: 'overlay',
         ...facts(state), ready: !!claim, message: claim ? null : COPY.refused },
       claim, canvas: new WeakRef(canvas), opener: trigger instanceof HTMLElement && trigger !== globalThis.document.body
         && trigger !== globalThis.document.documentElement ? new WeakRef(trigger) : null,
@@ -377,6 +379,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const committed = confirmed ? facts(after) : null;
     visit.claim = confirmed ? capture(after) : null;
     watch(visit);
+    if (confirmed) appliedRadii[kind] = radius;
     // Keep displaying the committed mask until the person stages another adjustment.
     publish(visit, { ...visit.view, ...committed, decision: {}, preview: committed?.source ?? null,
       previewBusy: !confirmed, applied: confirmed, ready: !!visit.claim,

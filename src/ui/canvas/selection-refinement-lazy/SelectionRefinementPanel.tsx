@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 
 import { Select } from '@/ui/primitives/Select';
 import { Slider } from '@/ui/primitives/Slider';
@@ -10,7 +10,7 @@ import { SelectionRefinementPreview } from './SelectionRefinementPreview';
 import { EdgeRefinementArea } from './EdgeRefinementArea';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
-import { SELECTION_REFINEMENT_COPY as COPY } from '@/ui/canvas/selectionRefinementCopy';
+import { refinementApplyOutcomeText, SELECTION_REFINEMENT_COPY as COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { refinementApplyBlockedReason } from '@/ui/canvas/selectionRefinementControlsCopy';
 import { BUTTON_SEGMENT } from '@/ui/primitives/buttonStyles';
 
@@ -44,6 +44,10 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
     radiusInputRef.current?.blur();
     workflow.apply(view.token, view.decision);
   };
+  // Applied is done: the new outline says so. It stays only to tell of a change that did not finish cleanly.
+  const isDone = view.applied && view.message === refinementApplyOutcomeText(view.kind, currentRadius, 'published');
+  const { close } = workflow;
+  useEffect(() => { if (isDone) close(view.token); }, [close, isDone, view.token]);
   const saveReason = view.ready && !view.bounds ? COPY.saveEmpty : null;
   const previewFailed = !view.previewBusy && !view.preview && view.ready;
   // The workflow reports a failed preview as its message too; the line below already says it.

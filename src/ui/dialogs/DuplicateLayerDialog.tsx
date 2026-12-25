@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { Copy, TriangleAlert } from 'lucide-react';
+import { Copy } from 'lucide-react';
 
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { DialogButtons, Dialog } from '@/ui/primitives';
@@ -62,7 +62,6 @@ function OwnedDuplicateLayerReview({ workflow }: { workflow: LayerDuplicateWorkf
   const canRefresh = review.phase === 'retired' || outcome?.kind === 'unchanged';
   const action = ready ? 'duplicate' : review.phase === 'pending' ? 'pending'
     : canRefresh ? 'review' : outcome?.kind === 'published' ? 'done' : 'close';
-  const hasClipping = Boolean(admission.document.deref()?.layers.some((layer) => layer.clipToBelow));
   const hasStatus = published || Boolean(message) || Boolean(outcome?.kind === 'unchanged' && outcome.warning) || Boolean(review.refreshIssue);
 
   return (
@@ -87,13 +86,6 @@ function OwnedDuplicateLayerReview({ workflow }: { workflow: LayerDuplicateWorkf
           readOnly={!ready}
           value={review.name}
         />
-        {/* A consequence, so it stays in view: the copy's position can change clipping. */}
-        {hasClipping ? (
-          <div className="flex items-start gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">
-            <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
-            <span className="min-w-0 flex-1">{COPY.placement}</span>
-          </div>
-        ) : null}
         {scope ? (
           <DialogDetails summary={COPY.inspect}>
             <div className="rounded-floating bg-control-fill">

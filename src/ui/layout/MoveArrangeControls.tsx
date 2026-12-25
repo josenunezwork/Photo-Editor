@@ -33,7 +33,7 @@ const ALIGN_KINDS = ['left', 'horizontal-center', 'right', 'top', 'vertical-cent
 const DISTRIBUTE_KINDS = ['distribute-horizontal', 'distribute-vertical'] as const;
 const REFERENCE_ICONS = { canvas: Frame, selection: BoxSelect, layers: Layers } satisfies Record<LayerArrangeReference, LucideIcon>;
 
-function useSelectedUnits() {
+export function useSelectedUnits() {
   const document = useDocumentExceptEffectPreview();
   const selectedIds = useEditorStore((state) => state.selectedLayerIds);
   const units = useMemo(() => (document ? arrangeUnits(document, selectedIds) : []), [document, selectedIds]);
