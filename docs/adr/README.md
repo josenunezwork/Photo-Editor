@@ -443,3 +443,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2118 | [Draft ADR: the Mac app opens recent files by name, reads the clipboard on request and shares](2118-draft-adr-the-mac-app-opens-recent-files-by-name-reads-the.md) |
 | 2119 | [A person arranges the Pro panels, and the column plans their heights](2119-a-person-arranges-the-pro-panels-and-the-column-plans-their.md) |
 | 2120 | [Draft ADR — A style's pictures are as large as what the style covers](2120-draft-adr-a-style-s-pictures-are-as-large-as-what-the-style.md) |
+| 2121 | [Draft ADR: an outline is checked against the photo before it is released](2121-draft-adr-an-outline-is-checked-against-the-photo-before-it.md) |
