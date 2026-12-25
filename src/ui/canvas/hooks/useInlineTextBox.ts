@@ -9,6 +9,7 @@ import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
 import { dropCanvasDrag } from '@/lib/shell/canvasDraftUndo';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
+import { carryReadableInk } from '@/lib/text/readableInk';
 import { readableTextOf, sameReadableText, type ReadableText } from '@/lib/text/readableText';
 import { textBoxGrownToWords } from '@/lib/text/textBoxGrowth';
 import { TEXT_EDGE_SHARE, textInStyle, textStylePatchForPhoto, type PhotoForTextStyle, type TextInStyle } from '@/lib/text/textStyleOnPhoto';
@@ -23,7 +24,6 @@ import { useEditorStore, type TextSpliceCommitRequest, type TextSpliceCommitStat
 import type { CanvasActions, InlineTextPreview, InlineTextStyleScope } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { textLayerGoneMessage } from '@/ui/canvas/textEditCopy';
-import { carryReadableInk } from '@/ui/panels/useReadableText';
 
 import type { InlineTextEditState } from './interactionTypes';
 import type { useWordsInShape } from './useWordsInShape';
