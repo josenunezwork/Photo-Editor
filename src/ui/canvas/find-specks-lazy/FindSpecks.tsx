@@ -139,6 +139,10 @@ function FindSpecksOverlay({
       const pixels = compositor && await readLayer(compositor, layer, controller.signal);
       if (controller.signal.aborted) return;
       if (!compositor || !pixels) { setPhase({ kind: 'stopped', reason: COPY.unreadable }); return; }
+      // "No specks found" on an empty work layer would pass for an answer about the photo under it.
+      let clear = true;
+      for (let k = 3; clear && k < pixels.length; k += 4) clear = pixels[k] === 0;
+      if (clear) { setPhase({ kind: 'stopped', reason: COPY.empty }); return; }
       const { w: width, h: height } = layerSourceSize(layer);
       const search = await searchForSpecks(width, height, pixels.buffer, controller.signal);
       if (!search) return;
