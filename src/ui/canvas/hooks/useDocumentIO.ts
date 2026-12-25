@@ -42,6 +42,7 @@ import {
   type RecoveryCheckpointWitness,
 } from '@/lib/platform/lazySessionRecovery';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { openFileAgain } from '@/lib/platform/openedFilesAgain';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy, type RecoveryHoldReason } from '@/lib/platform/recoveryHold';
 import { beginOpening, OpeningCancelled } from '@/lib/platform/openingWait';
@@ -4436,7 +4437,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const handle = asset?.handle ?? recentLibraryHandle(entry, projects);
     // A desktop folder photo has no handle: it is read from its folder grant.
     const source = handle ? { kind: 'handle' as const, handle } : recentLibraryLink(entry, projects);
-    if (!source) return openFilePicker();
+    if (!source) {
+      // The Mac app reads a file Finder gave it again by itself.
+      if (!await openFileAgain(entry.name)) await openFilePicker();
+      return;
+    }
     try {
       const { readLinkedFileToOpen } = await import('@/lib/library/linkedFileToOpen');
       const read = await readLinkedFileToOpen(source, entry.name);

@@ -38,6 +38,12 @@ const CLOSE_PHOTO = 'editor.file.close-document';
 const PHOTO_KEYS: ReadonlyMap<string, string> = new Map([
   ['editor.window.next-photo', 'Control+Tab'], ['editor.window.previous-photo', 'Control+Shift+Tab'],
 ]);
+/** This file's own row, after the page's New: only main may read the clipboard. */
+const NEW_FROM_CLIPBOARD: DesktopMenuCommand = { id: 'shell.new-from-clipboard', label: 'New from Clipboard', enabled: true };
+const NEW_CANVAS = 'editor.file.new';
+const OPEN = 'editor.file.open';
+/** The page's row for its whole list of recent work. Inside a submenu it stands apart from the photos above it. */
+const ALL_RECENT = 'editor.file.open-recent';
 const editRowId = (row: EditRow) => `text.${row.action}`;
 /** Before the page has spoken every editing row works on whatever has the keyboard, as in any Mac app. */
 const TEXT_ONLY: DesktopEditing = { typing: true, marked: false, on: [] };
@@ -50,6 +56,10 @@ export interface AppMenuActions {
   readonly choose: (id: string) => void;
   /** The system's own editing, on whatever has the keyboard in the page. */
   readonly editText: (action: TextAction) => void;
+  /** Opens what was copied, a picture or files, as new photos. */
+  readonly newFromClipboard: () => void;
+  /** The rows macOS shows on a long press or right click of the Dock icon. */
+  readonly showInDock?: (rows: MenuItemConstructorOptions[]) => void;
   readonly isPackaged: boolean;
   readonly runBatch?: () => void;
 }
@@ -59,6 +69,7 @@ const words = (label: string): string => label.replaceAll('&', '&&');
 const accelerator = (shortcut: string): string => shortcut.replace(/\+\+$/u, '+Plus').replace('Cmd', 'Command');
 
 function commandItem(row: DesktopMenuCommand, actions: AppMenuActions): MenuItemConstructorOptions {
+  if (row === NEW_FROM_CLIPBOARD) return { id: row.id, label: row.label, click: () => actions.newFromClipboard() };
   const photoKey = PHOTO_KEYS.get(row.id);
   const key = photoKey ?? (row.shortcut === undefined ? undefined : accelerator(row.shortcut));
   return {
@@ -112,13 +123,30 @@ function menuItems(rows: Rows, actions: AppMenuActions): MenuItemConstructorOpti
     if (row?.id === CLOSE_PHOTO) continue;
     if (row === null) {
       if (top.length > 0 && top.at(-1)!.type !== 'separator') top.push({ type: 'separator' });
-    } else inside(row.folder?.split(' › ') ?? []).push(commandItem(row, actions));
+    } else {
+      const items = inside(row.folder?.split(' › ') ?? []);
+      if (row.id === ALL_RECENT && row.folder !== undefined && items.length > 0) items.push({ type: 'separator' });
+      items.push(commandItem(row, actions));
+    }
   }
   return top;
 }
 
+function withClipboardRow(rows: Rows): Rows {
+  const after = rows.findIndex(row => row?.id === NEW_CANVAS) + 1;
+  return [...rows.slice(0, after), NEW_FROM_CLIPBOARD, ...rows.slice(after)];
+}
+
+/** New from Clipboard, Open… and the recent work of the File menu. macOS adds the window and Quit. */
+function dockRows(file: Rows, actions: AppMenuActions): MenuItemConstructorOptions[] {
+  const open = file.find(row => row?.id === OPEN);
+  const all = file.find(row => row?.id === ALL_RECENT);
+  const recent = all?.folder === undefined ? [] : file.filter(row => row !== null && row.folder === all.folder && row !== all);
+  return menuItems([...recent.map(row => ({ ...row!, folder: undefined })), null, NEW_FROM_CLIPBOARD, ...(open ? [{ ...open, shortcut: undefined }] : [])], actions);
+}
+
 /** The app menu with Settings… (Cmd+,), the editor's menus around the system's own items, and Window and Help last. */
-function appMenuTemplate(menus: ReadonlyMap<DesktopMenu, Rows>, editing: () => DesktopEditing, actions: AppMenuActions): MenuItemConstructorOptions[] {
+function appMenuTemplate(menus: ReadonlyMap<DesktopMenu, Rows>, editing: () => DesktopEditing, fullScreen: boolean, actions: AppMenuActions): MenuItemConstructorOptions[] {
   const rows = (menu: DesktopMenu) => menuItems(menus.get(menu) ?? [], actions);
   const withRule = (items: MenuItemConstructorOptions[]) => (items.length === 0 ? [] : [...items, { type: 'separator' as const }]);
   const { runBatch } = actions;
@@ -132,14 +160,14 @@ function appMenuTemplate(menus: ReadonlyMap<DesktopMenu, Rows>, editing: () => D
   const editRows = EDIT_ROWS.map((row): MenuItemConstructorOptions => (row === null ? { type: 'separator' } : editItem(row, editing, actions)));
   const photoEditRows = rows('Edit');
   const template: Record<DesktopMenu, MenuItemConstructorOptions> = {
-    File: { label: 'File', submenu: [...withRule(rows('File')), ...closeItems(menus.get('File')?.find(row => row?.id === CLOSE_PHOTO) ?? undefined, actions)] },
+    File: { label: 'File', submenu: [...withRule(menuItems(withClipboardRow(menus.get('File') ?? []), actions)), ...closeItems(menus.get('File')?.find(row => row?.id === CLOSE_PHOTO) ?? undefined, actions)] },
     Edit: { label: 'Edit', submenu: [...editRows, ...(photoEditRows.length > 0 ? [{ type: 'separator' as const }, ...photoEditRows] : [])] },
     Image: { label: 'Image', submenu: rows('Image') },
     Layer: { label: 'Layer', submenu: rows('Layer') },
     Select: { label: 'Select', submenu: rows('Select') },
     Filter: { label: 'Filter', submenu: rows('Filter') },
     // Not Electron's `viewMenu` role: its zoom items take Cmd+= / Cmd+- / Cmd+0, which belong to the canvas.
-    View: { label: 'View', submenu: [...withRule(rows('View')), { role: 'togglefullscreen' }, ...developer] },
+    View: { label: 'View', submenu: [...withRule(rows('View')), { role: 'togglefullscreen', label: fullScreen ? 'Exit Full Screen' : 'Enter Full Screen' }, ...developer] },
     Window: {
       role: 'window',
       submenu: [
@@ -180,6 +208,8 @@ export interface AppMenu {
   /** False, and nothing changes, when the menus together would hold too many rows. */
   show(request: DesktopMenuRequest): boolean;
   setEditing(editing: DesktopEditing): void;
+  /** The window filled the screen or came back, which one row of View names. */
+  setFullScreen(on: boolean): void;
   /** Whether the page's rows on show still have this command, switched on. A menu left open outlives the page that filled it. */
   offers(id: string): boolean;
   /** The page is gone: back to the system's own items at once. */
@@ -200,14 +230,23 @@ export function createAppMenu(
 ): AppMenu {
   const menus = new Map<DesktopMenu, Rows>();
   let editing = TEXT_ONLY;
+  let fullScreen = false;
   let shown = null as Menu | null;
   let shownLayout = '';
   let nextDrawAt = 0;
   let nextFieldDrawAt = 0;
   let timer = undefined as ReturnType<typeof setTimeout> | undefined;
 
+  let shownInDock = '';
+  const drawDock = () => {
+    const rows = dockRows(menus.get('File') ?? [], actions);
+    const wanted = JSON.stringify(rows);
+    if (wanted === shownInDock) return;
+    shownInDock = wanted;
+    actions.showInDock?.(rows);
+  };
   const build = () => {
-    shown = electronMenu.buildFromTemplate(appMenuTemplate(menus, () => editing, actions));
+    shown = electronMenu.buildFromTemplate(appMenuTemplate(menus, () => editing, fullScreen, actions));
     // While a menu is open Electron waits for it to close before it swaps the bar.
     electronMenu.setApplicationMenu(shown);
   };
@@ -228,6 +267,7 @@ export function createAppMenu(
       for (const row of editRows) set(editRowId(row), editRowOn(row, editing));
     }
     shownLayout = layout;
+    drawDock();
     const ended = now();
     nextDrawAt = ended + Math.max(REDRAW_APART_MS, (ended - started) * REDRAW_SHARE);
   };
@@ -256,6 +296,7 @@ export function createAppMenu(
         nextFieldDrawAt = nextDrawAt;
       } else drawSoon();
     },
+    setFullScreen: (on) => { if (on !== fullScreen) { fullScreen = on; build(); } },
     offers: id => editing.on.some(on => on === id) || [...menus.values()].some(rows => rows.some(row => row?.id === id && row.enabled)),
     clear: () => {
       if (menus.size === 0 && editing === TEXT_ONLY) return;

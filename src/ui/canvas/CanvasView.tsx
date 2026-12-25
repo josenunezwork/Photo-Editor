@@ -7867,6 +7867,7 @@ export function CanvasView() {
       openGeneralImageCollectionIndividualSource,
       openGeneralImageCollectionRevisionSource,
       openFileList,
+      openRecentEntry,
       openFolderPicker,
       openDocumentInTab,
       duplicateDocumentTab,
