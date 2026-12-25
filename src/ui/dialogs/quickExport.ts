@@ -49,16 +49,18 @@ async function repeatLastExport(actions: CanvasActions, openSettings: () => void
   const policy = (kind: 'error' | 'success') => ({ ...operationNotificationPolicy(document.id, kind, operation), replaceKey });
   const controller = new AbortController();
   let progressShown = false;
+  let tried = 0;
+  let refused: string | null = null;
   const showProgress = () => {
     progressShown = true;
-    actions.showToast(set ? set.progress(sent) : QUICK_EXPORT_COPY.preparing, 'info', {
+    actions.showToast(set ? set.progress(tried) : QUICK_EXPORT_COPY.preparing, 'info', {
       label: QUICK_EXPORT_COPY.cancel, run: () => controller.abort(),
     }, undefined, { ...operationNotificationPolicy(document.id, 'info'), replaceKey });
   };
   const timer = window.setTimeout(showProgress, 500);
   try {
     for (const file of files) {
-      if (progressShown && sent > 0) showProgress();
+      if (progressShown && tried > 0) showProgress();
       const result = await actions.exportCompositeWithMetadata({
         fileName: file.fileName,
         maxBytes: preset.maxBytes, format: file.format, quality: file.quality, background: file.background,
@@ -74,6 +76,12 @@ async function repeatLastExport(actions: CanvasActions, openSettings: () => void
         ...(set ? { outcomeShown: true as const } : {}),
       });
       if (result.status !== 'download-requested') {
+        if (set?.refused(result.reason) && !controller.signal.aborted) {
+          // One file over the limit does not keep back the others.
+          refused ??= `${result.fileName}: ${result.reason!}`;
+          tried += 1;
+          continue;
+        }
         const reason = controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : result.reason ?? QUICK_EXPORT_COPY.failed;
         const room = !controller.signal.aborted && result.storageFull ? { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage }
           // Over the largest file size: Export opens with the same settings and finds the quality that fits this photo.
@@ -82,8 +90,10 @@ async function repeatLastExport(actions: CanvasActions, openSettings: () => void
         return;
       }
       sent += 1;
+      tried += 1;
     }
-    if (set) actions.showToast(set.outcome(total), 'success', undefined, undefined, policy('success'));
+    if (set && refused !== null) actions.showToast(set.outcome(sent, refused), 'error', { label: QUICK_EXPORT_COPY.openSettings, run: openSettings }, undefined, policy('error'));
+    else if (set) actions.showToast(set.outcome(total), 'success', undefined, undefined, policy('success'));
   } catch {
     if (controller.signal.aborted) actions.showToast(QUICK_EXPORT_COPY.canceled, 'info', undefined, undefined, { ...operationNotificationPolicy(document.id, 'info'), replaceKey });
     else actions.showToast(QUICK_EXPORT_COPY.failed, 'error', undefined, undefined, policy('error'));

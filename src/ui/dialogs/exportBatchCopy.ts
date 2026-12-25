@@ -65,7 +65,7 @@ export const isExportRefusalReason = (reason: string | undefined): boolean => re
 /**
  * What the alert strip says when files did not export: what happened, what is safe, one action.
  * One file is named; several are counted. `stalled` says the encoder stopped responding. `refusal`: the export's own
- * check turned the only file down, and its sentence says why and what to change.
+ * check turned a file down, and its sentence says why and what to change; `fileName` is that file.
  */
 export function exportBatchFailureMessage(
   failed: number,
@@ -79,6 +79,7 @@ export function exportBatchFailureMessage(
   const what = stalled ? 'stopped responding while exporting.' : 'could not be exported.';
   if (total <= 1) return (fileName ?? 'The photo') + ' ' + what + ' Your photo is unchanged. Try again.';
   const others = saved > 0 ? ' The other ' + saved.toString() + ' ' + (saved === 1 ? 'was' : 'were') + ' sent to Downloads.' : '';
+  if (refusal) return (failed > 1 ? failed.toString() + ' of ' + countNoun(total, 'file') + ' could not be exported. ' : '') + (fileName ?? 'One file') + ': ' + refusal + others;
   return failed.toString() + ' of ' + countNoun(total, 'photo') + ' ' + what + others + ' Your photos are unchanged. Try again.';
 }
 

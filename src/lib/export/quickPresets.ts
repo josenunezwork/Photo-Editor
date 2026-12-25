@@ -32,6 +32,8 @@ export interface QuickExportPreset {
   fileName?: string;
   sourceName?: string;
   maxBytes?: number;
+  /** The quality before `maxBytes` lowered it for that one photo; `quality` is the lowered one. */
+  wantedQuality?: number;
   /** Last used only: every file, the first included, when there were several. Records from before have none. */
   files?: readonly QuickExportFile[];
 }
@@ -106,12 +108,14 @@ function parsePreset(value: unknown): QuickExportPreset | null {
   if (value.sourceName !== undefined && (typeof value.sourceName !== 'string' || value.sourceName.length > 512)) return null;
   if (value.maxBytes !== undefined && (typeof value.maxBytes !== 'number' || !Number.isSafeInteger(value.maxBytes) || value.maxBytes < 1)) return null;
   const files = parseFiles(value.files);
-  return { ...(files ? { files } : {}), ...(value.fileName ? { fileName: value.fileName as string } : {}),
+  const { wantedQuality } = value, quality = value.quality as number;
+  return { ...(files ? { files } : {}),
+    ...(typeof wantedQuality === 'number' && wantedQuality > quality && wantedQuality <= 1 ? { wantedQuality } : {}), ...(value.fileName ? { fileName: value.fileName as string } : {}),
     ...(value.sourceName ? { sourceName: value.sourceName as string } : {}),
     ...(value.maxBytes !== undefined ? { maxBytes: value.maxBytes as number } : {}),
     ...(value.scope ? { scope: value.scope as QuickExportPreset['scope'] } : {}),
     ...(value.scopedScale !== undefined ? { scopedScale: value.scopedScale as number } : {}),
-    ...(value.bitDepth ? { bitDepth: value.bitDepth as 8 | 16 } : {}), id: value.id, name: value.name, format: value.format as ExportFormat, quality: value.quality as number,
+    ...(value.bitDepth ? { bitDepth: value.bitDepth as 8 | 16 } : {}), id: value.id, name: value.name, format: value.format as ExportFormat, quality,
     background: value.background as ExportBackground, metadataPolicy: value.metadataPolicy as ExportMetadataPolicy, size };
 }
 function read(key: string): unknown {

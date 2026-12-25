@@ -20,6 +20,8 @@ type SelectStubProps = {
 // The workspace owns the available formats/presets and their callback wiring.
 // Stand in for Radix Select's portal with the same value/options contract so
 // these tests exercise ExportDialog rather than floating-layer mechanics.
+// No picture is decoded here; the note itself is what these cases read.
+vi.mock('./useWhiteEdge', () => ({ useWhiteEdge: () => true }));
 vi.mock('@/ui/primitives', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/ui/primitives')>();
 

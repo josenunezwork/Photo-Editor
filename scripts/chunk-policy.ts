@@ -1226,6 +1226,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/useExportChoiceSizes.ts',
   'src/ui/dialogs/exportSizeFit.ts',
   'src/ui/dialogs/lastExportFiles.ts',
+  'src/ui/dialogs/useWhiteEdge.ts',
   'src/ui/dialogs/useExportSizeFit.ts',
   'src/ui/dialogs/exportChoiceFile.ts',
   'src/ui/dialogs/useExportPreviewDetail.ts',

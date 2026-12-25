@@ -3,7 +3,7 @@ import { exportTargetFileName } from '@/lib/export/exportSizePresets';
 import {
   quickExportSizeForTarget, saveLastExportPreset, type QuickExportFile, type QuickExportPreset, type QuickExportSize,
 } from '@/lib/export/quickPresets';
-import { exportBatchEncodingLabel, exportBatchOutcomeMessage } from './exportBatchCopy';
+import { exportBatchEncodingLabel, exportBatchOutcomeMessage, isExportRefusalReason } from './exportBatchCopy';
 import type { ExportFileDescriptor } from './exportFormatSetModel';
 import type { ExportRunRecord } from './exportWorkspaceModel';
 
@@ -16,7 +16,8 @@ function sizeOf(target: ExportFileDescriptor, scope: ExportRunRecord['scope'], a
 }
 
 /** Remembers a run as Last used with all its files, whichever of them were sent first or again; files left out are not repeated. */
-export function rememberExportRun(run: ExportRunRecord, documentName: string | undefined, replacementEpoch: number, askedScale?: number): void {
+export function rememberExportRun(run: ExportRunRecord, documentName: string | undefined, replacementEpoch: number,
+  { askedScale, wantedQuality }: { askedScale?: number; wantedQuality?: number }): void {
   const targets = run.targets.filter((_, index) => run.files[index]?.decision !== 'omit');
   const first = targets[0];
   if (!first || run.completed === 0) return;
@@ -29,7 +30,7 @@ export function rememberExportRun(run: ExportRunRecord, documentName: string | u
   const metadata = targets.find((target) => target.metadata)?.metadata;
   saveLastExportPreset({
     ...main, id: 'last-used', name: 'Last used', metadataPolicy: first.metadataPolicy ?? 'strip-location',
-    fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes,
+    fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes, wantedQuality,
     scope: run.scope, bitDepth: first.bitDepth, ...(files.length > 1 ? { files } : {}),
   }, run.documentId !== null && metadata ? { documentId: run.documentId, replacementEpoch, values: metadata } : undefined);
 }
@@ -54,7 +55,7 @@ export function repeatedExportSizes(files: readonly RepeatedFile[]): RepeatedFil
 /** Quick Export of several files; null when only one is left. No file takes a name already exported. */
 export function planRepeatedExport(
   preset: QuickExportPreset, scaleOf: (preset: QuickExportPreset) => number, name: string, taken: ReadonlyMap<string, string>,
-): { files: (RepeatedFile & { fileName: string })[]; progress: (sent: number) => string; outcome: (sent: number, reason?: string) => string } | null {
+): { files: (RepeatedFile & { fileName: string })[]; progress: (tried: number) => string; refused: (reason: string | undefined) => boolean; outcome: (sent: number, reason?: string) => string } | null {
   const files = repeatedExportFiles(preset, scaleOf);
   if (files.length < 2) return null;
   const sizes = repeatedExportSizes(files).length;
@@ -62,7 +63,8 @@ export function planRepeatedExport(
   const free = freeExportName(name, (value) => named(value).map(({ fileName }) => ({ fileName, width: 0, height: 0 })), taken);
   return {
     files: named(free),
-    progress: (sent) => exportBatchEncodingLabel(sent, files.length),
+    progress: (tried) => exportBatchEncodingLabel(tried, files.length),
+    refused: isExportRefusalReason,
     outcome: (sent, reason) => exportBatchOutcomeMessage(sent, files.length, reason),
   };
 }
