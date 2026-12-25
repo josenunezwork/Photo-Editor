@@ -160,7 +160,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // The font button shows its font without them.
   'menu-rare-fonts': ['src/lib/shell/fontCatalogList.ts', 'src/lib/shell/fontShelf.ts', 'src/ui/panels/FontList.tsx', 'src/ui/panels/adjust/textPreviewFrame.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
-  'menu-rare-words-in-shape': ['src/state/badgeCopies.ts', 'src/state/photoUnderWords.ts', 'src/state/textInShape.ts'],
+  'menu-rare-words-in-shape': ['src/state/badgeCopies.ts', 'src/state/labelGround.ts', 'src/state/photoUnderWords.ts', 'src/state/textInShape.ts'],
   'menu-rare-command-words': [
     'src/lib/command/commandAliases.ts',
     'src/lib/command/commandPalette.ts',
