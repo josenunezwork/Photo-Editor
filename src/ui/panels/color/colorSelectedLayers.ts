@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from 'react';
 
+import { colorContrastRatio, inkThatReadsOn } from '@/lib/color/colorContrast';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
 import { partialTextRange, wholeTextStyle } from '@/lib/text/textRunFormatting';
 import { pathFillPaints } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import type { Layer, TextContent } from '@/model/Layer';
+import { shapeWithWords } from '@/model/shapeWithWords';
 import { cloneVectorContent } from '@/model/VectorContent';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { canColor, layersASwatchColors } from '@/state/swatchLayers';
@@ -55,21 +57,51 @@ function layerInColor(layer: Layer, color: string): Layer {
   return { ...layer, vector };
 }
 
+/** The color of a badge's words once its shape takes `color`: inside a ring they wear the ring's, and on a ground they stay readable. */
+function inkWith(color: string, shape: Layer, ink: string): string {
+  const drawn = shape.vector!.shapes[0]!;
+  if (drawn.fill.enabled && pathFillPaints(drawn.path)) return colorContrastRatio(color, ink) >= 2 ? ink : inkThatReadsOn(color);
+  return ink.toLowerCase() === drawn.stroke.color.toLowerCase() ? color : ink;
+}
+
+/** What changes when `layers` take `color`. The words of a badge chosen as a whole go with its shape. */
+function inColor(document: Document, layers: readonly Layer[], color: string): ReadonlyMap<string, Layer> {
+  const { selectedLayerIds } = useEditorStore.getState();
+  const colored = new Map<string, Layer>();
+  const put = (layer: Layer, wanted: string) => {
+    const next = layerInColor(layer, wanted);
+    if (JSON.stringify([layer.text, layer.vector]) !== JSON.stringify([next.text, next.vector])) colored.set(layer.id, next);
+  };
+  for (const layer of layers) {
+    put(layer, color);
+    const whole = layer.vector && (layer.parentId === document.activeLayerId || selectedLayerIds.includes(layer.parentId ?? '')) ? shapeWithWords(document, layer) : null;
+    // Words in several colors were colored one by one.
+    if (whole?.text.text && !whole.text.text.runs && !layers.includes(whole.text) && canColor(document, whole.text)) put(whole.text, inkWith(color, layer, whole.text.text.color));
+  }
+  return colored;
+}
+
 function commitColor(document: Document, layers: readonly Layer[], color: string, actions: TextActions): void {
-  const colored = new Map(layers.flatMap(layer => {
-    const next = layerInColor(layer, color);
-    return JSON.stringify([layer.text, layer.vector]) === JSON.stringify([next.text, next.vector]) ? [] : [[layer.id, next] as const];
-  }));
+  const colored = inColor(document, layers, color);
   const store = useEditorStore.getState();
   if (colored.size > 1) {
     if (!recolorTogether(HISTORY, document, colored)) actions?.showToast('Could not color these layers. They are unchanged.', 'error');
     return;
   }
-  for (const { id, text } of layers) {
-    const vector = colored.get(id)?.vector;
+  for (const [id, { text, vector }] of colored) {
+    const own = document.layers.find((layer) => layer.id === id)?.text;
     if (vector) store.updateVectorContent(id, vector, HISTORY);
-    else if (text && colored.has(id)) store.setTextContent(id, wholeTextStyle(text, { color }));
+    else if (own && text) store.setTextContent(id, wholeTextStyle(own, { color: text.color }));
   }
+}
+
+/** The badge in group `groupId` in another color, as one step. False when there is no memory for it. */
+export function colorBadge(groupId: string, color: string): boolean {
+  const { document } = useEditorStore.getState();
+  const shape = document?.layers.find(({ parentId, vector }) => vector && parentId === groupId);
+  if (!document || !shape) return true;
+  const colored = inColor(document, [shape], color);
+  return colored.size === 0 || recolorTogether(HISTORY, document, colored);
 }
 
 /** The letters marked in the Properties panel's content field, which keeps them marked while a swatch is pressed. */

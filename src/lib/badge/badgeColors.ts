@@ -1,11 +1,9 @@
 import { hexToRgba } from '@/lib/color/color';
-import { colorContrastRatio } from '@/lib/color/colorContrast';
+import { colorContrastRatio, inkThatReadsOn } from '@/lib/color/colorContrast';
 
 /** A badge's two colors: what it is filled with, and the words on it. */
 export interface BadgeColors { readonly fill: string; readonly ink: string }
 
-const NEAR_BLACK = '#161616';
-const WHITE = '#ffffff';
 /** Small text needs this much (WCAG AA). */
 const READABLE = 4.5;
 
@@ -20,8 +18,7 @@ function apart(a: string, b: string): number {
 
 /** Words that read on `fill`: `wished` when it does, else white or near black. */
 function inkOn(fill: string, wished: string | undefined): string {
-  if (wished && colorContrastRatio(fill, wished) >= READABLE) return wished;
-  return colorContrastRatio(fill, WHITE) >= 3.6 ? WHITE : NEAR_BLACK;
+  return wished && colorContrastRatio(fill, wished) >= READABLE ? wished : inkThatReadsOn(fill);
 }
 
 /**

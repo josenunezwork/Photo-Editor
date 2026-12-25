@@ -56,6 +56,9 @@ export function colorContrastRatio(foregroundHex: string, backgroundHex: string)
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+/** White or near black, whichever reads on `ground`. */
+export const inkThatReadsOn = (ground: string): string => (colorContrastRatio(ground, '#ffffff') >= 3.6 ? '#ffffff' : '#161616');
+
 export function colorContrastRating(ratio: number): ColorContrastRating {
   if (ratio >= 7) {
     return 'AAA';
