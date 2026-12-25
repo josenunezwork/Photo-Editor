@@ -77,6 +77,7 @@ export const toolOptionsBarCopy = {
       fillColor: 'Edit vector fill color',
       fillOff: 'Disable vector fill',
       fillOn: 'Enable vector fill',
+      heads: 'Edit arrowheads',
       strokeColor: 'Edit vector stroke color',
       strokeOff: 'Disable vector stroke',
       strokeOn: 'Enable vector stroke',
@@ -266,6 +267,7 @@ export const toolOptionsBarCopy = {
   quickSelectSizeTooltip: 'Diameter of the selection brush, in pixels',
   /** Stands where the color swatches would be, so the refusal is on screen before the drag. */
   shapeNeedsPaint: 'Needs Fill or Stroke',
+  cornerRadiusLabel: 'Rectangle corner radius',
   shapeCornerRadiusTooltip: 'Corner radius in pixels, up to half the shape’s shorter side',
   vectorStrokeWidthTooltip: 'Stroke width in pixels, centered on the path',
   brushTipsHeading: 'Brush tips',

@@ -176,14 +176,21 @@ const MOVES = {
   'past the edge of the photo': ['photo', 40, 0],
   'on a small layer': ['small', 9, 7],
   'from a small layer past the edge': ['small', 45, 0],
+  'on a masked small layer, softly selected': ['small', 9, 7, 'masked'],
+  'from a masked small layer past the edge, softly selected': ['small', 45, 0, 'masked'],
 } as const;
 
-it.each(Object.entries(MOVES))('selected pixels moved %s: a refused drop puts them back, a made one is undone whole', async (_name, [id, dx, dy]) => {
+it.each(Object.entries(MOVES))('selected pixels moved %s: a refused drop puts them back, a made one is undone whole', async (_name, [id, dx, dy, masked]) => {
   const result = await run<{ wrong: string[]; refused: number }>(`
     const size = { photo: 64, small: 24 }['${id}'], at = { photo: 0, small: 10 }['${id}'], wrong = [];
-    const layer = layers.createRasterLayer({ id: '${id}', name: 'L', width: size, height: size, offset: { x: at, y: at } });
+    const hasMask = ${masked === 'masked'};
+    const layer = { ...layers.createRasterLayer({ id: '${id}', name: 'L', width: size, height: size, offset: { x: at, y: at } }), hasMask };
     r.uploadPixelsToLayer('${id}', size, size, Uint8Array.from({ length: size * size * 4 }, (_, i) => i % 4 === 3 ? 255 : (i * 7) % 251));
-    const inside = Float32Array.from({ length: 4096 }, (_, i) => i % 64 >= at + 2 && i % 64 < at + size - 6 && i >= 64 * (at + 2) && i < 64 * (at + size - 4) ? 1 : 0);
+    if (hasMask) {
+      r.createMask(layer, 1);
+      r.uploadMaskDataTopDown(layer.id, size, size, Float32Array.from({ length: size * size }, (_, i) => (i % 5) / 4));
+    }
+    const inside = Float32Array.from({ length: 4096 }, (_, i) => i % 64 >= at + 2 && i % 64 < at + size - 6 && i >= 64 * (at + 2) && i < 64 * (at + size - 4) ? (hasMask && i % 3 === 0 ? 0.5 : 1) : 0);
     S().setDocument({ ...docs.createDocument({ id: 'm', name: 'M', width: 64, height: 64, activeLayerId: '${id}', layers: [layer] }),
       selection: selections.createSelectionFromMask(64, 64, inside) });
     S().clearHistory();
@@ -199,22 +206,42 @@ it.each(Object.entries(MOVES))('selected pixels moved %s: a refused drop puts th
     if (after === before || state() !== before) wrong.push('an ordinary move');
     const textures = held();
     let refused = 0;
-    for (let k = 1; k < 60; k += 1) {
+    // The card has room again after one refusal, or none from there on. The second drag starts from the copy the first one kept.
+    for (const [lasting, second] of [[false, false], [true, false], [false, true], [true, true]]) for (let k = 1; k < 60; k += 1) {
+      const at = [k, lasting ? 'lasting' : 'once', second ? 'second drag' : 'first drag'].join(' ');
+      if (second) drag();
+      const from = state(), depth = steps().length;
       useEditorStore.setState({ historyMemoryWarning: null });
-      refuse('allocation', k, drag);
+      refuse('allocation', k, drag, lasting);
       const { count } = card;
-      if (steps().length === 0) {
+      if (steps().length === depth) {
         refused += 1;
-        if (state() !== before) wrong.push(k + ': refused, but changed');
-        if (!S().historyMemoryWarning) wrong.push(k + ': refused without a word');
+        if (state() !== from) wrong.push(at + ': refused, but changed');
+        if (!S().historyMemoryWarning) wrong.push(at + ': refused without a word');
       } else {
-        if (state() !== after) wrong.push(k + ': made in part');
+        if (!second && state() !== after) wrong.push(at + ': made in part');
         S().undo('press');
-        if (state() !== before) wrong.push(k + ': Undo lost pixels');
+        if (state() !== from) wrong.push(at + ': Undo lost pixels');
       }
+      if (second) S().undo('press');
+      if (state() !== before) wrong.push(at + ': the first place is lost');
       moves.endMovedSelectionRun();
-      if (held() > textures) { wrong.push(k + ': ' + (held() - textures) + ' textures never let go'); break; }
+      if (held() > textures) { wrong.push(at + ': ' + (held() - textures) + ' textures never let go'); break; }
       if (count < k) break;
+    }
+    // Undo and Redo of the drop, each refused in turn, then pressed again.
+    drag();
+    for (const [press, back, to] of [['undo', 'redo', before], ['redo', 'undo', after]]) for (let k = 1; k < 20; k += 1) {
+      const depth = steps().length, from = state();
+      refuse('allocation', k, () => S()[press]('press'));
+      const { count } = card;
+      if (steps().length === depth) {
+        if (state() !== from) wrong.push(press + ' ' + k + ': refused, but changed');
+        S()[press]('press');
+      }
+      if (state() !== to) { wrong.push(press + ' ' + k + ': not what History says'); break; }
+      if (count < k) break;
+      S()[back]('press');
     }
     return { wrong, refused };`);
   expect(result.wrong).toEqual([]);

@@ -77,6 +77,9 @@ export type VectorStrokeAlign = 'center' | 'inside' | 'outside';
 export type VectorStrokeCap = 'butt' | 'round' | 'square';
 export type VectorStrokeJoin = 'miter' | 'round' | 'bevel';
 
+/** Which ends of an open path carry an arrowhead. A head is drawn from the stroke itself (`lineHeads.ts`). */
+export type VectorLineHeads = 'start' | 'end' | 'both';
+
 /** Absolute source-space px, the same units as `VectorStroke.width`. */
 export interface VectorStrokeDash {
   /** 1..16 entries, each finite and `>= 0`, at least one `> 0`. */
@@ -103,6 +106,8 @@ export interface VectorStroke {
   /** `>= 1`; only consulted for `join: 'miter'`. */
   miterLimit?: number;
   dash?: VectorStrokeDash;
+  /** Absent means a plain line. A build from before this field opens the file without the heads and saves it without them. */
+  heads?: VectorLineHeads;
 }
 
 export const VECTOR_STROKE_DEFAULT_ALIGN: VectorStrokeAlign = 'center';
@@ -553,6 +558,14 @@ function parseStroke(value: unknown): VectorStroke | null {
     stroke.dash = dash;
   }
 
+  if (value.heads !== undefined && value.heads !== null) {
+    if (value.heads !== 'start' && value.heads !== 'end' && value.heads !== 'both') {
+      return null;
+    }
+
+    stroke.heads = value.heads;
+  }
+
   return stroke;
 }
 
@@ -586,7 +599,7 @@ function parseShape(value: unknown): VectorShape | null {
  * document is a real editing state, it simply rasterizes to nothing.
  *
  * DT6b's additive optional style fields (`fill.gradient`, `stroke.align`/`cap`/
- * `join`/`miterLimit`/`dash`) follow the same all-or-nothing rule: present and
+ * `join`/`miterLimit`/`dash`) and `stroke.heads` follow the same all-or-nothing rule: present and
  * malformed refuses the whole content, absent means the pre-DT6b default, which
  * is byte-identical rendering for every archive written before them.
  */

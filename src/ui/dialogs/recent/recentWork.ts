@@ -10,7 +10,9 @@ import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { RecoveryCopy } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 
 interface WorkBase { readonly id: string; readonly name: string; readonly at: number }
-export interface RecentFileWork extends WorkBase { readonly kind: 'file'; readonly entry: RecentFileEntry; readonly under?: RecentUnder }
+export interface RecentFileWork extends WorkBase { readonly kind: 'file'; readonly entry: RecentFileEntry; readonly under?: RecentUnder;
+  /** The one open tab made from a file of this name. */
+  readonly tab?: DocumentTabSummary }
 export interface RecentPhotoWork extends WorkBase { readonly kind: 'photo'; readonly project: LibraryProject; readonly ref: LibraryDocumentRef; readonly under?: RecentUnder }
 /** A project nobody has opened a photo of yet: just imported, or worked on as a whole. */
 export interface RecentProjectWork extends WorkBase { readonly kind: 'project'; readonly project: LibraryProject }
@@ -27,6 +29,12 @@ const PHOTOS_PER_PROJECT = 6;
 /** An opened file names its document after itself without the extension. */
 const sameName = (fileName: string, title: string) => fileName === title
   || fileName.replace(/\.[^.]+$/u, '').trim().toLowerCase() === title.trim().toLowerCase();
+
+/** A saved state, rather than the untouched file the work began with. */
+export const isSavedUnder = (under: RecentUnder): boolean => under.kind === 'photo' || (under.kind === 'file' && under.entry.kind === 'project');
+
+/** What the state under a piece of work is itself called. */
+export const recentUnderName = (under: RecentUnder): string => (under.kind === 'original' ? linkedFileName(under.ref) ?? under.ref.title : under.name);
 
 function linkedFileName(ref: LibraryDocumentRef): string | undefined {
   if (ref.source.kind === 'handle') return ref.source.handle.name;
@@ -74,6 +82,12 @@ function unsavedTab(work: RecentFileWork, photos: readonly RecentPhotoWork[], ta
   return edited.length === 1 ? edited[0] : undefined;
 }
 
+function openedTab({ entry }: RecentFileWork, tabs: readonly DocumentTabSummary[]): DocumentTabSummary | undefined {
+  const origin = entry.kind === 'project' ? 'project' : 'opened-file';
+  const opened = entry.kind === 'export' ? [] : tabs.filter(tab => tab.kind === 'document' && tab.origin?.kind === origin && tab.origin.name === entry.name);
+  return opened.length === 1 ? opened[0] : undefined;
+}
+
 /** Every piece of work, unsaved work first and then the newest. */
 export function recentWork(
   entries: readonly RecentFileEntry[],
@@ -109,7 +123,10 @@ export function recentWork(
     if (made && !originals.has(made.id)) originals.set(made.id, work);
     else files.push(work);
   }
-  files = files.map(work => withUnder(work, originals.get(work.id)));
+  files = files.map((work) => {
+    const tab = openedTab(work, tabs);
+    return withUnder(tab ? { ...work, tab } : work, originals.get(work.id));
+  });
   photos = photos.map(photo => withUnder(photo, originals.get(photo.id)
     ?? (photo.ref.originalHandle || photo.ref.originalFolder ? { kind: 'original', ref: photo.ref } : undefined)));
 
@@ -133,4 +150,16 @@ export function recentWork(
   }
   const saved = [...photos, ...files, ...untouched].filter(work => !covered.has(work.id)).sort((a, b) => b.at - a.at);
   return [...unsaved, ...saved].slice(0, RECENT_WORK_LIMIT);
+}
+
+/** The works whose own name, original, project or kind holds the words typed. */
+export function filterRecentWork(works: readonly RecentWork[], query: string): readonly RecentWork[] {
+  const words = query.trim().toLowerCase();
+  if (!words) return works;
+  return works.filter((work) => {
+    const under = work.kind === 'project' ? undefined : work.under;
+    const kind = work.kind === 'file' ? work.entry.kind : work.kind === 'photo' ? 'image' : work.kind;
+    return [work.name, under ? recentUnderName(under) : '', work.kind === 'photo' ? work.project.name : ''].some(name => name.toLowerCase().includes(words))
+      || kind.startsWith(words);
+  });
 }

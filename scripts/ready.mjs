@@ -60,8 +60,8 @@ export function mergeState(root, base, fix) {
     if (fix && main.status === 0) {
       writeFileSync(join(root, file), main.output);
       git(root, 'add', '--', file);
-      found.fixed.push(`${file}: took the copy of ${base}; the landing writes it again.`);
-    } else found.stops.push(`${file}: merge conflict. Fix: node scripts/ready.mjs --fix takes the copy of ${base}; the landing writes it again.`);
+      found.fixed.push(`${file}: took the copy of ${base}.`);
+    } else found.stops.push(`${file}: merge conflict. Fix: node scripts/ready.mjs --fix takes the copy of ${base}.`);
   }
   for (const file of unmerged.filter(file => !LANDING_PINS.has(file))) found.stops.push(`${file}: merge conflict. Fix: resolve it, then git add ${file}`);
   if (unmerged.length || tryGit(root, 'rev-parse', '-q', '--verify', 'MERGE_HEAD').status === 0) {
@@ -77,8 +77,18 @@ export function mergeState(root, base, fix) {
     found.stops.push(`${file}: will conflict with ${base}. Fix: git merge ${base}, resolve it, commit`);
   }
   if (!found.stops.length) {
-    found.notes.push(`${behind} commit${behind === 1 ? '' : 's'} behind ${base}; it merges cleanly${conflicts.length ? ' (only the pin files the landing writes again differ)' : ''}, so the landing can do it. The checks here read the branch as it is.`);
+    found.notes.push(`${behind} commit${behind === 1 ? '' : 's'} behind ${base}; it merges cleanly${conflicts.length ? ' (only the pin files differ, and those take its copy)' : ''}, so the landing can do it. The checks here read the branch as it is.`);
   }
+  return found;
+}
+
+/** The list of editor files outside `src/`, which `npm run pins` refuses when it is wrong. @param {string} root */
+async function editorSourceList(root) {
+  const found = nothing();
+  if (!existsSync(join(root, 'scripts/featureProjects/workingSet/editor-source.json'))) return found;
+  // Loads TypeScript.
+  const { checkEditorSourceList } = await import('./refresh-pins.mjs');
+  found.stops.push(...checkEditorSourceList(root));
   return found;
 }
 
@@ -284,6 +294,7 @@ export async function checkReady({ root, base = 'origin/main', fix = false, run 
   const changed = changedFiles(root, base);
   add(await folderListingTests(root, fix));
   add(await changedText(root, changed));
+  add(await editorSourceList(root));
   const records = edgeRecords(root);
   const shrink = fix && everyRecordHasItsFile(root, records);
   const [look, long, boundary, ...statics] = await Promise.all([

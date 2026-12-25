@@ -4,7 +4,6 @@ value src/ui/dialogs/ProjectSaveDetailsDialog.tsx -> src/ui/projects/projectColl
 value src/ui/dialogs/ProjectSaveDetailsDialog.tsx -> src/ui/projects/projectDocumentLinkState.ts
 value src/ui/dialogs/ProjectSaveDetailsDialog.tsx -> src/ui/projects/projectLinkedCopy.ts
 value src/ui/dialogs/ProjectSaveDetailsDialog.tsx -> src/ui/projects/saveLinkedProjectDocument.ts
-value src/ui/dialogs/RecentFilesDialog.tsx -> src/ui/hub/recentFileKindIcon.ts
 value src/ui/dialogs/info/DocumentInfoDialog.tsx -> src/ui/projects/projectCollectionSaveStatus.ts
 value src/ui/dialogs/info/DocumentInfoDialog.tsx -> src/ui/projects/projectDocumentLinkState.ts
 value src/ui/dialogs/info/photoInfoModel.ts -> src/ui/projects/browserModel.ts

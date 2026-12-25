@@ -11,7 +11,7 @@ import { projectContainsOnlyPhotos } from '@/ui/projects/detailModel';
 import { TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { projectItemCount } from '@/ui/projects/projectDetailCopy';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
-import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
+import { RECENT_WORK_COPY } from '@/ui/dialogs/recent/recentWorkCopy';
 import { HUB_CARD_COVER, HUB_CARDS_ARRIVE, START_CARD_GRID } from './RecentsSection';
 import { lastTouched } from './startRecentProjects';
 
@@ -34,7 +34,7 @@ function StartProjectCard({ project, onFocus, tabIndex }: { project: LibraryProj
   return (
     <div className="group min-w-0" role="listitem">
       <Tooltip content={project.name} side="top">
-        <button aria-describedby={metaId} aria-label={RECENTS_SECTION_COPY.openProjectLabel(project.name)}
+        <button aria-describedby={metaId} aria-label={RECENT_WORK_COPY.openProjectLabel(project.name)}
           className="focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left"
           data-hub-card="" data-start-project={project.id} onFocus={onFocus} tabIndex={tabIndex} onClick={() => openProjectHub({ section: 'projects', projectId: project.id })} type="button">
           <span className={`${HUB_CARD_COVER} grid aspect-[4/3] gap-0.5 ${shown.length === 3 ? 'grid-cols-[2fr_1fr] grid-rows-2' : ''}`}>
@@ -62,10 +62,10 @@ export function StartProjectRow({ projects, onShowAll }: { projects: readonly Li
   return (
     <section aria-labelledby={headingId} data-start-project-row="true">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className={DIALOG_SECTION_LABEL_CLASS} id={headingId}>{RECENTS_SECTION_COPY.startProjectsHeading}</h3>
+        <h3 className={DIALOG_SECTION_LABEL_CLASS} id={headingId}>{RECENT_WORK_COPY.startProjectsHeading}</h3>
         {projects.length > START_PROJECT_COUNT ? (
-          <button aria-label={RECENTS_SECTION_COPY.showAllProjectsLabel} className={TEXT_LINK} data-start-project-all="true" onClick={onShowAll} type="button">
-            {RECENTS_SECTION_COPY.showAll}
+          <button aria-label={RECENT_WORK_COPY.showAllProjectsLabel} className={TEXT_LINK} data-start-project-all="true" onClick={onShowAll} type="button">
+            {RECENT_WORK_COPY.showAll}
           </button>
         ) : null}
       </div>

@@ -39,20 +39,6 @@ export interface RecentFilesEmptyState {
   title: string;
 }
 
-export interface RecentFileActionMeta {
-  ariaLabel: string;
-  label: string;
-  tooltip: string;
-}
-
-export interface RecentFilesOverviewMeta {
-  ariaLabel: string;
-  countLabel: string;
-  kindBreakdown: string;
-  newestLabel: string;
-  tooltip: string;
-}
-
 const RECENT_FILES_KEY = 'gimpshop.recentFiles.v1';
 const MAX_RECENT_FILES = 12;
 /** Entries this session lists but the browser refused to store. */
@@ -161,11 +147,6 @@ export function recentFileKindLabel(kind: RecentFileKind): string {
   return 'Image';
 }
 
-/** Where a file lives, for one that reopens from a project's photo. */
-export function recentFileProjectLabel(projectName: string): string {
-  return 'From ' + projectName;
-}
-
 /** Per-kind counts plus their non-zero labels, in image, project, export order. */
 export function recentFileKindCounts(entries: readonly RecentFileEntry[]): {
   exportCount: number;
@@ -212,9 +193,9 @@ export function recentFilesClearSummary(entries: RecentFileEntry[]): RecentFiles
   return {
     body:
       'Clear ' +
-      countNoun(entries.length, 'recent item') +
+      countNoun(entries.length, 'recent file') +
       kindSentence +
-      '? This only removes the Open Recent list; it does not delete files from disk or change the current document.',
+      '? Your files and open photos stay as they are. Photos saved in projects and recovery copies stay in the list.',
     confirmLabel: 'Clear Recent',
     exportCount,
     imageCount,

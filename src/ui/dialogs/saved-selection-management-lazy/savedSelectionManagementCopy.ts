@@ -3,10 +3,7 @@ import { arrowText } from '@/lib/shell/copyFormat';
 
 export const SAVED_SELECTION_MANAGEMENT_COPY = Object.freeze({
   ...SAVED_SELECTION_MANAGEMENT_HOST_COPY,
-  reviewRefused: 'The stored selections could not be reviewed. Check the document and History, then open this again.',
-  renewalFailed: 'The change was made, but this list could not be refreshed. Choose Review Current Source before another change.',
   applying: 'Checking the stored-selection change…',
-  review: 'Review Current Source',
   inventory: 'Stored selections',
   lastInventory: 'Last reviewed stored selections',
   source: 'Stored selection',

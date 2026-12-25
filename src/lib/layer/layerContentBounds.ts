@@ -9,6 +9,7 @@ import { layerDocumentBounds, layerDocumentCorners, tryDocumentToSourcePoint, tr
 import { quadTransform } from '@/lib/layer/layerQuad';
 import { measureTextInkBounds } from '@/lib/text/text';
 import { measureTextEditingLayout, textFrameBox, type TextFrameBox } from '@/lib/text/textFrame';
+import { headedLines } from '@/lib/vector/lineHeads';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { vectorPaintHull, vectorStrokeReach } from '@/lib/vector/vectorPaintHull';
 import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
@@ -163,6 +164,12 @@ function segmentDistance(point: Point, a: Point, b: Point): number {
   return Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy);
 }
 
+function pointInTriangle(point: Point, [a, b, c]: readonly [Point, Point, Point]): boolean {
+  const side = (from: Point, to: Point) => (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x);
+  const sides = [side(a, b), side(b, c), side(c, a)];
+  return sides.every((value) => value >= 0) || sides.every((value) => value <= 0);
+}
+
 const SHAPE_GRAB_PX = 4;
 
 /**
@@ -175,8 +182,11 @@ export function shapeContainsDocumentPoint(layer: Layer, documentPoint: Point): 
   const grab = SHAPE_GRAB_PX * Math.max(1, layerSourceSize(layer).w / Math.max(1, layer.size.w));
   return layer.vector.shapes.some((shape) => {
     const near = vectorStrokeReach(shape) + grab;
+    const lines = flattenVectorPath(shape.path);
+    const heads = shape.stroke.enabled ? headedLines(lines, shape.stroke)?.heads ?? [] : [];
+    if (heads.some((head) => pointInTriangle(point, head) || head.some((a, index) => segmentDistance(point, a, head[(index + 1) % 3]!) <= grab))) return true;
     let inside = false;
-    for (const { points, closed } of flattenVectorPath(shape.path)) {
+    for (const { points, closed } of lines) {
       for (let index = 0; index < points.length; index += 1) {
         const a = points[index]!, b = points[(index + 1) % points.length]!;
         if ((closed || index < points.length - 1) && segmentDistance(point, a, b) <= near) return true;

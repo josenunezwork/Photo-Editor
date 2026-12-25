@@ -55,6 +55,8 @@ import {
 import { CompositorReadback, loadAsyncTextureReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
 import { placedCopySize } from '@/lib/layer/placedCopySize';
 import { PlacedLayerCopies } from './placedLayerCopies';
+import { regridLayer } from './regridLayer';
+import { maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
 import { IncrementalResourceCheckpoint, type IncrementalCheckpointStats } from './incrementalResourceCheckpoint';
@@ -95,8 +97,9 @@ export interface DocumentResourceResidencyWitnessV1 {
 export interface CompositeReadbackWitnessV1 {
   readonly __compositeReadbackWitnessV1?: never;
 }
-import { captureRawTextureSnapshot, float32BitsToHalfBits, MAX_RAW_TEXTURE_SNAPSHOT_BYTES, readHalfColorTopDown, readHalfColorTopDownAsync } from './gl/rawTextureSnapshot';
+import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES, readHalfColorTopDown, readHalfColorTopDownAsync } from './gl/rawTextureSnapshot';
 import type { DeepDecodedPixels } from '@/lib/image/decodeWorkerClient';
+import { deepPixelsToBottomUpHalfFloat, deepPixelsToSrgb8 } from './deepPixelUpload';
 import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 import {
   releaseCachedTileAtlas,
@@ -288,6 +291,8 @@ export class Compositor {
   private static readonly DETAIL_DRAFT_HOPELESS_MS = 100;
   private askDraftWindow: AskDraftPreviewWindow | null = null;
   private activeDocumentCoordFrame: Parameters<OpExecutor['setDocumentCoordFrame']>[0] = null;
+  /** The finished mask of the shape being drawn on the photo's area; set only while that one layer is drawn. */
+  private roomMask: Framebuffer | null = null;
   private askDraftRenderer: Compositor | null = null;
   /** True only while `renderDraftPreview` owns the screen; false once full-res `render`/`renderComparison` settles. */
   private askDraftActive = false;
@@ -5201,6 +5206,27 @@ export class Compositor {
     this.bumpLayerSourceRevision(targetId);
   }
 
+  /**
+   * Takes back a refused edit that had changed the layer's size: the copies become the layer and its mask, so not even a
+   * full graphics card can refuse it. The copies are gone afterwards; for one that Undo still needs, use `replaceLayerTexture`.
+   */
+  returnLayerFromBackup(backupId: string, layerId: string, maskBackupId: string | null): void {
+    if (this.disposed) return;
+    this.materializeLazyBackup(backupId);
+    this.materializeLazyBackupsForSource(layerId);
+    const layer = this.resources.takeLayerTexture(backupId);
+    if (!layer) return;
+    this.resources.adoptLayerTexture(layerId, layer);
+    const mask = maskBackupId && this.resources.takeLayerTexture(maskBackupId);
+    if (mask) {
+      this.resources.setMask(layerId, mask);
+      this.copyMaskGeometry(maskBackupId, layerId);
+    }
+    for (const id of [backupId, maskBackupId]) if (id) this.disposeBackupResource(id);
+    this.bumpLayerSourceRevision(layerId);
+    this.invalidate();
+  }
+
   applyMaskToLayer(layerId: string, layer?: Layer): void {
     this.materializeLazyBackupsForSource(layerId);
     const layerTexture = this.resources.getTexture(layerId);
@@ -6185,6 +6211,7 @@ export class Compositor {
   }
 
   private effectiveMask(layer: Layer): Texture | null {
+    if (this.roomMask) return this.roomMask.texture;
     const raw = this.resources.getMask(layer.id);
     if (!raw) return null;
     const properties = layer.maskProperties ?? {};
@@ -6806,6 +6833,11 @@ export class Compositor {
     else this.resources.adoptLayerTexture(layerId, resampled);
     this.maskMoved(layerId);
     this.bumpLayerSourceRevision(layerId);
+  }
+
+  /** Cuts or widens a layer and its mask to whole pixels of its own; what lies outside is lost, new room is empty. */
+  regridLayer(layer: Layer, rect: { x: number; y: number; w: number; h: number }): void {
+    regridLayer(this.gl, this, layer, rect);
   }
 
   captureLayerThumbnail(layer: Layer, maskOnly = false, width = 40, height = 32): string | null {
@@ -7582,12 +7614,46 @@ export class Compositor {
     clipBase: Texture | null,
   ): boolean {
     const layerTexture = this.resources.getTexture(layer.id);
-
-    if (!layerTexture) {
-      return false;
+    if (!layerTexture) return false;
+    const revision = this.sourceRevisions.get(layer.id) ?? 0;
+    const { fullWidth, fullHeight } = this.activeDocumentCoordFrame ?? { fullWidth: document.width, fullHeight: document.height };
+    const room = variant === 'full' ? shapeEffectRoom(layer, { w: layerTexture.width, h: layerTexture.height },
+      { w: fullWidth, h: fullHeight }, document, this.caps.maxTextureSize) : null;
+    if (!room) return this.drawLayerFrom(base, target, layer, layerTexture, revision, document, variant, clipBase);
+    const { rect } = room;
+    const placedRevision = `${revision}@${rect.x},${rect.y}`;
+    let pixels = null as Framebuffer | null;
+    let mask = null as Framebuffer | null;
+    try {
+      const asked = { width: rect.w, height: rect.h } as Texture;
+      let source = this.ops.peekCachedLayerEffects(layer.id, asked, room.layer.effects, placedRevision);
+      this.withScissorDisabled(() => {
+        if (!source || source === asked) {
+          pixels = this.pool.acquire(rect.w, rect.h);
+          this.resampleDraftTexture(layerTexture, pixels.texture, { x: rect.x, y: rect.y, width: rect.w, height: rect.h });
+          source = pixels.texture;
+        }
+        const own = layer.hasMask && layer.maskEnabled ? this.effectiveMask(layer) : null;
+        if (own) mask = maskInRoom(this.gl, this.pool, own, room);
+      });
+      this.roomMask = mask;
+      return this.drawLayerFrom(base, target, room.layer, source!, placedRevision, document, variant, clipBase);
+    } finally {
+      this.roomMask = null;
+      for (const used of [pixels, mask]) if (used) this.pool.release(used);
     }
+  }
 
-    const sourceRevision = this.sourceRevisions.get(layer.id) ?? 0;
+  private drawLayerFrom(
+    base: Framebuffer,
+    target: Framebuffer,
+    layer: Layer,
+    layerTexture: Texture,
+    sourceRevision: number | string,
+    document: Document,
+    variant: CompositeVariant,
+    clipBase: Texture | null,
+  ): boolean {
     // Non-covering layers inside a cropped preview window keep their own local texture space;
     // clear the document window origin while running their effects so UV-based ops stay layer-local.
     const activeFrame = this.activeDocumentCoordFrame ?? null;
@@ -8360,83 +8426,4 @@ export class Compositor {
       this.materializeLazyBackup(backupId);
     }
   }
-}
-
-let srgb16ToLinearHalfLut = null as Uint16Array | null;
-let u16ToLinearHalfLut = null as Uint16Array | null;
-
-function ensureDeepUploadLuts(): { srgb: Uint16Array; alpha: Uint16Array } {
-  if (!srgb16ToLinearHalfLut || !u16ToLinearHalfLut) {
-    const f32 = new Float32Array(1);
-    const u32 = new Uint32Array(f32.buffer);
-    const srgb = new Uint16Array(65_536);
-    const alpha = new Uint16Array(65_536);
-    for (let i = 0; i < 65_536; i += 1) {
-      const unit = i / 65_535;
-      const linear = unit <= 0.04045 ? unit / 12.92 : Math.pow((unit + 0.055) / 1.055, 2.4);
-      f32[0] = linear;
-      srgb[i] = float32BitsToHalfBits(u32[0]!);
-      f32[0] = unit;
-      alpha[i] = float32BitsToHalfBits(u32[0]!);
-    }
-    srgb16ToLinearHalfLut = srgb;
-    u16ToLinearHalfLut = alpha;
-  }
-  return { srgb: srgb16ToLinearHalfLut, alpha: u16ToLinearHalfLut };
-}
-
-/**
- * Converts top-down deep decoded pixels (`rgba16-srgb` or `rgba16f-linear`) into bottom-up
- * linear sRGB IEEE 754 binary16 texels matching the compositor's native `RGBA16F` layer layout.
- */
-export function deepPixelsToBottomUpHalfFloat(pixels: DeepDecodedPixels): Uint16Array {
-  const { width, height, data, format } = pixels;
-  const rowStride = width * 4;
-  const out = new Uint16Array(height * rowStride);
-  if (format === 'rgba16f-linear') {
-    for (let y = 0; y < height; y += 1) {
-      const srcRow = (height - 1 - y) * rowStride;
-      out.set(data.subarray(srcRow, srcRow + rowStride), y * rowStride);
-    }
-    return out;
-  }
-  const { srgb, alpha } = ensureDeepUploadLuts();
-  for (let y = 0; y < height; y += 1) {
-    const srcRow = (height - 1 - y) * rowStride;
-    const dstRow = y * rowStride;
-    for (let i = 0; i < rowStride; i += 4) {
-      out[dstRow + i] = srgb[data[srcRow + i]!]!;
-      out[dstRow + i + 1] = srgb[data[srcRow + i + 1]!]!;
-      out[dstRow + i + 2] = srgb[data[srcRow + i + 2]!]!;
-      out[dstRow + i + 3] = alpha[data[srcRow + i + 3]!]!;
-    }
-  }
-  return out;
-}
-
-function halfBitsToUnitFloat(half: number): number {
-  const sign = half & 0x8000 ? -1 : 1;
-  const exponent = (half >> 10) & 0x1f;
-  const fraction = half & 0x3ff;
-  if (exponent === 0) return sign * fraction * 2 ** -24;
-  if (exponent === 31) return fraction ? 0 : sign * Infinity;
-  return sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
-}
-
-function deepPixelsToSrgb8(pixels: DeepDecodedPixels): Uint8Array {
-  const { width, height, data, format } = pixels;
-  const out = new Uint8Array(width * height * 4);
-  if (format === 'rgba16-srgb') {
-    for (let i = 0; i < data.length; i += 1) out[i] = Math.round((data[i]! * 255) / 65_535);
-    return out;
-  }
-  for (let i = 0; i < data.length; i += 1) {
-    const linear = halfBitsToUnitFloat(data[i]!);
-    const clamped = linear > 0 ? (linear < 1 ? linear : 1) : 0;
-    const encoded = (i & 3) === 3
-      ? clamped
-      : clamped <= 0.003_130_8 ? clamped * 12.92 : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
-    out[i] = Math.round(encoded * 255);
-  }
-  return out;
 }

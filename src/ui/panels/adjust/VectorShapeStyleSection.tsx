@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 
 import { clsx } from 'clsx';
 import { InspectorMetricCell } from './InspectorMetricCell';
@@ -30,6 +30,8 @@ import { SwitchFace } from '@/ui/primitives/Switch';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { Dial, type DialGesture } from '@/ui/primitives/Dial';
 
+import { LineHeadsSegment, pathDirection, pathTakesHeads } from '@/ui/layout/LineHeadsSegment';
+
 import { undoColorPick } from './undoColorPick';
 import { useVectorStyleTarget, type VectorStyleGesture } from './useVectorStyleTarget';
 import { VECTOR_STYLE_COPY as COPY, vectorAppearancePosition, vectorStyleToggleLabel, vectorStyleToggleTooltip, vectorStyleColorLabel } from './vectorSectionCopy';
@@ -38,6 +40,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const layerId = layer.id;
   const target = useVectorStyleTarget(layer);
   const headingRef = useRef<HTMLParagraphElement>(null);
+  const lostControlRef = useRef<LostControl | null>(null);
   const ordinalRef = useRef<HTMLInputElement>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   // Why a typed shape number, stroke width or dash became its min or max: shown under that
@@ -132,7 +135,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
         ) : null}
       </div>
       <p aria-live="polite" className="text-[11px] leading-4 text-secondary empty:sr-only" role="status">{target.refusal}</p>
-      {shape ? <StyleDraftRegion focusTarget={headingRef} key={target.visit}>
+      {shape ? <StyleDraftRegion focusTarget={headingRef} key={target.visit} lostControl={lostControlRef}>
           <div className="grid grid-cols-2 gap-2">
             <VectorStyleToggle
               checked={shape?.fill.enabled ?? false}
@@ -331,6 +334,21 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
               </InspectorMetricCell>
               <ClampNotice text={noticeFor('width')} />
 
+              {pathTakesHeads(shape.path) ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span aria-hidden="true" className="text-[12px] text-secondary">{COPY.heads}</span>
+                  <LineHeadsSegment
+                    direction={pathDirection(shape.path, layer.rotation)}
+                    disabled={editDisabled}
+                    onChange={(heads) => apply((target) => {
+                      if (heads === 'none') delete target.stroke.heads;
+                      else target.stroke.heads = heads;
+                    }, COPY.editHeads)}
+                    value={shape.stroke.heads ?? 'none'}
+                  />
+                </div>
+              ) : null}
+
               <div className="grid grid-cols-3 gap-2">
                 <div className="min-w-0 space-y-1">
                   <span aria-hidden="true" className="block text-[11px] text-muted">{COPY.align}</span>
@@ -435,19 +453,43 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   );
 }
 
-function StyleDraftRegion({ children, focusTarget }: {
+interface LostControl { readonly name: string; readonly index: number; readonly count: number }
+const CONTROLS = 'button, input, [role="slider"]';
+const controlName = (control: Element): string => {
+  const label = control.getAttribute('aria-label') ?? (control instanceof HTMLInputElement ? control.labels?.[0]?.textContent : null);
+  // A switch says whether it is on in its own name, which is what Undo changes.
+  return control.tagName + ' ' + (label ?? control.textContent ?? '').replace(/ (enabled|disabled)$/, '');
+};
+
+function StyleDraftRegion({ children, focusTarget, lostControl }: {
   children: ReactNode;
   focusTarget: RefObject<HTMLParagraphElement>;
+  /** Outlives the region: the control that had focus when the last one went away. */
+  lostControl: MutableRefObject<LostControl | null>;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const root = rootRef.current;
     const heading = focusTarget.current;
+    // Undo and Redo draw the fields anew. The key was pressed on one of them, and the next key is meant for it too.
+    const lost = lostControl.current;
+    lostControl.current = null;
+    if (lost && root && heading && root.ownerDocument.activeElement === heading) {
+      const controls = [...root.querySelectorAll<HTMLElement>(CONTROLS)];
+      const control = controls.find((candidate) => controlName(candidate) === lost.name)
+        ?? (controls.length === lost.count ? controls[lost.index] : undefined);
+      control?.focus({ preventScroll: true });
+    }
     return () => {
-      if (root?.contains(root.ownerDocument.activeElement) && heading?.isConnected
-        && heading.getClientRects().length > 0) heading.focus();
+      const focused = root?.ownerDocument.activeElement;
+      if (root && focused && root.contains(focused) && heading?.isConnected
+        && heading.getClientRects().length > 0) {
+        const controls = [...root.querySelectorAll(CONTROLS)];
+        lostControl.current = { name: controlName(focused), index: controls.indexOf(focused), count: controls.length };
+        heading.focus();
+      }
     };
-  }, [focusTarget]);
+  }, [focusTarget, lostControl]);
   return (
     <div className="space-y-2" ref={rootRef} onKeyDownCapture={event => {
       if (event.nativeEvent.isComposing && (event.key === 'Enter' || event.key === 'Escape')) event.stopPropagation();

@@ -1,7 +1,7 @@
 export const SAVED_SELECTION_METADATA_COPY = Object.freeze({
   refused: 'Finish the current edit before changing stored selections.',
   stale: 'The document or stored selections changed while this was open. Close it and open it again.',
-  unconfirmed: 'Could not confirm the change. Check stored selections and History before trying again.',
+  unconfirmed: 'Could not confirm the change. Check your saved selections and History before trying again.',
   capacity: 'There is not enough room for stored selections and their Undo history. Clear History you don’t need or close photos, then try again.',
   openingCapacity: 'There is not enough room to open this project’s stored selections. Clear History you don’t need or close photos, then open it again.',
   hydrationOwnership: 'Stored selections can only be installed for the intended document during its exact loading transition.',
@@ -18,8 +18,6 @@ export const SAVED_SELECTION_MANAGEMENT_HOST_COPY = Object.freeze({
   description: 'Rename or delete stored selections one at a time. Each change has one Undo entry; the active selection stays unchanged.',
   loading: 'Loading saved-selection management…',
   failed: 'Manage Saved Selections could not load. Check your connection, then close this and try again.',
-  retired: 'Choose Review Current Source before making another change.',
-  loadingRetired: 'Something changed before this could load. Close it and open Manage Saved Selections again.',
   done: 'Done',
   close: 'Close',
 });

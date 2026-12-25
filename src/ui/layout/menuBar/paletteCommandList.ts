@@ -15,6 +15,7 @@ import type { ToolId } from '@/model/EditorValueTypes';
 import type { EditorState } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
+import { focusCornerRadius } from '@/ui/layout/focusCornerRadius';
 import { menuCommandTitle, menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
 import { plainRowOriginalLabel, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
@@ -176,6 +177,37 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
       run: () => setActiveTool(toolId),
     });
   }
+
+  paletteCommands.push({
+    id: 'human:tool-options:corner-radius',
+    title: 'Rounded Corners',
+    group: 'Tool Options',
+    keywords: 'corner radius round rounding rounded rectangle square shape',
+    humanOnly: true,
+    managesFocusOnClose: true,
+    enabled: hasDocument,
+    ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
+    run: () => {
+      setActiveTool('shape');
+      // A chosen rectangle shows its own radius whatever this says; otherwise it is the next one drawn that gets it.
+      updateToolOptions({ shapeKind: 'rect' });
+      focusCornerRadius();
+    },
+  });
+
+  paletteCommands.push({
+    id: 'human:tool-options:arrow',
+    title: 'Draw Arrow',
+    group: 'Tool Options',
+    keywords: 'arrow add arrow pointer arrowhead line callout point at shape',
+    humanOnly: true,
+    enabled: hasDocument,
+    ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
+    run: () => {
+      setActiveTool('shape');
+      updateToolOptions({ shapeKind: 'line', shapeLineHeads: 'end' });
+    },
+  });
 
   paletteCommands.push(...cropPresetCommands(actions?.startCropPreview, hasDocument, commandAliasKeywords ?? undefined));
 

@@ -156,7 +156,7 @@ function stageGroup(bandStage: CatalogueStage, band: CatalogueStageInputs): AskP
     case 'settled':
     case 'delivered':
     case 'changed-since-export': return 'kept';
-    case 'new-photos': return band.withLook > 0 ? 'kept' : 'other';
+    case 'new-photos': return band.keptCount > 0 ? 'kept' : 'other';
     default: return 'other';
   }
 }
@@ -286,10 +286,10 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
   }
 
   if (bandStage.stage === 'settled' || bandStage.stage === 'delivered' || bandStage.stage === 'changed-since-export'
-    || (bandStage.stage === 'new-photos' && band.withLook > 0)) {
-    const keptCount = band.withLook > 0 ? band.withLook : band.photoCount;
+    || (bandStage.stage === 'new-photos' && band.keptCount > 0)) {
+    const { keptCount } = band;
     // The band's Export count, which sends photos left alone too; the sentence still counts the kept ones.
-    const exportCount = band.exportCount ?? keptCount;
+    const exportCount = band.exportCount ?? (keptCount || band.photoCount);
     const fresh = newPhotosWaiting(band);
     const steps: AskProjectRestStep[] = [];
     if (bandStage.primary?.kind === 'export-changed') {
@@ -303,7 +303,10 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     }
     // Results set aside in the run stay on the grid; Ask says so beside the kept count, as the band does.
     const setAside = band.setAside ?? 0;
-    const sentence = setAside > 0 ? COPY.keptWithSetAside(keptCount, setAside) : COPY.kept(keptCount);
+    // With nothing kept (originals only, all left out, or an export without a look) Ask says the band's own line.
+    const standing = keptCount > 0 ? COPY.kept(keptCount)
+      : bandStage.stage === 'settled' && bandStage.secondary ? `${bandStage.headline} · ${bandStage.secondary}` : bandStage.headline;
+    const sentence = setAside > 0 ? `${standing} · ${BAND_COPY.setAside(setAside)}` : standing;
     // An Export that also sends photos without the look says the split, as the band's Export does, so "Export 6"
     // beside "5 photos" is never unexplained.
     const split = steps[0]?.kind === 'export' && band.exportSplit ? BAND_COPY.exportSplit(band.exportSplit) : null;
@@ -331,7 +334,7 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     return base(bandStage.headline, [{ kind: 'stop-keep', label: bandStage.primary.label, disabled: bandStage.primary.disabled, primary: false }]);
   }
   if (bandStage.stage === 'export-problem') {
-    const count = band.exportCount ?? (band.withLook > 0 ? band.withLook : band.photoCount);
+    const count = band.exportCount ?? (band.keptCount || band.photoCount);
     return base(bandStage.headline, [{ kind: 'export', label: COPY.exportCount(count), count, primary: true }]);
   }
   if (bandStage.stage === 'stale-look' || bandStage.stage === 'sorting') {

@@ -83,7 +83,7 @@ export function paintReshapedLayer(
     }
     if (stroke.enabled) {
       context.globalAlpha = alpha * stroke.alpha;
-      paintDraftShape(context, toScreen, lines, { fill: null, stroke: { color: stroke.color, width: stroke.width * layerScale(layer) } }, view);
+      paintDraftShape(context, toScreen, lines, { fill: null, stroke: { color: stroke.color, width: stroke.width * layerScale(layer), heads: stroke.heads } }, view);
     }
     context.restore();
   }

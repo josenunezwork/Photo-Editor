@@ -229,14 +229,21 @@ describe('Vector colour pick history', () => {
     expect(labels().length).toBe(before);
   });
 
-  it('still asks which shape after an undo when the layer has several', () => {
+  it('an undo keeps the chosen one of several shapes, and asks once that shape is gone', () => {
     const layerId = renderShapeInspector();
     const only = shape();
     act(() => useEditorStore.getState().updateVectorContent(layerId, { shapes: [only, { ...only, id: 'second' }] }, 'Two shapes'));
-    act(() => useEditorStore.getState().setLayerOpacity(layerId, 0.5));
+    fireEvent.click(screen.getByRole('button', { name: COPY.next }));
+    const fill = input(COPY.fillColor);
+    pickTicks(fill, ['#110000']);
+    closePick(fill);
+    act(() => useEditorStore.getState().undo());
+    pickTicks(input(COPY.fillColor), ['#220000']);
+    const shapes = () => useEditorStore.getState().document!.layers.find(({ id }) => id === layerId)!.vector!.shapes;
+    expect(shapes().map(({ fill: { color } }) => color)).toEqual([only.fill.color, '#220000']);
+    act(() => useEditorStore.getState().updateVectorContent(layerId, { shapes: [only, { ...only, id: 'third' }] }, 'Another second shape'));
     expect(screen.queryByRole('button', { name: COPY.fillColor })).toBeNull();
     expect(screen.getByRole('button', { name: COPY.chooseFirst })).toBeTruthy();
-    expect(screen.getByText(COPY.stale)).toBeTruthy();
   });
 
   it('undo mid-pick then a new pick does not resurrect the undone ticks', () => {

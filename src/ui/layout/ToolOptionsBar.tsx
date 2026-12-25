@@ -82,6 +82,8 @@ import {
   selectionModeToggleItems,
   magneticSampleSourceToggleItems,
   shapeKindToggleItems,
+  shapeListChoice,
+  shapeListOptions,
   shapeKindUsesSides,
   textAlignToggleItems,
   textStyleToggleMeta,
@@ -101,7 +103,7 @@ import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
-import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, PickerSampleSize, PickerTarget, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS, type VectorShape } from '@/model/VectorContent';
 import { maxCornerRadius, rectPathWithRadius, roundedRectOf } from '@/lib/vector/rectCorners';
 import { framedLayer } from '@/ui/canvas/madeFrame';
@@ -122,6 +124,7 @@ import { BrushStrokePreview } from './BrushStrokePreview';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
+import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
@@ -1277,8 +1280,8 @@ export function ToolOptionsBar() {
             <GlyphSegment glyphs={SHAPE_ICONS}
               items={shapeKindToggleItems()}
               label="Shape kind"
-              onValueChange={(value) => updateToolOptions({ shapeKind: value as ShapeKind })}
-              value={options.shapeKind}
+              onValueChange={(value) => updateToolOptions(shapeListOptions(value))}
+              value={shapeListChoice(options)}
             />
           ) : null}
           {activeTool === 'shape' && shapeKindUsesSides(options.shapeKind) ? (
@@ -1295,7 +1298,7 @@ export function ToolOptionsBar() {
           ) : null}
           {framedRect ? (
             <SliderField
-              ariaLabel="Rectangle corner radius"
+              ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
               defaultValue={0}
               key="framed-radius"
@@ -1313,7 +1316,7 @@ export function ToolOptionsBar() {
             />
           ) : activeTool === 'shape' && options.shapeKind === 'rect' ? (
             <SliderField
-              ariaLabel="Rectangle corner radius"
+              ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
               defaultValue={0}
               label="Radius"
@@ -1324,6 +1327,21 @@ export function ToolOptionsBar() {
               value={options.shapeCornerRadius}
             />
           ) : null}
+          {framedShape ? vectorPaint.stroke && pathTakesHeads(framedShape.path) && (
+            <LineHeadsSegment
+              direction={pathDirection(framedShape.path, layerInFrame?.rotation ?? 0)}
+              onChange={(heads) => {
+                changeFramedShape(toolOptionsBarCopy.framedShape.steps.heads, (shape) => {
+                  const { heads: _replaced, ...stroke } = shape.stroke;
+                  return { ...shape, stroke: heads === 'none' ? stroke : { ...stroke, heads } };
+                }, () => updateToolOptions({ shapeLineHeads: heads }));
+                layerEdit.end();
+              }}
+              value={framedShape.stroke.heads ?? 'none'}
+            />
+          ) : activeTool === 'shape' && options.shapeKind === 'line' && (
+            <LineHeadsSegment onChange={(shapeLineHeads) => updateToolOptions({ shapeLineHeads })} value={options.shapeLineHeads} />
+          )}
           {/* Each paint is one thing: its switch, then its color. A line is always a stroke, so it has no switches. */}
           {drawsLine ? null : (
             <div className="flex items-center gap-2">

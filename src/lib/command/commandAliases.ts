@@ -368,7 +368,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   text: 'type font label caption write',
   pen: 'pen path bezier vector shape rectangle ellipse polygon anchor curve outline draw',
   'direct selection': 'path anchor node handles bezier vector edit points',
-  shape: 'pen path bezier vector shape rectangle ellipse polygon square circle line star primitive draw',
+  shape: 'pen path bezier vector shape rectangle ellipse polygon square circle line arrow pointer star primitive draw',
   'rasterize vector layer': 'pen path bezier vector shape rectangle ellipse polygon flatten bake pixels detach convert',
   'vector path to selection': 'pen path bezier vector shape rectangle ellipse polygon selection marching ants convert outline alpha',
   'color picker': 'eyedropper sample pick dropper',

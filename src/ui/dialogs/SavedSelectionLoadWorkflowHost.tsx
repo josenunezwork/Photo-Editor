@@ -18,6 +18,7 @@ type Body = ComponentType<SavedSelectionLoadReviewProps>;
 interface Session {
   request: SavedSelectionDialogRequest;
   body: Body | null;
+  /** 'retired': something moved on while the body loads. It still opens, and reads the list again itself. */
   phase: 'loading' | 'failed' | 'ready' | 'retired' | 'compact';
   subtitle?: string;
   stop: () => void;
@@ -155,13 +156,15 @@ export function SavedSelectionLoadWorkflowHost({ compact }: { compact: ReactNode
       return true;
     };
     void import('./saved-selection-reuse-lazy/SavedSelectionLoadReview').then((module) => {
-      if (!next.drain()) return;
+      if (sessionRef.current !== next) return;
+      const current = next.drain();
+      next.stop(); next.drain = () => current && sessionRef.current === next;
       next.body = module.SavedSelectionLoadReview;
       next.phase = 'ready';
       setSession({ ...next });
     }, () => {
-      if (!next.drain()) return;
-      next.phase = 'failed'; setSession({ ...next });
+      if (sessionRef.current !== next) return;
+      next.stop(); next.phase = 'failed'; setSession({ ...next });
     });
   }, [request, hasSession]);
 
@@ -200,10 +203,12 @@ export function SavedSelectionLoadWorkflowHost({ compact }: { compact: ReactNode
           type="button"
           onClick={() => {
             const owned = sessionRef.current;
-            if (!owned?.drain()) return;
-            owned.stop();
+            if (!owned) return;
             owned.phase = 'compact';
             setSession({ ...owned });
+            // The simple form holds on to the request it is given; one from before a change is asked for again.
+            const state = useEditorStore.getState();
+            if (!savedSelectionRequestIsCurrent(owned.request, state)) state.openSavedSelectionDialog('load');
           }}
         >
           {COPY.compact}
@@ -234,14 +239,14 @@ export function SavedSelectionLoadWorkflowHost({ compact }: { compact: ReactNode
         loaded={close} /> : (
         <div
           className={
-            session.phase === 'loading'
+            session.phase !== 'failed'
               ? 'rounded-floating bg-control-fill px-3 py-2.5 text-[12px] leading-5 text-secondary'
               : 'rounded-floating bg-warn-surface px-3 py-2.5 text-[12px] leading-5 text-primary'
           }
           role="status"
           aria-atomic="true"
         >
-          {session.phase === 'retired' ? COPY.departed : session.phase === 'failed' ? COPY.failed : COPY.loading}
+          {session.phase === 'failed' ? COPY.failed : COPY.loading}
         </div>
       )}
     </div>

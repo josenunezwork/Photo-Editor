@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync, zlibSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 
-import { Compositor, deepPixelsToBottomUpHalfFloat } from '@/engine/Compositor';
+import { Compositor } from '@/engine/Compositor';
+import { deepPixelsToBottomUpHalfFloat } from '@/engine/deepPixelUpload';
 import { CompositorReadback } from '@/engine/CompositorReadback';
 import { Texture } from '@/engine/gl/texture';
 import { encodeTiff16 } from '@/lib/export/tiff16';

@@ -6,7 +6,7 @@ import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 export function StoredPicture({ reference, className, onLoad, none }: {
   reference: string;
   className: string;
-  onLoad: (event: SyntheticEvent<HTMLImageElement>) => void;
+  onLoad?: (event: SyntheticEvent<HTMLImageElement>) => void;
   none: ReactNode;
 }) {
   const { source, pending } = useLibraryThumbnail(reference);

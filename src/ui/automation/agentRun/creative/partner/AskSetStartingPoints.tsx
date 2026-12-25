@@ -202,7 +202,7 @@ export function AskSetStartingPoints({
     waiting: null,
     secondaryWaiting: null,
     cullWaiting: null,
-    withLook: 0,
+    keptCount: 0,
     delivery: null,
     canChooseLook: projectPhotoCount >= 3,
   }, [band, projectPhotoCount]);

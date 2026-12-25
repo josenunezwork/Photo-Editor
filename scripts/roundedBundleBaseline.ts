@@ -1,5 +1,5 @@
 // The small form of `scripts/bundle-baseline.json` (schemaVersion 2): the three totals the growth alarms compare,
-// rounded, so the commit id a build embeds cannot change the file. `check-bundle-budget.ts` reads both forms.
+// rounded, so the commit id a build embeds seldom changes the file. `check-bundle-budget.ts` writes it and reads both forms.
 
 /** The totals the growth alarms compare. */
 export interface BundleGrowthTotals {
@@ -17,6 +17,20 @@ export interface RoundedBundleBaseline {
 const ROUNDING_BYTES = 1_000;
 /** The rounding step plus the 512 B a commit id alone may move a total. */
 export const ROUNDED_BASELINE_TOLERANCE_BYTES = ROUNDING_BYTES + 512;
+
+/** What `--write-baseline` writes: the build's three totals, rounded. */
+export function roundBundleBaseline(mode: RoundedBundleBaseline['mode'], totals: BundleGrowthTotals): RoundedBundleBaseline {
+  const round = (bytes: number): number => Math.round(bytes / ROUNDING_BYTES) * ROUNDING_BYTES;
+  return {
+    schemaVersion: 2,
+    mode,
+    totals: {
+      entryGzipBytes: round(totals.entryGzipBytes),
+      bootGzipBytes: round(totals.bootGzipBytes),
+      precacheJsGzipBytes: round(totals.precacheJsGzipBytes),
+    },
+  };
+}
 
 /** `mode` is already checked by the caller; throws unless all three totals are whole multiples of the rounding step. */
 export function parseRoundedBundleBaseline(

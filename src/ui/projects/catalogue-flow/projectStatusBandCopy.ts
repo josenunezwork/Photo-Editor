@@ -102,8 +102,8 @@ export const PROJECT_STATUS_BAND_COPY = {
       withoutLook > 0 ? `${countText(withoutLook)} without the look` : ''].filter(Boolean);
     return results > 0 && parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}` : null;
   },
-  /** Muted beside the results line: the results are drafts until Keep. */
-  nothingChangedYet: 'nothing kept yet',
+  /** Muted beside the results line, about its drafts only: the project may hold edits the person saved before. */
+  draftsNotKept: 'not kept yet',
   /** Muted beside ready / need-you counts once at least one photo has been kept. */
   keptSoFar: (count: number) => `${countText(count)} kept so far`,
   /** Headline when every photo in the project is settled (kept, sent as the original, or left out). */

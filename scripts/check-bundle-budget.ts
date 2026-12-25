@@ -15,7 +15,7 @@ import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } fro
 import { HEAD_SCRIPTS, offlineDecisionErrors } from './offline-plan';
 import { evaluateOfflineDeadCode, findOfflineDeadCode, type OfflineDeadCode } from './offline-dead-code';
 import { decodeVlqSegment } from './source-map-segments';
-import { findRoundedBaselineDrift, parseRoundedBundleBaseline, type BundleGrowthTotals, type RoundedBundleBaseline } from './roundedBundleBaseline';
+import { findRoundedBaselineDrift, parseRoundedBundleBaseline, roundBundleBaseline, type BundleGrowthTotals, type RoundedBundleBaseline } from './roundedBundleBaseline';
 import {
   computeWorkerEvaluatedClosures,
   evaluateWorkerEvaluatedClosures,
@@ -1791,7 +1791,7 @@ export function evaluatePrecacheStaticImportBoundary(
 
 /** One reviewed install-precached chunk that no precached code reaches, and why it stays precached. */
 export interface PrecacheOrphanAllowance {
-  /** Hash-free dist path, as `logicalChunkStem` prints it (e.g. `worker-lazy/codec-worker-pack`). */
+  /** Hash-free dist path, as `logicalChunkStem` prints it (e.g. `worker-lazy/codec-worker-export`). */
   readonly stem: string;
   readonly reason: string;
 }
@@ -1800,12 +1800,7 @@ export interface PrecacheOrphanAllowance {
  * Reviewed precache orphans. Add an entry only when the chunk must stay precached for a reason the chunk graph cannot
  * show; otherwise pin its modules into a first-use chunk their importers already load.
  */
-export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Object.freeze([
-  {
-    stem: 'worker-lazy/codec-worker-pack',
-    reason: 'Shared codec worker pack, precached on purpose so a cold offline decode/export can start its worker.',
-  },
-]);
+export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Object.freeze([]);
 
 /**
  * Orphans below this size each are tolerated without an allowance, up to the total below: Rollup names these tiny
@@ -4506,9 +4501,9 @@ function run(): void {
   if (cli.writeBaselinePath !== null) {
     const outPath = resolve(repoRoot, cli.writeBaselinePath);
     mkdirSync(dirname(outPath), { recursive: true });
-    writeFileSync(outPath, `${JSON.stringify(currentBaseline, null, 2)}\n`);
+    writeFileSync(outPath, `${JSON.stringify(roundBundleBaseline(artifactMode, totals), null, 2)}\n`);
     console.log(
-      `Wrote ${cli.writeBaselinePath} (${artifactMode}, revision ${headRevision.slice(0, 9)}, entry ${kb(totals.entryGzipBytes)}, boot ${kb(totals.bootGzipBytes)}, precache JS ${kb(totals.precacheJsGzipBytes)}, ${Object.keys(currentBaseline.chunks).length.toString()} logical chunks).`,
+      `Wrote ${cli.writeBaselinePath} (${artifactMode}, rounded to 1 kB from entry ${kb(totals.entryGzipBytes)}, boot ${kb(totals.bootGzipBytes)}, precache JS ${kb(totals.precacheJsGzipBytes)}).`,
     );
     return;
   }

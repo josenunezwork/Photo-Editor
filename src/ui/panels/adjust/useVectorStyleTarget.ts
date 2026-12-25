@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { isRecord } from '@/lib/guards';
+import { layerFrameShift, vectorContentShifted } from '@/lib/vector/shapeSourcePlan';
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer } from '@/model/Layer';
 import { cloneVectorContent, validateVectorContent, type VectorContent, type VectorShape } from '@/model/VectorContent';
@@ -33,6 +34,8 @@ interface StyleOwner {
 
 interface StyleTarget extends StyleOwner {
   ordinal: number;
+  /** Finds the shape again after Undo or an edit elsewhere has replaced the layer. */
+  shapeId: string | undefined;
   visit: number;
   retired: boolean;
   pending: null | {
@@ -58,6 +61,11 @@ function exactFields(left: unknown, right: unknown, ordered = false): boolean {
   return keys.length === otherKeys.length
     && keys.every((key, index) => Object.hasOwn(right, key) && (!ordered || key === otherKeys[index])
       && exactFields(Reflect.get(left, key), Reflect.get(right, key), ordered));
+}
+
+/** `asked`, sent for `before`, as the store holds it in `after`: a layer that grew for it counts from another corner. */
+function askedIn(before: Layer | undefined, after: Layer | null | undefined, asked: VectorContent | undefined): VectorContent | undefined {
+  return before && after && asked ? vectorContentShifted(asked, layerFrameShift(before, after)) : undefined;
 }
 
 function captureOwner(state: EditorState, layer: Layer): StyleOwner | null {
@@ -101,7 +109,7 @@ export function useVectorStyleTarget(layer: Layer) {
   const [presentation, setPresentation] = useState(() => {
     const owner = captureOwner(useEditorStore.getState(), layer);
     if (owner && layer.vector?.shapes.length && inContext(useEditorStore.getState(), layer.id)) {
-      targetRef.current = { ...owner, ordinal: 0, visit: 1, retired: false, pending: null };
+      targetRef.current = { ...owner, ordinal: 0, shapeId: layer.vector.shapes[0]?.id, visit: 1, retired: false, pending: null };
     }
     return { generation: 1, refusal: '' };
   });
@@ -112,12 +120,12 @@ export function useVectorStyleTarget(layer: Layer) {
       let matches = inContext(state, target.layerId)
         && findLayerById(state.document?.layers, target.layerId)?.locked === target.locked;
       if (matches && pending) {
-        const current = findLayerById(state.document?.layers, target.layerId)?.vector;
+        const current = findLayerById(state.document?.layers, target.layerId);
         matches = state.documentReplacementEpoch === target.epoch && state.document?.id === target.document.deref()?.id;
         if (pending.document && state.document === target.document.deref()) matches = false;
         if (pending.history && state.history === target.history.deref()) matches = false;
         if (matches && state.document !== target.document.deref()) {
-          matches = Boolean(current && exactFields(current, pending.content.deref()));
+          matches = Boolean(current?.vector && exactFields(current.vector, askedIn(target.layer.deref(), current, pending.content.deref())));
           if (pending.document) matches = matches && state.document === pending.document.deref();
           else if (matches && state.document) pending.document = new WeakRef(state.document);
         }
@@ -145,7 +153,7 @@ export function useVectorStyleTarget(layer: Layer) {
       const liveLayer = findLayerById(state.document?.layers, layerId);
       const owner = liveLayer ? captureOwner(state, liveLayer) : null;
       if (owner && liveLayer?.vector?.shapes.length && inContext(state, layerId)) {
-        targetRef.current = { ...owner, ordinal: 0, visit: 1, retired: false, pending: null };
+        targetRef.current = { ...owner, ordinal: 0, shapeId: liveLayer.vector.shapes[0]?.id, visit: 1, retired: false, pending: null };
       }
     }
     return () => { mountedRef.current = false; targetRef.current = null; };
@@ -167,17 +175,24 @@ export function useVectorStyleTarget(layer: Layer) {
       return;
     }
     const generation = Math.max(presentation.generation, targetRef.current?.visit ?? 0) + 1;
-    targetRef.current = { ...scene, ordinal, visit: generation, retired: false, pending: null };
+    targetRef.current = { ...scene, ordinal, shapeId: scene.content.deref()?.shapes[ordinal]?.id, visit: generation, retired: false, pending: null };
     if (!inContext(state, layerId)) targetRef.current.retired = true;
     setPresentation({ generation, refusal: inContext(state, layerId) ? '' : COPY.unavailable });
   };
 
-  // Undo, a layer rename or any edit elsewhere retires the target. With one shape there is
-  // nothing to choose between, so take it up again; the new visit still drops every draft
-  // and open pick of the old one. A refused or unconfirmed edit keeps its message instead.
+  // Undo, a layer rename or any edit elsewhere retires the target. The same shape is taken up again: the only one, or
+  // the one with the chosen shape's id. The new visit still drops every draft and open pick of the old one. A refused
+  // or unconfirmed edit keeps its message instead.
   useLayoutEffect(() => {
-    if (targetRef.current?.retired && !targetRef.current.pending && presentation.refusal === ''
-      && shapeCount === 1 && inContext(useEditorStore.getState(), layerId)) choose(0);
+    const state = useEditorStore.getState();
+    const owner = targetRef.current;
+    if (!owner?.retired || owner.pending || presentation.refusal !== '' || !inContext(state, layerId)) return;
+    if (shapeCount === 1) { choose(0); return; }
+    if (owner.epoch !== state.documentReplacementEpoch) return;
+    const shapes = layer.vector?.shapes ?? [];
+    // Two shapes with one id are not told apart by it, and then the person says which.
+    const same = shapes.filter(({ id }) => id === owner.shapeId);
+    if (same.length === 1) choose(shapes.indexOf(same[0]!));
   });
 
   // Retire input callbacks before a chooser pointer gesture can blur a draft.
@@ -241,7 +256,7 @@ export function useVectorStyleTarget(layer: Layer) {
       && after.documentReplacementEpoch === owner.epoch && inContext(after, owner.layerId) && !afterLayer?.locked
       && command !== null && command.label === label && after.history.undoStack.includes(command)
       && !before.history.undoStack.includes(command) && !before.history.redoStack.includes(command)
-      && exactFields(afterLayer?.vector, next);
+      && exactFields(afterLayer?.vector, askedIn(owner.layer.deref(), afterLayer, next));
     owner.pending = null;
     // The store's memory guard has already said why it left the document alone. The shape stays chosen, with its drafts dropped.
     if (!threw && after.document === before.document && after.history === before.history

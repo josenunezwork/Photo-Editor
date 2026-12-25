@@ -157,7 +157,7 @@ describe('a 16-bit document keeps its pixel values', () => {
     expect(result.warning).toContain('Opened in 16 bits per channel');
     expect(result.warning).not.toContain('reduced to 8 bits');
     // The opened layer holds the file's own values: the same conversion the 16-bit upload defines, bit for bit.
-    const { deepPixelsToBottomUpHalfFloat } = await import('@/engine/Compositor');
+    const { deepPixelsToBottomUpHalfFloat } = await import('@/engine/deepPixelUpload');
     const bottomUp = deepPixelsToBottomUpHalfFloat({ format: 'rgba16-srgb', width: WIDTH, height: HEIGHT, data: deepPixels(alpha) });
     const topDown = new Uint16Array(bottomUp.length);
     for (let y = 0; y < HEIGHT; y += 1) topDown.set(bottomUp.subarray((HEIGHT - 1 - y) * WIDTH * 4, (HEIGHT - y) * WIDTH * 4), y * WIDTH * 4);

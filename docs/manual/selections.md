@@ -467,8 +467,9 @@ the Invert box does not preview or apply anything.
 History records `Load saved selection`, `Add saved selection`, `Subtract saved selection`, or
 `Intersect saved selection`, with `(inverted)` appended when the box is ticked.
 
-If something else changes while the dialog is open, **Refresh List** replaces **Load Selection** so you
-choose from what is there now. A refused load keeps the dialog open and says why. If the dialog cannot
+You can go to another app and come back: the list is read again by itself and keeps your choices. If
+the entry you chose is gone, the dialog says so and waits for you to choose another. If another photo is
+open by then, **Show Saved Selections** lists that photo's entries. A refused load keeps the dialog open and says why. If the dialog cannot
 load its picture view, **Use Simple Form** opens a plain form that loads and closes the same way.
 
 **Source** lists each entry by name and size. **Details** adds the slot address: "Automation steps
@@ -493,8 +494,10 @@ normalized name creates no History entry. Empty or colliding names are refused.
 **Review Delete…** shows the exact entry and warns that later entries move down one slot, including
 slots addressed by older Automation and Agent Run requests. **Delete This Selection** removes it with one
 Undo step; **Keep Selection** returns to the review. The active selection is unchanged. A confirmed
-edit renews the review for the next action. Foreign changes or an uncertain result require explicit
-**Review Current Source**; the last result remains visible. **Done** closes management.
+edit renews the review for the next action. If you go to another app and come back, the list is read
+again by itself; a name you were typing stays, and the dialog says when the saved selections changed
+meanwhile. When another photo is open by then, or a change could not be confirmed, **Show Saved
+Selections** shows the current list first. **Done** closes management.
 
 ### Delete Saved Selection…
 
