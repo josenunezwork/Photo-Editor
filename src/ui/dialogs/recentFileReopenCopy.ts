@@ -20,7 +20,7 @@ export type RecentFileReopenPhase =
 
 export function recentFileReopenMessage(name: string, phase: RecentFileReopenPhase): string {
   switch (phase) {
-    case 'permission': return `Requesting read access to “${name}”…`;
+    case 'permission': return `Waiting for permission to open “${name}”…`;
     case 'reading': return `Reading “${name}”…`;
     case 'opening': return `Opening “${name}” in the editor…`;
     case 'access-refused': return `Read access to “${name}” was not granted. Try again or choose the file again.`;
