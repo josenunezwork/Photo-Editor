@@ -168,7 +168,7 @@ export function OpenDocumentsDialog({ tabs, activeTabId, busy, saveText = (tab) 
           onReviewRecovery();
         }} type="button">{RECOVERY_REVIEW_LABEL}</button> : null}
       </div>
-      {onSaveAll && tabs.some((tab) => tab.kind === 'document' && tab.dirty) ? <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => {
+      {onSaveAll && tabs.some((tab) => tab.kind === 'document' && tab.dirty) ? <button className={`${DIALOG_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`} onClick={() => {
         if (composingRef.current || requestRef.current || latestRef.current.busy) return;
         changeOpen(false);
         onSaveAll();
