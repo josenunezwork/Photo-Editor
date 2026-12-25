@@ -1020,7 +1020,7 @@ function HostedLoadingScreen({ checking }: { checking: boolean }) {
           {checking ? 'Finding an available workspace' : 'Securing your workspace'}
         </h1>
         <p className="mt-2 max-w-[330px] text-[12px] leading-5 text-secondary">
-          We are checking your sign-in, the free seats and your subscription. Your photos are edited in this browser and leave it only if you turn on Cloud backup.
+          We are checking your sign-in, the free seats and your subscription. Your photos are edited in this browser. They leave it only if you send one or turn on Cloud backup.
         </p>
       </div>
     </HostedFrame>
