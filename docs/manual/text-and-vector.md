@@ -121,7 +121,8 @@ the calmest corner that is still free, or a free place along the edges once the 
 open for typing: what you type replaces them. Prices and percentages are written as your region writes them.
 
 A badge is a group with a shape and a text, and both stay editable. With the Move tool it moves as one; pick the
-shape or the text in the Layers panel to move that alone. While you type, the words keep to the middle of the
+shape or the text in the Layers panel to move that alone. What you draw, write or paste while a badge is chosen
+goes above it, never into it. While you type, the words keep to the middle of the
 shape and get smaller before they leave it, and this holds for any shape grouped with one centered text. Adding
 a badge and typing its first words is one step in History.
 
