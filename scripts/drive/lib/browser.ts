@@ -71,25 +71,35 @@ export interface DriveBrowserOptions {
   readonly limits?: DriveLimits;
   /** Stops the stand-in engine the take started. */
   readonly stopEngine?: () => Promise<void>;
+  /** Reach the app's own address only, and nothing else on this machine. */
+  readonly onlyApp?: boolean;
 }
 
 export interface DriveBrowser {
   readonly context: BrowserContext;
   readonly page: Page;
   readonly drivePage: DrivePage;
+  readonly profileDir: string;
   /** Closes the browser, then adds its net log to `events.egress`: only a finished log is complete. */
   close(): Promise<void>;
 }
 
+/** Chrome answers questions about a site's caches only on a page of that site, so an empty one is served in the app's place. */
 async function cleanReusedProfile(page: Page, origin: string, log: (line: string) => void): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
+  const blank = `${origin}/__drive-clean-profile`;
   try {
+    // Before the page opens: a worker left behind would answer for it.
     await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'service_workers' });
-    const { caches } = await cdp.send('CacheStorage.requestCacheNames', { securityOrigin: origin });
-    const doomed = new Set(cachesToDelete(caches.map((cache) => cache.cacheName)));
-    for (const cache of caches) if (doomed.has(cache.cacheName)) await cdp.send('CacheStorage.deleteCache', { cacheId: cache.cacheId });
-    log(`profile cleaned: service workers unregistered, ${doomed.size.toString()} cache(s) deleted, ${(caches.length - doomed.size).toString()} kept`);
+    await page.route(blank, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+    await page.goto(blank);
+    const names = await page.evaluate(() => caches.keys());
+    const doomed = cachesToDelete(names);
+    await page.evaluate((list) => Promise.all(list.map((name) => caches.delete(name))), doomed);
+    log(`profile cleaned: service workers unregistered, ${doomed.length.toString()} cache(s) deleted, ${(names.length - doomed.length).toString()} kept`);
+    await page.goto('about:blank');
   } finally {
+    await page.unroute(blank).catch(() => undefined);
     await cdp.detach().catch(() => undefined);
   }
 }
@@ -216,10 +226,11 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
   const profileDir = o.profile ?? await mkdtemp(join(tmpdir(), 'app-drive-profile-'));
   const fresh = o.profile === null;
   const proxy = await startEgressProxy(events.egress);
-  // The log holds full URLs, so it lives in its own folder and is deleted as soon as it is read.
-  const netLogDir = await mkdtemp(join(tmpdir(), 'app-drive-netlog-'));
-  const netLogFile = join(netLogDir, 'net.json');
-  const launch = headlessLaunchOptions({ args: [...chromiumArgs(o), ...egressArgs(proxy.port), `--log-net-log=${netLogFile}`] });
+  // The log holds full URLs, so it lives in its own folder and is deleted as soon as it is read. A walk keeps none: it grows
+  // by some 35 MB a minute, and with one address allowed there is no other host to explain.
+  const netLogDir = o.onlyApp ? null : await mkdtemp(join(tmpdir(), 'app-drive-netlog-'));
+  const netLogFile = netLogDir === null ? null : join(netLogDir, 'net.json');
+  const launch = headlessLaunchOptions({ args: [...chromiumArgs(o), ...egressArgs(proxy.port, o.onlyApp ? new URL(origin).host : undefined), ...(netLogFile === null ? [] : [`--log-net-log=${netLogFile}`])] });
   const context = await chromium.launchPersistentContext(profileDir, {
     ...launch,
     channel: o.browser,
@@ -230,7 +241,7 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     ignoreDefaultArgs: ['--enable-automation'],
   }).catch(async (error: unknown) => {
     await proxy.close();
-    await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
+    if (netLogDir !== null) await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
     throw error;
   });
   watchEgress(context, events.egress);
@@ -370,14 +381,14 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     if (outcome === 'timeout') log(`the browser did not close within ${CLOSE_TIMEOUT_MS.toString()} ms; leaving it to process exit`);
     await proxy.close();
     try {
-      events.egress.explain(await readNetLog(netLogFile));
+      if (netLogFile !== null) events.egress.explain(await readNetLog(netLogFile));
     } catch (error) {
       log(`the net log could not be read (${error instanceof Error ? error.message : String(error)}); any host not known to be Chrome's own counts as the app's`);
     }
-    await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
+    if (netLogDir !== null) await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
     if (fresh) await rm(profileDir, { recursive: true, force: true }).catch(() => undefined);
   };
-  return { context, page, drivePage, close };
+  return { context, page, drivePage, profileDir, close };
 }
 
 /** Bytes of a seed file as base64 with its type; the name is the file's base name. */

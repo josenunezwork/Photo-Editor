@@ -27,6 +27,8 @@ export interface ExportFileDescriptor extends ExportDownloadTarget {
   readonly repeatLongEdge?: number;
   readonly squareSize?: number;
   readonly metadataPolicy?: ExportMetadataPolicy;
+  /** The name before it made room for a file already exported: what Last used remembers, so names do not grow. */
+  readonly askedFileName?: string;
 }
 
 export function supportsExportFormatSet(format: ExportFormat): format is ExportCompanionFormat {
@@ -73,6 +75,7 @@ export function exportFileSettings(
 
 export function buildExportFormatSetPlan(input: ExportFileChoices & {
   fileName: string;
+  askedFileName?: string;
   formats: readonly ExportFormat[];
   height: number | null;
   maxBytes?: number;
@@ -92,12 +95,14 @@ export function buildExportFormatSetPlan(input: ExportFileChoices & {
   }
   const targets: ExportFileDescriptor[] = [];
   const selected: ExportFileDescriptor[] = [];
+  const { askedFileName: asked = input.fileName } = input;
   for (const size of input.sizes) {
     const dimensions = exportTargetDimensions(input.width, input.height, size.scale);
     for (const format of input.formats) {
       const target: ExportFileDescriptor = {
         ...exportFileSettings(input, size, format), suffix: size.suffix,
         fileName: exportTargetFileName(input.fileName, format, size, input.sizes.length),
+        ...(asked !== input.fileName ? { askedFileName: exportTargetFileName(asked, format, size, input.sizes.length) } : {}),
         width: input.squareSize ?? dimensions.width ?? 1, height: input.squareSize ?? dimensions.height ?? 1,
         ...(input.maxBytes !== undefined ? { maxBytes: input.maxBytes } : {}),
       };

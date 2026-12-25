@@ -1,4 +1,7 @@
+import { exportedNames, freeExportName } from '@/lib/export/exportedNames';
+import { canonicalExportFileName } from '@/lib/export/exportFormats';
 import { exportOperation } from '@/lib/export/exportOperation';
+import { exportOutputDimensions } from '@/lib/export/exportOptions';
 import { loadLastExportMetadata, loadLastExportPreset, quickExportScale } from '@/lib/export/quickPresets';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
@@ -21,7 +24,15 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
     const layer = activeLayerOf(document);
     if (!layer || layer.type === 'adjustment') { openSettings(); return; }
   }
-  const fileName = preset.sourceName === document.name ? preset.fileName : undefined;
+  const askedName = preset.sourceName === document.name ? preset.fileName : undefined;
+  const scale = preset.scopedScale ?? quickExportScale(preset, document.width, document.height);
+  const size = preset.size.kind === 'square' ? { width: preset.size.pixels, height: preset.size.pixels }
+    : exportOutputDimensions(document.width, document.height, { scale });
+  // A selection's or a layer's size is known only once it is read; its second file gets a number.
+  const named = (preset.scope ?? 'document') === 'document' ? size : { width: 0, height: 0 };
+  const wanted = canonicalExportFileName(askedName ?? document.name, preset.format);
+  const free = freeExportName(wanted, (name) => [{ fileName: name, ...named }], exportedNames());
+  const fileName = free === wanted ? askedName : free;
   const failed = operationNotificationPolicy(document.id, 'error', exportOperation(document.id, { ...preset, fileName }));
   active = true;
   const controller = new AbortController();
@@ -35,7 +46,7 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
       metadataPolicy: preset.metadataPolicy,
       metadata: loadLastExportMetadata({ documentId: document.id, replacementEpoch: documentReplacementEpoch }),
       scope: preset.scope, bitDepth: preset.bitDepth,
-      scale: preset.scopedScale ?? quickExportScale(preset, document.width, document.height),
+      scale,
       ...(preset.size.kind === 'square' ? { squareSize: preset.size.pixels } : {}),
       reduceToFit: true,
       signal: controller.signal,
