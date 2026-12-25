@@ -60,7 +60,10 @@ export function HistoryStepMenu({ nameAt, timelineRef }: Readonly<{
             timelineRef.current?.querySelector<HTMLElement>(`[data-history-index="${String(menu.index)}"]`)?.focus({ preventScroll: true });
           }}>
           {menu.index >= 0 ? <Row label={COPY.takeOut} reason={refusal && COPY.refused[refusal]}
-            run={() => { if (takeOutStep(menu.command)) actions?.showToast(COPY.takenOut(menu.name), 'success'); }} /> : null}
+            run={() => {
+              const name = takeOutStep(menu.command);
+              if (name !== null) actions?.showToast(COPY.takenOut(name), 'success');
+            }} /> : null}
           {isChosen && openedPhotoOf(document.id)
             ? <Row label={COPY.openedAsBefore} run={() => { useChosenBefore.setState({ chosen: null }); }} />
             : <Row label={COPY.asBefore} reason={beforeReason} run={() => { showStepAsBefore(menu.index, menu.name, report); }} />}

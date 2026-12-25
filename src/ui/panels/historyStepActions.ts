@@ -1,5 +1,7 @@
 import { useChosenBefore } from '@/lib/effect/chosenBefore';
 import { stepOriginOf, takeOutRefusal } from '@/lib/history/stepOrigins';
+import { opDisplayLabel } from '@/engine/ops/registry';
+import { findLayerById } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { currentHistoryIndex } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
@@ -11,15 +13,20 @@ const KEPT_EDGE = 3000;
 /** Read as it is up to here; a larger photo is read smaller, or the read itself would hold too much. */
 const READ_EDGE = 8192;
 
-/** Takes away what the step added, as a new step of its own: the later steps stay, and Undo brings it back. */
-export function takeOutStep(command: Command | null): boolean {
+/** Takes away what the step added, as a new step of its own: the later steps stay, and Undo brings it back. Returns its name. */
+export function takeOutStep(command: Command | null): string | null {
   const state = useEditorStore.getState();
   const origin = stepOriginOf(command);
-  if (!state.document || !origin || takeOutRefusal(state.document, origin) !== null) return false;
-  if (origin.kind === 'effect') return state.deleteEffects('Take out step', [{ layerId: origin.layerId, nodeId: origin.nodeId }]);
+  if (!state.document || !origin || takeOutRefusal(state.document, origin) !== null) return null;
+  const layer = findLayerById(state.document.layers, origin.layerId);
+  if (origin.kind === 'effect') {
+    const effect = layer?.effects.find((node) => node.id === origin.nodeId);
+    const name = effect ? opDisplayLabel(effect.type) : '';
+    return state.deleteEffects(COPY.takeOutLabel(name), [{ layerId: origin.layerId, nodeId: origin.nodeId }]) ? name : null;
+  }
   state.setActiveLayer(origin.layerId);
   useEditorStore.getState().deleteActiveLayer(false);
-  return useEditorStore.getState().document !== state.document;
+  return useEditorStore.getState().document !== state.document ? layer?.name ?? '' : null;
 }
 
 /**

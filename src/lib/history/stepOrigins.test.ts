@@ -27,7 +27,8 @@ describe('taking a step out of the middle', () => {
   it('takes a live effect out, keeps what came after, and Undo brings it back', () => {
     store().addEffectToActiveLayer('gaussian-blur');
     store().addEffectToActiveLayer('brightness-contrast');
-    expect(takeOutStep(steps()[0]!)).toBe(true);
+    expect(takeOutStep(steps()[0]!)).toBe('Gaussian Blur');
+    expect(steps().at(-1)!.label).toBe('Take out Gaussian Blur');
     expect(effects()).toEqual(['brightness-contrast']);
     expect(steps()).toHaveLength(3);
     expect(refusalOf(0)).toBe('gone');
@@ -41,7 +42,7 @@ describe('taking a step out of the middle', () => {
     const layers = store().document!.layers.length;
     store().addEffectToActiveLayer('gaussian-blur');
     expect(refusalOf(0)).toBeNull();
-    expect(takeOutStep(steps()[0]!)).toBe(true);
+    expect(takeOutStep(steps()[0]!)).not.toBeNull();
     expect(store().document!.layers).toHaveLength(layers - 1);
   });
 
@@ -52,7 +53,7 @@ describe('taking a step out of the middle', () => {
     expect(refusalOf(steps().length - 1)).toBe('other');
     store().setLayerLocked(store().document!.activeLayerId!, true);
     expect(refusalOf(0)).toBe('locked');
-    expect(takeOutStep(steps()[0]!)).toBe(false);
+    expect(takeOutStep(steps()[0]!)).toBeNull();
   });
 });
 
