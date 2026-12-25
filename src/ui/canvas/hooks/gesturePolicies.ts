@@ -170,7 +170,7 @@ export function healDabGeometry(
       const at = reduction === 1 ? { x: scored.x + found.x, y: scored.y + found.y }
         : { x: center.x + (found.x - Math.round(searchTarget.x)) * reduction, y: center.y + (found.y - Math.round(searchTarget.y)) * reduction };
       const rect = spotHealDabRect({ center: at, width, height }, diameter);
-      return rect && { rect };
+      return rect && { rect, score: found.score };
     },
   } : null;
 }

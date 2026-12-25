@@ -30,8 +30,10 @@ export interface HealDabAim {
  * it and picks its source. With a sampled source only the first dab of a stroke
  * is enlarged: later ones could take what the stroke has just painted for a spot
  * and carry it further than the person drew.
+ *
+ * It stops between its parts, so that a large dab need not hold up the page for all of them at once.
  */
-export function aimHealDab(input: {
+export function* aimHealDab(input: {
   readonly geometry: HealGeometry;
   readonly geometryAt: (diameter: number) => HealGeometry | null;
   readonly diameter: number;
@@ -42,7 +44,7 @@ export function aimHealDab(input: {
   readonly space: { readonly width: number; readonly height: number };
   readonly firstDab: boolean;
   readonly read: (rect: PixelRegionRect) => ReadbackPixels | null;
-}): HealDabAim {
+}): Generator<void, HealDabAim> {
   const { diameter, docPoint, firstDab, geometryAt, layer, read, sampleMerged, space } = input;
   let { geometry } = input;
   const center = sampleMerged ? docPoint : geometry.targetCenter;
@@ -53,6 +55,7 @@ export function aimHealDab(input: {
     return pixels && { rect, pixels };
   };
   let search = geometry.kind === 'automatic' ? readSearch(geometry.searchRect) : null;
+  yield;
   const reduction = geometry.kind === 'automatic' ? geometry.reduction : 1;
   let spot: SpotUnderBrush | null = null;
   let from: PixelRegionRect | null = search?.rect ?? null;
@@ -71,6 +74,8 @@ export function aimHealDab(input: {
     spot = findSpotUnderBrush(reduceHealSearch(search.pixels, reduction), searchTarget, radius / reduction,
       (grown) => { const at = sized(grown); return at !== null && healGeometryHasSourceRoom(at); });
   }
+
+  yield;
 
   const pickSource = (at: HealGeometry, seen: typeof search): HealSourcePlace | null => {
     if (at.kind === 'sampled') return { rect: at.sourceRect, documentShift: at.documentShift };
@@ -95,6 +100,7 @@ export function aimHealDab(input: {
   }
   if (larger?.kind === 'automatic') {
     const seen = readSearch(larger.searchRect);
+    yield;
     source = pickSource(larger, seen);
     if (source) [geometry, search] = [larger, seen];
     // Nothing that large matches, so the dab stays as the brush painted it.

@@ -366,6 +366,15 @@ describe('Keys pressed while a stroke is still being painted', () => {
     expect(undoLabels()).toEqual(['Brush stroke', 'Erase stroke']);
   });
 
+  it('a tool changed before Escape is the one the next stroke uses, though the release never comes', () => {
+    const { canvas } = startStroke('brush');
+    act(() => { useEditorStore.setState({ activeTool: 'eraser' }); });
+    key({ key: 'Escape' });
+    pointer(canvas, 'pointerdown', [20, 60]);
+    pointer(canvas, 'pointerup', [20, 60]);
+    expect(undoLabels()).toEqual(['Erase stroke']);
+  });
+
   it('Alt+Backspace after the release still fills, and Escape after it undoes nothing', () => {
     const { canvas, bridge } = startStroke('brush');
     pointer(canvas, 'pointerup', [60, 40]);
