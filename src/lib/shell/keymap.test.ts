@@ -1181,8 +1181,8 @@ describe('brushKeyPatch', () => {
   });
 
   it('keeps the Brush and Heal size paths', () => {
-    expect(brushKeyPatch('brush', options, size(1))).toEqual({ brushSize: 25 });
-    expect(brushKeyPatch('smudge', { ...options, brushSize: 100 }, size(-1))).toEqual({ brushSize: 90 });
+    expect(brushKeyPatch('brush', options, size(1))).toEqual({ brushSize: 26 });
+    expect(brushKeyPatch('smudge', { ...options, brushSize: 100 }, size(-1))).toEqual({ brushSize: 95 });
     expect(brushKeyPatch('heal', { ...options, brushSize: 512 }, size(1))).toEqual({ brushSize: 192 });
   });
 

@@ -61,6 +61,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --action-border:         #d1d1d6;
 --on-action:             #1c1c1e;
 --canvas-ink:            #54a7ff;                    /* marks over the photo (handles, region boxes) stay blue */
+--brush-ground-light:    #ececf0;                    /* under a dark paint in the brush pictures */
 --canvas-ink-casing:     rgba(14, 14, 16, 0.6);     /* the opposite tone on both sides of a mark */
 --danger:                #ff453a;
 --danger-action:         #bd3028;

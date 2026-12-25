@@ -4080,6 +4080,7 @@ export function CanvasView() {
         paintBrushRing(context, {
           activeTool, toolOptions, tip: brushCursorTip, document, viewport, toScreen, canvasBox,
           controlsHeight: canvasSize.fitInsets?.bottom ?? 0, quickMaskActive, foregroundColor, canvasInk,
+          hintsPaint: strokeRef.current === null && activeEditTarget?.kind !== 'mask',
           pointer: brushCursorRef.current, pressBlocked: pressBlockedRef.current, ringHidden: liveSignature.brushRingHidden,
           ringState: liveSignature.brushRingState, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawPointReadout,
         });
@@ -8554,6 +8555,10 @@ export function CanvasView() {
       <ZoomRegionOverlay preview={zoomRegionGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
+        band={straightPaintGesture.preview.endpoint ? {
+          radius: brushRingMetrics(activeTool, toolOptions, viewport.zoom)?.outerRadius ?? 0,
+          color: (activeTool === 'brush' || activeTool === 'pencil') && activeEditTarget?.kind !== 'mask' ? foregroundColor : null,
+        } : null}
         instructionsVisible={!hubOpen && drawsStraightLines(activeTool)} />
       {document && gradientLine && !hubOpen ? (
         <Suspense fallback={null}><GradientLineOverlayLazy
