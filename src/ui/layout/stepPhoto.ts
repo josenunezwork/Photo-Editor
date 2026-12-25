@@ -1,3 +1,4 @@
+import { beginCloseAll, endCloseAll, saveAllOpenPhotos } from '@/lib/shell/saveAllPort';
 import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
 import { canShowTwoUp } from '@/state/twoUpStore';
 import { tabInFront, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -117,7 +118,8 @@ export async function closePhotoWhenFree(tabId: string, readActions: () => Pick<
 
 /**
  * Closes every open photo, each with the question any close asks. The unsaved ones go first, so a Cancel at the first
- * question leaves everything open; any photo that stays open ends it.
+ * question leaves everything open; any photo that stays open ends it. Save All and Close, the one answer for all of them,
+ * leaves open only what could not be saved.
  */
 export async function closeAllPhotos(readActions: () => Pick<CanvasActions, 'closeDocumentTab'> | null): Promise<void> {
   const { activeTabId, tabs } = useDocumentTabsStore.getState();
@@ -127,11 +129,21 @@ export async function closeAllPhotos(readActions: () => Pick<CanvasActions, 'clo
     const shown = id === activeTabId;
     return { id, turn: ((shown ? useEditorStore.getState().dirty : dirty) ? 0 : 2) + (shown ? 1 : 0) };
   }).sort((a, b) => a.turn - b.turn);
-  for (const { id } of order) {
-    if (!(await tabsSettled(PRESS_WAIT_MS))) return;
-    await readActions()?.closeDocumentTab(id);
-    if (useDocumentTabsStore.getState().tabs.some((tab) => tab.id === id)) return;
-  }
+  const isOpen = (id: string) => useDocumentTabsStore.getState().tabs.some((tab) => tab.id === id);
+  const close = async (ids: readonly string[]) => {
+    for (const id of ids) {
+      if (!(await tabsSettled(PRESS_WAIT_MS))) return;
+      if (isOpen(id)) await readActions()?.closeDocumentTab(id);
+      if (isOpen(id)) return;
+    }
+  };
+  const run = beginCloseAll(order.filter(({ turn }) => turn < 2).length);
+  try {
+    await close(order.map(({ id }) => id));
+    if (!run.saveAll) return;
+    const unsaved = new Set((await saveAllOpenPhotos()).left.map(({ tabId }) => tabId));
+    await close(order.map(({ id }) => id).filter((id) => !unsaved.has(id)));
+  } finally { endCloseAll(); }
 }
 
 /**

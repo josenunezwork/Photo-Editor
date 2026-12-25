@@ -1,3 +1,4 @@
+import { answerCloseAllWithSaveAll, closeAllMaySaveAll } from '@/lib/shell/saveAllPort';
 import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
 import { hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
@@ -2644,8 +2645,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         copyRequired,
         storagePressure,
         thumbnail: tab.preview,
+        canSaveAll: !storagePressure && closeAllMaySaveAll(),
         resolve: (action) => {
           setCloseDocumentRequest(null);
+          if (action === 'save-all') answerCloseAllWithSaveAll();
           if (storagePressure && action === 'discard' && !closeCopyDelivered(feedback)) {
             resolve({ action: 'cancel' });
             return;
