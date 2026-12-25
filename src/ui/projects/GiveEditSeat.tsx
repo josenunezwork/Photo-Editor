@@ -1,11 +1,14 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 
-import { GIVEN_EDITS_KEY, requestGiveEdit, useGiveEditStore } from '@/state/giveEditStore';
+import { closeGiveEdit, GIVEN_EDITS_KEY, requestGiveEdit, useGiveEditStore } from '@/state/giveEditStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
 import { getProjectDocumentLink, linkedProjectPhoto } from './projectDocumentLinkState';
 
-const GiveEditDialog = lazy(async () => ({ default: (await import('./give-edit-lazy/GiveEditDialog')).GiveEditDialog }));
+const GiveEditDialog = retryableSurface(async () => ({ default: (await import('./give-edit-lazy/GiveEditDialog')).GiveEditDialog }), 'Give This Edit to…', 'dialog', { widthClass: DIALOG_WIDTH_LG, rows: 6 });
+// Without its code there is no offer this time; the next start of the app tries again.
+const LatePhotoWatch = lazy(() => import('./give-edit-lazy/LatePhotoWatch').then(({ LatePhotoWatch: Watch }) => ({ default: Watch }), () => ({ default: () => null })));
 
 const hasGiven = (): boolean => {
   try { return localStorage.getItem(GIVEN_EDITS_KEY) !== null; } catch { return false; }
@@ -18,6 +21,7 @@ const hasGiven = (): boolean => {
 export function GiveEditSeat() {
   const isAsked = useGiveEditStore((state) => state.request !== null);
   const [wasAsked, setWasAsked] = useState(false);
+  const [gaveBefore] = useState(hasGiven);
   if (isAsked && !wasAsked) setWasAsked(true);
   useEffect(() => {
     useGiveEditStore.setState({ offerFor: (documentId, copied) => {
@@ -29,16 +33,10 @@ export function GiveEditSeat() {
     } });
     return () => useGiveEditStore.setState({ offerFor: () => null });
   }, []);
-  const showToast = useCanvasActions()?.showToast;
-  const latest = useRef(showToast);
-  useEffect(() => { latest.current = showToast; }, [showToast]);
-  useEffect(() => {
-    if (!wasAsked && !hasGiven()) return;
-    let isOver = false;
-    let stop: (() => void) | undefined;
-    // Without the module there is no offer this time; the next start of the app tries again.
-    void import('./give-edit-lazy/givenEdits').then(({ watchForLatePhotos }) => { if (!isOver) stop = watchForLatePhotos(() => latest.current); }, () => undefined);
-    return () => { isOver = true; stop?.(); };
-  }, [wasAsked]);
-  return wasAsked ? <Suspense fallback={null}><GiveEditDialog /></Suspense> : null;
+  return (
+    <>
+      {wasAsked ? <Suspense fallback={null}><GiveEditDialog loadOpen={isAsked} onLoadClose={closeGiveEdit} /></Suspense> : null}
+      {wasAsked || gaveBefore ? <Suspense fallback={null}><LatePhotoWatch /></Suspense> : null}
+    </>
+  );
 }

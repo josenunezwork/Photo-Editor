@@ -239,6 +239,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-head-revert': ['src/lib/library/projectHeadRevert.ts'],
   // By itself: a start of the app reads it as soon as any project was given an edit.
   'menu-rare-given-edits': [
+    'src/ui/projects/give-edit-lazy/LatePhotoWatch.tsx',
     'src/ui/projects/give-edit-lazy/giveEditCopy.ts',
     'src/ui/projects/give-edit-lazy/givenEdits.ts',
   ],

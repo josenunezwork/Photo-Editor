@@ -25,7 +25,7 @@ export interface GivenEdit {
 const MAX_PROJECTS = 20;
 const SETTLED_MS = 2_500;
 const NOTICE_MS = 30_000;
-const NOTICE_KEY = 'give-edit-late';
+const LATE_NOTICE = 'give-edit-late';
 
 function readNode(value: unknown): AdjustmentNode | null {
   const { id, opacity, params, type } = (value ?? {}) as Partial<Record<string, unknown>>;
@@ -83,7 +83,7 @@ function offerLate(project: LibraryProject, given: GivenEdit, showToast: CanvasA
   rememberGivenEdit({ ...given, toldUpTo: newest });
   showToast(COPY.late(late.length, given.photoName), 'info', { label: COPY.lateGive(late.length), run: () => requestGiveEdit({
     projectId: project.id, fromPhotoId: given.fromPhotoId, copied: { documentId: '', photoName: given.photoName, items: given.items }, photoIds: late.map(({ id }) => id),
-  }) }, undefined, { ...shownEverywhere(operationNotificationPolicy(null, 'info'), NOTICE_KEY), ending: { kind: 'timed', delayMs: NOTICE_MS }, replaceKey: NOTICE_KEY });
+  }) }, undefined, { ...shownEverywhere(operationNotificationPolicy(null, 'info'), LATE_NOTICE), ending: { kind: 'timed', delayMs: NOTICE_MS }, replaceKey: LATE_NOTICE });
 }
 
 /** Offers a project's given edit to photos that arrive later, once they have stopped arriving. */
