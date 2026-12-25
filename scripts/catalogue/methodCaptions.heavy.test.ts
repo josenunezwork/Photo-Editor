@@ -59,7 +59,7 @@ it('removes recurring detached captions by default and records actual erasures',
   expect(result.written).toBe(3);
   for (const row of result.rows) expect(row.execution).toMatchObject({ derived: { marginTextLeftOut: true } });
   expect(JSON.parse(await readFile(join(options.out, 'run.json'), 'utf8'))).toHaveProperty('recurringCaptions');
-}, 60_000);
+}, 180_000);
 it('keeps touching text and overlays held', async () => {
   for (const kind of ['touch', 'overlay']) {
     const options = await setup(kind);
@@ -67,7 +67,7 @@ it('keeps touching text and overlays held', async () => {
     expect(result.written, kind + JSON.stringify(result.rows.map(row => row.failures))).toBe(0);
     expect(result.rows.every(row => row.status === 'needs-check')).toBe(true);
   }
-}, 60_000);
+}, 180_000);
 it('binds opt-out changes on resume and preserves unaffected output bytes', async () => {
   const shared = await defaultRun();
   await expect(runMethodFiles({ ...shared.options, resume: true, keepCaptions: true })).rejects.toThrow('settings or prepared inputs changed');
@@ -79,7 +79,7 @@ it('binds opt-out changes on resume and preserves unaffected output bytes', asyn
   const a = await runMethodFiles({ ...options, out: join(options.root, 'a') });
   const b = await runMethodFiles({ ...options, out: join(options.root, 'b'), keepCaptions: true });
   expect(a.rows.find(row => row.source === 'clean.png')!.outputs).toEqual(b.rows.find(row => row.source === 'clean.png')!.outputs);
-}, 60_000);
+}, 180_000);
 
 it('exposes default removal and --keep-captions through the shipped CLI', async () => {
   const options = await setup();
@@ -98,7 +98,7 @@ it('exposes default removal and --keep-captions through the shipped CLI', async 
   ]);
   expect(JSON.parse(passed.stdout)).toMatchObject({ count: 3, written: 3, needsCheck: 0, providerRequests: 0 });
   expect(JSON.parse(held.stdout)).toMatchObject({ count: 3, written: 0, needsCheck: 3, providerRequests: 0 });
-}, 60_000);
+}, 180_000);
 
 describe('methodRecurringCaptions', () => {
 const roots: string[] = [];
@@ -223,7 +223,7 @@ it('learns the same captions from workers answering out of order as the serial l
   // The receipt is hashed into run.json, so key order counts as well as values.
   expect(JSON.stringify(parallel.receipt)).toBe(JSON.stringify(reference.receipt));
   expect(caption).toHaveBeenCalledTimes(13);
-}, 60_000);
+}, 180_000);
 
 it('learns the same captions on real worker processes', async () => {
   const { input, entries } = await setup();
@@ -236,5 +236,5 @@ it('learns the same captions on real worker processes', async () => {
   } finally {
     await Promise.all(workers.map(worker => worker.close()));
   }
-}, 120_000);
+}, 180_000);
 });

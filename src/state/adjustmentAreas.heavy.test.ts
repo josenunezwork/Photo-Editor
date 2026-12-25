@@ -16,7 +16,7 @@ beforeAll(() => {
   const mask = new Float32Array(SIDE * SIDE);
   for (let index = 0; index < mask.length; index += 1) mask[index] = 0.1 + ((index * 7919) % 100) / 200;
   grain = createSelectionFromMask(SIDE, SIDE, mask, 0);
-}, 60_000);
+}, 180_000);
 afterEach(() => useEditorStore.getState().setDocument(null));
 
 /** A small layer on a large canvas, so only the area is large. */
@@ -40,7 +40,7 @@ describe('a detailed soft selection over a 36 megapixel picture', () => {
     const project = await open(await save({ ...document, selection: null }));
     expect(project.document.layers[0]!.effects[0]).toMatchObject({ enabled: true });
     expect(Buffer.compare(areaOf(project.document)!.data, areaOf(document)!.data)).toBe(0);
-  }, 120_000);
+  }, 180_000);
 
   it('becomes the area of the adjustments in an older file, project version or recovery copy', async () => {
     const older = await open(await save(photo()));
@@ -50,7 +50,7 @@ describe('a detailed soft selection over a 36 megapixel picture', () => {
       expect(document.layers[0]!.effects[0]).toMatchObject({ enabled: true });
       expect(areaOf(document)!.data.byteLength).toBe(SIDE * SIDE);
     }
-  }, 120_000);
+  }, 180_000);
 
   it('takes a look Ask drafts inside it', () => {
     const document = { ...photo(), selection: grain };

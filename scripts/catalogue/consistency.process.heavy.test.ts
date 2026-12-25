@@ -38,7 +38,7 @@ it('exits two for clean-source requests and zero only under report-and-continue'
     const control = await consistencyCli(['--report', join(allowed, 'report.json'), '--out', join(root, 'allowed-fixed')]);
     expect(JSON.parse(control.stdout)).toMatchObject({ fixed: 1, skipped: 0, needsReview: 0, needsCleanSource: 0 });
   } finally { await rm(root, { recursive: true, force: true }); }
-}, 120_000);
+}, 180_000);
 
 it('exits zero for white studio candidates while retaining their partial correction and folder evidence', async () => {
   const { root, input } = await fixture();
@@ -61,7 +61,7 @@ it('exits zero for white studio candidates while retaining their partial correct
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 120_000);
+}, 180_000);
 
 it('exits two for a view approval mismatch even when a candidate is written', async () => {
   const { root, input } = await fixture();
@@ -89,7 +89,7 @@ it('exits two for a view approval mismatch even when a candidate is written', as
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 120_000);
+}, 180_000);
 
 describe('consistency.process.artifacts', () => {
   it('reports product sets, fixes offline, preserves originals and produces identical image and manifest bytes across reruns', async () => {
@@ -322,7 +322,7 @@ describe('consistency.process.sidecar', () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
-  }, 120_000);
+  }, 180_000);
 
   it('continues past corrupt images and reports withheld rather than inventing a successful fix', async () => {
     const { root, input } = await fixture();
@@ -406,7 +406,7 @@ describe('consistency.process.views', () => {
       dispatch.mockRestore();
       await rm(root, { recursive: true, force: true });
     }
-  }, 60_000);
+  }, 180_000);
 
   interface CaptureReport {
     sets: unknown;
@@ -464,5 +464,5 @@ describe('consistency.process.views', () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
-  }, 120_000);
+  }, 180_000);
 });

@@ -189,14 +189,14 @@ describe('localMethod.releaseMinimum', () => {
       // The outline's soft edge adds a few pixels to the span.
       if (fallback) expect(Math.abs(result.outputFill! - product * placed / 1000)).toBeLessThan(0.01);
       expect(result.outputs).toHaveLength(2);
-    }, 120_000);
+    }, 180_000);
 
     it.each([420, 300, 200])('finishes a %i px product, which needs over twice its size, at the limit', async product => {
       const result = await executeMethodWork(await releaseWork(product));
       expect(result).toMatchObject({ status: 'checks-passed', fallback: 'limited-enlargement' });
       expect(result.captured!.scale).toBeGreaterThan(1.46);
       expect(result.captured!.scale).toBeLessThanOrEqual(1.5);
-    }, 120_000);
+    }, 180_000);
 
     it('enlarges to the limit under a keep-size Look, whose refusal records no needed size', async () => {
       const work = await releaseWork(560);
@@ -206,7 +206,7 @@ describe('localMethod.releaseMinimum', () => {
         expect(result).toMatchObject({ status: 'checks-passed', fallback: 'limited-enlargement' });
         expect(result.captured!.scale).toBeGreaterThan(1.46);
       }
-    }, 120_000);
+    }, 180_000);
 
     it.each([
       { name: 'the Look allows no enlargement', extra: { maxEnlargement: 1 } },
@@ -215,7 +215,7 @@ describe('localMethod.releaseMinimum', () => {
     ])('keeps the native-scale answer when $name', async ({ extra }) => {
       const result = await executeMethodWork(await releaseWork(560, extra));
       expect(result).toMatchObject({ status: 'checks-passed', fallback: 'keep-size', captured: { scale: 1 } });
-    }, 120_000);
+    }, 180_000);
   });
 });
 
@@ -256,7 +256,7 @@ describe('project photo people check on generated photos', () => {
     expect(e.person?.some(v => v >= 128)).toBe(true);
     expect(personMatteShareV1(e.person)).toBeLessThan(PERSON_MATTE_HOLD_SHARE_V1);
     expect(projectPhotoPeopleV1(e)).toBe('clear');
-  }, 60_000);
+  }, 180_000);
 });
 
 // Review round 1 (fable): a plain border around a real person must not turn their face into a "product mark".

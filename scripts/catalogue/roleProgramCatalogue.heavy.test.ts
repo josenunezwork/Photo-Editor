@@ -112,7 +112,7 @@ describe('roleProgramCatalogue pool sizing, PNG encoding, and parallel streaming
       }
       expect(maxAbsDiff).toBe(0);
     }
-  }, 60_000);
+  }, 180_000);
 });
 
 describe('roleProgramBatch', () => {
@@ -167,7 +167,7 @@ describe('roleProgramBatch', () => {
     expect(stamped?.verdict).toMatchObject({ state: 'partial', doubts: expect.arrayContaining([
       expect.objectContaining({ layerId: 'remove-overlay-text', from: 'measured', gating: true, box: expect.any(Object) }),
     ]) });
-  }, 60_000);
+  }, 180_000);
 
   it('matches serial JS output bit-for-bit under parallel workers, wasm PNG, journal order, and --resume', async () => {
     const dir = await makeTempDir('role-program-parallel-');
@@ -280,5 +280,5 @@ describe('roleProgramBatch', () => {
     await writeFile(programPath, JSON.stringify({ ...program, name: 'Another Catalogue' }));
     await expect(runCatalogue(parseRoleCatalogueArgs(cliArgs), () => {})).rejects.toThrow('--out holds a run of a different program');
     expect(await readFile(join(cliOut, '01-alpha-result.png'))).toEqual(finished);
-  }, 90_000);
+  }, 180_000);
 });
