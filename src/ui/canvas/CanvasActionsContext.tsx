@@ -577,6 +577,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts?: boolean) => unknown | Promise<unknown>;
   /** Keeps the subject of the photo a person sees, whichever layer is selected. */
   openBackgroundReplacement: () => void;
+  /** Opens the selection for mending by brush on the photo. */
+  mendSelection: () => void;
   /** Masks the photo when the selected layer shows nothing a mask could hide, and names it; false leaves it to the selected layer. Use `addMaskWhereItShows`. */
   maskPhotoInstead: (fill: MaskFill) => Promise<boolean>;
   addContactShadow: () => Promise<void>;

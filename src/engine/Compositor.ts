@@ -110,6 +110,7 @@ import {
   type CaptureRawTextureTilesOptions,
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
+import { CutoutMendMask, cutoutMendViewMode, type CutoutMendView } from './gl/cutoutMendMask';
 import { getTexImageSourceSize, Texture } from './gl/texture';
 import {
   askDraftPreviewScale,
@@ -352,6 +353,8 @@ export class Compositor {
   private readonly applyMaskProgram: Program;
   private readonly maskPropertiesProgram: Program;
   private readonly processedMasks = new Map<string, { key: string; raw: Texture; result: Framebuffer }>();
+  private cutoutMend: CutoutMendView | null = null;
+  private cutoutMendMask: CutoutMendMask | null = null;
   private maskView: { documentId: string | null; layerId: string | null; mode: 'alone' | 'overlay' | null } | null = null;
   private quickMaskView = false;
   private maskTint: readonly [number, number, number] = [255, 0, 0];
@@ -3030,12 +3033,14 @@ export class Compositor {
       sourceToDocumentPoint(viewGeometry, { x: maskSize.w, y: maskSize.h }), sourceToDocumentPoint(viewGeometry, { x: 0, y: maskSize.h })] as const : null;
     const forward = corners ? homographyFromRect(maskSize.w, maskSize.h, corners) : null;
     const inverse = forward ? invertHomography(forward) : null;
-    const maskInspectActive = Boolean(inspectMask && inverse);
-    const quickMaskActive = !maskInspectActive && this.quickMaskView === true;
+    const mend = this.cutoutMend;
+    const mendMask = mend ? (this.cutoutMendMask ??= new CutoutMendMask(this.gl, Texture)).follow(mend.mask) : null;
+    const maskInspectActive = !mend && Boolean(inspectMask && inverse);
+    const quickMaskActive = !mend && !maskInspectActive && this.quickMaskView === true;
     const quickMaskSelection = quickMaskActive && document.selection
       ? this.selectionTextureFor(document.selection)
       : null;
-    const maskViewMode = maskInspectActive
+    const maskViewMode = mend ? cutoutMendViewMode(mend) : maskInspectActive
       ? (this.maskView?.mode === 'alone' ? 1 : 2)
       : quickMaskActive
         ? 3
@@ -3070,7 +3075,12 @@ export class Compositor {
       this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
       this.presentProgram.setUniform('uMaskView', { kind: 'int', value: maskViewMode });
       if (maskViewMode > 1) this.presentProgram.setUniform('uMaskTint', [this.maskTint[0] / 255, this.maskTint[1] / 255, this.maskTint[2] / 255]);
-      if (maskInspectActive && inspectMask && inverse) {
+      if (mend && mendMask) {
+        mendMask.bind(1);
+        this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 1 });
+        this.presentProgram.setUniform('uMaskSize', [mendMask.width, mendMask.height]);
+        if (mend.backdrop && mend.backdrop !== 'tint') this.presentProgram.setUniform('uMaskTint', [...mend.backdrop]);
+      } else if (maskInspectActive && inspectMask && inverse) {
         inspectMask.bind(1);
         this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 1 });
         this.presentProgram.setUniform('uMaskSize', [maskSize.w, maskSize.h]);
@@ -3399,6 +3409,7 @@ export class Compositor {
     this.subjectCutoutGpuRefiner = null;
     this.creativeCaptures?.dispose();
     this.releaseComparisonSnapshot();
+    this.cutoutMendMask?.release();
     for (const cached of this.processedMasks.values()) this.pool.release(cached.result);
     this.processedMasks.clear();
     this.resources.disposeAll();
@@ -6224,6 +6235,14 @@ export class Compositor {
       return;
     }
     this.quickMaskView = active;
+    this.invalidateComparisonCapture();
+  }
+
+  /** Shows the photo with a cut-out being mended, until it is given null. Never alters document data or caches. */
+  setCutoutMend(view: CutoutMendView | null): void {
+    if ((this.cutoutMend ?? null) === view) return;
+    this.cutoutMend = view;
+    if (!view) this.cutoutMendMask?.release();
     this.invalidateComparisonCapture();
   }
 

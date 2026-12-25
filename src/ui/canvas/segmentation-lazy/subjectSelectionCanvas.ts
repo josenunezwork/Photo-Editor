@@ -1,11 +1,12 @@
 import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import type { Compositor } from '@/engine/Compositor';
-import { labelComponents } from '@/lib/marketplace/morphology';
 import { createSubjectSelection, type SubjectSelectionPorts } from '@/lib/selection/subjectSelection';
+import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { useEditorStore } from '@/state/editorStore';
 import type { Document } from '@/model/Document';
 import { startSubjectCutoutIdle } from './subjectCutoutIdle';
-import { combineSelectionsOwned, createSelectionFromNormalizedMask, type Selection, type SelectionCombineMode } from '@/model/Selection';
+import { combineSelectionsOwned, invertSelection, type Selection, type SelectionCombineMode } from '@/model/Selection';
+import { cutoutDoubt, CutoutMend, doubtNeedsMending, type CutoutDoubt } from '@/tools/paint/cutoutMend';
 import { subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 
 const publicationTokens = new WeakMap<object, object>();
@@ -19,45 +20,57 @@ function withoutSelection(document: Document): Document {
   return neutral;
 }
 
-export type SubjectPartsChoice = 'all' | 'largest';
-export type ReviewedSubjectReceiver = (source: Document, selection: Selection) => boolean;
+/** Takes a found subject somewhere other than the selection. False when it has said why it cannot. */
+export type ReviewedSubjectReceiver = (source: Document, selection: Selection, doubt: CutoutDoubt | null, mend: CutoutMend | null) => boolean;
 
-export interface SubjectPartsReview {
-  readonly mode: SelectionCombineMode;
-  preview(choice: SubjectPartsChoice): Selection | null;
-  keep(): boolean;
+/** A cut-out open for mending on the photo. Nothing reaches the document before `keep`. */
+export interface SubjectReview {
+  readonly mend: CutoutMend;
+  readonly doubt: CutoutDoubt | null;
+  /** The words on the button that keeps it. */
+  readonly action: string;
+  /** What shows behind the kept part: a color, null for clear, or the mask tint over the whole photo. */
+  readonly backdrop: string | null;
+  /** False once the photo or its selection is another one, so this cut-out no longer belongs to it. */
+  fits(): boolean;
+  /** Finds the thing at a photo pixel on this device and adds it. False when nothing stands apart there. */
+  pick(x: number, y: number, signal: AbortSignal): Promise<boolean>;
+  keep(): 'kept' | 'changed' | 'refused';
+  /** Where Cancel leads, when this was opened from somewhere. */
+  readonly back: (() => void) | null;
 }
 
-function separateLargestPart(selection: Selection): Selection | null {
-  const { width, height, bounds, data } = selection;
-  if (!bounds) return null;
-  const { x, y, w, h } = bounds;
-  const covered = new Uint8Array(w * h);
-  for (let row = 0; row < h; row++) {
-    const offset = (y + row) * width + x;
-    for (let col = 0; col < w; col++) {
-      if (data[offset + col]! > 0) covered[row * w + col] = 1;
-    }
-  }
-  // Label all positive coverage so the largest part retains its soft edges.
-  const { labels, components } = labelComponents(covered, w, h);
-  if (components.length < 2) return null;
-  const largest = components.reduce((best, part) => part.pixels > best.pixels ? part : best);
-  const box = largest.box;
-  const isolated = new Float32Array(data.length);
-  for (let row = box.y; row < box.y + box.height; row++) {
-    const offset = (y + row) * width + x;
-    for (let col = box.x; col < box.x + box.width; col++) {
-      if (labels[row * w + col] === largest.id) isolated[offset + col] = data[offset + col]!;
-    }
-  }
-  return createSelectionFromNormalizedMask(width, height, isolated, selection.feather,
-    { x: x + box.x, y: y + box.y, w: box.width, h: box.height });
+export interface SubjectReviewRequest {
+  /** Steps made earlier, to go on from; otherwise a new mend of `found`. */
+  readonly mend?: CutoutMend;
+  readonly found: Selection | null;
+  readonly doubt: CutoutDoubt | null;
+  readonly mode?: SelectionCombineMode;
+  /** The cut-out shows the subject and the selection kept is everything else. */
+  readonly inverted?: boolean;
+  readonly history: string;
+  readonly action: string;
+  readonly backdrop?: string | null;
+  readonly accept?: ReviewedSubjectReceiver;
+  readonly back?: () => void;
 }
+
+/** Refusals a person can answer by pointing at the product. */
+const ANSWERED_ON_PHOTO: Readonly<Partial<Record<string, CutoutDoubt>>> = {
+  [SUBJECT_SELECTION_COPY.moreThanOneProduct]: { kind: 'several' },
+  [SUBJECT_SELECTION_COPY.noSubject]: { kind: 'nothing' },
+};
+
+/** The `backdrop` that tints what is not kept instead of putting a color behind it. */
+export const MEND_TINT = 'tint';
+
+/** Long side of the photo the object under a click is looked for in. */
+const PICK_EDGE = 1024;
+let pickSamples = 0;
 
 export function createCanvasSubjectSelection(readRenderer: () => Compositor | null, editIsActive: () => boolean, notify: (message: string) => void, markDirty: () => void) {
   let warming = false;
-  let reviewEpoch = 0;
+  let answersRefusals = false;
   const read = (): SubjectBackgroundSource | null => {
     const state = useEditorStore.getState(), renderer = readRenderer(), document = state.document;
     if (!renderer || !document || editIsActive() || state.studioPublicationTransitionQuarantine) return null;
@@ -157,41 +170,86 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
     publish,
-    notify,
+    notify: message => { if (!answersRefusals || !ANSWERED_ON_PHOTO[message]) notify(message); },
   });
-  return { ...selection,
+  const review = ({ accept, action, back, backdrop = null, doubt, found, history, inverted = false, mend, mode = 'replace' }: SubjectReviewRequest): SubjectReview | null => {
+    const start = useEditorStore.getState().document;
+    if (!start || (found && (found.width !== start.width || found.height !== start.height))) return null;
+    const cutout = mend ?? new CutoutMend(start.width, start.height, found);
+    let kept = false;
+    let sampleKey: string | null = null, sampled: Document | null = null;
+    // Other edits may go on beside an open cut-out: a layer renamed or moved does not throw away what was mended.
+    const fits = () => {
+      const { document } = useEditorStore.getState();
+      return !kept && document?.id === start.id && document.width === start.width && document.height === start.height && document.selection === start.selection;
+    };
+    return {
+      mend: cutout, doubt, action, backdrop, back: back ?? null, fits,
+      async pick(x, y, signal) {
+        const { runPointObjectWorker } = await import('./subjectCutoutWorkerClient');
+        const document = useEditorStore.getState().document, renderer = readRenderer();
+        if (signal.aborted || !document || !renderer || !fits()) return false;
+        if (!sampleKey || sampled !== document) { sampleKey = `cutout-mend:${pickSamples += 1}`; sampled = document; }
+        const picked = await runPointObjectWorker({
+          sampleKey, documentId: document.id, docWidth: document.width, docHeight: document.height, docX: x, docY: y, preferWholeSubject: false, excludePeople: false,
+        }, () => {
+          const sample = renderer.captureCompositeSample(withoutSelection(document), PICK_EDGE);
+          markDirty();
+          return sample;
+        }, signal);
+        if (signal.aborted || !fits() || !picked?.mask || picked.fellBack || picked.mask.length !== cutout.data.length) return false;
+        const before = cutout.mark;
+        cutout.add(picked.mask);
+        return cutout.mark !== before;
+      },
+      keep() {
+        const state = useEditorStore.getState(), { document } = state;
+        if (!document || !fits() || !read()) return 'changed';
+        if (!accept && found !== null && found === start.selection && cutout.mark === 0) { kept = true; return 'kept'; }
+        const mended = cutout.toSelection();
+        if (!mended) return 'refused';
+        const subject = inverted ? invertSelection(mended, start.width, start.height) : mended;
+        const result = mode === 'replace' ? subject : combineSelectionsOwned(start.selection, subject, mode, start.width, start.height);
+        if (accept) kept = result !== null && accept(document, result, null, cutout);
+        else {
+          state.setSelectionDirect(result, history);
+          markDirty();
+          kept = true;
+        }
+        return kept ? 'kept' : 'refused';
+      },
+    };
+  };
+  return { ...selection, review,
     async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal?: AbortSignal,
-      onReview?: (review: SubjectPartsReview) => void, onCandidate?: ReviewedSubjectReceiver) {
-      const epoch = ++reviewEpoch;
-      if (target === 'background' || (!onReview && !onCandidate)) return selection.select(target, mode, signal);
-      const accept: SubjectSelectionPorts['publish'] = (source, candidate, acceptedMode, label) => {
-        if (!onCandidate) return publish(source, candidate, acceptedMode, label);
-        const document = useEditorStore.getState().document;
-        return !!document && validate(source) && onCandidate(document, candidate) ? 'review' : false;
-      };
-      const reviewOrPublish: SubjectSelectionPorts['publish'] = (source, allParts, mode, label) => {
-        if (!validate(source)) return false;
-        const largestPart = onReview ? separateLargestPart(allParts) : null;
-        if (!onReview || !largestPart) return accept(source, allParts, mode, label);
-        const preceding = useEditorStore.getState().document?.selection ?? null;
-        let preview: Selection | null = null;
-        onReview({
-          mode,
-          preview(choice) {
-            preview = combineSelectionsOwned(preceding, choice === 'largest' ? largestPart : allParts, mode, source.width, source.height);
-            return preview;
-          },
-          keep() {
-            if (!preview || epoch !== reviewEpoch || signal?.aborted) return false;
-            reviewEpoch += 1;
-            return Boolean(accept(source, preview, 'replace', label));
-          },
+      onReview?: (review: SubjectReview) => void, next?: { readonly accept: ReviewedSubjectReceiver; readonly action: string; readonly backdrop: string | null }) {
+      const history = SUBJECT_SELECTION_COPY[target], accept = next?.accept;
+      const open = (found: Selection | null, doubt: CutoutDoubt | null) => {
+        const opened = review({
+          found, doubt, mode, history, inverted: target === 'background', action: next?.action ?? SUBJECT_SELECTION_COPY.keep[mode],
+          backdrop: next ? next.backdrop : MEND_TINT, ...(accept ? { accept } : {}),
         });
+        if (opened) onReview?.(opened);
+        return opened !== null;
+      };
+      const reviewOrPublish: SubjectSelectionPorts['publish'] = (source, found, acceptedMode, label) => {
+        if (!validate(source)) return false;
+        const doubt = cutoutDoubt(found, selection.isUnsure());
+        // A person or a table that runs out of the picture is ordinary for a selection; it is said where a new background is chosen.
+        if (onReview && (doubtNeedsMending(doubt) || (!accept && doubt?.kind === 'unsure')) && open(found, doubt)) return 'review';
+        const document = useEditorStore.getState().document;
+        if (!accept || !document) return publish(source, found, acceptedMode, label);
+        // A refusal has said why itself, so the subject counts as taken either way.
+        accept(document, found, doubt, null);
         return 'review';
       };
-      return selection.select(target, mode, signal, reviewOrPublish);
+      answersRefusals = onReview !== undefined;
+      try {
+        const result = await selection.select(target, mode, signal, target === 'subject' && (onReview || accept) ? reviewOrPublish : undefined);
+        const doubt = answersRefusals && result.status === 'no-op' ? ANSWERED_ON_PHOTO[result.reason] : undefined;
+        return doubt && open(null, doubt) ? { status: 'review' as const } : result;
+      } finally { answersRefusals = false; }
     },
-    dispose() { reviewEpoch += 1; selection.dispose(); },
     async warmPhoto(signal: AbortSignal) {
       warming = true;
       try { await selection.warmPhoto(signal); }
@@ -221,9 +279,10 @@ export function createCanvasSubjectSelectionController(readRenderer: () => Compo
   return {
     pause: idle.pause,
     resume: idle.resume,
-    async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal: AbortSignal, onReview?: (review: SubjectPartsReview) => void, onCandidate?: ReviewedSubjectReceiver) {
+    review: service.review,
+    async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal: AbortSignal, onReview?: (review: SubjectReview) => void, next?: Parameters<typeof service.select>[4]) {
       selecting = true; idle.pause();
-      try { return await service.select(target, mode, signal, onReview, onCandidate); }
+      try { return await service.select(target, mode, signal, onReview, next); }
       finally { selecting = false; idle.resume(); }
     },
     dispose() { idle.dispose(); service.dispose(); },

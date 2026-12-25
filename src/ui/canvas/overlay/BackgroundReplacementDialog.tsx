@@ -2,8 +2,11 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSPrope
 
 import { Check } from 'lucide-react';
 import { PaintBucket } from '@/ui/icons/toolIcons';
+import { MendAdd } from '@/ui/icons/glyphs/mend';
 
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
+import type { CutoutDoubt } from '@/tools/paint/cutoutMend';
+import { cutoutDoubtLine } from '@/ui/canvas/segmentation-lazy/cutoutMendCopy';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { ColorSwatch, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -23,6 +26,12 @@ interface Props {
   existingMask: boolean;
   /** The photo is several layers, which go into a group together. */
   grouped: boolean;
+  /** The backdrop to open on, for a return from mending. */
+  startColor?: string | null;
+  /** What may be wrong with the cut-out, until a person has looked at it. */
+  doubt?: CutoutDoubt | null;
+  /** Goes to the photo to mend the cut-out by hand. */
+  mend?: () => void;
   keep: (color: string | null) => boolean;
   close: () => void;
   onPreviewChange?: (color: string | null) => void;
@@ -42,9 +51,9 @@ const TRANSPARENT_SWATCH_STYLE: CSSProperties = {
   backgroundSize: '14px 14px',
 };
 
-export function BackgroundReplacementDialog({ existingMask, grouped, keep, close, onPreviewChange }: Props) {
-  const [backdrop, setBackdrop] = useState<BackdropMode>('white');
-  const [color, setColor] = useState(DEFAULT_CUSTOM_BACKDROP);
+export function BackgroundReplacementDialog({ existingMask, grouped, startColor = '#ffffff', doubt = null, mend, keep, close, onPreviewChange }: Props) {
+  const [backdrop, setBackdrop] = useState<BackdropMode>(startColor === null ? 'none' : startColor === '#ffffff' ? 'white' : 'custom');
+  const [color, setColor] = useState(startColor === null || startColor === '#ffffff' ? DEFAULT_CUSTOM_BACKDROP : startColor);
   const [error, setError] = useState(false);
   const labelId = useId();
   const choiceFocusRef = useRef<HTMLButtonElement | null>(null);
@@ -117,7 +126,9 @@ export function BackgroundReplacementDialog({ existingMask, grouped, keep, close
       footer={
         <>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} type="button" onClick={close}>{COPY.cancel}</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} type="button" onClick={keepBackdrop}>{COPY.keep}</button>
+          {/* A doubtful cut-out is looked at first, so then the loud button is the one that leads to the photo. */}
+          <button className={doubt ? `${DIALOG_CANCEL_BUTTON_CLASS} bg-button-fill !text-primary` : DIALOG_SUBMIT_BUTTON_CLASS} type="button" onClick={keepBackdrop}>{COPY.keep}</button>
+          {doubt && !existingMask && mend ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} type="button" onClick={mend}>{COPY.mend}</button> : null}
         </>
       }
     >
@@ -160,7 +171,14 @@ export function BackgroundReplacementDialog({ existingMask, grouped, keep, close
             <span className="text-[13px] font-medium text-primary">{previewTitle}</span>
             <span className="text-[11px] leading-4 tabular-nums text-secondary">{previewDetail}</span>
           </div>
+          {existingMask || doubt || !mend ? null : (
+            <button className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-button-fill px-2 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+              onClick={mend} type="button">
+              <MendAdd size={16} />{COPY.mend}
+            </button>
+          )}
         </div>
+        {doubt && !existingMask ? <p className="text-[12px] leading-4 text-primary" role="status">{cutoutDoubtLine(doubt)}</p> : null}
 
         <div className="flex flex-col gap-2" ref={attachChoiceFocus}>
           <div className={DIALOG_SECTION_LABEL_CLASS} id={labelId}>{COPY.mode}</div>
