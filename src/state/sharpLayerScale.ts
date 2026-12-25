@@ -1,13 +1,16 @@
 import type { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentSizedTo } from '@/lib/layer/layerContentGeometry';
 import { layerDocumentCorners, layerHasLockedAncestry, tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { growShapeLayer } from '@/lib/vector/shapeSourcePlan';
 import { vectorPaintHull } from '@/lib/vector/vectorPaintHull';
 import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import type { RectShape } from '@/model/Selection';
 import type { Point, Size } from '@/model/types';
 import type { VectorContent, VectorPath } from '@/model/VectorContent';
 
 import { useEditorStore } from './editorStore';
 import { detectUniformTextCornerScale } from './textStateHelpers';
+import { canGrowVectorLayer } from './vectorTileChange';
 
 /** How far outside its own layer a redrawn shape may measure before a side would be cut off. */
 const FRAME_SLACK = 0.5;
@@ -15,9 +18,10 @@ const FRAME_SLACK = 0.5;
 /**
  * The shape as `after` shows it, written as a larger or smaller path in the layer's frame as it was before. Drawing that
  * path gives clean edges where stretching the drawn pixels would not. Null when an outlined shape is stretched one way
- * (its outline has one width), or when the new shape would not fit the layer it is drawn in.
+ * (its outline has one width), or when the new shape would not fit the layer it is drawn in. `room` tells what that layer
+ * can be widened to for a shape, in its present pixels.
  */
-export function shapeAtScale(before: Layer, after: Layer): VectorContent | null {
+export function shapeAtScale(before: Layer, after: Layer, room?: (content: VectorContent) => RectShape | null): VectorContent | null {
   if (!before.vector || before.quad || after.quad || before.hasMask || before.rotation !== after.rotation) return null;
   const scale = after.size.w / before.size.w;
   const down = after.size.h / before.size.h;
@@ -49,15 +53,17 @@ export function shapeAtScale(before: Layer, after: Layer): VectorContent | null 
   });
   if (!shapes.every((shape) => shape !== null)) return null;
   const content = { ...before.vector, shapes };
-  const source = layerSourceSize(before);
-  const fits = vectorPaintHull(content).every(({ x, y }) => x >= -FRAME_SLACK && y >= -FRAME_SLACK && x <= source.w + FRAME_SLACK && y <= source.h + FRAME_SLACK);
+  const box = room?.(content) ?? { x: 0, y: 0, ...layerSourceSize(before) };
+  const fits = vectorPaintHull(content).every(({ x, y }) => x >= box.x - FRAME_SLACK && y >= box.y - FRAME_SLACK
+    && x <= box.x + box.w + FRAME_SLACK && y <= box.y + box.h + FRAME_SLACK);
   return fits ? content : null;
 }
 
 /** Draws an evenly scaled shape again in one Undo step. False when it can only be stretched, and nothing was changed. */
 export function redrawScaledShape(before: Layer | null, after: Layer | null, label: string): boolean {
-  const content = before && after && shapeAtScale(before, after);
-  const document = useEditorStore.getState().document;
+  const { document, resourceBridge: bridge } = useEditorStore.getState();
+  const content = document && before && after && shapeAtScale(before, after, (next) => (!bridge || canGrowVectorLayer(bridge)
+    ? growShapeLayer(before, next, document, bridge?.maxTextureSize ?? Infinity)?.rect ?? null : null));
   if (!content || !document) return false;
   useEditorStore.getState().updateVectorContent(before.id, content, label);
   return useEditorStore.getState().document !== document;

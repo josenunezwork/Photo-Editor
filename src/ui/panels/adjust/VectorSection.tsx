@@ -5,6 +5,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, S
 import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/adjustPanelState';
+import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { vectorSectionDisabledReason } from '@/lib/shell/adjustPanelNotes';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorContentSummary } from '@/lib/vector/vectorPanelOptions';
@@ -242,6 +243,7 @@ export function VectorSection({ layer: heldLayer }: { layer: Layer }) {
         >
           {anchorRefs.map((ref, index) => {
             const anchor = anchorAt(content, ref);
+            const spot = anchor && trySourceToDocumentPoint(layer, anchor);
             const selected = selection !== null
               && selection.shapeIndex === ref.shapeIndex
               && selection.subpathIndex === ref.subpathIndex
@@ -269,7 +271,7 @@ export function VectorSection({ layer: heldLayer }: { layer: Layer }) {
                     {multiShape ? null : <span className="sr-only">Anchor </span>}{vectorAnchorRowLabel(ref, index, multiShape)}
                   </span>
                   <span className="numeric shrink-0 text-[11px] text-muted">
-                    {anchor ? `${Math.round(anchor.x).toString()}, ${Math.round(anchor.y).toString()}` : ''}
+                    {spot ? `${Math.round(spot.x).toString()}, ${Math.round(spot.y).toString()}` : ''}
                   </span>
                 </button>
               </div>

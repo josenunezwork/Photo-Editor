@@ -55,6 +55,8 @@ import {
 import { CompositorReadback, loadAsyncTextureReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
 import { placedCopySize } from '@/lib/layer/placedCopySize';
 import { PlacedLayerCopies } from './placedLayerCopies';
+import { regridLayer } from './regridLayer';
+import { maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
 import { IncrementalResourceCheckpoint, type IncrementalCheckpointStats } from './incrementalResourceCheckpoint';
@@ -289,6 +291,8 @@ export class Compositor {
   private static readonly DETAIL_DRAFT_HOPELESS_MS = 100;
   private askDraftWindow: AskDraftPreviewWindow | null = null;
   private activeDocumentCoordFrame: Parameters<OpExecutor['setDocumentCoordFrame']>[0] = null;
+  /** The finished mask of the shape being drawn on the photo's area; set only while that one layer is drawn. */
+  private roomMask: Framebuffer | null = null;
   private askDraftRenderer: Compositor | null = null;
   /** True only while `renderDraftPreview` owns the screen; false once full-res `render`/`renderComparison` settles. */
   private askDraftActive = false;
@@ -6207,6 +6211,7 @@ export class Compositor {
   }
 
   private effectiveMask(layer: Layer): Texture | null {
+    if (this.roomMask) return this.roomMask.texture;
     const raw = this.resources.getMask(layer.id);
     if (!raw) return null;
     const properties = layer.maskProperties ?? {};
@@ -6828,6 +6833,11 @@ export class Compositor {
     else this.resources.adoptLayerTexture(layerId, resampled);
     this.maskMoved(layerId);
     this.bumpLayerSourceRevision(layerId);
+  }
+
+  /** Cuts or widens a layer and its mask to whole pixels of its own; what lies outside is lost, new room is empty. */
+  regridLayer(layer: Layer, rect: { x: number; y: number; w: number; h: number }): void {
+    regridLayer(this.gl, this, layer, rect);
   }
 
   captureLayerThumbnail(layer: Layer, maskOnly = false, width = 40, height = 32): string | null {
@@ -7604,12 +7614,46 @@ export class Compositor {
     clipBase: Texture | null,
   ): boolean {
     const layerTexture = this.resources.getTexture(layer.id);
-
-    if (!layerTexture) {
-      return false;
+    if (!layerTexture) return false;
+    const revision = this.sourceRevisions.get(layer.id) ?? 0;
+    const { fullWidth, fullHeight } = this.activeDocumentCoordFrame ?? { fullWidth: document.width, fullHeight: document.height };
+    const room = variant === 'full' ? shapeEffectRoom(layer, { w: layerTexture.width, h: layerTexture.height },
+      { w: fullWidth, h: fullHeight }, document, this.caps.maxTextureSize) : null;
+    if (!room) return this.drawLayerFrom(base, target, layer, layerTexture, revision, document, variant, clipBase);
+    const { rect } = room;
+    const placedRevision = `${revision}@${rect.x},${rect.y}`;
+    let pixels = null as Framebuffer | null;
+    let mask = null as Framebuffer | null;
+    try {
+      const asked = { width: rect.w, height: rect.h } as Texture;
+      let source = this.ops.peekCachedLayerEffects(layer.id, asked, room.layer.effects, placedRevision);
+      this.withScissorDisabled(() => {
+        if (!source || source === asked) {
+          pixels = this.pool.acquire(rect.w, rect.h);
+          this.resampleDraftTexture(layerTexture, pixels.texture, { x: rect.x, y: rect.y, width: rect.w, height: rect.h });
+          source = pixels.texture;
+        }
+        const own = layer.hasMask && layer.maskEnabled ? this.effectiveMask(layer) : null;
+        if (own) mask = maskInRoom(this.gl, this.pool, own, room);
+      });
+      this.roomMask = mask;
+      return this.drawLayerFrom(base, target, room.layer, source!, placedRevision, document, variant, clipBase);
+    } finally {
+      this.roomMask = null;
+      for (const used of [pixels, mask]) if (used) this.pool.release(used);
     }
+  }
 
-    const sourceRevision = this.sourceRevisions.get(layer.id) ?? 0;
+  private drawLayerFrom(
+    base: Framebuffer,
+    target: Framebuffer,
+    layer: Layer,
+    layerTexture: Texture,
+    sourceRevision: number | string,
+    document: Document,
+    variant: CompositeVariant,
+    clipBase: Texture | null,
+  ): boolean {
     // Non-covering layers inside a cropped preview window keep their own local texture space;
     // clear the document window origin while running their effects so UV-based ops stay layer-local.
     const activeFrame = this.activeDocumentCoordFrame ?? null;

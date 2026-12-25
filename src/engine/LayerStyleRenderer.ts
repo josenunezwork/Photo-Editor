@@ -376,7 +376,7 @@ void main() {
 export const DEFAULT_MAX_STYLE_CACHE_BYTES = 128 * 1024 * 1024;
 
 export interface LayerStyleRenderContext {
-  readonly sourceRevision?: number;
+  readonly sourceRevision?: number | string;
   readonly maskTexture?: Texture | null;
   readonly effectsKey?: string;
   readonly exactSpatialOps?: boolean;

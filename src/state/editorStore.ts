@@ -15,7 +15,8 @@ import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/l
 import { create } from 'zustand';
 import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
 import { createTextSourceHistory } from './textSourceHistory';
-import { createVectorSourceHistory } from './vectorSourceHistory';
+import { createVectorSourceHistory, rasterizedShapeReplay } from './vectorSourceHistory';
+import { canGrowVectorLayer } from './vectorTileChange';
 import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
@@ -169,6 +170,7 @@ import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplaceme
 import { canReplaceBackground, planNewBackground, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
+import { drawnOnPhoto, growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
@@ -2568,7 +2570,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const sourceSize = layerSourceSize(layer);
-    const rendered = renderVectorToPixels(layer.vector, sourceSize.w, sourceSize.h);
+    const rendered = drawnOnPhoto(renderVectorToPixels, layer)(layer.vector, sourceSize.w, sourceSize.h);
     const pixels = new Uint8Array(rendered.buffer, rendered.byteOffset, rendered.byteLength);
     // Vector rasterization supplies straight sRGB bytes. Checked installation
     // converts them into source storage before replacing the live, masked layer.
@@ -4148,8 +4150,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   /**
-   * Shared body for addShapeLayer/addPathLayer: a document-sized raster layer
-   * carrying a vector sidecar, rasterized once inside the same history
+   * Shared body for addShapeLayer/addPathLayer: a raster layer carrying a
+   * vector sidecar, rasterized once inside the same history
    * transaction (mirrors addTextLayer's two-stage allocation guard).
    */
   const insertVectorLayer = (content: VectorContent, baseName: string, label: string,
@@ -4160,24 +4162,27 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return false;
     }
 
-    const layer = createRasterLayer({
+    const whole = createRasterLayer({
       name: layerName(before, baseName),
       width: before.width,
       height: before.height,
       parentId: placement ? placement.below.parentId : parentForNewLayer(before),
     });
-    layer.vector = content;
     if (placement) {
-      layer.opacity = placement.opacity;
-      layer.effects = placement.effects;
+      whole.opacity = placement.opacity;
+      whole.effects = placement.effects;
     }
-    const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, layer.parentId);
-    // Every shape, path or shadow is a layer as large as the photo.
-    if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
+    const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, whole.parentId);
+    // A layer as large as its shape; a shadow lives on its blur, so it has the photo's area.
+    const layer = placement ? { ...whole, vector: content } : planNewShapeLayer(whole, content, get().resourceBridge?.maxTextureSize ?? Infinity);
+    // A layer placed under another belongs to it, so that one stays chosen and the next step works on it.
+    const insert = (document: Document) => placement
+      ? { ...insertLayer(document, layer, index), activeLayerId: placement.below.id } : insertLayer(document, layer, index);
+    if (!admitDocumentGrowthOrWarn(before, insert(before))) return false;
 
     runDocumentCommand(
       label,
-      (document) => insertLayer(document, layer, index),
+      insert,
       () => {
         const bridge = get().resourceBridge;
 
@@ -4196,7 +4201,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       undefined,
       undefined,
       { consumesFreshCanvas: true },
+      placement && (() => [placement.below.id]),
     );
+    if (placement) return true;
 
     set({
       activeLayerId: layer.id,
@@ -7870,14 +7877,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const previousLayer = findLayerById((options?.undoDocument ?? document).layers, layerId);
       if (!previousLayer?.vector) return;
-      const source = vectorSourceHistory.prepare({ layer, previousLayer, next,
+      const bridge = get().resourceBridge;
+      const growth = !bridge || canGrowVectorLayer(bridge) ? growShapeLayer(layer, next, document, bridge?.maxTextureSize ?? Infinity) : null;
+      const drawn = growth?.layer.vector ?? next;
+      const source = vectorSourceHistory.prepare({ layer, previousLayer, next: drawn, growth,
         undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
       if (source === 'refused') return;
       const historyOptions = { ...options, ...(source?.ownStep ? { coalesceKey: undefined, undoDocument: undefined } : {}), onRetire: source?.retire };
       runDocumentCommand(
         label.trim() || 'Edit vector shape',
         (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
-          current.vector && !current.locked ? { ...current, vector: next } : current
+          current.vector && !current.locked ? growth?.layer ?? { ...current, vector: next } : current
         )),
         source?.redo,
         source?.undo,
@@ -7890,7 +7900,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // the selection against the committed content rather than letting the
       // next gesture edit a different anchor than the one highlighted.
       set((state) => {
-        const reconciled = reconcileAnchorRef(next, state.vectorSelection);
+        const reconciled = reconcileAnchorRef(drawn, state.vectorSelection);
         return reconciled === state.vectorSelection ? {} : { vectorSelection: reconciled };
       });
     },
@@ -7903,14 +7913,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      // Detach the geometry only. The pixels already on the texture are the
-      // rasterization of that geometry, so undo restoring the sidecar needs no
-      // re-render — which is why this is a 'reversible-edit', not destructive.
+      // The pixels already on the texture are the rasterization of the geometry,
+      // so undo restoring the sidecar needs no re-render — which is why this is
+      // a 'reversible-edit', not destructive.
+      const bridge = get().resourceBridge;
+      const after = (wide: Layer) => updateLayer(document, targetId, () => wide);
+      const plain = planRasterizedShape(document, layer, !bridge || bridge.regridLayer ? bridge?.maxTextureSize ?? Infinity : 0,
+        (wide) => admitDocumentByteGrowth({ beforeDocument: document, afterDocument: after(wide), historyBytes: 0 }).admitted);
+      if (plain.refused && !admitDocumentGrowthOrWarn(document, after(plain.layer))) return;
+      const replay = rasterizedShapeReplay(() => get().resourceBridge, layer, plain);
       runDocumentCommand(
         'Rasterize vector layer',
         (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-          current.vector && !current.locked ? { ...current, vector: undefined } : current
+          current.vector && !current.locked ? plain.layer : current
         )),
+        replay?.redo,
+        replay?.undo,
       );
     },
     vectorLayerToSelection: (layerId) => {

@@ -1,5 +1,6 @@
 import { wholeTextStyle } from '@/lib/text/textRunFormatting';
 import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
+import { layerFrameShift, vectorContentShifted } from '@/lib/vector/shapeSourcePlan';
 import type { Document } from '@/model/Document';
 import { createId, findLayerById, type TextContent } from '@/model/Layer';
 import type { VectorShape } from '@/model/VectorContent';
@@ -34,6 +35,13 @@ export function createOneStepLayerEdit() {
   const written = (shape: VectorShape) => JSON.stringify(shape, (_key, value: unknown) => (typeof value === 'number' ? Math.round(value * 1e6) / 1e6 : value));
   const sameShape = (a: VectorShape, b: VectorShape) => written(a) === written(b);
 
+  /** The shape as it was when the run began, counted from the corner its layer has now: the layer may have grown since. */
+  const startNow = ({ layerId, startShape, undoDocument }: EditRun): VectorShape | null => {
+    const start = findLayerById(undoDocument.layers, layerId);
+    const now = findLayerById(state().document?.layers, layerId);
+    return startShape && start && now ? vectorContentShifted({ shapes: [startShape] }, layerFrameShift(start, now)).shapes[0]! : startShape;
+  };
+
   const takeBack = (command: Command | null) => {
     if (command === null || newest() !== command) return;
     // Choosing another layer replaces the document without a step, and then only the plain Undo knows the command.
@@ -62,7 +70,7 @@ export function createOneStepLayerEdit() {
       const shape = findLayerById(state().document?.layers, layerId)?.vector?.shapes[0];
       if (!held || held.refused || !shape) return;
       held.startShape ??= shape;
-      const next = change(held.startShape);
+      const next = change(startNow(held) ?? shape);
       held.keep = keep;
       if (sameShape(next, shape)) return;
       const before = newest();
@@ -98,7 +106,8 @@ export function createOneStepLayerEdit() {
         return;
       }
       const shape = findLayerById(state().document?.layers, done.layerId)?.vector?.shapes[0];
-      if (state().activeLayerId !== done.layerId || (done.startShape && shape && sameShape(shape, done.startShape))) {
+      const start = startNow(done);
+      if (state().activeLayerId !== done.layerId || (start && shape && sameShape(shape, start))) {
         takeBack(done.command);
         done.command = null;
       }
