@@ -36,7 +36,7 @@ async function repeatLastExport(actions: CanvasActions, openSettings: () => void
   const wanted = canonicalExportFileName(askedName ?? document.name, preset.format);
   const scaleOf = (value: typeof preset) => value.scopedScale ?? quickExportScale(value, document.width, document.height);
   // Only an export of several files needs the dialog's naming, which loads with the dialog.
-  const set = preset.files ? (await import('./lastExportFiles')).planRepeatedExport(preset, scaleOf, wanted, exportedNames()) : null;
+  const set = preset.files ? (await import('./lastExportFiles')).planRepeatedExport(preset, scaleOf, Math.max(document.width, document.height), wanted, exportedNames()) : null;
   const size = preset.size.kind === 'square' ? { width: preset.size.pixels, height: preset.size.pixels }
     : exportOutputDimensions(document.width, document.height, { scale: scaleOf(preset) });
   // A selection's or a layer's size is known only once it is read; its second file gets a number.

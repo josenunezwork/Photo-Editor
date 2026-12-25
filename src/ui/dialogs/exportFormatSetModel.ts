@@ -106,10 +106,12 @@ export function buildExportFormatSetPlan(input: ExportFileChoices & {
     for (const format of input.formats) {
       const fileName = exportTargetFileName(input.fileName, format, size, input.sizes.length);
       const askedFileName = exportTargetFileName(asked, format, input.sizes.length > 1 ? { ...size, suffix: '' } : size, 1);
+      // With several squares each has its own side; `squareSize` is the one being edited.
+      const squareSize = input.squareSize !== undefined && input.sizes.length > 1 ? size.repeatLongEdge ?? input.squareSize : input.squareSize;
       const target: ExportFileDescriptor = {
-        ...exportFileSettings(input, size, format), suffix: size.suffix, fileName,
+        ...exportFileSettings({ ...input, squareSize }, size, format), suffix: size.suffix, fileName,
         ...(askedFileName !== fileName ? { askedFileName } : {}),
-        width: input.squareSize ?? dimensions.width ?? 1, height: input.squareSize ?? dimensions.height ?? 1,
+        width: squareSize ?? dimensions.width ?? 1, height: squareSize ?? dimensions.height ?? 1,
         ...(input.maxBytes !== undefined ? { maxBytes: input.maxBytes } : {}),
       };
       const ppi = input.print ? printedPpi(input.print, target.width, target.height) : undefined;

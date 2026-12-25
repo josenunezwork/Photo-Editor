@@ -5,7 +5,7 @@ import {
 } from '@/lib/export/quickPresets';
 import { exportBatchEncodingLabel, exportBatchOutcomeMessage, isExportRefusalReason } from './exportBatchCopy';
 import type { ExportFileDescriptor } from './exportFormatSetModel';
-import type { ExportRunRecord } from './exportWorkspaceModel';
+import { pixelSuffix, type ExportRunRecord } from './exportWorkspaceModel';
 
 /** The size to use again. `askedScale`: what was asked before the format's longest side made it smaller for this one photo. */
 function sizeOf(target: ExportFileDescriptor, scope: ExportRunRecord['scope'], askedScale: number | undefined): QuickExportSize {
@@ -54,9 +54,10 @@ export function repeatedExportSizes(files: readonly RepeatedFile[]): RepeatedFil
 
 /** Quick Export of several files; null when only one is left. No file takes a name already exported. */
 export function planRepeatedExport(
-  preset: QuickExportPreset, scaleOf: (preset: QuickExportPreset) => number, name: string, taken: ReadonlyMap<string, string>,
+  preset: QuickExportPreset, scaleOf: (preset: QuickExportPreset) => number, longEdge: number, name: string, taken: ReadonlyMap<string, string>,
 ): { files: (RepeatedFile & { fileName: string })[]; progress: (tried: number) => string; refused: (reason: string | undefined) => boolean; outcome: (sent: number, reason?: string) => string } | null {
-  const files = repeatedExportFiles(preset, scaleOf);
+  const files = repeatedExportFiles(preset, scaleOf).map((file) => ({ ...file,
+    suffix: pixelSuffix(file.suffix, 'pixels' in file.size && file.size.kind === 'square' ? file.size.pixels : Math.max(1, Math.round(longEdge * file.scale))) }));
   if (files.length < 2) return null;
   const sizes = repeatedExportSizes(files).length;
   const named = (value: string) => files.map((file) => ({ ...file, fileName: exportTargetFileName(value, file.format, file, sizes) }));
