@@ -25,6 +25,7 @@ import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { ungroupOrAsk } from '@/ui/dialogs/layerUngroupQuestion';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { cutSelectionToLayer } from '@/ui/layout/fillAndCut';
+import { stampSelectedRow, transparencyLockRow } from '@/ui/layout/menuBar/handRows';
 import { layerMaskRows } from '@/ui/layout/menuBar/layerMaskRows';
 import { refusedWhole } from '@/ui/layout/menuBar/menuFamilies';
 import { photoFrameRows } from '@/ui/layout/menuBar/photoFrameRows';
@@ -304,6 +305,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       disabledReason: stampVisibleMeta.disabledReason,
       onSelect: () => actions?.stampVisible(),
     },
+    stampSelectedRow(actions, mergeLayersMeta),
   ];
 
   return {
@@ -609,6 +611,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
             disabled: !hasActiveLayer,
             onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked, false),
           },
+          transparencyLockRow(activeLayer),
           { label: '-', groupLabel: 'Label' },
           ...layerColorOptions.map((option) => layerColorItem(option.value, option.label)),
         ],

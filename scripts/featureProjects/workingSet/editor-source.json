@@ -153,6 +153,7 @@
     "scripts/check-vendor-bundle-digest.ts",
     "scripts/chunk-policy-shared-edits.ts",
     "scripts/chunk-policy.ts",
+    "scripts/image-engine-program-paths.ts",
     "scripts/ci-unit-gate.ts",
     "scripts/clean.mjs",
     "scripts/codemod-parent-imports.ts",

@@ -1394,6 +1394,8 @@ function appendImportedSiblings(
       raster.styles = importedStyles;
     }
 
+    if (locksOnlyTransparency(source)) raster.transparencyLocked = true;
+
     if (!pixelData) {
       addWarning(
         context.warnings,
@@ -2956,8 +2958,8 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       opacity: clamp01(layer.opacity),
       // The editor lock is all-or-nothing, so every Photoshop lock bit is set; a partial set would
       // reopen as a lossy "partial lock".
-      protected: layer.locked ? { composite: true, position: true, transparency: true } : undefined,
-      transparencyProtected: layer.locked,
+      protected: layer.locked ? { composite: true, position: true, transparency: true } : layer.transparencyLocked ? { transparency: true } : undefined,
+      transparencyProtected: layer.locked || layer.transparencyLocked === true,
     };
 
     if (layer.type === 'group') {
@@ -3165,6 +3167,11 @@ function importedLayerBounds(
   return { height: Math.max(1, Math.round(height)), width: Math.max(1, Math.round(width)) };
 }
 
+/** Photoshop's Lock Transparent Pixels alone, which a pixel layer here has too. */
+const locksOnlyTransparency = (source: PsdLayer): boolean => !source.children
+  && (source.transparencyProtected === true || source.protected?.transparency === true)
+  && source.protected?.composite !== true && source.protected?.position !== true;
+
 function importLocked(
   source: PsdLayer,
   warnings: PhotoshopWarning[],
@@ -3176,6 +3183,7 @@ function importLocked(
     source.protected?.composite === true,
     source.protected?.position === true,
   ];
+  if (locksOnlyTransparency(source)) return false;
   const locked = states.some(Boolean);
 
   if (locked && !states.every(Boolean)) {

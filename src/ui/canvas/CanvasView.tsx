@@ -38,6 +38,7 @@ import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasP
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import { redoFromCopy } from './hooks/useDrawableTarget';
 import { installGraphicsRefusalNet } from './graphicsRefusalNet';
+import { paintWithinTransparencyLock } from '@/state/transparencyLock';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
@@ -2629,8 +2630,16 @@ export function CanvasView() {
       } else if (!reopening) {
         setEngineError(engineDegradedState());
       }
-      const applyGpuBrushDabs: LayerResourceBridge['applyGpuBrushDabs'] = (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs);
-      const applyGpuCloneDabs: LayerResourceBridge['applyGpuCloneDabs'] = (...dabs) => compositor.applyGpuCloneDabsToDrawable(...dabs);
+      const { applyGpuBrushDabs, applyGpuCloneDabs, ...paintBridge } = paintWithinTransparencyLock({
+        applyCoverage: (...paint) => compositor.applyCoverageToDrawable(...paint),
+        applyCoverageRegion: (...paint) => compositor.applyCoverageRegionToDrawable(...paint),
+        applySelectionCoverage: (...paint) => compositor.applySelectionCoverageToDrawable(...paint),
+        applyGpuBrushDabs: (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs),
+        applyGpuCloneDabs: (...dabs) => compositor.applyGpuCloneDabsToDrawable(...dabs),
+      }, (paint) => {
+        const { channelTarget: target } = useEditorStore.getState(); compositor.setChannelTarget({ ...target, keepAlpha: true });
+        try { return paint(); } finally { compositor.setChannelTarget(target); }
+      });
       setResourceBridge({
         executeManualDocumentGeometry: (operation) => manualDocumentGeometryRef.current?.(operation),
         createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
@@ -2685,12 +2694,7 @@ export function CanvasView() {
         readLayerSelectionPixelsAsync: (layer, alpha, signal) =>
           compositor.readLayerSelectionPixelsAsync(layer, alpha, signal, () => !sourceDocumentEditIsActive()),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId, useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)),
-        applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect) =>
-          compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
-        applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
-          compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect),
-        applySelectionCoverage: (layerId, kind, backupId, width, height, rect, coverage, color, erase, opacity) =>
-          compositor.applySelectionCoverageToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, erase, opacity),
+        ...paintBridge,
         beginSelectionEditDifference: (layerId, kind, backupId, rect) =>
           compositor.beginSelectionEditDifference(layerId, kind, backupId, rect),
         stageCloneMergedSource: (targetDoc) => compositor.stageCloneMergedSource(targetDoc),
@@ -6581,7 +6585,7 @@ export function CanvasView() {
       });
   }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, healStrokeRef, liquifyRef, setCancellableBusyWork, showToast, sourceDocumentEditIsActive, strokeRef]);
 
-  const pasteImageFromClipboard = useCallback(async () => {
+  const pasteImageFromClipboard = useCallback(async (into = false) => {
     try {
       const intent = imageImportIntent(useEditorStore.getState());
       const file = await readImageFileFromClipboard();
@@ -6591,7 +6595,7 @@ export function CanvasView() {
         return;
       }
 
-      await openImageInDocumentTab(file, intent, { recordRecent: false, pasted: true });
+      await openImageInDocumentTab(file, intent, { recordRecent: false, pasted: true, ...(into ? { into } : {}) });
     } catch (error) {
       showToast(clipboardPasteErrorMessage(error, typeof navigator.clipboard?.read === 'function'), 'error');
     }

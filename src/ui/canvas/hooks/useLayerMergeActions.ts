@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
 import { layerMergeDownLockReason, mergedNameFor, mergeDownDone, mergeDownMayLookDifferent } from '@/lib/layer/layerMerge';
-import { layerMergeSetDone, layerMergeSetMeta, layersAfterMergeSet, type LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
+import { layerMergeSetDone, layerMergeSetMeta, layersWithStamp, unlockedCopy, layersAfterMergeSet, type LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import { registerCommandBottomEvictionResources, type HistoryState } from '@/state/history';
 
 import type { Compositor } from '@/engine/Compositor';
@@ -572,30 +572,32 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
   }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);
 
   /** Merge Layers, Merge Group and Merge Visible: one layer in place of a set, in one History step. */
-  const mergeLayers = useCallback((kind: LayerMergeSetKind) => {
+  const mergeLayers = useCallback((kind: LayerMergeSetKind, keep = false) => {
     const compositor = compositorRef.current;
     const currentState = useEditorStore.getState();
     const currentDocument = currentState.document;
     if (!compositor || !currentDocument) return;
 
     const roots = normalizeLayerOperationIds(currentDocument, currentState.selectedLayerIds, 'structural');
-    const { disabledReason, label, plan } = layerMergeSetMeta(currentDocument, kind, roots);
+    // A stamp takes nothing away, so a lock is no reason against it.
+    const { disabledReason, label: mergeLabel, plan } = layerMergeSetMeta(keep ? unlockedCopy(currentDocument) : currentDocument, kind, roots);
+    const label = keep ? 'Stamp Selected Layers' : mergeLabel;
     if (!plan) {
       showToast((disabledReason ?? 'Select two or more layers first') + '.', 'refused');
       return;
     }
 
     runLayerMergeReadback(
-      kind === 'visible' ? 'Merging visible layers' : 'Merging layers',
+      keep ? 'Stamping layers' : kind === 'visible' ? 'Merging visible layers' : 'Merging layers',
       currentDocument,
       currentState.documentReplacementEpoch,
       compositor,
       plan.readTarget,
       (pixels) => {
-        const layer = createRasterLayer({ ...plan.merged, width: currentDocument.width, height: currentDocument.height });
+        const layer = createRasterLayer({ ...plan.merged, ...(keep ? { name: plan.merged.name.replace(/ merged$/, '') + ' stamped' } : {}), width: currentDocument.width, height: currentDocument.height });
         compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
-        const after = replaceLayers(currentDocument, layersAfterMergeSet(currentDocument, plan, layer), layer.id);
-        const looksDifferent = plan.mayLookDifferent && compositesDiffer(compositor, currentDocument, after);
+        const after = replaceLayers(currentDocument, keep ? layersWithStamp(currentDocument, roots, layer) : layersAfterMergeSet(currentDocument, plan, layer), layer.id);
+        const looksDifferent = !keep && plan.mayLookDifferent && compositesDiffer(compositor, currentDocument, after);
         const witness = commitCompletedDocumentResourceCommand(
           label,
           currentDocument,
@@ -606,8 +608,8 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           pixels.data.byteLength,
           { selectedLayerIdsAfter: [layer.id] },
         );
-        registerRetiredMergeSourceResources(witness, [...plan.removedIds], compositorRef);
-        showDocumentEditSuccess(showToast, layerMergeSetDone(label, plan, looksDifferent), witness);
+        if (!keep) registerRetiredMergeSourceResources(witness, [...plan.removedIds], compositorRef);
+        showDocumentEditSuccess(showToast, keep ? 'Stamped the selected layers into a new one' : layerMergeSetDone(label, plan, looksDifferent), witness);
       },
     );
   }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);

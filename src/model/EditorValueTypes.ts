@@ -285,7 +285,10 @@ export interface ChannelView {
  * watching the full-colour image while you paint into red alone. Deriving the write mask from
  * visibility instead would mean hiding a channel silently stopped you painting it.
  */
-export type ChannelTarget = ChannelView;
+export type ChannelTarget = ChannelView & {
+  /** The layer's transparent pixels are locked: colors are written, coverage is not. */
+  readonly keepAlpha?: boolean;
+};
 
 export const ALL_CHANNELS_TARGETED: ChannelTarget = Object.freeze({
   red: true,
@@ -315,7 +318,7 @@ export function isCompositeChannelView(view: ChannelView): boolean {
  */
 export function channelWriteMask(target: ChannelTarget): [number, number, number, number] {
   if (target.red && target.green && target.blue) {
-    return [1, 1, 1, 1];
+    return [1, 1, 1, target.keepAlpha ? 0 : 1];
   }
 
   return [target.red ? 1 : 0, target.green ? 1 : 0, target.blue ? 1 : 0, 0];

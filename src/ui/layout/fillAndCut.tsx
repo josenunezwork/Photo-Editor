@@ -19,6 +19,7 @@ const COPY = {
   misses: 'The selection does not overlap the active layer.',
   noSelection: 'Make a selection first',
   oneLayer: 'Select one layer to cut from',
+  transparencyLocked: 'Unlock the layer’s transparent pixels first',
 } as const;
 
 /** Why the active layer's pixels cannot be changed now, in the words the Fill tool uses on the photo. */
@@ -35,7 +36,8 @@ async function cutToLayer(notify: ShowNotification | undefined): Promise<void> {
   let before = useEditorStore.getState();
   if (!before.document) return;
   const refusal = !before.document.selection?.bounds ? COPY.noSelection
-    : before.selectedLayerIds.length > 1 ? COPY.oneLayer : pixelRefusal(null);
+    : before.selectedLayerIds.length > 1 ? COPY.oneLayer
+      : pixelRefusal(null) ?? (activeLayerOf(before.document)?.transparencyLocked ? COPY.transparencyLocked : null);
   if (refusal) { notify?.(refusal, 'info'); return; }
   const { document, resourceBridge } = before, layer = activeLayerOf(document), selection = document.selection;
   // The cut goes on without it when the photo cannot be read.
