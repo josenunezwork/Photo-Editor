@@ -155,8 +155,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
       if (!applying.current) contentAware.current?.dispose();
       contentAware.current = null;
     };
-    // The canvas actions are a new object with each render of the canvas; the fill is worked out once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the canvas actions are a new object with each render of the canvas; the fill is worked out once
   }, [open, smart]);
 
   const submit = () => {

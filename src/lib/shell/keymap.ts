@@ -17,6 +17,7 @@ import { isSelectionTool } from '@/lib/selection/selectionInteraction';
 import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { toggleSelectionEdges } from './selectionEdges';
+import { SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
 import { listenForHeldCommandMove } from './heldCommandMove';
 import { listenForHeldToolKey, pickToolByKey } from './heldToolKey';
@@ -538,7 +539,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         // opens the browser's history.
         if (key === 'h') {
           const selection = store.document?.selection;
-          if (selection?.bounds && !event.repeat) toggleSelectionEdges(selection, actions?.showToast);
+          if (selection?.bounds && !event.repeat) toggleSelectionEdges(selection, shortcutGlyphLabel(SHORTCUTS.selectionEdges), actions?.showToast);
           if (selection?.bounds || !event.metaKey) event.preventDefault();
           return;
         }

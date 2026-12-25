@@ -2,8 +2,6 @@ import { useSyncExternalStore } from 'react';
 
 import type { Selection } from '@/model/Selection';
 
-import { SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
-
 /**
  * View > Selection Edges: the outline of one selection put out of sight while the selection stays in force. It is kept
  * per selection object, so whatever makes another selection shows its outline again without having to say so.
@@ -14,12 +12,11 @@ let version = 0;
 
 export const selectionEdgesHidden = (selection: Selection | null | undefined): boolean => Boolean(selection && hidden.has(selection));
 
-const HIDDEN_NOTICE = `Selection outline hidden, still in force. ${shortcutGlyphLabel(SHORTCUTS.selectionEdges)} shows it.`;
-
-export function toggleSelectionEdges(selection: Selection, say?: (message: string, tone: 'info') => void): void {
+/** `key` is the label of the key that shows it again: this file loads first, so it cannot import the labels. */
+export function toggleSelectionEdges(selection: Selection, key: string, say?: (message: string, tone: 'info') => void): void {
   if (!hidden.delete(selection)) {
     hidden.add(selection);
-    say?.(HIDDEN_NOTICE, 'info');
+    say?.(`Selection outline hidden, still in force. ${key} shows it.`, 'info');
   }
   version += 1;
   for (const listener of [...listeners]) listener();

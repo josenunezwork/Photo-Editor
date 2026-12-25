@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { toggleSelectionEdges } from '@/lib/shell/selectionEdges';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ShowNotification } from '@/lib/platform/notifications';
-import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
@@ -66,7 +66,7 @@ export function withSelectionEdges<Menu extends { items: DropdownItem[] }>(selec
     disabled: !selection?.bounds,
     disabledReason: COPY.noSelection,
     label: 'Selection Edges',
-    onSelect: () => { if (selection?.bounds) toggleSelectionEdges(selection, notify); },
+    onSelect: () => { if (selection?.bounds) toggleSelectionEdges(selection, shortcutGlyphLabel(SHORTCUTS.selectionEdges), notify); },
     shortcut: SHORTCUTS.selectionEdges,
     standaloneToggle: true,
   };
