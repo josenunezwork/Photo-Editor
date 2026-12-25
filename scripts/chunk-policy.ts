@@ -212,6 +212,15 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
     'src/ui/canvas/pixelOps/matchColorRun.ts',
   ],
+  'menu-rare-find-specks': [
+    'src/lib/specks/speckAmount.ts',
+    'src/lib/specks/speckPatches.ts',
+    'src/ui/canvas/find-specks-lazy/FindSpecks.tsx',
+    'src/ui/canvas/find-specks-lazy/commitCleanedSpecks.ts',
+    'src/ui/canvas/find-specks-lazy/findSpecksCopy.ts',
+    'src/ui/canvas/find-specks-lazy/speckRings.ts',
+    'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
+  ],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
 } as const);
 
