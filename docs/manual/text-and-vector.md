@@ -11,7 +11,8 @@ changed at any time.
 4. Move the words with the Move tool, `V`.
 
 To change words later, double-click them. To change only some of them, mark those letters first: font, size and color then
-apply to just those.
+apply to just those. ⇧⌘> and ⇧⌘< make marked letters larger and smaller; ⌥ with an arrow key gives them more or less room,
+← and → between the letters, ↑ and ↓ between the lines.
 
 **Move the words while typing** by holding ⌘ and dragging them.
 
