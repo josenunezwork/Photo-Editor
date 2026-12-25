@@ -107,6 +107,17 @@ describe('constrained crop rotation', () => {
   });
 });
 
+describe('a straightened crop to a ratio', () => {
+  it('keeps the ratio to the nearest whole pixel', () => {
+    const size = { width: 3024, height: 4032 };
+    for (let tenths = 1; tenths <= 450; tenths++) {
+      const output = cropOutputRect({ x: 0, y: 126, w: 3024, h: 3780 }, size, tenths * Math.PI / 1800);
+      expect(Math.min(Math.abs(output.h - output.w * 5 / 4), Math.abs(output.w - output.h * 4 / 5))).toBeLessThanOrEqual(0.5);
+      expect(cropOutputRect(output, size, tenths * Math.PI / 1800)).toEqual(output);
+    }
+  });
+});
+
 describe('nudging a straightened crop', () => {
   it('slides to the rotated edge and stops there, never changing size', () => {
     const size = { width: 600, height: 400 }, angle = 0.2;
