@@ -68,6 +68,7 @@ import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, 
 import { takeProjectInstructionsRequest } from '@/ui/projects/projectMethodsRequest';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+import '@/ui/automation/agentRun/creative/partner/testing/askLateModules';
 
 /** Send, found by its one name; its glyph kind proves which send it is now that a steer and a reply are also "Send". */
 function sendAs(kind: 'show' | 'steer' | 'reply'): HTMLButtonElement {
