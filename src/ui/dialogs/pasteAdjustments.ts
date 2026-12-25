@@ -9,7 +9,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { copiedText, offerOthersLabel, PASTE_ADJUSTMENTS_COPY as COPY, PASTE_REFUSAL_TEXT, pastedText, takenBackText, type PasteRefusal } from './pasteAdjustmentsCopy';
+import { copiedOpenNextText, copiedText, offerOthersLabel, PASTE_ADJUSTMENTS_COPY as COPY, PASTE_REFUSAL_TEXT, pastedText, takenBackText, type PasteRefusal } from './pasteAdjustmentsCopy';
 
 type NoticeActions = Pick<CanvasActions, 'refreshTabPictures' | 'showToast'>;
 /** Long enough to look through the tabs before deciding; the pointer or focus on the card holds it longer. */
@@ -29,8 +29,9 @@ export function copyAdjustments(document: Document, layerIds: readonly string[] 
   }
   useAdjustmentClipboardStore.setState({ copied });
   const others = useDocumentTabsStore.getState().tabs.filter((tab) => tab.session?.document && tab.session.document.id !== document.id).length;
-  showToast?.(copiedText(copied.items.length), 'success', others > 0
-    ? { label: offerOthersLabel(others), run: () => requestPasteAdjustments({ into: 'others' }) } : undefined);
+  // A paste reaches open photos only, so with none open the notice says what has to happen first.
+  if (others > 0) showToast?.(copiedText(copied.items.length), 'success', { label: offerOthersLabel(others), run: () => requestPasteAdjustments({ into: 'others' }) });
+  else showToast?.(copiedOpenNextText(copied.items.length), 'success');
 }
 
 export type PasteOutcome = { readonly ok: true; readonly document: Document } | { readonly ok: false; readonly reason: PasteRefusal };
