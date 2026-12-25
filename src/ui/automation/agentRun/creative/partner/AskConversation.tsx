@@ -302,7 +302,9 @@ function useAskWorkingClock(): number | null {
 function AskWorkingSteps({ line }: Readonly<{ line: string }>) {
   const current = ASK_WORKING_STEPS.indexOf(line);
   if (current < 0) return null;
-  return <span className="ml-auto inline-flex animate-fade-in motion-reduce:animate-none"><AskStepTrack count={ASK_WORKING_STEPS.length} current={current} /></span>;
+  // The track is the first to go when the row is short of room: it wraps onto a second line, which is cut off.
+  return <span className="ml-auto flex h-5 min-w-0 flex-1 flex-wrap items-center justify-end overflow-hidden"><span aria-hidden="true" className="h-5 w-px" />
+    <span className="inline-flex h-5 animate-fade-in items-center motion-reduce:animate-none"><AskStepTrack count={ASK_WORKING_STEPS.length} current={current} /></span></span>;
 }
 
 /**
@@ -350,13 +352,13 @@ export function AskWorking({ line, action, leaving = null }: Readonly<{ line: st
   }, [line]);
   return <div ref={row} data-ask-working="true" data-ask-thread-row="working" aria-hidden={isLeaving ? 'true' : undefined}
     style={leaving ? { top: leaving.top } : undefined}
-    className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 ${leaving ? 'pointer-events-none absolute inset-x-0' : 'animate-slide-up-fade'}`}>
-    <p className="flex min-w-0 items-center gap-1.5 break-words text-[13px] leading-5 text-primary">
+    className={`flex min-w-0 items-center gap-x-3 px-1 ${leaving ? 'pointer-events-none absolute inset-x-0' : 'animate-slide-up-fade'}`}>
+    <p className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[13px] leading-5 text-primary">
       <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={ASK_WORKING_ENERGY} /></span>
-      <span className="relative min-w-0"><span ref={sentence}>{line}</span></span>
+      <span className="relative min-w-0 truncate" title={line}><span ref={sentence}>{line}</span></span>
       {seconds === null ? null : <span data-ask-working-clock="true" aria-hidden="true" className="numeric shrink-0 text-secondary">{`·\u00a0${askWorkingElapsed(seconds)}`}</span>}
     </p>
-    {action}
+    {action ? <span className="flex shrink-0 items-center gap-x-3">{action}</span> : null}
     <AskWorkingSteps line={line} />
   </div>;
 }
