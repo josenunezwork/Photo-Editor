@@ -1,6 +1,7 @@
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { hasOpenModalLayer } from './focusLayer';
+import { closeMenuAt } from './searchFromMenu';
 
 // Which surface owns a key event: text fields, local listboxes and dialogs, the automation
 // workspace, the Project Hub. `keymap.ts` asks these before it dispatches and re-exports the
@@ -258,6 +259,23 @@ export function historyChordSurvivesPopover(event: HistoryShortcutEvent & Pick<K
     from = owner.ownerDocument.querySelector('[aria-controls="' + CSS.escape(owner.id) + '"]');
   }
   return false;
+}
+
+/** Cmd/Ctrl+S alone, wherever it is pressed. */
+export function isSaveChord(event: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'>): boolean {
+  return (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's';
+}
+
+/**
+ * Save means the photo, wherever the keyboard is. A number just typed is taken over first, as when its field is left, and a
+ * menu closes, also one whose row was chosen a moment ago. Words being typed on the photo are applied by the save itself.
+ */
+export function leaveFieldForSave(event: Parameters<typeof isSaveChord>[0] & Pick<KeyboardEvent, 'target'>): boolean {
+  const { target } = event;
+  if (!isSaveChord(event) || !(target instanceof HTMLElement)) return false;
+  if (target.closest('[role="menu"], [role="listbox"]')) closeMenuAt(target);
+  else if (isTextEntryTarget(target) && !target.dataset.inlineTextInput) target.blur();
+  return true;
 }
 
 interface CommandPaletteKeyboardEvent {

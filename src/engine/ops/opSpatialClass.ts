@@ -5,8 +5,8 @@ import { gaussianHalf, numberParam } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { shadowsHighlightsRadius } from './shadowsHighlights';
 import { clarityGuideSigma } from './edgeSafeDetail';
-import { usesEdgeSafeDetail } from './registry';
-import { smoothSkinFineSigma, smoothSkinSpotSigma } from './smoothSkin';
+import { OIL_PAINT_MAX_RADIUS, usesBrightnessSteps, usesEdgeSafeDetail } from './registry';
+import { smoothSkinFineSigma, smoothSkinSpotSigma, smoothSkinToneSigma } from './smoothSkin';
 
 /**
  * Spatial-reach classification for every adjustment op, consumed by the
@@ -109,6 +109,13 @@ function clampedBlockEdge(value: number): number {
   return Math.max(1, Math.min(96, Math.round(value)));
 }
 
+const COMIC_MAX_SPACING = 8;
+
+/** How many pixels apart Comic reads its outline in a picture of this size: a line as wide to the eye in any photo. */
+export function comicSpacing(width: number, height: number): number {
+  return Math.min(COMIC_MAX_SPACING, Math.max(1, Math.round(Math.max(width, height) / 1000)));
+}
+
 export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   // Tone / color point ops: shaders sample only their own texel.
   'brightness-contrast': TONAL,
@@ -175,7 +182,7 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   'ripple': spatial((node) => Math.ceil(Math.max(0, numberParam(node, 'amplitude', 10))) + 1),
   'waves': spatial((node) => Math.ceil(Math.max(0, numberParam(node, 'amplitude', 10))) + 1),
   'chromatic-aberration': spatial((node) => Math.ceil(Math.max(0, numberParam(node, 'amount', 6))) + 1),
-  'oil-paint': around((node) => Math.max(1, Math.min(6, Math.round(numberParam(node, 'radius', 4)))) + 1),
+  'oil-paint': around((node) => Math.max(1, Math.min(OIL_PAINT_MAX_RADIUS, Math.round(numberParam(node, 'radius', 4)))) + 1),
   'tilt-shift': spatial((node, layerSize) => {
     const blur = Math.max(0, numberParam(node, 'blur', 14));
     return gaussianPad(blur, blur, layerSize); // focus-band mix is pointwise-positional
@@ -185,7 +192,7 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
     const radius = Math.max(0.5, numberParam(node, 'radius', 10));
     return gaussianPad(radius, radius, layerSize);
   }),
-  'comic': around(() => 2), // 3x3 Sobel edge term
+  'comic': around((node) => (usesBrightnessSteps(node.params) ? COMIC_MAX_SPACING : 1) + 1), // 3x3 taps
   'sketch': around(() => 2), // 3x3 Sobel
   'shadows-highlights': spatial((node, layerSize) => {
     const radius = shadowsHighlightsRadius(node, layerSize.w, layerSize.h);
@@ -201,7 +208,9 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   'smooth-skin': around((node, layerSize) => {
     const spot = smoothSkinSpotSigma(node);
     const fine = smoothSkinFineSigma(node);
-    return Math.max(2 * gaussianPad(spot, spot, layerSize), gaussianPad(fine, fine, layerSize)); // the guided filter blurs twice
+    const tone = node.area ? smoothSkinToneSigma(node) : 0;
+    // The guided filter blurs twice.
+    return Math.max(2 * gaussianPad(spot, spot, layerSize), gaussianPad(fine, fine, layerSize), gaussianPad(tone, tone, layerSize));
   }),
 
   // Warp-domain / image-proportional ops.

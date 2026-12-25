@@ -175,7 +175,7 @@ export function useBackgroundReplacement({
 
   const keepBackdrop = useCallback((color: string | null) => {
     if (!backdropReview || editIsActive()) return false;
-    if (color !== null && color.toLowerCase() === backdropReview.ground) return true;
+    if (color !== null && color.toLowerCase() === backdropReview.ground) return 'same';
     try {
       const { source, bridge, selection, target } = backdropReview;
       return useEditorStore.getState().replaceLayerBackground(source, bridge, selection, color, target);

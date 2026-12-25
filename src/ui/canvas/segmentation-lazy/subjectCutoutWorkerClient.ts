@@ -3,6 +3,8 @@ import { createLiteRtWorker } from './createLiteRtWorker';
 import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
+import type { FoundSubject, SubjectFinishPorts } from '@/lib/selection/subjectFinish';
+import type { ThingCutOut } from '@/lib/selection/thingUnderClick';
 import {
   type SubjectCutoutRefusalReason,
   type SubjectCutoutSource,
@@ -17,14 +19,23 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'point-object'; job: PointObjectJobInput }
   | { kind: 'point-object-prepare'; job: Pick<PointObjectJobInput, 'sampleKey' | 'sample' | 'documentId'> }
   | { kind: 'people-check'; frame: { width: number; height: number; rgba: Uint8Array } }
+  | { kind: 'finish'; width: number; height: number; preview: PointObjectSample; found: FoundSubject | null }
+  | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean }
 );
 export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; faceUnchecked?: true; refusalReason?: SubjectCutoutRefusalReason | null; busyScene?: BusySubjectSceneEvidence; personMatte?: Uint8Array | null }
   | { ok: true; kind: 'point-object'; pick: PointObjectJobResult | 'sample-missing' }
   | { ok: true; kind: 'point-object-prepare'; prepared: boolean }
   | { ok: true; kind: 'people-check'; verdict: 'detected' | 'clear' }
+  | { ok: true; kind: 'finish'; found: FoundSubject | null }
+  | { ok: true; kind: 'thing'; thing: ThingCutOut | null }
+  | ({ ok: true; kind: 'finish-ask' } & SubjectFinishAsk)
   | { ok: false; error: string }
 );
+
+/** What a last look in the worker wants of the page, which alone has the photo and its GPU: `seed` fitted at full size, or, without one, the photo at its own size. */
+export interface SubjectFinishAsk { readonly ask: number; readonly seed: Uint8Array | null; readonly width: number; readonly height: number }
+export interface SubjectFinishAnswer { readonly kind: 'finish-answer'; readonly ask: number; readonly photo: PointObjectSample | null; readonly alpha: Uint8Array | null }
 
 /**
  * A fresh instance of the subject-cutout worker. Project photo measurements post their own
@@ -49,6 +60,8 @@ interface WorkerLane {
   idleTimer: ReturnType<typeof setTimeout> | null;
   readonly pending: Map<number, {
     settle: (data: SubjectCutoutWorkerResponse) => void;
+    /** Answers a question the worker has on the way. */
+    asked?: ((ask: SubjectFinishAsk) => void) | undefined;
     reject: (error: Error) => void;
     cleanup: () => void;
   }>;
@@ -134,6 +147,7 @@ function liveWorker(lane: WorkerLane): Worker {
   created.onmessage = ({ data }: MessageEvent<SubjectCutoutWorkerResponse>) => {
     const request = lane.pending.get(data.id);
     if (!request) return;
+    if (data.ok && 'kind' in data && data.kind === 'finish-ask') { request.asked?.(data); return; }
     lane.pending.delete(data.id); request.cleanup();
     request.settle(data);
     if (lane.worker === created && lane.pending.size === 0) scheduleLaneIdleTimer(lane);
@@ -155,6 +169,7 @@ function post<T>(
   build: (id: number, wasmUrl: string) => { request: SubjectCutoutWorkerRequest; transfer?: Transferable[] },
   signal: AbortSignal,
   settle: (data: SubjectCutoutWorkerResponse, resolve: (value: T) => void, reject: (error: Error) => void) => void,
+  answer?: (ask: SubjectFinishAsk) => Promise<{ answer: SubjectFinishAnswer; transfer: Transferable[] }>,
 ): Promise<T> {
   signal.throwIfAborted();
   clearLaneIdleTimer(lane);
@@ -167,7 +182,8 @@ function post<T>(
       if (pending.size === 0) dropWorker(lane, target);
       else target.postMessage({ kind: 'cancel', id });
     };
-    pending.set(id, { settle: data => settle(data, resolve, reject), reject, cleanup: () => signal.removeEventListener('abort', abort) });
+    const asked = answer && ((ask: SubjectFinishAsk) => { void answer(ask).then(made => { if (pending.has(id)) target.postMessage(made.answer, made.transfer); }); });
+    pending.set(id, { settle: data => settle(data, resolve, reject), asked, reject, cleanup: () => signal.removeEventListener('abort', abort) });
     signal.addEventListener('abort', abort, { once: true });
     const { request, transfer } = build(id, new URL('litert-wasm/', document.baseURI).toString());
     try { if (transfer?.length) target.postMessage(request, transfer); else target.postMessage(request); }
@@ -230,6 +246,36 @@ function transferableSample(sample: Readonly<{ width: number; height: number; da
   // The readback is made for this pick, so its buffer moves to the worker; a view into a larger buffer is copied once.
   const bytes = whole ? new Uint8Array(data.buffer, 0, data.byteLength) : new Uint8Array(data);
   return { width: sample.width, height: sample.height, data: bytes };
+}
+
+/** Answers from the page: the photo as it lies there, or an outline fitted to it on the GPU. What it cannot give is null. */
+function answerFrom({ full, refine }: SubjectFinishPorts) {
+  return async ({ ask, height, seed, width }: SubjectFinishAsk): Promise<{ answer: SubjectFinishAnswer; transfer: Transferable[] }> => {
+    const alpha = seed && await refine(seed, { width, height }).catch(() => null), read = seed ? null : await full().catch(() => null), photo = read && transferableSample(read);
+    return { answer: { kind: 'finish-answer', ask, photo, alpha }, transfer: photo ? [photo.data.buffer] : [] };
+  };
+}
+
+/** `finishFoundSubject` in the worker, so that the page goes on moving; it only reads the photo and lends its GPU (`ports`). */
+export async function runSubjectFinishWorker(found: FoundSubject | null, width: number, height: number, ports: SubjectFinishPorts, signal: AbortSignal): Promise<FoundSubject | null> {
+  const small = await ports.preview();
+  if (!small) return found;
+  const preview = transferableSample(small);
+  return post<FoundSubject | null>(cutoutLane, (id, wasmUrl) => ({ request: { id, wasmUrl, kind: 'finish', width, height, preview, found }, transfer: [preview.data.buffer] }), signal, (data, resolve, reject) => {
+    if (data.ok && 'kind' in data && data.kind === 'finish') resolve(data.found);
+    else reject(new Error(data.ok ? 'subject-cutout-unavailable' : data.error));
+  }, answerFrom(ports));
+}
+
+/** The thing under a click at `x`, `y` (0 to 1), and what it stands on (`cutThingUnderClick`), in the worker as well. */
+export async function runThingUnderClickWorker(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts, signal: AbortSignal): Promise<ThingCutOut | null> {
+  const small = await ports.preview();
+  if (!small) return null;
+  const preview = transferableSample(small);
+  return post<ThingCutOut | null>(pointLane, (id, wasmUrl) => ({ request: { id, wasmUrl, kind: 'thing', width, height, preview, x, y, withLarger }, transfer: [preview.data.buffer] }), signal, (data, resolve, reject) => {
+    if (data.ok && 'kind' in data && data.kind === 'thing') resolve(data.thing);
+    else reject(new Error(data.ok ? 'subject-cutout-unavailable' : data.error));
+  }, answerFrom(ports));
 }
 
 /** Loads the subject model in the Point pick worker ahead of the first click. Never rejects. */

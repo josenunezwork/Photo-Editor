@@ -30,8 +30,8 @@ const PRESETS: Readonly<Record<string, readonly FilterDialogPreset[]>> = {
   pixelArtImage: [{ label: 'Chunky', values: { targetSize: 48, colors: 16 } }, { label: 'Retro', values: { targetSize: 96, colors: 6 } }, STANDARD, { label: 'Fine', values: { targetSize: 256, colors: 48 } }],
   pixelSortImage: [{ label: 'Across', values: {} }, { label: 'Down', values: { direction: 'vertical' } }, { label: 'Highlights', values: { low: 140, high: 255 } }, { label: 'Streaks', values: { direction: 'vertical', low: 10, high: 245 } }],
   quantizeColors: [colors(4), colors(8), colors(16), colors(64)],
-  retinexImage: [{ label: 'Natural', values: { alpha: 60, beta: 30, clip: 1 } }, STANDARD, { label: 'Vivid', values: { alpha: 180, beta: 60, clip: 2 } }, { label: 'Punchy', values: { alpha: 125, beta: 46, clip: 5 } }],
-  stippleImage: [{ label: 'Light', values: { dotRadius: 1.8 } }, STANDARD, { label: 'Open', values: { density: 0.08, dotRadius: 3.6 } }, { label: 'Bold', values: { density: 0.04, dotRadius: 5 } }],
+  retinexImage: [{ label: 'Natural', values: { beta: 20 } }, STANDARD, { label: 'Vivid', values: { alpha: 180, beta: 60, clip: 2 } }, { label: 'Punchy', values: { alpha: 140, clip: 5 } }],
+  stippleImage: [{ label: 'Light', values: { dotRadius: 0.8 } }, STANDARD, { label: 'Open', values: { density: 0.04, dotRadius: 1.6 } }, { label: 'Bold', values: { density: 0.02, dotRadius: 2.4 } }],
   superpixelMosaic: [{ label: 'Fine', pieces: 0.3, values: {} }, { label: 'Medium', pieces: 0.6, values: {} }, STANDARD, { label: 'Organic', values: { compactness: 3 } }],
   surfaceBlur: [{ label: 'Subtle', values: { radius: 3, rangeSigma: 20 } }, STANDARD, { label: 'Smooth', values: { rangeSigma: 65 } }, { label: 'Flat', values: { rangeSigma: 95 } }],
   tvDenoise: [{ label: 'Light', values: { lambda: 6 } }, STANDARD, { label: 'Strong', values: { lambda: 28, iterations: 60 } }, { label: 'Flat', values: { lambda: 50, iterations: 80 } }],
@@ -51,5 +51,5 @@ export function filterDialogPresetValues(method: string, preset: FilterDialogPre
 
 /** Filters whose result depends on the whole photo, so a preset's picture shows all of it, not a detail. */
 export const WHOLE_PICTURE_PRESETS: ReadonlySet<string> = new Set([
-  'adaptiveEqualize', 'dehazeImage', 'pixelArtImage', 'pixelSortImage', 'quantizeColors', 'retinexImage', 'stippleImage',
+  'adaptiveEqualize', 'dehazeImage', 'pixelArtImage', 'pixelSortImage', 'quantizeColors', 'retinexImage',
 ]);

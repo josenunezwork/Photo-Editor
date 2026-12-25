@@ -284,7 +284,8 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
   };
   const pointKeyDown = (event: KeyboardEvent<SVGCircleElement>, id: string) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === 'Enter' || event.key === ' ') {
+    // Not Space: focus has already picked the point, and Space pans the photo.
+    if (event.key === 'Enter') {
       event.preventDefault();
       if (finish()) selectPoint(id);
       return;
