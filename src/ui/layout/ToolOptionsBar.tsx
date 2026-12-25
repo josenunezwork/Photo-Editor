@@ -1421,11 +1421,11 @@ export function ToolOptionsBar() {
                 onPick={(color) => changeFramedShape(
                   toolOptionsBarCopy.framedShape.steps.strokeColor,
                   (shape) => ({ ...shape, stroke: { ...shape.stroke, color: color.toLowerCase() } }),
-                  () => setBackgroundColor(color, false),
+                  () => (drawsLine ? setForegroundColor : setBackgroundColor)(color, false),
                 )}
                 tooltip={toolOptionsBarCopy.framedShape.strokeColor}
               />
-            ) : <VectorPaintSwatch color={backgroundColor} paint="stroke" />}
+            ) : drawsLine ? <VectorPaintSwatch color={foregroundColor} paint="line" /> : <VectorPaintSwatch color={backgroundColor} paint="stroke" />}
           </div>
           {vectorPaint.stroke ? (
             <SliderField

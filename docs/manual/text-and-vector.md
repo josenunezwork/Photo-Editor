@@ -534,7 +534,7 @@ snapping is on) and to the edges and middles of other layers, with a line where 
 The new layer is named after its kind: **Rectangle 1**, **Ellipse 1**, **Line 1**.
 
 Colors are captured once, at creation: **fill takes the foreground swatch, stroke takes the
-background swatch.** The options bar shows the two colors in its colors chip beside the **Fill** and **Stroke** buttons. After creation the layer owns its colors and you edit them in the
+background swatch.** A line or an arrow has only a stroke, and that takes the foreground swatch. The options bar shows the two colors in its colors chip beside the **Fill** and **Stroke** buttons. After creation the layer owns its colors and you edit them in the
 Adjust panel, not here.
 
 Defaults are fill-on, stroke-off, width 4, kind Rect. The tool's status hint reads: *Drag to
@@ -594,8 +594,8 @@ Backspace undoes one, Esc cancels.*
 
 Fill and stroke work exactly as for the Shape tool. An open path is filled up to a straight line
 between its two ends. If the path would paint nothing, the stroke is turned on (width at least 1)
-instead: that happens for a straight line drawn with only **Fill** on, which a message explains, and
-when neither is on, where Tool Options already shows **Stroke** pressed. A path needs at least two
+instead: that happens for a straight line drawn with only **Fill** on, which then has the fill's color
+and which a message explains, and when neither is on, where Tool Options already shows **Stroke** pressed. A path needs at least two
 anchors to commit, and closing requires three.
 
 A commit adds one History step, **Add path layer**, and the toast `Path layer added`.
@@ -889,7 +889,7 @@ invisible and unfindable. Drag instead.
 
 **A drawn line has no fill even though Fill is on.**
 A line is an open subpath and has no interior. It is always drawn with its stroke, in the
-background color.
+foreground color.
 
 **Vector Path to Selection does nothing.**
 Only closed subpaths produce coverage. An all-open path layer yields nothing, so no
