@@ -136,7 +136,6 @@ import {
 } from './backdropReplacementPreview';
 import type { GpuPaintEvaluator } from './gpuPaint';
 import { OpExecutor } from './ops/executor';
-import { effectsHash } from './ops/registry';
 import {
   convertFragmentShader,
   copyFragmentShader,
