@@ -170,11 +170,12 @@ Words behind a mountain, one curves layer for the dusk, and the photo underneath
 
 ## Run it
 
-You need Node 20 or later and a browser with WebGL2. Clone this repository, then:
+You need Node 20 or later and a browser with WebGL2. Clone this repository, run these two commands,
+and open the address the second one prints:
 
 ```bash
 npm install
-npm run dev      # open the address it prints
+npm run dev
 ```
 
 `npm run build` makes the finished app in `dist/`, and `npm run preview` serves it.
