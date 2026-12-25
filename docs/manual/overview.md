@@ -30,7 +30,7 @@ there.
 | Where | What you find there |
 | --- | --- |
 | Top row | The menus. A small picture of your photo: click it to export, or drag it out to a folder or an email. **Ask**. The **Essentials** and **Pro** switch. **Search commands** |
-| Second row | The settings of the tool in your hand. The ones used less wait behind **⋯** |
+| Second row | The settings of the tool in your hand. The ones used less wait behind **More** |
 | Left edge | The tools, and below them the two colors you paint with |
 | Tabs above the photo | One for each open photo, up to 24. A dot means it has changes you have not saved. **Projects**, at their left, goes to your library |
 | Bottom right of the photo | A bell with the last messages, a small map of the photo, zoom, **Fit**, **100%**, before and after, and guides |
