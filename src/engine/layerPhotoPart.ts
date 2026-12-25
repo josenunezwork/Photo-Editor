@@ -14,6 +14,19 @@ export interface PhotoPart {
 
 type PhotoSize = Pick<PhotoPart, 'width' | 'height'>;
 
+/** The size and place of every picture the styles of one layer are made in: a part of the photo, or all of it. */
+export interface StylePart extends PhotoPart {
+  readonly photo: PhotoSize;
+}
+
+export function wholePhoto({ width, height }: PhotoSize): StylePart {
+  return { x: 0, y: 0, width, height, photo: { width, height } };
+}
+
+export function isWholePhoto({ width, height, photo }: StylePart): boolean {
+  return width === photo.width && height === photo.height;
+}
+
 /**
  * Parts begin on this grid. A wide blur halves its picture up to six times, and a part that begins on a multiple of 64
  * is halved into the same pixels as the whole photo. A dragged layer also keeps one size of picture and reuses it.

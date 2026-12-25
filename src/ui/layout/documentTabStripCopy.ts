@@ -15,6 +15,8 @@ export const DOCUMENT_TAB_STRIP_COPY = {
   projects: 'Projects',
   backToProjects: 'Back to Projects',
   backToProject: (projectName: string) => `Back to “${projectName}”`,
+  /** When the button reads “Projects” but opens one project: the name holds the word on screen and says which project. */
+  backToProjectInProjects: (projectName: string) => `Back to “${projectName}” in Projects`,
   loadingStatus: 'Document tabs are loading',
   overflowHint: 'More open documents are available in this row.',
   previous: 'Show previous document tabs',

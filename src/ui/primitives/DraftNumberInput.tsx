@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 
 import { isInsideOpenModalLayer } from '@/lib/shell/focusLayer';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
+import { isBesidePhoto } from '@/lib/shell/photoKeyboard';
 import { scrubMultiplier } from '@/lib/shell/scrub';
 
 import { clampRangeText } from './clampNotice';
@@ -226,7 +227,12 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
       }
 
       event.preventDefault();
-      // Enter commits and keeps the field focused, so a second value can be typed straight away.
+      // Beside the photo Enter hands the keyboard back, so the next letter is a tool; leaving the field commits it.
+      if (!onEnterCommit && isBesidePhoto(field)) {
+        field.blur();
+        return;
+      }
+      // Elsewhere it commits and keeps the field focused, so a second value can be typed straight away.
       commitDraft();
       queueMicrotask(() => { if (field.ownerDocument.activeElement === field) field.select(); });
       if (Number.isFinite(entered)) onEnterCommit?.(clampToFieldBounds(entered, rest.min, rest.max));

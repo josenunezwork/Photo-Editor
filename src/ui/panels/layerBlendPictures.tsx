@@ -10,10 +10,8 @@ import { useSmallPicture, type SmallPictureShelf } from './adjust/useSmallPhotoP
 
 /** The box of `MenuPicture`, in CSS pixels. */
 const PICTURE = { width: 36, height: 24 } as const;
-/** Room round a small layer, so its edge and what lies beneath it both show. */
-const MARGIN = 1.2;
 /** The least part of the photo's longer side one picture spans: below it, the drawing's 256 px limit would blur it. */
-const LEAST_SPAN = (PICTURE.width * 2) / 256;
+const LEAST_SPAN = (PICTURE.width * 1.5) / 256;
 
 /** The part of the photo the pictures show, in document pixels. */
 export interface BlendPictureFrame { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
@@ -34,7 +32,7 @@ export function layerHasBackdrop(document: Document, layer: Layer): boolean {
   return false;
 }
 
-/** Close in on a layer that covers only part of the photo; at 36 px the whole photo would hide what the mode does to it. */
+/** The middle of the layer, filling the picture: the photo round it looks the same in every mode, so any of it is wasted. */
 export function blendPictureFrame(document: Document, layer: Layer | null): BlendPictureFrame {
   const ratio = PICTURE.width / PICTURE.height;
   const widest = Math.min(document.width, document.height * ratio);
@@ -43,7 +41,7 @@ export function blendPictureFrame(document: Document, layer: Layer | null): Blen
   const left = Math.max(0, bounds.x), top = Math.max(0, bounds.y);
   const right = Math.min(document.width, bounds.x + bounds.w), bottom = Math.min(document.height, bounds.y + bounds.h);
   const seen = right > left && bottom > top ? { x: left, y: top, w: right - left, h: bottom - top } : whole;
-  const w = Math.min(widest, Math.max(seen.w * MARGIN, seen.h * MARGIN * ratio, Math.max(document.width, document.height) * LEAST_SPAN));
+  const w = Math.min(widest, Math.max(Math.min(seen.w, seen.h * ratio), Math.max(document.width, document.height) * LEAST_SPAN));
   const h = w / ratio;
   const within = (centre: number, size: number, limit: number) => Math.min(limit - size, Math.max(0, centre - size / 2));
   return { x: within(seen.x + seen.w / 2, w, document.width), y: within(seen.y + seen.h / 2, h, document.height), w, h };

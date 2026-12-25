@@ -6,7 +6,7 @@ import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { Texture } from './gl/texture';
-import { styleBlurSigma, styledPhotoPart } from './layerPhotoPart';
+import { isWholePhoto, styleBlurSigma, styledPhotoPart, wholePhoto, type StylePart } from './layerPhotoPart';
 import { OpExecutor } from './ops/executor';
 import { fullscreenVertexShader } from './shaders/common';
 
@@ -463,23 +463,6 @@ interface CachedGradientBounds {
   fullKey: string;
   /** 1 x 1 RGBA16UI: (min x, min y, max x + 1, max y + 1) of the visible texels, GL rows. */
   readonly box: Framebuffer;
-}
-
-/** The size and place of every picture the styles of one layer are made in; `x` and `y` count from the bottom left. */
-interface StylePart {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly photo: { readonly width: number; readonly height: number };
-}
-
-function wholePhoto({ width, height }: StylePart['photo']): StylePart {
-  return { x: 0, y: 0, width, height, photo: { width, height } };
-}
-
-function isWholePhoto({ width, height, photo }: StylePart): boolean {
-  return width === photo.width && height === photo.height;
 }
 
 type DrawTarget = Pick<Framebuffer, 'bind'>;

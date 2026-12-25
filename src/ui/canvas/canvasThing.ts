@@ -34,7 +34,7 @@ export function canvasThingAt(request: CanvasThingRequest): { readonly thing: Ca
   const { document, point, selectedLayerIds } = request;
   const inside = point.x >= 0 && point.y >= 0 && point.x < document.width && point.y < document.height;
   if (!inside) return { thing: { kind: 'canvas' }, layerIds: [], activate: null };
-  const hits = layersAtDocumentPoint(document, point);
+  const hits = layersAtDocumentPoint(document, point, request.zoom);
   const found = (thing: CanvasThing, activate: string | null = null) => ({ thing, layerIds: hits.map((layer) => layer.id), activate });
 
   const guide = request.guidesLive ? nearestGuideAtPoint(document.guides, point, request.zoom) : null;
@@ -48,7 +48,7 @@ export function canvasThingAt(request: CanvasThingRequest): { readonly thing: Ca
   let target = current;
   if (!request.keepLayer && request.tool === 'move' && request.autoSelect !== 'off') {
     // Asked as if no layer were picked: a press may reach a picked layer through a locked one, but a menu names what is seen.
-    const press = movePressAt({ ...document, activeLayerId: null }, point, request.autoSelect, []);
+    const press = movePressAt({ ...document, activeLayerId: null }, point, request.autoSelect, [], request.zoom);
     target = press.lockedOnTop ?? press.target ?? hits[0] ?? current;
   } else if (!request.keepLayer && request.tool === 'text') {
     target = hits.find((layer) => layer.text) ?? current;

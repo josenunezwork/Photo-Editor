@@ -39,6 +39,7 @@ function SizeTile({ active, detail, height, label, onPick, width }: {
   return (
     <button
       aria-pressed={active}
+      data-dialog-choice=""
       className={'flex min-w-0 flex-col items-center gap-0.5 rounded-floating px-0.5 pb-2 pt-2.5 text-center ' + choiceCard(active)}
       onClick={onPick}
       type="button"

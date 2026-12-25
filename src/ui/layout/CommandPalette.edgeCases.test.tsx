@@ -237,8 +237,8 @@ describe('CommandPalette execution and recent-command hygiene', () => {
       </TooltipProvider>,
     );
 
-    // Run second command via its recent chip -> moves ahead of first in MRU order.
-    fireEvent.click(screen.getByRole('button', { name: /Recent command Beta Command/ }));
+    // Run second command via its recent row -> moves ahead of first in MRU order.
+    fireEvent.click(screen.getByRole('option', { name: /Beta Command/ }));
     act(() => vi.runAllTimers());
     expect(loadRecentCommands()).toEqual(['cmd.second', 'cmd.first']);
 

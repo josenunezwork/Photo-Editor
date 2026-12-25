@@ -46,6 +46,10 @@ export function watchLostFocus(shell: HTMLElement): () => void {
       trail.push({ parent, before });
     }
   };
+  /** A field that lets go by itself (Enter, Escape) has handed the keyboard back; when it goes later, nothing was lost. */
+  const onFocusOut = (event: FocusEvent) => {
+    if (event.target === last && last && document.activeElement === document.body && !shell.hasAttribute('inert') && !gone(last)) forget();
+  };
   const gone = (control: HTMLElement) => !control.isConnected || control.matches(':disabled') || !shown(control);
   const lost = () => last !== null && byKey && !shell.hasAttribute('inert')
     && (document.activeElement === null || document.activeElement === document.body)
@@ -74,6 +78,7 @@ export function watchLostFocus(shell: HTMLElement): () => void {
   const onPointer = () => { byKey = false; };
 
   document.addEventListener('focusin', onFocusIn);
+  document.addEventListener('focusout', onFocusOut);
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('pointerdown', onPointer, true);
   // A removed or newly disabled control gives no blur event, so the page is watched instead.
@@ -82,6 +87,7 @@ export function watchLostFocus(shell: HTMLElement): () => void {
   observer.observe(document.body, { childList: true });
   return () => {
     document.removeEventListener('focusin', onFocusIn);
+    document.removeEventListener('focusout', onFocusOut);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('pointerdown', onPointer, true);
     observer.disconnect();

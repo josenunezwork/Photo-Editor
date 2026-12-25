@@ -52,13 +52,15 @@ import {
   type DocDirtyState,
   type RegionRect,
 } from './compositeDirtyRegion';
+import { CoveragePatches, type CoverageSource } from './coveragePatches';
 import { CompositorReadback, loadAsyncTextureReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
 import { placedCopySize } from '@/lib/layer/placedCopySize';
 import { PlacedLayerCopies } from './placedLayerCopies';
 import { regridLayer } from './regridLayer';
 import { maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
-import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
+import { passThroughGroupEligible } from './groupCompositing';
+import { buildParentById, describeLayerTreeForBackdrop, describeSequenceEntry, isGroupDescendant, type BackdropKeySources } from './backdropKeys';
 import { IncrementalResourceCheckpoint, type IncrementalCheckpointStats } from './incrementalResourceCheckpoint';
 import { histogramFromPixels, selectionSampleWeights } from './histogram';
 import {
@@ -135,7 +137,6 @@ import {
 } from './backdropReplacementPreview';
 import type { GpuPaintEvaluator } from './gpuPaint';
 import { OpExecutor } from './ops/executor';
-import { effectsHash } from './ops/registry';
 import {
   convertFragmentShader,
   copyFragmentShader,
@@ -428,6 +429,7 @@ export class Compositor {
   /** True only while compositeRegion() replays under the document-space scissor. */
   private regionReplayActive = false;
   private readonly sourceRevisions = new Map<string, number>();
+  private readonly coveragePatches = new CoveragePatches((texture, size, rect, mask) => this.readback.readTextureRegionSrgb(texture, size.w, size.h, rect, mask));
   private readonly pixelBounds = new Map<string, { texture: Texture; revision: number; generation: number; box: RegionRect | null }>();
   private readonly textureIdentityIds = new WeakMap<object, number>();
   private nextTextureIdentityId = 1;
@@ -2012,7 +2014,7 @@ export class Compositor {
       return false;
     }
     const children = document.layers.filter((layer) => layer.parentId === entry.layer.id);
-    return children.length > 0 && this.passThroughGroupEligible(entry.layer, variant, children);
+    return children.length > 0 && passThroughGroupEligible(entry.layer, variant, children);
   }
 
   /**
@@ -2671,7 +2673,7 @@ export class Compositor {
       const layer = entry.kind === 'layer' ? entry.layer : entry.base;
       return layer.visible && layer.opacity > 0;
     });
-    const entryKeys = visibleEntries.map((entry) => this.describeSequenceEntry(entry, document, parentById));
+    const entryKeys = visibleEntries.map((entry) => describeSequenceEntry(entry, document, parentById, this.backdropKeySources));
     const canUsePrefixCache = document.width * document.height <= Compositor.PREFIX_COMPOSITE_MAX_PIXELS;
     if (!canUsePrefixCache && this.prefixComposite) {
       this.destroyPrefixComposite();
@@ -5959,20 +5961,21 @@ export class Compositor {
     return box;
   }
 
-  /** The strongest opacity, 0 to 1, of a raster layer's pixels under its mask within `reach` of a top-left source point; null when not resident. */
-  readLayerAlphaNear(layer: Layer, point: { readonly x: number; readonly y: number }, reach: number): number | null {
-    if (this.disposed || this.isContextLost() || layer.type !== 'raster' || this.resources.isLayerResourcePaged(layer.id)) return null;
-    const texture = this.resources.getTexture(layer.id);
-    if (!texture) return null;
-    const { w, h } = layerSourceSize(layer);
-    const x = Math.max(0, Math.min(w - 1, Math.floor(point.x - reach))), y = Math.max(0, Math.min(h - 1, Math.floor(point.y - reach)));
-    const rect = { x, y, w: Math.max(1, Math.min(w, Math.ceil(point.x + reach)) - x), h: Math.max(1, Math.min(h, Math.ceil(point.y + reach)) - y) };
+  /**
+   * The strongest opacity, 0 to 1, of a raster layer's pixels under its mask within `reach` of a top-left source point;
+   * of the mask alone for a group or with `maskOnly`. Null when not resident.
+   */
+  readLayerAlphaNear(layer: Layer, point: { readonly x: number; readonly y: number }, reach: number, maskOnly = layer.type !== 'raster'): number | null {
+    if (this.disposed || this.isContextLost() || this.resources.isLayerResourcePaged(layer.id)) return null;
+    const texture = maskOnly ? null : this.resources.getTexture(layer.id);
+    if (!texture && !maskOnly) return null;
     const mask = layerMaskInEffect(layer) ? this.withGlState(() => this.withScissorDisabled(() => this.effectiveMask(layer))) : null;
-    const pixels = this.readback.readTextureRegionSrgb(texture, w, h, rect);
-    const cover = mask && this.readback.readTextureRegionSrgb(mask, w, h, rect, true);
-    let strongest = 0;
-    for (let at = 0; pixels && at < pixels.data.length; at += 4) strongest = Math.max(strongest, pixels.data[at + 3]! * (cover ? cover.data[at]! / 255 : 1));
-    return pixels && strongest / 255;
+    const revision = this.getSourceRevision(layer.id);
+    const sources: CoverageSource[] = [];
+    if (texture) sources.push({ texture, mask: false, stamp: `${revision}|${texture.storageMutationGeneration}` });
+    if (mask) sources.push({ texture: mask, mask: true,
+      stamp: `${layer.id}|${revision}|${mask.storageMutationGeneration}|${this.resources.getMaskGeneration(layer.id)}|${this.processedMasks.get(layer.id)?.key ?? ''}` });
+    return sources.length > 0 ? this.coveragePatches.strongestNear(sources, layerSourceSize(layer), point, reach) : null;
   }
 
   readLayerPixelsSrgb(layer: Layer): ReadbackPixels | null {
@@ -6031,7 +6034,11 @@ export class Compositor {
    * clear neighbour is weighted out (`CoverageTap`) so a cut-out shows no dark rim. The tap lands in a float target
    * and is read 1:1, so an opaque image reads exactly the old bytes. Without float targets the old read stays.
    */
-  private readShrunkTextureSrgb(texture: Texture, width: number, height: number): ReadbackPixels {
+  private readShrunkTextureSrgb(texture: Texture, width: number, height: number, averaged = false): ReadbackPixels {
+    const shrunk = averaged ? this.averageDown(texture, width, height) : null;
+    if (shrunk) {
+      try { return this.readTextureSrgb(shrunk.texture, width, height, false); } finally { shrunk.destroy(); }
+    }
     if (!this.caps?.colorBufferFloat) {
       try {
         texture.setFilter(this.gl.LINEAR);
@@ -6057,6 +6064,23 @@ export class Compositor {
       return { ...read, data: this.flipRgbaRows(read.data, width, height) };
     } finally {
       tapped.destroy();
+    }
+  }
+
+  /** The texture as the canvas shows it zoomed out, in a target the caller destroys; null when it would not get smaller. */
+  private averageDown(texture: Texture, width: number, height: number): Framebuffer | null {
+    if (!this.caps?.colorBufferFloat || (width >= texture.width && height >= texture.height)) return null;
+    const target = Framebuffer.create(this.gl, {
+      width, height, internalFormat: this.formats.internalFormat, format: this.gl.RGBA, type: this.formats.type, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    try {
+      this.withGlState(() => this.withScissorDisabled(() => {
+        (this.draftDownsampler ??= new DraftDownsampler(this.gl, this.quad)).draw(texture, target.texture, true);
+      }));
+      return target;
+    } catch (error) {
+      target.destroy();
+      throw error;
     }
   }
 
@@ -6610,8 +6634,10 @@ export class Compositor {
    * Read back a downscaled sRGB sample of the full composite. Used by the live
    * scopes panel: capping the longest edge keeps the GPU→CPU readback cheap
    * enough to run on every document revision (the histogram uses the same trick).
+   * `averaged` is for a picture someone looks at (a stored thumbnail): each pixel is the mean of the area it covers,
+   * where the plain sample takes one point and turns small text to specks. Measurements keep the plain sample.
    */
-  captureCompositeSample(document: Document, maxEdge = 256): ReadbackPixels {
+  captureCompositeSample(document: Document, maxEdge = 256, averaged = false): ReadbackPixels {
     const longestEdge = Math.max(document.width, document.height);
     const scale = longestEdge > 0 ? Math.min(1, maxEdge / longestEdge) : 1;
     const width = Math.max(1, Math.round(document.width * scale));
@@ -6623,13 +6649,13 @@ export class Compositor {
       if (width === direct.width && height === direct.height) {
         return this.readTextureSrgb(direct, width, height, false);
       }
-      return this.readShrunkTextureSrgb(direct, width, height);
+      return this.readShrunkTextureSrgb(direct, width, height, averaged);
     }
     const composite = this.composite(document);
     if (width === document.width && height === document.height) {
       return this.readTextureSrgb(composite.texture, width, height, false);
     }
-    return this.readShrunkTextureSrgb(composite.texture, width, height);
+    return this.readShrunkTextureSrgb(composite.texture, width, height, averaged);
   }
 
   /**
@@ -6642,6 +6668,7 @@ export class Compositor {
     maxEdge = 256,
     signal?: AbortSignal,
     beforeResolve?: () => boolean,
+    averaged = false,
   ): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost()) return null;
     const longestEdge = Math.max(document.width, document.height);
@@ -6652,18 +6679,10 @@ export class Compositor {
       () => this.withGlState(() => {
         if (signal?.aborted || this.disposed || this.isContextLost()) return null;
         if (beforeResolve && !beforeResolve()) return null;
-        const direct = this.directSingleLayerSampleTexture(document);
-        if (direct) {
-          return {
-            texture: direct,
-            linearDownsample: width !== direct.width || height !== direct.height,
-          };
-        }
-        const composite = this.composite(document);
-        return {
-          texture: composite.texture,
-          linearDownsample: width !== document.width || height !== document.height,
-        };
+        const source = this.directSingleLayerSampleTexture(document) ?? this.composite(document).texture;
+        const shrunk = averaged ? this.averageDown(source, width, height) : null;
+        if (shrunk) return { texture: shrunk.texture, linearDownsample: false, release: () => { shrunk.destroy(); } };
+        return { texture: source, linearDownsample: width !== source.width || height !== source.height };
       }),
       width,
       height,
@@ -7135,71 +7154,7 @@ export class Compositor {
     });
   }
 
-  private buildParentById(document: Document): Map<string, string | null> {
-    const parentById = new Map<string, string | null>();
-    for (const layer of document.layers) {
-      parentById.set(layer.id, layer.parentId ?? null);
-    }
-    return parentById;
-  }
-
-  private describeSingleLayerForBackdrop(layer: Layer): string {
-    const corners = quadCorners(layer);
-    const tex = this.resources.getTexture(layer.id);
-    const mask = layer.hasMask ? this.resources.getMask(layer.id) : null;
-    return [
-      layer.id,
-      layer.parentId ?? '',
-      layer.type,
-      layer.visible ? 1 : 0,
-      layer.opacity,
-      layer.blendMode,
-      layer.clipToBelow ? 1 : 0,
-      layer.adjustmentScope ?? '',
-      layer.adjustmentSelection ?? '',
-      layer.hasMask ? 1 : 0,
-      layer.maskEnabled ? 1 : 0,
-      JSON.stringify(layer.maskProperties ?? null),
-      layer.offset.x,
-      layer.offset.y,
-      layer.size.w,
-      layer.size.h,
-      layer.rotation,
-      corners ? corners.flatMap((corner) => [corner.x, corner.y]).join(',') : '',
-      this.sourceRevisions.get(layer.id) ?? 0,
-      tex ? `${tex.width}x${tex.height}@${tex.storageMutationGeneration}` : 'notex',
-      mask ? `${mask.width}x${mask.height}@${mask.storageMutationGeneration}` : 'nomask',
-      effectsHash(layer.effects.filter((effect) => effect.enabled)),
-      layer.styles.length > 0 ? JSON.stringify(layer.styles) : '',
-      layer.blendIf ? JSON.stringify(layer.blendIf) : '',
-    ].join(':');
-  }
-
-  private describeLayerTreeForBackdrop(
-    layer: Layer,
-    document: Document,
-    parentById: ReadonlyMap<string, string | null>,
-  ): string {
-    if (layer.type !== 'group') {
-      return this.describeSingleLayerForBackdrop(layer);
-    }
-    const descendants = document.layers
-      .filter((candidate) => candidate.id === layer.id || this.isGroupDescendant(candidate, layer.id, parentById))
-      .map((candidate) => this.describeSingleLayerForBackdrop(candidate));
-    return `group(${descendants.join(';')})`;
-  }
-
-  private describeSequenceEntry(
-    entry: LayerSequenceEntry,
-    document: Document,
-    parentById: ReadonlyMap<string, string | null>,
-  ): string {
-    if (entry.kind === 'layer') {
-      return this.describeLayerTreeForBackdrop(entry.layer, document, parentById);
-    }
-    const clippedKeys = entry.clipped.map((clipped) => this.describeLayerTreeForBackdrop(clipped, document, parentById));
-    return `clip(${this.describeLayerTreeForBackdrop(entry.base, document, parentById)}=>[${clippedKeys.join(',')}])`;
-  }
+  private get backdropKeySources(): BackdropKeySources { return { resources: this.resources, sourceRevisions: this.sourceRevisions }; }
 
   private renderLayerSequence(
     layers: Layer[],
@@ -7234,7 +7189,7 @@ export class Compositor {
     let write = initialWrite;
     let drawCount = 0;
     let backdropKey = this.regionReplayActive ? null : initialBackdropKey;
-    const parentById = backdropKey !== null ? (existingParentById ?? this.buildParentById(document)) : undefined;
+    const parentById = backdropKey !== null ? (existingParentById ?? buildParentById(document)) : undefined;
 
     for (const entry of buildLayerSequence(layers)) {
       const layer = entry.kind === 'layer' ? entry.layer : entry.base;
@@ -7255,7 +7210,7 @@ export class Compositor {
         read = nextRead;
         drawCount += step.drawCount;
         if (backdropKey !== null && parentById) {
-          backdropKey += '|' + this.describeSequenceEntry(entry, document, parentById);
+          backdropKey += '|' + describeSequenceEntry(entry, document, parentById, this.backdropKeySources);
         }
       }
     }
@@ -7327,7 +7282,7 @@ export class Compositor {
       };
       let read = runA;
       let write = runB;
-      const parentById = !this.regionReplayActive ? (existingParentById ?? this.buildParentById(document)) : undefined;
+      const parentById = !this.regionReplayActive ? (existingParentById ?? buildParentById(document)) : undefined;
       let runBackdropKey: string | null = !this.regionReplayActive
         ? `clip:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
         : null;
@@ -7342,7 +7297,7 @@ export class Compositor {
       }
       this.copyTexture(read.texture, clipBase.texture);
       if (runBackdropKey !== null && parentById) {
-        runBackdropKey += '|base:' + this.describeLayerTreeForBackdrop(isolatedBase, document, parentById);
+        runBackdropKey += '|base:' + describeLayerTreeForBackdrop(isolatedBase, document, parentById, this.backdropKeySources);
       }
 
       for (const clipped of clippedLayers) {
@@ -7355,7 +7310,7 @@ export class Compositor {
           [read, write] = [write, read];
         }
         if (runBackdropKey !== null && parentById) {
-          runBackdropKey += '|clipped:' + this.describeLayerTreeForBackdrop(clipped, document, parentById);
+          runBackdropKey += '|clipped:' + describeLayerTreeForBackdrop(clipped, document, parentById, this.backdropKeySources);
         }
       }
 
@@ -7404,9 +7359,9 @@ export class Compositor {
       return { framebuffer: base, drawCount: 0 };
     }
 
-    const parentById = !this.regionReplayActive ? (existingParentById ?? this.buildParentById(document)) : undefined;
+    const parentById = !this.regionReplayActive ? (existingParentById ?? buildParentById(document)) : undefined;
 
-    if (!clipBase && this.passThroughGroupEligible(group, variant, children)) {
+    if (!clipBase && passThroughGroupEligible(group, variant, children)) {
       const ptKey = !this.regionReplayActive && backdropKey !== null ? `${backdropKey}>pt:${group.id}` : null;
       return this.renderLayerSequenceWithDrawCount(children, document, base, target, variant, ptKey, parentById);
     }
@@ -7456,7 +7411,7 @@ export class Compositor {
     }
 
     const descendants = document.layers
-      .filter((layer) => layer.id === group.id || this.isGroupDescendant(layer, group.id, parentById))
+      .filter((layer) => layer.id === group.id || isGroupDescendant(layer, group.id, parentById))
       .map((layer) => {
         const corners = quadCorners(layer);
         return [
@@ -7476,42 +7431,6 @@ export class Compositor {
         ].join(':');
       });
     return `${document.id}:${document.revision}:${descendants.join('|')}`;
-  }
-
-  private isGroupDescendant(layer: Layer, groupId: string, parentById: ReadonlyMap<string, string | null>): boolean {
-    let parentId = layer.parentId;
-    // A cyclic parentId from an untrusted project file would otherwise spin
-    // here exactly as it would have with the previous `find` walk.
-    const seen = new Set<string>([layer.id]);
-    while (parentId !== null) {
-      if (parentId === groupId) return true;
-      if (seen.has(parentId)) return false;
-      seen.add(parentId);
-      parentId = parentById.get(parentId) ?? null;
-    }
-    return false;
-  }
-
-  private passThroughGroupEligible(group: Layer, variant: CompositeVariant, children: readonly Layer[]): boolean {
-    if (variant === 'full') {
-      const activeGroupScopedAdjustment = children.some((layer) => (
-        layer.type === 'adjustment'
-        && layer.adjustmentScope === 'group'
-        && layer.visible
-        && layer.opacity > 0
-        && layer.effects.some((effect) => effect.enabled)
-      ));
-
-      return !activeGroupScopedAdjustment && passThroughGroupEligibility(group).eligible;
-    }
-
-    if (group.type !== 'group' || group.blendMode !== 'pass-through') {
-      return false;
-    }
-
-    return passThroughGroupIsolationReasons(group).every(
-      (reason) => reason === 'has-effects' || reason === 'has-styles',
-    );
   }
 
   private drawAdjustmentLayer(

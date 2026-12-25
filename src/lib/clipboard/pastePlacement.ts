@@ -90,6 +90,39 @@ export function centredPlacement(
   };
 }
 
+/** Free space round and between photos placed together, as a share of the canvas's shorter side. */
+const GRID_GAP = 0.02;
+
+/** One cell a photo, all the same size, in the grid that shows them largest; a short last row sits in the middle. */
+export function placementCells(document: Pick<PasteTarget, 'width' | 'height'>, count: number): RectShape[] {
+  const gap = Math.min(document.width, document.height) * GRID_GAP;
+  const cellFor = (columns: number) => {
+    const rows = Math.ceil(count / columns);
+    return { columns, rows, w: (document.width - gap * (columns + 1)) / columns, h: (document.height - gap * (rows + 1)) / rows };
+  };
+  let best = cellFor(1);
+  for (let columns = 2; columns <= count; columns += 1) {
+    const next = cellFor(columns);
+    const gain = Math.min(next.w, next.h) - Math.min(best.w, best.h);
+    if (gain > 0.5 || (gain > -0.5 && next.columns * next.rows < best.columns * best.rows)) best = next;
+  }
+  const w = Math.max(1, best.w), h = Math.max(1, best.h);
+  return Array.from({ length: count }, (_, index) => {
+    const row = Math.floor(index / best.columns);
+    const inRow = Math.min(best.columns, count - row * best.columns);
+    const left = (document.width - inRow * w - (inRow - 1) * gap) / 2;
+    return { x: left + (index % best.columns) * (w + gap), y: gap + row * (h + gap), w, h };
+  });
+}
+
+/** Centres an image in `cell`, scaled down to fit it and never up. */
+export function cellPlacement(image: { readonly w: number; readonly h: number }, cell: RectShape): PastePlacement {
+  const scale = Math.min(1, cell.w / image.w, cell.h / image.h);
+  const w = Math.max(1, Math.round(image.w * scale));
+  const h = Math.max(1, Math.round(image.h * scale));
+  return { size: { w, h }, offset: { x: Math.round(cell.x + (cell.w - w) / 2), y: Math.round(cell.y + (cell.h - h) / 2) }, scale };
+}
+
 /**
  * Where a pasted image lands: back in place when it was copied from this photo, else on a selection
  * made since the copy, else in the middle of the part of the photo on screen.

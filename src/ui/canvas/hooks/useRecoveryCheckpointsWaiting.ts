@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailBudget';
 import { isTiledRecoverySession, onRecoveryInventoryChange, readRecoveryInventory, type RecoveryProjectLink, type StoredSession } from '@/lib/platform/lazySessionRecovery';
 
 /** Re-reads after mount for a reload, whose previous page can still hold a checkpoint's owner lock. */
@@ -12,6 +13,8 @@ export interface RecoveryCopy {
   readonly name: string;
   readonly savedAt: number;
   readonly link?: RecoveryProjectLink;
+  /** The unsaved work as it looked, when there was room to keep a picture. */
+  readonly picture?: string;
 }
 
 export interface WaitingRecovery {
@@ -25,13 +28,14 @@ const UNCONFIRMED: WaitingRecovery = { waiting: true, copies: [] };
 const tabIdOf = (session: StoredSession) => session.tabId ?? 'current';
 
 function recoveryCopy(session: StoredSession): RecoveryCopy {
-  return { key: tabIdOf(session), name: session.name, savedAt: session.savedAt,
-    link: isTiledRecoverySession(session) ? session.projectLink : undefined };
+  const tiled = isTiledRecoverySession(session) ? session : undefined;
+  return { key: tabIdOf(session), name: session.name, savedAt: session.savedAt, link: tiled?.projectLink,
+    ...(isBoundedLocalLibraryThumbnail(tiled?.picture) ? { picture: tiled.picture } : {}) };
 }
 
 function sameWaiting(a: WaitingRecovery, b: WaitingRecovery): boolean {
   return a.waiting === b.waiting && a.copies.length === b.copies.length
-    && a.copies.every((copy, index) => copy.key === b.copies[index]!.key && copy.savedAt === b.copies[index]!.savedAt);
+    && a.copies.every((copy, index) => copy.key === b.copies[index]!.key && copy.savedAt === b.copies[index]!.savedAt && copy.picture === b.copies[index]!.picture);
 }
 
 /**

@@ -1,13 +1,20 @@
 import type { KeyboardEvent } from 'react';
 
 /**
- * The controls Right Arrow reaches inside a layer row, in reading order. Marked on the button, because the
+ * The controls Right Arrow reaches inside a layer row. Marked on the button, because the
  * mask and its link exist only on some rows. The name and chevron are not marked: Enter and the arrows on
  * the row itself already do what they do.
  */
 export type LayerRowCell = 'visibility' | 'pixels' | 'link' | 'mask' | 'undo-hide' | 'delete' | 'solo' | 'lock';
 
 const CELL_SELECTOR = 'button[data-layer-cell]';
+
+/** The row's controls in the order the arrows take them. Delete is the last stop, so Space never meets it on the way. */
+function rowCells(row: HTMLElement): HTMLElement[] {
+  const cells = [...row.querySelectorAll<HTMLElement>(CELL_SELECTOR)];
+  const deletes = (cell: HTMLElement) => cell.dataset.layerCell === ('delete' satisfies LayerRowCell);
+  return [...cells.filter((cell) => !deletes(cell)), ...cells.filter(deletes)];
+}
 
 export function focusFirstLayerRowCell(row: HTMLElement): void {
   row.querySelector<HTMLElement>(CELL_SELECTOR)?.focus();
@@ -22,7 +29,7 @@ export function moveFromLayerRowCell(event: KeyboardEvent<HTMLElement>): void {
   if (event.key === 'Escape') {
     next = row;
   } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-    const cells = [...row.querySelectorAll<HTMLElement>(CELL_SELECTOR)];
+    const cells = rowCells(row);
     const index = cells.indexOf(cell) + (event.key === 'ArrowLeft' ? -1 : 1);
     next = index < 0 ? row : cells[index];
   } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {

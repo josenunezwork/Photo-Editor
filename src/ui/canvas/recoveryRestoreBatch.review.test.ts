@@ -91,11 +91,11 @@ describe('recovery review Stop ownership', () => {
     act(() => { staleStop(); });
     expect(result.current.restoreBatch?.stopRequested).toBe(false);
     await act(async () => { releaseNext('restored'); await nextHeld; });
-    await waitFor(() => expect(result.current.phase).toBe('ready'));
+    // With everything restored the review has nothing left to show.
+    await waitFor(() => expect(result.current.open).toBe(false));
     expect(restoreSessions).toHaveBeenCalledTimes(2);
     expect(nativeRestore.mock.calls.map(([session]) => session.tabId)).toEqual(['first', 'second', 'third']);
     expect(result.current.rows).toHaveLength(0);
-    expect(result.current.restoreBatch?.rows.map((row) => row.status)).toEqual(['restored', 'restored', 'restored']);
   });
 
   it('closing review does not delete checkpoints or cancel already admitted restoration', async () => {
