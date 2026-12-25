@@ -271,7 +271,7 @@ export function ToolOptionsBar() {
     selectionMode: options.selectionMode,
     healSampled: options.healAutomatic === false,
     retouchSourceSet,
-    activeLayer: activeLayer ? { locked: activeLayer.locked, transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
+    activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument,

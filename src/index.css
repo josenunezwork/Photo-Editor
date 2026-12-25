@@ -239,7 +239,7 @@
 
   /*
    * Editor: the seat is the top-centre floating seat over the canvas gutter, centered between rail and dock, 12 px under
-   * the document tab strip (2rem), or below the bars in its way (`noticeClearance.ts`). It takes no grid row, so the canvas never moves when a
+   * the document tab strip (2rem), below the bars in its way, or at the photo's foot where that lies on the selected area (`noticeClearance.ts`). It takes no grid row, so the canvas never moves when a
    * notice arrives. Three cards of three lines and the "more" line fit whole; past that the seat scrolls. The seat itself
    * ignores the pointer; its notices and scrollbar take it back.
    */

@@ -5,6 +5,8 @@ export const CUTOUT_MEND_COPY = {
   click: 'Choose Parts',
   clickTooltip: 'Choose Parts (V)',
   clickDetail: 'Click a product to keep it, or to drop it',
+  clickMore: 'Click it again to take in what it stands on',
+  clickDrop: 'Click it once more to drop it',
   add: 'Add',
   addTooltip: 'Add (B)',
   addDetail: 'Brush over what is missing',

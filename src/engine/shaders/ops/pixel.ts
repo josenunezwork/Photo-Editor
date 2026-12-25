@@ -111,13 +111,15 @@ export const pixelizeResolveFragmentShader = [
   '}',
 ].join('\n');
 
-// Law-of-Total-Variance separable Kuwahara Oil Paint (`radius` in 1..6):
+// Law-of-Total-Variance separable Kuwahara Oil Paint (`radius` in 1..16):
 //   1. `oilPaintHorizFragmentShader` computes horizontal `[0..r]` RGB mean and centered luminance
 //      std-dev in FP32 registers (avoiding RGBA16F `E[L^2] - E[L]^2` cancellation).
 //   2. `oilPaintVertFragmentShader` combines vertical `[0..r]` row stats into exact `(r+1)x(r+1)`
 //      quadrant mean + total std-dev via `Var = E_y[Var_x] + Var_y(E_x)`.
 //   3. `oilPaintResolveFragmentShader` selects the lowest-variance quadrant in 4 taps, with an
 //      exact direct fallback on the `r`-pixel left/top border strip.
+// Up to radius 8 every pixel is read; above it (`uSkip` 1) those at even places in the document (`uOrigin`), so a side
+// takes at most eight taps, and two neighbors read the same ones: strokes end in a clean line, not in a comb.
 // Cut-outs: where a span's alpha is not uniform, alpha-0 taps are skipped and the rest weigh by
 // alpha, so hidden RGB never wins as a "flat" quadrant; alpha-0 pixels pass through untouched.
 // Uniform-alpha spans (every opaque photo) keep the original arithmetic bit for bit.
@@ -128,16 +130,19 @@ in vec2 vUv;
 uniform sampler2D uSource;
 uniform vec2 uTexel;
 uniform int uRadius;
+uniform int uSkip;
+uniform vec2 uOrigin;
 out vec4 outColor;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 void main() {
-  vec4 taps[7];
-  vec3 samples[7];
+  vec4 taps[9];
+  vec3 samples[9];
   vec3 sumRgb = vec3(0.0);
-  int count = clamp(uRadius, 1, 6) + 1;
+  int stride = uSkip + 1, first = int(gl_FragCoord.x + uOrigin.x) & uSkip;
+  int count = uSkip == 1 ? uRadius / 2 : uRadius + 1;
   bool uniformAlpha = true;
   for (int dx = 0; dx < count; dx++) {
-    taps[dx] = texture(uSource, vUv + vec2(float(dx) * uTexel.x, 0.0));
+    taps[dx] = texture(uSource, vUv + vec2(float(first + dx * stride) * uTexel.x, 0.0));
     if (taps[dx].a != taps[0].a) uniformAlpha = false;
   }
   if (!uniformAlpha || taps[0].a <= 0.000001) {
@@ -186,6 +191,8 @@ in vec2 vUv;
 uniform sampler2D uHoriz;
 uniform vec2 uTexel;
 uniform int uRadius;
+uniform int uSkip;
+uniform vec2 uOrigin;
 out vec4 outColor;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 // The horizontal pass writes std -1 for an all-transparent span. A real std is a sqrt, never
@@ -193,13 +200,14 @@ float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 // an empty span reads as a flat black row (the pre-fix behaviour for those spans only).
 bool emptyRow(vec4 row) { return row.a < 0.0; }
 void main() {
-  vec4 rows[7];
+  vec4 rows[9];
   vec3 sumRgb = vec3(0.0);
   float sumVarX = 0.0;
-  int count = clamp(uRadius, 1, 6) + 1;
+  int stride = uSkip + 1, first = int(gl_FragCoord.y + uOrigin.y) & uSkip;
+  int count = uSkip == 1 ? uRadius / 2 : uRadius + 1;
   int valid = 0;
   for (int dy = 0; dy < count; dy++) {
-    rows[dy] = texture(uHoriz, vUv + vec2(0.0, float(dy) * uTexel.y));
+    rows[dy] = texture(uHoriz, vUv + vec2(0.0, float(first + dy * stride) * uTexel.y));
     if (!emptyRow(rows[dy])) valid++;
   }
   if (valid < count) {
@@ -249,6 +257,8 @@ uniform sampler2D uSource;
 uniform sampler2D uQuadStats;
 uniform vec2 uTexel;
 uniform int uRadius;
+uniform int uSkip;
+uniform vec2 uOrigin;
 out vec4 outColor;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 void main() {
@@ -258,7 +268,7 @@ void main() {
     outColor = src;
     return;
   }
-  int r = clamp(uRadius, 1, 6);
+  int r = uRadius;
   ivec2 px = ivec2(gl_FragCoord.xy);
   if (px.x < r || px.y < r) {
     vec3 m0 = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), m3 = vec3(0.0);
@@ -266,8 +276,11 @@ void main() {
     vec4 wm[4] = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
     vec4 ws = vec4(0.0);
     bool uniformAlpha = true;
-    for (int dy = 0; dy <= r; dy++) {
-      for (int dx = 0; dx <= r; dx++) {
+    ivec2 first = ivec2(gl_FragCoord.xy + uOrigin) & uSkip;
+    int stride = uSkip + 1, count = uSkip == 1 ? r / 2 : r + 1;
+    for (int row = 0; row < count; row++) {
+      for (int column = 0; column < count; column++) {
+        int dx = first.x + column * stride, dy = first.y + row * stride;
         vec4 t[4];
         t[0] = texture(uSource, vUv + vec2(float(-dx), float(-dy)) * uTexel);
         t[1] = texture(uSource, vUv + vec2(float(dx), float(-dy)) * uTexel);
@@ -302,7 +315,7 @@ void main() {
       outColor = vec4(wBest, src.a);
       return;
     }
-    float n = float((r + 1) * (r + 1));
+    float n = float(count * count);
     vec3 best = m0 / n;
     float bestVar = max(0.0, s0 / n - lum(best) * lum(best));
     vec3 mean = m1 / n; float v = max(0.0, s1 / n - lum(mean) * lum(mean));

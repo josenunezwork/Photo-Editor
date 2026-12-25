@@ -13,7 +13,9 @@ interface Known { readonly box: Box; readonly revision: number; readonly texture
 export function keepPixelBounds(compositor: Compositor, photosAreChanging: () => boolean): (layer: Layer) => Box {
   const known = new Map<string, Known>();
   return (layer) => {
-    const texture = compositor.resources.getTexture(layer.id);
+    // Asking for the texture of a photo that is being put aside throws, and the canvas marks ask on every frame until the
+    // next one is up.
+    const texture = compositor.resources.isLayerResourcePaged(layer.id) ? null : compositor.resources.getTexture(layer.id);
     if (!texture) return compositor.readLayerPixelBounds(layer);
     const revision = compositor.getSourceRevision(layer.id);
     const generation = texture.storageMutationGeneration;

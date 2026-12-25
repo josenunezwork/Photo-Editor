@@ -456,9 +456,9 @@ trying again.
 | Edge Detect | Find high-contrast contours and turn them into an outline-style layer. | Strength (0.1..6, default 1.5) |
 | Glow | Bloom bright areas with soft radius, strength, and threshold controls. | Radius (1..50, default 8); Strength (0..2, default 0.7); Threshold (0..1, default 0.4) |
 | Halftone | Translate tones into angled print-style dots with adjustable dot size. | Dot size (2..30 px, default 8); Angle (0..180°, default 45) |
-| Oil Paint | Smooth pixels into painterly strokes with a controllable sampling radius. | Radius (1..6, default 4) |
+| Oil Paint | Smooth pixels into painterly strokes with a controllable sampling radius. | Radius (1..16, default 4) |
 | CRT Scanlines | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0..1, default 0.4); Line size (1..6 px, default 2); RGB shift (0..6 px, default 1.5) |
-| Comic | Flatten color levels and emphasize edges for a comic-book treatment. | Levels (2..8, default 4); Edge (0..4, default 2) |
+| Comic | Flatten the brightness into levels, keep each color, and draw dark outlines. A Comic in an older project keeps its older look, which leveled red, green and blue apart. | Levels (2..8, default 4); Edge (0..4, default 2) |
 | Sketch | Turn luminance detail into a pencil-like drawn line treatment. | Strength (0.2..5, default 2) |
 | Dither | Reduce tones into patterned steps for retro ordered-dither output. | Levels (2..8, default 3) |
 | Lens Flare | Place a colored flare highlight with position, intensity, and size. | Position X (default 0.7); Position Y (default 0.3); Intensity (0..2, default 1); Size (0.2..2.5, default 1); Color (#fff0cc) |
@@ -471,8 +471,8 @@ trying again.
 | Operation | Description | Parameters |
 | --- | --- | --- |
 | Twirl | Spin pixels around the center with controllable angle and radius. | Angle (−720..720°, default 180); Radius (0.05..1, default 0.6) |
-| Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Orientation (Horizontal / Vertical / Both) |
-| Waves | Ripple pixels outward in concentric rings from a center point. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Phase (0..1, default 0); Center X, Center Y (0..1, default 0.5) |
+| Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. A photo is mirrored at its frame, so no edge stays empty. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Orientation (Horizontal / Vertical / Both) |
+| Waves | Ripple pixels outward in concentric rings from a center point. A photo is mirrored at its frame, so no edge stays empty. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Phase (0..1, default 0); Center X, Center Y (0..1, default 0.5) |
 | Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (−1..1, default 0.5); Radius (0.05..1, default 0.6) |
 | Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Main, Edge, Zoom (−1..1, default 0) |
 | Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Curvature, Edge curvature, Zoom, X shift, Y shift, Brighten (−100..100, default 0); Red Fringe, Blue Fringe (−10..10, default 0) |

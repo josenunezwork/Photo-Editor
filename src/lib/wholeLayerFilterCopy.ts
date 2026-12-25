@@ -35,7 +35,7 @@ const FILTER_PARAM_LABELS: Readonly<Record<string, Readonly<Record<string, strin
   pixelArtImage: { targetSize: 'Grid size', colors: 'Colors' },
   pixelSortImage: { direction: 'Direction', low: 'Dark limit', high: 'Bright limit', ascending: 'Ascending' },
   quantizeColors: { colors: 'Colors' },
-  retinexImage: { alpha: 'Color restoration', beta: 'Color gain', clip: 'Clipping' },
+  retinexImage: { alpha: 'Color', beta: 'Strength', clip: 'Contrast' },
   stippleImage: { density: 'Density', iterations: 'Passes', dotRadius: 'Dot size', seed: 'Seed' },
   superpixelMosaic: { regionSize: 'Cell size', compactness: 'Compactness', iterations: 'Passes' },
   surfaceBlur: { radius: 'Radius', rangeSigma: 'Edge threshold' },
