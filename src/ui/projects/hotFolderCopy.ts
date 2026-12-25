@@ -2,6 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import type { HotFolderPauseReason, HotFolderStatus } from '@/lib/automation/project/hotFolder/hotFolder';
 import { countText } from '@/lib/shell/copyFormat';
 import { HOT_FOLDER_LEDGER_FILE } from '@/lib/automation/project/hotFolder/hotFolderLedgerFile';
+import { APP_SHORT_NAME } from '@/lib/brand';
 
 // Words for the project page's watched-folder panel (desktop app only).
 export const HOT_FOLDER_COPY = {
@@ -65,7 +66,7 @@ export const HOT_FOLDER_COPY = {
       case 'ledger-damaged': return `The watched folder’s record “${HOT_FOLDER_LEDGER_FILE}” in “${output}” is damaged, so nothing runs again by mistake. Move that file out of “${output}” to start over, then resume.`;
       // Seen once the project is restored, so it says what happened and that nothing started again.
       case 'project-deleted': return `Watching “${folder}” stopped when this project was deleted. Nothing is added, run or saved until you resume.`;
-      case 'failed': return `Watching “${folder}” stopped because something went wrong. Make sure GIMPshop can still open the folder, then resume or choose it again.`;
+      case 'failed': return `Watching “${folder}” stopped because something went wrong. Make sure ${APP_SHORT_NAME} can still open the folder, then resume or choose it again.`;
       default: return `New photos in “${folder}”, and results you keep, wait until you resume.`;
     }
   },

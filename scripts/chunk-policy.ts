@@ -136,7 +136,9 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
+    'src/ui/canvas/shop-ready-lazy/cutoutOnGround.ts',
     'src/ui/canvas/shop-ready-lazy/measureShopReady.ts',
+    'src/ui/canvas/shop-ready-lazy/secondLook.ts',
     'src/ui/canvas/shop-ready-lazy/shopReadyCopy.ts',
     'src/ui/canvas/shop-ready-lazy/shopReadyRun.ts',
   ],
@@ -322,6 +324,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-another-size': [
+    'src/lib/document/arrangeInSize.ts',
+    'src/lib/document/groundRoom.ts',
     'src/lib/document/sameInAnotherSize.ts',
     'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
     'src/ui/canvas/another-size-lazy/anotherSize.ts',

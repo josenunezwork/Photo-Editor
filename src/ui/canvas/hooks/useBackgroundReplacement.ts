@@ -15,6 +15,7 @@ import { hasPendingRasterCommit, useEditorStore, type LayerResourceBridge } from
 import type { CutoutDoubt, CutoutMend } from '@/tools/paint/cutoutMend';
 import type { ReviewedSubjectReceiver } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
 
+import { publishCutoutMending } from '@/ui/canvas/cutoutMendState';
 import { layersAtDocumentPoint } from './gestureGeometry';
 import type { useSubjectSelectionCommand } from './useSubjectSelectionCommand';
 
@@ -71,6 +72,12 @@ export function useBackgroundReplacement({
   useEffect(() => {
     if (backdropReview && (document !== backdropReview.source || useEditorStore.getState().resourceBridge !== backdropReview.bridge)) closeBackdropReview();
   }, [backdropReview, canvasGeneration, closeBackdropReview, document]);
+
+  const choosing = backdropReview !== null;
+  useEffect(() => {
+    publishCutoutMending(choosing, 'backdrop');
+    return () => publishCutoutMending(false, 'backdrop');
+  }, [choosing]);
 
   // Worked out while the colors are being looked at, once the panel stands still, so that Keep does not wait for it.
   const edges = backdropReview?.target.edges;

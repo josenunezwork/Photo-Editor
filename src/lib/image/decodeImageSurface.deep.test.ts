@@ -571,7 +571,7 @@ describe('versioned deep project (.gimpshop V8) and recovery (rgba16f-half) stor
     manifestObj.version = 10;
     const futureManifestArchive = zipSync({ ...entries, 'manifest.json': strToU8(JSON.stringify(manifestObj)) });
     await expect(parseGimpshopProject(new File([futureManifestArchive as Uint8Array<ArrayBuffer>], 'future.gimpshop')))
-      .rejects.toThrow(/newer build of GIMPshop Web/i);
+      .rejects.toThrow(/newer build of /i);
 
     // 4. Unknown binary deep-asset version (GSDP v2 and v0) refused.
     const badVersionAsset = encodeDeepRasterAsset({ format: 'rgba16f-half', width, height, data: halfData });

@@ -27,6 +27,7 @@ import * as nodePath from 'node:path';
 
 import { DESKTOP_APP_ORIGIN, type DesktopEngineState } from '../../src/lib/platform/host/desktopBridgeContract';
 import type { EngineChannel } from './enginePictures';
+import { APP_SHORT_NAME } from './brand';
 
 export const ENGINE_HOST = '127.0.0.1';
 export const ENGINE_PORT = 48732;
@@ -39,7 +40,7 @@ const HEX_RUN = /[0-9a-fA-F]{64,}/gu;
 const TOKEN_HEX_LENGTH = 64;
 /** The bundled engine, relative to the app's resources folder (electron-builder `extraResources`). */
 export const BUNDLED_ENGINE_ENTRY = ['engine', 'scripts', 'generalImageWorker', 'engine.mjs'] as const;
-export const ENGINE_SERVICE_NAME = 'GIMPshop Image Engine';
+export const ENGINE_SERVICE_NAME = `${APP_SHORT_NAME} Image Engine`;
 /** The only variables a bundled engine inherits; PATH and GIMPSHOP_ENGINE_SETTINGS are set, never inherited. */
 export const BUNDLED_ENV_KEYS = ['HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR'] as const;
 /** How long the bundled `--smoke` may take before it counts as failed. */

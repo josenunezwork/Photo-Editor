@@ -1,10 +1,12 @@
 import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 
-import { Box, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 
+import { APP_NAME } from '@/lib/brand';
 import { commandPaletteLauncherMeta } from '@/lib/command/commandPaletteCore';
 import { EXPERIENCE_MODE_OPTIONS, type ExperienceMode } from '@/lib/shell/experienceMode';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+import { BrandMark } from '@/ui/primitives/BrandMark';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
@@ -14,12 +16,12 @@ function TopBarBrand({ name, hubOpen, onOpenHub }: { name: string; hubOpen: bool
     <button
       aria-current={hubOpen ? 'page' : undefined}
       aria-disabled={hubOpen}
-      aria-label={hubOpen ? 'GIMPshop Web, Project Hub' : 'GIMPshop Web, open the Project Hub'}
+      aria-label={hubOpen ? `${APP_NAME}, Project Hub` : `${APP_NAME}, open the Project Hub`}
       className="focus-ring mo-press ml-1.5 flex h-7 w-8 shrink-0 items-center justify-center gap-2 rounded text-secondary hover:bg-hover hover:text-primary aria-disabled:pointer-events-none aria-disabled:cursor-default xl:mr-2 xl:w-auto xl:px-1.5"
       onClick={() => { if (!hubOpen) onOpenHub(); }}
       type="button"
     >
-      <Box aria-hidden="true" className="h-4 w-4 shrink-0" />
+      <BrandMark className="h-4 w-4 shrink-0" />
       <span className="hidden truncate text-[13px] font-medium xl:inline">{name}</span>
     </button>
   );

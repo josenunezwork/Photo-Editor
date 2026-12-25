@@ -1,5 +1,7 @@
+import { APP_NAME } from '@/lib/brand';
+
 export const COPY = {
-  title: 'Client Photo Review', brand: 'GIMPshop Web',
+  title: 'Client Photo Review', brand: APP_NAME,
   intro: 'Review each photo, then download your decisions and return that JSON file to your operator.',
   previewNotice: 'Lower-resolution proofs, at most 960 px on the longest side. Transparent areas appear on white. These previews are for selection, not full-resolution or colour-critical approval.',
   privacy: 'Offline review. Nothing is sent automatically. Download a JSON checkpoint before closing; browser storage is not used.',

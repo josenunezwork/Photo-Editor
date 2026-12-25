@@ -17,6 +17,7 @@ import type {
   LocalMethodCapabilityVerdictRecord,
   LocalMethodFailedCapability,
 } from '@/lib/automation/generalImage/methodLocalRunner';
+import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
@@ -50,7 +51,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   /** Shown in place of `staleLook`/`staleRun`: those stay as stored run errors are matched against them, while these
    * say the editor changed, not the person's own look (that case is `keptWithEarlierLookOne`). */
   editorUpdatedLook: EDITOR_UPDATED_LOOK,
-  editorUpdatedRun: 'GIMPshop Web was updated after this run. Apply the look again.',
+  editorUpdatedRun: `${APP_NAME} was updated after this run. Apply the look again.`,
   retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   retrySavedSettings: (name: string) => `Using the saved settings for “${name}”.`,
   retryUnavailable: 'This version of the look is no longer in Saved Looks.',
@@ -416,7 +417,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   nameLabel: 'Look name',
   saveRefused: 'The look or samples changed. Try the samples again before saving.',
   saveFailed: 'The look couldn’t be saved on this device. Try saving again.',
-  saveBlockedByUnreadable: 'This look can’t take a new version, because one of its versions couldn’t be read. Reload the page to update GIMPshop, or save this as a new look.',
+  saveBlockedByUnreadable: `This look can’t take a new version, because one of its versions couldn’t be read. Reload the page to update ${APP_SHORT_NAME}, or save this as a new look.`,
   saveQuota: 'There’s no room for another version of this look. Delete an old version first.',
   saveLimitWithUnreadable: (count: number) => count === 1
     ? 'There’s no room for another look in this project. A saved look that couldn’t be read still takes a place. Remove that look or another one, then save again.'
@@ -674,8 +675,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     ? 'A saved look was made in a newer version of the editor. Reload this tab to use it.'
     : `${countNoun(count, 'saved look')} were made in a newer version of the editor. Reload this tab to use them.`,
   unreadableLooks: (count: number) => count === 1
-    ? 'A saved look couldn’t be read. It’s still on this device, unchanged. Reload the page to update GIMPshop, which may make it readable.'
-    : `${countNoun(count, 'saved look')} couldn’t be read. They’re still on this device, unchanged. Reload the page to update GIMPshop, which may make them readable.`,
+    ? `A saved look couldn’t be read. It’s still on this device, unchanged. Reload the page to update ${APP_SHORT_NAME}, which may make it readable.`
+    : `${countNoun(count, 'saved look')} couldn’t be read. They’re still on this device, unchanged. Reload the page to update ${APP_SHORT_NAME}, which may make them readable.`,
   methodsUnavailable: 'Saved looks are unavailable in this browser.',
   askStarter: 'Make These Consistent',
   // Shared looks

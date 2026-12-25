@@ -258,7 +258,7 @@ export function RecordedStepRailV1({ rail, onGo }: { rail: readonly RecordedRail
 }
 
 /** The Automation sheet: plain steps, where each goes, Guide it, Save. Nothing leaves the device unless the person clicks Send on the ask card. */
-export function RecordedAutomationSheet({ contexts, documentId, initialSteps, onClose, raster = null, unrecorded = [], truncated = false }: {
+export function RecordedAutomationSheet({ contexts, documentId, initialSteps, notice = null, onClose, raster = null, unrecorded = [], truncated = false }: {
   contexts: RecordedStepContextsV1;
   documentId: string;
   initialSteps: readonly RecordedStepV1[];
@@ -266,6 +266,8 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   unrecorded?: readonly RecordedUnrecordedV1[];
   /** The recording held more steps than an automation may carry; the rest were left out. */
   truncated?: boolean;
+  /** Why the recording ended, when the person did not press Stop. */
+  notice?: string | null;
   onClose: () => void;
   /** The recorded photo before its first step, for the optional marked-up picture. */
   raster?: RecordedRasterV1 | null;
@@ -523,6 +525,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
       <RecordedAskSetUpContextV1.Provider value={onSetUp}>
       {/* Focus coming back into the sheet after "Set up a model…" means Accounts closed: list the models again. */}
       <div className="space-y-4" onFocusCapture={reprobeAfterSetUp} ref={sheetRoot}>
+        {notice ? <p className="text-[12px] text-secondary" role="status">{notice}</p> : null}
         <div className="space-y-3">
           <label className="flex items-center gap-1.5 rounded border border-transparent px-1 hover:border-border focus-within:border-border" id={sectionIds.save}>
             <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />

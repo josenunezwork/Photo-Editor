@@ -125,7 +125,7 @@ const ADJUSTMENT_PROPOSAL_LABELS = {
   'brightness-contrast': 'Brightness Contrast',
   exposure: 'Exposure',
   vibrance: 'Vibrance',
-  'color-temperature': 'Color Temperature',
+  'color-temperature': 'White Balance',
   sharpen: 'Sharpen',
 } as const satisfies Readonly<Record<AgentAdjustmentOpV1, string>>;
 

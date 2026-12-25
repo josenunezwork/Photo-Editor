@@ -1,8 +1,11 @@
 import { findSubjectAcrossSurfaces } from './subjectAcrossSurfaces';
-import { findSubjectByOutline, joinOutlined } from './subjectByOutline';
+import { findSubjectByOutline, joinOutlined, type SubjectByOutline } from './subjectByOutline';
 import { completePerson } from './subjectPerson';
 import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
+import { settleSubjectEdge, WHOLE } from './subjectEdge';
+import { settlePersonEdge } from './personEdge';
 import { fitSubjectOutline } from './subjectOutline';
+import { outlineWithPieces } from './subjectPieces';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
@@ -35,6 +38,9 @@ const OUTLINE_ADDS = 0.06, OUTLINE_DROPS = 0.12;
 const SURE_ADDS = 0.2, SURE_DROPS = 0.03;
 /** How much of the new outline a sure answer must span to give way, and to be doubted: a rim spans its plate, a mug never the board it stands on. */
 const SURE_SPANS = 0.9, DOUBT_SPANS = 0.8;
+
+/** An outline is trusted for the edge when it lacks, and has beside it, no more than these shares of itself; else the answer's own is evened out on a grid of this side. */
+const AGREE_MISSING = 0.03, AGREE_BESIDE = 0.04, LINE_SIDE = 360;
 
 /** Most of either side of the photo that the line where a wall meets a table takes, and most of the product that may be missing when such a line is dropped. */
 const LINE = 0.03, LINE_LACKS = 0.02;
@@ -114,15 +120,19 @@ export async function finishFoundSubject(
   if (found?.person) {
     const person = completePerson(found.alpha, width, height, small);
     const anew = person && await atFullSize(person.seed, person.width, person.height);
+    let alpha = found.alpha;
     if (person && anew?.length === width * height) {
-      // Hair and the rest of the edge stay as the finder drew them.
-      const alpha = found.alpha.slice();
+      // The rest of the edge stays as the finder drew it.
+      alpha = alpha.slice();
       for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
         const how = person.changed[Math.floor((y + 0.5) * person.height / height) * person.width + Math.floor((x + 0.5) * person.width / width)];
         if (how) alpha[y * width + x] = how === 2 ? 255 : anew[y * width + x]!;
       }
-      return { alpha, unsure: true };
     }
+    // In front of a plain ground the whole outline is read anew: a bitten sleeve comes back, and hair ends in its own strands.
+    const photo = width * height <= WHOLE && small.width !== width ? await full() : small, own = photo?.width === width && photo.height === height;
+    const read = own ? settlePersonEdge(alpha, photo) : settlePersonEdge(sampled(alpha, width, height, small.width, small.height), small);
+    if (read || alpha !== found.alpha) return { alpha: !read ? alpha : own ? read : enlarged(read, small.width, small.height, width, height), unsure: true };
   }
   if (!found || found.byContrast) {
     const whole = findSubjectAcrossSurfaces(small);
@@ -132,25 +142,64 @@ export async function finishFoundSubject(
     }
   }
   // White on white: neither colour nor contrast tells the product there, its faint sharp outline does. Always said to be worth a look.
+  let outline: SubjectByOutline | null = null;
   if (result === found) {
-    const outline = findSubjectByOutline(small);
+    outline = findSubjectByOutline(small);
     const than = outline && (found ? compare(found.alpha, width, height, outline.seed, outline.width, outline.height, !found.unsure) : 'better');
     if (found && than === 'doubt') result = { ...found, unsure: true };
+    const pieces = found && outline && !found.byContrast && than !== 'better' ? outlineWithPieces(found.alpha, width, height, outline, small) : null;
+    if (found && outline && pieces) {
+      const alpha = await atFullSize(pieces, outline.width, outline.height), across = findSubjectAcrossSurfaces(small);
+      // Told a second way as well, the pieces are no guess.
+      const sure = across !== null && outlineWithPieces(found.alpha, width, height, across, small) !== null;
+      if (alpha?.length === width * height) result = { alpha: joinOutlined(found.alpha, alpha, width, height), unsure: found.unsure || !sure };
+    }
     if (outline && than === 'better') {
       const alpha = await atFullSize(outline.seed, outline.width, outline.height, FAINT_EDGE);
       if (alpha?.length === width * height) result = { alpha: found?.byContrast === false && !holdsTableLine(found.alpha, width, height) ? joinOutlined(found.alpha, alpha, width, height) : alpha, unsure: true };
     }
   }
   if (!result || (found?.person && result === found)) return result;
-  const { width: w, height: h } = small;
-  let mask = result.alpha;
-  if (w !== width || h !== height) {
-    mask = new Uint8Array(w * h);
-    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) mask[y * w + x] = result.alpha[Math.floor((y + 0.5) * height / h) * width + Math.floor((x + 0.5) * width / w)]!;
-  }
-  const openings = findSubjectOpenings(mask, small);
-  if (!openings.length) return result;
-  const photo = w === width && h === height ? small : await full();
+  const { width: w, height: h } = small, sameSize = w === width && h === height;
+  const openings = findSubjectOpenings(sameSize ? result.alpha : sampled(result.alpha, width, height, w, h), small);
+  const photo = sameSize ? small : await full();
   if (photo?.width !== width || photo.height !== height) return result;
-  return { alpha: clearSubjectOpenings(result.alpha, photo, openings, w, h), unsure: result.unsure || openings.some(opening => opening.doubtful) };
+  const alpha = openings.length ? clearSubjectOpenings(result.alpha, photo, openings, w, h) : result.alpha;
+  return { alpha: settled(alpha, photo, small, outline), unsure: result.unsure || openings.some(opening => opening.doubtful) };
+}
+
+/** `mask` read at the middle of each cell of a grid of `w` by `h`. */
+function sampled(mask: Uint8Array, width: number, height: number, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) out[y * w + x] = mask[Math.floor((y + 0.5) * height / h) * width + Math.floor((x + 0.5) * width / w)]!;
+  return out;
+}
+
+/** `mask` of `w` by `h` at the photo's size. */
+function enlarged(mask: Uint8Array, w: number, h: number, width: number, height: number): Uint8Array {
+  const large = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const gx = Math.max(0, Math.min(w - 1.001, (x + 0.5) * w / width - 0.5)), gy = Math.max(0, Math.min(h - 1.001, (y + 0.5) * h / height - 0.5));
+    const ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy, at = iy * w + ix;
+    large[y * width + x] = Math.round((mask[at]! * (1 - fx) + mask[at + 1]! * fx) * (1 - fy) + (mask[at + w]! * (1 - fx) + mask[at + w + 1]! * fx) * fy);
+  }
+  return large;
+}
+
+/** The edge drawn anew along the outline of the product, or, where that outline tells another story, along the answer's own. */
+function settled(alpha: Uint8Array, photo: Photo, small: Photo, outline: SubjectByOutline | null): Uint8Array {
+  const { width, height } = photo;
+  let area = 0, missing = 0, beside = 0;
+  outline?.seed.forEach((inside, i) => {
+    const x = i % outline.width, on = alpha[Math.floor(((i - x) / outline.width + 0.5) * height / outline.height) * width + Math.floor((x + 0.5) * width / outline.width)]! >= 128;
+    if (inside) area += 1;
+    if (inside && !on) missing += 1; else if (!inside && on) beside += 1;
+  });
+  const trusted = outline !== null && missing <= area * AGREE_MISSING && beside <= area * AGREE_BESIDE;
+  const scale = Math.min(1, LINE_SIDE / Math.max(width, height)), w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  const line = { width: small.width, height: small.height, data: trusted ? fitSubjectOutline(outline.seed, outline.width, outline.height, small, FAINT_EDGE)
+    : fitSubjectOutline(sampled(alpha, width, height, w, h).map(v => v >= 128 ? 255 : 0), w, h, small, FAINT_EDGE) };
+  if (width * height <= WHOLE) return settleSubjectEdge(alpha, photo, line, trusted);
+  const mended = settleSubjectEdge(sampled(alpha, width, height, small.width, small.height), small, line, trusted);
+  return settleSubjectEdge(enlarged(mended, small.width, small.height, width, height), photo, line, false);
 }

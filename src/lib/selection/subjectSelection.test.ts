@@ -4,6 +4,7 @@ import type { Selection } from '@/model/Selection';
 import { createSubjectSelection, subjectAlphaSelection } from './subjectSelection';
 import { SUBJECT_SELECTION_COPY } from './subjectSelectionCopy';
 import { finishFoundSubject } from './subjectFinish';
+import { settlePersonEdge } from './personEdge';
 import { modelStartError } from '@/lib/segmentation/modelStart';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
@@ -201,6 +202,18 @@ describe('the last look at a found subject', () => {
     expect(await finishFoundSubject({ alpha: mug, unsure: false }, w, h, ports(table))).toMatchObject({ alpha: mug, unsure: false });
   });
 
+  it('takes in the middle of a white sole on a pale ground, and leaves the ground in a handle open', async () => {
+    const w = 360, h = 240, upper = (x: number, y: number) => x >= 80 && x < 280 && y >= 80 && y < 150, sole = (x: number, y: number) => x >= 80 && x < 280 && y >= 150 && y < 185;
+    const loop = (x: number, y: number) => x >= 100 && x < 150 && y >= 45 && y < 80, open = (x: number, y: number) => x >= 110 && x < 140 && y >= 55 && y < 80;
+    const shoe = (x: number, y: number) => upper(x, y) || sole(x, y) || (loop(x, y) && !open(x, y));
+    const photo = scene(w, h, (x, y) => sole(x, y) ? [243, 242, 240] : shoe(x, y) ? [225, 95, 85] : [205, 218, 206]);
+    const torn = plane(w, h, (x, y) => shoe(x, y) && !(sole(x, y) && x > 170 && x < 188 && y > 153));
+    const { alpha } = (await finishFoundSubject({ alpha: torn, unsure: true, byContrast: false }, w, h, ports(photo)))!;
+    expect(alpha[170 * w + 180]).toBe(255);
+    expect(alpha[68 * w + 125]).toBe(0);
+    expect(alpha.reduce((sum, v, i) => sum + Number(v > 127 !== shoe(i % w, Math.floor(i / w))), 0)).toBeLessThan(250);
+  });
+
   it('gives a person the patches of plain shirt the model left out, and takes the plain wall back', async () => {
     const w = 300, h = 300, shirt = (x: number, y: number) => y >= 160 && x >= 40 && x < 260, head = (x: number, y: number) => Math.hypot(x - 150, y - 100) < 55;
     const photo = scene(w, h, (x, y) => shirt(x, y) ? [40, 70, 100] : head(x, y) ? [150 + (x * 7 + y * 13) % 60, 120, 100] : [120, 130, 142]);
@@ -211,5 +224,15 @@ describe('the last look at a found subject', () => {
     const result = (await finishFoundSubject({ alpha, unsure: true, person: true }, w, h, ports(photo)))!;
     expect(result.unsure).toBe(true);
     expect(result.alpha.reduce((sum, v, i) => sum + Number(v > 127 !== (shirt(i % w, Math.floor(i / w)) || head(i % w, Math.floor(i / w)))), 0)).toBeLessThan(500);
+  });
+
+  it('gives a person back the sleeve the model bit off, and leaves a person on a restless ground as the model drew them', async () => {
+    const w = 480, h = 320, body = (x: number, y: number) => y >= 150 && x >= 130 && x < 350, head = (x: number, y: number) => Math.hypot(x - 240, y - 100) < 60, person = (x: number, y: number) => body(x, y) || head(x, y);
+    const shirt = (x: number, y: number) => { const fold = (x * 5 + y * 3) % 17; return [190 + fold, 142 + fold, 70]; };
+    const bitten = plane(w, h, (x, y) => person(x, y) && !(y > 200 && x > 325));
+    const on = (ground: (x: number, y: number) => number[]) => scene(w, h, (x, y) => body(x, y) ? shirt(x, y) : head(x, y) ? [60, 38, 30] : ground(x, y));
+    const { alpha } = (await finishFoundSubject({ alpha: bitten, unsure: true, person: true }, w, h, ports(on(() => [176, 112, 88]))))!;
+    expect(alpha.reduce((sum, v, i) => sum + Number(v > 127 !== person(i % w, Math.floor(i / w))), 0)).toBeLessThan(500);
+    expect(settlePersonEdge(bitten, on((x, y) => [(x * 37 + y * 91) % 200, (x * 53 + y * 17) % 200, 120]))).toBeNull();
   });
 });

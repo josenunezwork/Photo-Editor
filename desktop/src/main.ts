@@ -77,6 +77,9 @@ if (throwaway) sweepSmokeFolders();
 // `--smoke-user-data <dir>` (smoke only) shares one data folder between two smoke runs, so the
 // single-instance lock, which is keyed by that folder, can be exercised by the package script.
 const smokeUserData = throwaway ? (argValue('--smoke-user-data') ?? mkdtempSync(nodePath.join(tmpdir(), SMOKE_PREFIX))) : null;
+// The keychain item `safeStorage` encrypts the saved API keys with is named after the app. It keeps this name whatever the
+// app is called (src/lib/brand.ts), or every saved key is lost with a new one.
+app.setName('GIMPshop');
 app.setPath('userData', smokeUserData ?? nodePath.join(app.getPath('appData'), 'GIMPshop Desktop'));
 protocol.registerSchemesAsPrivileged([{
   scheme: APP_SCHEME,
@@ -579,7 +582,7 @@ async function run(): Promise<void> {
     ...placeWindow(savedState?.bounds ?? null, workAreas),
     minWidth: MIN_SIZE.width,
     minHeight: MIN_SIZE.height,
-    title: 'GIMPshop',
+    title: APP_MENU_NAME,
     titleBarStyle: 'hidden',
     trafficLightPosition: TRAFFIC_LIGHTS,
     backgroundColor: windowBackground(false),

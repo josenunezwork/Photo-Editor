@@ -3,6 +3,7 @@ import type { GeneralImageEngineProblem } from './engineProblem';
 import { AGY_NO_ROOM_COPY, AGY_USED_UP_COPY, parseGeneralImageProviderRefusal, type GeneralImageProviderRefusal } from './imageProviderRefusal';
 import { parseGeneralImageImageReceipt } from './imageReceipt';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { APP_NAME } from '@/lib/brand';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from './deliveryGateCopy';
 import { formatGeneralImageMoney } from './money';
 import type { GeneralImageImageReceipt, GeneralImageModelReceipt, GeneralImageSpendCallEntry, GeneralImageSpendLedgerSnapshot } from './types';
@@ -11,9 +12,9 @@ import type { GeneralImageWorkerSpendCapsRaise } from './spendLedgerProtocol';
 export type GeneralImageModelTurnFailureReason = 'output-incomplete' | 'invalid-json' | 'invalid-proposal' | 'wrong-role' | 'provider-refused' | 'model-budget-exhausted' | 'model-allowance-unconfirmed' | 'model-repair-limit-reached' | 'routing-policy-changed' | 'model-provider-unavailable' | 'invalid-model-receipt';
 export type GeneralImageModelTurnErrorReason = GeneralImageModelTurnFailureReason;
 
-export const GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE = 'GIMPshop Web built a request the image worker would not accept, so nothing was sent.';
+export const GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE = `${APP_NAME} built a request the image worker would not accept, so nothing was sent.`;
 
-export const GENERAL_IMAGE_TRANSPORT_MISMATCH_MESSAGE = 'The image worker runs a different engine version from GIMPshop Web, so nothing was sent. Restart the worker from this version.';
+export const GENERAL_IMAGE_TRANSPORT_MISMATCH_MESSAGE = `The image worker runs a different engine version from ${APP_NAME}, so nothing was sent. Restart the worker from this version.`;
 
 /** Local validation, or a worker refusing the image packet version before any work, leaves nothing spent; its model allowance can be released. */
 export class GeneralImageUnsentModelRequestError extends Error {
@@ -209,7 +210,7 @@ export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'token-count-unavailable': 'The image request could not be priced because token counting is unavailable. Check the engine’s provider connection before starting another request.',
   'token-count-rejected': 'The provider refused the image pricing preflight. Update the engine’s image-provider setup before starting another request.',
   'price-unavailable': 'This image model has no verified price bound. Update the engine’s image-provider setup before starting another request.',
-  'model-replaced': 'The image provider answered with a different model from the one the engine has a price for, so the engine stopped calling it. Restart the engine with a different image model, or update GIMPshop Web.',
+  'model-replaced': `The image provider answered with a different model from the one the engine has a price for, so the engine stopped calling it. Restart the engine with a different image model, or update ${APP_NAME}.`,
   'upstream-temporary': 'The image service is temporarily unavailable. Continue with another method or try again later.',
   'allowance-insufficient': 'The image request exceeds its per-image allowance. Choose New Request and review the image spending limit.',
   'repeated-request': 'A second try would send the same request again, so nothing was sent.',

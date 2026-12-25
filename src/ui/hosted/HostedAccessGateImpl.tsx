@@ -23,6 +23,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
 import {
@@ -609,7 +610,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
           const eraseResult = await eraseLocalWorkspaceData();
           volatileClientInstanceId = null;
           if (!eraseResult.complete) {
-            setBillingNoticeText(`Signed out, but some things are still in this browser: ${eraseResult.remaining.join(', ')}. Close other GIMPshop tabs, then clear this site’s data in your browser settings before sharing the device. That also deletes your saved projects.`);
+            setBillingNoticeText(`Signed out, but some things are still in this browser: ${eraseResult.remaining.join(', ')}. Close other ${APP_SHORT_NAME} tabs, then clear this site’s data in your browser settings before sharing the device. That also deletes your saved projects.`);
           }
         }
         setSignOutPromptOpen(false);
@@ -686,7 +687,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       } finally {
         setBillingNoticeText(syncCleanupComplete
           ? 'Hosted account deleted. Saved Library projects stay in this browser; erasing the local workspace clears session data but keeps them, so delete them from the Library if you want them gone.'
-          : 'Hosted account deleted, but this browser could not clear every Cloud backup setting. Close other GIMPshop tabs and retry local workspace erase before sharing the device.');
+          : `Hosted account deleted, but this browser could not clear every Cloud backup setting. Close other ${APP_SHORT_NAME} tabs and retry local workspace erase before sharing the device.`);
       }
       return true;
     } catch (error) {
@@ -955,7 +956,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
             Saved projects stay, with their photos, edits, saved versions and any original files imported into them. Delete those from the Library if you also want them gone. Downloaded on-device models and the app’s own files stay too; they hold nothing of yours. Photo files and exports on your computer are never touched.
           </p>
           <p className="mt-2 px-3 text-[11px] leading-5 text-secondary">
-            Close other GIMPshop tabs first, and export anything you need. This cannot be undone.
+            Close other {APP_SHORT_NAME} tabs first, and export anything you need. This cannot be undone.
           </p>
         </DialogDetails>
       </div>
@@ -1007,7 +1008,7 @@ function HostedLoadingScreen({ checking }: { checking: boolean }) {
     <HostedFrame
       footer={(
         <p className="w-full text-center text-[11px] leading-4 text-muted">
-          GIMPshop Web · Private pixels, hosted access
+          {APP_NAME} · Private pixels, hosted access
         </p>
       )}
     >
@@ -1074,7 +1075,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
           </div>
         )}
         icon={Mail}
-        subtitle="GIMPshop Web · Sign-in link sent"
+        subtitle={`${APP_NAME} · Sign-in link sent`}
         title="Check your email"
         tone="success"
       >
@@ -1101,7 +1102,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
         </p>
       ) : undefined}
       icon={Lock}
-      subtitle="GIMPshop Web · Private pixels, hosted access"
+      subtitle={`${APP_NAME} · Private pixels, hosted access`}
       title="Open your editing workspace"
       tone="tool"
     >
@@ -1211,7 +1212,7 @@ function HostedCapacityScreen({
         </>
       )}
       icon={Users}
-      subtitle="Free capacity reached · GIMPshop Web"
+      subtitle={`Free capacity reached · ${APP_NAME}`}
       title={`All ${capacity.freeSeatLimit} free workspaces are active`}
       tone="warn"
     >
@@ -1300,7 +1301,7 @@ function HostedErrorScreen({ message, notice, onRetry, onSignOut, requestId, sup
         </>
       )}
       icon={CircleAlert}
-      subtitle="GIMPshop Web · Hosted access"
+      subtitle={`${APP_NAME} · Hosted access`}
       title="Workspace access needs attention"
       tone="danger"
     >

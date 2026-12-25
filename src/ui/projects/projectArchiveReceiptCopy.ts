@@ -1,3 +1,4 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { formatBytes } from '@/lib/document/documentStats';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
@@ -40,7 +41,7 @@ export const PROJECT_ARCHIVE_RECEIPT_COPY = {
   excludedRemote: 'This file is on another device. Add it on this device and back up the project again.',
   excludedCloud: "Its cloud copy hasn't been downloaded to this device. Download it and back up the project again.",
   excludedTooLarge: 'This photo is too large for a file that opens again. Open it, make it smaller with Image Size or merge some layers, save it to the project, then back up again.',
-  excludedUnreadable: 'This version of GIMPshop can’t read this photo. It is still in the project. Reload the page to update GIMPshop, then back up the project again.',
+  excludedUnreadable: `This version of ${APP_SHORT_NAME} can’t read this photo. It is still in the project. Reload the page to update ${APP_SHORT_NAME}, then back up the project again.`,
   excludedDetails: 'This photo has details a file could not be opened with again. Open it and export an image to keep the picture.',
   name: 'Project Name',
   filename: 'File Name',

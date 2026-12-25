@@ -380,7 +380,9 @@ export function LayersPanel() {
       const rowHeight = row.getBoundingClientRect().height;
       // With Find or the tools open the panel can scroll, so the list keeps three rows and the rest moves instead.
       const leastRows = findLayersRevealed || layerToolsOpen ? 3 : 1;
-      const snappedHeight = Math.max(leastRows * rowHeight, wholeLayerListHeight(available, rowHeight));
+      const wholeHeight = Math.max(leastRows * rowHeight, wholeLayerListHeight(available, rowHeight));
+      // Room for half a row or more shows the next one cut rather than standing empty under a list that scrolls.
+      const snappedHeight = available - wholeHeight >= rowHeight / 2 ? Math.floor(available) : wholeHeight;
       box.style.maxHeight = `${2 + snappedHeight}px`;
       const listHeight = list.getBoundingClientRect().height;
       const drawn = box.getBoundingClientRect().height;

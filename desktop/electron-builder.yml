@@ -37,7 +37,7 @@ mac:
   identity: "-"
   hardenedRuntime: false
   gatekeeperAssess: false
-  icon: ../public/icon-512.png
+  icon: icon.png
   # Shown by macOS only if the app ever asks for Photos library access; the picker itself needs none.
   extendInfo:
     NSPhotoLibraryUsageDescription: GIMPshop opens only the photos you pick, to import them into your project.

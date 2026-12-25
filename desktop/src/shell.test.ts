@@ -29,6 +29,7 @@ import {
   type LoadedSections,
   type SectionContext,
 } from './ipcRouter';
+import { APP_NAME } from './brand';
 import { createSection as createAccountsSection } from './sections/accounts';
 import { windowTitleParts } from './windowChrome';
 import {
@@ -64,7 +65,7 @@ const electron = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   // main.ts evaluates these at import; the instance lock is refused so `run()` never starts.
-  app: { enableSandbox: vi.fn(), commandLine: { appendSwitch: electron.appendSwitch }, getPath: () => '/tmp/none', setPath: vi.fn(), requestSingleInstanceLock: () => false, quit: vi.fn() },
+  app: { enableSandbox: vi.fn(), commandLine: { appendSwitch: electron.appendSwitch }, getPath: () => '/tmp/none', setPath: vi.fn(), setName: vi.fn(), requestSingleInstanceLock: () => false, quit: vi.fn() },
   protocol: { registerSchemesAsPrivileged: vi.fn() },
   BrowserWindow: {},
   ipcMain: {},
@@ -822,7 +823,7 @@ describe('the system menu', () => {
   });
 
   it('cleans and shortens the window title a photo name makes', () => {
-    expect(windowTitleParts('• a\u202egnp.\u0007b — GIMPshop Web', 'GIMPshop')).toEqual({ title: 'agnp.b', edited: true });
+    expect(windowTitleParts(`• a\u202egnp.\u0007b — ${APP_NAME}`, 'GIMPshop')).toEqual({ title: 'agnp.b', edited: true });
     expect([...windowTitleParts('x'.repeat(5000), 'GIMPshop').title]).toHaveLength(120);
   });
 });
