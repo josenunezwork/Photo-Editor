@@ -23,7 +23,8 @@ import {
   type BrandKitWriteResult,
 } from '@/lib/library/brandKitStore';
 import { createBrandKitLogoStore, type BrandKitLogoStore } from '@/lib/library/brandKitLogoStore';
-import { buildFontCatalog, primaryFontFamily } from '@/lib/shell/fontCatalog';
+import { primaryFontFamily } from '@/lib/shell/fontCatalog';
+import { buildFontCatalog } from '@/lib/shell/fontCatalogList';
 import { saveTextFile } from '@/lib/export/exportFormats';
 import { FileOpenRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { useLibraryStore } from '@/state/libraryStore';
