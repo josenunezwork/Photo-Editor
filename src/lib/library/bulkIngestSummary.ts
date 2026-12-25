@@ -5,7 +5,7 @@
 
 import { hasRawImageExtension } from '@/lib/image/foreignImageFormat';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
-import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { isModulePreloadError, isQuotaExceededError } from '@/lib/platform/errorLog';
 import { STORAGE_FULL_LEAD, STORAGE_FULL_OPERATION, StorageFullError, storageFullMessage } from '@/lib/platform/storageFullCopy';
 
 import {
@@ -136,6 +136,7 @@ export const INGEST_SKIP_REASONS = {
   rawOffline: 'camera RAW photos need an internet connection the first time',
   heicOffline: 'HEIC photos need an internet connection the first time',
   photoshopOffline: 'Photoshop files need an internet connection the first time',
+  kindOffline: 'this kind of file needs an internet connection the first time',
   unsupportedTiff: 'unsupported TIFF layout — save as standard TIFF, PNG or JPEG',
   notFound: 'file could not be found',
   permissionDenied: 'permission to read this file was denied',
@@ -201,6 +202,8 @@ export function classifyError(error: unknown): string {
     if (name === 'NotAllowedError' || name === 'SecurityError') {
       return INGEST_SKIP_REASONS.permissionDenied;
     }
+    // The TIFF and OpenRaster readers are stored in the background, so before that they can be out of reach offline.
+    if (isModulePreloadError(at)) return INGEST_SKIP_REASONS.kindOffline;
     if (message === PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE) {
       return INGEST_SKIP_REASONS.tooLargeToStore;
     }

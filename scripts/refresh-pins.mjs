@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { isSourceFile } from './featureProjects/workingSet/editorSource.mjs';
-import { rendererPackage } from './featureProjects/workingSet/package.mjs';
 import { ensureQualifiedNode } from './gate/nodeRuntime.mjs';
 import { distReuseRefusal } from './gate/buildStamp.mjs';
 
@@ -18,22 +16,6 @@ export function standaloneBuildEnvironment(env) {
   delete next.VITE_HOSTED_ACCESS_ENABLED;
   delete next.VITE_HOSTED_AUTH_UI;
   return next;
-}
-export { isSourceFile };
-export const pinRevision = (pin, head, check) => check && pin.qualifiedBase === pin.editorRevision && /^[a-f0-9]{40}$/u.test(pin.editorRevision) ? pin.editorRevision : head;
-export function sourceRow(path, rawBytes, previous) {
-  const bytes = path === 'package.json' ? rendererPackage(rawBytes) : rawBytes;
-  const row = { path, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
-  if (previous?.projection) row.projection = previous.projection;
-  return row;
-}
-export function sourcePaths(previous, current, exists, configScripts = []) {
-  const paths = new Set([...previous.filter(exists), ...current.filter(isSourceFile), ...configScripts]);
-  // The isolated marketplace child resolves its colour functions beside the cutout helper.
-  if (paths.has('scripts/generalImageWorker/marketplaceCutout.py')) {
-    paths.add('scripts/generalImageWorker/colorMath.py');
-  }
-  return [...paths].sort();
 }
 
 /** The working-set server copies the Vite config and must copy the scripts it loads as well. */
@@ -56,10 +38,37 @@ export function viteConfigScripts(read, isFile) {
   return [...scripts];
 }
 
+const EDITOR_SOURCE_LIST = 'scripts/featureProjects/workingSet/editor-source.json';
+/** The small list from either form: version 2 also held a hash of every `src/` file, so each landing rewrote it. */
+export const smallEditorSourceList = list => list?.version === 2
+  ? { version: 3, extraPaths: list.files.map(row => row.path).filter(path => !isSourceFile(path)).sort() } : list;
+/**
+ * What is wrong with the list of editor files outside `src/`, one line each. Pins only name a wrong path and do not
+ * repair it: a file that landings rewrite makes every pair of branches conflict. Without this check the working-files
+ * command would copy a Vite config whose script is missing.
+ */
+export function findEditorSourceListProblems(list, read, isFile) {
+  if (list?.version !== 3 || !Array.isArray(list.extraPaths)) return [`${EDITOR_SOURCE_LIST}: must be { "version": 3, "extraPaths": [...] }.`];
+  const listed = new Set(list.extraPaths);
+  const needed = viteConfigScripts(read, isFile);
+  // The isolated marketplace child resolves its colour functions beside the cutout helper.
+  if (listed.has('scripts/generalImageWorker/marketplaceCutout.py')) needed.push('scripts/generalImageWorker/colorMath.py');
+  return [
+    ...needed.filter(path => !listed.has(path) && !isSourceFile(path)).map(path => `${EDITOR_SOURCE_LIST}: add "${path}" to extraPaths; the editor's Vite config or cutout helper needs it.`),
+    ...list.extraPaths.filter(path => !isFile(path)).map(path => `${EDITOR_SOURCE_LIST}: remove "${path}" from extraPaths; there is no such file.`),
+  ];
+}
+/** `findEditorSourceListProblems` for the checkout at `root`. */
+export function checkEditorSourceList(root) {
+  const read = path => readFileSync(resolve(root, path), 'utf8');
+  return findEditorSourceListProblems(smallEditorSourceList(JSON.parse(read(EDITOR_SOURCE_LIST))), read,
+    path => statSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() === true);
+}
+
 /**
  * Pin groups. `generated` files are cheap and fully derived from source, so a landing drops lane
  * edits to them and regenerates them on the merged tree before its tests; `heavy` pins need a
- * production build or a whole-source hash and are refreshed after the tests.
+ * production build or the resolved Vite config and are refreshed after the tests.
  */
 export const PIN_GROUPS = {
   generated: [
@@ -95,45 +104,14 @@ export function parsePinsArgs(argv) {
 const kb = bytes => `${(bytes / 1000).toFixed(2)} kB`;
 const signedKb = bytes => `${bytes >= 0 ? '+' : ''}${(bytes / 1000).toFixed(2)} kB`;
 
-/** Summarizes bundle-baseline changes compactly instead of printing a multi-thousand-line JSON diff. */
+/** Says how the totals of the bundle baseline moved. */
 export function formatBundleBaselineDiff(beforeRaw, afterRaw) {
   if (beforeRaw === afterRaw) return null;
-  const after = JSON.parse(afterRaw);
-  if (!beforeRaw) {
-    return [
-      `bundle baseline pin: created (${after.mode}, rev ${after.editorRevision.slice(0, 9)})`,
-      `  entry ${kb(after.totals.entryGzipBytes)}, boot ${kb(after.totals.bootGzipBytes)}, precache JS ${kb(after.totals.precacheJsGzipBytes)}, precache raw ${(after.totals.precacheTotalRawBytes / 1_000_000).toFixed(2)} MB, ${Object.keys(after.chunks).length} logical chunks`,
-    ].join('\n');
-  }
-  const before = JSON.parse(beforeRaw);
-  const lines = [`bundle baseline pin: updated (${before.editorRevision.slice(0, 9)} -> ${after.editorRevision.slice(0, 9)})`];
-  const totalLabels = [
-    ['entryGzipBytes', 'entry'],
-    ['bootGzipBytes', 'boot'],
-    ['precacheJsGzipBytes', 'precache JS'],
-    ['precacheTotalRawBytes', 'precache raw'],
-    ['agentOnDemandGzipBytes', 'Agent on-demand'],
-    ['nonAgentOnDemandGzipBytes', 'non-Agent on-demand'],
-  ];
-  for (const [key, label] of totalLabels) {
-    const prev = before.totals?.[key] ?? 0;
-    const next = after.totals?.[key] ?? 0;
-    const delta = next - prev;
-    if (delta !== 0) lines.push(`  ${label}: ${kb(prev)} -> ${kb(next)} (${signedKb(delta)})`);
-  }
-  const chunkKeys = new Set([...Object.keys(before.chunks ?? {}), ...Object.keys(after.chunks ?? {})]);
-  const chunkDeltas = [];
-  for (const key of chunkKeys) {
-    const prev = before.chunks?.[key] ?? 0;
-    const next = after.chunks?.[key] ?? 0;
-    if (next !== prev) chunkDeltas.push({ key, prev, next, delta: next - prev });
-  }
-  chunkDeltas.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || (a.key < b.key ? -1 : 1));
-  if (chunkDeltas.length > 0) {
-    lines.push(`  top chunk deltas (${chunkDeltas.length} changed):`);
-    for (const row of chunkDeltas.slice(0, 8)) {
-      lines.push(`    ${signedKb(row.delta).padStart(9)}  ${row.key} (${kb(row.prev)} -> ${kb(row.next)})`);
-    }
+  const after = JSON.parse(afterRaw), before = beforeRaw ? JSON.parse(beforeRaw) : null;
+  const lines = [`bundle baseline pin: ${before ? 'updated' : 'created'} (${after.mode})`];
+  for (const [key, label] of [['entryGzipBytes', 'entry'], ['bootGzipBytes', 'boot'], ['precacheJsGzipBytes', 'precache JS']]) {
+    const prev = before?.totals?.[key] ?? 0, next = after.totals[key];
+    if (next !== prev) lines.push(before ? `  ${label}: ${kb(prev)} -> ${kb(next)} (${signedKb(next - prev)})` : `  ${label}: ${kb(next)}`);
   }
   return lines.join('\n');
 }
@@ -230,20 +208,16 @@ function main() {
     }
     }
     if (heavy) {
-    const pinPath = 'scripts/featureProjects/workingSet/editor-source.json';
-    const oldPin = JSON.parse(read(pinPath));
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-    const configScripts = viteConfigScripts(
-      path => read(path).toString('utf8'),
-      path => statSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() === true,
-    );
-    const paths = sourcePaths(oldPin.files.map(row => row.path), filesBelow('src'), path => existsSync(resolve(root, path)), configScripts);
-    const priorRows = new Map(oldPin.files.map(row => [row.path, row]));
-    const rows = paths.map(path => sourceRow(path, read(path), priorRows.get(path)));
-    // A commit cannot contain its own hash. A check accepts the last recorded matching
-    // revision pair while still comparing every source byte; refresh records current HEAD.
-    const revision = pinRevision(oldPin, head, check);
-    update(pinPath, JSON.stringify({ ...oldPin, qualifiedBase: revision, editorRevision: revision, files: rows }, null, 2) + '\n', 'working-set source pin');
+    // Before the build, so a wrong list costs seconds.
+    const listProblems = checkEditorSourceList(root);
+    if (listProblems.length) throw new Error(listProblems.join('\n'));
+    const sourceList = JSON.parse(read(EDITOR_SOURCE_LIST));
+    // A merge can bring the old form back: a branch made before the change, or main's own old copy.
+    if (sourceList.version === 2) {
+      stale = true;
+      if (!check) writeFileSync(resolve(root, EDITOR_SOURCE_LIST), JSON.stringify(smallEditorSourceList(sourceList), null, 2) + '\n');
+      console.log(`working-set source list: ${check ? 'still in the old form' : 'rewritten from the old form'}`);
+    } else console.log('working-set source list: complete');
 
     const bundleBaselinePath = 'scripts/bundle-baseline.json';
     const bundleAllowancesPath = 'scripts/bundle-growth-allowances.json';

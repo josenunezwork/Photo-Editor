@@ -26,7 +26,8 @@ non-Agent on-demand) and instead enforces rules tied to what a person feels:
    15 contributors to growth since the merge base per changed group (apportioned from Rollup
    sourcemaps via base64-VLQ decoding, degrading cleanly to chunk-level attribution with a printed
    note when sourcemaps are absent) against `scripts/bundle-baseline.json`, refreshed by
-   `npm run pins`.
+   `npm run pins`. Since 2026-12-24 that file holds only the three totals the growth alarms compare, rounded to 1 kB,
+   so the list of contributors is printed only against an older base that still names its parts.
 
 ## Kept without change
 
@@ -136,7 +137,7 @@ medians and slopes, not direct runs at ceiling weight:
 
 - **Per-change alarm tripped by an intentional feature:** add a dated, single-base entry to
   `scripts/bundle-growth-allowances.json` explaining the feature, and run `npm run pins` at
-  integration to refresh `scripts/bundle-baseline.json` (and prune stale allowances). Do not edit
+  integration to refresh the three rounded totals in `scripts/bundle-baseline.json` (and prune stale allowances). Do not edit
   the hard ceiling constants in `scripts/check-bundle-budget.ts`.
 - **Hard ceiling, per-chunk cap or closure cap:** change only by a new ADR after re-running the
   measurement harnesses in `scripts/bundleMeasure/` (`measure-startup-and-offline.mjs`,

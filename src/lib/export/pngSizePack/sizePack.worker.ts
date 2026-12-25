@@ -1,17 +1,15 @@
 import { zipSync } from 'fflate';
-import { isRecord } from '@/lib/guards';
 import { processPack } from './process';
 import { hashBytes, type WorkerReply } from './contract';
 import { isPackRequest } from './workerProtocol';
 
 // Each named instance owns its admission state even though exports share its codec download.
-export function installSizePackWorker(): void {
+// `failureReply` stays with the worker that loads this file, which must answer the same way when it cannot.
+export function installSizePackWorker(failureReply: (data: unknown) => object): void {
   let claimed = false;
   self.onmessage = (event: MessageEvent<unknown>) => {
     const data = event.data, phase = self.name;
-    const fail = () => self.postMessage(phase === 'zip'
-      ? { id: isRecord(data) && typeof data.id === 'string' ? data.id : '', failed: true }
-      : { generation: isRecord(data) && typeof data.generation === 'string' ? data.generation : '', failed: true });
+    const fail = () => self.postMessage(failureReply(data));
     if (claimed || (phase !== 'process' && phase !== 'zip') || !isPackRequest(data, phase)) { fail(); return; }
     claimed = true;
     void (async () => {

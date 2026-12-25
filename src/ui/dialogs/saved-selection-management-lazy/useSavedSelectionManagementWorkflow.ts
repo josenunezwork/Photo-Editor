@@ -8,6 +8,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import type { SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
+import { SAVED_SELECTION_RETURN_COPY as RETURN, watchForReturn, windowIsHere, type SavedSelectionHold } from '@/ui/dialogs/savedSelectionReturn';
 import { captureManagementClaim, exactManagementClaim, managementDocumentSuccessor, managementEntriesSuccessor,
   managementEnvironment, managementHistorySuccessor, managementPresentationCurrent, managementRows,
   type ManagementClaim, type ManagementState, type ManagementView } from './savedSelectionManagementModel';
@@ -17,6 +18,8 @@ interface Visit {
   request: SavedSelectionDialogRequest;
   view: ManagementView;
   claim: ManagementClaim | null;
+  /** Set while the list waits to be read again. */
+  stopReturn: (() => void) | null;
   canvas: WeakRef<HTMLElement> | null;
   retired: boolean;
   stop: () => void;
@@ -35,16 +38,24 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
   const [view, setView] = useState<ManagementView>(() => {
     const rows = managementRows(request);
     return { decision: {}, rows, selectedId: rows[0]?.id ?? '', name: rows[0]?.name ?? '', composing: false, deleting: false,
-      ready: false, message: null, outcome: null, documentName: request.document.deref()?.name ?? '' };
+      ready: false, hold: 'away', message: null, outcome: null, documentName: request.document.deref()?.name ?? '' };
   });
   const visitRef = useRef<Visit | null>(null);
   const publish = useCallback((visit: Visit, next: ManagementView) => {
     visit.view = next;
     if (visitRef.current === visit) setView(next);
   }, []);
-  const retire = useCallback((visit: Visit, message: string = COPY.retired) => {
+  const reviewRef = useRef<(byPerson?: boolean) => boolean>(() => true);
+  /** The claim is over at once. Reading the list again, which makes a new one, waits for the window and the editor. */
+  const retire = useCallback((visit: Visit, hold: SavedSelectionHold = 'away') => {
     visit.retired = true; visit.claim = null; visit.stop();
-    publish(visit, { ...visit.view, decision: {}, ready: false, message });
+    if (hold === 'person') { visit.stopReturn?.(); visit.stopReturn = null; }
+    else visit.stopReturn ??= watchForReturn(() => {
+      const settled = visitRef.current !== visit || reviewRef.current();
+      if (settled) visit.stopReturn = null;
+      return settled;
+    });
+    publish(visit, { ...visit.view, decision: {}, ready: false, hold, message: null });
   }, [publish]);
   const watch = useCallback((visit: Visit) => {
     const claim = visit.claim;
@@ -127,10 +138,11 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
     const state = useEditorStore.getState(), canvas = globalThis.document.getElementById('canvas-workspace');
     const claim = admit() && managementPresentationCurrent(surfaceRef.current, canvas)
       ? captureManagementClaim(state, request) : null;
-    const visit: Visit = { request, view: { ...view, ready: !!claim, message: claim ? null : COPY.retired }, claim,
+    const visit: Visit = { request, view: { ...view, ready: !!claim, hold: claim ? null : 'away' }, claim, stopReturn: null,
       canvas: canvas ? new WeakRef(canvas) : null, retired: !claim, stop: () => undefined, drain: () => true, dispatch: null };
-    visitRef.current = visit; watch(visit); publish(visit, visit.view);
-    return () => { visit.retired = true; visit.claim = null; visit.dispatch = null; visit.stop(); visitRef.current = null; };
+    visitRef.current = visit; watch(visit);
+    if (claim) publish(visit, visit.view); else retire(visit);
+    return () => { visit.stopReturn?.(); visit.stopReturn = null; visit.retired = true; visit.claim = null; visit.dispatch = null; visit.stop(); visitRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the body admits one cold-load visit; native request renewal preserves its drafts
   }, []);
 
@@ -138,29 +150,59 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
     const visit = visitRef.current;
     if (!visit || visit.dispatch) return;
     const selected = patch.selectedId === undefined ? null : visit.view.rows.find((row) => row.id === patch.selectedId);
-    publish(visit, { ...visit.view, ...patch, ...(selected ? { name: selected.name, composing: false, deleting: false } : {}), decision: {} });
+    publish(visit, { ...visit.view, ...patch, ...(selected ? { name: selected.name, composing: false, deleting: false } : {}), decision: {}, ...(visit.view.ready ? { message: null } : {}) });
   }, [publish]);
 
-  const review = useCallback(() => {
+  /** Reads the list again. False while it cannot yet; `byPerson` answers for another photo or an unconfirmed change. */
+  const review = useCallback((byPerson = false): boolean => {
     const visit = visitRef.current;
-    if (!visit || visit.dispatch) return;
-    visit.stop();
+    if (!visit || !visit.retired) return true;
+    if (visit.dispatch || !windowIsHere()) return false;
+    const wait = (message: string): false => {
+      if (visit.view.hold !== 'busy' || visit.view.message !== message) publish(visit, { ...visit.view, decision: {}, ready: false, hold: 'busy', message });
+      return false;
+    };
     const state = useEditorStore.getState();
+    if (!state.document) return wait(RETURN.noPhoto);
+    if (!byPerson && state.document.id !== visit.request.documentId) {
+      publish(visit, { ...visit.view, decision: {}, ready: false, hold: 'person', message: RETURN.otherPhoto(state.document.name, visit.view.documentName) });
+      return true;
+    }
     if (!managementPresentationCurrent(surfaceRef.current, visit.canvas?.deref() ?? null)
-      || (state.savedSelectionDialogRequest && state.savedSelectionDialogRequest !== visit.request)) { retire(visit, COPY.reviewRefused); return; }
+      || (state.savedSelectionDialogRequest && state.savedSelectionDialogRequest !== visit.request)) return wait(RETURN.busy);
     const provisional = captureManagementClaim(state, visit.request, true);
-    if (!provisional) { retire(visit, COPY.reviewRefused); return; }
+    if (!provisional) return wait(RETURN.busy);
     visit.claim = provisional; visit.retired = false; visit.dispatch = () => false; watch(visit);
     const fresh = renew(visit, state, provisional);
     visit.stop();
     const after = useEditorStore.getState(), claim = fresh ? captureManagementClaim(after, fresh) : null;
-    if (!fresh || !claim) { retire(visit, COPY.reviewRefused); return; }
+    if (!fresh || !claim) {
+      if (fresh) visit.request = fresh;
+      visit.retired = true; visit.claim = null;
+      return wait(RETURN.busy);
+    }
+    const samePhoto = fresh.documentId === visit.request.documentId;
     visit.request = fresh; visit.claim = claim; visit.retired = false; renewed(fresh); watch(visit);
-    const rows = managementRows(fresh), selected = rows.find((row) => row.id === visit.view.selectedId) ?? rows[0];
+    const rows = managementRows(fresh), shown = visit.view.rows;
+    const before = shown.find((row) => row.id === visit.view.selectedId), kept = rows.find((row) => row.id === before?.id);
+    const selected = kept ?? rows[0];
+    const changed = samePhoto && (rows.length !== shown.length || rows.some((row, index) => row.id !== shown[index].id || row.label !== shown[index].label));
+    // A name being typed stays; a Delete being confirmed stays only when the entry it names is still the same one.
+    const typed = kept !== undefined && visit.view.name !== before?.name;
     publish(visit, { ...visit.view, decision: {}, rows, selectedId: selected?.id ?? '',
-      name: selected?.id === visit.view.selectedId ? visit.view.name : selected?.name ?? '', deleting: false,
-      documentName: after.document?.name ?? '', composing: false, ready: true, message: null });
-  }, [publish, renew, renewed, retire, surfaceRef, watch]);
+      name: typed ? visit.view.name : selected?.name ?? '', deleting: visit.view.deleting && samePhoto && !changed,
+      documentName: after.document?.name ?? '', composing: false, ready: true, hold: null, message: changed ? RETURN.changed : null });
+    return true;
+  }, [publish, renew, renewed, surfaceRef, watch]);
+  useLayoutEffect(() => { reviewRef.current = review; }, [review]);
+  const showCurrent = useCallback(() => {
+    const visit = visitRef.current;
+    if (visit && !review(true)) visit.stopReturn ??= watchForReturn(() => {
+      const settled = visitRef.current !== visit || reviewRef.current(true);
+      if (settled) visit.stopReturn = null;
+      return settled;
+    });
+  }, [review]);
 
   const apply = useCallback((kind: 'rename' | 'delete', decision: object) => {
     const visit = visitRef.current;
@@ -212,17 +254,17 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
       const safeRefusal = unchanged && refused;
       publish(visit, { ...visit.view, decision: {}, ready: safeRefusal,
         message: null, outcome: refused ? (result === 'unchanged' ? COPY.unchanged : managementRefusal(result ?? 'unconfirmed')) : COPY.unconfirmed });
-      if (!safeRefusal) retire(visit);
+      if (!safeRefusal) retire(visit, 'person');
       return;
     }
     publish(visit, { ...visit.view, ready: false, message: null, deleting: false, outcome: managementApplied(kind, row.slot, row.name, name, document.name) });
     const fresh = renew(visit, after, claim);
     visit.stop();
     const nextState = useEditorStore.getState(), nextClaim = fresh ? captureManagementClaim(nextState, fresh) : null;
-    if (!fresh || !nextClaim) { retire(visit, COPY.renewalFailed); return; }
+    if (!fresh || !nextClaim) { if (fresh) visit.request = fresh; retire(visit); return; }
     visit.request = fresh; visit.claim = nextClaim; visit.retired = false; renewed(fresh); watch(visit);
     const rows = managementRows(fresh), selected = rows.find((entry) => entry.id === row.id) ?? rows[Math.min(row.slot - 1, rows.length - 1)];
-    publish(visit, { ...visit.view, decision: {}, rows, selectedId: selected?.id ?? '', name: selected?.name ?? '', ready: true });
+    publish(visit, { ...visit.view, decision: {}, rows, selectedId: selected?.id ?? '', name: selected?.name ?? '', ready: true, hold: null });
   }, [publish, renew, renewed, retire, watch]);
-  return { view, change, review, apply };
+  return { view, change, showCurrent, apply };
 }

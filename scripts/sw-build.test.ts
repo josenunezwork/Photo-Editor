@@ -607,7 +607,6 @@ describe('standalonePrecachePaths', () => {
         `./image-codecs-lazy/image-codecs-${hash}.js`,
         `./worker-lazy/codec-worker-decode-${hash}.js`,
         `./worker-lazy/codec-worker-export-${hash}.js`,
-        `./worker-lazy/codec-worker-pack-${hash}.js`,
         `./worker-lazy/codec-worker-recovery-${hash}.js`,
       ]);
     }

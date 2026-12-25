@@ -26,7 +26,7 @@ import {
   parseGimpshopProject,
   type ParsedGimpshopProject,
 } from '@/lib/project/gimpshop';
-import { readOpenRasterPngInfo } from '@/lib/project/openRaster';
+import { readOpenRasterPngInfo } from '@/lib/project/openRasterPngInfo';
 
 import type { LoadedProjectDocumentSnapshot } from './projectDocuments';
 import { dimensionText } from '@/lib/shell/copyFormat';

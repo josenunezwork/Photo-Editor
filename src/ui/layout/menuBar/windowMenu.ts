@@ -7,12 +7,16 @@ import {
   dispatchAutomationPanelCommand, ESSENTIAL_PANEL_DOCK_PANEL_IDS, essentialPanelDockPanelLabel, isEssentialPanelDockPanelId,
   PANEL_DOCK_PANEL_IDS, PANEL_DOCK_PANEL_LABELS, PRO_ONLY_PANEL_DOCK_PANEL_IDS,
 } from '@/lib/shell/panelDock';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { canShowTwoUp } from '@/state/twoUpStore';
 import { useEditorStore, type EditorState, type PanelId } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { OPEN_DOCUMENTS_COPY } from '@/ui/layout/openDocumentsCopy';
 import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from '@/ui/layout/panelNavigationCopy';
+import { stepPhoto } from '@/ui/layout/stepPhoto';
 import type { usePanelNavigation } from '@/ui/layout/usePanelNavigation';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
@@ -155,6 +159,20 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
     onSelect: () => openCreativeStudio(windowMenuTriggerRef.current),
   });
 
+  // A browser keeps these keys for its own tabs. The menu bar builds this list again when a second photo opens or the last but one closes.
+  const macApp = getPlatformHost().window.systemMenu !== undefined;
+  const otherPhotos = canShowTwoUp(useDocumentTabsStore.getState());
+  const stepPhotoItem = (step: 1 | -1): DropdownItem => ({
+    commandId: step === 1 ? 'editor.window.next-photo' : 'editor.window.previous-photo',
+    humanOnly: true,
+    label: step === 1 ? 'Next Photo' : 'Previous Photo',
+    sideEffect: 'view',
+    ...(macApp ? { shortcut: step === 1 ? 'Ctrl+Tab' : 'Ctrl+Shift+Tab' } : {}),
+    disabled: !otherPhotos,
+    disabledReason: 'Open another photo to go from one to the other',
+    onSelect: () => { void stepPhoto(step, () => actions); },
+  });
+
   const panelItem = (panel: PanelId): DropdownItem => {
     if (experienceMode === 'essentials' && !isEssentialPanelDockPanelId(panel)) {
       return {
@@ -255,6 +273,8 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
         sideEffect: 'view',
         onSelect: showOpenDocuments,
       },
+      stepPhotoItem(1),
+      stepPhotoItem(-1),
       creativeStudioItem(),
       { label: '-' },
       {

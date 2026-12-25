@@ -3,17 +3,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { isSourceFile } from './featureProjects/workingSet/editorSource.mjs';
 import { BUILD_STAMP, buildEnvironment, buildInputDigest, distReuseRefusal, writeBuildStamp } from './gate/buildStamp.mjs';
 import {
+  findEditorSourceListProblems,
   formatBundleBaselineDiff,
-  isSourceFile,
   parsePinsArgs,
   PIN_GROUPS,
-  pinRevision,
   pruneConsumedAllowancesDocument,
   recipeSurfaceCheckEnvironment,
-  sourcePaths,
-  sourceRow,
+  smallEditorSourceList,
   standaloneBuildEnvironment,
   viteConfigScripts,
 } from './refresh-pins.mjs';
@@ -26,48 +25,30 @@ describe('mechanical source pin planning', () => {
     expect(isSourceFile('src/editor.testFixture.ts')).toBe(false);
     expect(isSourceFile('src/test/setup.ts')).toBe(false);
     expect(isSourceFile('scripts/editor.ts')).toBe(false);
-    expect(sourcePaths(['index.html', 'src/removed.ts'], ['src/new.ts', 'src/new.test.ts'], path => path !== 'src/removed.ts'))
-      .toEqual(['index.html', 'src/new.ts']);
   });
 
-  it('includes scripts imported by the copied Vite config, including imports within those scripts', () => {
+  it('names a Vite config script the list of editor files lacks, and a listed file that is gone, and shortens the old form', () => {
     const files = new Map([
       ['vite.config.ts', "import './scripts/config-plugin'; import './src/editor'; import 'vite';"],
       ['scripts/config-plugin.ts', "import './config-helper.mjs';"],
       ['scripts/config-helper.mjs', "import './config-plugin';"],
       ['scripts/unrelated.ts', ''],
+      ['scripts/generalImageWorker/marketplaceCutout.py', ''],
     ]);
-    const discover = () => viteConfigScripts(path => files.get(path)!, path => files.has(path));
-    expect(sourcePaths([], ['src/editor.ts', 'scripts/unrelated.ts'], path => files.has(path), discover()))
-      .toEqual(['scripts/config-helper.mjs', 'scripts/config-plugin.ts', 'src/editor.ts']);
+    const check = (list: unknown) => findEditorSourceListProblems(list, (path: string) => files.get(path)!, (path: string) => files.has(path));
+    const listed = ['vite.config.ts', 'scripts/config-plugin.ts', 'scripts/config-helper.mjs'];
+    expect(check({ version: 3, extraPaths: listed })).toEqual([]);
+    expect(check({ version: 3, extraPaths: [...listed.slice(0, 2), 'public/gone.svg'] })).toEqual([
+      expect.stringContaining('add "scripts/config-helper.mjs"'), expect.stringContaining('remove "public/gone.svg"'),
+    ]);
+    expect(check({ version: 3, extraPaths: [...listed, 'scripts/generalImageWorker/marketplaceCutout.py'] }))
+      .toEqual([expect.stringContaining('add "scripts/generalImageWorker/colorMath.py"')]);
+    expect(smallEditorSourceList({ version: 2, files: ['vite.config.ts', 'src/editor.ts', 'src/a.testFixture.ts', 'index.html'].map(path => ({ path })) }))
+      .toEqual({ version: 3, extraPaths: ['index.html', 'src/a.testFixture.ts', 'vite.config.ts'] });
     files.delete('scripts/config-helper.mjs');
-    expect(discover).toThrow('Missing Vite config import ./config-helper.mjs in scripts/config-plugin.ts');
+    expect(() => viteConfigScripts((path: string) => files.get(path)!, (path: string) => files.has(path)))
+      .toThrow('Missing Vite config import ./config-helper.mjs in scripts/config-plugin.ts');
   });
-
-  it('pins the isolated marketplace cutout helper with its adjacent colour module', () => {
-    const cutout = 'scripts/generalImageWorker/marketplaceCutout.py';
-    const colour = 'scripts/generalImageWorker/colorMath.py';
-    expect(sourcePaths([cutout], [], () => true)).toEqual([colour, cutout]);
-  });
-
-  it('records HEAD on refresh and accepts only matching valid prior revisions on check', () => {
-    const previous = 'a'.repeat(40), head = 'b'.repeat(40);
-    expect(pinRevision({ qualifiedBase: previous, editorRevision: previous }, head, false)).toBe(head);
-    expect(pinRevision({ qualifiedBase: previous, editorRevision: previous }, head, true)).toBe(previous);
-    expect(pinRevision({ qualifiedBase: head, editorRevision: previous }, head, true)).toBe(head);
-    expect(pinRevision({ qualifiedBase: 'bad', editorRevision: 'bad' }, head, true)).toBe(head);
-  });
-
-  it('hashes exact bytes and projects package scripts before recording metadata', () => {
-    const first = Buffer.from('{"name":"editor","scripts":{"test":"one"}}');
-    const second = Buffer.from('{"name":"editor","scripts":{"test":"two"}}');
-    const projected = sourceRow('package.json', first, { projection: 'ordered-non-scripts-v1' });
-    expect(sourceRow('package.json', second, { projection: 'ordered-non-scripts-v1' })).toEqual(projected);
-    expect(projected.projection).toBe('ordered-non-scripts-v1');
-    expect(sourceRow('src/editor.ts', first).sha256).not.toBe(sourceRow('src/editor.ts', second).sha256);
-    expect(sourceRow('src/editor.ts', first).bytes).toBe(first.length);
-  });
-
 
   it('disables an inherited recipe surface update mode in checks while preserving other environment', () => {
     expect(recipeSurfaceCheckEnvironment({ UPDATE_RECIPE_SURFACE_PIN: '1', PATH: '/bin' }))
@@ -97,25 +78,12 @@ describe('mechanical source pin planning', () => {
   });
 
   it('summarizes bundle baseline changes compactly and prunes consumed allowances behind mergeBase', () => {
-    const before = JSON.stringify({
-      schemaVersion: 1,
-      mode: 'standalone',
-      editorRevision: 'a'.repeat(40),
-      totals: { entryGzipBytes: 280_000, bootGzipBytes: 650_000, precacheJsGzipBytes: 1_540_000, precacheTotalRawBytes: 5_500_000, agentOnDemandGzipBytes: 460_000, nonAgentOnDemandGzipBytes: 910_000 },
-      chunks: { 'assets/index': 280_000, 'assets/editor-core': 200_000 },
+    const pinned = (entryGzipBytes: number) => JSON.stringify({
+      schemaVersion: 2, mode: 'standalone', totals: { entryGzipBytes, bootGzipBytes: 650_000, precacheJsGzipBytes: 1_540_000 },
     });
-    const after = JSON.stringify({
-      schemaVersion: 1,
-      mode: 'standalone',
-      editorRevision: 'b'.repeat(40),
-      totals: { entryGzipBytes: 285_000, bootGzipBytes: 655_000, precacheJsGzipBytes: 1_545_000, precacheTotalRawBytes: 5_510_000, agentOnDemandGzipBytes: 460_000, nonAgentOnDemandGzipBytes: 910_000 },
-      chunks: { 'assets/index': 285_000, 'assets/editor-core': 200_000 },
-    });
-    expect(formatBundleBaselineDiff(before, before)).toBeNull();
-    const diff = formatBundleBaselineDiff(before, after);
-    expect(diff).toContain('aaaaaaaaa -> bbbbbbbbb');
-    expect(diff).toContain('entry: 280.00 kB -> 285.00 kB (+5.00 kB)');
-    expect(diff).toContain('assets/index');
+    expect(formatBundleBaselineDiff(pinned(280_000), pinned(280_000))).toBeNull();
+    expect(formatBundleBaselineDiff(pinned(280_000), pinned(285_000)))
+      .toBe('bundle baseline pin: updated (standalone)\n  entry: 280.00 kB -> 285.00 kB (+5.00 kB)');
 
     const oldCommit = '1'.repeat(40);
     const activeCommit = '2'.repeat(40);

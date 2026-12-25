@@ -1,4 +1,4 @@
-# Draft ADR — A masked layer widens with the pixels moved out of it
+# ADR 2113 — Draft ADR — A masked layer widens with the pixels moved out of it
 
 Decided 24 December 2026 under the owner's delegation of product decisions. Amends ADR 2108, whose last sentence
 said that a masked layer does not widen and the moved pixels stop at its edge.
