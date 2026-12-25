@@ -763,7 +763,7 @@ describe('named tone adjustments', () => {
 
   it.each([
     { menu: 'Image', group: 'Tone', label: 'Exposure', type: 'exposure' },
-    { menu: 'Image', group: 'Color', label: 'Color Temperature', type: 'color-temperature' },
+    { menu: 'Image', group: 'Color', label: 'White Balance', type: 'color-temperature' },
     { menu: 'Image', group: 'Color', label: 'Hue-Saturation', type: 'hue-saturation' },
     { menu: 'Image', group: 'Color', label: 'Color Balance', type: 'color-balance' },
     { menu: 'Filter', group: 'Blur', label: 'Gaussian Blur', type: 'gaussian-blur' },
