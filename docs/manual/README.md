@@ -58,6 +58,5 @@ In the app, `⌘K` finds every command by name, and `?` shows all keys.
 | [The image engine](general-image-editing.md) | Bigger changes in Ask, with an online AI service; off until you turn it on |
 | [Why does this pixel have this color?](provenance-inspector.md) | Finding the layer or adjustment that causes something |
 | [The version with a sign-in](hosted-access.md) | Accounts and plans, only if your version asks you to sign in |
-| [Agent Run](agent-run.md) | An older way of working that has been replaced by Ask |
 
 Does the app fit your job? See [what it can do, and what it cannot](../CAPABILITY_MATRIX.md).
