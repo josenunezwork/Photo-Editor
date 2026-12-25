@@ -654,6 +654,26 @@ describe('ExportDialog', () => {
     }
   });
 
+  it('keeps a transparent copy and both sizes in Last used when a small photo makes one of them', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onSubmit = vi.fn(requestDownloads);
+    const files = [2_000, 1_000].flatMap((pixels) => (['jpeg', 'png'] as const).map((format) => ({
+      format, quality: 0.82, background: format === 'png' ? 'transparent' as const : 'white' as const,
+      suffix: `-${pixels.toString()}px`, size: { kind: 'long-edge' as const, pixels },
+    })));
+    saveLastExportPreset({ ...rememberedJpeg, background: 'white', size: files[0]!.size, files });
+    try {
+      render(<ExportHarness actions={createCanvasActions()} documentWidth={800} documentHeight={600} onOpenChange={vi.fn()} onSubmit={onSubmit} />);
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(2) }));
+      expect(onSubmit.mock.calls.flatMap(([request]) => request.targets.map(({ format, background }) => [format, background])))
+        .toEqual([['jpeg', 'white'], ['png', 'transparent']]);
+      await waitFor(() => expect(loadLastExportPreset()?.fileName).toBeTruthy());
+      expect(loadLastExportPreset()?.files).toEqual(files);
+    } finally {
+      localStorage.removeItem('gimpshop:export-last-used:v1');
+    }
+  });
+
   it.each(['reopen', 'reselect'] as const)('restores the Last used byte limit on %s and submits it after scaling', async (route) => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);

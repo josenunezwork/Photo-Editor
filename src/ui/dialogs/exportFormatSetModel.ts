@@ -2,6 +2,7 @@ import type { ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
 import type { ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { exportMetadataHasValues, formatCarriesExportMetadata, type ExportMetadata } from '@/lib/export/metadata';
+import { printedPpi, type ExportPrint } from '@/lib/export/quickPresets';
 import type { ExportBackground } from '@/lib/export/summary';
 import {
   exportTargetDimensions, exportTargetFileName, MAX_EXPORT_QUEUE_ITEMS,
@@ -22,6 +23,8 @@ export interface ExportFileDescriptor extends ExportDownloadTarget {
   readonly bitDepth: 8 | 16;
   readonly format: ExportFormat;
   readonly maxBytes?: number;
+  /** The resolution written into the file; the photo's own when absent. */
+  readonly ppi?: number;
   readonly metadata: Readonly<ExportMetadata> | undefined;
   readonly quality: number | undefined;
   readonly repeatLongEdge?: number;
@@ -60,7 +63,7 @@ export interface ExportFileChoices {
 /** What one file is encoded with. The queue and the live preview both read it, so they describe the same file. */
 export function exportFileSettings(
   choices: ExportFileChoices, size: { scale: number; repeatLongEdge?: number }, format: ExportFormat,
-): Omit<ExportFileDescriptor, 'fileName' | 'height' | 'maxBytes' | 'suffix' | 'width'> {
+): Omit<ExportFileDescriptor, 'fileName' | 'height' | 'maxBytes' | 'ppi' | 'suffix' | 'width'> {
   const background = (format === 'jpeg' || format === 'bmp') && choices.background === 'transparent'
     ? 'white' : choices.background;
   return {
@@ -80,6 +83,7 @@ export function buildExportFormatSetPlan(input: ExportFileChoices & {
   formats: readonly ExportFormat[];
   height: number | null;
   maxBytes?: number;
+  print?: ExportPrint | null;
   sizes: readonly (ExportSizeTarget & { included: boolean; repeatLongEdge?: number })[];
   width: number | null;
 }): {
@@ -102,14 +106,18 @@ export function buildExportFormatSetPlan(input: ExportFileChoices & {
     for (const format of input.formats) {
       const fileName = exportTargetFileName(input.fileName, format, size, input.sizes.length);
       const askedFileName = exportTargetFileName(asked, format, input.sizes.length > 1 ? { ...size, suffix: '' } : size, 1);
+      // With several squares each has its own side; `squareSize` is the one being edited.
+      const squareSize = input.squareSize !== undefined && input.sizes.length > 1 ? size.repeatLongEdge ?? input.squareSize : input.squareSize;
       const target: ExportFileDescriptor = {
-        ...exportFileSettings(input, size, format), suffix: size.suffix, fileName,
+        ...exportFileSettings({ ...input, squareSize }, size, format), suffix: size.suffix, fileName,
         ...(askedFileName !== fileName ? { askedFileName } : {}),
-        width: input.squareSize ?? dimensions.width ?? 1, height: input.squareSize ?? dimensions.height ?? 1,
+        width: squareSize ?? dimensions.width ?? 1, height: squareSize ?? dimensions.height ?? 1,
         ...(input.maxBytes !== undefined ? { maxBytes: input.maxBytes } : {}),
       };
-      targets.push(target);
-      if (size.included) selected.push(target);
+      const ppi = input.print ? printedPpi(input.print, target.width, target.height) : undefined;
+      const file = ppi === undefined ? target : { ...target, ppi };
+      targets.push(file);
+      if (size.included) selected.push(file);
     }
   }
   const names = targets.map((target) => target.fileName.toLocaleLowerCase());

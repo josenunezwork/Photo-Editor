@@ -136,6 +136,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/shop-ready-lazy/shopReadyCopy.ts',
     'src/ui/canvas/shop-ready-lazy/shopReadyRun.ts',
   ],
+  'menu-rare-shop-ready-project': [
+    'src/ui/projects/shop-ready-lazy/ProjectShopReadyDialog.tsx',
+    'src/ui/projects/shop-ready-lazy/offscreenShopReady.ts',
+    'src/ui/projects/shop-ready-lazy/projectShopReadyCopy.ts',
+    'src/ui/projects/shop-ready-lazy/projectShopReadyRun.ts',
+  ],
   // The Add adjustment list shows plain names until they are stored.
   'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
   'menu-rare-filter-gallery': ['src/ui/dialogs/FilterGallery.tsx', 'src/ui/dialogs/filterGalleryPictures.ts'],
@@ -1256,6 +1262,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportSizeFit.ts',
   'src/ui/dialogs/lastExportFiles.ts',
   'src/ui/dialogs/useWhiteEdge.ts',
+  'src/ui/dialogs/ExportPaperRow.tsx',
+  'src/ui/dialogs/ExportSizeTabs.tsx',
   'src/ui/dialogs/useExportSizeFit.ts',
   'src/ui/dialogs/exportChoiceFile.ts',
   'src/ui/dialogs/useExportPreviewDetail.ts',
