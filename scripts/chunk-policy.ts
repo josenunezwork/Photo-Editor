@@ -262,6 +262,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/CompositorReadback.ts',
   'src/engine/LayerStyleRenderer.ts',
   'src/engine/ResourceManager.ts',
+  'src/engine/backdropKeys.ts',
   'src/engine/compositeDirtyRegion.ts',
   'src/engine/gl/context.ts',
   'src/engine/gl/fboPool.ts',
