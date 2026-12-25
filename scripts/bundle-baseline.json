@@ -3,7 +3,7 @@
   "mode": "standalone",
   "totals": {
     "entryGzipBytes": 385000,
-    "bootGzipBytes": 870000,
+    "bootGzipBytes": 871000,
     "precacheJsGzipBytes": 2559000
   }
 }

@@ -189,9 +189,9 @@ export function readableAsNeeded(text: TextContent, photo: PhotoForTextStyle, pl
 /**
  * Text wearing a style on this photo: sized for it, kept on it, in the ink that reads there, and with a shadow where the
  * photo is too lively for ink alone. `origin` is where the layer's own pixels start on the photo; null for a turned or
- * scaled layer, whose words are then only kept where they stand.
+ * scaled layer, whose words are then only kept where they stand. `inOneInk` is for words that are still to be typed.
  */
-export function textInStyle(before: TextContent, preset: TextStylePreset, photo: PhotoForTextStyle, origin: Point | null, worn: ReadableText | null): TextInStyle {
+export function textInStyle(before: TextContent, preset: TextStylePreset, photo: PhotoForTextStyle, origin: Point | null, worn: ReadableText | null, inOneInk = false): TextInStyle {
   const { ready } = preset;
   const patch = textStylePatchForPhoto(preset, photo);
   if (photo.seat) {
@@ -205,7 +205,7 @@ export function textInStyle(before: TextContent, preset: TextStylePreset, photo:
   const words = origin ? judgeWords(text, photo, (rect) => ({ ...rect, x: rect.x + origin.x, y: rect.y + origin.y }), patch.color, ready.darkColor) : [];
   const verdict = words.length > 0 ? allWords(words) : null;
   const isDark = verdict !== null && isDarkInkBetter(verdict.missing, words.filter(({ dark }) => dark).length * 2 > words.length);
-  const split = verdict && verdict.missing[isDark ? 'dark' : 'light'] > NEARLY_READS
+  const split = verdict && !inOneInk && verdict.missing[isDark ? 'dark' : 'light'] > NEARLY_READS
     ? wordsInOwnInk(text, words, { dark: ready.darkColor, light: patch.color }, isDark) : null;
   if (split) return { readable: null, text: split };
   if (isDark) text = { ...text, color: ready.darkColor };

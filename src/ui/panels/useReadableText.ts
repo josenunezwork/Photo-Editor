@@ -1,3 +1,4 @@
+import { inkBefore, sameInk } from '@/lib/text/readableInk';
 import type { ReadableText } from '@/lib/text/readableText';
 import { createId, findLayerById, type TextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -24,10 +25,7 @@ async function madeReadable(actions: Pick<CanvasActions, 'smallPhotoSource'> | n
   return readableAsNeeded(text, photo, photo.place);
 }
 
-/** The ink Readable replaced, so turning it off gives it back while nobody has changed the words or their ink since. */
-const inkBefore = new Map<string, { readonly before: TextContent; readonly chosen: TextContent }>();
 const inkOf = ({ color, runs, y }: TextContent): Inked => ({ color, runs, y });
-const sameInk = (a: TextContent, b: TextContent) => a.content === b.content && a.color === b.color && JSON.stringify(a.runs) === JSON.stringify(b.runs);
 
 /** The words as they are now in the ink they had. Their place is worked out again: applying the ink moved the layer, not the text. */
 async function inEarlierInk(text: TextContent, { color, runs }: TextContent): Promise<TextContent> {
