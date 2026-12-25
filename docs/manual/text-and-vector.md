@@ -63,7 +63,7 @@ middle and get smaller before they would leave the shape.
 
 ## Shapes
 
-Press `⇧P` and choose rectangle, ellipse, line, arrow, polygon or star. Drag on the photo; ⇧ keeps it square or straight,
+Press `U` and choose rectangle, ellipse, line, arrow, polygon or star. Drag on the photo; ⇧ keeps it square or straight,
 ⌥ draws from the middle, and the space bar moves it while you draw. A rectangle has round corners if you raise its
 radius; a polygon and a star have 3 to 12 sides or points.
 

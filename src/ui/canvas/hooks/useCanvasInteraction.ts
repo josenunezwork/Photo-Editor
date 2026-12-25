@@ -45,6 +45,7 @@ import {
 } from '@/engine/gl/rasterTileRects';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { liveContentRefusal, maskSelectedRefusal, showLayerAction } from './paintRefusal';
+import { colorsWordsOrShapes } from './fillKeyColors';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
@@ -115,8 +116,7 @@ import {
   buildSelectionBlockSummary,
 } from '@/model/selectionBlockSummary';
 import type { BlendMode } from '@/model/types';
-import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
-import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
+import { nextShapePaint } from '@/lib/vector/nextShapePaint';
 import { commandPublishedForWitness, flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
 import { refreshMaskTokens } from '@/state/maskOrigins';
 import {
@@ -3915,26 +3915,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: anchors };
   };
 
-  // Fill takes the foreground swatch and stroke the background swatch, except a line's,
-  // captured once at creation; the layer owns its own colors from then on (Properties edits
-  // them). The options bar says exactly this, so nothing here is a hidden rule.
-  // The swatches are normalized to #rrggbb here, not trusted: the store validates
-  // vector content all-or-nothing and SILENTLY no-ops on a color it cannot parse,
-  // so an unparseable swatch would drop the whole gesture with no feedback.
-  const vectorStyleFromToolOptions = useCallback((): { fill: VectorFill; stroke: VectorStroke } => ({
-    fill: createVectorFill({
-      color: normalizeVectorHexColor(foregroundColor, createVectorFill().color),
-      enabled: toolOptions.vectorFillEnabled,
-    }),
-    stroke: createVectorStroke({
-      color: normalizeVectorHexColor(backgroundColor, createVectorStroke().color),
-      width: Math.max(0, toolOptions.vectorStrokeWidth),
-      enabled: toolOptions.vectorStrokeEnabled,
-    }),
-  }), [backgroundColor, foregroundColor, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth]);
+  // A new shape looks as the options row says; the layer owns its own colors from then on.
+  const newShapePaint = useCallback(() => nextShapePaint({
+    vectorFillColor: toolOptions.vectorFillColor, vectorFillEnabled: toolOptions.vectorFillEnabled,
+    vectorStrokeColor: toolOptions.vectorStrokeColor, vectorStrokeEnabled: toolOptions.vectorStrokeEnabled, vectorStrokeWidth: toolOptions.vectorStrokeWidth,
+  }, { backgroundColor, foregroundColor }), [backgroundColor, foregroundColor, toolOptions.vectorFillColor, toolOptions.vectorFillEnabled,
+    toolOptions.vectorStrokeColor, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth]);
 
   const commitShapeLayer = useCallback((rect: RectShape) => {
-    const style = vectorStyleFromToolOptions();
+    const style = newShapePaint();
 
     // A click with no drag is not a shape; refuse rather than dropping an
     // invisible layer into the stack. A line only needs length, so a
@@ -3952,16 +3941,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    // A line is an open subpath, so a fill alone paints nothing. Turn the stroke on
-    // rather than committing an invisible layer. Its one paint is the foreground's: in the
-    // background's, white at first, it was lost on a pale photo.
+    // A line is an open subpath, so a fill alone paints nothing: its one paint is always on.
     const stroke = toolOptions.shapeKind === 'line'
-      ? {
-        ...style.stroke,
-        color: style.fill.color,
-        ...(style.stroke.enabled ? {} : { enabled: true, width: Math.max(1, style.stroke.width) }),
-        ...(toolOptions.shapeLineHeads === 'none' ? {} : { heads: toolOptions.shapeLineHeads }),
-      }
+      ? { ...style.line, ...(toolOptions.shapeLineHeads === 'none' ? {} : { heads: toolOptions.shapeLineHeads }) }
       : style.stroke;
 
     useEditorStore.getState().addShapeLayer(
@@ -3969,7 +3951,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
       { sides: toolOptions.shapeSides, cornerRadius: toolOptions.shapeCornerRadius, fill: style.fill, stroke },
     );
-  }, [showToast, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides, vectorStyleFromToolOptions]);
+  }, [newShapePaint, showToast, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides]);
 
   const commitPenPath = useCallback((session: PenInteraction) => {
     const path = penDraftToVectorPath(session.anchors, session.closed);
@@ -3985,15 +3967,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    const style = vectorStyleFromToolOptions();
+    const style = newShapePaint();
 
     // The options row's Fill and Stroke decide, open path or closed. Only a path that would
-    // paint nothing gets a stroke instead: neither is on, or Fill alone meets a straight line,
-    // which then has the one color the row shows, the fill's.
+    // paint nothing gets a line's paint instead: neither is on, or Fill alone meets a straight line.
     const rendersSomething = style.stroke.enabled || (penPathFillShows(path) && style.fill.enabled);
-    const stroke = rendersSomething
-      ? style.stroke
-      : { ...style.stroke, ...(style.fill.enabled ? { color: style.fill.color } : {}), enabled: true, width: Math.max(1, style.stroke.width) };
+    const stroke = rendersSomething ? style.stroke : style.line;
 
     // Refused for want of memory, the drawn path stays on the canvas to be tried again.
     if (!useEditorStore.getState().addPathLayer(path, { fill: style.fill, stroke })) return;
@@ -4003,7 +3982,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (!rendersSomething && style.fill.enabled) {
       showToast('A straight line has nothing to fill, so it got a stroke.', 'info');
     }
-  }, [interactionRef, retireSteppedDraft, setInteraction, showToast, vectorStyleFromToolOptions]);
+  }, [interactionRef, newShapePaint, retireSteppedDraft, setInteraction, showToast]);
 
   // A Shape, Text box or Direct Selection drag ends when its tool is left or the photo closes, so its release cannot act later.
   const hasDocument = document !== null;
@@ -7480,6 +7459,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           }
           if (documentDrawableIsHidden(currentDocument)) {
             showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+            event.preventDefault();
+            return;
+          }
+          if (!isClear && colorsWordsOrShapes(isBackgroundFill ? backgroundColor : foregroundColor, showToast)) {
             event.preventDefault();
             return;
           }
