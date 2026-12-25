@@ -77,6 +77,7 @@ export function smoothSkinCoefficients(tools: PassTools, source: Texture, node: 
   if (!area) return coefficients;
   let packed: Framebuffer | null = null;
   let tone: Framebuffer | null = null;
+  let soft: Framebuffer | null = null;
   try {
     packed = tools.lease((target) => {
       const program = tools.program('smooth-skin-tone-pack', smoothSkinTonePackFragmentShader);
@@ -91,18 +92,24 @@ export function smoothSkinCoefficients(tools: PassTools, source: Texture, node: 
       tools.draw(program);
     });
     tone = tools.blur(packed.texture, smoothSkinToneSigma(node));
+    tools.release(packed); packed = null;
+    soft = tools.blur(source, smoothSkinSpotSigma(node));
     const toneTexture = tone.texture;
+    const softTexture = soft.texture;
     return tools.lease((target) => {
       const program = tools.program('smooth-skin-tone-join', smoothSkinToneJoinFragmentShader);
       target.bind();
       program.use();
       coefficients.texture.bind(0);
       toneTexture.bind(1);
+      softTexture.bind(2);
       program.setUniform('uCoefficients', { kind: 'sampler2D', value: 0 });
       program.setUniform('uTone', { kind: 'sampler2D', value: 1 });
+      program.setUniform('uSoft', { kind: 'sampler2D', value: 2 });
       tools.draw(program);
     });
   } finally {
+    if (soft) tools.release(soft);
     if (tone) tools.release(tone);
     if (packed) tools.release(packed);
     tools.release(coefficients);

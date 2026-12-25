@@ -4,9 +4,14 @@
  * shine) move towards an edge-aware base: the guided filter of lightness that Clarity uses, so a nostril, a jaw or a
  * hairline stays where it is. The GLSL is in `@/engine/shaders/ops/smoothSkin`.
  *
+ * Skin takes its colour from pigment, which moves it to red and yellow alike, and from blood, which moves it to red. So
+ * redness is red beyond yellow, and one measure serves every skin: dark skin is brown and not too red, and a freckle is
+ * no blemish. Light and shade scale it with the lightness, and shine takes both colours from skin.
+ *
  * Redness wider than a spot (cheeks, nose, chin) moves towards the skin's own tone: the mean of redness over lightness
- * in a wide window, counted only inside the step's area (the skin that was found), the less red the more. Light and
- * shade scale both alike, so the light on the face stays. Only what is redder than that tone moves, and never past it.
+ * in a wide window, counted only inside the step's area (the skin that was found), the less red the more. Only what is
+ * redder than that tone moves, and never past it. The same window tells how yellow the skin is: where a blue sky lights
+ * it, it is less yellow than that and no redder.
  */
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
@@ -18,6 +23,11 @@ export const SMOOTH_SKIN_EPS = 0.006;
 export const SMOOTH_SKIN_DARK_LIMIT = 0.07;
 /** Shine is lighter than its surroundings by more than a blotch is, so it may move further. */
 export const SMOOTH_SKIN_LIGHT_LIMIT = 0.16;
+
+/** What to add to the lightness of Oklab, per red and per yellow, so that a freckle is as light as the skin round it. A blemish, shade and shine still differ. */
+export const SMOOTH_SKIN_PIGMENT = [-1, 3] as const;
+/** Yellow over lightness, at least: blue shine is not red. */
+export const SMOOTH_SKIN_LEAST_YELLOW = 0.03;
 
 /** How much of the redness above the skin's own tone goes at full Smoothing. The rest keeps the face alive. */
 export const SMOOTH_SKIN_RED_SHARE = 0.65;
