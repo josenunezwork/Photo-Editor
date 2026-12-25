@@ -303,7 +303,7 @@ export function ExportDialog({
   // Use Current Photo unmounts itself once the source is current; a keyboard press hands focus to Export.
   const refreshFocusRef = useRef<HTMLButtonElement | null>(null);
   const terminalFocusRef = useRef<{
-    target: HTMLButtonElement; surface: Element; visit: ExportDialogVisit;
+    target: HTMLButtonElement; origin: Element; surface: Element; visit: ExportDialogVisit;
     controller: AbortController; retired: boolean; dispose: () => void;
   } | null>(null);
   const exportAbortRef = useRef<AbortController | null>(null);
@@ -1588,9 +1588,11 @@ export function ExportDialog({
     }
     const primary = primaryActionRef.current;
     const surface = primary?.closest('[role="dialog"]');
-    if (primary && surface && document.activeElement === primary
+    // Enter in a field exports too; the finished screen has no fields, so Done takes the keyboard from either.
+    const origin = document.activeElement;
+    if (primary && surface && origin && primary.form?.contains(origin)
       && document.hasFocus() && document.visibilityState === 'visible') {
-      const intent = { target: primary, surface, visit, controller, retired: false, dispose: () => {} };
+      const intent = { target: primary, origin, surface, visit, controller, retired: false, dispose: () => {} };
       const retire = () => { intent.retired = true; };
       const focusChanged = (event: FocusEvent) => {
         // Radix may focus the same surface after native disabled-button blur.
@@ -1761,7 +1763,8 @@ export function ExportDialog({
     if (settledComplete && !exportError && !intent.retired && !intent.controller.signal.aborted
       && open && visit.active && intent.visit === visit && mountedRef.current
       && document.hasFocus() && document.visibilityState === 'visible'
-      && (document.activeElement === document.body || document.activeElement === surface)
+      && (document.activeElement === document.body || document.activeElement === surface
+        || (document.activeElement === intent.origin && intent.origin.getClientRects().length === 0))
       && target === primaryActionRef.current && target.isConnected && !target.disabled
       && surface === target.closest('[role="dialog"]') && surface.getAttribute('data-state') === 'open'
       && !target.closest('[hidden], [inert], [aria-hidden="true"]')
