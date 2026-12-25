@@ -237,6 +237,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
         {backdrop === 'custom' && (
           <div className="flex items-center justify-between gap-3 rounded-floating bg-control-fill p-3">
             <ColorSwatch
+              besidePanel
               label={COPY.customColor}
               onChange={next => {
                 setColor(next);
