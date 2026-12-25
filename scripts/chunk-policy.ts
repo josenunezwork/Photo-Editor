@@ -24,6 +24,8 @@
 // Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { SHARED_EDIT_SOURCE_PATHS } from './chunk-policy-shared-edits';
+
 // ── 1. Module Lookup Types ───────────────────────────────────────────────────
 
 export interface ChunkPolicyModuleInfo {
@@ -118,6 +120,7 @@ export const WORK_RECOVERY_SOURCE_PATHS = Object.freeze([
  * `import()`. The search words have their own chunk because Ask reads them and must not load the palette for them.
  */
 export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
+  ...SHARED_EDIT_SOURCE_PATHS,
   'menu-rare-badges': [
     'src/lib/badge/badgeColors.ts',
     'src/lib/badge/badgeDesigns.ts',
@@ -230,19 +233,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
   // The top bar holds the seat; the picture in it arrives after the photo.
-  'menu-rare-paste-adjustments': [
-    'src/lib/effect/copiedAdjustments.ts',
-    'src/ui/canvas/photoVersionPictures.ts',
-    'src/ui/dialogs/PasteAdjustmentsDialog.tsx',
-    'src/ui/dialogs/pasteAdjustments.ts',
-    'src/ui/dialogs/pasteAdjustmentsCopy.ts',
-  ],
-  // Uses the paste group's code, so it is stored for offline use at the same time as that group.
-  'menu-rare-give-edit': ['src/ui/projects/give-edit-lazy/GiveEditDialog.tsx', 'src/ui/projects/give-edit-lazy/giveEdit.ts'],
-  // The way back of a given edit and of a set Ask kept.
-  'menu-rare-head-revert': ['src/lib/library/projectHeadRevert.ts'],
-  // By itself: a start of the app reads it as soon as any project was given an edit.
-  'menu-rare-given-edits': ['src/ui/projects/give-edit-lazy/LatePhotoWatch.tsx', 'src/ui/projects/give-edit-lazy/giveEditCopy.ts', 'src/ui/projects/give-edit-lazy/givenEdits.ts'],
   'menu-rare-drag-out': [
     'src/ui/canvas/hooks/dragOutFile.ts',
     'src/ui/layout/PhotoDragOut.tsx',
