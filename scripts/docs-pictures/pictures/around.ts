@@ -2,7 +2,7 @@
 import type { CanonicalScreenshotName } from '../../docs-screenshot-manifest';
 import { STILLS } from '../../readme-film/takes';
 import { menu } from '../../readme-film/takes/hand';
-import { openWith, playTo, settle, toggle, type Still } from '../picture';
+import { HUB_ASIDE, openWith, playTo, settle, type Still } from '../picture';
 
 export const around = {
   'start-page.webp': {
@@ -14,7 +14,7 @@ export const around = {
       }
       await s.goto('hub');
       await s.pause(1500);
-      await settle(s);
+      await settle(s, HUB_ASIDE);
     },
   },
   'color-picker.webp': {
@@ -84,10 +84,10 @@ export const around = {
     },
   },
   'projects.webp': {
-    view: { x: 0, y: 0, width: 1280 },
+    view: { x: 160, y: 80, width: 1120 },
     prepare: async (s) => {
       await STILLS.hub!.prepare(s);
-      await settle(s);
+      await settle(s, HUB_ASIDE);
     },
   },
   'project-photos.webp': {
@@ -102,7 +102,7 @@ export const around = {
         await s.pause(300);
       }
       await s.key('Escape');
-      await settle(s);
+      await settle(s, HUB_ASIDE);
     },
   },
   'shop-ready.webp': {
@@ -110,22 +110,17 @@ export const around = {
     view: { x: 170, y: 100, width: 1110 },
     prepare: async (s) => {
       await playTo(s, 'shop', 'grid');
-      await settle(s);
+      await settle(s, HUB_ASIDE);
     },
   },
   'shop-ready-one.webp': {
     models: true,
-    view: { x: 52, y: 84, width: 1140 },
+    view: { x: 82, y: 160, width: 906 },
     prepare: async (s) => {
-      await openWith(s, 'navy-backpack', 'v');
+      await openWith(s, 'clay-mug', 'v');
       await menu(s, 'Image', /^Make Shop-Ready/);
       await s.page.locator('[data-shop-ready-card="done"]').waitFor({ timeout: 60_000 });
-      await s.idle();
-      // The same photo once more, as it was taken, beside the finished one.
-      await s.openPhoto('navy-backpack');
-      await toggle(s, 'Window', /^All Panels/);
-      await toggle(s, 'View', /^Two Up/);
-      await s.pause(700);
+      await s.pause(600);
       await settle(s);
     },
   },
@@ -134,7 +129,7 @@ export const around = {
     view: { x: 96, y: 8, width: 1088 },
     prepare: async (s) => {
       await playTo(s, 'record', 'previewed');
-      await settle(s);
+      await settle(s, HUB_ASIDE);
     },
   },
 } as const satisfies Partial<Record<CanonicalScreenshotName, Still>>;

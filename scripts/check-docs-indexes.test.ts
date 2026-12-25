@@ -110,7 +110,7 @@ describe('documentation indexes', () => {
     expect(entries).toContain('ARCHITECTURE.md');
     expect(entries).toContain('README.md');
     expect(entries).toContain('adr/');
-    expect(entries).not.toContain('screenshots/project-hub.jpg');
+    expect(entries).not.toContain('screenshots/projects.webp');
   });
 
   it('extracts unique source and manual paths only from glossary table rows', () => {

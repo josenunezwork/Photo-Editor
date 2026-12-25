@@ -82,21 +82,23 @@ export const clips = {
     ],
   },
   'adjustments-slider.webp': {
+    // The whole photo changes with every picture of this clip, so it has fewer of them, and a photo with plain ground.
+    fps: 10,
     prepare: async (s) => {
-      await openWith(s, 'alpine-lake', 'v');
+      await openWith(s, 'coral-shoe', 'v');
       await s.click(s.role('button', 'Add'), 0);
       await s.pause(500);
-      await s.type('vibrance', 0);
+      await s.type('hue', 0);
       await s.pause(500);
       await s.key('Enter');
-      await s.role('slider', 'Vibrance').waitFor();
+      await s.role('slider', 'Hue').waitFor();
       await settle(s);
     },
     play: async (s) => {
       await s.pause(300);
-      await s.slide(s.role('slider', 'Vibrance'), [0.98, 0.1, 0.8], 1300, 350);
+      await s.slide(s.role('slider', 'Hue'), [0.78, 0.12], 1300, 500);
       await s.mark('done');
-      await s.pause(1200);
+      await s.pause(1500);
     },
     segments: [{ from: 'start', to: 'end', view: { x: 440, y: 275, width: 840 } }],
   },

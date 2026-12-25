@@ -94,7 +94,7 @@ you see, **This layer** only at the chosen layer. While you point, a blue line s
 
 **Select ▸ Refine Edge…** (⌥⌘R) opens the **Refine Selection** panel over the photo:
 
-![The Hair Brush paints along curly hair on black, and single curls appear; the Refine Selection panel stands beside it](../screenshots/selections-refine-edge.webp)
+![The Hair Brush beside a woman's curls: what is not selected lies under red, and the Refine Selection panel stands at the left](../screenshots/selections-refine-edge.webp)
 
 | Choice | What it does |
 | --- | --- |

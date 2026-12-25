@@ -26,6 +26,7 @@ export const docsScreenshotManualHomes = [
   { name: 'overview-window.webp', manual: 'docs/manual/overview.md' },
   { name: 'painting-heal.webp', manual: 'docs/manual/painting.md' },
   { name: 'painting-specks.webp', manual: 'docs/manual/painting.md' },
+  { name: 'pixel-provenance.webp', manual: 'docs/manual/provenance-inspector.md' },
   { name: 'preferences.webp', manual: 'docs/manual/preferences-and-shell.md' },
   { name: 'project-photos.webp', manual: 'docs/manual/project-hub.md' },
   { name: 'projects.webp', manual: 'docs/manual/project-hub.md' },

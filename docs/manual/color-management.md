@@ -16,6 +16,8 @@ pixels: in a real photo one single pixel is rarely the color you see. With a bru
 
 Every color field in the app opens the same window.
 
+![The color window beside a plate of pancakes, set to the red of the berries; its last row has the colors found in the photo](../screenshots/color-picker.webp)
+
 - Drag in the big field for brightness and strength, and in the strip for the hue.
 - Or type a value: Hex, RGB, HSL or Lab. A name such as `tomato` works as well.
 - The two halves of the field show the old and the new color. Click the old one to go back.

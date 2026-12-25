@@ -21,6 +21,8 @@ export interface Still extends Shown {
 }
 
 export interface Clip extends Shown {
+  /** Pictures a second; 15 when left out. */
+  readonly fps?: number;
   readonly play: (stage: Stage) => Promise<void>;
   readonly segments: readonly Omit<Segment, 'take'>[];
 }
@@ -56,18 +58,13 @@ export async function openWith(stage: Stage, photo: string, tool: string): Promi
   await stage.page.getByText('Hints are off').waitFor({ state: 'hidden' });
 }
 
-/** Switches a menu entry that carries a tick, such as Window > All Panels. */
-export async function toggle(stage: Stage, menuName: string, entry: RegExp): Promise<void> {
-  await stage.click(stage.role('menuitem', menuName), 0);
-  await stage.pause(300);
-  await stage.click(stage.role('menuitemcheckbox', entry), 0);
-  await stage.pause(800);
-}
+/** Empty ground on the project screens; what is the status bar in the editor has tips there. */
+export const HUB_ASIDE = { x: 90, y: 500 } as const;
 
 /** Lets the work end and takes away what only setting up left on screen. */
-export async function settle(stage: Stage): Promise<void> {
+export async function settle(stage: Stage, aside: { readonly x: number; readonly y: number } = ASIDE): Promise<void> {
   await stage.idle();
-  await stage.hover(ASIDE, 0);
+  await stage.hover(aside, 0);
   await stage.tidy();
 }
 

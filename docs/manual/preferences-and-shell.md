@@ -6,7 +6,7 @@ How to set the app up the way you like it, arrange the panels, and find a messag
 
 **Edit ▸ Preferences…** (⌘,). Every change counts at once; there is nothing to confirm.
 
-[![Preferences dialog showing the workspace, appearance and Ask controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
+![Preferences with the choice of workspace and appearance, the settings of Ask, and the storage used](../screenshots/preferences.webp)
 
 | Setting | What it does |
 | --- | --- |

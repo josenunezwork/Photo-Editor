@@ -1,6 +1,6 @@
 // `npm run docs:pictures`: takes the pictures of the manual in the real app, all of them or the ones named, and puts them
 // into docs/screenshots. They are played on the README's film stage: a real pointer, the demo photos, no outside host.
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -75,9 +75,12 @@ async function takeClip(target: string, picture: Clip, url: string, outDir: stri
   const dir = join(outDir, 'frames');
   const take: TakeFrames = { ...(JSON.parse(await readFile(join(dir, 'frames.json'), 'utf8')) as Omit<TakeFrames, 'dir'>), dir };
   const timeline = planCut({ take }, picture.segments.map((segment) => ({ ...segment, take: 'take' })), false);
+  const drawn = join(outDir, 'drawn.webp');
   for (let quality = 80; quality >= 56; quality -= 8) {
-    await drawReel({ timeline, ...MOVING_PICTURE, fps: 15, page: PAGE, backdrop: false, travels: false, quality, target, sheet: { path: join(outDir, 'sheet.jpg'), count: 16 } });
-    if ((await stat(target)).size <= MOVING_PICTURE.maxBytes) return `${timeline.seconds.toFixed(1)} s, quality ${quality.toString()}`;
+    await drawReel({ timeline, ...MOVING_PICTURE, fps: picture.fps ?? 15, page: PAGE, backdrop: false, travels: false, quality, target: drawn, sheet: { path: join(outDir, 'sheet.jpg'), count: 16 } });
+    if ((await stat(drawn)).size > MOVING_PICTURE.maxBytes) continue;
+    await copyFile(drawn, target);
+    return `${timeline.seconds.toFixed(1)} s, quality ${quality.toString()}`;
   }
   throw new Error(`It weighs more than ${kiloBytes(MOVING_PICTURE.maxBytes)}. Make it shorter, or move less of it at once.`);
 }
