@@ -1,3 +1,4 @@
+import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -9,7 +10,7 @@ export function photoWhileOpen(document: Document, actions: Pick<CanvasActions, 
   const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
   return {
     document,
-    thumbnail: async () => (await actions.snapshotComposite({ maxEdge: 192, ...request }))?.dataUrl ?? null,
+    thumbnail: async () => (await actions.snapshotComposite({ maxEdge: STORED_PICTURE_EDGE, ...request }))?.dataUrl ?? null,
     store: () => actions.captureLibrarySnapshot(fidelity, { ...request, ownedFresh: true }),
   };
 }

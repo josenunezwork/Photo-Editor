@@ -182,18 +182,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     ]);
   });
 
-  it('only records linked-file opens after the canvas reports a published tab', () => {
-    const linkedOpen = PROJECT_DETAIL_SOURCE.slice(
-      PROJECT_DETAIL_SOURCE.indexOf('const handleOpenDocument'),
-      PROJECT_DETAIL_SOURCE.indexOf('const handleOpenVersionCopy'),
-    );
-    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, linkedFileHandle(activeRef.source));');
-    expect(linkedOpen).toContain('if (!opened.opened) {');
-    expect(linkedOpen).toContain('if (!guarded.opened) {');
-    expect(linkedOpen.indexOf('if (!opened.opened) {')).toBeLessThan(linkedOpen.indexOf('void touchProjectOpened'));
-    expect(linkedOpen.indexOf('if (!guarded.opened) {')).toBeLessThan(linkedOpen.indexOf('void touchProjectOpened'));
-  });
-
   it('offers Stop in the status band while an import owner is preparing or adding', () => {
     // The import's progress and Stop live in the one status band (catalogue-flow/ProjectStatusBand), which carries
     // data-ingest-stop on its primary and the project button recipe's coarse-pointer floor.

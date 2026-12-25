@@ -17,6 +17,7 @@ import {
   loadProjectDocumentSnapshotResource, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, prepareProjectDocumentSnapshot,
   PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, type PreparedProjectDocumentSnapshot,
 } from '@/lib/library/projectDocuments';
+import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import { bumpRevision, remapImportedDocumentIds, type Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
@@ -225,7 +226,7 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, sourceFold
     finishEncode();
     let thumbnail: string | null = null;
     try {
-      const sample = Math.max(after.width, after.height) > 192 ? renderer.captureCompositeSample(after, 192) : composite;
+      const sample = Math.max(after.width, after.height) > STORED_PICTURE_EDGE ? renderer.captureCompositeSample(after, STORED_PICTURE_EDGE, true) : composite;
       thumbnail = await measureProjectMethodTiming('keep.worker-thumbnail', async () =>
         blobToDataUrl(await encodePixelsToBlob(sample, { format: 'png', resolution: after.dpi })));
     } catch { /* The existing thumbnail can remain when a new preview cannot be encoded. */ }

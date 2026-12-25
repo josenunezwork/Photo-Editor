@@ -4,6 +4,7 @@
  */
 
 import { hasRawImageExtension } from '@/lib/image/foreignImageFormat';
+import { isSvgFile } from '@/lib/image/imageFileSupport';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { isModulePreloadError, isQuotaExceededError } from '@/lib/platform/errorLog';
 import { STORAGE_FULL_LEAD, STORAGE_FULL_OPERATION, StorageFullError, storageFullMessage } from '@/lib/platform/storageFullCopy';
@@ -133,6 +134,7 @@ export function ingestSummaryToast(summary: IngestSummary, projectName?: string,
 export const INGEST_SKIP_REASONS = {
   rawConvert: 'camera RAW — convert to JPEG, PNG or TIFF to import',
   unsupportedFileType: 'file type not supported (try JPEG, PNG, WebP, HEIC, TIFF or PSD)',
+  drawing: 'SVG drawing, not a photo — open it by itself with File > Open',
   rawOffline: 'camera RAW photos need an internet connection the first time',
   heicOffline: 'HEIC photos need an internet connection the first time',
   photoshopOffline: 'Photoshop files need an internet connection the first time',
@@ -147,7 +149,7 @@ export const INGEST_SKIP_REASONS = {
   damagedOrUnreadable: 'file may be empty or damaged',
 } as const;
 
-const UNSUPPORTED_FOLDER_IMAGE_EXTENSIONS = ['.svg', '.xcf', '.ai', '.eps', '.jxl', '.jp2'] as const;
+const UNSUPPORTED_FOLDER_IMAGE_EXTENSIONS = ['.xcf', '.ai', '.eps', '.jxl', '.jp2'] as const;
 
 /**
  * Skip reason for a recognised camera RAW or unsupported image/design file inside a scanned folder,
@@ -156,6 +158,7 @@ const UNSUPPORTED_FOLDER_IMAGE_EXTENSIONS = ['.svg', '.xcf', '.ai', '.eps', '.jx
  */
 export function skippedFolderImageReason(name: string): string | null {
   if (hasRawImageExtension(name)) return INGEST_SKIP_REASONS.rawConvert;
+  if (isSvgFile({ name, type: '' })) return INGEST_SKIP_REASONS.drawing;
   const lower = name.toLowerCase();
   return UNSUPPORTED_FOLDER_IMAGE_EXTENSIONS.some((ext) => lower.endsWith(ext))
     ? INGEST_SKIP_REASONS.unsupportedFileType

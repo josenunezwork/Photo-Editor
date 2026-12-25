@@ -1,14 +1,14 @@
 {
-  "base": "6abdbc39561533ddcddae15bba4ebcfbfe1e2c7741ae362b6ee8e220a6627e56",
-  "result": "70c6a558b537d4ce0fa4e592c55411eff901c8aa7cbb5b204c7456867ffe5080",
+  "base": "70c6a558b537d4ce0fa4e592c55411eff901c8aa7cbb5b204c7456867ffe5080",
+  "result": "c0c26b0f07286066604dc2a5a6c22a040b533f80360a4bb25ee7fdf37630cb38",
   "declarations": [
     {
-      "lane": "mb-u5-oldkeep",
+      "lane": "mb-u5-sharpcards",
       "files": [
         "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "The worker only gains one more exact comparison of the photo with its own saved picture, asked after the two existing ones said no and only for results made before 2026-12-16T23:28:11Z. It decides whether Keep may go on; the result, its layers and its composite are built by the same unchanged lines from the same inputs, so no saved Look, prepared photo or hold comes out differently. projectMethodKeep.worker.test.ts covers the accepted and both refused cases."
+      "reason": "Only the card's small picture changed (512 px averaged in place of 192 px sampled). The full composite and the editable snapshot are read before it, from the same calls as before, and the small picture feeds neither them nor any hold."
     }
   ]
 }

@@ -321,6 +321,8 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     // A new export here replaces the last one's done marker and notice.
     notifierRef.current?.clear();
     const noticeAway = (ending: { outcome: 'completed' | 'stopped' | 'unconfirmed'; exported: number; toCheck: number }) => {
+      // The progress leaves the tab title before the done marker goes on it.
+      clearRunningProjectExport(receiptId);
       if (mounted.current) awayNotifier().notify(`export-${receiptId}`, { kind: 'export', ...ending }, targetName, () => {
         // Runs at click time and reads stores only; a deleted project leaves the window as it was.
         if (!useLibraryStore.getState().projects.some(entry => entry.id === targetId)) return;

@@ -10,6 +10,9 @@
 /** Preview data URL cap, mirrored in `types.ts` doc comments. */
 export const MAX_LIBRARY_THUMBNAIL_BYTES = 48 * 1024;
 
+/** The longest edge of a stored picture of a photo with its edits: a card is up to 300 px wide on a screen with two dots to the pixel. */
+export const STORED_PICTURE_EDGE = 512;
+
 /** Maximum rendered edge for DPR-sized local project grid thumbnails. */
 export const MAX_RENDERED_GRID_THUMBNAIL_EDGE = 1024;
 

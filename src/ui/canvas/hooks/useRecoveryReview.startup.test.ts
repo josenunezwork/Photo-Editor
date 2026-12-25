@@ -59,6 +59,18 @@ describe('startup recovery tells, it does not open the review', () => {
     expect(result.current.startupNotice).toBeNull();
   });
 
+  it('restores only the copy a card shows, and leaves the others waiting with the review closed', async () => {
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [offer('a', 'One'), offer('b', 'Two'), offer('c', 'Three')] });
+    const restoreSessions = vi.fn(restored);
+    const { result } = renderHook(() => useRecoveryReview(restoreSessions));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    act(() => { result.current.restoreCopy('b'); });
+    await waitFor(() => expect(restoreSessions).toHaveBeenCalledTimes(1));
+    expect(restoreSessions.mock.calls[0]![0].map(({ name }) => name)).toEqual(['Two']);
+    await waitFor(() => expect(result.current.phase).toBe('ready'));
+    expect(result.current.open).toBe(false);
+  });
+
   it('tells nothing and opens nothing when no checkpoint waits', async () => {
     readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [] });
     const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));

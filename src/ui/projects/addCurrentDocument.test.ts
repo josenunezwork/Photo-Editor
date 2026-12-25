@@ -25,7 +25,7 @@ describe('addCurrentDocument', () => {
     const ref = await addCurrentDocument({ projectId: 'project-a', document, actions, addDocumentToProject });
 
     expect(snapshotComposite).toHaveBeenCalledWith({
-      maxEdge: 192,
+      maxEdge: 512,
       documentId: 'document-a',
       expectedDocument: document,
       expectedRevision: document.revision,

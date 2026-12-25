@@ -1,4 +1,4 @@
-import { MAX_LIBRARY_THUMBNAIL_BYTES } from '@/lib/library/thumbnailBudget';
+import { MAX_LIBRARY_THUMBNAIL_BYTES, STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import { blobToDataUrl, drawPreparedBoundedCanvas, snapshotCanvas2dContext, snapshotCanvasToBlob, type PreparedBoundedPngSource, type SnapshotEncodeCanvas } from './snapshotEncode';
 
 /** Tried in order at one size, so a detailed photo gives up a little quality before it gives up any size. */
@@ -36,8 +36,6 @@ export async function encodePhotoThumbnail(source: PreparedBoundedPngSource, sca
   return blob;
 }
 
-/** A card is up to 300 px wide on a screen with two dots to the pixel. */
-export const STORED_PICTURE_EDGE = 512;
 const STORED_PICTURE_EDGES = [STORED_PICTURE_EDGE, 384, 256, 192, 128, 64] as const;
 
 /** The picture as a stored thumbnail: the largest size that fits what one may take, or null when none does. */
