@@ -20,6 +20,8 @@ export interface WhatsNewTry {
   readonly showTwoPhotos: () => Promise<void>;
   /** Puts Ask aside where it stands in the panels' place. */
   readonly showPanels: () => void;
+  /** Opens a list of pictures in the options row, once its tool is in hand. */
+  readonly openOptionsList: (list: 'brush-tips' | 'text-styles') => Promise<void>;
   readonly canRun: (commandId: string) => Promise<boolean>;
   /** Runs a command, or says why it cannot run on this photo. */
   readonly run: (commandId: string) => Promise<boolean>;
@@ -64,6 +66,13 @@ async function dustySampleFile(): Promise<File> {
   return blob ? new File([blob], SAMPLE_PHOTO.fileName, { type: 'image/png' }) : clean;
 }
 
+async function openOptionsList(list: string): Promise<void> {
+  const until = performance.now() + READY_MS;
+  const seat = () => document.querySelector<HTMLElement>(`[data-tool-options-bar] [data-options-list="${list}"]`);
+  while (!seat() && performance.now() < until) await new Promise(requestAnimationFrame);
+  seat()?.click();
+}
+
 /** The editor as it arrives moves its panels and the keyboard, which would undo what a command did before that. */
 async function editorShown(): Promise<void> {
   const until = performance.now() + READY_MS;
@@ -97,6 +106,7 @@ export function whatsNewTry(actions: CanvasActions): WhatsNewTry {
       const ask = useAgentWorkspaceStore.getState();
       if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
     },
+    openOptionsList,
     canRun: async (id) => (await readyCommand(id))?.enabled === true,
     run: async (id) => {
       const command = await readyCommand(id);

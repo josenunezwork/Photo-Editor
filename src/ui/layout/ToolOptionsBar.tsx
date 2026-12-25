@@ -2412,7 +2412,7 @@ function BrushTipPicker({
       }} open={listOpen}>
         <Tooltip content={toolOptionsBarCopy.brushTipTrigger(activeName)} side="bottom">
         <Popover.Trigger asChild>
-          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[116px] items-center gap-2 rounded bg-button-fill pl-1 pr-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
+          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} data-options-list="brush-tips" ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[116px] items-center gap-2 rounded bg-button-fill pl-1 pr-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
             {activeId === null || activeTip ? (
               <span className="flex min-w-0 flex-1">
                 <BrushStrokePreview {...strokeLook} {...(activeTip ? { ...turn, tip: activeTip } : still)} diameter={9} height={20} width={80} />

@@ -2,6 +2,7 @@ import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
 import { SHORTCUTS, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/keymap';
 
+import { CORNER_RADIUS_LABEL } from './focusCornerRadius';
 import { paintStrokeCopy } from './paintStrokeCopy';
 import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 
@@ -271,7 +272,7 @@ export const toolOptionsBarCopy = {
   quickSelectSizeTooltip: 'Diameter of the selection brush, in pixels',
   /** Stands where the color swatches would be, so the refusal is on screen before the drag. */
   shapeNeedsPaint: 'Needs Fill or Stroke',
-  cornerRadiusLabel: 'Rectangle corner radius',
+  cornerRadiusLabel: CORNER_RADIUS_LABEL,
   shapeCornerRadiusTooltip: 'Corner radius in pixels, up to half the shape’s shorter side',
   vectorStrokeWidthTooltip: 'Stroke width in pixels, centered on the path',
   brushTipsHeading: 'Brush tips',

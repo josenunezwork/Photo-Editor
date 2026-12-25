@@ -141,7 +141,7 @@ warmAfterFirstScreen(loadSaveRules);
 const AutomationWorkspaceHost = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationWorkspaceHost'))
     .AutomationWorkspaceHost,
-}), 'Automation Workspace', 'corner');
+}), 'Automation Workspace', 'corner', false, { quietOffline: true });
 
 // The job coordinator and the automation bridge are invisible infrastructure —
 // neither renders UI. Importing them statically pinned the whole
