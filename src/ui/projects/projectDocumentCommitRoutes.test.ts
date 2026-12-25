@@ -70,6 +70,9 @@ it('classifies each direct project head writer reachable from the editor', () =>
     'automationRuntime/AutomationJobCoordinatorProvider.tsx',
     'lib/automation/project/jobs/projectMethodLibrary.ts',
     'ui/automation/shared/automationProjectManagement.ts',
+    // Back to Original puts a stored version, or the linked file, in front. It writes nothing from an open document, so
+    // there is no receipt to publish: an open tab keeps its own, and says that the photo changed.
+    'ui/projects/photosBackToOriginal.ts',
     'ui/projects/saveProjectEdit.ts',
     'ui/projects/useProjectVersionSaveWorkflow.ts',
   ]);
