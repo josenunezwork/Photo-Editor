@@ -178,7 +178,7 @@ export async function reshotLibrary(overrides: ImportUpgradeActionPorts = {}): P
     loadProject: overrides.loadProject ?? loadProjectStrict,
     replace: request => actions.replaceProjectImportUpgrades(request, ports),
     undo: receipt => actions.undoProjectImportUpgrades(receipt, ports),
-    async removePhoto(projectId, documentId) { await useLibraryStore.getState().removeDocumentFromProject(projectId, documentId); },
+    async removePhoto(projectId, documentId) { await useLibraryStore.getState().removeDocumentFromProject(projectId, documentId, undefined, true); },
     refusedWhileOpen: reason => openReasons.has(reason),
   };
 }

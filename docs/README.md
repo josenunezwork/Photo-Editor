@@ -76,6 +76,10 @@ workflows from proposals and records their authority boundaries.
 The [image engine benchmark loop](engine-loop/) records qualification procedures
 and results.
 
+Finished plans, work orders, reports and their evidence are not kept in the repo. The last commit that has them
+all is `b97b12a577` (25 December 2026): `git ls-tree -r --name-only b97b12a577 .artifacts` lists a folder of it and
+`git show b97b12a577:<path>` shows one file. A decision record or a comment that names a missing page means that commit.
+
 Plans, decision records, specifications, and evaluation reports serve different
 purposes:
 

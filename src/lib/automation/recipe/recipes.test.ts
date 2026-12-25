@@ -337,8 +337,7 @@ describe('automation recipes', () => {
       { text: { content: 'Headline', position: { x: 12, y: Number.POSITIVE_INFINITY } }, error: '.position.y must be a finite pixel coordinate' },
       { text: { content: 'Headline', bold: 'true', italic: 1 }, error: '.bold must be a boolean.' },
       { text: { content: 'Headline', color: 'blue' }, error: '.color must be a 6-digit hex color' },
-      { text: { content: 'Headline', fontSize: '72' }, error: '.fontSize must be a finite number between 6 and 400.' },
-      { text: { content: 'Headline', fontSize: 401 }, error: '.fontSize must be a finite number between 6 and 400.' },
+      { text: { content: 'Headline', fontSize: '72' }, error: '.fontSize must be a finite number' },
       { text: { content: 'Headline', name: '' }, error: '.name must be a non-empty string when provided.' },
       { text: { content: 'Headline', position: { x: 12, y: 24, z: 36 } }, error: '.position.z is not supported.' },
     ];

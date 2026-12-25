@@ -515,7 +515,7 @@ downloadable from the panel.
 
 Field limits enforced by validation:
 
-- `text.fontSize` must be a finite number between **6 and 400**.
+- `text.fontSize` must be a finite number between **6 and 2000**, as in the editor.
 - `text.position.x` / `.y` must be finite pixel coordinates between **0 and 16383**.
 - `text.align` must be `left`, `center`, or `right`.
 - `export.format` must be `png`, `jpeg`, or `webp`.
