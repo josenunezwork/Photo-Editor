@@ -2,7 +2,7 @@ import type { RecordedFromHistoryResultV1 } from '@/lib/automation/recorded/reco
 import type { RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
 
-import { ENDED_RECORDING_KEY } from '@/ui/panels/HistoryPanelRecording';
+import { ENDED_RECORDING_KEY } from '@/state/historyRecordingStore';
 import { recordedAutomationFromDraftV1, recordedAutomationIdV1, type RecordedUnrecordedV1 } from './recordedSheetModel';
 
 export interface EndedRecordingV1 {

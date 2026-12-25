@@ -9,7 +9,7 @@ import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedG
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
-import { endHistoryRecording, historyRecordingStart, keepHistoryRecording, useHistoryRecordingStore, type HistoryRecordingSession } from '@/ui/panels/HistoryPanelRecording';
+import { endHistoryRecording, historyRecordingStart, keepHistoryRecording, useHistoryRecordingStore, type HistoryRecordingSession } from '@/state/historyRecordingStore';
 
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
 import { observeRecordedTransitionV1, recordedContextsOfV1, setRecordedStepAtlasV1, startRecordedContextCaptureV1 } from './recordedContextCapture';

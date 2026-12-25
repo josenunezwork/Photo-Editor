@@ -1,4 +1,4 @@
-import { askHistoryRecordingToStop, tieHistoryRecordingTab, useHistoryRecordingStore } from '@/ui/panels/HistoryPanelRecording';
+import { askHistoryRecordingToStop, tieHistoryRecordingTab, useHistoryRecordingStore } from '@/state/historyRecordingStore';
 import { ChevronLeft, ChevronRight, Files, Plus, X } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 

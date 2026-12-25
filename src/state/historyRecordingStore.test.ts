@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 
 import type { Command } from '@/state/history';
 
-import { endHistoryRecording, historyRecordingStart, startHistoryRecording, useHistoryRecordingStore } from './HistoryPanelRecording';
+import { endHistoryRecording, historyRecordingStart, startHistoryRecording, useHistoryRecordingStore } from './historyRecordingStore';
 
 const step = (label: string): Command => ({ label, do: () => undefined, undo: () => undefined });
 

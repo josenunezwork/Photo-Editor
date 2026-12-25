@@ -1,10 +1,10 @@
 import { Suspense, useState } from 'react';
 
-import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { retryableSurface } from './LazySurfaceBoundary';
 
-import { hasEndedRecording, useHistoryRecordingStore } from './HistoryPanelRecording';
+import { hasEndedRecording, useHistoryRecordingStore } from '@/state/historyRecordingStore';
 
-const RecordedAutomationHost = retryableSurface(() => import('./recorded-lazy/RecordedAutomationHost'), 'Automation', 'corner');
+const RecordedAutomationHost = retryableSurface(() => import('@/ui/panels/recorded-lazy/RecordedAutomationHost'), 'Automation', 'corner');
 
 /** Runs the recording and shows its steps after Stop, whichever panels are open. Nothing of it loads before the first Record. */
 export function HistoryRecordingSeat() {

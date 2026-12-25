@@ -216,7 +216,7 @@ import { usePressLeavesKeysToPhoto } from './usePressLeavesKeysToPhoto';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_CHIP_TOGGLE, BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
-import { askHistoryRecordingToStop, endHistoryRecording, historyRecordingStart, startHistoryRecording, useHistoryRecordingStore } from './HistoryPanelRecording';
+import { askHistoryRecordingToStop, endHistoryRecording, historyRecordingStart, startHistoryRecording, useHistoryRecordingStore } from '@/state/historyRecordingStore';
 import { SAVE_STEPS_COPY } from './saveStepsCopy';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
 import {

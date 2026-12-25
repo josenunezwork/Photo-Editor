@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DocumentTabStrip } from '@/ui/layout/DocumentTabStrip';
-import { endHistoryRecording, startHistoryRecording } from './HistoryPanelRecording';
+import { endHistoryRecording, startHistoryRecording } from '@/state/historyRecordingStore';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
 
