@@ -14,7 +14,8 @@ import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { clearSelectedProductDetails } from './organization-lazy/ProjectProductListDialog';
 import { captureProjectDocumentTargets } from './projectDocumentBatch';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
-import { projectUndoMessage, undoProjectGridChange } from './projectGridUndo';
+import { photosBackToOriginal } from './photosBackToOriginal';
+import { projectUndoMessage, redoProjectGridChange, undoProjectGridChange } from './projectGridUndo';
 import { flagProjectTriage } from './projectTriageActions';
 import { photoPutBack } from './shop-ready-lazy/projectShopReadyRun';
 
@@ -117,6 +118,29 @@ it('says what an undo restored, what it left alone and why', () => {
   expect(done(0, 1, 2)).toBe('Nothing to undo: 1 photo changed again since and 2 photos no longer in this project.');
   expect(projectUndoMessage('flag', { status: 'gone', restored: 0, changedSince: 0, missing: 0 })).toBe(COPY.undoProjectGone);
   expect(projectUndoMessage('flag', { status: 'deleted', restored: 0, changedSince: 0, missing: 0 })).toBe(COPY.undoProjectDeleted);
+});
+
+it('Back to Original keeps every edit as a version, and Undo and Redo move the same pictures', async () => {
+  const hash = 'a'.repeat(64);
+  const original = { id: 'v1', tileDocumentId: 'import-a', savedAt: 2, estimatedBytes: 1, revisionAtSave: 0, fidelity: 'editable' as const, title: 'Old name', sourceByteHash: hash };
+  const project = await saveProject({ id: 'back', name: 'Back', createdAt: 7, updatedAt: 7, documents: [
+    { ...photo('a'), title: 'New name', revisionAtAdd: 4, versions: [original] }, { ...photo('b'), sourceByteHash: hash }, photo('c'),
+  ] });
+  useLibraryStore.setState({ hydrated: true, projects: [project] });
+  const say = vi.fn();
+  const state = async () => (await loadProjectStrict('back'))!.documents.map(({ title, source, versions }) =>
+    [title, source.kind === 'snapshot' && source.tileDocumentId, versions?.map(version => version.tileDocumentId)]);
+  const before = await state();
+  const after = [['New name', 'import-a', ['tile-a']], ...before.slice(1)];
+  await photosBackToOriginal(project, project.documents, () => true, say);
+  expect(await state()).toEqual(after);
+  // The photo without a kept original is named, not guessed at.
+  expect(say.mock.calls[0]![3]).toEqual([{ layerName: 'c', message: expect.any(String) }]);
+  const change = newestProjectChange('back', 7)!;
+  await undoProjectGridChange(change);
+  expect(await state()).toEqual(before);
+  await redoProjectGridChange(change);
+  expect(await state()).toEqual(after);
 });
 
 it('puts a photo back as it was before Make Shop-Ready, keeping what was marked since, and never one saved again', () => {

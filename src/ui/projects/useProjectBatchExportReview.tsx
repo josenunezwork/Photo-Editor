@@ -1,13 +1,16 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import type {
   BatchExportReviewRequest,
   ConfirmedBatchExportReview,
 } from '@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog';
+import { projectUnsavedPhotoIds } from './projectEditorSession';
 import { finishedPhotos, withoutLeftOut } from './projectExportPlan';
 import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 
@@ -16,6 +19,42 @@ const ProjectBatchExportReviewDialog = retryableSurface(async () => {
   const module = await import('@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog');
   return { default: module.ProjectBatchExportReviewDialog };
 }, 'Export Photos', 'dialog', { widthClass: 'w-[min(640px,calc(100vw-2rem))]', rows: 6, title: null });
+
+const UnsavedExportQuestion = retryableSurface(async () => {
+  const module = await import('@/ui/projects/batch-export-review-lazy/UnsavedExportQuestion');
+  return { default: module.UnsavedExportQuestion };
+}, 'Export Photos', 'dialog', { widthClass: 'w-[min(440px,calc(100vw-2rem))]', rows: 3, title: null });
+
+/**
+ * The photos whose open, unsaved edits this export would leave out. An export of the project counts every photo but
+ * the rejects, so "Export 4 Changed" also names the fifth that is changed and not saved yet. A look's export names its
+ * unsaved photos in its settings alone: saving over a kept result would make it another photo than the one reviewed.
+ */
+function unsavedInExport({ documents, scopeOptions, unsavedPhotoIds, lookName }: BatchExportReviewRequest): readonly LibraryDocumentRef[] {
+  if (!unsavedPhotoIds?.size || lookName) return [];
+  const all = scopeOptions?.find(option => option.id === 'all')?.documents.filter(ref => ref.flag !== 'reject') ?? [];
+  return [...new Map([...documents, ...all].map(ref => [ref.id, ref])).values()].filter(ref => unsavedPhotoIds.has(ref.id));
+}
+
+/** The same export over the photos as the project holds them now: `asked` may have been saved since it was built. */
+function requestAsSavedNow(request: BatchExportReviewRequest, projectId: string, asked: readonly LibraryDocumentRef[]): BatchExportReviewRequest {
+  const project = useLibraryStore.getState().projects.find(entry => entry.id === projectId);
+  if (!project) return request;
+  const stored = new Map(project.documents.map(ref => [ref.id, ref]));
+  const now = (refs: readonly LibraryDocumentRef[]) => refs.flatMap(ref => stored.get(ref.id) ?? []);
+  const { tabs, activeTabId } = useDocumentTabsStore.getState();
+  const { document, dirty } = useEditorStore.getState();
+  const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs, activeTabId, document, dirty);
+  // A photo saved just now is a changed photo.
+  const changed = request.scopeOptions?.find(option => option.id === 'changed')?.documents;
+  const added = changed ? asked.filter(ref => !unsavedPhotoIds.has(ref.id) && !changed.some(own => own.id === ref.id)) : [];
+  const withAdded = (refs: readonly LibraryDocumentRef[]) => now(refs === changed || refs === request.documents && request.documents === changed ? [...refs, ...added] : refs);
+  return {
+    ...request, unsavedPhotoIds, documents: withAdded(request.documents),
+    ...(request.namingUniverse ? { namingUniverse: now(request.namingUniverse) } : {}),
+    ...(request.scopeOptions ? { scopeOptions: request.scopeOptions.map(option => ({ ...option, documents: withAdded(option.documents) })) } : {}),
+  };
+}
 
 function refreshedScopeOptions(
   options: BatchExportReviewRequest['scopeOptions'],
@@ -74,6 +113,7 @@ function ProjectReview(props: ReviewProps) {
 
 export function useProjectBatchExportReview(projectId: string, projectName: string) {
   const [pendingState, setPendingState] = useState<BatchExportReviewRequest | null>(null);
+  const [unsaved, setUnsaved] = useState<readonly LibraryDocumentRef[]>([]);
   const resolverRef = useRef<((review: ConfirmedBatchExportReview | null) => void) | null>(null);
 
   useEffect(
@@ -97,9 +137,15 @@ export function useProjectBatchExportReview(projectId: string, projectName: stri
       new Promise<ConfirmedBatchExportReview | null>((resolve) => {
         resolverRef.current?.(null);
         resolverRef.current = resolve;
+        setUnsaved(unsavedInExport(request));
         setPendingState(request);
       }),
-    dialog: pendingState
+    dialog: pendingState && unsaved.length > 0
+      ? <Suspense fallback={null}>
+        <UnsavedExportQuestion onCancel={() => settle(null)} onLoadClose={() => settle(null)} photos={unsaved} projectId={projectId}
+          onContinue={() => { setPendingState(requestAsSavedNow(pendingState, projectId, unsaved)); setUnsaved([]); }} />
+      </Suspense>
+      : pendingState
       ? <ProjectReview onSettle={settle} projectId={projectId} projectName={projectName} request={pendingState} />
       : null,
   };

@@ -16,6 +16,7 @@ import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/p
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+import '@/test/askLateModules';
 
 const effects = vi.hoisted(() => ({ createSession: vi.fn() }));
 // The hold on a control that has just changed meaning has its own tests (AskSwapHold); here each press comes at once.

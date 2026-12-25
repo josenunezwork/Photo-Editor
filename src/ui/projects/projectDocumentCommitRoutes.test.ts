@@ -74,6 +74,9 @@ it('classifies each direct project head writer reachable from the editor', () =>
     'ui/automation/shared/automationProjectManagement.ts',
     // Give This Edit saves through saveProjectEdit; its Undo and Redo put versions back and tell an open photo so.
     'ui/projects/give-edit-lazy/giveEdit.ts',
+    // Back to Original puts a stored version, or the linked file, in front. It writes nothing from an open document, so
+    // there is no receipt to publish: an open tab keeps its own, and says that the photo changed.
+    'ui/projects/photosBackToOriginal.ts',
     'ui/projects/saveProjectEdit.ts',
     // Saves documents made off screen and refuses a photo open in any tab, so no editor document has a receipt to publish.
     'ui/projects/shop-ready-lazy/projectShopReadyRun.ts',

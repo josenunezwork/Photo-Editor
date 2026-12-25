@@ -282,7 +282,7 @@ import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { getProjectVersionInspectionRequest, subscribeProjectVersionInspectionRequest, consumeProjectVersionInspectionRequest } from './projectVersionInspectionRequest';
 import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
-import { removeRejectedDocumentsInBatches, type RejectRemovalResult } from './rejectRemovalResultModel';
+import { rejectRemovalSummary, removeRejectedDocumentsInBatches, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { openProjectPhotoTab } from './openProjectPhotoTab';
@@ -1452,6 +1452,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     rename: photoRename.begin,
     rate: rateGridPhoto,
     flag: flagGridPhoto,
+    remove: photos => { selection.requestRemoval(captureProjectDocumentTargets(photos)); },
   });
   const marqueeRef = useProjectGridMarquee({
     // While Ask's drafts are on the grid a tick means Keep All includes the photo, so a box must not appear to change it.
@@ -2290,7 +2291,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       });
       if (request.current()) {
         setRemoveRejectsOpen(false);
-        setRejectRemovalResult(result);
+        if (result.failed.length > 0 || result.stopped || !actions) setRejectRemovalResult(result);
+        else actions.showToast(rejectRemovalSummary(result), 'success');
+        // With no reject left, their filter would show an empty page in place of the photos that stay.
+        if (result.failed.length === 0 && !result.stopped && photoQuery.query.flag === 'reject') photoQueryChangeRef.current({ flag: 'any' });
       }
     } catch {
       if (request.current()) {
@@ -3350,7 +3354,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const editor = useEditorStore.getState();
     const unsaved = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
     // The dialog names photos with unsaved edits and waits for the look ledger; one click never skips either.
-    if (photoLookSnapshot.status !== 'ready' || quickExportDocuments.some(ref => unsaved.has(ref.id))) { openDialog(); return; }
+    if (photoLookSnapshot.status !== 'ready' || project.documents.some(ref => unsaved.has(ref.id) && (ref.flag !== 'reject' || quickExportDocuments.includes(ref)))) { openDialog(); return; }
     const review = quickExportCode.catalogueQuickExport({
       projectId: project.id,
       documents: quickExportDocuments,
@@ -4840,6 +4844,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           subset.begin(ids, selection.ids.size - visibleSelectedCount, opener);
         }}
         onRename={() => photoRename.begin(captureSelectedDocuments())}
+        onBackToOriginal={() => {
+          const request = actions && selection.reserveWork();
+          if (request) void import('./photosBackToOriginal').then(m => m.photosBackToOriginal(project, captureSelectedDocuments(), request.current, actions.showToast))
+            .catch(() => actions.showToast(PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed, 'error')).finally(request.finish);
+        }}
         enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount} shown={visibleDocuments.length}
         busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onSelectShown={() => selection.selectShown(visibleDocuments)}

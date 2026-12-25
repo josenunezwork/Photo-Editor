@@ -262,6 +262,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   /** The More menu's first row while filters hide some selected photos: every action below reaches them too. */
   appliesToHidden: (total: number, hidden: number) => `Applies to all ${countText(total)} selected, including ${countText(hidden)} hidden`,
   checkbox: (title: string) => `Select “${title}”`,
+  backToOriginal: 'Back to Original',
   cull: 'Cull Selected',
   export: 'Export Selected…',
   /** The More menu's three group labels. */
@@ -299,6 +300,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   groupingNothingToUndo: 'Nothing to undo: these photos were grouped again since.',
   projectNameUndone: 'Earlier project name restored.',
   projectNameNothingToUndo: 'Nothing to undo: this project was renamed again since.',
+  picturesUndone: 'The edits are back.',
+  picturesNothingToUndo: 'Nothing to undo: these photos changed again since.',
   deliveryUndone: 'Choice taken back.',
   deliveryNothingToUndo: 'Nothing to undo: these photos were settled again since.',
   photosUndone: 'Earlier photos restored.',
@@ -324,6 +327,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   results: 'Results',
   resultDetails: 'Details',
   targets: 'Selected Photos',
+  photosRemoved: (count: number) => `${countNoun(count, 'photo')} removed from the project.`,
   resultKinds: { rating: 'Rating', flag: 'Flag', 'clear-product': 'Clear product details', remove: 'Removal', export: 'Export' },
   /** Only the non-zero counts, in this order; all zero reads as "0 changes saved". */
   summary: (changed: number, unchanged: number, unconfirmed: number, missing: number, notAttempted: number, requested: number): string => {

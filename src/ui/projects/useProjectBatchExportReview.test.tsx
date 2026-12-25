@@ -14,6 +14,9 @@ import { EXPORT_RECORD_COPY as GAP } from './batch-export-review-lazy/export-rec
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 
+const { saveAllPhotos } = vi.hoisted(() => ({ saveAllPhotos: vi.fn() }));
+vi.mock('./saveAllPhotos', () => ({ saveAllPhotos }));
+
 const initialJobs = useAutomationJobsStore.getState();
 
 vi.mock('@/lib/automation/generalImage/methodLocalCompatibility', () => ({
@@ -112,4 +115,28 @@ it.each([false, true])('uses the live ledger for kept-only export (captured a Ke
   }
   await user.click(screen.getByRole('button', { name: COPY.confirm(1) }));
   expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ documents: [documents[0]] }));
+});
+
+it('asks about unsaved edits before an export, and goes on only once none are left or the person says so', async () => {
+  const documents: LibraryProject['documents'] = ['open', 'closed'].map(id => ({
+    id, title: id + '.png', addedAt: 1, width: 80, height: 60, layerCount: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: id, fidelity: 'editable' },
+  }));
+  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 100, updatedAt: 100, documents };
+  useLibraryStore.setState({ projects: [project] });
+  saveAllPhotos.mockResolvedValueOnce({ saved: [], left: [{ title: 'open.png', reason: 'Storage is full.' }] });
+  function ExportChanged() {
+    const { review, dialog } = useProjectBatchExportReview(project.id, project.name);
+    // The unsaved photo is in the project, not among the changed ones the button counts.
+    return <><button type="button" onClick={() => void review({ documents: [documents[1]!], scope: 'Changed', lookStates: new Map(), unsavedPhotoIds: new Set(['open']),
+      scopeOptions: [{ id: 'changed', documents: [documents[1]!] }, { id: 'all', documents }] })}>Start</button>{dialog}</>;
+  }
+  render(<ExportChanged />, { wrapper: TooltipPrimitive.Provider });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Start' }));
+  await user.click(await screen.findByRole('button', { name: 'Save All and Export' }));
+  // What could not be saved is named, and the export has not gone on by itself.
+  expect(await screen.findByText('“open.png”: Storage is full.')).toBeTruthy();
+  expect(screen.queryByRole('combobox', { name: COPY.scopeLabel })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Export as Saved' }));
+  expect(await screen.findByRole('combobox', { name: COPY.scopeLabel })).toBeTruthy();
 });
