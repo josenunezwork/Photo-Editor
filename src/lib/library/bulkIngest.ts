@@ -71,6 +71,8 @@ import {
   type HandleMeta,
   type IngestKind,
 } from './bulkIngestRead';
+import { isOriginalOfEditedPhoto } from './bulkIngestEdited';
+import { tellEditedPhotosFound } from './editedPhotosFound';
 import { classifyError, INGEST_SKIP_REASONS, storageFullSentence, type IngestSummary } from './bulkIngestSummary';
 import { readCurrentProjectDocuments } from './libraryDb';
 import { readLinkedFile } from './linkedSource';
@@ -185,9 +187,14 @@ export interface IngestOptions {
   /**
    * Photos already in the destination project before this drop. Any incoming file matching an
    * unedited linked original file or a provably untouched imported snapshot is skipped rather
-   * than duplicated; edited, replaced, archived, missing, or legacy snapshots are imported.
+   * than duplicated; replaced, archived, missing, or legacy snapshots are imported.
    */
   existingDocuments?: readonly LibraryDocumentRef[];
+  /**
+   * Also leave out a file whose photo is in the project with edits, and tell `onEditedPhotosFound`, which offers it as a
+   * copy. On for an import a person watches (one with `onProgress`); an unattended one has nobody to offer it to.
+   */
+  recognizeEdited?: boolean;
 }
 
 /** A photo whose ref was written, with the snapshot it saved when it had no file handle. */
@@ -224,7 +231,7 @@ export async function ingestSaveFailureSentence(error: unknown, requiredBytes?: 
  */
 type IngestOutcome =
   | { ref: LibraryDocumentRef; receipt?: AuthoritativeSavedProjectDocumentSnapshot }
-  | { alreadyInProject: true }
+  | { alreadyInProject: true; edited?: true }
   | string;
 
 /** A read photo waiting for its group write. */
@@ -251,9 +258,17 @@ export async function ingestFilesToProject(
   const pending: PendingRef[] = [];
   const existingIndex = buildExistingPhotoCandidateIndex(opts.existingDocuments);
   const existingFolderKeys = buildExistingFolderFileKeys(opts.existingDocuments);
+  const existing = (opts.recognizeEdited ?? opts.onProgress !== undefined) ? opts.existingDocuments : undefined;
+  const editedSources: IngestSource[] = [];
   // Stored pixel hashes are listed once for the whole batch, not once per photo.
   const hashScope: ProjectSnapshotHashScope = {};
   const readCurrentDocuments = () => (deps.readProjectDocuments ?? readCurrentProjectDocuments)(projectId);
+  const isEdited: EditedPhotoCheck = async (source, kind, hash, decode, link) => {
+    if (!existing) return false;
+    // A granted folder's file has no date to compare; its photo is the one with the same path, edited or not.
+    if (link) return existing.some(doc => isEditedFolderPhoto(doc, link)) && (await readCurrentDocuments())?.some(doc => isEditedFolderPhoto(doc, link)) === true;
+    return hash !== undefined && isOriginalOfEditedPhoto(source, kind, hash, existing, readCurrentDocuments, decode);
+  };
   // A failed correction never changes the outcome: the file is still already in the project.
   const setUpright = async (fix: SidewaysRecordFix): Promise<void> => {
     try {
@@ -358,8 +373,8 @@ export async function ingestFilesToProject(
       const source = sources[index]!;
       const decode = sessions[lane]!.decode;
       return source.folder
-        ? ingestAsFolder(source, source.folder, existingFolderKeys, existingIndex, readCurrentDocuments, decode, hashScope, setUpright, setLayerCount)
-        : ingestOne(source, existingIndex, readCurrentDocuments, decode, hashScope, setUpright, setLayerCount);
+        ? ingestAsFolder(source, source.folder, existingFolderKeys, existingIndex, readCurrentDocuments, decode, hashScope, setUpright, setLayerCount, isEdited)
+        : ingestOne(source, existingIndex, readCurrentDocuments, decode, hashScope, setUpright, setLayerCount, isEdited);
     },
     () => opts.signal?.aborted === true,
   );
@@ -395,6 +410,7 @@ export async function ingestFilesToProject(
           skipped.push({ name: source.file.name, reason: outcome });
         } else if ('alreadyInProject' in outcome) {
           alreadyInProject += 1;
+          if (outcome.edited) editedSources.push(source);
         } else {
           // A later file can finish reading before an earlier one. Rows are stored in input order, so
           // a date stamped by this batch always follows the row before it, even within one millisecond,
@@ -432,6 +448,7 @@ export async function ingestFilesToProject(
   // Photos already read are written whether the batch finished, was stopped, or
   // ran out of room while reading the next file: their snapshots are saved.
   await flush();
+  if (editedSources.length > 0) notifyCaller(() => { tellEditedPhotosFound({ projectId, sources: editedSources }); });
 
   return {
     added,
@@ -458,6 +475,13 @@ function unsupportedFileTypeReason(name: string): string {
     : INGEST_SKIP_REASONS.unsupportedFileType;
 }
 
+type EditedPhotoCheck = (source: IngestSource, kind: IngestKind, hash: string | undefined, decode: ImageWorkerDecoder,
+  link?: LibraryDocumentFolderSource) => Promise<boolean>;
+
+function isEditedFolderPhoto(doc: LibraryDocumentRef, link: LibraryDocumentFolderSource): boolean {
+  return doc.replacedSource === undefined && doc.originalFolder?.grantId === link.grantId && doc.originalFolder.path === link.path;
+}
+
 /**
  * Ingests a single file, dispatching on extension and branching on whether a
  * re-grantable handle is available. Returns the outcome; throws only on
@@ -471,6 +495,7 @@ async function ingestOne(
   hashScope: ProjectSnapshotHashScope,
   setUpright: (fix: SidewaysRecordFix) => Promise<void>,
   setLayerCount: (fix: HandleLayerCountFix) => Promise<void>,
+  isEdited: EditedPhotoCheck,
   folderLink?: LibraryDocumentFolderSource,
 ): Promise<IngestOutcome> {
   const kind = classifyFileName(source.file.name);
@@ -499,6 +524,8 @@ async function ingestOne(
     }
   }
 
+  if (await isEdited(source, kind, sourceByteHash, decodeWorker, folderLink)) return { alreadyInProject: true, edited: true };
+
   if (folderLink) return ingestAsLink(source, folderLink, kind, decodeWorker, sourceByteHash, predecodedMeta);
   return source.handle
     ? ingestAsHandle(source, source.handle, kind, decodeWorker, sourceByteHash, predecodedMeta)
@@ -524,6 +551,7 @@ async function ingestAsFolder(
   hashScope: ProjectSnapshotHashScope,
   setUpright: (fix: SidewaysRecordFix) => Promise<void>,
   setLayerCount: (fix: HandleLayerCountFix) => Promise<void>,
+  isEdited: EditedPhotoCheck,
 ): Promise<IngestOutcome> {
   const link = { kind: 'folder' as const, grantId: folder.grantId, path: folder.path };
   const key = folderFileKey(link);
@@ -542,7 +570,7 @@ async function ingestAsFolder(
     if (read.reason === 'denied' || read.reason === 'no-access') return INGEST_SKIP_REASONS.permissionDenied;
     return INGEST_SKIP_REASONS.damagedOrUnreadable;
   }
-  return ingestOne({ ...source, file: read.file }, existingIndex, readCurrentDocuments, decodeWorker, hashScope, setUpright, setLayerCount, link);
+  return ingestOne({ ...source, file: read.file }, existingIndex, readCurrentDocuments, decodeWorker, hashScope, setUpright, setLayerCount, isEdited, link);
 }
 
 /**

@@ -17,6 +17,9 @@ import { encodePhotoThumbnail } from '@/ui/canvas/snapshot/photoThumbnailEncode'
 import { blobToDataUrl, encodePreparedBoundedPng, prepareBoundedPngSource } from '@/ui/canvas/snapshot/snapshotEncode';
 import type { DocumentIOPorts } from './documentIoContracts';
 
+/** A picture no larger than this is only looked at, as a stored thumbnail, so it is averaged down rather than sampled. */
+const SMALL_PICTURE_EDGE = 256;
+
 interface CompositeSnapshotPorts extends Pick<DocumentIOPorts, 'documentTabsRef'> {
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly sourceDocumentEditIsActive: () => boolean;
@@ -68,6 +71,7 @@ export function useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDoc
         }
         if (maxBytes !== undefined) {
           const boundedEdge = Math.max(64, Math.floor(maxEdge ?? 768));
+          const averaged = options?.photoThumbnail === true || pixelOutputPurpose === 'history-thumbnail';
           const useAsyncDocumentSample = options?.asyncReadback === true
             && scope === 'document'
             && !trustedCropRect
@@ -76,7 +80,7 @@ export function useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDoc
             ? await readPixelOnlyDocumentOutput(
                 pixelOutputPurpose,
                 capturedDocument,
-                (target) => compositor.captureCompositeSampleAsync(target, boundedEdge),
+                (target) => compositor.captureCompositeSampleAsync(target, boundedEdge, undefined, undefined, averaged),
               )
             : null;
           if (useAsyncDocumentSample && (!asyncPixels || !documentIsCurrent())) {
@@ -99,7 +103,7 @@ export function useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDoc
                   capturedDocument,
                   (target) => trustedCropRect
                     ? compositor.captureCompositeRectSample(target, trustedCropRect, Math.max(1, Math.floor(trustedCropRect.width * cropScale) * Math.floor(trustedCropRect.height * cropScale)))
-                    : compositor.captureCompositeSample(target, boundedEdge),
+                    : compositor.captureCompositeSample(target, boundedEdge, averaged),
                 );
                 if (!documentIsCurrent()) throw new Error('Document changed during bounded preview readback.');
                 checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');
@@ -125,7 +129,7 @@ export function useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDoc
           ? readPixelOnlyDocumentOutput(
               pixelOutputPurpose,
               capturedDocument,
-              (target) => compositor.captureCompositeSample(target, boundedEdge),
+              (target) => compositor.captureCompositeSample(target, boundedEdge, boundedEdge <= SMALL_PICTURE_EDGE),
             )
           : await scopedExportPixelsAsync(compositor, capturedDocument, scope, documentIsCurrent);
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');

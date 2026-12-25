@@ -47,8 +47,6 @@ export interface HubSearchRecentResult extends HubSearchResultBase {
   kind: 'recent';
   /** The piece of work this row opens, by its `HubSearchRecent` id. */
   recentId: string;
-  /** Opens the state the work was made from, not the work. */
-  under?: true;
 }
 
 /** A piece of recent work as the search reads it; the hub knows how each opens. */
@@ -59,6 +57,8 @@ export interface HubSearchRecent {
   readonly at: number;
   /** What the state it was made from is called ("harbor.png" under the saved "harbor"). */
   readonly underName?: string;
+  /** The project photo this work is, or holds unsaved edits of. */
+  readonly photo?: Readonly<{ projectId: string; refId: string }>;
 }
 
 export type HubSearchResult = HubSearchProjectResult | HubSearchDocumentResult | HubSearchRecentResult;
@@ -74,7 +74,7 @@ export function hubSearchResultGroup(result: HubSearchResult): HubSearchKind {
 /** Stable row identity, including distinct same-named file contexts in Recents. */
 export function hubSearchResultId(result: HubSearchResult): string {
   if (result.kind === 'recent') {
-    return `recent-${result.recentId}${result.under ? '-under' : ''}`;
+    return `recent-${result.recentId}`;
   }
   return result.kind === 'document'
     ? `document-${result.projectId}-${result.refId}`
@@ -92,7 +92,7 @@ const TIER_PROJECT_NOTES = 1_000_000;
 
 /** Added to a row found with a kind word set aside ("harbor photo"), below every row matching all the words. */
 const KIND_WORD_PENALTY = -10_000;
-/** The work comes before the state it was made from, also when only that state's name was typed. */
+/** Work found by its own name comes before work found by the name of the file it was made from. */
 const UNDER_PENALTY = -5_000;
 /** Larger than the matcher's length bonus: of two equal matches, the project still in use comes first. */
 const ARCHIVED_PENALTY = -1.5;
@@ -418,8 +418,8 @@ function scoreLibrary(
     }
   }
 
-  // Recent work and its kind are both searchable. It is not deduped against the photo rows: those go to the photo's
-  // place in its project, and a recent row opens the photo itself.
+  // Recent work and its kind are both searchable. The state it was made from has no row of its own: the hub offers it
+  // on the work's row.
   for (const work of recents) {
     const kindWords = RECENT_WORDS[work.kind];
     const nameMatch = matchNamed(words, work.name, kindWords);
@@ -432,20 +432,13 @@ function scoreLibrary(
         kind: 'recent',
         title: work.name,
         titleRanges: nameMatch?.ranges ?? [],
+        ...(!nameMatch && underMatch ? { snippet: work.underName, snippetRanges: underMatch.ranges } : {}),
         recentId: work.id,
-        score: TIER_RECENT + Math.max(nameMatch?.score ?? KIND_WORD_PENALTY, underMatch?.score ?? KIND_WORD_PENALTY),
+        score: TIER_RECENT + Math.max(nameMatch?.score ?? KIND_WORD_PENALTY, underMatch ? underMatch.score + UNDER_PENALTY : KIND_WORD_PENALTY),
       },
       updatedAt: work.at,
       index: index++,
     });
-    if (work.underName !== undefined && underMatch) {
-      scored.push({
-        result: { kind: 'recent', title: work.underName, titleRanges: underMatch.ranges, recentId: work.id, under: true,
-          score: TIER_RECENT + underMatch.score + UNDER_PENALTY },
-        updatedAt: work.at,
-        index: index++,
-      });
-    }
   }
 
   // "photos" or "projects" alone, with nothing so named, asks for that kind. When something is so named the
@@ -491,6 +484,11 @@ function scoreLibrary(
       }
     }
   }
+
+  // One row per photo: a project photo's row opens it as Recents would, so its recent work needs no second one.
+  const listed = new Set(scored.flatMap(({ result }) => result.kind === 'document' ? [hubSearchResultId(result)] : []));
+  const repeated = new Set(recents.flatMap(({ id, photo }) => photo && listed.has(`document-${photo.projectId}-${photo.refId}`) ? [id] : []));
+  if (repeated.size > 0) scored = scored.filter(({ result }) => result.kind !== 'recent' || !repeated.has(result.recentId));
 
   return scored.sort((a, b) => {
     if (b.result.score !== a.result.score) {

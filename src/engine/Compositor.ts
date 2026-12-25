@@ -6034,7 +6034,11 @@ export class Compositor {
    * clear neighbour is weighted out (`CoverageTap`) so a cut-out shows no dark rim. The tap lands in a float target
    * and is read 1:1, so an opaque image reads exactly the old bytes. Without float targets the old read stays.
    */
-  private readShrunkTextureSrgb(texture: Texture, width: number, height: number): ReadbackPixels {
+  private readShrunkTextureSrgb(texture: Texture, width: number, height: number, averaged = false): ReadbackPixels {
+    const shrunk = averaged ? this.averageDown(texture, width, height) : null;
+    if (shrunk) {
+      try { return this.readTextureSrgb(shrunk.texture, width, height, false); } finally { shrunk.destroy(); }
+    }
     if (!this.caps?.colorBufferFloat) {
       try {
         texture.setFilter(this.gl.LINEAR);
@@ -6060,6 +6064,23 @@ export class Compositor {
       return { ...read, data: this.flipRgbaRows(read.data, width, height) };
     } finally {
       tapped.destroy();
+    }
+  }
+
+  /** The texture as the canvas shows it zoomed out, in a target the caller destroys; null when it would not get smaller. */
+  private averageDown(texture: Texture, width: number, height: number): Framebuffer | null {
+    if (!this.caps?.colorBufferFloat || (width >= texture.width && height >= texture.height)) return null;
+    const target = Framebuffer.create(this.gl, {
+      width, height, internalFormat: this.formats.internalFormat, format: this.gl.RGBA, type: this.formats.type, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    try {
+      this.withGlState(() => this.withScissorDisabled(() => {
+        (this.draftDownsampler ??= new DraftDownsampler(this.gl, this.quad)).draw(texture, target.texture, true);
+      }));
+      return target;
+    } catch (error) {
+      target.destroy();
+      throw error;
     }
   }
 
@@ -6613,8 +6634,10 @@ export class Compositor {
    * Read back a downscaled sRGB sample of the full composite. Used by the live
    * scopes panel: capping the longest edge keeps the GPU→CPU readback cheap
    * enough to run on every document revision (the histogram uses the same trick).
+   * `averaged` is for a picture someone looks at (a stored thumbnail): each pixel is the mean of the area it covers,
+   * where the plain sample takes one point and turns small text to specks. Measurements keep the plain sample.
    */
-  captureCompositeSample(document: Document, maxEdge = 256): ReadbackPixels {
+  captureCompositeSample(document: Document, maxEdge = 256, averaged = false): ReadbackPixels {
     const longestEdge = Math.max(document.width, document.height);
     const scale = longestEdge > 0 ? Math.min(1, maxEdge / longestEdge) : 1;
     const width = Math.max(1, Math.round(document.width * scale));
@@ -6626,13 +6649,13 @@ export class Compositor {
       if (width === direct.width && height === direct.height) {
         return this.readTextureSrgb(direct, width, height, false);
       }
-      return this.readShrunkTextureSrgb(direct, width, height);
+      return this.readShrunkTextureSrgb(direct, width, height, averaged);
     }
     const composite = this.composite(document);
     if (width === document.width && height === document.height) {
       return this.readTextureSrgb(composite.texture, width, height, false);
     }
-    return this.readShrunkTextureSrgb(composite.texture, width, height);
+    return this.readShrunkTextureSrgb(composite.texture, width, height, averaged);
   }
 
   /**
@@ -6645,6 +6668,7 @@ export class Compositor {
     maxEdge = 256,
     signal?: AbortSignal,
     beforeResolve?: () => boolean,
+    averaged = false,
   ): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost()) return null;
     const longestEdge = Math.max(document.width, document.height);
@@ -6655,18 +6679,10 @@ export class Compositor {
       () => this.withGlState(() => {
         if (signal?.aborted || this.disposed || this.isContextLost()) return null;
         if (beforeResolve && !beforeResolve()) return null;
-        const direct = this.directSingleLayerSampleTexture(document);
-        if (direct) {
-          return {
-            texture: direct,
-            linearDownsample: width !== direct.width || height !== direct.height,
-          };
-        }
-        const composite = this.composite(document);
-        return {
-          texture: composite.texture,
-          linearDownsample: width !== document.width || height !== document.height,
-        };
+        const source = this.directSingleLayerSampleTexture(document) ?? this.composite(document).texture;
+        const shrunk = averaged ? this.averageDown(source, width, height) : null;
+        if (shrunk) return { texture: shrunk.texture, linearDownsample: false, release: () => { shrunk.destroy(); } };
+        return { texture: source, linearDownsample: width !== source.width || height !== source.height };
       }),
       width,
       height,
