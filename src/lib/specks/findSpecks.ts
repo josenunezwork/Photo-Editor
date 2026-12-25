@@ -372,6 +372,23 @@ function standsInLine(others: readonly { readonly x: number; readonly y: number 
 }
 
 /**
+ * Whether far more marks like this one than chance would put there stand exactly above and below it, or beside it, however
+ * far off: the rivets of a cabinet photographed from the front. Dust scattered over a photo hardly ever does.
+ */
+function standsInColumnOrRow(mark: Mark, marks: readonly Mark[], w: number, h: number): boolean {
+  const slack = Math.max(1, Math.max(w, h) * 0.0008);
+  let all = 0, column = 0, row = 0;
+  for (const other of marks) {
+    if (other === mark || other.dark !== mark.dark || !alike(other.pixels.length, mark.pixels.length, 2) || !alike(other.peak, mark.peak, 1.6)) continue;
+    all += 1;
+    if (Math.abs(other.x - mark.x) <= slack) column += 1;
+    if (Math.abs(other.y - mark.y) <= slack) row += 1;
+  }
+  const byChance = all * 2 * slack;
+  return column >= Math.max(3, (4 * byChance) / w) || row >= Math.max(3, (4 * byChance) / h);
+}
+
+/**
  * Whether the mark's own tone comes back beyond its surround on nearly all sides: the paper seen through a letter's
  * closed bowl, or a gap in a drawing. Dust on a surface has nothing of its tone round it.
  */
@@ -456,6 +473,8 @@ function looksAccidental(mark: Mark, background: number, shrink: number): number
   if (!mark.dark && background + mark.peak >= 244 && background < 175) chance *= across * shrink >= 5 ? 0.2 : 0.7;
   // Strong and full of gaps or arms: a letter or a sign.
   if (mark.halfLength < 3 * mark.halfWidth && mark.roundness < 0.8) chance *= 1 - 0.8 * ramp(mark.contrast, 35, 65);
+  // Bold and not tiny: a lock, a screw, a switch, a bit of print. Dust is seldom so far from what it lies on.
+  chance *= 1 - 0.75 * ramp(mark.contrast, 60, 88) * ramp(across, 2.5, 4.5);
   if (mark.long) {
     const straight = mark.halfWidth * 2 <= mark.thickness + 1.2;
     const square = Math.min(Math.abs(Math.sin(mark.angle)), Math.abs(Math.cos(mark.angle))) < 0.03;
@@ -645,7 +664,7 @@ export function findSpecks(image: SpeckImage): SpeckSearch {
     if (surround <= 0) return;
     const background = luma[mark.pixels[0]!]! / LEVEL - diff[mark.pixels[0]!]! / LEVEL;
     const score = surround * alone * looksAccidental(mark, background, shrink);
-    if (score < 0.06 || isHoleInPrint(mark, background, luma, w, h, grain[Math.min(bh - 1, by) * bw + Math.min(bw - 1, bx)]!) || belongsToPattern(mark, marks, cells, cellSize, cellColumns, index, largest)) return;
+    if (score < 0.06 || isHoleInPrint(mark, background, luma, w, h, grain[Math.min(bh - 1, by) * bw + Math.min(bw - 1, bx)]!) || belongsToPattern(mark, marks, cells, cellSize, cellColumns, index, largest) || standsInColumnOrRow(mark, marks, w, h)) return;
     judged.push({ mark, score });
   });
 

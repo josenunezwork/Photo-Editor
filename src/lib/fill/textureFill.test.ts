@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '@/lib/patchMatch';
 
 import { findSpecks } from '@/lib/specks/findSpecks';
+import { leastSpeckScore, USUAL_SPECK_AMOUNT } from '@/lib/specks/speckAmount';
 import { fillSmooth } from './smoothFill';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, fillTexture, type TextureFillImage } from './textureFill';
 
@@ -163,5 +164,25 @@ describe('full-size texture fill', () => {
     });
     const { finds } = findSpecks(image);
     expect(finds.map(({ x, y }) => [Math.round(x / 10) * 10, Math.round(y / 10) * 10]).sort((a, b) => a[1]! - b[1]!)).toEqual(dust.map((at) => [...at]));
+  });
+
+  it('Find Specks leaves the rivets of a cabinet, the hole in a printed letter and a lock alone', () => {
+    const random = mulberry32(12);
+    const dust = [[330, 90], [420, 260], [250, 510]] as const;
+    // Uneven pairs down one seam, too far apart to be neighbours.
+    const rivets = [30, 52, 210, 232, 395, 417, 560] as const;
+    const image = picture(600, 600, (x, y) => {
+      const grain = (random() - 0.5) * 6;
+      const near = (u: number, v: number, r: number) => (x - u) ** 2 + (y - v) ** 2 < r * r;
+      if (dust.some(([u, v]) => near(u, v, 2.6))) return [185 + grain, 185 + grain, 185 + grain];
+      if (rivets.some((v) => near(500, v, 2.2))) return [178 + grain, 178 + grain, 178 + grain];
+      // A bold letter on a pale label: the label shows again through its square hole.
+      const label = x >= 60 && x < 220 && y >= 120 && y < 280;
+      const v = label ? (near(140, 200, 45) && !(Math.abs(x - 140) < 3 && Math.abs(y - 200) < 5) ? 60 : 235) : Math.abs(x - 300) < 3 && Math.abs(y - 380) < 5 ? 40 : 155;
+      return [v + grain, v + grain, v + grain];
+    });
+    const { finds } = findSpecks(image);
+    const usual = finds.filter(({ score }) => score >= leastSpeckScore(USUAL_SPECK_AMOUNT));
+    expect(usual.map(({ x, y }) => [Math.round(x / 10) * 10, Math.round(y / 10) * 10]).sort((a, b) => a[1]! - b[1]!)).toEqual(dust.map((at) => [...at]));
   });
 });
