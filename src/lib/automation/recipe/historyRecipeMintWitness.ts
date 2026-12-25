@@ -24,6 +24,7 @@ export type HistoryRecipeMintProducerV1 =
   // a closed recipe step. `createExactHistoryRecipeMintWitnessV1` refuses them.
   | 'operator-selection'
   | 'operator-resize-canvas'
+  | 'operator-crop'
   | 'operator-add-text'
   | 'operator-paint-trace'
   | 'operator-move-layer'
@@ -241,6 +242,8 @@ export type RecordedTextStyleV1 = Readonly<Pick<AutomationTextLayerStep, 'bold' 
 export type RecordedWitnessPayloadV1 =
   | Readonly<{ kind: 'selection'; selectionKind: RecordedSelectionKindV1; mode: SelectionCombineMode; bbox: RecordedFractionBoxV1 | null; subjectKind: 'subject' | 'background' | null }>
   | Readonly<{ kind: 'resize-canvas'; width: number; height: number; anchor: CanvasAnchor }>
+  /** The box the person kept, in the pixels of a photo of size `of` once it was turned by `angle` radians. */
+  | Readonly<{ kind: 'crop'; x: number; y: number; width: number; height: number; angle?: number; of: Readonly<{ width: number; height: number }> }>
   | Readonly<{ kind: 'add-text'; content: string; style: RecordedTextStyleV1; position: RecordedFractionPointV1 | null }>
   | Readonly<{ kind: 'paint-trace'; source: 'path'; points: readonly RecordedFractionPointV1[] }>
   | Readonly<{ kind: 'paint-trace'; source: 'dirty-bounds'; bounds: RecordedFractionBoxV1 }>
@@ -250,6 +253,7 @@ export type RecordedWitnessPayloadV1 =
 const RECORDED_PRODUCER: Readonly<Record<RecordedWitnessPayloadV1['kind'], HistoryRecipeMintProducerV1>> = {
   selection: 'operator-selection',
   'resize-canvas': 'operator-resize-canvas',
+  crop: 'operator-crop',
   'add-text': 'operator-add-text',
   'paint-trace': 'operator-paint-trace',
   'move-layer': 'operator-move-layer',

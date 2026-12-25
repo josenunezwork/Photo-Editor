@@ -175,7 +175,7 @@ function flattenPixel(target: Uint8Array, ti: number, layer: Uint8Array, li: num
 }
 
 /** A full-frame layer flattened onto the document in place. */
-function flattenOnto(target: Uint8Array, layer: Uint8Array): void {
+export function flattenOnto(target: Uint8Array, layer: Uint8Array): void {
   for (let i = 0; i < target.length; i += 4) flattenPixel(target, i, layer, i);
 }
 

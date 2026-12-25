@@ -32,6 +32,7 @@ import {
 export const RECORDED_REPLAY_BLOCKERS = Object.freeze({
   mixedTiers: 'The role-tier Keep (GeneralImageCanvasPort.publish) takes pixels only and accepts no document steps, so role and document steps cannot be one History command.',
   documentSteps: 'Recipe steps run as separate editor actions; no existing Keep groups several of them into one History command.',
+  crop: 'A crop is an editor action of its own; no existing Keep makes it and the other steps one History command.',
 } as const);
 
 export type RecordedReplayBlockerV1 = keyof typeof RECORDED_REPLAY_BLOCKERS;

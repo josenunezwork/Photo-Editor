@@ -32,7 +32,7 @@ function withPinnedPlacesV1(steps: readonly RecordedStepV1[], pins: ReadonlyMap<
   let changed = false;
   const next = steps.map((step) => {
     const pin = pins.get(step.id);
-    if (!pin || heldAtRecorded.has(step.id) || step.kind === 'reframe' || step.kind === 'document' || step.status === 'cannot-repeat' || pin.kind !== step.binding.kind) return step;
+    if (!pin || heldAtRecorded.has(step.id) || step.kind !== 'role-layer' || step.status === 'cannot-repeat' || pin.kind !== step.binding.kind) return step;
     changed = true;
     return { ...step, binding: structuredClone(pin) } as RecordedStepV1;
   });
@@ -44,7 +44,7 @@ function withPinnedPlacesV1(steps: readonly RecordedStepV1[], pins: ReadonlyMap<
  * steps, pins included: a pin that does not apply to the other place does not count against it).
  */
 function otherPlaceClearsV1(steps: readonly RecordedStepV1[], step: RecordedStepV1, constraints: readonly RecordedConstraintV1[]): boolean {
-  if (step.kind === 'reframe' || step.kind === 'document') return false;
+  if (step.kind !== 'role-layer') return false;
   return stepBindingChoicesV1(step).slice(1).some((choice) => {
     try {
       return !holdsAtReplayV1(withStepBindingV1(steps, step.id, choice), constraints).has(step.id);
@@ -83,7 +83,7 @@ export function heldBoxStepIdsV1(steps: readonly RecordedStepV1[], constraints: 
   try {
     held = holdsAtReplayV1(steps, constraints);
   } catch {
-    held = new Map(open.filter((step) => step.kind !== 'document').map((step) => [step.id, 'invalid']));
+    held = new Map(open.filter((step) => step.kind !== 'document' && step.kind !== 'crop').map((step) => [step.id, 'invalid']));
   }
   const out = open.filter((step) => held.has(step.id));
   for (const step of out) rememberHeldWhyV1(step, held.get(step.id)!, otherPlaceClearsV1(steps, step, constraints));

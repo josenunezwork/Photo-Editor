@@ -1,5 +1,6 @@
 /** Why a recorded automation cannot run on a project, naming the step in the way: read before a run is offered. */
 
+import { describeRecordedConstraintV1 } from './recordedAutomationCopy';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedBatchRouteV1 } from './recordedBatch';
 import type { RecordedCompiledPlanV1 } from './recordedCompile';
@@ -49,7 +50,9 @@ function roleTierRefusal(compiled: RecordedCompiledPlanV1): Readonly<{ blocker: 
 export function recordedRunRefusalV1(automation: RecordedAutomationV1): RecordedRunRefusalV1 | null {
   const compiled = compileRecordedForReplayV1(automation);
   const refusal = (blocker: keyof typeof WHY, stepId: string | null): RecordedRunRefusalV1 => {
-    const say = automation.steps.find((step) => step.id === stepId)?.say;
+    // A size that no step set comes from a typed rule.
+    const rule = stepId === null && blocker === 'resizes-canvas' ? automation.constraints.find((entry) => entry.kind === 'frame') : undefined;
+    const say = rule ? describeRecordedConstraintV1(rule) : automation.steps.find((step) => step.id === stepId)?.say;
     return { blocker, sentence: (say === undefined ? 'One of its steps ' : `“${say}” `) + WHY[blocker] };
   };
   const refused = compiled.documentSteps.filter((entry) => !recordedDocumentStepRendersV1(entry.step))[0];
@@ -57,7 +60,7 @@ export function recordedRunRefusalV1(automation: RecordedAutomationV1): Recorded
   const roleTier = roleTierRefusal(compiled);
   if (roleTier) return refusal(roleTier.blocker, roleTier.stepId);
   if (compiled.unrepeatable[0]) return refusal('cannot-repeat', compiled.unrepeatable[0].stepId);
-  // Drawable document steps alone are something to do.
-  if (!compiled.documentSteps.length && recordedBatchRouteV1(compiled) === 'recipe-batch') return { blocker: 'nothing-to-do', sentence: 'No step changes a photo.' };
+  // Drawable document steps or a crop alone are something to do.
+  if (!compiled.documentSteps.length && !compiled.crops && recordedBatchRouteV1(compiled) === 'recipe-batch') return { blocker: 'nothing-to-do', sentence: 'No step changes a photo.' };
   return null;
 }

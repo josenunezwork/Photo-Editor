@@ -1,6 +1,6 @@
-# Recipes
+# Everyday jobs
 
-The jobs people do most, in a few steps each. Every recipe links to the page that explains more. ⌘Z takes any step back.
+The jobs people do most, in a few steps each. Each one links to the page that explains more. ⌘Z takes any step back.
 
 ## Make a photo look better in a minute
 
@@ -75,7 +75,7 @@ More: [The same on other photos](adjustments.md#the-same-on-other-photos).
 
 ## Repair an old photo
 
-1. **Edit ▸ Find Specks…** for dust, then `J` for scratches.
+1. **Edit ▸ Find Specks…** for dust, then `J` for scratches and folds: drag once along each.
 2. **Image ▸ Auto Color** against yellowing.
 3. **Image ▸ Repair & Detail ▸ Denoise…**, gently, if the grain of the paper shows.
 
@@ -90,5 +90,5 @@ More: [Save and export](saving-and-export.md#export-a-picture).
 
 ## Say what you want instead
 
-⌘/ opens **Ask**. Write "warmer, and a little more contrast in the sky". A draft appears on your photo; **Keep** takes it, Esc drops it. The changes are
-ordinary adjustments that you can still change afterwards. See [Ask](ask.md).
+⌘/ opens **Ask**. Write "warmer, and a little more contrast in the sky". A draft appears on your photo. **Keep** takes it,
+**Discard** drops it. The changes are ordinary adjustments that you can still change afterwards. See [Ask](ask.md).

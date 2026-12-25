@@ -19,6 +19,7 @@ See it: [a short film of recording an edit and running it on a project](../readm
 What can be repeated: looks, effects and adjustments, also when you made them inside a selection; a layer's opacity and
 blend mode; and text you add. Other changes cannot be repeated yet, for example brush strokes, moving a layer by hand, a
 new canvas size and the **Auto** commands. The app names each of them; it never leaves one out silently.
+A crop repeats too, the same shape in the same place of every photo, but only in the app.
 
 You can keep 50 automations. **Save to File…** writes one to a file, for another computer or the command line.
 
