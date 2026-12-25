@@ -1,0 +1,130 @@
+import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import type { DocumentTabSession } from '@/lib/document/documentTabs';
+import { copyAdjustmentsOf, documentWithAdjustments } from '@/lib/effect/copiedAdjustments';
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
+import { operationNotificationPolicy, shownEverywhere, undoableNotificationPolicy } from '@/lib/platform/notifications';
+import type { Document } from '@/model/Document';
+import { requestPasteAdjustments, useAdjustmentClipboardStore, type CopiedAdjustment } from '@/state/adjustmentClipboardStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { copiedText, offerOthersLabel, PASTE_ADJUSTMENTS_COPY as COPY, PASTE_REFUSAL_TEXT, pastedText, takenBackText, type PasteRefusal } from './pasteAdjustmentsCopy';
+
+type NoticeActions = Pick<CanvasActions, 'refreshTabPictures' | 'showToast'>;
+/** Long enough to look through the tabs before deciding; the pointer or focus on the card holds it longer. */
+const UNDO_ALL_MS = 30_000;
+const NOTICE_KEY = 'paste-adjustments';
+
+/** The photo in a tab as it is now: the store's own for the one on screen, whose tab may lag it by a render. */
+function photoInTab(tab: DocumentTabSession): Document | null {
+  return tab.id === useDocumentTabsStore.getState().activeTabId ? useEditorStore.getState().document : tab.session?.document ?? null;
+}
+
+export function copyAdjustments(document: Document, layerIds: readonly string[] | undefined, showToast: CanvasActions['showToast'] | undefined): void {
+  const copied = copyAdjustmentsOf(document, layerIds);
+  if (!copied) {
+    showToast?.(layerIds ? COPY.nothingToCopyOnLayer : COPY.nothingToCopy, 'refused');
+    return;
+  }
+  useAdjustmentClipboardStore.setState({ copied });
+  const others = useDocumentTabsStore.getState().tabs.filter((tab) => tab.session?.document && tab.session.document.id !== document.id).length;
+  showToast?.(copiedText(copied.items.length), 'success', others > 0
+    ? { label: offerOthersLabel(others), run: () => requestPasteAdjustments({ into: 'others' }) } : undefined);
+}
+
+export type PasteOutcome = { readonly ok: true; readonly document: Document } | { readonly ok: false; readonly reason: PasteRefusal };
+
+/** What a paste would make of this photo, or why it cannot take it. Changes nothing. */
+export function previewPaste(tab: DocumentTabSession, items: readonly CopiedAdjustment[], layerId: string | null): PasteOutcome {
+  const document = photoInTab(tab);
+  if (!document) return { ok: false, reason: 'no-picture' };
+  const isOpen = tab.id === useDocumentTabsStore.getState().activeTabId;
+  const { effectDraft, history, opacityDraft } = isOpen ? useEditorStore.getState() : tab.session!;
+  if (effectDraft || opacityDraft) return { ok: false, reason: 'unfinished' };
+  if (fullResolutionBlockReason(document.id)) return { ok: false, reason: 'opening' };
+  const pasted = documentWithAdjustments(document, items, isOpen ? layerId : null);
+  if (!pasted.ok) return pasted;
+  const { admitted } = admitDocumentByteGrowth({ beforeDocument: document, afterDocument: pasted.document, historyBytes: history.estimatedMemoryBytes, history });
+  return admitted ? pasted : { ok: false, reason: 'memory' };
+}
+
+interface PastedStep { readonly tabId: string; readonly command: Command; readonly documentId: string }
+
+function pasteInto(tab: DocumentTabSession, items: readonly CopiedAdjustment[], layerId: string | null): PastedStep | PasteRefusal {
+  const outcome = previewPaste(tab, items, layerId);
+  if (!outcome.ok) return outcome.reason;
+  const before = photoInTab(tab)!;
+  const store = useEditorStore.getState();
+  if (tab.id !== useDocumentTabsStore.getState().activeTabId) {
+    const command = store.commitToParkedTab(tab.id, COPY.step, (current) => (current === before ? outcome.document : current));
+    return command ? { tabId: tab.id, command, documentId: before.id } : 'changed';
+  }
+  const witness = store.commitDocumentChange(COPY.step, before, outcome.document);
+  const command = useEditorStore.getState().history.undoStack.at(-1);
+  return witness && command ? { tabId: tab.id, command, documentId: before.id } : 'changed';
+}
+
+function takeBack({ command, tabId }: PastedStep): boolean {
+  const store = useEditorStore.getState();
+  return tabId === useDocumentTabsStore.getState().activeTabId
+    ? store.undoExpectedCommand(command).code === 'undone'
+    : store.undoInParkedTab(tabId, command);
+}
+
+/** Whether the step still stands in its photo: a person may have undone it there, or closed the tab. */
+function stillStands({ command, tabId }: PastedStep): boolean {
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
+  const history = tabId === activeTabId ? useEditorStore.getState().history : tabs.find(({ id }) => id === tabId)?.session?.history;
+  return history?.undoStack.includes(command) ?? false;
+}
+
+function undoAll(steps: readonly PastedStep[], message: string, onlyThis: boolean, actions: NoticeActions): void {
+  const { busy, transitioning } = useDocumentTabsStore.getState();
+  if (busy || transitioning) {
+    actions.showToast(COPY.waitForTab, 'refused');
+    // The press took the card away, so the offer is made again.
+    showPasted(steps, message, onlyThis, actions);
+    return;
+  }
+  const standing = steps.filter(stillStands);
+  const undone = standing.filter((step) => {
+    try { return takeBack(step); } catch { return false; }
+  });
+  if (!onlyThis || undone.length < standing.length) {
+    actions.showToast(takenBackText(undone.length, standing.length - undone.length), undone.length > 0 ? 'success' : 'refused');
+  }
+  void actions.refreshTabPictures?.(undone.map(({ tabId }) => tabId));
+}
+
+function showPasted(steps: readonly PastedStep[], message: string, onlyThis: boolean, actions: NoticeActions, refused: readonly string[] = []): void {
+  actions.showToast(message, 'success', { label: onlyThis ? COPY.undo : COPY.undoAll, run: () => undoAll(steps, message, onlyThis, actions) },
+    // For the photo on screen alone, the notice goes with that photo and when its step is undone.
+    refused.map((line) => ({ message: line })), onlyThis ? undoableNotificationPolicy(steps[0]!.documentId, steps[0]!.command) : {
+      ...shownEverywhere(operationNotificationPolicy(null, 'success'), NOTICE_KEY), ending: { kind: 'timed', delayMs: UNDO_ALL_MS }, replaceKey: NOTICE_KEY,
+    });
+}
+
+/** Pastes into each tab as one step of that photo's own History. A photo that refuses is named, and the others go on. */
+export function pasteAdjustments(tabIds: readonly string[], items: readonly CopiedAdjustment[], layerId: string | null, actions: NoticeActions): void {
+  const { activeTabId, busy, tabs, transitioning } = useDocumentTabsStore.getState();
+  if (busy || transitioning) {
+    actions.showToast(COPY.waitForTab, 'refused');
+    return;
+  }
+  const steps: PastedStep[] = [];
+  const refused: string[] = [];
+  for (const tab of tabs.filter(({ id }) => tabIds.includes(id))) {
+    let result: PastedStep | PasteRefusal;
+    try { result = pasteInto(tab, items, layerId); } catch { result = 'changed'; }
+    if (typeof result === 'string') refused.push(`${tab.displayTitle ?? tab.title}: ${PASTE_REFUSAL_TEXT[result]}`);
+    else steps.push(result);
+  }
+  if (steps.length === 0) {
+    actions.showToast(refused.join('. '), 'refused');
+    return;
+  }
+  const onlyThis = steps.length === 1 && steps[0]!.tabId === activeTabId && refused.length === 0;
+  showPasted(steps, pastedText(items.length, steps.length, onlyThis), onlyThis, actions, refused);
+  void actions.refreshTabPictures?.(steps.map(({ tabId }) => tabId));
+}

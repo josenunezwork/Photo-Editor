@@ -482,6 +482,8 @@ tool keys, with Ask open too; press **/** or click the box to type to Ask:
 | --- | --- |
 | Cut pixels | Cmd/Ctrl+X |
 | Copy selected area (the whole image when nothing is selected) | Cmd/Ctrl+C |
+| Copy adjustments | Shift+Cmd/Ctrl+C |
+| Paste adjustments | Shift+Cmd/Ctrl+V |
 | Copy full editor report | Shift+Cmd/Ctrl+H |
 | Paste or place photo | Cmd/Ctrl+V |
 | Clear selected pixels | Delete |

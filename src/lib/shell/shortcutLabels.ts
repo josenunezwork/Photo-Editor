@@ -66,6 +66,8 @@ export const SHORTCUTS = {
   copyEditorHandoffPack: displayShortcut('Shift+Cmd+H'),
   cut: displayShortcut('Cmd+X'),
   copy: displayShortcut('Cmd+C'),
+  copyAdjustments: displayShortcut('Shift+Cmd+C'),
+  pasteAdjustments: displayShortcut('Shift+Cmd+V'),
   undo: displayShortcut('Cmd+Z'),
   redo: displayShortcut('Shift+Cmd+Z'),
   redoAlt: 'Ctrl+Y',

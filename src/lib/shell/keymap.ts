@@ -109,6 +109,8 @@ interface KeymapDialogs {
   openImageSize?: () => void;
   openCanvasSize?: () => void;
   copyEditorHandoffPack: () => void;
+  copyAdjustments?: () => void;
+  pasteAdjustments?: () => void;
 }
 
 export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
@@ -313,6 +315,14 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
           if (key === 'h') {
             dialogs.copyEditorHandoffPack();
+            event.preventDefault();
+            return;
+          }
+
+          // Handled even with nothing to paste, so the browser never pastes a picture for this chord.
+          if (key === 'c' || key === 'v') {
+            if (hasDocument && key === 'c') dialogs.copyAdjustments?.();
+            else if (hasDocument && admitEdit()) dialogs.pasteAdjustments?.();
             event.preventDefault();
             return;
           }
