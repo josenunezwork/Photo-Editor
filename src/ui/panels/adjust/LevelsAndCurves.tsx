@@ -522,6 +522,18 @@ function levelsChannelEdited(state: LevelsMap[LevelsChannel]): boolean {
   return state.lowInput !== 0 || state.gamma !== 1 || state.highInput !== 1 || state.lowOutput !== 0 || state.highOutput !== 1;
 }
 
+const GRAPH_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']);
+
+/**
+ * The keys Curves never hands to the photo behind it, which they would clear, move or commit: Delete, here a point's
+ * key, and on the graph the arrows and Enter. All others work the editor, as they do from Levels.
+ */
+function curvesKeepKey(event: KeyboardEvent<HTMLElement>): boolean {
+  const { target } = event;
+  // The surface over the photo is inside Curves for React only, and answers for its own keys.
+  if (!(target instanceof Element) || target instanceof HTMLInputElement || !event.currentTarget.contains(target)) return false;
+  return event.key === 'Delete' || event.key === 'Backspace' || (GRAPH_KEYS.has(event.key) && target.closest('.tone-graph') !== null);
+}
 
 /** Radius of the target around each curve point, in screen pixels: more than twice the point that is drawn. */
 const CURVE_HIT_RADIUS = 14;
@@ -776,11 +788,12 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
 
   return (
     // Flat: the graph is the one raised surface; the channels, presets and picker share the row above it.
-    <div className="space-y-2" data-editor-control-shortcuts="true" onKeyDownCapture={event => {
+    <div className="space-y-2" onKeyDown={event => { if (curvesKeepKey(event)) event.preventDefault(); }} onKeyDownCapture={event => {
       if (event.key === 'Escape') { grab.current = null; setHold(null); }
       if (!(event.target instanceof Element && event.target.closest('[data-curve-photo-picker]'))) editing.editorKeyDown(event);
     }}>
-      <div className="space-y-2" data-tone-primary="curves">
+      {/* The black point and its ring reach below the graph: bringing Curves into view shows them whole. */}
+      <div className="-mb-2.5 space-y-2 pb-2.5" data-tone-primary="curves">
       <div className="flex items-center gap-1" data-curve-controls-row="true">
         <ToneChannelPicker combined={CURVE_EDIT_COPY.rgb} edited={entry => !isIdentityCurve(normalizedPoints(curves[entry]))} label={CURVE_EDIT_COPY.channel}
           onChange={next => { editing.changeChannel(next); }} value={channel} />

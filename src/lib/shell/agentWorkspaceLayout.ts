@@ -4,8 +4,7 @@
  *
  * **It is deliberately independent of `experienceMode`** — opening the agent
  * never rewrites the Essentials/Pro switch, and closing it restores exactly the
- * dock the person had before. The contract is
- * `.codex/imp30-agent-ux-foundation.md`.
+ * dock the person had before.
  *
  * The module is intentionally free of any `src/ui/automation` import. AppShell
  * and MenuBar are on the eager boot path, so anything they can reach statically
@@ -17,8 +16,7 @@
 import { create } from 'zustand';
 
 /**
- * Column sizing: a 380 px floor, a 460 px default and a 640 px ceiling, fixed by
- * `.codex/imp30-agent-ux-foundation.md`.
+ * Column sizing: a 380 px floor, a 460 px default and a 640 px ceiling.
  */
 export const AGENT_WORKSPACE_MIN_WIDTH = 380;
 export const AGENT_WORKSPACE_DEFAULT_WIDTH = 460;
@@ -46,8 +44,9 @@ export const AGENT_WORKSPACE_NARROW_MAX_WIDTH = 899;
  * This answers column-versus-sheet only. The chrome's own compaction is a
  * separate and higher threshold (`ASK_SHORT_CHROME_MAX_HEIGHT` in
  * `AskWorkspaceFrame.tsx`), because between the two the column is kept while
- * the uncompacted header does not fit it. Measurements and the band:
- * `.codex/cp1-ask-experience.md` § 3 (the R72 and R94 amendments).
+ * the uncompacted header does not fit it. Measured at 1440 px wide: the
+ * compacted header needs 167 px and gets 132 at a height of 500 px; the
+ * uncompacted one needs 248 px, which it has from a height of 775 px.
  */
 export const AGENT_WORKSPACE_SHORT_MAX_HEIGHT = 640;
 

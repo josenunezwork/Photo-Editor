@@ -1,7 +1,7 @@
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import type { SelectionEditCoverage } from './coverage';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
-import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
+import { NEWER_KERNELS, PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterBandRequest,
   WholeLayerFilterBandSuccess,
@@ -106,14 +106,12 @@ function matchWindowHalo(params: Readonly<Record<string, boolean | number | stri
 }
 
 /**
- * True when a `denoiseImage` request should run the full-size photo-noise kernel rather than the
- * saved-recipe capped kernel. A saved recipe carries `savedKernel` (see `savedDefaults` in
- * `wholeLayerFilterParams.ts`) and keeps the kernel it was saved with.
+ * The worker's name for the kernel this request should run. A saved recipe carries `savedKernel` (see `savedDefaults`
+ * in `wholeLayerFilterParams.ts`) and keeps the kernel it was saved with.
  */
-function needsPhotoNoiseKernel(input: WholeLayerFilterWorkerRunInput): boolean {
-  return input.method === 'denoiseImage'
-    && input.params.savedKernel === undefined
-    && input.pixels.byteLength === input.width * input.height * 4;
+function workerMethod(input: WholeLayerFilterWorkerRunInput): string {
+  const newer = input.params.savedKernel === undefined && input.pixels.byteLength === input.width * input.height * 4;
+  return (newer ? NEWER_KERNELS[input.method] : undefined) ?? input.method;
 }
 
 function isValidCoverageForSize(
@@ -528,15 +526,14 @@ export class WholeLayerFilterWorkerHost {
     const refusal = this.#checkAdmission(request.identity, signal);
     if (refusal) return Promise.resolve(refusal);
 
-    const usesPhotoNoise = needsPhotoNoiseKernel(request);
-    const input = usesPhotoNoise ? { ...request, method: PHOTO_NOISE_METHOD } : request;
+    const input = { ...request, method: workerMethod(request) };
     const bandPlan = this.#planBandDispatch(input);
     if (bandPlan) {
       return this.#admitAndPostBands(
         input,
         bandPlan,
         activeCoverage,
-        usesPhotoNoise && typeof input.params.noise !== 'string',
+        input.method === PHOTO_NOISE_METHOD && typeof input.params.noise !== 'string',
         signal,
       );
     }

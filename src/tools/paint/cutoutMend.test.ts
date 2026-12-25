@@ -49,3 +49,47 @@ describe('a mending stroke that follows edges', () => {
     expect([at(mend, 20), at(mend, 36), at(mend, 52), at(mend, 80)]).toEqual([0, 0, 0, 1]);
   });
 });
+
+const area = (x0: number, x1: number, y0: number, y1: number) => Uint8Array.from({ length: SIDE * SIDE }, (_, i) => (i % SIDE >= x0 && i % SIDE < x1 && i >= y0 * SIDE && i < y1 * SIDE ? 255 : 0));
+
+describe('a click on a thing that was found well', () => {
+  const jar = area(20, 60, 20, 80), lid = area(70, 80, 20, 80);
+  const mendJar = () => new CutoutMend(SIDE, SIDE, createSelectionFromNormalizedMask(SIDE, SIDE, Float32Array.from(jar, (value, i) => Number(value + lid[i]! > 0))));
+
+  it('leaves it its inside and its edge where the look at the click missed them', () => {
+    const wax = area(28, 52, 26, 40), seen = area(22, 60, 20, 80).map((value, i) => (wax[i] ? 0 : value)), mend = mendJar();
+    mend.clickThing(40, 60, { thing: seen, larger: null });
+    expect([at(mend, 40, 30), at(mend, 21), at(mend, 75), mend.nextClick]).toEqual([1, 1, 0, 'drop']);
+  });
+
+  it('adds nothing of a neighbor to it before the next click', () => {
+    const bits = area(60, 70, 40, 80), mend = mendJar();
+    mend.clickThing(40, 60, { thing: jar.map((value, i) => Math.max(value, bits[i]!)), larger: null });
+    expect([at(mend, 40), at(mend, 65), mend.nextClick]).toEqual([1, 0, 'more']);
+    mend.clickAgain(40, 60);
+    expect([at(mend, 40), at(mend, 65), mend.nextClick]).toEqual([1, 1, 'drop']);
+  });
+});
+
+describe('clicks on a thing found together with what it stands on', () => {
+  it('take the thing alone, then with the rest, then neither, and a neighbor beside it', () => {
+    const mug = area(20, 40, 20, 60), spoon = area(60, 70, 20, 60), board = area(10, 80, 60, 80);
+    const found = Float32Array.from(mug, (value, i) => Number(value + spoon[i]! + board[i]! > 0));
+    const mend = new CutoutMend(SIDE, SIDE, createSelectionFromNormalizedMask(SIDE, SIDE, found));
+    // The board joins the two.
+    const kept = () => [at(mend, 30, 40), at(mend, 65, 40), at(mend, 50, 70)];
+
+    expect(mend.clickAgain(30, 40)).toBe(false);
+    mend.clickThing(30, 40, { thing: mug, larger: null });
+    expect([kept(), mend.nextClick]).toEqual([[1, 0, 0], 'more']);
+    expect(mend.clickAgain(30, 40)).toBe(true);
+    expect([kept(), mend.nextClick]).toEqual([[1, 1, 1], 'drop']);
+    mend.clickAgain(30, 40);
+    expect([kept(), mend.nextClick]).toEqual([[0, 0, 0], null]);
+
+    mend.undo();
+    mend.undo();
+    mend.clickThing(65, 40, { thing: spoon, larger: null });
+    expect(kept()).toEqual([1, 1, 0]);
+  });
+});

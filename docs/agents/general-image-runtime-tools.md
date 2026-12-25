@@ -25,8 +25,7 @@ requires a revised plan within existing permission, not automatic permission exp
 ## Configure an exact optional image
 
 Keep the default runtime tag unchanged. The
-[matting runtime notes](../../runtime/general-image-worker/README.matting.md) and
-[bounded toolkit contract](../../.codex/gia-bounded-image-toolkit.md) define helper
+[matting runtime notes](../../runtime/general-image-worker/README.matting.md) define helper
 contracts and recorded installation evidence. A new image or architecture needs
 its own actual execution evidence under the existing 30-second, 512-MiB,
 networkless, read-only, non-root limits before being advertised as qualified.
@@ -98,8 +97,7 @@ Prior reviews recorded a useful Office alpha/foreground diagnostic with plausibl
 color decontamination, but no repaired scene. They also recorded a failed
 ORIGINAL-detail image-service attempt despite exact protected-pixel checks.
 `createExperimentalGeminiOriginalDetailImageService` remains an opt-in Node
-experiment with one explicitly reviewed native detail and a 1K carrier; see its
-[contract](../../.codex/gia-experimental-original-detail-image.md). Neither recorded
+experiment with one explicitly reviewed native detail and a 1K carrier. Neither recorded
 outcome proves superiority or general scene quality.
 
 The reboot recovery found the original temporary experiment directories unavailable.

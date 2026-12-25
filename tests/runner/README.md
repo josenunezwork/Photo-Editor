@@ -41,8 +41,7 @@ The TSP5 qualification record selected six source workers and three browser fork
 Darwin runtime. Its matched source-worker trials at 4/6/8 took 208.26/190.70/176.06 seconds; six
 was the smallest count whose next measured step saved under 15 seconds (14.64 seconds). Those
 historical trials retained 1,337 files, 16,824 passed cases, and 33 unchanged skips. The browser
-fork count passed three independent complete-cohort repeats. Detailed CPU, memory, matched
-controls, and final acceptance receipts are in `.codex/tsp5-source-worker-scaling-and-browser-hardware.md`.
+fork count passed three independent complete-cohort repeats.
 These measurements do not qualify a new runtime, lockfile, or current corpus automatically.
 
 The alternate configuration requires its explicit `--file-parallelism` option and refuses unsupported runtimes, dependency locks, launch options and worker overrides. It also refuses the three source-pin regeneration modes. Use the canonical serial command on an unqualified platform. Filters, output reporters and coverage options remain available; arbitrary concurrency overrides do not.
@@ -72,15 +71,14 @@ The matched original-corpus experiment on Node 26.3.0 saved 100.44 seconds: 265.
 
 ## Exact JPEG lock execution exception
 
-The general zero-error/floor qualification rule above remains the default. The
-prospective [exact-lock specification](../../.codex/gia-jpeg-runner-qualification.md)
-authorizes a named exception only for lock SHA
+The general zero-error/floor qualification rule above remains the default. One
+named exception exists, only for lock SHA
 `079733b20261b4ae4915ef13b60af9a2c7a9f5ecc09ae70dc788430c7196727a`, whose sole
 addition is pinned pure-JavaScript `jpeg-js@0.4.4`. Matching clean-main Node24
 runs reproduce the existing non-automation UI branch-floor breach in both
-runner layouts. The proposal includes raw-report/source hashes.
+runner layouts.
 
-Execution/isolation qualification may be promoted only after the specification's
+Execution/isolation qualification may be promoted only after the
 complete Darwin Node24/26 fixture, discovery, ordinary and coverage-execution
 matrix and matching baseline comparisons. An unaccepted candidate fingerprint
 may be used only in an isolated qualification checkout. Coverage acceptance stays

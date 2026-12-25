@@ -31,21 +31,22 @@ function StartProjectCard({ project, onFocus, tabIndex }: { project: LibraryProj
   const shown = covers.length >= 3 ? covers.slice(0, 3) : covers.slice(0, 1);
   // The time stands alone: with "Edited" or "Opened" before it, a third of Start's column cuts it short.
   const meta = `${projectItemCount(project.documents.length, projectContainsOnlyPhotos(project.documents))} · ${formatRecentRelativeTime(lastTouched(project))}`;
+  // Three rows of the grid (cover, name, dates), as a card on Projects: a name of two lines keeps the dates beside it level.
   return (
-    <div className="group min-w-0" role="listitem">
+    <div className="group row-span-3 grid min-w-0 grid-cols-1 grid-rows-subgrid gap-y-0" role="listitem">
       <Tooltip content={project.name} side="top">
         <button aria-describedby={metaId} aria-label={RECENT_WORK_COPY.openProjectLabel(project.name)}
-          className="focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left"
+          className="focus-ring focus-visible:!outline-offset-2 row-span-3 grid w-full grid-cols-1 grid-rows-subgrid rounded-floating text-left"
           data-hub-card="" data-start-project={project.id} onFocus={onFocus} tabIndex={tabIndex} onClick={() => openProjectHub({ section: 'projects', projectId: project.id })} type="button">
           <span className={`${HUB_CARD_COVER} grid aspect-[4/3] gap-0.5 ${shown.length === 3 ? 'grid-cols-[2fr_1fr] grid-rows-2' : ''}`}>
             {shown.length === 0 ? <span className="grid place-items-center text-muted"><FolderOpen aria-hidden="true" className="h-8 w-8" /></span>
               : shown.map((photo, index) => <CoverPhoto className={shown.length === 3 && index === 0 ? 'row-span-2' : ''} key={photo.id} photo={photo} />)}
           </span>
-          <span className="flex w-full min-w-0 flex-col gap-0.5 px-1 pb-1 pt-2.5">
-            <span className="min-w-0 truncate text-[13px] font-medium text-primary">{project.name}</span>
-            <span className="numeric min-w-0 truncate text-[11px] text-secondary" id={metaId}>
-              {meta}
-            </span>
+          <span className="px-1 pt-2.5">
+            <span className="line-clamp-2 break-words text-[13px] font-medium leading-[18px] text-primary">{project.name}</span>
+          </span>
+          <span className="numeric min-w-0 truncate px-1 pb-1 pt-0.5 text-[11px] text-secondary" id={metaId}>
+            {meta}
           </span>
         </button>
       </Tooltip>

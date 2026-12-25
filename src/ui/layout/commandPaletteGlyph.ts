@@ -3,7 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import * as g from '@/ui/icons/glyphs';
 import { COMMAND_GLYPHS } from '@/ui/icons/glyphs/commandGlyphs';
 import { QUICK_ADJUSTMENT_GLYPHS } from '@/ui/icons/glyphs/extra-slim-adjust';
-import { FillCanvas, StampVisible } from '@/ui/icons/glyphs/extra-slim-layers';
+import { FillCanvas, SmartObject, StampVisible } from '@/ui/icons/glyphs/extra-slim-layers';
 import { Blur } from '@/ui/icons/glyphs/extra-slim-options';
 import { TransformBox } from '@/ui/icons/toolIcons';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
@@ -37,6 +37,7 @@ const SEARCH_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.file.quick-export-png': g.Export,
   'editor.file.copy-to-clipboard': g.Copy,
   'editor.layer.stamp-visible': StampVisible,
+  'editor.layer.convert-to-smart-object': SmartObject,
   'editor.view.zoom-in': toolIcons.zoom,
   'editor.view.zoom-out': toolIcons.zoom,
   'human:inspector:looks': g.Look,

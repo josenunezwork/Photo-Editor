@@ -59,5 +59,5 @@ preview pixels with kept pixels. Native captures retain actual SHA-256 source id
 operations hash for a native-pixel digest. Provider transport limits, budgets, recipients and model proposal ranges
 are unchanged.
 
-Verification and measured limits are recorded in the [implementation report](../../experiments/bigphoto/report.md). Procedural fixtures alone
+Verification and measured limits are recorded in the implementation report (`experiments/bigphoto/report.md`). Procedural fixtures alone
 do not qualify photographic or natural-hair quality.

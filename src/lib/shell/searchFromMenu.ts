@@ -26,8 +26,13 @@ export function leaveMenuForSearch(event: Pick<KeyboardEvent, 'target'>): boolea
   const surface = event.target.closest('[role="menu"][data-state="open"], [role="listbox"][data-state="open"]');
   if (!surface) return false;
   keepWordsForSearch(surface.querySelector<HTMLElement>('[data-menu-filter]')?.dataset.menuFilter ?? '');
-  event.target.dispatchEvent(new KeyboardEvent('keydown', { cancelable: true, code: LEAVE_FOR_SEARCH_CODE, key: 'Escape' }));
+  closeMenuAt(event.target);
   return true;
+}
+
+/** The Escape described above, sent to a row of the menu or list to close. */
+export function closeMenuAt(row: Element): void {
+  row.dispatchEvent(new KeyboardEvent('keydown', { cancelable: true, code: LEAVE_FOR_SEARCH_CODE, key: 'Escape' }));
 }
 
 export function leavesMenuForSearch(event: object): boolean {

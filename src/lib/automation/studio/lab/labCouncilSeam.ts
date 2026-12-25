@@ -11,7 +11,7 @@
  *
  * Swapping in a cassette-backed source changes nothing downstream, and needs
  * one re-baseline with a written reason plus dropping the scorecard header's
- * "council is not in this loop" line. See `.codex/dt8-quality-lab.md`.
+ * "council is not in this loop" line.
  */
 import { buildDesignLabCorpusV1, type LabBoardV1 } from './labCorpus';
 

@@ -32,6 +32,18 @@ const ALMOST_ALL = 0.95;
 const ALMOST_NOTHING = 0.005;
 /** A part smaller than this share of the largest one is a speck, not a second thing to choose. */
 const SPECK = 0.005;
+/**
+ * A clicked thing with its inside is all that was found there when it covers this share of it: a click may miss a strip
+ * of the thing's own edge, while a box behind it or a plate under it is more than that.
+ */
+const SAME_THING = 0.9;
+/** What was found there is a mere piece of the clicked thing below this share of it. Above, the click took in too much. */
+const MOST_OF_THING = 0.5;
+/**
+ * The share of a piece that must have the thing on three sides of it to belong to it, a rim or the wax in a jar (0.44 and
+ * more; a box behind it, a plate or its shade 0.3 and less), and how far the seam between the two is filled, in pixels.
+ */
+const INSIDE = 0.4, SEAM = 4;
 /** A side of the photo is touched once this much of it is kept; a stray pixel there says nothing. */
 const TOUCHED_SIDE = 0.01;
 /** How near a side counts as touching it: the finder often stops a few pixels short of the end of the photo. */
@@ -103,6 +115,40 @@ function areaAround(plane: Float32Array, width: number, height: number, x: numbe
 }
 
 /**
+ * `thing` with what it holds of the part found there: the wax in a jar or the coffee in a mug may look like something
+ * else to a click, but was found with it and lies inside it. A plate under it or a box behind it does not.
+ */
+function withItsInside(thing: Uint8Array, plane: Float32Array, { marks, rect: { h, w, x, y } }: ReturnType<typeof areaAround>, width: number): Uint8Array {
+  const rest = new Uint8Array(w * h), sides = new Uint8Array(w * h), place = (at: number) => (y + Math.floor(at / w)) * width + x + at % w;
+  for (let at = 0; at < rest.length; at += 1) { const index = place(at); if (marks[index] && thing[index]! < 128) rest[at] = 1; }
+  // How many of the four ways from a pixel lead to the thing.
+  for (const [lines, length, line, step] of [[h, w, w, 1], [w, h, 1, w]] as const) {
+    for (let k = 0; k < lines; k += 1) for (const way of [step, -step]) {
+      let met = false;
+      for (let n = 0, at = k * line + (way > 0 ? 0 : (length - 1) * step); n < length; n += 1, at += way) {
+        if (rest[at]) sides[at] = sides[at]! + Number(met); else if (thing[place(at)]! >= 128) met = true;
+      }
+    }
+  }
+  const { components, labels } = labelComponents(rest, w, h, 4), held = new Uint32Array(components.length + 1);
+  for (let at = 0; at < rest.length; at += 1) if (sides[at]! >= 3) held[labels[at]!]! += 1;
+  const inside = components.map(({ id, pixels }) => held[id]! >= pixels * INSIDE);
+  if (!inside.includes(true)) return thing;
+  const out = thing.slice(), take = (index: number) => { if (marks[index]) out[index] = Math.max(out[index]!, Math.round(plane[index]! * 255)); };
+  for (let at = 0; at < rest.length; at += 1) {
+    if (!labels[at] || !inside[labels[at]! - 1]) continue;
+    take(place(at));
+    const column = at % w, row = Math.floor(at / w);
+    // Its last pixels and those of the thing are soft, which would leave a line between the two.
+    if (column > 0 && !rest[at - 1]) for (let k = 1; k <= Math.min(SEAM, column); k += 1) take(place(at - k));
+    if (column < w - 1 && !rest[at + 1]) for (let k = 1; k <= Math.min(SEAM, w - 1 - column); k += 1) take(place(at + k));
+    if (row > 0 && !rest[at - w]) for (let k = 1; k <= Math.min(SEAM, row); k += 1) take(place(at - k * w));
+    if (row < h - 1 && !rest[at + w]) for (let k = 1; k <= Math.min(SEAM, h - 1 - row); k += 1) take(place(at + k * w));
+  }
+  return out;
+}
+
+/**
  * A cut-out while a person mends it: how much of each pixel is kept, with its own steps for Undo. It belongs to the
  * open panel and never touches the document; `toSelection` hands the result to the one command that keeps it.
  */
@@ -116,6 +162,8 @@ export class CutoutMend {
   /** The stroke in progress that follows edges, for the last look on release. */
   private traced: { readonly stroke: BrushStroke; readonly keeps: boolean; readonly guide: MendGuide; readonly rect: StrokeDirtyRect } | null = null;
   private nextStep = 1;
+  /** The thing clicked last, what comes along with the next click on it, and the state that click left. */
+  private clicked: { readonly mark: number; readonly thing: Uint8Array; readonly more: Uint8Array | null } | null = null;
   /** The state the oldest step still held began from. */
   private floor = 0;
   private version = 0;
@@ -370,6 +418,61 @@ export class CutoutMend {
     if (!found || found.data[at]! <= 0) return false;
     const { marks, rect } = areaAround(found.data, this.width, this.height, column, row);
     this.rewrite(rect, (index, value) => (marks[index] ? Math.max(value, found.data[index]!) : value));
+    return true;
+  }
+
+  /**
+   * A click where `thing` stands by itself in the photo, 0 to 255 as everything here is given from outside. It is taken
+   * without what it stands on, which comes along with the next click on it; one more drops it (`clickAgain`). A part that
+   * was found as this very thing, or as most of it, stays as it was found and is kept or dropped as `click` does.
+   */
+  clickThing(x: number, y: number, { thing: seen, larger }: { readonly thing: Uint8Array; readonly larger: Uint8Array | null }): void {
+    const column = Math.floor(x), row = Math.floor(y), at = row * this.width + column;
+    if (seen.length !== this.data.length || column < 0 || row < 0 || column >= this.width || row >= this.height) return;
+    const kept = this.data[at]! >= 0.5, plane = kept ? this.data : this.found && this.found.data[at]! > 0 ? this.found.data : null;
+    const around = plane && areaAround(plane, this.width, this.height, column, row), round = around?.marks;
+    const thing = plane && around ? withItsInside(seen, plane, around, this.width) : seen;
+    let part = 0, own = 0, both = 0;
+    for (let index = 0; index < thing.length; index += 1) {
+      const on = thing[index]! >= 128, there = round?.[index] === 1 && plane![index]! >= 0.5;
+      if (on) own += 1;
+      if (there) part += 1;
+      if (on && there) both += 1;
+    }
+    const covered = both >= part * SAME_THING;
+    let more = larger;
+    if (covered && part >= own * MOST_OF_THING) {
+      this.click(x, y);
+      more = both >= own * SAME_THING ? null : thing;
+    } else {
+      if (plane && round && !covered) {
+        more = new Uint8Array(thing.length);
+        for (let index = 0; index < more.length; index += 1) if (round[index]) more[index] = Math.round(plane[index]! * 255);
+      }
+      // The first click keeps the clicked thing alone, as `click` does.
+      const alone = kept && this.mark === 0;
+      this.rewrite(this.whole, (index, value) => {
+        const wanted = Math.fround(thing[index]! / 255);
+        return alone || (kept && round![index]) ? wanted : Math.max(value, wanted);
+      });
+    }
+    this.clicked = this.data[at]! >= 0.5 ? { mark: this.mark, thing, more } : null;
+  }
+
+  /** What one more click on the thing clicked last does, or null when something else was done since. */
+  get nextClick(): 'more' | 'drop' | null { return this.clicked?.mark === this.mark ? (this.clicked.more ? 'more' : 'drop') : null; }
+
+  /** One more click on the thing clicked last: what it stands on comes along, and then it goes. False for a click anywhere else on the photo. */
+  clickAgain(x: number, y: number): boolean {
+    const column = Math.floor(x), row = Math.floor(y), at = row * this.width + column;
+    if (column < 0 || row < 0 || column >= this.width || row >= this.height) return true;
+    const { clicked, nextClick } = this;
+    if (!clicked || !nextClick || clicked.thing[at]! < 128 || this.data[at]! < 0.5) return false;
+    const { more, thing } = clicked;
+    if (more) this.rewrite(this.whole, (index, value) => Math.max(value, Math.fround(more[index]! / 255)));
+    // What came along may hold nothing new.
+    if (!more || this.mark === clicked.mark) return this.click(x, y);
+    this.clicked = { mark: this.mark, thing, more: null };
     return true;
   }
 

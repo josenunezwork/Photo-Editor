@@ -426,7 +426,8 @@ export function MenuBar() {
   const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
   const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
   const projectSteps = useProjectSteps(projectUndoMenu?.projectId ?? null, projectUndoMenu?.createdAt ?? null);
-  const projectUndoName = projectSteps.undo && projectChangeName(projectSteps.undo);
+  const projectUndoLabel = projectSteps.undo && (projectSteps.undo.field === 'removal' ? 'Can’t Undo ' : 'Undo ') + projectChangeName(projectSteps.undo);
+  const projectUndoStuck = projectSteps.undo === null || projectSteps.stuck;
   const projectRedoName = projectSteps.redo && projectChangeName(projectSteps.redo);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
@@ -1810,8 +1811,8 @@ export function MenuBar() {
           // The open project page's Undo and Redo, built only while it shows. `menuOnly`: the palette and agents keep the
           // document's own Undo under its command id, and these rows never stand in for it.
           ...(hubOpen && projectUndoMenu ? [
-            { label: projectUndoName ? 'Undo ' + projectUndoName : 'Undo', commandTitle: 'Undo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.undo,
-              disabled: projectUndoMenu.busy || !projectUndoName, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToUndoInProject, onSelect: projectUndoMenu.undo },
+            { label: projectUndoLabel ?? 'Undo', commandTitle: 'Undo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.undo,
+              disabled: projectUndoMenu.busy || projectUndoStuck, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToUndoInProject, onSelect: projectUndoMenu.undo },
             { label: projectRedoName ? 'Redo ' + projectRedoName : 'Redo', commandTitle: 'Redo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.redo,
               disabled: projectUndoMenu.busy || !projectRedoName, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToRedoInProject, onSelect: projectUndoMenu.redo },
           ] satisfies DropdownItem[] : []),
@@ -2148,7 +2149,7 @@ export function MenuBar() {
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanels, togglePerfHud, togglePixelGrid,
     toggleRulers, twoUpOpen, twoUpPossible, undoLabel, undoNewest, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
-    hubOpen, hubFileCommands, projectUndoMenu, projectUndoName, projectRedoName,
+    hubOpen, hubFileCommands, projectUndoMenu, projectUndoLabel, projectUndoStuck, projectRedoName,
   ]);
 
   // Use the same Hub menu allowlist for rendering and command availability so

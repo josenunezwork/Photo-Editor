@@ -1,3 +1,4 @@
+import { areaCoverageGLSL } from './areaCoverage';
 import { premultipliedMixGLSL } from '@/engine/shaders/common';
 
 export const copyFragmentShader = [
@@ -10,8 +11,7 @@ export const copyFragmentShader = [
   'void main() { outColor = texture(uSource, vUv); }',
 ].join('\n');
 
-// Keeps an adjustment inside its own area. `uAreaMap` goes from the unit square over the effect's pixels (top-left
-// origin) to the area texture's pixels, whose first row is the area's top row.
+// Keeps an adjustment inside its own area.
 export const selectionClipFragmentShader = [
   '#version 300 es',
   'precision highp float;',
@@ -19,18 +19,9 @@ export const selectionClipFragmentShader = [
   'in vec2 vUv;',
   'uniform sampler2D uOriginal;',
   'uniform sampler2D uAdjusted;',
-  'uniform sampler2D uArea;',
-  'uniform vec2 uAreaSize;',
-  'uniform mat3 uAreaMap;',
   'out vec4 outColor;',
   premultipliedMixGLSL,
-  'float areaCoverage() {',
-  '  vec3 h = uAreaMap * vec3(vUv.x, 1.0 - vUv.y, 1.0);',
-  '  if (h.z <= 1e-6) return 0.0;',
-  '  vec2 px = h.xy / h.z;',
-  '  if (px.x < 0.0 || px.y < 0.0 || px.x >= uAreaSize.x || px.y >= uAreaSize.y) return 0.0;',
-  '  return texture(uArea, px / uAreaSize).r;',
-  '}',
+  areaCoverageGLSL,
   'void main() {',
   '  vec4 original = texture(uOriginal, vUv);',
   '  vec4 adjusted = texture(uAdjusted, vUv);',

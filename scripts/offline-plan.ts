@@ -177,6 +177,9 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/upscale.worker.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
   // Not in the background with the rest of its root: 275 kB that only people who shoot RAW ever need.
   'heic-lazy/raw_decoder.wasm': onlineOnce('opening camera RAW photos'),
+  // Nor these: 134 kB that only a browser whose canvas cannot write WebP needs. Every other browser never asks for them.
+  'heic-lazy/export-webp.js': onlineOnce('saving WebP below 100% quality in Safari'),
+  'heic-lazy/webp_enc_simd.wasm': onlineOnce('saving WebP below 100% quality in Safari'),
   'performance-lazy/*': onlineOnce('the performance diagnostics panel'),
   // The desktop shell loads from its own package and registers no service worker.
   'desktop-host-lazy/*': onlineOnce('nothing: only the desktop app uses it'),

@@ -29,6 +29,8 @@ export const saveIsWaiting = (): boolean => waiting !== null;
 
 interface SavePorts {
   readonly save: () => Promise<boolean>;
+  /** Applies words still being typed on the photo, as a click away does. */
+  readonly applyOpenText: () => void;
   readonly canvasIsAtWork: () => boolean;
   /** The opened file this Save will write to; none for a photo of a project. */
   readonly fileToWrite: () => FileSystemFileHandle | undefined;
@@ -58,10 +60,11 @@ async function workEnded(isAtWork: () => boolean): Promise<void> {
  * Save asked for while the photo is still being changed: a stroke with the pointer down, a filter, a fill, a resize or a
  * placed photo at work, or the photo itself on its way to the front. It runs by itself once that has ended, with the
  * result in it, and the status bar says Saving until then. Asking again meanwhile is the same Save. An edit that waits
- * for the person, such as words being typed, is not work: `save` says what is in its way.
+ * for the person, such as an open crop, is not work: `save` says what is in its way.
  */
 export function saveAfterWork(readPorts: () => SavePorts): Promise<boolean> {
   if (waiting) return waiting;
+  readPorts().applyOpenText();
   const isAtWork = () => readPorts().canvasIsAtWork() || edits.size > 0 || useDocumentTabsStore.getState().arrivingTabId !== null;
   if (!hasLiveRasterGesture() && !isAtWork()) return readPorts().save();
   const photo = photoInFront();

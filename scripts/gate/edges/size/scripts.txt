@@ -1,4 +1,3 @@
-2031 scripts/list-source-pins.ts
 2388 scripts/check-ui-contract.ts
 3158 scripts/local-ai-companion-plugin.ts
 4748 scripts/check-bundle-budget.ts

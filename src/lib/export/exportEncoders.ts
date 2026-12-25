@@ -194,6 +194,22 @@ let mozjpegEncoder = null as MozjpegEncoderFn | null;
 /** Called once by `mozjpegRegister.ts`; passing null restores the standard-encoder-only path. */
 export function setMozjpegEncoder(encoder: MozjpegEncoderFn | null): void { mozjpegEncoder = encoder; }
 
+type WebpEncoderFn = (data: Uint8Array | Uint8ClampedArray, width: number, height: number, quality: number) => Promise<Uint8Array>;
+let webpEncoder = null as WebpEncoderFn | null;
+/** Called once by the export worker, whose own import of `webpEncode.ts` waits until this is first used; null leaves WebP to the canvas alone. */
+export function setWebpEncoder(encoder: WebpEncoderFn | null): void { webpEncoder = encoder; }
+
+let canvasWebp = null as Promise<boolean> | null;
+/**
+ * False in Safari, whose canvas hands back a PNG when asked for a WebP. One pixel is asked once, so that a large photo is
+ * not first written as a PNG for nothing. Without an encoder of its own to turn to, a caller just tries the canvas.
+ */
+function canvasWritesWebp(): Promise<boolean> {
+  if (!webpEncoder) return Promise.resolve(true);
+  return canvasWebp ??= encodeBrowserRaster({ width: 1, height: 1, data: new Uint8Array([0, 0, 0, 255]) }, 'image/webp', 0.8, false)
+    .then((blob) => blobMatchesExportFormat(blob, 'webp'), () => false);
+}
+
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
   options = resolveExportOptions(pixels, options);
   const dimensions = exportOutputDimensions(pixels.width, pixels.height, options);
@@ -320,6 +336,9 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     }
   } else if (options.format === 'webp' && quality === 1) {
     encoded = await encodeFullQualityWebp(raster, alpha);
+  } else if (options.format === 'webp' && quality !== undefined && webpEncoder && !await canvasWritesWebp()) {
+    assertWebpSize(raster);
+    encoded = new Blob([await webpEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100)) as BlobPart], { type: mimeType });
   } else {
     encoded = await encodeBrowserRaster(raster, mimeType, quality, alpha);
     // A canvas that cannot write the format silently hands back PNG; never ship those bytes under this name.
@@ -363,13 +382,17 @@ async function encodeFullQualityWebp(pixels: PixelBuffer, alpha: boolean): Promi
       break;
     }
   }
-  if (!hasAlpha) {
+  if (!hasAlpha && await canvasWritesWebp()) {
     // Native encoders can be smaller on photos, but canvas quality 1 does not require VP8L.
     const browser = await encodeBrowserRaster(pixels, mimeType, 1, alpha).catch(() => null);
     if (browser && await hasLosslessWebpFrame(browser, pixels.width, pixels.height)) return browser;
   }
   const { encodeWebpLossless } = await import('./webpLossless');
   return new Blob([encodeWebpLossless(pixels)], { type: mimeType });
+}
+
+function assertWebpSize({ width, height }: PixelBuffer): void {
+  if (Math.max(width, height) > MAX_WEBP_DIMENSION) throw new Error(EXPORT_DELIVERY_COPY.webpTooLarge);
 }
 
 async function encodeBrowserRaster(
@@ -379,7 +402,7 @@ async function encodeBrowserRaster(
   alpha: boolean,
 ): Promise<Blob> {
   // The browser would write a cropped picture and report success.
-  if (mimeType === 'image/webp' && Math.max(width, height) > MAX_WEBP_DIMENSION) throw new Error(EXPORT_DELIVERY_COPY.webpTooLarge);
+  if (mimeType === 'image/webp') assertWebpSize({ data, width, height });
   // putImageData consumes the bytes synchronously. A clamped view of an ordinary
   // buffer preserves the same RGBA bytes without allocating another full raster.
   const imageBytes = data.buffer instanceof ArrayBuffer

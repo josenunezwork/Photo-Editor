@@ -139,7 +139,7 @@ it('a Save asked for during a stroke waits for its end, takes nothing back and s
   const save = vi.fn(async () => true);
   const unregister = registerLiveRasterGesture(rollBack, () => live);
   try {
-    const ports = { canvasIsAtWork: () => false, fileToWrite: () => undefined, save, say: vi.fn(), showSaving: vi.fn() };
+    const ports = { applyOpenText: () => undefined, canvasIsAtWork: () => false, fileToWrite: () => undefined, save, say: vi.fn(), showSaving: vi.fn() };
     const asked = [saveAfterWork(() => ports), saveAfterWork(() => ports)];
     await vi.advanceTimersByTimeAsync(60_000);
     expect(save).not.toHaveBeenCalled();
@@ -159,7 +159,7 @@ it('a Save asked for while an edit is worked out waits for it and holds its resu
   const photo = createBlankDocument(16, 8, 'Photo');
   useEditorStore.getState().setDocument(photo);
   const saved: Array<number | undefined> = [];
-  const ports = { canvasIsAtWork: () => false, fileToWrite: () => undefined, say: vi.fn(), showSaving: vi.fn(),
+  const ports = { applyOpenText: () => undefined, canvasIsAtWork: () => false, fileToWrite: () => undefined, say: vi.fn(), showSaving: vi.fn(),
     save: async () => { saved.push(useEditorStore.getState().document?.layers.length); return true; } };
   try {
     const layers = photo.layers.length;

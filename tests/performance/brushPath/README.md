@@ -75,9 +75,7 @@ bytes and redo the committed bytes. Reference comparison also checks every
 intermediate checkpoint, including constant-opacity overlap and the smoothing
 tail. A narrowed history footprint must make this guard fail.
 
-The root report and `.codex/gr1-grade-to-a.md` Lane H record measured results,
-source-mutation failures, restoration hashes, and the scope decision. Raw
-samples, command logs, and mutation receipts stay in `BRUSH_PROFILE_OUTPUT`.
+Raw samples, command logs, and mutation receipts stay in `BRUSH_PROFILE_OUTPUT`.
 Timing has no machine-dependent CI threshold. The semantic comparison is a
 hard assertion and exits nonzero on a mismatch.
 

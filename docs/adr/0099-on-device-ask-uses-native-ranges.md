@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-11-13 under the owner's direction for round MAGIC1 ([the photo answers](../../.codex/magic1-20261113-the-photo-answers.md))
+Accepted 2026-11-13 under the owner's direction for round MAGIC1 (the photo answers (`.codex/magic1-20261113-the-photo-answers.md`))
 to make Ask the best-feeling AI editor. The number was assigned by the round's orchestrator with the decision; the
 lane that implemented it (MAGIC1 L3) records it. It **amends [0082](0082-creative-partner-operations-and-regions.md)'s
 sentence** "CP may propose only the discriminated seven-operation grammar and numeric bounds in CP0/CP2" for one
@@ -11,7 +11,7 @@ unchanged.
 
 ## Context
 
-[CP2 § 2](../../.codex/cp2-runtime-and-capabilities.md) set Ask's numeric bounds — temperature −600…600 ‰, vibrance and
+CP2 § 2 (`.codex/cp2-runtime-and-capabilities.md`) set Ask's numeric bounds — temperature −600…600 ‰, vibrance and
 saturation −400…400 ‰, brightness, contrast and clarity −300…300 ‰, exposure −2…2 EV — when the same grammar bounded
 what a **model** may propose. CP2 itself describes them as "deliberately conservative CP limits [that] sit inside
 editor capability; they are not current provider authority or validated photographic thresholds", and forbids

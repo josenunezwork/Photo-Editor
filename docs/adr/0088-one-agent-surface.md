@@ -7,7 +7,7 @@ Superseded 2026-11-13 by [ADR 0101](0101-ask-only-ai-surface.md) for the retired
 Accepted for implementation, 2026-09-16, under the owner's direction: "rungs 1–3 aren't as good as
 4 and 4 can replace them but inherit some qualities; they can be more cohesive and work with each
 other better, not needing their own workspace." Symbol OAS-A is assigned 0088 by the committed
-[One Agent Surface program schedule](../../.codex/north-star-one-agent-surface.md#adr-schedule).
+One Agent Surface program schedule (`.codex/north-star-one-agent-surface.md` § ADR schedule).
 Root reconciled the existing programs and reservations before this assignment; siblings may not
 reuse it. The decision is recorded before any lane implements it, as AGENTS.md requires for a
 change to the consent model.

@@ -652,7 +652,7 @@ path only.
 > `run/agentRepairPlanCursor.ts`. Recovery restores only the plan cursor after a
 > proven uncommitted attempt; no budget, cost or grant is reset or refunded.
 > The exact command and result are retained with the
-> [UX25 qualification evidence](../../.codex/ux25-failed-plan-step-recovery.md).
+> UX25 qualification evidence (`.codex/ux25-failed-plan-step-recovery.md`).
 
 > **Addendum (2026-09-29, UX26) — terminal continuation presentation, measured.**
 > At executable source `756a6b63` (Workspace unchanged at `1071e472`), the
@@ -670,7 +670,7 @@ path only.
 > lifecycle and focus facts do not gain a separate owner through extraction.
 > Domain continuation, authority, budgets, provider and mutation paths remain
 > unchanged. The exact command and result are retained with the
-> [UX26 evidence](../../.codex/ux26-clear-run-continuation.md).
+> UX26 evidence (`.codex/ux26-clear-run-continuation.md`).
 
 ### `src/ui/canvas/hooks/useCanvasInteraction.ts` — mixed; improve in place
 Coordinator core (~2,200 lines): interaction union, three dispatch handlers (:3758, :4402,
