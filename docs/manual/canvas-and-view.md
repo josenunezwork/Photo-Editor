@@ -53,8 +53,8 @@ Guides are thin lines that help to line things up. They are saved in the project
 | See all of them as a list | The ruler button at the right of the zoom bar |
 | Hide them | ⌘; |
 
-Layers and crop frames snap to guides, to the photo's edges and middle, and to each other. Hold ⌘ while dragging to
-stop that for a moment, or turn off **View ▸ Guides ▸ Snap to Guides** (⇧⌘;).
+A layer you move snaps to guides, to the photo's edges and middle, and to other layers. Hold ⌘ while dragging to stop
+that for a moment, or turn off **View ▸ Guides ▸ Snap to Guides** (⇧⌘;).
 
 **View ▸ Pixel Grid** draws a line around every pixel once you are at 800% or closer.
 

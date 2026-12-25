@@ -37,7 +37,7 @@ Nothing is told by color alone. A state that matters is also written in words.
 | Move a layer or the selected part | `V`, then the arrows. ⇧ makes it 10 pixels |
 | Set its place, size or turn in numbers | **Position & transform** in the **Adjust** panel |
 | Crop | `C`, set the shape in the tool's settings, move the frame with the arrows, Enter |
-| Select a rectangle or an ellipse in numbers | `M`, then **Exact size…** in the tool's settings |
+| Select a rectangle or an ellipse in numbers | `M`, then **More** and **Exact size…** in the tool's settings |
 | Select the subject, a color, or everything | **Select ▸ Subject**, **Color Range…**, ⌘A |
 | Change the size of the photo | **Image ▸ Image Size…** and **Canvas Size…** |
 | Compare | `Y`, then ← and → move the line |
@@ -54,8 +54,7 @@ use **Edit ▸ Content-Aware Fill**, or ask for it in Ask.
 - The step or look you are trying, and that the photo is not changed yet.
 - For a layer: its name, whether it is hidden or locked, and its place after you move it.
 
-The photo itself is not described. Ask can tell you what is in it if you ask; see what is then sent in
-[Performance and privacy](performance-and-privacy.md#what-leaves-your-device).
+What the photo shows is not described.
 
 The app gives its names and states to the system in the standard way. It has not been tested with every screen reader. If
 something is read wrongly, please open an issue in the project on GitHub.
