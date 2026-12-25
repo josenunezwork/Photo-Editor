@@ -70,6 +70,7 @@ src/
     hosted/          # optional hosted-access and Cloud-backup UI
     icons/           # the drawings that replace the library's, split by whether start-up may load them
     hub/             # eager Project Hub shell, photo entry, and library navigation
+    whatsNew/        # the What's New page: its one table, the pictures and what Try It runs
     projects/        # project detail, culling, sync, and archive UI
       batch-export-review-lazy/ # batch export settings, SKU naming, export list, and zip delivery
       consistency/ # on-device photo measurements and the Check Consistency dialog

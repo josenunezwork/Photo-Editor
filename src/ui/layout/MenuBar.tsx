@@ -135,7 +135,6 @@ import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasAction
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
-import { WhatsNewHost } from '@/ui/whatsNew/WhatsNewHost';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,
@@ -3479,7 +3478,6 @@ export function MenuBar() {
           <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
         </SeparateSuspense>
       ) : null}
-      <WhatsNewHost />
       {badgePanelOpen || badgePanelMounted ? <BadgePanel onOpenChange={useBadgePanelStore.getState().setOpen} open={badgePanelOpen && hasDocument} /> : null}
       {rareDialogsVisible ? (
         <SeparateSuspense>

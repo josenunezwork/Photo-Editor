@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useMenuIcons } from '@/ui/layout/menuBar/useMenuIcons';
 import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
-import { WhatsNewDot } from '@/ui/whatsNew/WhatsNewDot';
+import { WhatsNewDot } from '@/ui/layout/menuBar/WhatsNewDot';
 
 /**
  * One menu of the bar. The trigger keeps its identity across renders, so the

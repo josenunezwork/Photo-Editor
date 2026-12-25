@@ -1,6 +1,5 @@
 export const WHATS_NEW_COPY = {
   title: 'What’s New',
-  mark: 'There are new features',
   tryIt: 'Try It',
   tryLabel: (title: string) => `Try It: ${title}`,
   line: (names: readonly string[], more: number) => {

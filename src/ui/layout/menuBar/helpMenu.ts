@@ -1,7 +1,7 @@
 import { SHORTCUTS } from '@/lib/shell/keymap';
-import { WHATS_NEW_COPY } from '@/ui/whatsNew/whatsNewCopy';
-import { useWhatsNewStore } from '@/ui/whatsNew/whatsNewStore';
 
+import { WHATS_NEW_COPY } from './whatsNewCopy';
+import { useWhatsNewStore } from './whatsNewStore';
 import type { WorkspaceMenu } from './workspaceMenu';
 
 /** The Help menu's rows. */

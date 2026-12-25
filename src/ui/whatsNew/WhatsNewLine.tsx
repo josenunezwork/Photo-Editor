@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 
 import { ArrowRight } from 'lucide-react';
 
+import { useHasUnseenNews, useWhatsNewStore } from '@/ui/layout/menuBar/whatsNewStore';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
-
-import { useHasUnseenNews, useWhatsNewStore } from './whatsNewStore';
 
 /** One line on Start after an update, gone once What's New was opened. Only then are the entries loaded for it. */
 export function WhatsNewLine() {

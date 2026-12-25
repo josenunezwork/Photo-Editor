@@ -1,9 +1,8 @@
 import { useState } from 'react';
 
 import { retryableSurface, SeparateSuspense } from '@/ui/layout/LazySurfaceBoundary';
-
-import { WHATS_NEW_COPY } from './whatsNewCopy';
-import { useWhatsNewStore } from './whatsNewStore';
+import { WHATS_NEW_COPY } from '@/ui/layout/menuBar/whatsNewCopy';
+import { useWhatsNewStore } from '@/ui/layout/menuBar/whatsNewStore';
 
 const WhatsNewDialog = retryableSurface(async () => ({ default: (await import('./WhatsNewDialog')).WhatsNewDialog }), WHATS_NEW_COPY.title, 'dialog', { widthClass: 'w-[min(900px,calc(100vw-24px))]', rows: 10 });
 

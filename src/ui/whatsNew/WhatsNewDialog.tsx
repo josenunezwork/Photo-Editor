@@ -4,12 +4,12 @@ import { ArrowRight } from 'lucide-react';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
+import { WHATS_NEW_COPY as COPY } from '@/ui/layout/menuBar/whatsNewCopy';
 import { Dialog } from '@/ui/primitives';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { whatsNewTry } from './tryWhatsNew';
-import { WHATS_NEW_COPY as COPY } from './whatsNewCopy';
 import { whatsNewGroups } from './whatsNewTable';
 
 type WhatsNewRow = ReturnType<typeof whatsNewGroups>[number]['rows'][number];

@@ -1,14 +1,14 @@
 import { canDragFileOut } from '@/lib/export/dragOut';
 import { useTwoUpStore } from '@/state/twoUpStore';
 import { useEditorStore } from '@/state/editorStore';
+import { WHATS_NEW_COPY } from '@/ui/layout/menuBar/whatsNewCopy';
+import type { WHATS_NEW_DAY } from '@/ui/layout/menuBar/whatsNewStore';
 
 import type { WhatsNewTry } from './tryWhatsNew';
-import { WHATS_NEW_COPY } from './whatsNewCopy';
 import {
   ArrowPicture, BadgePicture, DragOutPicture, HealPicture, LayoutPicture, MendPicture, PanelsPicture, SameEditsPicture, SearchPicture,
   SharpPicture, SpecksPicture, TwoUpPicture, type WhatsNewPicture,
 } from './whatsNewPictures';
-import type { WHATS_NEW_DAY } from './whatsNewStore';
 
 /** What a person wants to do. The page shows the groups in this order. */
 const GROUPS = ['Repair', 'Cut Out', 'Text and Badges', 'Layouts', 'Arrange', 'Adjust', 'Export and Share', 'Find Your Way'] as const;
@@ -34,7 +34,7 @@ interface WhatsNewRow {
 const MOST_ROWS = 12;
 
 /**
- * Everything What's New shows, newest first: add a row at the top, and the compiler asks for its day in `whatsNewStore.ts`.
+ * Everything What's New shows, newest first: add a row at the top, and the compiler asks for its day in `menuBar/whatsNewStore.ts`.
  * A row is worth it when a person can now do something they could not, or no longer has to do something by hand, and can see
  * it within one press of Try It. A fix, a faster start or a tidier panel is not: it goes in the changelog alone.
  */
