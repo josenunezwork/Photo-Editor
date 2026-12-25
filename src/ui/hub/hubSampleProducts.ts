@@ -6,6 +6,9 @@
 import { SAMPLE_PRODUCT_SPECS, sampleProductAspect, type SampleProductSpec } from './hubSampleProductSpecs';
 
 const SAMPLE_SIZE = 1000;
+/** Full quality keeps colour at full resolution. Below it a JPEG halves that, and the red box and the amber jar bleed
+ * two pixels past their edges: the cut-out follows the bleed, and the outline check refuses them. */
+const SAMPLE_JPEG_QUALITY = 1;
 
 function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number): void {
   const r = Math.min(radius, width / 2, height / 2);
@@ -60,13 +63,14 @@ export function drawSampleProduct(ctx: CanvasRenderingContext2D, spec: SamplePro
   const bottom = cy + h / 2;
 
   const w = h * sampleProductAspect(spec.kind);
-  // A small, soft contact shadow: it seats the product, and fades out before a cut-out could mistake it for a base.
+  // A faint contact shadow: from about 0.08 on, the cut-out takes it for a base of the product, and the outline check
+  // rightly refuses the photo.
   ctx.save();
   ctx.translate(cx, bottom - h * 0.01);
   ctx.scale(1, 0.09);
   const shadow = ctx.createRadialGradient(0, 0, w * 0.3, 0, 0, w * 0.6);
-  shadow.addColorStop(0, 'rgba(0,0,0,0.3)');
-  shadow.addColorStop(0.6, 'rgba(0,0,0,0.1)');
+  shadow.addColorStop(0, 'rgba(0,0,0,0.05)');
+  shadow.addColorStop(0.6, 'rgba(0,0,0,0.017)');
   shadow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = shadow;
   ctx.fillRect(-w, -w, w * 2, w * 2);
@@ -145,7 +149,7 @@ const browserCanvas: SampleCanvasFactory = (width, height) => {
     const canvas = new OffscreenCanvas(width, height);
     const context = canvas.getContext('2d') as unknown as CanvasRenderingContext2D | null;
     if (!context) throw new Error('2D canvas unavailable');
-    return { context, toBlob: () => canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 }) };
+    return { context, toBlob: () => canvas.convertToBlob({ type: 'image/jpeg', quality: SAMPLE_JPEG_QUALITY }) };
   }
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -154,7 +158,7 @@ const browserCanvas: SampleCanvasFactory = (width, height) => {
   if (!context) throw new Error('2D canvas unavailable');
   return {
     context,
-    toBlob: () => new Promise((resolve, reject) => canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('Encode failed'))), 'image/jpeg', 0.9)),
+    toBlob: () => new Promise((resolve, reject) => canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('Encode failed'))), 'image/jpeg', SAMPLE_JPEG_QUALITY)),
   };
 };
 

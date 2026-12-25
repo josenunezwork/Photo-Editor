@@ -1,5 +1,5 @@
 2191 src/ui/panels/ColorPanel.tsx
+2312 src/ui/panels/LayersPanel.tsx
 2324 src/ui/panels/HistoryPanel.tsx
 3001 src/ui/panels/AutomationPanel.tsx
-3767 src/ui/panels/LayersPanel.tsx
 4008 src/ui/panels/AdjustPanel.tsx

@@ -127,6 +127,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/badges/BadgePanel.tsx',
     'src/ui/badges/makeBadge.ts',
   ],
+  'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
@@ -308,6 +309,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/layer/photoLayouts.ts',
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/photoLayoutCopy.ts',
+  ],
+  'menu-rare-another-size': [
+    'src/lib/document/sameInAnotherSize.ts',
+    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
+    'src/ui/canvas/another-size-lazy/anotherSize.ts',
+    'src/ui/canvas/another-size-lazy/copy.ts',
   ],
   'menu-rare-whats-new': [
     'src/ui/whatsNew/WhatsNewDialog.tsx',
@@ -1086,6 +1093,8 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/ui/canvas/agent/generalImage/generalImageNativeStage.ts',
   'src/ui/canvas/agent/generalImage/generalImageNativeStagePlan.ts',
   'src/ui/canvas/agent/generalImage/generalImageNativeStageResources.ts',
+  // On the page only the engine's patch fills call it; Smooth Fill reads its random numbers inside a worker.
+  'src/lib/patchMatch.ts',
 ] as const);
 
 /** Set-only files outside the collection folders. */
