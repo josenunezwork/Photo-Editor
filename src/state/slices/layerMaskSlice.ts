@@ -3,6 +3,7 @@ import { layerMaskApplyDisabledReason, layerMaskEditLockedReason } from '@/lib/l
 import { documentSelectionToSource, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import { maskGeometry, type MaskProperties } from '@/lib/layer/maskProperties';
 import { updateLayer, type Document } from '@/model/Document';
+import type { ShapeLayerGrowth } from '@/lib/vector/shapeSourcePlan';
 import type { MaskFill } from '@/model/EditorValueTypes';
 import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
@@ -10,6 +11,7 @@ import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { normalizeSelectedLayerIds } from '@/state/layerStateHelpers';
 import type { MaskOrigin } from '@/state/maskOrigins';
+import { rasterizedShapeReplay } from '@/state/vectorSourceHistory';
 
 /** Raw top-down mask coverage and the effective pose it occupied on its source layer. */
 export interface LayerMaskClipboardRaw {
@@ -94,6 +96,8 @@ export interface LayerMaskSlicePorts<State extends LayerMaskSliceState & Pick<La
   publishCommandDocument: (document: Document) => void;
   /** Refuses, with the store's one-shot warning, a change that would exceed the document byte budget. */
   admitDocumentGrowthOrWarn: (before: Document, after: Document) => boolean;
+  /** A shape's layer may end where the shape does while its blur goes on: a new mask needs room for all that shows. */
+  roomForMask: (document: Document, layer: Layer) => ShapeLayerGrowth | null;
   /** Store-owned transient draft lifecycle for live mask-property preview before one History commit. */
   maskPropertiesDraft: {
     begin: (layerId: string) => MaskPropertiesDraftBeginResult;
@@ -193,7 +197,7 @@ function sameMaskPose(raw: LayerMaskClipboardRaw, target: Layer): boolean {
 export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<LayerMaskSlice, 'pasteLayerMask'>>(
   ports: LayerMaskSlicePorts<State>,
 ): LayerMaskSlice {
-  const { set, get, settlePendingStroke, commitDocumentChange, executeCommand, publishCommandDocument, admitDocumentGrowthOrWarn, maskPropertiesDraft } = ports;
+  const { set, get, settlePendingStroke, commitDocumentChange, executeCommand, publishCommandDocument, admitDocumentGrowthOrWarn, roomForMask, maskPropertiesDraft } = ports;
 
   /** Reads a layer's mask as a clipboard entry, or null when the document or bridge moved meanwhile. */
   const readMaskSnapshot = (sourceId: string): LayerMaskClipboard | null => {
@@ -253,8 +257,11 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       }
 
       const fillValue = fill === 'black' ? 0 : 1;
-      const after = updateLayer(before, layer.id, (current) => ({
-        ...current,
+      const growth = roomForMask(before, layer);
+      const owner = growth?.layer ?? layer;
+      const room = growth && rasterizedShapeReplay(() => get().resourceBridge, layer, growth);
+      const after = updateLayer(before, layer.id, () => ({
+        ...owner,
         hasMask: true,
         maskEnabled: true,
         maskLinked: true,
@@ -272,7 +279,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       // Each history invocation deliberately resolves its bridge afresh so a
       // post-context-restore bridge owns redo/undo rather than a stale GL host.
       const sourceSelection = (fill === 'selection' || fill === 'selection-inverted') && before.selection
-        ? documentSelectionToSource(before.selection, layer)
+        ? documentSelectionToSource(before.selection, owner)
         : null;
       if (sourceSelection && fill === 'selection-inverted') {
         for (let index = 0; index < sourceSelection.data.length; index += 1) sourceSelection.data[index] = 1 - sourceSelection.data[index]!;
@@ -287,15 +294,17 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         // Set this before allocation: a bridge may allocate then throw while
         // uploading, and its resource must still be released fail-closed.
         let allocationAttempted = false;
+        room?.redo();
         try {
           allocationAttempted = true;
-          bridge.createMask(layer, fillValue);
+          bridge.createMask(owner, fillValue);
           if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while creating the mask.');
           if (sourceSelection) (bridge.uploadMaskTopDown ?? bridge.uploadMask)(layer.id, sourceSelection.width, sourceSelection.height, sourceSelection.data);
           if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while uploading the mask.');
         } catch (error) {
           if (allocationAttempted) {
             try { releaseCreatedMask(bridge); } catch { /* Preserve the allocation/upload failure. */ }
+            try { room?.undo(); } catch { /* Preserve it here too. */ }
           }
           throw error;
         }
@@ -304,6 +313,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         const bridge = get().resourceBridge;
         if (!bridge) throw new Error('The canvas backing store is unavailable for layer-mask history.');
         releaseCreatedMask(bridge);
+        room?.undo();
         if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while removing the mask.');
       };
 
@@ -495,15 +505,19 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       const target = findLayerById(before?.layers, targetId);
       const bridge = get().resourceBridge;
       if (!before || !snapshot || !target || maskEditLocked(before, targetId) || !bridge?.readMaskPixels) return;
-      const mapped = snapshot.raw && sameMaskPose(snapshot.raw, target)
-        ? { width: snapshot.raw.width, height: snapshot.raw.height, data: snapshot.raw.data.slice() }
-        : documentSelectionToSource(snapshot.selection, target);
+      const samePose = snapshot.raw && sameMaskPose(snapshot.raw, target) ? snapshot.raw : null;
+      const growth = samePose ? null : roomForMask(before, target);
+      const owner = growth?.layer ?? target;
+      const room = growth && rasterizedShapeReplay(() => get().resourceBridge, target, growth);
+      const mapped = samePose
+        ? { width: samePose.width, height: samePose.height, data: samePose.data.slice() }
+        : documentSelectionToSource(snapshot.selection, owner);
       const previous = target.hasMask ? bridge.readMaskPixels(target) : null;
       if (target.hasMask && !previous) return;
       const previousData = previous ? new Float32Array(previous.width * previous.height) : null;
       if (previous && previousData) for (let i = 0; i < previousData.length; i += 1) previousData[i] = (previous.data[i * 4] ?? 0) / 255;
       if (get().document !== before || get().resourceBridge !== bridge) return;
-      const after = updateLayer(before, targetId, layer => ({ ...layer, hasMask: true, maskEnabled: snapshot.enabled, maskLinked: true,
+      const after = updateLayer(before, targetId, () => ({ ...owner, hasMask: true, maskEnabled: snapshot.enabled, maskLinked: true,
         maskProperties: snapshot.properties ? { ...snapshot.properties } : undefined }));
       if (!admitDocumentGrowthOrWarn(before, after)) return;
       const restorePrevious = (live: LayerResourceBridge): void => {
@@ -513,18 +527,21 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       commitDocumentChange(snapshot === get().maskClipboard ? 'Paste layer mask' : 'Copy layer mask', () => after, () => {
         const live = get().resourceBridge;
         if (!live) throw new Error('The canvas backing store is unavailable for mask copy.');
+        room?.redo();
         try {
-          if (!target.hasMask) live.createMask(target, 0);
+          if (!target.hasMask) live.createMask(owner, 0);
           (live.uploadMaskTopDown ?? live.uploadMask)(targetId, mapped.width, mapped.height, mapped.data);
           if (get().resourceBridge !== live) throw new Error('The canvas backing store changed while copying the mask.');
         }
         catch (error) {
+          room?.undo();
           restorePrevious(live);
           throw error;
         }
       }, () => {
         const live = get().resourceBridge;
         if (!live) throw new Error('The canvas backing store is unavailable for mask copy.');
+        room?.undo();
         restorePrevious(live);
       }, undefined, mapped.data.byteLength + (previousData?.byteLength ?? 0));
     },

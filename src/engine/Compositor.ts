@@ -59,7 +59,7 @@ import { isTurned, sharedRimKey } from './layerRim';
 import { PlacedLayerCopies } from './placedLayerCopies';
 import { regridLayer } from './regridLayer';
 import { closingStroke, RimPainter } from './rimPainter';
-import { maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
+import { effectReach, maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligible } from './groupCompositing';
 import { buildParentById, describeLayerTreeForBackdrop, describeSequenceEntry, isGroupDescendant, type BackdropKeySources } from './backdropKeys';
@@ -6805,6 +6805,8 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
+  readonly effectReach = effectReach;
+
   /** Cuts or widens a layer and its mask to whole pixels of its own; what lies outside is lost, new room is empty. */
   regridLayer(layer: Layer, rect: { x: number; y: number; w: number; h: number }): void {
     regridLayer(this.gl, this, layer, rect);
@@ -7513,8 +7515,8 @@ export class Compositor {
     const revision = this.sourceRevisions.get(layer.id) ?? 0;
     const room = this.effectRoom(layer, document, variant);
     if (!room) return this.drawLayerFrom(base, target, layer, layerTexture, revision, document, variant, clipBase);
-    const { rect } = room;
-    const placedRevision = `${revision}@${rect.x},${rect.y}`;
+    const { rect, partOf } = room;
+    const placedRevision = `${revision}@${rect.x},${rect.y}${partOf ? `/${partOf.width}x${partOf.height}` : ''}`;
     let pixels = null as Framebuffer | null;
     let mask = null as Framebuffer | null;
     try {
@@ -7530,7 +7532,7 @@ export class Compositor {
         if (own) mask = maskInRoom(this.gl, this.pool, own, room);
       });
       this.roomMask = mask;
-      return this.drawLayerFrom(base, target, room.layer, source!, placedRevision, document, variant, clipBase);
+      return this.ops.withBlursPlannedFor(partOf, () => this.drawLayerFrom(base, target, room.layer, source!, placedRevision, document, variant, clipBase));
     } finally {
       this.roomMask = null;
       for (const used of [pixels, mask]) if (used) this.pool.release(used);
@@ -7591,14 +7593,13 @@ export class Compositor {
     if (variant === 'full') {
       if (styled) {
         const rawMask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
-        const render = (into: Framebuffer) => this.layerStyles.render(base, into, layer, effectedTexture, document, clipBase, {
+        return this.layerStyles.render(base, target, layer, effectedTexture, document, clipBase, {
           sourceRevision,
           maskTexture: rawMask,
           effectsKey: this.resizingLayerIds.includes(layer.id) ? `${effectsKey}|resizing` : effectsKey,
           exactSpatialOps: this.ops.isExactSpatialOps?.() ?? false,
           rims: this.rims,
         });
-        return this.rims ? this.rims.paintStyled(base, target, layer, document, render) : render(target);
       }
       this.layerStyles?.invalidateLayer(layer.id);
     }
@@ -7616,7 +7617,7 @@ export class Compositor {
 
   private drawTextureLayer(
     base: Framebuffer,
-    target: Framebuffer,
+    target: Pick<Framebuffer, 'bind'>,
     layerTexture: Texture,
     layer: Layer,
     document: Document,
@@ -7640,7 +7641,7 @@ export class Compositor {
 
   private drawLayerPixels(
     base: Framebuffer,
-    target: Framebuffer,
+    target: Pick<Framebuffer, 'bind'>,
     layerTexture: Texture,
     mask: Texture | null,
     layer: Layer,

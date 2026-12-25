@@ -2721,6 +2721,7 @@ export function CanvasView() {
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
           compositor.resampleDrawableToLayer(layerId, kind, sourceRect, nextWidth, nextHeight),
         regridLayer: (layer, rect) => compositor.regridLayer(layer, rect),
+        effectReach: (effects, photo) => compositor.effectReach(effects, photo),
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
         invalidateEffectCaches: (nodeIds) => compositor.invalidateEffectCaches(nodeIds),
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),

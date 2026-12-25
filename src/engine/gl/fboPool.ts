@@ -21,6 +21,12 @@ export class FboPool {
    */
   private static readonly MAX_IDLE_BYTES = 256 * 1024 * 1024;
   /**
+   * Below this many bytes (8 MiB) a framebuffer counts toward {@link MAX_IDLE_FRAMEBUFFERS} by its share of them, though
+   * never less than 1/8: a plain count destroyed and re-created the small ones of twenty styled layers every frame.
+   * Small ones alone then stop at the byte bound, which 32 of this size reach too.
+   */
+  private static readonly SMALL_BYTES = FboPool.MAX_IDLE_BYTES / FboPool.MAX_IDLE_FRAMEBUFFERS;
+  /**
    * How long a framebuffer must go unused before its bytes are charged against
    * {@link MAX_IDLE_BYTES}, counted in acquisitions. One composite of a heavy
    * document measured 13-25 acquisitions, so this is roughly five composites:
@@ -264,7 +270,7 @@ export class FboPool {
   }
 
   private pruneIdle(): void {
-    while (this.available.size > FboPool.MAX_IDLE_FRAMEBUFFERS) {
+    while (this.available.size > FboPool.MAX_IDLE_FRAMEBUFFERS && this.idleCount() > FboPool.MAX_IDLE_FRAMEBUFFERS) {
       if (!this.evictOldestIdle(false)) return;
     }
 
@@ -299,6 +305,12 @@ export class FboPool {
     }
     oldest.destroy();
     return true;
+  }
+
+  private idleCount(): number {
+    let count = 0;
+    for (const framebuffer of this.available) count += Math.min(1, Math.max(1 / 8, this.bytesOf(framebuffer) / FboPool.SMALL_BYTES));
+    return count;
   }
 
   private idleBytes(): number {

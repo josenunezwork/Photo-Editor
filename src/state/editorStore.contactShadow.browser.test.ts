@@ -95,3 +95,85 @@ it('changes no product pixel, in the layer or in the finished picture', async ()
     await close();
   }
 }, 60_000);
+
+/** A shape's layer ends near the shape, and its blur goes on past that: a mask from a selection must hide it there too. */
+it('hides the whole soft edge with a mask, of the shadow and of any blurred shape', async () => {
+  const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  try {
+    const page = await browser.newPage();
+    await page.goto(url);
+    const result = await page.evaluate(async () => {
+      const { Compositor } = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
+      const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('./editorStore');
+      const { createRasterLayer } = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+      const { createDocument } = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
+      const { createVectorFill, createVectorStroke } = await (0, eval)('import("/src/model/VectorContent.ts")') as typeof import('@/model/VectorContent');
+      const { createSelectionFromMask } = await (0, eval)('import("/src/model/Selection.ts")') as typeof import('@/model/Selection');
+      const width = 900, height = 700, foot = 392;
+      const product = createRasterLayer({ id: 'product', name: 'Product', width, height });
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      const renderer = new Compositor(canvas);
+      renderer.uploadPixelsToLayer(product.id, width, height, new Uint8Array(width * height * 4));
+      const store = () => useEditorStore.getState();
+      const picture = () => renderer.readCompositePixelsSrgb(store().document!).data;
+      const alike = (a: ArrayLike<number>, b: ArrayLike<number>, from: number, to: number) => {
+        for (let i = from * width * 4; i < to * width * 4; i++) if (a[i] !== b[i]) return false;
+        return true;
+      };
+      const show = async (add: () => void) => {
+        store().setDocument(createDocument({ name: 'Floor', width, height, layers: [product], activeLayerId: product.id }));
+        store().setResourceBridge({
+          createLayer: (layer: typeof product) => renderer.createLayerTexture(layer),
+          disposeLayer: (id: string) => renderer.disposeLayerResource(id),
+          replaceLayerPixelsChecked: renderer.replaceLayerPixelsChecked.bind(renderer),
+          installLayerPixelsChecked: renderer.installLayerPixelsChecked.bind(renderer),
+          captureDrawableTiles: renderer.captureDrawableTiles.bind(renderer),
+          restoreDrawableTilesChecked: renderer.restoreDrawableTilesChecked.bind(renderer),
+          readLayerPixelBounds: renderer.readLayerPixelBounds.bind(renderer),
+          regridLayer: renderer.regridLayer.bind(renderer),
+          effectReach: renderer.effectReach,
+          createMask: renderer.createMask.bind(renderer),
+          deleteMask: renderer.deleteMaskResource.bind(renderer),
+          uploadMaskTopDown: renderer.uploadMaskDataTopDown.bind(renderer),
+        } as unknown as import('./editorStore').LayerResourceBridge);
+        const bare = picture();
+        add();
+        const shadow = store().document!.layers.find((layer) => layer !== product && layer.vector)!;
+        store().setActiveLayer(shadow.id);
+        const whole = picture(), box = shadow.size;
+        store().applySelection(createSelectionFromMask(width, height, Float32Array.from({ length: width * height }, (_, i) => i < foot * width ? 1 : 0)));
+        store().addLayerMask('selection');
+        const masked = picture();
+        await store().undo();
+        const undone = picture(), after = store().document!.layers.find((layer) => layer.id === shadow.id)!.size;
+        await store().redo();
+        return {
+          softBelow: !alike(bare, whole, foot, height), keptAbove: alike(whole, masked, 0, foot), hiddenBelow: alike(bare, masked, foot, height),
+          undone: alike(whole, undone, 0, height) && after.w === box.w && after.h === box.h, redone: alike(masked, picture(), 0, height),
+          small: box.w * box.h < width * height / 2,
+        };
+      };
+      try {
+        const rect = { x: 280, y: 340, w: 200, h: 40 };
+        return [
+          await show(() => { store().addContactShadow(store().document!, store().document!.layers[0]!, { rect, blur: 14 }); }),
+          await show(() => {
+            store().addShapeLayer('rect', rect, { fill: createVectorFill(), stroke: createVectorStroke() });
+            store().addEffectToActiveLayer('gaussian-blur');
+            const shape = store().document!.layers.at(-1)!;
+            for (const side of ['stdDevX', 'stdDevY']) store().setEffectParam(shape.id, shape.effects[0]!.id, side, 14);
+          }),
+        ];
+      } finally {
+        store().setDocument(null);
+        store().setResourceBridge(null);
+        renderer.dispose();
+      }
+    });
+    const right = { softBelow: true, keptAbove: true, hiddenBelow: true, undone: true, redone: true, small: true };
+    expect(result).toEqual([right, right]);
+  } finally {
+    await close();
+  }
+}, 60_000);

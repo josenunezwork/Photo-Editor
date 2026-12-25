@@ -48,13 +48,14 @@ export function drawnOnPhoto(draw: DrawVector, { offset }: Pick<Layer, 'offset'>
   return (content, width, height, origin) => draw(vectorContentShifted(content, at), width, height, { x: (origin?.x ?? 0) + at.x, y: (origin?.y ?? 0) + at.y });
 }
 
-/** The box the shapes paint, with room for the soft edge and the flattening of curves. */
-function paintBox(content: VectorContent): RectShape | null {
+/** The box the shapes paint, with room for the soft edge and the flattening of curves, and for effects that reach past it. */
+function paintBox(content: VectorContent, reach: number): RectShape | null {
   const hull = vectorPaintHull(content);
   if (hull.length === 0) return null;
   const xs = hull.map(({ x }) => x), ys = hull.map(({ y }) => y);
-  const x = Math.min(...xs) - 3, y = Math.min(...ys) - 3;
-  return { x, y, w: Math.max(...xs) + 3 - x, h: Math.max(...ys) + 3 - y };
+  const room = 3 + reach;
+  const x = Math.min(...xs) - room, y = Math.min(...ys) - room;
+  return { x, y, w: Math.max(...xs) + room - x, h: Math.max(...ys) + room - y };
 }
 
 const area = (rect: RectShape) => rect.w * rect.h;
@@ -65,9 +66,12 @@ function overlap(a: RectShape, b: RectShape): RectShape | null {
   return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
 
-/** `layer`, new and as large as the photo, on the box its shapes paint. It stays that large when they need as much. */
-export function planNewShapeLayer(layer: Layer, content: VectorContent, maxTextureSize: number): Layer {
-  const paint = paintBox(content);
+/**
+ * `layer`, new and as large as the photo, on the box its shapes paint and its effects `reach` past them, so that a mask
+ * can cover all that shows. It stays as large as the photo when they need as much.
+ */
+export function planNewShapeLayer(layer: Layer, content: VectorContent, maxTextureSize: number, reach = 0): Layer {
+  const paint = paintBox(content, reach);
   if (!paint) return { ...layer, vector: content };
   const x = Math.floor(paint.x / STEP) * STEP || 0, y = Math.floor(paint.y / STEP) * STEP || 0;
   const w = Math.ceil((paint.x + paint.w - x) / STEP) * STEP, h = Math.ceil((paint.y + paint.h - y) / STEP) * STEP;
@@ -85,11 +89,11 @@ export interface ShapeLayerGrowth {
   readonly rect: RectShape;
 }
 
-/** Room for `next` where it paints past its layer; null when it does not, or when there is no room to give. */
-export function growShapeLayer(layer: Layer, next: VectorContent, document: Pick<Document, 'width' | 'height'>, maxTextureSize: number): ShapeLayerGrowth | null {
+/** Room for `next` where it, or its effects `reach` past it, paint past its layer; null when they do not, or when there is no room to give. */
+export function growShapeLayer(layer: Layer, next: VectorContent, document: Pick<Document, 'width' | 'height'>, maxTextureSize: number, reach = 0): ShapeLayerGrowth | null {
   const { w, h } = layerSourceSize(layer);
   const own: RectShape = { x: 0, y: 0, w, h };
-  const paint = paintBox(next);
+  const paint = paintBox(next, reach);
   if (!paint || (paint.x >= 0 && paint.y >= 0 && paint.x + paint.w <= w && paint.y + paint.h <= h)) return null;
   const photo = document.width * document.height;
   const canvas = canvasInLayerPixels(layer, document);

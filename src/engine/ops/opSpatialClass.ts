@@ -33,16 +33,27 @@ import { usesEdgeSafeDetail } from './registry';
  * classifying it here (missing/extra keys are compile-time errors — the
  * `OP_DEFINITIONS_BY_TYPE` guard pattern).
  */
-export type OpSpatialClass =
+export type OpSpatialClass = {
+  /** Draws a part of a picture as it draws the whole of it, and leaves what is clear and out of its reach clear. */
+  readonly partAlike?: true;
+} & (
   | { readonly kind: 'pointwise' }
   | { readonly kind: 'spatial'; readonly padPx: (node: AdjustmentNode, layerSize: Size) => number }
-  | { readonly kind: 'unbounded' };
+  | { readonly kind: 'unbounded' }
+);
 
 const POINTWISE: OpSpatialClass = Object.freeze({ kind: 'pointwise' }) as OpSpatialClass;
+/** Goes by the pixel's own colour alone, not by where it lies. */
+const TONAL: OpSpatialClass = Object.freeze({ kind: 'pointwise', partAlike: true }) as OpSpatialClass;
 const UNBOUNDED: OpSpatialClass = Object.freeze({ kind: 'unbounded' }) as OpSpatialClass;
 
 function spatial(padPx: (node: AdjustmentNode, layerSize: Size) => number): OpSpatialClass {
   return Object.freeze({ kind: 'spatial', padPx }) as OpSpatialClass;
+}
+
+/** A `spatial` operation that goes only by what lies round a pixel, not by where the pixel is or how large the picture. */
+function around(padPx: (node: AdjustmentNode, layerSize: Size) => number): OpSpatialClass {
+  return Object.freeze({ kind: 'spatial', padPx, partAlike: true }) as OpSpatialClass;
 }
 
 function safeAxisExtent(value: number): number {
@@ -99,34 +110,34 @@ function clampedBlockEdge(value: number): number {
 
 export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   // Tone / color point ops: shaders sample only their own texel.
-  'brightness-contrast': POINTWISE,
-  'levels': POINTWISE,
+  'brightness-contrast': TONAL,
+  'levels': POINTWISE, // its alpha channel can fill what is clear, all over the picture
   'curves': POINTWISE, // the curve LUT is a separate 256x2 lookup texture, not a neighbourhood read
-  'exposure': POINTWISE,
-  'threshold': POINTWISE,
-  'invert-perceptual': POINTWISE,
-  'invert-linear': POINTWISE,
-  'desaturate': POINTWISE,
-  'posterize': POINTWISE,
-  'hue-saturation': POINTWISE,
-  'color-balance': POINTWISE,
-  'selective-color': POINTWISE,
+  'exposure': TONAL,
+  'threshold': TONAL,
+  'invert-perceptual': TONAL,
+  'invert-linear': TONAL,
+  'desaturate': TONAL,
+  'posterize': TONAL,
+  'hue-saturation': TONAL,
+  'color-balance': TONAL,
+  'selective-color': TONAL,
   // Seeded per-pixel noise: hash of own position, no neighbour reads.
   'noise-rgb': POINTWISE,
   'noise-hsv': POINTWISE,
-  'vibrance': POINTWISE,
-  'color-temperature': POINTWISE,
-  'black-white': POINTWISE,
-  'channel-mixer': POINTWISE,
-  'solarize': POINTWISE,
+  'vibrance': TONAL,
+  'color-temperature': TONAL,
+  'black-white': TONAL,
+  'channel-mixer': TONAL,
+  'solarize': TONAL,
   'vignette': POINTWISE, // position-dependent gain on the own texel
-  'gradient-map': POINTWISE,
-  '3d-lut': POINTWISE,
-  'tritone': POINTWISE,
-  'sepia': POINTWISE,
-  'photo-filter': POINTWISE,
-  'color-fill': POINTWISE,
-  'split-toning': POINTWISE,
+  'gradient-map': TONAL,
+  '3d-lut': TONAL,
+  'tritone': TONAL,
+  'sepia': TONAL,
+  'photo-filter': TONAL,
+  'color-fill': TONAL,
+  'split-toning': TONAL,
   'film-grain': POINTWISE, // seeded positional grain added to the own texel
   'halftone': POINTWISE, // dot mask from the OWN texel's luma + cell distance; no neighbour reads
   'dither': POINTWISE, // Bayer threshold from own position
@@ -135,13 +146,13 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   'clouds': POINTWISE, // seeded value-noise mixed over the own texel
 
   // Bounded-neighbourhood ops (pads mirror the executor's own param clamps).
-  'gaussian-blur': spatial((node, layerSize) =>
+  'gaussian-blur': around((node, layerSize) =>
     gaussianPad(numberParam(node, 'stdDevX', 1.5), numberParam(node, 'stdDevY', 1.5), layerSize)),
-  'unsharp-mask': spatial((node, layerSize) => {
+  'unsharp-mask': around((node, layerSize) => {
     const sigma = numberParam(node, 'stdDev', 3);
     return gaussianPad(sigma, sigma, layerSize);
   }),
-  'sharpen': spatial((node, layerSize) => {
+  'sharpen': around((node, layerSize) => {
     const sigma = numberParam(node, 'stdDev', 0.75);
     // The edge-safe rule also reads the 3x3 neighbours of the unblurred layer.
     return gaussianPad(sigma, sigma, layerSize) + (usesEdgeSafeDetail(node.type, node.params) ? 1 : 0);
@@ -150,36 +161,36 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
     Math.ceil(Math.max(0, numberParam(node, 'amountX', 5), numberParam(node, 'amountY', 5))) + 1),
   'pixelize': spatial((node) =>
     Math.max(clampedBlockEdge(numberParam(node, 'sizeX', 16)), clampedBlockEdge(numberParam(node, 'sizeY', 16))) + 1),
-  'box-blur': spatial((node) =>
+  'box-blur': around((node) =>
     Math.max(clampedBoxRadius(numberParam(node, 'radiusX', 4)), clampedBoxRadius(numberParam(node, 'radiusY', 4))) + 1),
-  'motion-blur': spatial((node) =>
+  'motion-blur': around((node) =>
     Math.ceil(Math.max(0, numberParam(node, 'distance', 20)) / 2) + 1), // taps span distance px centred on the texel
-  'emboss': spatial((node) => Math.ceil(Math.max(0, numberParam(node, 'depth', 2))) + 1),
-  'edge-detect': spatial(() => 2), // 3x3 Sobel
-  'glow': spatial((node, layerSize) => {
+  'emboss': around((node) => Math.ceil(Math.max(0, numberParam(node, 'depth', 2))) + 1),
+  'edge-detect': around(() => 2), // 3x3 Sobel
+  'glow': around((node, layerSize) => {
     const radius = numberParam(node, 'radius', 8);
     return gaussianPad(radius, radius, layerSize); // bright-pass and composite are pointwise
   }),
   'ripple': spatial((node) => Math.ceil(Math.max(0, numberParam(node, 'amplitude', 10))) + 1),
   'waves': spatial((node) => Math.ceil(Math.max(0, numberParam(node, 'amplitude', 10))) + 1),
   'chromatic-aberration': spatial((node) => Math.ceil(Math.max(0, numberParam(node, 'amount', 6))) + 1),
-  'oil-paint': spatial((node) => Math.max(1, Math.min(6, Math.round(numberParam(node, 'radius', 4)))) + 1),
+  'oil-paint': around((node) => Math.max(1, Math.min(6, Math.round(numberParam(node, 'radius', 4)))) + 1),
   'tilt-shift': spatial((node, layerSize) => {
     const blur = Math.max(0, numberParam(node, 'blur', 14));
     return gaussianPad(blur, blur, layerSize); // focus-band mix is pointwise-positional
   }),
   'scanlines': spatial((node) => Math.ceil(Math.max(0, numberParam(node, 'rgbOffset', 1.5))) + 1),
-  'high-pass': spatial((node, layerSize) => {
+  'high-pass': around((node, layerSize) => {
     const radius = Math.max(0.5, numberParam(node, 'radius', 10));
     return gaussianPad(radius, radius, layerSize);
   }),
-  'comic': spatial(() => 2), // 3x3 Sobel edge term
-  'sketch': spatial(() => 2), // 3x3 Sobel
+  'comic': around(() => 2), // 3x3 Sobel edge term
+  'sketch': around(() => 2), // 3x3 Sobel
   'shadows-highlights': spatial((node, layerSize) => {
     const radius = shadowsHighlightsRadius(node, layerSize.w, layerSize.h);
     return gaussianPad(radius, radius, layerSize);
   }),
-  'clarity': spatial((node, layerSize) => {
+  'clarity': around((node, layerSize) => {
     const radius = Math.max(1, numberParam(node, 'radius', 40));
     if (!usesEdgeSafeDetail(node.type, node.params)) return gaussianPad(radius, radius, layerSize);
     // The guided filter blurs twice (moments, then coefficients) and the rule reads the 3x3 neighbours.
@@ -241,6 +252,11 @@ export function effectStackSpatialPadPx(effects: readonly AdjustmentNode[], laye
   }
 
   return Number.isFinite(total) ? total : null;
+}
+
+/** Whether the enabled nodes give a part of a picture, with room for their reach, the pixels they give the whole of it. */
+export function drawsPartAlike(effects: readonly AdjustmentNode[]): boolean {
+  return effects.every((effect) => !effect.enabled || (!effect.area && OP_SPATIAL_CLASS[effect.type]?.partAlike === true));
 }
 
 /** Whether every enabled node is pointwise (the adjustment-layer admission test). */

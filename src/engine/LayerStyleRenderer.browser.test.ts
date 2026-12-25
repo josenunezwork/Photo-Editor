@@ -191,6 +191,50 @@ describe('Gradient Overlay spans the visible pixels', () => {
     }
   }, 180_000);
 
+  // A small layer's styles are drawn on the part of the photo they reach, a photo-sized layer's on the whole photo.
+  it('gives a small layer the pixels that the same art has on a photo-sized layer', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const differing = await page.evaluate(async () => {
+        const [{ Compositor }, { createDocument }, { createRasterLayer, createLayerStyle }] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer')];
+        const width = 613, height = 487, w = 70, h = 50;
+        const renderer = new Compositor(document.createElement('canvas'));
+        const photo = createRasterLayer({ id: 'photo', name: 'Photo', width, height });
+        renderer.uploadPixelsToLayer('photo', width, height, new Uint8Array(width * height * 4).map((_, i) => i % 4 === 3 ? 255 : (i * 7) & 255));
+        // The 60 degree angle with an odd distance and glow size samples exactly between two pixels.
+        const styles = ([['drop-shadow', { angle: 60, distance: 7, size: 40 }], ['outer-glow', { size: 9 }], ['inner-shadow', { angle: 60, distance: 5 }],
+          ['inner-glow', { size: 7 }], ['bevel-emboss', {}], ['stroke', { width: 5 }], ['color-overlay', { opacity: 0.3 }], ['gradient-overlay', { angle: 30, opacity: 0.5 }]] as const)
+          .map(([type, params]) => { const style = createLayerStyle(type); return { ...style, params: { ...style.params, ...params } }; });
+        const wrong: string[] = [];
+        for (const [x, y] of [[250, 200], [-30, 210], [width - 40, height - 20], [300, -15]] as const) {
+          const art = new Uint8Array(w * h * 4), whole = new Uint8Array(width * height * 4);
+          for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
+            const inside = Math.hypot((px - w / 2) / w, (py - h / 2) / h) < 0.48;
+            art.set([200, px * 3, py * 5, inside ? 255 : 0], (py * w + px) * 4);
+            if (inside && x + px >= 0 && x + px < width && y + py >= 0 && y + py < height) whole.set([200, px * 3, py * 5, 255], ((y + py) * width + x + px) * 4);
+          }
+          renderer.uploadPixelsToLayer('small', w, h, art);
+          renderer.uploadPixelsToLayer('whole', width, height, whole);
+          const pixels = [createRasterLayer({ id: 'small', name: 'Small', width: w, height: h, offset: { x, y } }), createRasterLayer({ id: 'whole', name: 'Whole', width, height })]
+            .map((layer) => renderer.captureCreativeNativeSnapshot(createDocument({ id: layer.id, name: 'Styles', width, height, layers: [photo, { ...layer, opacity: 0.8, styles }] }))!.data);
+          let count = 0;
+          for (let i = 0; i < pixels[0]!.length; i++) if (pixels[0]![i] !== pixels[1]![i]) count++;
+          if (count > 0) wrong.push(`${x},${y}: ${count}`);
+        }
+        renderer.dispose();
+        return wrong;
+      });
+      expect(differing).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   it('measures exact visible bounds on the GPU for awkward coverage', async () => {
     const page = await host.browser.newPage();
     try {
