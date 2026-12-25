@@ -1735,9 +1735,7 @@ function loadLibraryVersionActions(): Promise<LibraryVersionActionsModule> {
  * spend the last slot, or restore an older version between reservation and commit.
  *
  * Modes and expectation sets are implemented in `libraryVersionActions.ts`; the refusal
- * vocabulary callers read is `CapacitySafeVersionRefusalV1`. Specs:
- * `.codex/cr4-undo-is-the-consent.md` § 3.3 (the refusal) and
- * `.codex/cr9-do-this-to-the-rest.md` § 3A (the modes).
+ * vocabulary callers read is `CapacitySafeVersionRefusalV1`.
  */
 export async function pushProjectDocumentVersionIfCapacityV1(
   projectId: string,

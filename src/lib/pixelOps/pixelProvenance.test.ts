@@ -203,7 +203,7 @@ describe('inspectPixelProvenance', () => {
 });
 
 /*
-  CR6b (`.codex/cr6-marks-on-the-photo.md` §3.11, criterion 11). The sidecar is
+  The sidecar is
   a LABEL beside a stage the compositor rendered anyway. Provenance stage ids
   are serial-position strings and are not stable across revisions, so the match
   is on exact identity — layer, effect node, and the revision the publication

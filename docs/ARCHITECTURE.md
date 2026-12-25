@@ -744,8 +744,7 @@ as a named surface whether or not another module imports them today, and the Cre
 So a reference count is a **candidate generator, not a work list**. Deleting or un-exporting these
 would hide documented values from the next reader and from any test that wants to assert against
 them. When auditing dead surface here, separate constants from functions first; only the functions
-are worth the per-symbol deletion protocol in
-`.codex/imp56-convention-becomes-enforcement.md`.
+are worth looking up one by one.
 
 ### Execution and authority flow
 
@@ -1054,8 +1053,7 @@ size. These checks prevent an otherwise valid archive header from forcing unboun
 
 ### Marketplace main-image batch
 
-`src/lib/marketplace/` is the pure-TypeScript core of `npm run marketplace:batch` (spec
-`.codex/mkt1-marketplace-ready-batch.md`): marketplace profiles (Amazon main, Shopify, eBay, Walmart, or
+`src/lib/marketplace/` is the pure-TypeScript core of `npm run marketplace:batch`: marketplace profiles (Amazon main, Shopify, eBay, Walmart, or
 an owner-supplied JSON profile), the fit-centre-pad layout, the single resample and white composite, shadow
 presets, set consistency, the `marketplace-batch-report-v1` schema and the per-image checker. It has no DOM,
 GL or file I/O. The editor imports it only through the click-opened `marketplace-batch-lazy`
@@ -1886,8 +1884,7 @@ Agent recipe handoff separates exact recipe persistence, one photo handoff and n
 recovery. Ask saved-word review passes captured revisions through existing native context writes;
 storage acknowledgement differs from refreshed observation. Both retain bounded detached records,
 retire presentation ownership and allow already-issued native work to settle. No provider, Jobs,
-Cloud, Undo or execution authority is widened. Actual manual prices and review corrections are in
-ADR0068 and `.codex/ux267-complete-workflows.md`; runtime qualification remains deferred.
+Cloud, Undo or execution authority is widened.
 
 ## Verification Checklist
 
@@ -1901,9 +1898,7 @@ npm run stats
 npm run automation:check
 ~~~
 
-The historical PT70 handoff baseline was **2,067 passing Vitest tests across 160 files** plus **five Chromium
-Playwright canaries**; it is history, not a current test inventory. Current full-sweep evidence belongs in the
-newest `PLAN.md` round entry because the discovered suite changes continuously. CI runs the current suites with
+CI runs the current suites with
 coverage, strict typecheck, automation-contract validation, the 20-client capacity race, feature stats, the default
 offline production build, and production artifact checks in their respective workflows.
 
@@ -1960,8 +1955,7 @@ use bounded repair and incumbent retention; released resources leave comparison
 previews rather than Keep authority. Text staging refuses zero visible glyph
 coverage before installing resources. Background blur that must exclude subject
 sampling uses the existing isolated raster route; native Gaussian and project
-format semantics stay unchanged. The follow-up design and evidence are recorded
-in [the SAM quality spec](../.codex/gia-sam-quality.md).
+format semantics stay unchanged.
 
 The v6 model-turn boundary adds a strict proposal/receipt envelope and fixed routing
 policy. The controller selects routine or repair from typed current-intent outcomes;
@@ -1973,8 +1967,7 @@ independently enforces the monetary grant and per-route call quota. A process-sc
 catalog resolution pins known-priced models before Start. Independent task turns share
 a configurable model pool, while per-task FIFO and a single local compute/SAM pool
 preserve dependencies and resource ownership. Cancellation retires only the exact
-task; shutdown settles every active and queued operation. See
-[the routing specification](../.codex/gia-model-routing.md).
+task; shutdown settles every active and queued operation.
 
 The assignment coordinator retains a bounded requirement ledger and kept-step receipts in memory
 across explicit continuation tasks. Each task has its own deadline and worker grant; image-service
@@ -2067,9 +2060,7 @@ shared staging window; complete 500-image execution has not been demonstrated.
 
 The ordinary task host imports collection ownership only during an explicit
 handoff, checking current source, collection and mount state before and after the
-await. This preserves source-level lazy residency; emitted bytes remain unmeasured.
-The exact source freeze and deferred compiler/runtime/browser/export/quality
-boundaries are recorded in the [collection revision receipt](../.codex/gia-collection-revisions.md#source-implementation-receipt).
+await. This preserves source-level lazy residency.
 
 
 ### Planner capacity and retained inspection evidence
