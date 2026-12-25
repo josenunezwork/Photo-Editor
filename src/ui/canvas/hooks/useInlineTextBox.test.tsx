@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorStore } from '@/state/editorStore';
 import { InlineTextInput } from '@/ui/canvas/overlay/InlineTextInput';
-import { applyTextDraftMutation, createTextDraftSession, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
+import { applyTextDraftMutation, createTextDraftSession, undoTextDraft, updateTextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
 import { createTextContent } from '@/model/Layer';
 import { textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
@@ -517,12 +517,13 @@ describe('the color new text starts with', () => {
 
 it('wraps a typed line where it would pass the photo\'s edge, and leaves a box a person pulled alone', () => {
   const words = 'words '.repeat(5);
-  const typed = (text: Partial<ReturnType<typeof createTextContent>>) => {
+  const draft = (text: Partial<ReturnType<typeof createTextContent>>) => {
     const from = { ...createTextContent(400, 400), content: '', fontSize: 10, x: 100, ...text };
     const next = applyTextDraftMutation({ ...createTextDraftSession(from, { direction: 'none', end: 0, start: 0 }), edges: { left: 10, top: 10, right: 200, bottom: 390 } },
       { afterValue: words, inputType: 'insertText', isComposing: false, selectionBefore: { direction: 'none', end: 0, start: 0 }, selectionAfter: { direction: 'none', end: words.length, start: words.length }, splice: { end: 0, insert: words, start: 0 } });
-    return next.ok ? next.session.current.currentText : null;
+    return next.ok ? next.session : null;
   };
+  const typed = (text: Partial<ReturnType<typeof createTextContent>>) => draft(text)?.current.currentText;
   expect(typed({})).toMatchObject({ boxWidth: 100, x: 100 });
   expect(typed({ align: 'justify' })).toMatchObject({ boxWidth: 100, x: 100 });
   expect(typed({ align: 'center', x: 90 })).toMatchObject({ boxWidth: 160, x: 10 });
@@ -532,4 +533,6 @@ it('wraps a typed line where it would pass the photo\'s edge, and leaves a box a
   // One more line at the foot of the photo moves the words up; a drawn box stays where it is.
   expect(typed({ y: 385 })!.y).toBeLessThan(385);
   expect(typed({ y: 385, boxWidth: 90, boxHeight: 10 })).toMatchObject({ y: 385 });
+  // Set smaller, words that stepped back and moved up stand where they were begun again.
+  expect(updateTextDraftLayout(draft({ fontSize: 40, x: 150, y: 360 })!, { fontSize: 2 }).current.currentText).toMatchObject({ boxWidth: undefined, x: 150, y: 360 });
 });
