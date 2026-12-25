@@ -3,6 +3,7 @@ import { SPOT_HEAL_MAX_POINTS, type MarkedHealPoint } from '@/lib/automation/gen
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { useEditorStore } from '@/state/editorStore';
+import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { openAskMarkedSpotCanvas, type AskSpotCanvasPort } from '@/ui/canvas/agent/askMarkedSpotCanvas';
 import { bindAskSpotPoint } from '@/ui/canvas/agent/askSpotPointPort';
 import { ASK_COPY } from './askCopy';
@@ -83,6 +84,10 @@ export function armAskSpotHeal(command: PaletteCommand, update: (status: AskSpot
       cancelled();
     } else if (live.document !== anchor.document || live.history !== anchor.history || live.resourceBridge !== anchor.resourceBridge
       || live.activeTool !== 'heal' || live.activeEditTarget?.kind !== 'layer' || live.quickMaskActive) dismiss();
+    // The ring never shows more than a mark may cover, or every larger mark would be refused.
+    else if (live.toolOptions.brushSize > SPOT_HEAL_AUTOMATIC_MAX_RADIUS * 2) {
+      live.updateToolOptions({ brushSize: SPOT_HEAL_AUTOMATIC_MAX_RADIUS * 2 });
+    }
   });
   update({ marked: 0, changed: 0, refused: 0, pending: false, keepable: false });
   return {

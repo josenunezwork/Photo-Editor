@@ -19,8 +19,14 @@ const ASK_OWNED_WHOLE_REQUEST_RE = new RegExp(
   'u',
 );
 
-/** A new arrow on the photo, wherever it should point. An arrow already there ("the arrow") is not one to draw. */
-const NEW_ARROW_RE = /^(?:(?:draw|add|put|place|insert|create|make|give)(?: (?:me|it|this))?(?: (?:an?|some|one|two|three))?|point(?: an?)?)(?: (?!(?:the|this|that|these|those|my|and|to|on|at|from|bigger|smaller|darker|brighter)\b)[\p{L}-]+){0,3} arrows?\b/u;
+/**
+ * A new arrow on the photo, wherever it should point. An arrow already there is not one to draw: "the arrow", "make arrow
+ * bigger" (a new one takes "make an"), or one that only says where something else goes ("add text above arrow").
+ */
+const NEW_ARROW_RE = new RegExp(
+  '^(?:(?:draw|add|put|place|insert|create)(?: me)?(?: (?:an?|some|one|two|three))?|(?:make|give)(?: (?:me|it|this))? (?:an?|some|one|two|three)|point(?: an?)?)'
+  + '(?: (?!(?:the|this|that|these|those|my|an?|and|to|on|at|from|in|of|with|above|below|beside|under|underneath|beneath|near|over|behind|by|next|around|inside|bigger|smaller|darker|brighter)\\b)[\\p{L}-]+){0,3}'
+  + ' arrows?\\b(?! (?:bigger|smaller|larger|longer|shorter|thicker|thinner|wider|narrower|bolder|darker|lighter|brighter)\\b)', 'u');
 /** A second job in the same words: Draw Arrow alone would leave it undone without a word. */
 const SECOND_JOB_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|erase|delete|brighten|darken|lighten|blur|sharpen|crop|rotate|straighten|flip|resize|replace|change|add|put|write|export|save)\b/u;
 
