@@ -149,8 +149,9 @@ function judgeOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb) {
     if (inDepth[k]! > 1.2 && score[k]! < -0.3 && read.evidence[k]! < -OWN_READING) fault[k] = -1;
     if (outDepth[k]! > 1.2 && score[k]! > 0.3 && read.evidence[k]! > OWN_READING) fault[k] = 1;
   }
-  const { label, move } = changesFor(photo, read, score, fault);
-  const per = 1 / contour / unit, deep = deepFaults(fault, read), all = { tookIn: 0, leftOut: 0, sureIn: 0, sureOut: 0 }, holds = { tookIn: 0, leftOut: 0, sureIn: 0, sureOut: 0 };
+  const { label, move } = changesFor(photo, read, score, fault), deep = deepFaults(fault, read);
+  dropNibbles(label, move, deep, w, h);
+  const per = 1 / contour / unit, all = { tookIn: 0, leftOut: 0, sureIn: 0, sureOut: 0 }, holds = { tookIn: 0, leftOut: 0, sureIn: 0, sureOut: 0 };
   for (let k = 0; k < fault.length; k++) if (fault[k]) {
     const side = fault[k]! < 0 ? 'tookIn' : 'leftOut';
     all[side] += per; if (deep[k]) holds[side] += per;
@@ -171,6 +172,30 @@ function deepFaults(fault: Int8Array, { box: { width: w, height: h }, inDepth, o
     for (const j of [x > 0 ? k - 1 : -1, x + 1 < w ? k + 1 : -1, k - w, k + w]) if (j >= 0 && j < w * h && !deep[j] && fault[j] === fault[k]) { deep[j] = 1; stack.push(j); }
   }
   return deep;
+}
+
+/**
+ * Takes back the shallow changes that make the outline longer. A crumb that goes makes it shorter; an outline drawn evenly a
+ * pixel wide, trimmed here and there, only gets notches.
+ */
+function dropNibbles(label: Uint8Array, move: Uint8Array, deep: Uint8Array, w: number, h: number): void {
+  const seen = new Uint8Array(move.length), stack: number[] = [];
+  for (let start = 0; start < move.length; start++) {
+    if (!move[start] || seen[start]) continue;
+    const members: number[] = [];
+    let reachesDeep = false, longer = 0;
+    seen[start] = 1; stack.push(start);
+    while (stack.length) {
+      const k = stack.pop()!;
+      members.push(k); if (deep[k]) reachesDeep = true;
+      for (const j of neighbours(k, w, h)) {
+        if (label[j] !== label[k]) longer += move[j] ? 0 : -1;
+        else if (!move[j]) longer++;
+        else if (!seen[j]) { seen[j] = 1; stack.push(j); }
+      }
+    }
+    if (!reachesDeep && longer > 0) for (const k of members) move[k] = 0;
+  }
 }
 
 const CHANGE = 0.12;
@@ -226,7 +251,8 @@ function ownPart(photo: OutlinePhoto, { box, inDepth, outDepth, reach }: Outline
   const seen = new Set(members), stack = [...members];
   while (stack.length && !own) {
     const k = stack.pop()!;
-    if (!move[k] && inDepth[k]! >= reach) own = true;
+    // Twice the depth that is read: a thick patch of old backdrop has a core just past it.
+    if (!move[k] && inDepth[k]! >= 2 * reach) own = true;
     for (const j of neighbours(k, w, h)) if (label[j] && !move[j] && !seen.has(j) && off(j) <= RUNS_ON) { seen.add(j); stack.push(j); }
   }
   if (!own) return null;
