@@ -55,9 +55,6 @@ import type { TextDraftLayout } from '@/lib/text/textDraft';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
-import type { SpatialContentAwareFillRequest } from './pixelOps/spatialContentAwareFill';
-import type { SpatialOpaqueCoverRequest } from './pixelOps/spatialOpaqueCover';
-import type { SpatialRegionalGaussianBlurApprovedRequest, SpatialRegionalGaussianBlurRequest } from './pixelOps/spatialRegionalGaussianBlur';
 import type {
   ApproveCreativeStudioReviewResultV1,
   CreateCreativeStudioArtifactReviewInputV1,
@@ -300,8 +297,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
   /** Human-only local previews; absent from the closed automation command surface. */
   prepareAskSetPaging?: () => Promise<void>;
-  /** Two Up only: loads the second photo before it is asked for, when both fit in memory. */
-  loadDocumentTabAhead?: (tabId: string) => Promise<void>;
+  /** Loads another photo before it is asked for, when both fit in memory. `prepareAskSetPaging` gives the memory back. */
+  loadDocumentTabAhead?: (tabId: string, stillWanted?: () => boolean) => Promise<void>;
   /** Keeps the text being typed on the photo, as a click elsewhere does, before a person goes to another photo. */
   applyOpenText?: () => void;
   /** The photo as the canvas shows it now, at screen resolution and in the same turn. Null when it cannot draw. */
@@ -503,13 +500,6 @@ export interface CanvasActions extends AutomationCanvasActions {
   scaleImage: (request: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => void;
   contentAwareScale: (request: SizeRequest) => void;
   contentAwareFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
-  /** Applies a reviewed, document-space alpha8 mask without replacing the live selection. */
-  contentAwareFillReviewedMask: (request: SpatialContentAwareFillRequest) => Promise<CanvasActionOutcome>;
-  /** Locally replaces reviewed source pixels with opaque black after exact GPU readback verification. */
-  opaqueCoverReviewedMask: (request: SpatialOpaqueCoverRequest) => Promise<CanvasActionOutcome>;
-  /** Applies a fixed sigma-8 reviewed blur to the transient working copy only. */
-  regionalGaussianBlurReviewedMask: (request: SpatialRegionalGaussianBlurRequest) => Promise<CanvasActionOutcome>;
-  regionalGaussianBlurApprovedMask: (request: SpatialRegionalGaussianBlurApprovedRequest) => Promise<CanvasActionOutcome>;
   smoothFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   /** Human-only selected-region red-eye repair; absent from AutomationCanvasActions and command catalogs. */
   redEyeRemoval: () => Promise<CanvasActionOutcome>;

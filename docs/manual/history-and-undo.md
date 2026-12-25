@@ -369,7 +369,8 @@ bookmarks may allow a later write to fit. Save Project preserves document work, 
 ## Saving a reusable treatment
 
 Choose **Save These Steps…** from History's **More history actions** menu. Select **From** and **Through** to review
-the steps to save. It starts on every step in History.
+the steps to save. It starts on every step in History, or, when some of them cannot be repeated on other photos, on the longest
+part that can, and says so.
 The review lists every unsupported command that blocks saving, along with the emitted steps'
 frozen values and replay scope. Several tuning commands may become one step with their final values.
 

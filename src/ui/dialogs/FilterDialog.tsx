@@ -35,6 +35,7 @@ import { LOUPE_FILTERS } from './filterDialogLoupePlan';
 import { filterDialogPresets } from './filterDialogPresets';
 import { beginFilterApply, rememberFilterDialogValues, rememberedFilterDialogValues } from './filterDialogSessionMemory';
 import { FilterDialogValuesContext } from './filterDialogSharedState';
+import { filterStartValues, markGrowth } from './filterPatternSize';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet';
 
 /**
@@ -358,7 +359,12 @@ export function FilterDialog({
   const initialFocusRef = useFirstParamControlRef(paramsRef);
   const liveDocument = useEditorStore((state) => state.document);
   const editTarget = useEditorStore((state) => state.activeEditTarget);
-  const table = WHOLE_LAYER_FILTER_PARAMS[method];
+  const growth = markGrowth(liveDocument);
+  // Reset, the default mark and the presets all mean the size that suits this photo.
+  const table = useMemo(() => {
+    const plain = WHOLE_LAYER_FILTER_PARAMS[method];
+    return plain && { ...plain, defaults: filterStartValues(method, growth) };
+  }, [growth, method]);
   const seat = usePhotoSheetOverPanels(open);
   const valuesPort = useMemo(() => ({ onValuesChange, values }), [onValuesChange, values]);
   const gestures = useValueGestures(method, table, values, onValuesChange);
@@ -379,9 +385,9 @@ export function FilterDialog({
     if (!open) { restoredFor.current = null; return; }
     if (restoredFor.current === method) return;
     restoredFor.current = method;
-    const remembered = rememberedFilterDialogValues(method);
+    const remembered = rememberedFilterDialogValues(method, growth);
     if (remembered && Object.keys(remembered).some((name) => remembered[name] !== values[name])) onValuesChange(remembered);
-  }, [method, onValuesChange, open, values]);
+  }, [growth, method, onValuesChange, open, values]);
   // The registry controls read one node; this one only carries the dialog's values and a seed-lock key.
   const node = useMemo(
     () => ({ enabled: true, id: `photo-action:${method}`, params: values as Record<string, AdjustmentParamValue>, type: method }) as unknown as AdjustmentNode,
@@ -473,17 +479,18 @@ export function FilterDialog({
         // decimal (or an Alt fine-step) on a field that steps by whole numbers and silently block Apply Filter.
         noValidate
         // The dialog opens on its first slider, where Enter does nothing by itself; a field already applies on Enter.
+        // On the preset already chosen, a second Enter would only choose it again, so it applies too.
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.repeat || event.defaultPrevented || event.nativeEvent.isComposing
             || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-            || (event.target as HTMLElement).getAttribute('role') !== 'slider') return;
+            || !(event.target as HTMLElement).matches('[role="slider"], [aria-label="Presets"] > [aria-pressed="true"]')) return;
           event.preventDefault();
           event.currentTarget.requestSubmit();
         }}
         onSubmit={(event) => {
           event.preventDefault();
           if (selectionMissesLayer) return;
-          rememberFilterDialogValues(method, values);
+          rememberFilterDialogValues(method, values, growth);
           beginFilterApply();
           onSubmit();
         }}

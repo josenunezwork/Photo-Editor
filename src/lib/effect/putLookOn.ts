@@ -1,9 +1,11 @@
-import type { OpPreset } from '@/engine/ops/presets';
+import { getPreset, type OpPreset } from '@/engine/ops/presets';
 import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
+import type { Document } from '@/model/Document';
 import { activeLayerOf, findLayerById } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 import { gestureUndoDocuments } from '@/state/gestureUndoTarget';
 
 import { findLookAgain } from './findLookAgain';
@@ -12,6 +14,8 @@ import { lookNodes, lookOnLayer, rememberLook, replaceLook } from './lookOnLayer
 /** Puts a Look on the active layer in one History step, or takes the one there off. Returns why it was refused, or nothing. */
 export function putLookOn(
   preset: OpPreset | null, strength = 1, label = 'Apply ' + (preset?.label ?? ''), readSource?: () => SmallPhotoSource | null,
+  /** What lets saved steps repeat this step; the automation part makes it, and the caller passes it in. */
+  asSavedStep?: (presetId: string, layerId: string, before: Document, after: Document) => Command['recipeMintWitness'],
 ): string {
   flushPendingRasterCommit();
   const state = useEditorStore.getState();
@@ -26,8 +30,12 @@ export function putLookOn(
   // The selected adjustment stays selected, so nothing above the Looks opens, closes or moves.
   // Taps of an arrow on Strength are one step.
   const coalesceKey = heldStepKeyRun();
-  state.commitDocumentChange(label, before, { ...placed.document, revision: before.revision },
-    coalesceKey === undefined ? undefined : { coalesceKey, undoDocument: before });
+  const after = { ...placed.document, revision: before.revision };
+  // Saved steps know a Look by its name alone: one that comes with the app, at full strength and on the whole layer.
+  const repeatable = preset && strength === 1 && getPreset(preset.id) === preset && !placed.nodes.some((node) => node.area);
+  const witness = repeatable && coalesceKey === undefined ? asSavedStep?.(preset.id, layer.id, before, after) : undefined;
+  state.commitDocumentChange(label, before, after,
+    coalesceKey === undefined ? witness ? { recipeMintWitness: witness } : undefined : { coalesceKey, undoDocument: before });
   return '';
 }
 

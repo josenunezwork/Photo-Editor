@@ -26,8 +26,6 @@ export interface StatusHintContext {
   maskState?: 'off';
   hasDocument: boolean;
   hasSelection: boolean;
-  /** The selection is in force with its outline out of sight (View > Selection Edges). */
-  selectionEdgesHidden?: boolean;
   /**
    * Quick mask reroutes brush, pencil and eraser to the selection mask and
    * refuses nine other raster tools. Optional and false by default so every
