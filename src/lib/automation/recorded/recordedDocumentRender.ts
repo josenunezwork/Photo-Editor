@@ -92,6 +92,12 @@ function ownedPixels(data: Uint8ClampedArray): Uint8Array {
   return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 }
 
+/**
+ * Keeps the text off the GPU, whose first paint of large letters can be a shade off the next. A result is drawn again
+ * before it is shown at full size or exported, and is turned down unless it is the same to the byte.
+ */
+const SAME_EVERY_TIME: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+
 async function buildPagePainter(): Promise<RecordedTextPainterV1> {
   const { fragmentFontShorthand, measureTextInkBounds, paintText } = await import('@/lib/text/text');
   return {
@@ -107,7 +113,7 @@ async function buildPagePainter(): Promise<RecordedTextPainterV1> {
       canvas.width = Math.max(1, width);
       canvas.height = Math.max(1, height);
       try {
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', SAME_EVERY_TIME);
         if (!ctx) throw new Error('No 2D canvas context for text.');
         ctx.clearRect(0, 0, width, height);
         if (scale) ctx.setTransform(scale.x, 0, 0, scale.y, 0, 0);
@@ -125,7 +131,7 @@ async function buildPagePainter(): Promise<RecordedTextPainterV1> {
       canvas.width = Math.max(1, region.width);
       canvas.height = Math.max(1, region.height);
       try {
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', SAME_EVERY_TIME);
         if (!ctx) throw new Error('No 2D canvas context for text.');
         ctx.clearRect(0, 0, region.width, region.height);
         if (scale) ctx.setTransform(scale.x, 0, 0, scale.y, -region.x, -region.y);
