@@ -20,8 +20,8 @@ export const OPEN_DOCUMENTS_COPY = {
   filterLabel: 'Show documents',
   done: 'Done',
   current: 'Current',
-  editedState: 'Edited',
-  savedState: 'Saved',
+  unsavedState: 'Unsaved changes',
+  cleanState: 'No unsaved changes',
   empty: 'No open documents match these filters.',
   noDocuments: 'No documents are open.',
   switching: 'Switching documents…',
@@ -43,7 +43,7 @@ export const OPEN_DOCUMENTS_COPY = {
   resultCount: (shown: number, open: number, unsaved: number, filtered: boolean) => filtered
     ? countNoun(shown, 'document') + ' shown'
     : open.toString() + ' open' + (unsaved > 0 ? ' · ' + unsaved.toString() + ' unsaved' : ''),
-  rowName: (ordinal: number, title: string, current: boolean, dirty: boolean, dimensions?: string) =>
-    'Document ' + ordinal.toString() + ': ' + title + (current ? ', current' : '') + (dirty ? ', unsaved changes' : ', saved')
+  rowName: (ordinal: number, title: string, current: boolean, saveText: string, dimensions?: string) =>
+    'Document ' + ordinal.toString() + ': ' + title + (current ? ', current' : '') + ', ' + saveText.charAt(0).toLowerCase() + saveText.slice(1)
       + (dimensions ? ', ' + dimensions : ''),
 } as const;

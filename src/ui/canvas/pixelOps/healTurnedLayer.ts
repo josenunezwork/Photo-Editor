@@ -19,6 +19,7 @@ import {
   type SpotHealSource,
 } from '@/tools/paint/spotHeal';
 import { selectionValue, type DrawableTarget } from './coverage';
+import { partFitsWhenMoved, rectOnImage } from './healPastEdge';
 import type { PixelRegionRect } from './regionTileHistory';
 
 /**
@@ -92,11 +93,8 @@ function brushFootprint(target: DrawableTarget, docPoint: Point, diameter: numbe
   const x = Math.floor(left - pad);
   const y = Math.floor(top - pad);
   const rect: PixelRegionRect = { x, y, w: Math.ceil(right + pad) - x, h: Math.ceil(bottom + pad) - y };
-  return rectFits(rect, target.width, target.height) && rect.w * rect.h <= SPOT_HEAL_MAX_REGION_PIXELS ? { rect, radius } : null;
-}
-
-function rectFits(rect: PixelRegionRect, width: number, height: number): boolean {
-  return rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= width && rect.y + rect.h <= height;
+  const onLayer = right > 0 && bottom > 0 && left < target.width && top < target.height ? rectOnImage(rect, target) : null;
+  return onLayer && rect.w * rect.h <= SPOT_HEAL_MAX_REGION_PIXELS ? { rect, onLayer, radius } : null;
 }
 
 /** Whole pixels, with float noise dropped first so a half cannot round either way from dab to dab. */
@@ -153,7 +151,7 @@ export function turnedHealDabGeometry(
   const sourceAt = (shift: Point): HealSourcePlace | null => {
     if (!sampleMerged) {
       const rect = shifted(footprint.rect, shift);
-      return rectFits(rect, target.width, target.height) ? { rect } : null;
+      return partFitsWhenMoved(footprint.onLayer, footprint.rect, rect, target) ? { rect } : null;
     }
     const center = { x: docPoint.x + shift.x, y: docPoint.y + shift.y };
     if (!spotHealDabRect({ center, width: document.width, height: document.height }, diameter)) return null;
@@ -178,7 +176,7 @@ export function turnedHealDabGeometry(
     center: { x: center.x / reduction, y: center.y / reduction },
     width: Math.floor(size.width / reduction),
     height: Math.floor(size.height / reduction),
-  }, plan);
+  }, plan, true);
   if (!plan || !scored) return null;
   const searchTarget = { x: center.x / reduction - scored.x, y: center.y / reduction - scored.y };
   return {

@@ -14,6 +14,8 @@ export function stageReplaceContents(
   width: number,
   height: number,
   assertOwner: () => void,
+  /** The part of the old mask that lies over the new picture, in the old picture's pixels; all of it when absent. */
+  maskRect?: { x: number; y: number; w: number; h: number },
 ): LayerResourceSnapshot {
   const imageId = createId('replace-image-stage');
   const maskId = createId('replace-mask-stage');
@@ -47,7 +49,7 @@ export function stageReplaceContents(
       stages.push(maskId);
       compositor.restoreLayerResourceSnapshotChecked({ ...before, id: maskId }, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
       assertOwner();
-      const rect = { x: 0, y: 0, w: originalSize.w, h: originalSize.h };
+      const rect = maskRect ?? { x: 0, y: 0, w: originalSize.w, h: originalSize.h };
       compositor.resampleDrawableToLayer(maskId, 'mask', rect, width, height);
       if (!compositor.layerResourceMatches(maskId, originalSize.w, originalSize.h)) throw new Error(REPLACE_CONTENTS_COPY.maskResizeFailed);
       assertOwner();

@@ -77,7 +77,7 @@ export function aimHealDab(input: {
     if (!seen) return null;
     const { plan, searchTarget, sourceFrom } = at;
     const image = reduceHealSearch(seen.pixels, at.reduction);
-    const options = { radius: plan.radius, maxSearchRadius: plan.maxSearchRadius, refine: true };
+    const options = { radius: plan.radius, maxSearchRadius: plan.maxSearchRadius, refine: true, targetPastEdge: true };
     const clear = spot && from ? spot.withoutTouched(image, {
       x: (seen.rect.x - from.x) / reduction, y: (seen.rect.y - from.y) / reduction, scale: at.reduction / reduction,
     }) : image;
