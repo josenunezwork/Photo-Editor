@@ -10,7 +10,7 @@
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedProjectRunHoldsV1 } from './recordedBatch';
-import type { RecordedTextPainterV1 } from './recordedDocumentRender';
+import type { RecordedEffectPainterV1, RecordedTextPainterV1 } from './recordedDocumentRender';
 import type { RecordedCompiledPlanV1 } from './recordedCompile';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { recordedOnWholePhotoV1 } from './recordedWholePhoto';
@@ -40,6 +40,8 @@ export interface RecordedProjectRunRowV1 {
 export interface RecordedProjectRunOptionsV1 {
   /** Draws text steps; omitted: the page painter (text.ts). Tests pass a synthetic one. */
   readonly textPainter?: RecordedTextPainterV1 | null;
+  /** Draws Looks and filters the CPU cannot; omitted: the editor's renderer. Tests pass a synthetic one. */
+  readonly effectPainter?: RecordedEffectPainterV1;
   /** This run places text recorded on a part (the product) on the whole photo instead (`recordedOnWholePhotoV1`). */
   readonly wholePhoto?: boolean;
 }
@@ -57,6 +59,7 @@ async function runPhoto(plan: RecordedCompiledPlanV1, automation: RecordedAutoma
   const judgeOn = recordedJudgeFrameV1(pixels);
   const { replay, after, roleTier, documentHolds } = await recordedTryOnRenderV1(automation, pixels,
     { compiled, sourceSha256: sourceDigest, ...(options.textPainter !== undefined ? { textPainter: options.textPainter } : {}), ...(signal ? { signal } : {}),
+      ...(options.effectPainter ? { effectPainter: options.effectPainter } : {}),
       ...(judgeOn !== pixels ? { judgeOn } : {}),
       ...(pixels.peopleChecked !== undefined ? { peopleChecked: pixels.peopleChecked } : {}) });
   signal?.throwIfAborted();

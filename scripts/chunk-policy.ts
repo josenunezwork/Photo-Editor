@@ -464,7 +464,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
  * chunk start-up code again.
  */
 export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
-  'src/engine/agentResourceSnapshot.ts',
+  'src/engine/agentResourceSnapshot.ts', 'src/engine/crispPan.ts',
   'src/engine/gl/glErrorPolicy.ts',
   'src/engine/gl/halfPacker.ts',
   'src/engine/gl/rawTextureSnapshot.ts',
@@ -490,7 +490,7 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/model/Histogram.ts',
   'src/tools/paint/brush.ts',
   'src/tools/paint/quickMaskStroke.ts',
-  'src/tools/paint/spotHeal.ts',
+  'src/tools/paint/spotHeal.ts', 'src/ui/canvas/overlay/evenPhotoPixels.ts',
   'src/ui/projects/projectImportResultCopy.ts',
 ] as const);
 
@@ -1275,6 +1275,8 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx',
   'src/ui/panels/recorded-lazy/useRecordedReplayDraftState.ts',
   'src/lib/automation/recorded/useRecordedReplayDraft.ts',
+  // Loaded by the line above only when a photo with a recorded Look or filter is drawn.
+  'src/lib/automation/recorded/recordedEffectRender.ts',
   'src/lib/automation/recorded/recordedRoleAtlas.ts',
   // Beside recordedRoleAtlas (it imports that statically; the atlas loads it back with import(), so no cycle) and
   // useRecordedReplayDraft, its static importer. RecordedAutomationHost (history-recipe-recorder) reaches it only through
@@ -1282,6 +1284,8 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recorded/recordedBackdrop.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationModel.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts',
+  // Imported by the route above; the Automation sheet asks for it once a draft is saved.
+  'src/lib/automation/recorded/recordedRunRefusal.ts',
   // The project batch run calls the try-on renderer (useRecordedReplayDraft) and must stay beside it: in
   // recorded-automation it gave that chunk a static edge back to the renderer's chunk, a cycle whose evaluation read
   // RECORDED_PICTURE_COPY before initialization (check-chunk-evaluation, main df0c82061).

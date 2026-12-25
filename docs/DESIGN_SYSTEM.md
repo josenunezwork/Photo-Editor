@@ -155,6 +155,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --scroll-edge:           rgba(0, 0, 0, 0.38);        /* shadow at a scrolled edge */
 --skeleton-band:         rgba(255, 255, 255, 0.6);   /* sweep over a waiting placeholder */
 --checker-tint:          rgba(255, 255, 255, 0.045);
+--reference-ground:      #a4a8af;                    /* behind an attached image's thumbnail, both themes */
 --bg-elevated:           #262628;                    /* dialog surface */
 --bg-dialog-footer:      #202022;
 --hairline:              rgba(255, 255, 255, 0.09);  /* dividers, card edges */

@@ -454,7 +454,7 @@ it('does not leave the Make These Consistent hint open over the grid after its d
 
 it('opens the same Looks dialog from the band’s Looks… before any look, through the header’s handler', async () => {
   const user = userEvent.setup();
-  const shown = project('methods-band-looks', ['b1', 'b2', 'b3'].map(id => ({ ...versionedDocument(), id, title: id })));
+  const shown = project('methods-band-looks', ['b1', 'b2', 'b3'].map(id => ({ ...versionedDocument(), id, title: id, versions: [] })));
   useLibraryStore.setState({ projects: [shown] });
   renderDetail(shown);
   const band = screen.getAllByRole('button', { name: PROJECT_LOOKS_LAUNCH })

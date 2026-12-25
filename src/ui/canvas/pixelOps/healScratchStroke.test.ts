@@ -30,11 +30,11 @@ describe('healing a stroke again', () => {
   afterEach(() => run.mockReset());
 
   it('goes over a large click only when its source fitted half', () => {
-    expect(click(5_000).doubtful).toBe(true);
-    expect(click(900).doubtful).toBe(false);
+    expect(click(5_000).doubtful()).toBe(true);
+    expect(click(900).doubtful()).toBe(false);
     // Nothing fitted: the photo is untouched and stays so.
-    expect(click(undefined).doubtful).toBe(false);
-    expect(click(5_000, 24).doubtful).toBe(false);
+    expect(click(undefined).doubtful()).toBe(false);
+    expect(click(5_000, 24).doubtful()).toBe(false);
   });
 
   it('fills the disc of such a click from the photo as it was, and nothing beside it', async () => {
@@ -42,7 +42,7 @@ describe('healing a stroke again', () => {
       kind: 'ok', pixels: job.pixels.map((value, i) => i % 4 === 3 ? value : 200),
     }));
     const done = await click(5_000).heal({
-      end: { x: 200, y: 200 }, size: SIZE, read, strengthAt: (x) => x < 200 ? 1 : 0.5, signal: new AbortController().signal,
+      rest: [{ x: 200, y: 200 }], size: SIZE, read, strengthAt: (x) => x < 200 ? 1 : 0.5, signal: new AbortController().signal,
     });
     const job = run.mock.calls[0]![1] as { pixels: Uint8ClampedArray };
     expect(job.pixels.every((value, i) => value === (i % 4 === 3 ? 255 : 90))).toBe(true);
