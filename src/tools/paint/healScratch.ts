@@ -37,6 +37,8 @@ const LEAST_LENGTH = 1.5;
 const SOFT_EDGE = 2;
 /** A blot on the line may be this much wider than the line on each side. */
 const WIDER = 3;
+/** Levels by which something beside the line may differ from what lies outside the ring. Scratches reach 4, rails and spoons 22. */
+const MORE = 10;
 /** Ground whose levels lie further apart than this is not calm, and more of it standing out than this is a pattern or an edge. */
 const CALM = 5;
 const MOST_SPECKS = 0.08;
@@ -212,6 +214,8 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
   const left = edge(-1);
   const right = edge(1);
 
+  if (isPartOfMore()) return null;
+
   const spine: (Point & { readonly reach: number })[] = [];
   for (let row = Math.max(0, first - ENDS); row <= Math.min(rows - 1, last + ENDS); row += 1) {
     // Where the line is wider than elsewhere, a blot or a torn edge, it still has its own tone.
@@ -252,10 +256,38 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
   }
   return { rect: { x: x0, y: y0, w, h }, cover };
 
+  /**
+   * Whether what lies beside the line differs from what lies outside the ring all along the way: then the line is the
+   * shine on a rail or the seam of a strap, and the stroke was meant for the whole of it.
+   */
+  function isPartOfMore(): boolean {
+    // Still off the surroundings' tone as far as a line may reach.
+    if (Math.max(off[left - 1 + wide]!, off[right + 1 + wide]!) > Math.max(tone, MORE)) return true;
+    for (let u = -half * 2; u <= half * 2; u += 1) {
+      if (u >= left - SOFT_EDGE * 2 && u <= right + SOFT_EDGE * 2) continue;
+      for (let c = 0; c < 3; c += 1) {
+        const values: number[] = [];
+        for (let row = first; row <= last; row += 1) {
+          const t = at[row]! + u;
+          if (Math.abs(t - reach) > half) continue;
+          const a = px[(row * across + 2) * 3 + c]!;
+          const b = px[(row * across + across - 3) * 3 + c]!;
+          const value = px[(row * across + t) * 3 + c]!;
+          // Between the two sides' tones, or beyond them by how much.
+          const beyond = value > Math.max(a, b) ? value - Math.max(a, b) : value < Math.min(a, b) ? value - Math.min(a, b) : 0;
+          if (!Number.isNaN(value) && !Number.isNaN(a + b)) values.push(beyond);
+        }
+        if (values.length > (last - first) * 0.5 && Math.abs(middleOf(values)) > MORE) return true;
+      }
+    }
+    return false;
+  }
+
   /** Dust that the ring passed over beside the line. Only on calm ground: dots and freckles are many, dust is not. */
   function specksBeside(from: number, to: number): (Point & { reach: number })[] {
     const found: (Point & { reach: number })[] = [];
-    for (let start = from; start <= to; start += half) {
+    // The windows overlap by half, so whatever is small lies whole in one of them.
+    for (let start = from; start <= to; start += Math.ceil(half / 2)) {
       const end = Math.min(to, start + half - 1);
       const levels: number[][] = [[], [], []];
       const each = (visit: (index: number, row: number, t: number) => void) => {
@@ -272,10 +304,14 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
       if (spread > CALM) continue;
       const odd = Math.max(16, spread * 6);
       const specks: (Point & { reach: number })[] = [];
+      let runsOut = false;
       each((index, row, t) => {
-        if (ground.some((level, c) => Math.abs(px[index * 3 + c]! - level) > odd)) specks.push({ ...placeAt(row, t - reach), reach: SOFT_EDGE + 1 });
+        if (ground.every((level, c) => Math.abs(px[index * 3 + c]! - level) <= odd)) return;
+        // Dust lies inside the ring; a letter or an edge goes on past its rim or along the way.
+        if (Math.abs(t - reach) >= half - 1 || (row === start && start > from) || (row === end && end < to)) runsOut = true;
+        specks.push({ ...placeAt(row, t - reach), reach: SOFT_EDGE + 1 });
       });
-      if (specks.length < levels[0]!.length * MOST_SPECKS) found.push(...specks);
+      if (!runsOut && specks.length < levels[0]!.length * MOST_SPECKS) found.push(...specks);
     }
     return found;
   }

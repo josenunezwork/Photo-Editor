@@ -121,7 +121,7 @@ import {
   aimHealDab, allStrokeDabs, applyBucketFillToDrawable, applyLiquifyPath as applyLiquifyFieldPath,
   applySelectionEdit, beginBrushStroke, blendHealChannel, blendHealPixelOver, BoundedRegionPixelOpIntegrityError,
   brushOptionsForRasterEffect, bucketFillCoverage, bucketFillCoverageToFullBytes,
-  bucketFillCoverageToRectBytes, buildCostMap, calmHealRim, clearOutside, clearPendingStrokeBounds, cloneSessionMachine,
+  bucketFillCoverageToRectBytes, buildCostMap, calmHealRim, clearOutside, keepToSeenTones, clearPendingStrokeBounds, cloneSessionMachine,
   coalescedDocSamples, combinedPendingStrokeDirtyRect, combinedStrokeCoveredGridTileRects, combinedStrokeDirtyRect,
   combinedStrokeTightTileRects, composeQuickMaskSelection,
   computeBucketFillRegion, computeLivewireLinkField, consumePendingStrokeDabs, convolveSessionMachine,
@@ -2069,6 +2069,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (inSteps) yield;
     const rim = calmHealRim(source.data, targetBackdrop.data, holes, targetRect.w, targetRect.h, aim, geometry.kind === 'sampled');
     const healed = healRegion(source.data, rim, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
+    if (geometry.kind === 'automatic') keepToSeenTones(healed, source.data, targetBackdrop.data, holes);
     if (inSteps) yield;
     const expectedData = new Uint8Array(original.data);
     let changed = false;
@@ -6712,7 +6713,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             if (pendingAsyncCommitRef.current === pending) pendingAsyncCommitRef.current = null;
           };
         }
-        healing.dabs.release(complete, (signal) => healScratchAgain(healing, compositorRef.current, signal)?.then(() => { dirtyRef.current = true; }, (error) => {
+        healing.dabs.release(complete, (signal) => healScratchAgain(healing, compositorRef.current, signal, () => { dirtyRef.current = true; })?.catch((error) => {
           if (!signal.aborted) showToast(pixelFailureReason('Healing could not be applied here. The layer is as it was before the stroke. Try again.'), 'error');
           throw error;
         }) ?? null);
