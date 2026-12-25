@@ -366,6 +366,75 @@ async function qualifyBrushCommitParity(page: Page) {
   });
 }
 
+const PAINT_MODES = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'color', 'luminosity'] as const;
+
+/** What strokes at 30, 60 and 100 % gave over alpha 255, 128, 13 and 0 before locked alpha had a rule of its own. */
+const UNLOCKED_BANDS: Record<(typeof PAINT_MODES)[number] | 'clone', readonly string[]> = {
+  'normal': ['887591ff 9a6d82a6 c0524256 c84a1e4c', 'a76572ff b45c5dcc c64d2d9e c84a1e99', 'c84a1eff c84a1eff c84a1eff c84a1eff'],
+  'multiply': ['547091ff 7c6881a6 bc514256 c84a1e4c', '4e5871ff 8c535ccc c14b2c9e c84a1e99', '452110ff 993a18ff c4491dff c84a1eff'],
+  'screen': ['8b86aaff 9c7c98a6 c0574c56 c84a1e4c', 'ac8aabff b7778bcc c6523c9e c84a1e99', 'cf8fabff cb737fff c84f33ff c84a1eff'],
+  'overlay': ['6d759aff 896d8aa6 be524556 c84a1e4c', '7c6788ff 9e5d6fcc c34d329e c84a1e99', '8d4d69ff ae4c4fff c64a26ff c84a1eff'],
+  'soft-light': ['657b9fff 85728da6 bd544756 c84a1e4c', '6f7392ff 986677cc c34e359e c84a1e99', '7b677fff a75a5eff c54c2aff c84a1eff'],
+  'color': ['937792ff a16e82a6 c1534256 c84a1e4c', 'b86a73ff be605ecc c74d2d9e c84a1e99', 'de5526ff d45022ff c94b1eff c84a1eff'],
+  'luminosity': ['5f89b4ff 817ea0a6 bd575056 c84a1e4c', '6490bdff 947c9acc c253419e c84a1e99', '6a99c8ff a27a94ff c5503aff c84a1eff'],
+  'clone': ['797292ff 866983a6 a4484656 aa3c284c', '916074ff 9b5560cc a840339e aa3c2899', 'aa3c28ff aa3c28ff aa3c28ff aa3c28ff'],
+};
+
+/**
+ * One solid stroke over bands of a single colour at alpha 255, 128, 13 and 0, for every paint mode at
+ * 30, 60 and 100 %, by dabs on the GPU, by uploaded coverage and by a fill; Clone from the layer's opaque lower half as well.
+ * `bands` is each band's straight colour and alpha as hex.
+ */
+async function paintOverSeeThroughPixels(page: Page, modes: readonly (typeof PAINT_MODES)[number][]) {
+  return page.evaluate(async (paintModes) => {
+    const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
+    const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+    const brushMod = await (0, eval)('import("/src/tools/paint/brush.ts")') as typeof import('@/tools/paint/brush');
+    const colorMod = await (0, eval)('import("/src/lib/color/color.ts")') as typeof import('@/lib/color/color');
+    const width = 64;
+    const height = 64;
+    const renderer = new engine.Compositor(document.body.appendChild(document.createElement('canvas')));
+    if (!await renderer.loadGpuPaint()) throw new Error('GPU dab evaluator unavailable');
+    const base = new Uint8Array(width * height * 4);
+    for (let i = 0; i < base.length; i += 4) {
+      const x = (i / 4) % width;
+      base.set(i >= base.length / 2 ? [170, 60, 40, 255] : [90, 130, 170, [255, 128, 13, 0][x >> 4]!], i);
+    }
+    const paint = colorMod.rgbaToLinearTuple(colorMod.hexToRgba('#c84a1e'));
+    const whole = { x: 0, y: 0, w: width, h: height };
+    const solid = new Uint8Array(width * height * 4).fill(255);
+    const dabOptions = { size: 900, hardness: 100, opacity: 100, flow: 100, spacing: 25, kind: 'brush' as const, deferCpuRaster: true };
+    const every = { red: true, green: true, blue: true, alpha: false };
+    const layer = layers.createRasterLayer({ id: 'edge', name: 'Edge', width, height });
+    const placed = { offset: { x: 0, y: 0 }, rotation: 0, size: { w: width, h: height } };
+    const results: Record<string, { bands: string[] }> = {};
+    const run = (name: string, target: Parameters<typeof renderer.setChannelTarget>[0], stroke: (dabs: ReturnType<typeof brushMod.consumePendingStrokeDabs>) => unknown) => {
+      renderer.uploadPixelsToLayer('edge', width, height, base);
+      if (!renderer.copyLayerTexture('edge', 'edge-backup')) throw new Error('backup failed');
+      const begun = brushMod.beginBrushStroke(width, height, { x: 0, y: 0 }, { x: 32, y: 32, pressure: 1 }, dabOptions, null, 0);
+      renderer.setChannelTarget(target);
+      if (stroke(brushMod.consumePendingStrokeDabs([begun])) === false) throw new Error(`${name}: refused`);
+      renderer.setChannelTarget(every);
+      const pixels = renderer.readLayerPixelsSrgb(layer)!.data;
+      renderer.disposeBackupResource('edge-backup');
+      const at = (x: number) => [...pixels.slice((16 * width + x) * 4, (16 * width + x) * 4 + 4)].map((value) => value.toString(16).padStart(2, '0')).join('');
+      results[name] = { bands: [8, 24, 40, 56].map(at) };
+    };
+    for (const [lock, target] of [['free', every], ['locked', { ...every, keepAlpha: true }], ['red only', { ...every, green: false, blue: false }]] as const) {
+      for (const strength of [30, 60, 100]) {
+        for (const mode of paintModes) {
+          run(`${lock} ${mode} ${strength} dabs`, target, (dabs) => renderer.applyGpuBrushDabsToDrawable('edge', 'layer', 'edge-backup', 'edge-backup', width, height, whole, dabs, true, paint, strength / 100, false, mode));
+          run(`${lock} ${mode} ${strength} coverage`, target, () => renderer.applyCoverageRegionToDrawable('edge', 'layer', 'edge-backup', width, height, whole, solid, paint, strength / 100, false, mode));
+        }
+        run(`${lock} fill ${strength}`, target, () => renderer.applySelectionCoverageToDrawable('edge', 'layer', 'edge-backup', width, height, whole, null, paint, false, strength / 100));
+        run(`${lock} clone ${strength}`, target, (dabs) => renderer.applyGpuCloneDabsToDrawable('edge', 'edge-backup', 'edge-backup', width, height, whole, dabs, true, strength / 100, false, { x: 0, y: height / 2 }, placed));
+      }
+    }
+    renderer.dispose();
+    return results;
+  }, modes);
+}
+
 describe('GPU brush and clone commit parity', () => {
   it('matches reference stamping for one soft and one hard brush and commits exact preview pixels', async () => {
     const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
@@ -419,6 +488,31 @@ describe('GPU brush and clone commit parity', () => {
       } finally {
         await page.close();
       }
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  it('colors a half-clear pixel like an opaque one while alpha is locked, and changes no unlocked stroke', async () => {
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    try {
+      const page = await browser.newPage();
+      await page.goto(url);
+      const result = await paintOverSeeThroughPixels(page, PAINT_MODES);
+      expect(Object.keys(result)).toHaveLength(3 * 3 * (PAINT_MODES.length * 2 + 2));
+      [30, 60, 100].forEach((strength, index) => {
+        for (const stroke of [...PAINT_MODES.flatMap((mode) => [`${mode} ${strength} dabs`, `${mode} ${strength} coverage`]), `fill ${strength}`, `clone ${strength}`]) {
+          const kind = stroke.split(' ')[0]!;
+          const before = UNLOCKED_BANDS[(kind === 'fill' ? 'normal' : kind) as keyof typeof UNLOCKED_BANDS][index]!;
+          expect(result[`free ${stroke}`]!.bands.join(' '), stroke).toBe(before);
+          // A single channel keeps alpha too, without the lock: its red stays the weighed one.
+          const red = before.split(' ').map((band, at) => `${band.slice(0, 2)}82aa${['ff', '80', '0d', '00'][at]!}`);
+          expect(result[`red only ${stroke}`]!.bands, `red only ${stroke}`).toEqual(red);
+          const [opaque, half, faint, clear] = result[`locked ${stroke}`]!.bands;
+          const color = before.slice(0, 6);
+          expect([opaque, half, faint, clear!.slice(6)], `locked ${stroke}`).toEqual([`${color}ff`, `${color}80`, `${color}0d`, '00']);
+        }
+      });
     } finally {
       await close();
     }

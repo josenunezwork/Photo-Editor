@@ -151,6 +151,7 @@ function createEvaluator(width: number, height: number, options?: { selectionTex
     ensureLazyBackupBeforeRegionWrite,
     setPaintCoverageUniforms,
     paintChannelWrite: () => [1, 1, 1, 1],
+    paintKeepsAlpha: () => false,
     bumpLayerSourceRevisionRegion,
     mergedSampleTexture: vi.fn(),
     captureMergedWitness: vi.fn(() => null),
@@ -554,7 +555,7 @@ describe('CPU Clone matches GPU Clone numerically', () => {
     const paintSource = readFileSync(new URL('./Compositor.shaders.ts', import.meta.url), 'utf8');
     expect(srcOverLines(gpuSource).length).toBeGreaterThan(50);
     expect(srcOverLines(gpuSource)).toBe(srcOverLines(paintSource.slice(paintSource.indexOf('export const paintImageFragmentShader'))));
-    expect(gpuSource).toContain("'  outColor = srcOver(dst, vec4(cloneSample.rgb, cloneAlpha), opacity);',");
+    expect(gpuSource).toContain("'  outColor = srcOver(paintedUnder(dst), vec4(cloneSample.rgb, cloneAlpha), opacity);',");
   });
 
   const cases: Array<{ dst: Rgba; cov: number; opacity: number }> = [

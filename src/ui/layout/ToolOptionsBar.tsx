@@ -862,6 +862,10 @@ export function ToolOptionsBar() {
                     { value: 'normal', label: 'Normal' },
                     { value: 'multiply', label: 'Multiply' },
                     { value: 'screen', label: 'Screen' },
+                    { value: 'overlay', label: 'Overlay' },
+                    { value: 'soft-light', label: 'Soft Light' },
+                    { value: 'color', label: 'Color' },
+                    { value: 'luminosity', label: 'Luminosity' },
                   ]}
                   value={options.paintBlendMode}
                 />
