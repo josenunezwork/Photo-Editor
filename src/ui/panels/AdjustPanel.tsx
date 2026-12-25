@@ -6,6 +6,7 @@ import { LayerSetTransformFields } from '@/ui/layout/LayerSetTransformFields';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { createPortal } from 'react-dom';
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
 import {
@@ -150,9 +151,11 @@ import { VectorSection } from './adjust/VectorSection';
 import { useEffectStackBrowser } from './adjust/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './adjust/useInspectorEffectSelection';
 import { GradientRampReviewLauncher } from './adjust/GradientRampReviewLauncher';
+import { useAddPickerFocus } from './adjust/useAddPickerFocus';
 import { useAdjustmentHistogram } from './adjust/useAdjustmentHistogram';
 import { LEVELS_INLINE_COPY } from './adjust/levelsAndCurvesCopy';
 import { AdjustmentDisclosure } from './adjust/AdjustmentDisclosure';
+import { InspectorMoreFold } from './adjust/InspectorMoreFold';
 import { LevelsReviewLauncher } from './adjust/LevelsReviewLauncher';
 import { ChannelMixerReviewLauncher } from './adjust/ChannelMixerReviewLauncher';
 import { EffectSettingsReuseLauncher } from './adjust/EffectSettingsReuseLauncher';
@@ -383,7 +386,8 @@ function AddPopover({
           collisionPadding={8}
           className={clsx(
             contentClassName,
-            'flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] flex-col overflow-hidden',
+            // One height for every search: a window that shrank to its matches would jump to the other side of the button.
+            'flex h-[min(680px,var(--radix-popover-content-available-height,calc(100vh-1rem)))] flex-col overflow-hidden',
           )}
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={onCloseAutoFocus}
@@ -639,6 +643,19 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     });
   }, [designLayer]);
 
+  // In Essentials a text shows its type and its styles; the rest waits in one fold. Something on the layer, or something
+  // asked for by name, opens it.
+  const foldsTextRest = useEditorStore((state) => state.experienceMode === 'essentials') && Boolean(activeLayer?.text);
+  const [textRestOpen, setTextRestOpen] = useState(false);
+  const [textRestSeat, setTextRestSeat] = useState<HTMLDivElement | null>(null);
+  const activeEffectCount = activeLayer?.effects.length ?? 0;
+  useLayoutEffect(() => {
+    if (foldsTextRest && activeEffectCount > 0) setTextRestOpen(true);
+  }, [activeEffectCount, activeLayerId, foldsTextRest]);
+  const textRestAskedFor = useEditorStore(({ panelDockFocusRequest: request }) => foldsTextRest && request?.panel === 'properties' && request.target
+    && !(request.target.kind === 'disclosure' && ['layer-effects', 'text-styles'].includes(request.target.id)) ? request.generation : null);
+  useLayoutEffect(() => { if (textRestAskedFor !== null) setTextRestOpen(true); }, [textRestAskedFor]);
+
   const documentId = document?.id;
   useEffect(() => {
     if (active && disclosureFocus && disclosureFocus.documentId === documentId && disclosureFocus.layerId === activeLayerId) {
@@ -862,39 +879,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
 
   useInspectorEffectSelection(document, activeLayer, selectedEffectId, listed[0] ?? null);
 
-  useEffect(() => {
-    if (!addPopoverOpen) {
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      adjustmentSearchInputRef.current?.focus();
-      adjustmentSearchInputRef.current?.select();
-    });
-
-    return () => window.cancelAnimationFrame(frame);
-  }, [addPopoverOpen]);
-
-  useEffect(() => {
-    if (!addPopoverOpen) {
-      return;
-    }
-
-    const activeStillVisible = activeOpType ? visibleOps.some((op) => op.type === activeOpType) : false;
-    const nextActiveType = activeStillVisible ? activeOpType : (visibleOps[0]?.type ?? null);
-
-    if (nextActiveType !== activeOpType) {
-      setActiveOpType(nextActiveType);
-    }
-  }, [activeOpType, addPopoverOpen, visibleOps]);
-
-  useEffect(() => {
-    if (!addPopoverOpen || !activeOpType) {
-      return;
-    }
-
-    activeOpButtonRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [activeOpType, addPopoverOpen]);
+  useAddPickerFocus(addPopoverOpen, visibleOps, activeOpType, setActiveOpType, adjustmentSearchInputRef, activeOpButtonRef);
 
   const histogramDocumentRevision = document?.revision ?? null;
   const histogramLayerIdRef = useRef<string | null>(null);
@@ -1326,6 +1311,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           layer={activeLayer}
           onTextHandoffOpenChange={(open) => setInspectorDisclosureOpen('text-handoff', open)}
           onTextStylesOpenChange={(open) => setInspectorDisclosureOpen('text-styles', open)}
+          restSeat={foldsTextRest ? textRestSeat : undefined}
           textHandoffOpen={inspectorDisclosures['text-handoff']}
           textStylesOpen={inspectorDisclosures['text-styles']}
         />
@@ -1335,6 +1321,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
 
       {designLayer ? layerStyles : null}
 
+      <InspectorMoreFold holds={INSPECTOR_TEXT_COPY.moreHolds} off={!foldsTextRest} onOpenChange={setTextRestOpen} open={textRestOpen}
+        title={INSPECTOR_TEXT_COPY.more}>
+      {foldsTextRest ? <div ref={setTextRestSeat} /> : null}
       <div className={designLayer ? 'border-t border-border' : undefined} data-inspector-primary={activeLayer.text ? 'effects-secondary' : 'effects'} ref={effectSectionRef}>
         <input
           accept=".cube,text/plain"
@@ -1791,7 +1780,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       {sourceDetails}
 
       {/* Recovery follows the controls so starting a drag cannot move its track under the pointer. */}
-      <EffectDraftRecovery />
+      {foldsTextRest ? null : <EffectDraftRecovery />}
 
       <InspectorDisclosure
         id="histogram"
@@ -1836,6 +1825,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
 
       {designLayer ? null : layerStyles}
       {layoutFramesLead ? null : layoutFrames}
+      </InspectorMoreFold>
+      {/* A draft to recover is never put away with the rest. */}
+      {foldsTextRest ? <EffectDraftRecovery /> : null}
       <SaveLookWorkspace review={saveLook.review} onNameChange={saveLook.changeName} onToggle={saveLook.toggle}
         onSave={saveAndShowLook} onRefresh={saveLook.refresh} onClose={saveLook.close} onShowSavedLook={() => saveLook.show(showSavedLook)} />
       <ConfirmDialog
@@ -2245,6 +2237,7 @@ function TextEditorSection({
   layer,
   onTextHandoffOpenChange,
   onTextStylesOpenChange,
+  restSeat,
   textHandoffOpen,
   textStylesOpen,
 }: {
@@ -2252,6 +2245,8 @@ function TextEditorSection({
   layer: Layer;
   onTextHandoffOpenChange: (open: boolean) => void;
   onTextStylesOpenChange: (open: boolean) => void;
+  /** Where the less used settings are drawn instead: inside the panel's More fold (null until it stands). */
+  restSeat?: HTMLElement | null;
   textHandoffOpen: boolean;
   textStylesOpen: boolean;
 }) {
@@ -2506,9 +2501,175 @@ function TextEditorSection({
     }
   };
 
+  const restFolded = restSeat !== undefined;
+  const fineMetrics = <>
+    {letters ? letterNumber('fontWeight', 'Weight', 'Weight', 'weight', 1, 1000, 1) : <TextMetricField
+      disabled={locked} entry={metricEntry} field="fontWeight" glyph="weight" label="Weight"
+      max={1000} min={1} step={1} value={Math.round(text.fontWeight ?? (text.bold ? 700 : 400))}
+    />}
+    <TextMetricField
+      caption="Line" disabled={locked} entry={metricEntry} field="lineHeight" glyph="line" label="Line height"
+      max={3} min={0.5} step={0.05} value={Math.round(text.lineHeight * 100) / 100}
+    />
+    {letters ? letterNumber('letterSpacing', 'Letter spacing', 'Spacing', 'spacing', -20, 80, 0.5) : <TextMetricField
+      caption="Spacing" disabled={locked} entry={metricEntry} field="letterSpacing" glyph="spacing" label="Letter spacing"
+      max={80} min={-20} step={0.5} value={Math.round(text.letterSpacing * 10) / 10}
+    />}
+  </>;
+  const colorRow = (
+    <div className="flex h-7 min-w-0 items-center gap-2 rounded bg-control-fill px-1.5 transition-colors duration-150 ease-pro hover:bg-control-fill-hover">
+      <PickerSwatch
+        disabled={locked}
+        disabledReason={textPlacementCopy.unlockToStyle}
+        hideLabel
+        label="Text color"
+        onChange={(color) => setTextColorDraft({ layerId: layer.id, color })}
+        mixed={colorIsMixed}
+        onClose={(color) => { setTextColorDraft(null); if (letters) typeStyle.apply({ color }); else update({ color }); }}
+        onOpenChange={(open) => { if (!open) setTextColorDraft(null); }}
+        value={shownColor}
+      />
+      <span className="numeric min-w-0 truncate text-[12px] uppercase text-secondary">{colorIsMixed ? '—' : shownColor.replace('#', '')}</span>
+    </div>
+  );
+  const fineSettings = <>
+    <AdjustmentDisclosure id="text-more" title={INSPECTOR_TEXT_COPY.moreType}>
+      <div className="flex items-center gap-1 text-[11px] text-secondary">{INSPECTOR_TEXT_COPY.letters}<InfoMark text={INSPECTOR_TEXT_COPY.variableHelp} /></div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <TextMetricField disabled={locked} entry={metricEntry} field="fontStretch" label="Width %"
+          max={200} min={50} step={1} value={Math.round(text.fontStretch ?? 100)} />
+        <TextMetricField disabled={locked} entry={metricEntry} field="baselineShift" label="Baseline"
+          max={MAX_TEXT_BASELINE_SHIFT_PX} min={-MAX_TEXT_BASELINE_SHIFT_PX} step={1} value={Math.round(text.baselineShift ?? 0)} />
+      </div>
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
+        <span className="text-[11px] text-secondary">Caps</span>
+        <Select
+          disabled={locked}
+          disabledTooltip={textPlacementCopy.unlockToStyle}
+          label="Letter case"
+          onChange={(value) => update({ caps: value as NonNullable<NonNullable<Layer['text']>['caps']> })}
+          options={[
+            { value: 'none', label: 'As typed' },
+            { value: 'all', label: 'All caps' },
+            { value: 'small', label: 'Small caps' },
+          ]}
+          value={text.caps ?? 'none'}
+        />
+      </div>
+      <div className="flex items-center gap-1 pt-1 text-[11px] text-secondary">{INSPECTOR_TEXT_COPY.paragraph}<InfoMark text={INSPECTOR_TEXT_COPY.paragraphHelp} /></div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <TextMetricField caption="Before" disabled={locked} entry={metricEntry} field="spaceBefore" label="Space before"
+          max={MAX_TEXT_PARAGRAPH_METRIC_PX} min={0} step={1} value={Math.round(text.spaceBefore ?? 0)} />
+        <TextMetricField caption="After" disabled={locked} entry={metricEntry} field="spaceAfter" label="Space after"
+          max={MAX_TEXT_PARAGRAPH_METRIC_PX} min={0} step={1} value={Math.round(text.spaceAfter ?? 0)} />
+        <TextMetricField disabled={locked} entry={metricEntry} field="firstLineIndent" label="Indent"
+          max={MAX_TEXT_PARAGRAPH_METRIC_PX} min={-MAX_TEXT_PARAGRAPH_METRIC_PX} step={1} value={Math.round(text.firstLineIndent ?? 0)} />
+      </div>
+    </AdjustmentDisclosure>
+    <AdjustmentDisclosure id="text-box" title={INSPECTOR_TEXT_COPY.box}
+      summary={text.boxWidth || text.boxHeight
+        ? Math.round(text.boxWidth ?? textSourceSize.w).toString() + ' × ' + Math.round(text.boxHeight ?? textSourceSize.h).toString()
+        : INSPECTOR_TEXT_COPY.noBox}>
+      <div className="grid grid-cols-2 gap-1.5">
+        <TextMetricField caption="X" disabled={locked} entry={metricEntry} field="x" label={textPlacementCopy.boxX}
+          max={maxTextX} min={0} step={1} value={Math.round(text.x)} />
+        <TextMetricField caption="Y" disabled={locked} entry={metricEntry} field="y" label={textPlacementCopy.boxY}
+          max={maxTextY} min={0} step={1} value={Math.round(text.y)} />
+        <TextMetricField caption="Width" disabled={locked} entry={metricEntry} field="boxWidth" label="Box width"
+          max={textSourceSize.w} min={1} step={1} value={Math.round(text.boxWidth ?? textSourceSize.w)} />
+        <TextMetricField caption="Height" disabled={locked} entry={metricEntry} field="boxHeight" label="Box height"
+          max={textSourceSize.h} min={1} step={1} value={Math.round(text.boxHeight ?? textSourceSize.h)} />
+      </div>
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
+        <span className="text-[11px] text-secondary">Overflow</span>
+        <Select
+          disabled={locked}
+          disabledTooltip={textPlacementCopy.unlockToStyle}
+          label="Text box overflow"
+          onChange={(value) => update({ overflow: value as NonNullable<Layer['text']>['overflow'], ...(text.boxWidth === undefined ? { boxWidth: textSourceSize.w } : {}), ...(text.boxHeight === undefined ? { boxHeight: textSourceSize.h } : {}) })}
+          options={[
+            { value: 'visible', label: 'Visible' },
+            { value: 'clip', label: 'Clip' },
+            { value: 'auto-fit', label: 'Auto-fit' },
+          ]}
+          tooltip="Box width wraps words. Auto-fit reduces the rendered size to keep lines inside the box."
+          value={text.overflow ?? 'visible'}
+        />
+      </div>
+      {(text.boxWidth || text.boxHeight) ? <button className={BUTTON_CHIP_GHOST + ' -ml-2'} disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
+    </AdjustmentDisclosure>
+    <div className="flex items-center gap-0.5 border-t border-border pt-2" data-inspector-text-quick-actions="true">
+      <div aria-label="Place text" className="-ml-1.5 flex" role="group">
+        <TooltipIconButton disabled={locked} label="Center text in canvas" onClick={() => runInspectorEdit(() => centerTextLayer(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to center it' : 'Center text in canvas'}>
+          <CenterOnCanvas aria-hidden="true" className="h-4 w-4" />
+        </TooltipIconButton>
+        <TooltipIconButton disabled={locked} label="Fit text to canvas" onClick={() => runInspectorEdit(() => fitTextLayerToBounds(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas'}>
+          <FitToCanvas aria-hidden="true" className="h-4 w-4" />
+        </TooltipIconButton>
+        <TooltipIconButton disabled={locked} label="Fit text to canvas width" onClick={() => runInspectorEdit(() => fitTextLayerToWidth(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas width'}>
+          <FitWidth aria-hidden="true" className="h-4 w-4" />
+        </TooltipIconButton>
+        <TooltipIconButton label="Text to selection" onClick={() => runInspectorEdit(() => textLayerToSelection(layer.id))} side="bottom" tooltip="Text to selection">
+          <ToSelection aria-hidden="true" className="h-4 w-4" />
+        </TooltipIconButton>
+      </div>
+      <TooltipButton
+        className={BUTTON_CHIP_GHOST + ' ml-auto'}
+        disabled={locked}
+        label="Rasterize text layer"
+        onClick={() => runInspectorEdit(() => rasterizeTextLayer(layer.id))}
+        tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Rasterizing keeps the pixels and ends editable type.'}
+      >
+        <Rasterize aria-hidden="true" className="h-4 w-4" />
+        Rasterize
+      </TooltipButton>
+    </div>
+  </>;
+  const handoff = (
+    <InspectorInlineDisclosure
+      id="text-handoff"
+      onOpenChange={onTextHandoffOpenChange}
+      open={textHandoffOpen}
+      summary={handoffDetail}
+      title="Developer handoff"
+    >
+      <div className="px-3 pb-3">
+        <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px_auto] items-center gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Text snippet</div>
+            <div className="mt-0.5 truncate font-mono text-[11px] text-secondary">{handoffDetail}</div>
+          </div>
+          <Select
+            label="Text handoff format"
+            onChange={(value) => setHandoffFormat(value as TextLayerClipboardFormat)}
+            options={TEXT_HANDOFF_FORMAT_OPTIONS}
+            value={handoffFormat}
+          />
+          <TooltipIconButton className="-ml-1" label={'Copy ' + (TEXT_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'Snippet')} onClick={() => void copyTextFormat(handoffFormat)} side="bottom" size="sm" tooltip={'Copy ' + (TEXT_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'Snippet')}>
+            <CopyAsCode aria-hidden="true" className="h-4 w-4" />
+          </TooltipIconButton>
+        </div>
+        <pre
+          aria-label="Text handoff preview"
+          className="max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-inset p-2 font-mono text-[11px] leading-4 text-secondary"
+          role="group"
+        >
+          {handoffPayload.text}
+        </pre>
+      </div>
+    </InspectorInlineDisclosure>
+  );
+
   return (
     <>
-      <div ref={textSectionRef} className="border-b border-border" data-inspector-primary="text">
+      {restSeat ? createPortal(<>
+        <div className="space-y-2 border-t border-border p-3 pt-2">
+          <div className="grid grid-cols-2 gap-1.5">{fineMetrics}</div>
+          {fineSettings}
+        </div>
+        {handoff}
+      </>, restSeat) : null}
+      <div ref={textSectionRef} className={restFolded ? undefined : 'border-b border-border'} data-inspector-primary="text">
       <div className="space-y-2 p-3 pt-2">
         <div className="flex items-center gap-0.5">
           <label className="min-w-0 flex-1 text-[12px] font-semibold text-primary" htmlFor={contentId}>{INSPECTOR_TEXT_COPY.content}</label>
@@ -2618,18 +2779,7 @@ function TextEditorSection({
             disabled={locked} entry={metricEntry} field="fontSize" glyph="size" label="Size"
             max={400} min={6} step={1} value={text.fontSize}
           />}
-          {letters ? letterNumber('fontWeight', 'Weight', 'Weight', 'weight', 1, 1000, 1) : <TextMetricField
-            disabled={locked} entry={metricEntry} field="fontWeight" glyph="weight" label="Weight"
-            max={1000} min={1} step={1} value={Math.round(text.fontWeight ?? (text.bold ? 700 : 400))}
-          />}
-          <TextMetricField
-            caption="Line" disabled={locked} entry={metricEntry} field="lineHeight" glyph="line" label="Line height"
-            max={3} min={0.5} step={0.05} value={Math.round(text.lineHeight * 100) / 100}
-          />
-          {letters ? letterNumber('letterSpacing', 'Letter spacing', 'Spacing', 'spacing', -20, 80, 0.5) : <TextMetricField
-            caption="Spacing" disabled={locked} entry={metricEntry} field="letterSpacing" glyph="spacing" label="Letter spacing"
-            max={80} min={-20} step={0.5} value={Math.round(text.letterSpacing * 10) / 10}
-          />}
+          {restFolded ? colorRow : fineMetrics}
         </div>
         <p aria-atomic="true" aria-live="polite" className={metricEntry.snapshot.message && !textMetricMessageIsRoutine(metricEntry.snapshot.message) ? 'text-[11px] leading-4 text-secondary' : 'sr-only'}
           id={metricEntry.statusId} role="status">{metricEntry.snapshot.message}</p>
@@ -2677,7 +2827,7 @@ function TextEditorSection({
           tooltip={locked ? textPlacementCopy.unlockToStyle : wholeTextTooltip((text.caps ?? 'none') === 'all' ? 'Show letters as typed' : 'Show every letter as a capital; the text keeps its own case')}
         />
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className={restFolded ? 'grid' : 'grid grid-cols-2 gap-1.5'}>
           <div className="grid min-w-0 [&_.control-segment]:px-0">
             <ToggleGroup
               coarse="floor"
@@ -2693,115 +2843,12 @@ function TextEditorSection({
               value={text.align}
             />
           </div>
-          <div className="flex h-7 min-w-0 items-center gap-2 rounded bg-control-fill px-1.5 transition-colors duration-150 ease-pro hover:bg-control-fill-hover">
-            <PickerSwatch
-              disabled={locked}
-              disabledReason={textPlacementCopy.unlockToStyle}
-              hideLabel
-              label="Text color"
-              onChange={(color) => setTextColorDraft({ layerId: layer.id, color })}
-              mixed={colorIsMixed}
-              onClose={(color) => { setTextColorDraft(null); if (letters) typeStyle.apply({ color }); else update({ color }); }}
-              onOpenChange={(open) => { if (!open) setTextColorDraft(null); }}
-              value={shownColor}
-            />
-            <span className="numeric min-w-0 truncate text-[12px] uppercase text-secondary">{colorIsMixed ? '—' : shownColor.replace('#', '')}</span>
-          </div>
+          {restFolded ? null : colorRow}
         </div>
         {text.align === 'justify' && !text.boxWidth
           ? <p className="text-[11px] leading-4 text-warn">Justify needs a text box width. Until then, lines align left.</p>
           : null}
-        <AdjustmentDisclosure id="text-more" title={INSPECTOR_TEXT_COPY.moreType}>
-          <div className="flex items-center gap-1 text-[11px] text-secondary">{INSPECTOR_TEXT_COPY.letters}<InfoMark text={INSPECTOR_TEXT_COPY.variableHelp} /></div>
-          <div className="grid grid-cols-2 gap-1.5">
-            <TextMetricField disabled={locked} entry={metricEntry} field="fontStretch" label="Width %"
-              max={200} min={50} step={1} value={Math.round(text.fontStretch ?? 100)} />
-            <TextMetricField disabled={locked} entry={metricEntry} field="baselineShift" label="Baseline"
-              max={MAX_TEXT_BASELINE_SHIFT_PX} min={-MAX_TEXT_BASELINE_SHIFT_PX} step={1} value={Math.round(text.baselineShift ?? 0)} />
-          </div>
-          <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-            <span className="text-[11px] text-secondary">Caps</span>
-            <Select
-              disabled={locked}
-              disabledTooltip={textPlacementCopy.unlockToStyle}
-              label="Letter case"
-              onChange={(value) => update({ caps: value as NonNullable<NonNullable<Layer['text']>['caps']> })}
-              options={[
-                { value: 'none', label: 'As typed' },
-                { value: 'all', label: 'All caps' },
-                { value: 'small', label: 'Small caps' },
-              ]}
-              value={text.caps ?? 'none'}
-            />
-          </div>
-          <div className="flex items-center gap-1 pt-1 text-[11px] text-secondary">{INSPECTOR_TEXT_COPY.paragraph}<InfoMark text={INSPECTOR_TEXT_COPY.paragraphHelp} /></div>
-          <div className="grid grid-cols-2 gap-1.5">
-            <TextMetricField caption="Before" disabled={locked} entry={metricEntry} field="spaceBefore" label="Space before"
-              max={MAX_TEXT_PARAGRAPH_METRIC_PX} min={0} step={1} value={Math.round(text.spaceBefore ?? 0)} />
-            <TextMetricField caption="After" disabled={locked} entry={metricEntry} field="spaceAfter" label="Space after"
-              max={MAX_TEXT_PARAGRAPH_METRIC_PX} min={0} step={1} value={Math.round(text.spaceAfter ?? 0)} />
-            <TextMetricField disabled={locked} entry={metricEntry} field="firstLineIndent" label="Indent"
-              max={MAX_TEXT_PARAGRAPH_METRIC_PX} min={-MAX_TEXT_PARAGRAPH_METRIC_PX} step={1} value={Math.round(text.firstLineIndent ?? 0)} />
-          </div>
-        </AdjustmentDisclosure>
-        <AdjustmentDisclosure id="text-box" title={INSPECTOR_TEXT_COPY.box}
-          summary={text.boxWidth || text.boxHeight
-            ? Math.round(text.boxWidth ?? textSourceSize.w).toString() + ' × ' + Math.round(text.boxHeight ?? textSourceSize.h).toString()
-            : INSPECTOR_TEXT_COPY.noBox}>
-          <div className="grid grid-cols-2 gap-1.5">
-            <TextMetricField caption="X" disabled={locked} entry={metricEntry} field="x" label={textPlacementCopy.boxX}
-              max={maxTextX} min={0} step={1} value={Math.round(text.x)} />
-            <TextMetricField caption="Y" disabled={locked} entry={metricEntry} field="y" label={textPlacementCopy.boxY}
-              max={maxTextY} min={0} step={1} value={Math.round(text.y)} />
-            <TextMetricField caption="Width" disabled={locked} entry={metricEntry} field="boxWidth" label="Box width"
-              max={textSourceSize.w} min={1} step={1} value={Math.round(text.boxWidth ?? textSourceSize.w)} />
-            <TextMetricField caption="Height" disabled={locked} entry={metricEntry} field="boxHeight" label="Box height"
-              max={textSourceSize.h} min={1} step={1} value={Math.round(text.boxHeight ?? textSourceSize.h)} />
-          </div>
-          <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-            <span className="text-[11px] text-secondary">Overflow</span>
-            <Select
-              disabled={locked}
-              disabledTooltip={textPlacementCopy.unlockToStyle}
-              label="Text box overflow"
-              onChange={(value) => update({ overflow: value as NonNullable<Layer['text']>['overflow'], ...(text.boxWidth === undefined ? { boxWidth: textSourceSize.w } : {}), ...(text.boxHeight === undefined ? { boxHeight: textSourceSize.h } : {}) })}
-              options={[
-                { value: 'visible', label: 'Visible' },
-                { value: 'clip', label: 'Clip' },
-                { value: 'auto-fit', label: 'Auto-fit' },
-              ]}
-              tooltip="Box width wraps words. Auto-fit reduces the rendered size to keep lines inside the box."
-              value={text.overflow ?? 'visible'}
-            />
-          </div>
-          {(text.boxWidth || text.boxHeight) ? <button className={BUTTON_CHIP_GHOST + ' -ml-2'} disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
-        </AdjustmentDisclosure>
-        <div className="flex items-center gap-0.5 border-t border-border pt-2" data-inspector-text-quick-actions="true">
-          <div aria-label="Place text" className="-ml-1.5 flex" role="group">
-            <TooltipIconButton disabled={locked} label="Center text in canvas" onClick={() => runInspectorEdit(() => centerTextLayer(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to center it' : 'Center text in canvas'}>
-              <CenterOnCanvas aria-hidden="true" className="h-4 w-4" />
-            </TooltipIconButton>
-            <TooltipIconButton disabled={locked} label="Fit text to canvas" onClick={() => runInspectorEdit(() => fitTextLayerToBounds(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas'}>
-              <FitToCanvas aria-hidden="true" className="h-4 w-4" />
-            </TooltipIconButton>
-            <TooltipIconButton disabled={locked} label="Fit text to canvas width" onClick={() => runInspectorEdit(() => fitTextLayerToWidth(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas width'}>
-              <FitWidth aria-hidden="true" className="h-4 w-4" />
-            </TooltipIconButton>
-            <TooltipIconButton label="Text to selection" onClick={() => runInspectorEdit(() => textLayerToSelection(layer.id))} side="bottom" tooltip="Text to selection">
-              <ToSelection aria-hidden="true" className="h-4 w-4" />
-            </TooltipIconButton>
-          </div>
-          <TooltipButton
-            className={BUTTON_CHIP_GHOST + ' ml-auto'}
-            disabled={locked}
-            label="Rasterize text layer"
-            onClick={() => runInspectorEdit(() => rasterizeTextLayer(layer.id))}
-            tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Rasterizing keeps the pixels and ends editable type.'}
-          >
-            <Rasterize aria-hidden="true" className="h-4 w-4" />
-            Rasterize
-          </TooltipButton>
-        </div>
+        {restFolded ? null : fineSettings}
       </div>
       <InspectorInlineDisclosure
         id="text-styles"
@@ -2862,38 +2909,7 @@ function TextEditorSection({
           </div>
         </div>
       </InspectorInlineDisclosure>
-      <InspectorInlineDisclosure
-        id="text-handoff"
-        onOpenChange={onTextHandoffOpenChange}
-        open={textHandoffOpen}
-        summary={handoffDetail}
-        title="Developer handoff"
-      >
-        <div className="px-3 pb-3">
-          <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px_auto] items-center gap-2">
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Text snippet</div>
-              <div className="mt-0.5 truncate font-mono text-[11px] text-secondary">{handoffDetail}</div>
-            </div>
-            <Select
-              label="Text handoff format"
-              onChange={(value) => setHandoffFormat(value as TextLayerClipboardFormat)}
-              options={TEXT_HANDOFF_FORMAT_OPTIONS}
-              value={handoffFormat}
-            />
-            <TooltipIconButton className="-ml-1" label={'Copy ' + (TEXT_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'Snippet')} onClick={() => void copyTextFormat(handoffFormat)} side="bottom" size="sm" tooltip={'Copy ' + (TEXT_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'Snippet')}>
-              <CopyAsCode aria-hidden="true" className="h-4 w-4" />
-            </TooltipIconButton>
-          </div>
-          <pre
-            aria-label="Text handoff preview"
-            className="max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-inset p-2 font-mono text-[11px] leading-4 text-secondary"
-            role="group"
-          >
-            {handoffPayload.text}
-          </pre>
-        </div>
-      </InspectorInlineDisclosure>
+      {restFolded ? null : handoff}
       </div>
       <p role="status" aria-live="polite" aria-atomic="true" className="text-[12px] text-secondary">{textPreset.notice}</p>
       <TextStylePresetWorkspace review={textPreset.review} onNameChange={textPreset.changeName} onSave={textPreset.save}
@@ -3212,39 +3228,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   const totalLayerStylePresetCount = LAYER_STYLE_PRESETS.length + customLayerStylePresets.length;
   const layerStylePresetEmptyState =
     visibleLayerStylePresetCount === 0 ? layerStylePresetSearchEmptyState(stylePresetSearch) : null;
-  useEffect(() => {
-    if (!styleAddPopoverOpen) {
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      styleSearchInputRef.current?.focus();
-      styleSearchInputRef.current?.select();
-    });
-
-    return () => window.cancelAnimationFrame(frame);
-  }, [styleAddPopoverOpen]);
-
-  useEffect(() => {
-    if (!styleAddPopoverOpen) {
-      return;
-    }
-
-    const activeStillVisible = activeStyleType ? filteredStyleOptions.some((option) => option.type === activeStyleType) : false;
-    const nextActiveType = activeStillVisible ? activeStyleType : (filteredStyleOptions[0]?.type ?? null);
-
-    if (nextActiveType !== activeStyleType) {
-      setActiveStyleType(nextActiveType);
-    }
-  }, [activeStyleType, filteredStyleOptions, styleAddPopoverOpen]);
-
-  useEffect(() => {
-    if (!styleAddPopoverOpen || !activeStyleType) {
-      return;
-    }
-
-    activeStyleButtonRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [activeStyleType, styleAddPopoverOpen]);
+  useAddPickerFocus(styleAddPopoverOpen, filteredStyleOptions, activeStyleType, setActiveStyleType, styleSearchInputRef, activeStyleButtonRef);
 
   const applyPresetTile = (id: string) => {
     const before = useEditorStore.getState().document;

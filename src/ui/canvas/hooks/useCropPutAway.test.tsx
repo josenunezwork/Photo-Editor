@@ -49,3 +49,12 @@ it('does not bring it back over a photo that has changed, nor a second time', ()
   use('crop', photo);
   expect(interactionRef.current).toBeNull();
 });
+
+it('keeps the box with its photo while another one is in front', () => {
+  const photo = createBlankDocument(100, 100), other = createBlankDocument(80, 80);
+  const { interactionRef, use } = open(photo);
+  use('crop', other);
+  expect(interactionRef.current).toBeNull();
+  use('crop', photo);
+  expect(interactionRef.current).toMatchObject({ angle: 0.1, rect, type: 'crop' });
+});

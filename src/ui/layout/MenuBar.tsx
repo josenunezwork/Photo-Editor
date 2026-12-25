@@ -25,7 +25,8 @@ import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, rea
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
-import { exportFileNameDraft, saveTextFile, sourcePhotoExportFormat, type ExportFormat } from '@/lib/export/exportFormats';
+import { canDragFileOut } from '@/lib/export/dragOut';
+import { exportFileNameDraft, offeredExportFormat, saveTextFile, type ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
@@ -214,6 +215,8 @@ import { paletteCommandList, type CommandAliasLookup } from './menuBar/paletteCo
 const AskTopBarButton = __AGENT_RUNS__
   ? retryableSurface(async () => ({ default: (await import('@/ui/layout/AskTopBarButton')).AskTopBarButton }), 'Ask', 'inline')
   : null;
+
+const PhotoDragOut = retryableSurface(async () => ({ default: (await import('@/ui/layout/PhotoDragOut')).PhotoDragOut }), 'Drag Your Photo Out', 'seat-below');
 
 // The curated synonym table is ~24 kB of pure search data that only ranks
 // command palette matches — nothing renders it and nothing outside search reads
@@ -422,7 +425,6 @@ export function MenuBar() {
   const setLayerName = useEditorStore((state) => state.setLayerName);
   const setLayerColorLabel = useEditorStore((state) => state.setLayerColorLabel);
   const setLayerBlendMode = useEditorStore((state) => state.setLayerBlendMode);
-  const addLayerMask = useEditorStore((state) => state.addLayerMask);
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
   const selectFromActiveLayerMask = useEditorStore((state) => state.selectFromActiveLayerMask);
   const selectLuminosity = useEditorStore((state) => state.selectLuminosity);
@@ -1023,17 +1025,7 @@ export function MenuBar() {
       const visit = { active: true };
       exportVisitRef.current = visit;
       setExportVisit(visit);
-      const hasTransparentCutout = currentDocument.layers.some(
-        (layer) =>
-          layer.visible &&
-          (layer.blendMode === 'erase' ||
-            layer.effects.some(
-              (effect) => effect.enabled && effect.type === 'color-fill' && effect.params.transparent === true,
-            )),
-      );
-      const offeredFormat = sourcePhotoExportFormat(currentDocument) ?? 'png';
-      const nextFormat =
-        hasTransparentCutout && (offeredFormat === 'jpeg' || offeredFormat === 'bmp') ? 'png' : offeredFormat;
+      const nextFormat = offeredExportFormat(currentDocument);
       setExportFormat(nextFormat);
       setExportQuality(0.92);
       setExportBackground('transparent');
@@ -2113,7 +2105,7 @@ export function MenuBar() {
 
     const ungroupLockedReason = layerUngroupLockedReason(document, activeLayer);
     const { maskRows, hiddenMaskRows } = layerMaskRows({
-      actions, activeLayer, addLayerMask, canApplyMask, document, hasDocument, hasSelection, maskClipboard,
+      actions, activeLayer, canApplyMask, document, hasDocument, hasSelection, maskClipboard,
       openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openSelectionAdjustDialog, selectFromActiveLayerMask,
       toggleLayerMaskEnabled,
     });
@@ -3015,7 +3007,7 @@ export function MenuBar() {
     }));
   }, [
     actions, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
-    menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
+    menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
     canAlignLayer, turnSet, turnSetReason, canAlignLayerToSelection, canApplyMask, canCenterText,
@@ -3440,6 +3432,10 @@ export function MenuBar() {
       <TopBar
         accountAndAsk={(
           <>
+            {hasDocument && !hubOpen && canDragFileOut() ? (
+              // It keeps its place while it loads, so nothing beside it moves.
+              <span className="flex min-w-10 shrink-0"><Suspense fallback={null}><PhotoDragOut onExport={openExportDialog} /></Suspense></span>
+            ) : null}
             {AskTopBarButton && !hubOpen ? (
               <Suspense fallback={null}>
                 <AskTopBarButton onOpen={openAgentRunWorkspace} disabled={legacyRunActive} />

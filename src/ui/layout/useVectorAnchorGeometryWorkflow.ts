@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
+import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import type { VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import type { Document } from '@/model/Document';
@@ -14,6 +15,7 @@ import type { VectorGeometryDraft } from './vector-anchor-geometry-lazy/vectorAn
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 type Loaded = typeof import('./vector-anchor-geometry-lazy/VectorAnchorGeometryDialog');
 
+/** Where the points lie on the photo. */
 export interface VectorGeometrySnapshot {
   readonly name: string;
   readonly ref: VectorAnchorRef;
@@ -91,10 +93,10 @@ function snapshot(visit: VectorGeometryVisit): VectorGeometrySnapshot | null {
   const layer = visit.layer.deref();
   const anchor = visit.content.deref()?.shapes[visit.ref.shapeIndex]?.path.subpaths[visit.ref.subpathIndex]?.anchors[visit.ref.anchorIndex];
   if (!layer || !anchor) return null;
+  const onPhoto = (point: { x: number; y: number }) => trySourceToDocumentPoint(layer, point) ?? { x: point.x, y: point.y };
   return { name: layer.name.length > 256 ? layer.name.slice(0, 255) + '…' : layer.name,
     ref: { shapeIndex: visit.ref.shapeIndex, subpathIndex: visit.ref.subpathIndex, anchorIndex: visit.ref.anchorIndex },
-    anchor: { x: anchor.x, y: anchor.y }, hIn: anchor.hIn ? { x: anchor.hIn.x, y: anchor.hIn.y } : null,
-    hOut: anchor.hOut ? { x: anchor.hOut.x, y: anchor.hOut.y } : null };
+    anchor: onPhoto(anchor), hIn: anchor.hIn ? onPhoto(anchor.hIn) : null, hOut: anchor.hOut ? onPhoto(anchor.hOut) : null };
 }
 
 function ownSurface(visit: VectorGeometryVisit): HTMLElement | null {

@@ -1,0 +1,97 @@
+import { expect, it } from 'vitest';
+
+import { startModuleBrowser } from '@/test/moduleBrowser';
+
+/** The real renderer and store: a contact shadow shows on the floor and changes no pixel of a product with fine print. */
+it('changes no product pixel, in the layer or in the finished picture', async () => {
+  const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  try {
+    const page = await browser.newPage();
+    await page.goto(url);
+    const result = await page.evaluate(async () => {
+      const { Compositor } = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
+      const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('./editorStore');
+      const { createRasterLayer } = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+      const { createDocument } = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
+      const { measureContactShadow } = await (0, eval)('import("/src/lib/layer/contactShadow.ts")') as typeof import('@/lib/layer/contactShadow');
+      const width = 200, height = 160;
+      const drawing = document.createElement('canvas');
+      drawing.width = width; drawing.height = height;
+      const context = drawing.getContext('2d')!;
+      context.fillStyle = '#3f5b7a';
+      context.fillRect(50, 20, 100, 110);
+      context.fillStyle = '#f4f1e8';
+      context.fillRect(56, 60, 88, 66);
+      context.fillStyle = '#111111';
+      context.font = '6px sans-serif';
+      for (let line = 0; line < 8; line++) context.fillText('No. 4471 keep upright 25 kg', 58, 68 + line * 7);
+      for (let x = 56; x < 144; x += 2) context.fillRect(x, 124, 1, 5);
+      const drawn = new Uint8Array(context.getImageData(0, 0, width, height).data.buffer);
+
+      const backdrop = createRasterLayer({ id: 'backdrop', name: 'White', width, height });
+      const product = createRasterLayer({ id: 'product', name: 'Product', width, height });
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      const renderer = new Compositor(canvas);
+      renderer.uploadPixelsToLayer(backdrop.id, width, height, new Uint8Array(width * height * 4).fill(255));
+      renderer.uploadPixelsToLayer(product.id, width, height, drawn);
+      const store = () => useEditorStore.getState();
+      store().setDocument(createDocument({ name: 'Drawn product', width, height, layers: [backdrop, product], activeLayerId: product.id }));
+      store().setResourceBridge({
+        createLayer: (layer: typeof product) => renderer.createLayerTexture(layer),
+        disposeLayer: (id: string) => renderer.disposeLayerResource(id),
+        replaceLayerPixelsChecked: renderer.replaceLayerPixelsChecked.bind(renderer),
+      } as unknown as import('./editorStore').LayerResourceBridge);
+      const look = () => ({
+        layer: [...renderer.readLayerPixelsSrgb(product)!.data],
+        picture: [...renderer.captureCompositeSample(store().document!, width)!.data],
+      });
+      try {
+        const source = store().document!, target = source.layers[1]!;
+        const before = look();
+        const shadow = measureContactShadow(target, renderer.captureLayerEffectInputSample(source, target, 384)!, null, source);
+        const added = shadow !== null && store().addContactShadow(source, target, shadow);
+        const shadowed = look();
+        await store().undo();
+        const undone = look();
+        await store().redo();
+        const redone = look();
+        store().addEffectToActiveLayer('sharpen');
+        const sharpened = look();
+        // A pixel belongs to the product where the product's own layer is solid.
+        const changed = (a: number[], b: number[], inside: boolean) => {
+          let count = 0;
+          for (let i = 0; i < width * height; i++) {
+            if ((before.layer[i * 4 + 3] === 255) !== inside) continue;
+            if ([0, 1, 2, 3].some(channel => a[i * 4 + channel] !== b[i * 4 + channel])) count++;
+          }
+          return count;
+        };
+        return {
+          added, sameSize: before.layer.length === before.picture.length,
+          // The print must be in the pixels compared, not only a flat box.
+          printTones: new Set(before.picture.filter((_, i) => i % 4 === 0)).size,
+          layerChanged: changed(before.layer, shadowed.layer, true) + changed(before.layer, shadowed.layer, false),
+          productChanged: changed(before.picture, shadowed.picture, true),
+          floorChanged: changed(before.picture, shadowed.picture, false),
+          undone: changed(before.picture, undone.picture, true) + changed(before.picture, undone.picture, false),
+          redone: changed(shadowed.picture, redone.picture, true) + changed(shadowed.picture, redone.picture, false),
+          productSharpened: changed(shadowed.picture, sharpened.picture, true),
+          layerAfterSharpen: changed(before.layer, sharpened.layer, true),
+        };
+      } finally {
+        store().setDocument(null);
+        store().setResourceBridge(null);
+        renderer.dispose();
+      }
+    });
+    expect(result).toMatchObject({
+      added: true, sameSize: true, layerChanged: 0, productChanged: 0, undone: 0, redone: 0, layerAfterSharpen: 0,
+    });
+    expect(result.printTones).toBeGreaterThan(10);
+    expect(result.floorChanged).toBeGreaterThan(50);
+    expect(result.productSharpened).toBeGreaterThan(200);
+  } finally {
+    await close();
+  }
+}, 60_000);

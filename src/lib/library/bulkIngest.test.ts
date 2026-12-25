@@ -986,6 +986,25 @@ describe('photos already read when storage runs out', () => {
       .toBe('1 photo is already in this project.');
   });
 
+  it('leaves out the file an edited photo was made from, and still imports that file once it has changed on disk', async () => {
+    openImageFileMock.mockResolvedValue({ title: 'IMG_2042', pixels: pixels(4, 3) } as never);
+    const addedAt = 2_000;
+    const drop = async (lastModified: number) => {
+      const file = new File([new Uint8Array([1, 2, 3, 4])], 'IMG_2042.jpg', { type: 'image/jpeg', lastModified });
+      const handle = { kind: 'file', name: file.name, getFile: async () => file, isSameEntry: async (other: unknown) => other === handle } as unknown as FileSystemFileHandle;
+      const edited = {
+        id: 'edited', title: 'IMG_2042', width: 4, height: 3, thumbnail: '', addedAt,
+        source: { kind: 'snapshot', tileDocumentId: 'edited-tiles' }, originalHandle: handle,
+      } as LibraryDocumentRef;
+      const { deps, refs } = captureRefs([edited]);
+      const summary = await ingestFilesToProject([{ file, handle }], 'p1', deps, { existingDocuments: [edited], onProgress: () => undefined });
+      return { added: summary.added, refs: refs.length };
+    };
+
+    expect(await drop(addedAt - 1_000)).toEqual({ added: 0, refs: 0 });
+    expect(await drop(addedAt + 1_000)).toEqual({ added: 1, refs: 1 });
+  });
+
   it('imports a dropped file when the matching linked handle is moved, unreadable, or has changed bytes on disk', async () => {
     const originalBytes = new Uint8Array([1, 2, 3, 4, 5, 6]);
     const modifiedSameLength = new Uint8Array([9, 2, 3, 4, 5, 6]);

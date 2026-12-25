@@ -1,4 +1,4 @@
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 /**
  * Finds the project that already holds every photo of an incoming folder or drop. It reads only what linked
@@ -20,12 +20,17 @@ async function sameEntry(known: FileSystemFileHandle, incoming: FileSystemFileHa
   }
 }
 
+/** The file a photo was made from: a saved edit keeps it as its original, so an edited photo is still held. */
+const fileOf = (doc: LibraryDocumentRef) => (doc.source.kind === 'handle' ? doc.source.handle : doc.originalHandle);
+const folderFileOf = (doc: LibraryDocumentRef) => (doc.source.kind === 'folder' ? doc.source : doc.originalFolder);
+
 async function projectHoldsAll(project: LibraryProject, incoming: readonly FileSystemFileHandle[]): Promise<boolean> {
   const byName = new Map<string, FileSystemFileHandle[]>();
   for (const doc of project.documents) {
-    if (doc.source.kind !== 'handle') continue;
-    const list = byName.get(doc.source.handle.name);
-    if (list) list.push(doc.source.handle); else byName.set(doc.source.handle.name, [doc.source.handle]);
+    const handle = fileOf(doc);
+    if (!handle) continue;
+    const list = byName.get(handle.name);
+    if (list) list.push(handle); else byName.set(handle.name, [handle]);
   }
   if (byName.size === 0) return false;
   for (const handle of incoming) {
@@ -55,7 +60,8 @@ export function findProjectLinkingFolder(projects: readonly LibraryProject[], fo
     if (project.documents.length < folder.paths.length) continue;
     const linked = new Set<string>();
     for (const doc of project.documents) {
-      if (doc.source.kind === 'folder' && doc.source.grantId === folder.grantId) linked.add(doc.source.path);
+      const file = folderFileOf(doc);
+      if (file?.grantId === folder.grantId) linked.add(file.path);
     }
     if (folder.paths.every((path) => linked.has(path))) return { projectId: project.id, name: project.name };
   }
@@ -79,7 +85,10 @@ export async function findProjectContainingPhotos(
       if (project.documents.length < incoming.length) continue;
       // Cheap prefilter on file names before any handle comparison.
       const projectNames = new Set<string>();
-      for (const doc of project.documents) if (doc.source.kind === 'handle') projectNames.add(doc.source.handle.name);
+      for (const doc of project.documents) {
+        const handle = fileOf(doc);
+        if (handle) projectNames.add(handle.name);
+      }
       if (![...names].every((name) => projectNames.has(name))) continue;
       if (await projectHoldsAll(project, incoming)) return { projectId: project.id, name: project.name };
     }

@@ -13,7 +13,7 @@ import {
 
 import * as SelectPrimitive from '@radix-ui/react-select';
 import { clsx } from 'clsx';
-import { Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 
 import { Tooltip } from './Tooltip';
 import { escapeClearsFilter, MENU_FILTER_ROWS, MenuFilterEmpty, MenuFilterLine, menuFilterFind, menuFilterWords, useMenuFilter, type MenuFilter } from './menuFilter';
@@ -47,7 +47,11 @@ export type SelectOption = SelectMetaOption & {
   shortcut?: string;
 };
 
-export type SelectOptionGroup = Omit<SelectMetaOptionGroup, 'options'> & { options: SelectOption[] };
+export type SelectOptionGroup = Omit<SelectMetaOptionGroup, 'options'> & {
+  options: SelectOption[];
+  /** Starts closed under its title, which opens it. A filter still finds its rows, and the chosen one is never put away. */
+  folded?: boolean;
+};
 
 export interface SelectPreviewConfig {
   description: string;
@@ -404,6 +408,7 @@ export function Select({
               onFocus={previewEnabled ? previewFocusedValue : undefined}
               onNone={clearPreview}
               options={options}
+              value={value}
             />
             {previewEnabled ? <span aria-atomic="true" aria-live="polite" className="sr-only">{previewAnnouncement}</span> : null}
           </SelectPrimitive.Content>
@@ -426,13 +431,14 @@ const readyOptions = (surface: HTMLElement) => [...surface.querySelectorAll<HTML
 const chosenOption = (surface: HTMLElement) => surface.querySelector<HTMLElement>('[role="option"][data-state="checked"]');
 
 /** Everything inside the list. Radix mounts it afresh at each open, so a filter never outlives the list it was typed in. */
-function SelectRows({ filterRef, groups, note, onFocus, onNone, options }: {
+function SelectRows({ filterRef, groups, note, onFocus, onNone, options, value }: {
   filterRef: MutableRefObject<MenuFilter | null>;
   groups: SelectOptionGroup[];
   note?: string;
   onFocus?: (value: string) => void;
   onNone: () => void;
   options: SelectOption[];
+  value: string;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const all = groups.length > 0 ? groups.flatMap((group) => group.options) : options;
@@ -464,8 +470,21 @@ function SelectRows({ filterRef, groups, note, onFocus, onNone, options }: {
     icons: all.some((option) => Boolean(option.icon)),
     pictures: all.some((option) => Boolean(option.picture) && option.pictureSide !== 'trailing'),
   };
-  const row = (option: SelectOption) => (
-    <SelectItem columns={columns} hidden={found !== null && !found.has(option)} key={option.value} onFocus={onFocus} option={option} />
+  // The title row goes once it has opened its group, so the hand moves on to the first row it opened.
+  const firstRowRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const first = firstRowRef.current;
+    if (first === null) return;
+    firstRowRef.current = null;
+    const target = readyOptions(listRef.current!).find((option) => option.dataset.value === first);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'center' });
+  });
+  const [unfolded, setUnfolded] = useState<readonly string[]>([]);
+  const isFolded = (group: SelectOptionGroup) => Boolean(group.folded) && !unfolded.includes(group.label)
+    && !group.options.some((option) => option.value === value);
+  const row = (option: SelectOption, folded = false) => (
+    <SelectItem columns={columns} hidden={found === null ? folded : !found.has(option)} key={option.value} onFocus={onFocus} option={option} />
   );
   return (
     <>
@@ -481,17 +500,52 @@ function SelectRows({ filterRef, groups, note, onFocus, onNone, options }: {
               // While filtering, the group titles stand aside: the matches are one short list.
               <SelectPrimitive.Group key={group.label}>
                 {words.length === 0 && groupIndex > 0 ? <SelectPrimitive.Separator className={MENU_SEPARATOR_CLASS} /> : null}
-                <SelectPrimitive.Label className={words.length > 0 ? 'sr-only' : MENU_GROUP_LABEL_CLASS}>{group.label}</SelectPrimitive.Label>
-                {group.options.map(row)}
+                <SelectPrimitive.Label className={words.length > 0 || isFolded(group) ? 'sr-only' : MENU_GROUP_LABEL_CLASS}>{group.label}</SelectPrimitive.Label>
+                {words.length === 0 && isFolded(group) ? (
+                  <SelectFoldRow count={group.options.length} label={group.label} onFocus={onNone}
+                    onOpen={() => {
+                      setUnfolded((labels) => [...labels, group.label]);
+                      firstRowRef.current = group.options.find((option) => !option.disabled)?.value ?? null;
+                    }} />
+                ) : null}
+                {group.options.map((option) => row(option, isFolded(group)))}
               </SelectPrimitive.Group>
             ))
-          : options.map(row)}
+          : options.map((option) => row(option))}
         {count === 0 && words.length > 0 ? <MenuFilterEmpty /> : null}
       </SelectPrimitive.Viewport>
       <SelectPrimitive.ScrollDownButton className={SCROLL_HINT_CLASS}>
         <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
       </SelectPrimitive.ScrollDownButton>
     </>
+  );
+}
+
+/** Not a value: Radix would choose it and close the list, so each of its own handlers is stopped before that. */
+function SelectFoldRow({ count, label, onFocus, onOpen }: { count: number; label: string; onFocus: () => void; onOpen: () => void }) {
+  const pointer = useRef('');
+  return (
+    <SelectPrimitive.Item
+      aria-expanded={false}
+      aria-label={label + ', ' + count.toString() + ' more'}
+      aria-labelledby={undefined}
+      className="focus-ring flex min-h-7 cursor-default select-none items-center gap-1.5 rounded-inner py-1 pl-2 pr-2 text-secondary outline-none data-[highlighted]:bg-control-fill-hover data-[highlighted]:text-primary"
+      onClick={(event) => { event.preventDefault(); if (pointer.current !== 'mouse') onOpen(); }}
+      onFocus={onFocus}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        onOpen();
+      }}
+      onPointerDown={(event) => { pointer.current = event.pointerType; }}
+      onPointerUp={(event) => { event.preventDefault(); if (event.pointerType === 'mouse') onOpen(); }}
+      textValue={label}
+      value={'fold:' + label}
+    >
+      <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      <span className="flex-1">{label}</span>
+      <span className="numeric text-[11px]">{count}</span>
+    </SelectPrimitive.Item>
   );
 }
 
@@ -515,6 +569,7 @@ function SelectItem({
       // Radix labels an item by its text; an explicit label (the full name behind a shortened one) must win.
       {...(option.ariaLabel ? { 'aria-labelledby': undefined } : {})}
       data-filtered={hidden ? '' : undefined}
+      data-value={option.value}
       disabled={option.disabled}
       className={clsx(
         'focus-ring group relative min-h-7 cursor-default select-none items-center justify-between gap-4 rounded-inner py-1 pl-[30px] pr-2 text-secondary outline-none !transition-none data-[disabled]:cursor-not-allowed data-[state=checked]:text-primary data-[highlighted]:bg-control-fill-hover data-[highlighted]:text-primary',

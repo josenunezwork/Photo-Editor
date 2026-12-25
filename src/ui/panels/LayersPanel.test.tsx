@@ -8,7 +8,7 @@ import { useEffect, type ReactNode } from 'react';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
@@ -828,6 +828,35 @@ describe('LayersPanel selection and direct row actions', () => {
     fireEvent.keyDown(row('Group Child'), { key: 'ArrowLeft' });
     expect(useEditorStore.getState().activeLayerId).toBe(group.id);
     expect(document.activeElement).toBe(row('Retouch Group'));
+  });
+
+  it('gives the keys back to the photo after a press on a row, and keeps Delete the last stop of a keyboard visit', async () => {
+    installStandardDocument();
+    const photo = document.createElement('section');
+    photo.id = 'canvas-workspace';
+    photo.tabIndex = -1;
+    document.body.append(photo);
+    onTestFinished(() => photo.remove());
+    renderPanel();
+    const target = row('Group Child');
+
+    fireEvent.pointerDown(target);
+    act(() => target.focus());
+    fireEvent.click(target);
+    await waitFor(() => expect(document.activeElement).toBe(photo));
+
+    fireEvent.keyDown(photo, { key: 'Tab' });
+    act(() => target.focus());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(document.activeElement).toBe(target);
+    const stops: string[] = [];
+    fireEvent.keyDown(target, { key: 'ArrowRight' });
+    while (document.activeElement && !stops.includes(document.activeElement.getAttribute('data-layer-cell')!)) {
+      stops.push(document.activeElement.getAttribute('data-layer-cell')!);
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
+    }
+    expect(stops.length).toBeGreaterThan(2);
+    expect(stops.indexOf('delete')).toBe(stops.length - 1);
   });
 
   it('does not turn Shift plus Left or Right hierarchy navigation into range selection', () => {

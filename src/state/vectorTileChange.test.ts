@@ -1,11 +1,14 @@
 import { expect, it, vi } from 'vitest';
 
 import { tileRectsForDirtyRect, type RawTextureTileSnapshot } from '@/engine/gl/rasterTileRects';
+import { growShapeLayer, planNewShapeLayer } from '@/lib/vector/shapeSourcePlan';
 import { vectorPaintBounds, vectorPathBounds } from '@/lib/vector/vector';
-import { createRasterLayer } from '@/model/Layer';
+import type { Document } from '@/model/Document';
+import { createRasterLayer, type Layer } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, shapePathFromRect, type VectorContent } from '@/model/VectorContent';
 
 import type { LayerResourceBridge } from './layerResourceBridge';
+import { createVectorSourceHistory } from './vectorSourceHistory';
 import { prepareVectorTileChange, VECTOR_BLOCK_BYTES_PER_PIXEL, writeVectorTiles, type VectorDrawing } from './vectorTileChange';
 
 const shape = (x: number, y: number, w: number, h: number, level: number): VectorContent => ({ shapes: [{
@@ -23,7 +26,17 @@ function sparseCanvas() {
     }
     return { role: 'resource-color', storage: 'rgba16f-half', ...rect, glY: 0, data };
   };
+  const regrid = (id: string, rect: { x: number; y: number; w: number; h: number }) => {
+    layers.set(id, new Map([...layers.get(id) ?? []].flatMap(([key, value]) => {
+      const [x, y] = key.split(',').map(Number) as [number, number];
+      const inside = x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h;
+      return inside ? [[`${x - rect.x},${y - rect.y}`, value] as const] : [];
+    })));
+  };
   const bridge = {
+    copyLayer: (from: string, to: string) => { layers.set(to, new Map(layers.get(from))); },
+    resampleDrawable: (id: string, _kind: string, rect: Parameters<typeof regrid>[1]) => { regrid(id, rect); },
+    regridLayer: (layer: { id: string }, rect: Parameters<typeof regrid>[1]) => { regrid(layer.id, rect); },
     readLayerPixelBounds: () => null,
     disposeBackup: (id: string) => { layers.delete(id); },
     installLayerPixelsChecked: (layer: { id: string }, w: number, _h: number, bytes: Uint8Array) => {
@@ -90,4 +103,39 @@ it('counts a shape for its own area whatever the photo, and Undo of a drag retur
   expect(second.bytes).toBe([...kept].reduce((sum, tile) => sum + tile.words.byteLength, 0));
   writeVectorTiles(canvas.bridge, 'shape', second.steps, 'before');
   expect(canvas.shown()).toEqual(atStart);
+});
+
+it('widens a shape layer within a drag, and one Undo gives back the smaller layer with its pixels', () => {
+  const canvas = sparseCanvas();
+  const photo = { width: 2000, height: 1500 } as Document;
+  const history = createVectorSourceHistory({ drawing: canvas.drawing, getBridge: () => canvas.bridge, admit: () => true, refusal: () => '', onCleanupFailure: () => undefined });
+  /** The next tick, for a shape given in photo pixels. */
+  const tick = (layer: Layer, previousLayer: Layer, next: VectorContent) => {
+    const own = shapeOn(layer, next);
+    const growth = growShapeLayer(layer, own, photo, 4096);
+    const drawn = growth?.layer ?? { ...layer, vector: own };
+    const source = history.prepare({ layer, previousLayer, next: drawn.vector!, growth, ...(layer === previousLayer ? {} : { undoDocument: photo }) });
+    if (!source || source === 'refused') throw new Error('refused');
+    source.redo(photo, photo);
+    return { layer: drawn, source };
+  };
+  const shapeOn = ({ offset }: Layer, content: VectorContent) => {
+    const { x, y, w, h } = vectorPathBounds(content.shapes[0]!.path)!;
+    return shape(x - offset.x, y - offset.y, w, h, 200);
+  };
+  const onPhoto = ({ offset }: Layer) => [...canvas.shown().keys()].map(key => key.split(',').map(Number)).map(([x, y]) => `${x! + offset.x},${y! + offset.y}`).sort();
+
+  const empty = planNewShapeLayer(createRasterLayer({ id: 'shape', name: 'Shape', width: photo.width, height: photo.height }), shape(600, 600, 20, 10, 200), 4096);
+  const start = tick(empty, empty, shape(600, 600, 20, 10, 200)).layer;
+  expect([start.sourceSize, start.offset]).toEqual([{ w: 128, h: 128 }, { x: 512, y: 512 }]);
+  const before = canvas.shown();
+  const first = tick(start, start, shape(400, 600, 220, 10, 200));
+  const second = tick(first.layer, start, shape(200, 300, 420, 310, 200));
+  expect([second.layer.sourceSize, second.layer.offset]).toEqual([{ w: 512, h: 384 }, { x: 128, y: 256 }]);
+  const after = onPhoto(second.layer);
+  expect([after.length, after[0]]).toEqual([420 * 310, '200,300']);
+  second.source.undo();
+  expect(canvas.shown()).toEqual(before);
+  second.source.redo(photo, photo);
+  expect(onPhoto(second.layer)).toEqual(after);
 });

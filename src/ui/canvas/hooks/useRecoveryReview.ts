@@ -61,7 +61,8 @@ const CLOSED_REVIEW: ReviewState = { open: false, phase: 'ready', inventory: 'un
  * back a direct restore; `single` names the one checkpoint when exactly one was offered.
  */
 type StartupNotice =
-  | { kind: 'read'; visit: object; single: { name: string } | null; message: string; missing: string[] }
+  /** `lost` is said beside what can be restored, never in its place; with nothing to restore it is the `message`. */
+  | { kind: 'read'; visit: object; single: { name: string } | null; message: string; lost: string | null; missing: string[] }
   | { kind: 'unavailable' | 'unconfirmed'; visit: object };
 
 function startupMessage(notice: StartupNotice): string {
@@ -76,6 +77,8 @@ function startupActionLabel(notice: StartupNotice): string {
 export interface RecoveryStartupNoticeView {
   kind: StartupNotice['kind'];
   message: string;
+  /** What no copy was found for, when `message` offers other work. */
+  lost?: string;
   actionLabel: string;
   busy: boolean;
   onRestore: () => void;
@@ -193,7 +196,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     setStartupNotice(notice);
     const announceStartup = controllerRef.current.announce;
     if (!announceStartup || useEditorStore.getState().hubOpen) return;
-    announceStartup(startupMessage(notice), notice.kind === 'unconfirmed' ? 'error' : 'info',
+    announceStartup(startupMessage(notice) + (notice.kind === 'read' && notice.lost ? ' ' + notice.lost : ''), notice.kind === 'unconfirmed' ? 'error' : 'info',
       { label: startupActionLabel(notice), run: () => controllerRef.current.noticeRestore() });
   }, [setStartupNotice]);
 
@@ -305,14 +308,14 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         // Offers are held for a direct restore; the review itself stays closed until asked for.
         setState({ open: false, phase: 'ready', inventory: 'read', notice: copy.inventoryRead, rows, visit: request });
         const single = eligible.length === 1 ? { name: eligible[0]!.name } : null;
+        const lost = missing.length > 0 ? noticeCopy.missing(missing.length) : null;
         // The lead sentence plus at most one follow-up, most urgent first; the review shows every fact per row.
-        const message = () => [
-          single ? noticeCopy.single(single.name, rows[0]!.age, recoveryCopyNewerThanSave(eligible[0]!)) : eligible.length > 0 ? noticeCopy.waiting(eligible.length) : '',
-          missing.length > 0 ? noticeCopy.missing(missing.length)
-            : rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies)
-              : !single && eligible.some(recoveryCopyNewerThanSave) ? noticeCopy.newerCopies : '',
+        const message = () => eligible.length === 0 ? lost ?? '' : [
+          single ? noticeCopy.single(single.name, rows[0]!.age, recoveryCopyNewerThanSave(eligible[0]!)) : noticeCopy.waiting(eligible.length),
+          rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies)
+            : !single && eligible.some(recoveryCopyNewerThanSave) ? noticeCopy.newerCopies : '',
         ].filter(Boolean).join(' ');
-        presentStartup({ kind: 'read', visit: request, single: missing.length > 0 ? null : single, message: message(), missing });
+        presentStartup({ kind: 'read', visit: request, single, message: message(), lost: eligible.length > 0 ? lost : null, missing });
         // The Hub keeps the notice up while the person edits the Library: deleting or re-saving the
         // project photo updates the line without a reload.
         const follow = () => {
@@ -537,6 +540,14 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       // A declined or failed direct restore keeps the copy and the notice: the line follows the Library again.
       const follow = controllerRef.current.followNewer;
       if (quiet && retained.length > 0 && follow?.visit === request) follow.start();
+      // The work is back and the line about what was lost has been read beside it: the notice has nothing left to say.
+      const told = controllerRef.current.startupNotice;
+      if (quiet && retained.length === 0 && told?.kind === 'read' && told.visit === request) {
+        forgetRecoveryDeparture(told.missing);
+        setStartupNotice(null);
+      }
+      // Everything the review listed is open behind it.
+      if (!quiet && retained.length === 0 && lastProgress.length > 0 && lastProgress.every((status) => status === 'restored')) close();
     };
     try {
       const result = await controllerRef.current.restoreSessions(sessions, {
@@ -558,7 +569,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       if (controllerRef.current.operation === operation) controllerRef.current.operation = null;
       if (controllerRef.current.restoreBatch === batch) controllerRef.current.restoreBatch = null;
     }
-  }, [eligible, stopNewerWatch]);
+  }, [close, eligible, setStartupNotice, stopNewerWatch]);
 
   // Restore from the notice: exactly one offered checkpoint restores directly through the review's
   // own restore (same confirmations, toast and cleanup); otherwise the review opens.
@@ -596,6 +607,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   const startupNoticeView: RecoveryStartupNoticeView | null = noticeVisible ? {
     kind: startupNotice.kind,
     message: single && state.phase === 'restoring' ? noticeCopy.restoring(single.name) : startupMessage(startupNotice),
+    ...(startupNotice.kind === 'read' && startupNotice.lost ? { lost: startupNotice.lost } : {}),
     actionLabel: startupActionLabel(startupNotice),
     busy: state.phase !== 'ready',
     onRestore: () => controllerRef.current.noticeRestore(),
