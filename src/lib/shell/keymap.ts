@@ -17,6 +17,7 @@ import { isSelectionTool } from '@/lib/selection/selectionInteraction';
 import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
+import { listenForHeldCommandMove } from './heldCommandMove';
 import { listenForHeldToolKey, pickToolByKey } from './heldToolKey';
 import { repeatLastFilter } from './repeatLastFilter';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
@@ -117,6 +118,8 @@ interface KeymapDialogs {
 }
 
 export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
+  // On its own: the listeners below are replaced when their callbacks change, which may be in the middle of a drag.
+  useEffect(listenForHeldCommandMove, []);
   const draftTookHoldRef = useRef(false);
 
   // Canvas gateway updates replace the callbacks while a key can still be held.

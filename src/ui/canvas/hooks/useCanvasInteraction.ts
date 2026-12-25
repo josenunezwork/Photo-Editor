@@ -4882,6 +4882,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const point = getLocalPoint(event.clientX, event.clientY);
     const docPoint = screenToDocument(point);
 
+    // Space with Command zooms in at the press and with Option out, whatever the tool, as in Photoshop.
+    if (event.button === 0 && spacePressedRef.current && (event.metaKey || event.ctrlKey || event.altKey)) {
+      zoomStepAt(event.altKey ? 'out' : 'in', point);
+      event.preventDefault();
+      return;
+    }
+
     if (event.pointerType === 'touch') {
       straightPaintGesture?.retire();
       touchPointersRef.current.set(event.pointerId, point);
