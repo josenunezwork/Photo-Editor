@@ -31,6 +31,8 @@ import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prepa
 // The mark's own menu on the photo (Remove object · More) draws once something is marked; it loads as
 // agent-ask-surfaces, fetched when this bar first mounts, so it is there before the first click on the photo.
 const AskAreaPhotoTag = retryableSurface(async () => ({ default: (await import('./AskAreaPhotoTag')).AskAreaPhotoTag }), 'Mark menu', 'inline');
+// The photo's things to tap come a moment after the photo, when the finder on this device has looked.
+const AskAreaThingsRow = retryableSurface(async () => ({ default: (await import('./AskAreaThingsRow')).AskAreaThingsRow }), 'Things in this photo', 'inline');
 // The download question is met once per device, so the line and the project screens' button styles load with it.
 const AskAreaFinderAsk = retryableSurface(async () => ({ default: (await import('./AskAreaFinderAsk')).AskAreaFinderAsk }), 'Object finder', 'inline');
 /** Fetches the mark menu ahead of the first mark; Ask's box calls it as it mounts. */
@@ -197,14 +199,13 @@ export function AskAreaComposerBar({
     : area.toolMode === 'brush' ? ASK_AREA_COPY.markCoversMostWhileBrushing : ASK_AREA_COPY.markCoversMostOfPhoto);
   const shownHint = pickLine ?? liveHint ?? warningLine ?? standingHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
-  // With nothing to show the bar still mounts the mark menu: it owns the photo's right-click, which marks.
-  if (!includeTools && !area.hasArea && shownHint === null && finderQuestion === 'none' && !sendHeld) {
-    return <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>;
-  }
+  // With nothing to show the bar still mounts the mark menu: it owns the photo's right-click, which marks. The menu and
+  // the photo's things keep their place when the bar comes and goes, so a tap on a thing never draws the row anew.
+  const quiet = !includeTools && !area.hasArea && shownHint === null && finderQuestion === 'none' && !sendHeld;
 
-  return (
-    <div className="grid gap-1" data-ask-area-bar="true">
-      <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>
+  return <>
+    <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>
+    {quiet ? null : <div className="grid gap-1" data-ask-area-bar="true">
       {area.hasArea || includeTools ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {area.hasArea ? (
@@ -286,8 +287,10 @@ export function AskAreaComposerBar({
           ) : null}
         </div>
       ) : null}
-    </div>
-  );
+    </div>}
+    {/* Last, right above the words: the box grows upwards, so a tap that brings the chip leaves the row where it is. */}
+    <Suspense fallback={null}><AskAreaThingsRow disabled={disabled} /></Suspense>
+  </>;
 }
 
 /**

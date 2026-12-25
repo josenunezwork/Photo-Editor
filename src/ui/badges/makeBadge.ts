@@ -11,6 +11,7 @@ import type { ShapeWithWords } from '@/model/shapeWithWords';
 import type { Size } from '@/model/types';
 import { validateVectorContent, type VectorShape } from '@/model/VectorContent';
 import { layerName } from '@/state/editorStateHelpers';
+import { LABEL_END_ROOM, LONGEST_LABEL } from '@/state/labelGround';
 import { naturalWordSize, wordRoom, wordsInRoom } from '@/state/textInShape';
 
 export interface BadgeRequest {
@@ -53,13 +54,9 @@ export function layOutBadge({ colors, design, fontFamily, frame, measure = badge
 /** A text's words for a badge, which has one line for them. */
 export const ownBadgeWords = ({ content }: TextContent): string => content.split(/\s+/u).filter(Boolean).join(' ');
 
-/** Clear space at either end of the words, as a share of the badge's height, on the designs that can be of any length. */
-const END_ROOM: Readonly<Partial<Record<string, number>>> = { 'block': 0.4, 'pill': 0.5, 'pill-line': 0.5, 'price-tag': 0.56, 'price-tag-line': 0.56 };
-const LONGEST = 0.92;
-
 /** `design` as long as these words need, at about the size they have; null for one whose form is its own. */
 export function badgeForWords(design: BadgeDesign, text: TextContent, frame: Size): { readonly design: BadgeDesign; readonly measure: number } | null {
-  const room = END_ROOM[design.id], words = ownBadgeWords(text);
+  const room = LABEL_END_ROOM[design.name], words = ownBadgeWords(text);
   if (room === undefined || !words) return null;
   const usual = badgeMeasure(frame);
   const wide = layOutBadge({ colors: { fill: '#000000', ink: '#ffffff' }, design: { ...design, w: 200 }, fontFamily: text.fontFamily, frame, measure: usual, place: { corner: 'top-left' }, under: null, words }).text;
@@ -67,12 +64,12 @@ export function badgeForWords(design: BadgeDesign, text: TextContent, frame: Siz
   if (!ink) return null;
   const w = Math.max(design.h, (ink.right - ink.left) / usual + 2 * room * design.h);
   const wished = usual * Math.max(0.6, Math.min(4, text.fontSize / wide.fontSize));
-  return { design: { ...design, w }, measure: Math.min(wished, frame.w * LONGEST / w) };
+  return { design: { ...design, w }, measure: Math.min(wished, frame.w * LONGEST_LABEL / w) };
 }
 
 /** False for a design of fixed form in which these words would be less than half as large as its usual ones. */
 export function badgeHolds(design: BadgeDesign, text: TextContent, frame: Size): boolean {
-  if (END_ROOM[design.id] !== undefined) return true;
+  if (LABEL_END_ROOM[design.name] !== undefined) return true;
   const sizeOf = (words: string) => layOutBadge({ colors: { fill: '#000000', ink: '#ffffff' }, design, fontFamily: text.fontFamily, frame, place: { corner: 'top-left' }, under: null, words }).text.fontSize;
   return sizeOf(ownBadgeWords(text)) >= sizeOf('SALE') / 2;
 }

@@ -2,8 +2,9 @@
  * "Try on 3 photos" (plan rec-automate, rec-wire follow-up 1): binds the automation as it stands in the sheet to up
  * to three photos the person picks, and says per step whether it would apply (✓) or why not (✗). On device, no
  * paid call, nothing stored, nothing changes in the open document. The after picture is drawn for the role
- * adjustments the CPU can preview, for Looks and filters (`recordedEffectRender.ts`) and for text steps (rec-textrun, on a
- * detached copy); other steps show their tick or reason without an after picture.
+ * adjustments the CPU can preview, for Looks and filters (`recordedEffectRender.ts`), for crops and sizes
+ * (`recordedCropRender.ts`) and for text steps (rec-textrun, on a detached copy); other steps show their tick or reason
+ * without an after picture.
  */
 
 import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -11,8 +12,10 @@ import { subjectProductsV1 } from '@/lib/automation/generalImage/roleProgram';
 import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1, recordedHoldSentenceV1, recordedTextHoldSentenceV1 } from './recordedAutomationCopy';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
+import { recordedBatchRouteV1, recordedProjectRunHoldsV1 } from './recordedBatch';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { planRecordedReplayV1, recordedHoldsOfV1, type RecordedReplayHoldV1, type RecordedReplayPlanV1 } from './recordedReplay';
+import { recordedRunRefusalV1 } from './recordedRunRefusal';
 import {
   isRecordedEffectStepV1, recordedRenderHoldKeyV1, renderRecordedDocumentStepsV1,
   type RecordedEffectPainterV1, type RecordedEffectStepV1, type RecordedRasterV1, type RecordedTextPainterV1,
@@ -37,10 +40,11 @@ export const RECORDED_REPLAY_DRAFT_COPY = Object.freeze({
   trying: 'Trying…',
   before: 'Before',
   after: 'After',
-  noAfter: 'No preview for these steps; they run when you apply the automation.',
+  /** Beside a step that this photo or a project's run is held for. */
+  held: 'No result: one of the steps can’t run on this photo.',
+  noAfter: 'No preview here. A run on a project draws these steps.',
   applies: 'Applies',
   cannotRepeat: "This step can't be repeated on other photos",
-  needsApp: 'Runs when you apply the automation; not previewed here',
   unreadable: "Couldn't open this photo",
 });
 
@@ -98,14 +102,17 @@ function subtractMatte(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out;
 }
 
+/** The masks a layer is drawn through. */
+type RecordedMasksV1 = Pick<PartAtlas, 'listParts' | 'getMask' | 'workingSize'>;
+
 /** True when the expression is one part the atlas does not have: it covers nothing, so subtracting it changes nothing. */
-function isAbsentPart(expr: MatteExpr, atlas: PartAtlas): boolean {
+function isAbsentPart(expr: MatteExpr, atlas: RecordedMasksV1): boolean {
   return 'part' in expr && !atlas.listParts().includes(expr.part);
 }
 
 type RectAlpha = typeof import('@/lib/automation/generalImage/matteExpr').rectMatteAlpha;
 
-function matte(expr: MatteExpr, atlas: PartAtlas, n: number, rectAlpha: RectAlpha): Uint8Array | null {
+function matte(expr: MatteExpr, atlas: RecordedMasksV1, n: number, rectAlpha: RectAlpha): Uint8Array | null {
   // A fixed place: the engine's own rasteriser, so the preview covers the pixels Keep would.
   if ('rect' in expr) return rectAlpha(expr.rect, atlas.workingSize, { x: 0, y: 0, width: atlas.workingSize.width, height: atlas.workingSize.height });
   // A part this photo does not have (no person found, say) covers nothing.
@@ -134,18 +141,19 @@ function matte(expr: MatteExpr, atlas: PartAtlas, n: number, rectAlpha: RectAlph
   return null;
 }
 
-/** A Look or filter of the recording, and the program layers recorded after it: it is drawn before the first of them. */
+/** A Look or filter of the recording, and the program layers (or the frame step) recorded after it: it is drawn before the first of them. */
 interface RecordedEffectTurnV1 { readonly stepId: string; readonly step: RecordedEffectStepV1; readonly before: ReadonlySet<string> }
-/** A Look or filter that could not be drawn on this photo. */
-class EffectNotDrawn extends Error {
-  readonly stepId: string;
-  constructor(stepId: string) { super('Recorded effect not drawn'); this.stepId = stepId; }
+/** What could not be drawn on this photo: a document step, as its hold, or the role tier (null). */
+class NotDrawn extends Error {
+  readonly hold: RecordedReplayHoldV1 | null;
+  constructor(hold: RecordedReplayHoldV1 | null) { super('Recorded step not drawn'); this.hold = hold; }
 }
 
 /** The recording's Looks and filters with their turn among the adjustments: a Look under a later brighten differs from one over it. */
 function effectTurnsV1(automation: RecordedAutomationV1, compiled: RecordedCompiledPlanV1, recipe: NonNullable<RecordedPhotoBindingV1['recipe']>): readonly RecordedEffectTurnV1[] {
   const layerOf = new Map([...compiled.layerSteps.map((entry) => [entry.stepId, entry.layerId] as const),
     ...compiled.boxLayers.map((entry) => [entry.stepId, entry.layer.id] as const)]);
+  if (compiled.reframeStepId !== null) layerOf.set(compiled.reframeStepId, compiled.reframeStepId);
   const order = automation.steps.map((step) => step.id);
   return recipe.steps.flatMap((step, index) => {
     if (!isRecordedEffectStepV1(step)) return [];
@@ -154,33 +162,31 @@ function effectTurnsV1(automation: RecordedAutomationV1, compiled: RecordedCompi
   });
 }
 
-/** Adjustment layers only, through their mattes, with each effect at its turn; null when any layer needs more than the CPU preview has. */
-async function previewLayerProgram(program: LayerProgram, atlas: PartAtlas, pixels: RecordedRoleSampleV1,
-  drawEffects: (raster: RecordedRasterV1, before: string | null) => Promise<RecordedRasterV1>,
-  carry: (mask: Uint8Array) => Uint8Array): Promise<RecordedRasterV1 | null> {
+/** Adjustment layers only, through their mattes, with each effect at its turn; not drawn when any layer needs more than the CPU preview has. */
+async function drawLayersV1(layers: LayerProgram['pre'], atlas: RecordedMasksV1, picture: RecordedRasterV1,
+  drawEffects: (raster: RecordedRasterV1, before: string) => Promise<RecordedRasterV1>,
+  carry: (mask: Uint8Array) => Uint8Array = (mask) => mask): Promise<RecordedRasterV1> {
+  if (layers.length === 0) return picture;
   // The pixel kernels load only when a preview is drawn.
   const { applyAdjustmentNodeToRaster } = await import('@/lib/automation/generalImage/layerProgramAdjustments');
   const { rectMatteAlpha } = await import('@/lib/automation/generalImage/matteExpr');
-  const { width, height } = pixels;
+  const { width, height } = picture;
   const n = atlas.workingSize.width * atlas.workingSize.height;
-  if (program.reframe !== null) return null;
   // Read, never written: each layer returns a new raster, so the photo's own bytes are shared until a layer has drawn.
-  const source = recordedBytesOfV1(pixels.data);
-  let raster: RecordedRasterV1 = { width, height, data: source };
-  for (const layer of [...program.pre, ...program.post]) {
-    if (layer.kind !== 'adjust') return null;
+  let raster = picture;
+  for (const layer of layers) {
+    if (layer.kind !== 'adjust') throw new NotDrawn(null);
     raster = await drawEffects(raster, layer.id);
     let alpha = matte(layer.where, atlas, n, rectMatteAlpha);
-    if (!alpha) return null;
+    if (!alpha) throw new NotDrawn(null);
     if (layer.protect && !isAbsentPart(layer.protect, atlas)) {
       const keep = matte(layer.protect, atlas, n, rectMatteAlpha);
-      if (!keep) return null;
+      if (!keep) throw new NotDrawn(null);
       alpha = subtractMatte(alpha, keep);
     }
     raster = applyAdjustmentNodeToRaster(raster, { x: 0, y: 0, width, height }, carry(alpha), layer.node);
   }
-  raster = await drawEffects(raster, null);
-  return raster.data === source ? { width, height, data: source.slice() } : raster;
+  return raster;
 }
 
 /** Roles that bind with no photo analysis: the whole frame, the people check and a supplied mask. */
@@ -285,6 +291,8 @@ async function recordedFrameFactsV1({ judgeOn, photoSize, pixels }: RecordedFram
  * Binds the automation to one photo and draws its after picture: the role tier through the CPU preview, then any
  * document steps on a detached copy of that output (`renderRecordedDocumentStepsV1`), never the open document. With
  * crops, every step is bound on the frame it was recorded on and drawn where the editor draws it (`recordedCropRender.ts`).
+ * A size rule or a frame step comes after the crops and what was recorded before it; only a text recorded on the last
+ * frame is placed on its output.
  */
 export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pixels: RecordedRoleSampleV1,
   options: RecordedReplayDraftOptionsV1 = {}): Promise<RecordedTryOnRenderV1> {
@@ -307,64 +315,86 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   if (recordedPeopleCheckNeededV1(compiled) && !facts.get(0)!.photo.context.person && options.peopleChecked !== 'none') replay = heldForUncheckedPeople(replay);
   if (replay.status === 'held' || replay.status === 'nothing') return { replay, after: null, roleTier: 'not-tried', documentHolds: null };
 
-  let after = null as RecordedRasterV1 | null, at = 0;
-  const picture = (): RecordedRasterV1 => after ?? { width: pixels.width, height: pixels.height, data: recordedBytesOfV1(pixels.data) };
+  const own: RecordedRasterV1 = { width: pixels.width, height: pixels.height, data: recordedBytesOfV1(pixels.data) };
+  let picture = own, at = 0, roleTier: RecordedTryOnRenderV1['roleTier'] = 'not-tried';
   const cutTo = (frame: number) => {
-    if (cropped && at < frame) after = cropped.cut(picture(), at, frame);
+    if (cropped && at < frame) picture = cropped.cut(picture, at, frame);
     at = frame;
   };
-  let roleTier: RecordedTryOnRenderV1['roleTier'] = 'not-tried';
+  // Every document step is bound here (a failed one held the photo above), so a recipe and its `documentSteps` line up.
+  const documents = parts.map(({ compiled: plan }, index) => {
+    const { recipe } = replays[index]!.binding;
+    if (!recipe) return { effects: [], inTurn: [], recipe };
+    return { effects: [...effectTurnsV1(automation, plan, recipe)], recipe,
+      inTurn: recipe.steps.flatMap((step, place) => (isRecordedEffectStepV1(step) ? [] : [{ step, stepId: plan.documentSteps[place]!.stepId }])) };
+  });
+  /** The part's Looks and filters recorded before a layer; null for all that are left. `size` is the picture's own when it is drawn smaller. */
+  const drawEffects = async (index: number, raster: RecordedRasterV1, before: string | null, size: RecordedFrameV1['photoSize']): Promise<RecordedRasterV1> => {
+    const { effects } = documents[index]!;
+    let drawn = raster;
+    while (effects.length > 0 && (before === null || effects[0]!.before.has(before))) {
+      const { stepId, step } = effects.shift()!;
+      signal?.throwIfAborted();
+      const next = await (options.effectPainter ?? (await import('./recordedEffectRender')).drawRecordedEffectV1)(drawn, step, size ?? undefined);
+      if (!next) throw new NotDrawn({ stepId, reason: 'needs-the-app' });
+      drawn = next;
+    }
+    return drawn;
+  };
+  /** The part's texts and canvas sizes, in turn. */
+  const drawInTurn = async (index: number, raster: RecordedRasterV1, size: RecordedFrameV1['photoSize']): Promise<RecordedRasterV1> => {
+    const { recipe, inTurn } = documents[index]!;
+    if (!recipe || inTurn.length === 0) return raster;
+    // A later crop was made on the size that this step left, and is bound on the photo's.
+    const stray = parts[index]!.frame < last ? inTurn.find(({ step }) => step.type === 'resize-canvas') : undefined;
+    if (stray) throw new NotDrawn({ stepId: stray.stepId, reason: 'needs-the-app' });
+    const rendered = await renderRecordedDocumentStepsV1(raster, { ...recipe, steps: inTurn.map(({ step }) => step) }, inTurn.map(({ stepId }) => stepId),
+      { ...(options.textPainter !== undefined ? { painter: options.textPainter } : {}), ...(signal ? { signal } : {}), ...(size ? { photoSize: size } : {}) });
+    if (rendered.status === 'rendered') return rendered.raster;
+    const hold = { stepId: rendered.stepId, reason: recordedRenderHoldKeyV1(rendered.reason) };
+    throw new NotDrawn(rendered.font !== undefined ? { ...hold, font: rendered.font } : hold);
+  };
   try {
     for (const [index, { compiled: plan, frame, on }] of parts.entries()) {
-      const { layerProgram, recipe } = replays[index]!.binding;
-      // Every document step is bound here (a failed one held the photo above), so the recipe and `documentSteps` line up.
-      const waiting = recipe ? [...effectTurnsV1(automation, plan, recipe)] : [];
-      if (!layerProgram && waiting.length === 0) continue;
-      const paint = waiting.length > 0 ? options.effectPainter ?? (await import('./recordedEffectRender')).drawRecordedEffectV1 : null;
-      const drawEffects = async (raster: RecordedRasterV1, before: string | null): Promise<RecordedRasterV1> => {
-        let drawn = raster;
-        while (waiting.length > 0 && (before === null || waiting[0]!.before.has(before))) {
-          const { stepId, step } = waiting.shift()!;
-          signal?.throwIfAborted();
-          const next = await paint!(drawn, step, frames[on]!.photoSize ?? undefined);
-          if (!next) throw new EffectNotDrawn(stepId);
-          drawn = next;
-        }
-        return drawn;
-      };
+      const { layerProgram } = replays[index]!.binding;
+      if (!layerProgram && documents[index]!.effects.length === 0) continue;
       cutTo(on);
-      if (layerProgram) {
-        after = await previewLayerProgram(layerProgram, facts.get(frame)!.previewAtlas, picture(), drawEffects,
-          (mask) => (cropped && frame !== on ? cropped.carry(mask, frame, on) : mask));
-        roleTier = after ? 'rendered' : 'unrendered';
-      } else {
-        after = await drawEffects(picture(), null);
-      }
+      const size = frames[on]!.photoSize, isFramed = Boolean(layerProgram?.reframe);
+      const drawn = await drawLayersV1(layerProgram ? [...layerProgram.pre, ...(isFramed ? [] : layerProgram.post)] : [], facts.get(frame)!.previewAtlas, picture,
+        (raster, before) => drawEffects(index, raster, before, size), (mask) => (cropped && frame !== on ? cropped.carry(mask, frame, on) : mask));
+      picture = await drawEffects(index, drawn, isFramed ? plan.reframeStepId : null, size);
+      if (layerProgram) roleTier = 'rendered';
       signal?.throwIfAborted();
-      if (!after) return { replay, after, roleTier, documentHolds: null };
     }
     cutTo(last);
-  } catch (error) {
-    if (!(error instanceof EffectNotDrawn)) throw error;
-    return { replay, after: null, roleTier: 'not-tried', documentHolds: [{ stepId: error.stepId, reason: 'needs-the-app' }] };
-  }
-  if (!replays.some(({ binding }) => binding.recipe)) return { replay, after, roleTier, documentHolds: null };
-  for (const [index, { compiled: plan, frame }] of parts.entries()) {
-    const { recipe } = replays[index]!.binding;
-    const left = recipe?.steps.flatMap((step, place) => (isRecordedEffectStepV1(step) ? [] : [{ step, stepId: plan.documentSteps[place]!.stepId }])) ?? [];
-    if (!recipe || left.length === 0) continue;
-    const { photoSize, pixels: { width, height } } = frames[frame]!;
-    // A text lies over every look, so one that later crops cut is written on a clear frame and cut there.
-    const under = frame === last ? picture() : { width, height, data: new Uint8Array(width * height * 4) };
-    const rendered = await renderRecordedDocumentStepsV1(under, { ...recipe, steps: left.map((entry) => entry.step) }, left.map((entry) => entry.stepId),
-      { ...(options.textPainter !== undefined ? { painter: options.textPainter } : {}), ...(signal ? { signal } : {}), ...(photoSize ? { photoSize } : {}) });
-    if (rendered.status === 'held') {
-      const hold = { stepId: rendered.stepId, reason: recordedRenderHoldKeyV1(rendered.reason) };
-      return { replay, after: null, roleTier, documentHolds: [rendered.font !== undefined ? { ...hold, font: rendered.font } : hold] };
+    for (const [index, { frame }] of parts.entries()) {
+      if (frame === last || documents[index]!.inTurn.length === 0) continue;
+      const { photoSize, pixels: { width, height } } = frames[frame]!;
+      // A text lies over every look, so one that later crops cut is written on a clear frame and cut there.
+      picture = cropped!.lay(await drawInTurn(index, { width, height, data: new Uint8Array(width * height * 4) }, photoSize), frame, picture);
     }
-    after = cropped && frame !== last ? cropped.lay(rendered.raster, frame, picture()) : rendered.raster;
+    for (const [index, { frame }] of parts.entries()) {
+      const { layerProgram, framed } = replays[index]!.binding;
+      let size = frames[last]!.photoSize;
+      if (layerProgram?.reframe) {
+        if (!framed || frame !== last) throw new NotDrawn(null);
+        const { previewAtlas } = facts.get(frame)!;
+        const { raster, carry } = await (await import('./recordedCropRender')).recordedFramedPictureV1(picture, framed, size);
+        size = size && { width: framed.width, height: framed.height };
+        const masks: RecordedMasksV1 = { workingSize: { width: raster.width, height: raster.height }, listParts: () => previewAtlas.listParts(),
+          getMask: (part, resolution) => { const mask = previewAtlas.getMask(part, resolution); return mask && carry(mask); } };
+        picture = await drawEffects(index, await drawLayersV1(layerProgram.post, masks, raster, (drawn, before) => drawEffects(index, drawn, before, size)), null, size);
+        signal?.throwIfAborted();
+      }
+      if (frame === last) picture = await drawInTurn(index, picture, size);
+    }
+  } catch (error) {
+    if (!(error instanceof NotDrawn)) throw error;
+    return { replay, after: null, roleTier: error.hold ? roleTier : 'unrendered', documentHolds: error.hold && [error.hold] };
   }
-  return { replay, after, roleTier, documentHolds: [] };
+  // Never the photo's own bytes.
+  return { replay, after: picture.data === own.data ? { ...own, data: own.data.slice() } : picture, roleTier,
+    documentHolds: documents.some(({ recipe }) => recipe) ? [] : null };
 }
 
 /** One photo of the try: per-step ✓/✗ with reasons, and the after picture when it can be drawn. */
@@ -373,20 +403,20 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
   const { pixels, photoSize, working, judge } = input;
   // The same people answer the project run uses (rec-people), so Try on and the run agree: on the working-size copy
   // when there is one, as the run checks its working frame, not on the thumbnail.
+  const compiled = options.compiled ?? compileRecordedForReplayV1(automation);
   let peopleChecked = input.peopleChecked ?? options.peopleChecked;
-  if (peopleChecked === undefined && checkPeople && recordedPeopleCheckNeededV1(compileRecordedForReplayV1(automation))) {
+  if (peopleChecked === undefined && checkPeople && recordedPeopleCheckNeededV1(compiled)) {
     try { peopleChecked = await checkPeople(working ?? pixels, options.signal); } catch { peopleChecked = 'unavailable'; }
     options.signal?.throwIfAborted();
   }
-  // Little of a thumbnail is left after a crop, so a cropped photo is drawn on the larger copy.
-  const drawnOn = automation.steps.some((step) => step.kind === 'crop') ? working ?? pixels : pixels;
-  const { replay, after, documentHolds } = await recordedTryOnRenderV1(automation, drawnOn,
-    { ...options, ...(peopleChecked !== undefined ? { peopleChecked } : {}), ...(photoSize ? { photoSize } : {}),
+  // Little of a thumbnail is left after a crop or inside another size, so such a photo is drawn on the larger copy.
+  const isResized = compiled.crops || compiled.roleProgram?.reframe || compiled.documentSteps.some(({ step }) => step.type === 'resize-canvas');
+  const { replay, after, roleTier, documentHolds } = await recordedTryOnRenderV1(automation, isResized ? working ?? pixels : pixels,
+    { ...options, compiled, ...(peopleChecked !== undefined ? { peopleChecked } : {}), ...(photoSize ? { photoSize } : {}),
       ...(judge ?? working ? { judgeOn: judge ?? working } : {}) });
   const failed = new Map<string, string>();
   // Where each document step is placed once steering pins apply, read only when a text is held.
-  let placed = null as ReturnType<typeof compileRecordedForReplayV1>['documentSteps'] | null;
-  const placedBinding = (stepId: string) => (placed ??= compileRecordedForReplayV1(automation).documentSteps).find((entry) => entry.stepId === stepId)?.binding;
+  const placedBinding = (stepId: string) => compiled.documentSteps.find((entry) => entry.stepId === stepId)?.binding;
   for (const entry of replay.binding.preconditions) {
     if (!entry.ok && entry.reason !== null && !failed.has(entry.stepId)) {
       // A text that does not fit is named by where it is placed; a missing part by the part (rec-steerpin).
@@ -394,11 +424,13 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
         : recordedHoldSentenceV1(entry.part !== undefined ? { reason: entry.reason, part: entry.part } : { reason: entry.reason }));
     }
   }
-  // Text that does not fit or whose font is missing is a reason on its step; other render holds keep the step's tick (they run in the app).
-  for (const hold of documentHolds ?? []) {
+  // What the project's run would not start for, then what it would hold this photo for. A role method draws by itself.
+  const refusal = recordedRunRefusalV1(automation);
+  if (refusal?.step && !failed.has(refusal.step.id)) failed.set(refusal.step.id, refusal.step.reason);
+  for (const hold of recordedBatchRouteV1(compiled) === 'recipe-batch' ? recordedProjectRunHoldsV1(compiled, replay, roleTier, documentHolds) : []) {
     if (failed.has(hold.stepId)) continue;
-    if (hold.reason === 'text-does-not-fit') failed.set(hold.stepId, recordedTextHoldSentenceV1(placedBinding(hold.stepId)));
-    if (hold.reason === 'font-missing') failed.set(hold.stepId, hold.font !== undefined ? recordedFontMissingSentenceV1(hold.font) : RECORDED_HOLD_REASON_COPY[hold.reason]);
+    failed.set(hold.stepId, hold.reason === 'text-does-not-fit' ? recordedTextHoldSentenceV1(placedBinding(hold.stepId))
+      : hold.font !== undefined ? recordedFontMissingSentenceV1(hold.font) : RECORDED_HOLD_REASON_COPY[hold.reason]);
   }
   const whole = failed.get('*') ?? null;
   const steps = automation.steps.map((step): RecordedReplayDraftStepV1 => {
@@ -406,5 +438,5 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
     const reason = whole ?? failed.get(step.id) ?? null;
     return { stepId: step.id, say: step.say, ok: reason === null, reason };
   });
-  return { photoId: input.photoId, name: input.name, before: pixels, after, steps };
+  return { photoId: input.photoId, name: input.name, before: pixels, after: refusal ? null : after, steps };
 }

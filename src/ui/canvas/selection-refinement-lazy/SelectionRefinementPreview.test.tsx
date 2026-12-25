@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { bumpRevision, createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
 
 const gpu = vi.hoisted(() => ({
@@ -121,6 +123,28 @@ it('reports a failed draw once and starts clean at the next step', () => {
   expect(gpu.made).toHaveLength(2);
   expect(gpu.made[0]!.disposed).toBe(true);
   expect(gpu.made[1]!.drawn).toHaveLength(1);
+});
+
+it('sends the photo once for all hair strokes, and again when it changed', async () => {
+  // A worker left by a case before would take the messages.
+  window.dispatchEvent(new Event('pagehide'));
+  const sent: boolean[] = [];
+  vi.stubGlobal('Worker', class { postMessage(message: object) { sent.push('photo' in message); } terminate() {} });
+  const before = useEditorStore.getState();
+  const captureCompositeSampleAsync = async () => ({ width: 4, height: 4, data: new Uint8Array(64) });
+  useEditorStore.setState({ document: createBlankDocument(4, 4, 'Hair'), resourceBridge: { captureCompositeSampleAsync } as never });
+  const { set, unmount } = setup();
+  const stroke = (x: number) => ({ points: [x, 1], size: 2, take: false });
+  set({ kind: 'edge', hair: [stroke(1)], decision: {} });
+  runFrames();
+  await vi.waitFor(() => { expect(sent).toEqual([true]); });
+  set({ hair: [stroke(1), stroke(2)], decision: {} });
+  await vi.waitFor(() => { expect(sent).toEqual([true, false]); });
+  useEditorStore.setState(({ document }) => ({ document: bumpRevision(document!) }));
+  set({ decision: {} });
+  await vi.waitFor(() => { expect(sent).toEqual([true, false, true]); });
+  unmount();
+  useEditorStore.setState(before, true);
 });
 
 it('frees the canvas when the visit retires or the panel closes', () => {

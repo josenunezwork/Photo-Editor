@@ -1,3 +1,5 @@
+import { LocalSegmentationRuntime } from './localSegmentationRuntime';
+import { lookForPhotoThings } from './photoThingsLook';
 import { PromptSegmentationRuntime, promptUnavailableReason } from './promptSegmentationRuntime';
 import type { PromptFrame, PromptSegmentationReply, PromptSegmentationRequest } from './promptSegmentationProtocol';
 
@@ -5,6 +7,8 @@ import type { PromptFrame, PromptSegmentationReply, PromptSegmentationRequest } 
 // compiled models (97 MB of weights) and the resident photo's embeddings survive rapid clicks.
 
 let runtime: PromptSegmentationRuntime | null = null;
+/** The bundled people model, started only by the first look for the photo's things. */
+let people: LocalSegmentationRuntime | null = null;
 const running = new Map<number, AbortController>();
 /** Decodes waiting on the page's `source` answer, by request id. */
 const sources = new Map<number, (frame: PromptFrame | null) => void>();
@@ -53,6 +57,12 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
       if (!runtime) { post({ id, kind: 'unavailable', reason: 'not-encoded' }); return; }
       const mask = await runtime.refine(request.sampleKey, request.mask, request.points, signal, request.source ? maxEdge => readSource(id, signal, maxEdge) : undefined);
       post({ id, kind: 'refined', mask }, [mask.alpha.buffer as ArrayBuffer]);
+      return;
+    }
+    case 'things': {
+      if (!runtime) { post({ id, kind: 'unavailable', reason: 'not-encoded' }); return; }
+      const found = await lookForPhotoThings(runtime, people ??= new LocalSegmentationRuntime({ wasmUrl: request.wasmUrl }), request.sampleKey, signal);
+      post({ id, kind: 'things', found }, found.things.flatMap(thing => [thing.alpha.buffer as ArrayBuffer, thing.picture.rgba.buffer as ArrayBuffer]));
       return;
     }
     case 'release':
