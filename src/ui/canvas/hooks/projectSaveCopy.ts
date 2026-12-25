@@ -59,9 +59,9 @@ export function projectSaveOvertakenReason(fileName: string, unsaved: boolean): 
   return `“${fileName}” was replaced by another save, so it may not hold your work. Your work is still open${unsaved ? ' and unsaved' : ''}. Save again, or choose another place.`;
 }
 
-/** The opened file is no longer the one this tab last saw. The tab lets go of it, so the next Save asks for a place. */
+/** The opened file is no longer the one this tab last saw. The tab lets go of it, so the next Save goes elsewhere. */
 export function projectSaveChangedOnDiskReason(fileName: string): string {
-  return `“${fileName}” was changed outside this editor since you opened it, so it was not replaced. Your work is still open. Save again to choose where to keep it.`;
+  return `“${fileName}” was changed outside this editor since you opened it, so it was not replaced. Your work is still open. Save again, or use Save Project As… to choose a place.`;
 }
 
 /** The finish line after Save Project File sends the file as a download. */
