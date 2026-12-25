@@ -232,18 +232,11 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/pasteAdjustmentsCopy.ts',
   ],
   // Uses the paste group's code, so it is stored for offline use at the same time as that group.
-  'menu-rare-give-edit': [
-    'src/ui/projects/give-edit-lazy/GiveEditDialog.tsx',
-    'src/ui/projects/give-edit-lazy/giveEdit.ts',
-  ],
+  'menu-rare-give-edit': ['src/ui/projects/give-edit-lazy/GiveEditDialog.tsx', 'src/ui/projects/give-edit-lazy/giveEdit.ts'],
   // The way back of a given edit and of a set Ask kept.
   'menu-rare-head-revert': ['src/lib/library/projectHeadRevert.ts'],
   // By itself: a start of the app reads it as soon as any project was given an edit.
-  'menu-rare-given-edits': [
-    'src/ui/projects/give-edit-lazy/LatePhotoWatch.tsx',
-    'src/ui/projects/give-edit-lazy/giveEditCopy.ts',
-    'src/ui/projects/give-edit-lazy/givenEdits.ts',
-  ],
+  'menu-rare-given-edits': ['src/ui/projects/give-edit-lazy/LatePhotoWatch.tsx', 'src/ui/projects/give-edit-lazy/giveEditCopy.ts', 'src/ui/projects/give-edit-lazy/givenEdits.ts'],
   'menu-rare-drag-out': [
     'src/ui/canvas/hooks/dragOutFile.ts',
     'src/ui/layout/PhotoDragOut.tsx',
