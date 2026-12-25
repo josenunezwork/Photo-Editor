@@ -211,6 +211,7 @@ import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { shapePathFromRect } from '@/model/VectorContent';
 import { rectCornerGrips, roundedRectOf } from '@/lib/vector/rectCorners';
+import { nextShapeColors } from '@/lib/vector/nextShapePaint';
 import { paintDraftShape } from './overlay/draftShapePainter';
 import { heldPlacementLines } from './hooks/placementSnap';
 import { useOpeningWait } from '@/ui/primitives/useOpeningWait';
@@ -3813,9 +3814,10 @@ export function CanvasView() {
         const isLine = toolOptions.shapeKind === 'line';
         const draftHeads = isLine && toolOptions.shapeLineHeads !== 'none' ? toolOptions.shapeLineHeads : undefined;
         if (document && shapeDragHasExtent(toolOptions.shapeKind, interaction.rect)) {
+          const colors = nextShapeColors(toolOptions, { backgroundColor, foregroundColor });
           paintDraftShape(context, toScreen, outline, {
-            fill: !isLine && toolOptions.vectorFillEnabled ? foregroundColor : null,
-            stroke: isLine || toolOptions.vectorStrokeEnabled ? { color: isLine ? foregroundColor : backgroundColor, width: toolOptions.vectorStrokeWidth, heads: draftHeads } : null,
+            fill: !isLine && toolOptions.vectorFillEnabled ? colors.fill : null,
+            stroke: isLine || toolOptions.vectorStrokeEnabled ? { color: isLine ? colors.line : colors.stroke, width: toolOptions.vectorStrokeWidth, heads: draftHeads } : null,
           }, { zoom: viewport.zoom, size: document });
           drawSnapLines(context, toScreen, heldPlacementLines(toolOptions.shapeKind, interaction.rect, interaction.snapLines), canvasInk);
         }
@@ -4090,7 +4092,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, cutoutMending, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, cutoutMending, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillColor, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeColor, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;

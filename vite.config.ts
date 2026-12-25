@@ -1655,6 +1655,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'menu-rare-layer-carry', match: 'exact', path: 'src/ui/canvas/layerCarrySession.ts' },
   { chunk: 'menu-rare-layer-carry', match: 'exact', path: 'src/ui/canvas/layerCarryCopy.ts' },
   { chunk: 'menu-rare-layer-carry', match: 'exact', path: 'src/ui/canvas/hooks/copyLayersBetweenPhotos.ts' },
+  { chunk: 'menu-rare-layer-carry', match: 'exact', path: 'src/ui/canvas/hooks/pasteCopiedLayers.ts' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/GradientLineOverlay.tsx' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/gradientLineCopy.ts' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/geometry/gradientLine.ts' },

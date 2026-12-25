@@ -49,7 +49,7 @@ Guides are thin lines that help to line things up. They are saved in the project
 
 | To | Do this |
 | --- | --- |
-| Get one | Turn on **View ▸ Rulers** (⌘R) and drag out of a ruler. Or **View ▸ Guides ▸ New Guide…**, which also makes a grid of columns and rows |
+| Get one | Turn on **View ▸ Rulers** (⌘R) and drag out of a ruler. Or **View ▸ Guides ▸ New Guide…**, which also makes margins on all four sides, or a grid of columns and rows |
 | Move one | Drag it with the Move tool. Double-click it to type its place |
 | Remove one | Drag it out of the photo |
 | See all of them as a list | The ruler button at the right of the zoom bar |
