@@ -235,6 +235,8 @@ export const HISTORY_KIND_FILTERS_LABEL = 'History kind filters';
 export const HISTORY_CLEAR_FILTERS_LABEL = 'Clear history filters';
 export const HISTORY_NOW_LABEL = 'Now';
 export const HISTORY_NO_EDITS_TITLE = 'No edits yet';
+/** Where History stands three rows high. */
+export const HISTORY_NO_EDITS_SHORT_BODY = 'Each change you make appears here.';
 export const HISTORY_NO_EDITS_BODY = 'Each change you make appears here. Click a step to go back to it, or drag along the list.';
 export const HISTORY_RUN_KEYS_HINT = 'Right Arrow shows each step';
 

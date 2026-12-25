@@ -1,5 +1,6 @@
 import { Suspense, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { Compositor } from '@/engine/Compositor';
+import { graphicsMemoryJustRefused } from '@/engine/gl/textureRefusedError';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { proposeStraightenForDocument } from '@/tools/cropGeometry';
@@ -68,6 +69,8 @@ export function CropActionStripSeat({
             dirtyRef.current = true;
             return sample ? proposeSureStraighten(sample) : null;
           });
+          // The sample comes back empty where the graphics card had no room, which says nothing about the photo.
+          if (!proposal && graphicsMemoryJustRefused()) throw new Error('No graphics memory to read the photo.');
           if (!proposal) return 'unsure';
           // Whole tenths, so the figure in the field is the angle kept.
           const angle = Math.round(proposal.angle * 1800 / Math.PI) * Math.PI / 1800 || 0;
