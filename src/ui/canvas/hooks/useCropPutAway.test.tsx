@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { createBlankDocument, type Document } from '@/model/Document';
-import type { EditorState } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore, type EditorState } from '@/state/editorStore';
 
 import type { CanvasInteraction } from './interactionTypes';
+import { useCropPreviewEntry } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
 
 const rect = { h: 40, w: 60, x: 10, y: 20 };
@@ -56,5 +58,39 @@ it('keeps the box with its photo while another one is in front', () => {
   use('crop', other);
   expect(interactionRef.current).toBeNull();
   use('crop', photo);
+  expect(interactionRef.current).toMatchObject({ angle: 0.1, rect, type: 'crop' });
+});
+
+it('keeps a box begun by choosing a ratio, which the entry must not end first', () => {
+  useEditorStore.getState().setDocument(createBlankDocument(100, 100));
+  const { document, history } = useEditorStore.getState();
+  useEditorStore.setState({ activeTool: 'crop', hubOpen: false, resourceBridge: {} as never });
+  useDocumentTabsStore.setState({ activeTabId: 'tab', tabs: [{ id: 'tab', session: { document, history } }] as never });
+  const canvas = Object.assign(globalThis.document.createElement('canvas'), { getClientRects: () => [{}] });
+  const section = Object.assign(globalThis.document.createElement('section'), { getClientRects: () => [{}] });
+  globalThis.document.body.append(section);
+  section.append(canvas);
+  const idle = { current: null }, none = { current: new Set() };
+  const interactionRef: { current: CanvasInteraction } = { current: null };
+  const setInteraction = (next: CanvasInteraction) => { interactionRef.current = next; };
+  const state = {
+    interactionRef, setInteraction, panRef: idle, pinchRef: idle, spacePressedRef: { current: false }, touchPointersRef: none, touchGesturePointerIdsRef: none,
+    strokeRef: idle, quickMaskStrokeRef: idle, cloneRef: idle, convolveRef: idle, smudgeRef: idle, liquifyRef: idle, moveRef: idle, guideDragRef: idle,
+  };
+  const showToast = vi.fn();
+  // In the order CanvasView calls them.
+  const view = renderHook(({ tool }: { tool: EditorState['activeTool'] }) => {
+    const entry = useCropPreviewEntry({
+      canvasRef: { current: canvas }, completionRef: { current: null }, compositorRef: { current: { isContextLost: () => false } as never },
+      containerRef: { current: section }, document, otherWorkIsActive: () => false, showToast, state: { ...state, interaction: interactionRef.current } as never,
+    });
+    useCropPutAway({ activeTool: tool, containerRef: { current: section }, document, interactionRef, setInteraction });
+    return entry;
+  }, { initialProps: { tool: 'crop' as EditorState['activeTool'] } });
+  expect(view.result.current.start('canvas')).toBe(true);
+  interactionRef.current = crop;
+  view.rerender({ tool: 'crop' });
+  for (const tool of ['move', 'crop'] as const) act(() => { useEditorStore.setState({ activeTool: tool }); view.rerender({ tool }); });
+  expect(showToast).not.toHaveBeenCalled();
   expect(interactionRef.current).toMatchObject({ angle: 0.1, rect, type: 'crop' });
 });

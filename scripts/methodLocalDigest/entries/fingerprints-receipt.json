@@ -1,18 +1,14 @@
 {
-  "base": "c0c26b0f07286066604dc2a5a6c22a040b533f80360a4bb25ee7fdf37630cb38",
-  "result": "55ca2a35e1bd41d7c3d654f866de4e49c89cfbec2fd9c9856ecdfa45fb5ae305",
+  "base": "55ca2a35e1bd41d7c3d654f866de4e49c89cfbec2fd9c9856ecdfa45fb5ae305",
+  "result": "2a8ca70d0bd456cd3ee22506f60f806f09684c07066096b0419800d22355dadd",
   "declarations": [
     {
-      "lane": "mb-u5-edges",
+      "lane": "mb-u5-ownselect",
       "files": [
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/marketplace/outlineFromPhoto.ts",
-        "src/lib/selection/backdropPatchShapes.ts",
-        "src/lib/selection/keptShadowTears.ts",
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "src/tools/select/fuzzy.ts"
       ],
-      "kind": "identity-change",
-      "reason": "An outline that took in old backdrop or left product out is now mended from the photo before framing, and held (background-residual, edge-disagreement) when it stays wrong; six or more stitch-sized gaps in a product on a backdrop that would show are no longer opened. A saved Look can so give other pixels or a new hold on such photos. The torn-shadow reading is unchanged for Looks: its new branch runs for Prepare only."
+      "kind": "equivalent",
+      "reason": "Only an addition at the end of the file: the new function selectByColorSamples and its type, called by the Color Range dialog and the selection worker's color-range job alone. No existing line changed, so every function a saved Look, prepared photo or hold uses gives the same result from the same inputs."
     }
   ]
 }
