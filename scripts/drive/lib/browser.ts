@@ -226,10 +226,11 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
   const profileDir = o.profile ?? await mkdtemp(join(tmpdir(), 'app-drive-profile-'));
   const fresh = o.profile === null;
   const proxy = await startEgressProxy(events.egress);
-  // The log holds full URLs, so it lives in its own folder and is deleted as soon as it is read.
-  const netLogDir = await mkdtemp(join(tmpdir(), 'app-drive-netlog-'));
-  const netLogFile = join(netLogDir, 'net.json');
-  const launch = headlessLaunchOptions({ args: [...chromiumArgs(o), ...egressArgs(proxy.port, o.onlyApp ? new URL(origin).host : undefined), `--log-net-log=${netLogFile}`] });
+  // The log holds full URLs, so it lives in its own folder and is deleted as soon as it is read. A walk keeps none: it grows
+  // by some 35 MB a minute, and with one address allowed there is no other host to explain.
+  const netLogDir = o.onlyApp ? null : await mkdtemp(join(tmpdir(), 'app-drive-netlog-'));
+  const netLogFile = netLogDir === null ? null : join(netLogDir, 'net.json');
+  const launch = headlessLaunchOptions({ args: [...chromiumArgs(o), ...egressArgs(proxy.port, o.onlyApp ? new URL(origin).host : undefined), ...(netLogFile === null ? [] : [`--log-net-log=${netLogFile}`])] });
   const context = await chromium.launchPersistentContext(profileDir, {
     ...launch,
     channel: o.browser,
@@ -240,7 +241,7 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     ignoreDefaultArgs: ['--enable-automation'],
   }).catch(async (error: unknown) => {
     await proxy.close();
-    await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
+    if (netLogDir !== null) await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
     throw error;
   });
   watchEgress(context, events.egress);
@@ -380,11 +381,11 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     if (outcome === 'timeout') log(`the browser did not close within ${CLOSE_TIMEOUT_MS.toString()} ms; leaving it to process exit`);
     await proxy.close();
     try {
-      events.egress.explain(await readNetLog(netLogFile));
+      if (netLogFile !== null) events.egress.explain(await readNetLog(netLogFile));
     } catch (error) {
       log(`the net log could not be read (${error instanceof Error ? error.message : String(error)}); any host not known to be Chrome's own counts as the app's`);
     }
-    await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
+    if (netLogDir !== null) await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
     if (fresh) await rm(profileDir, { recursive: true, force: true }).catch(() => undefined);
   };
   return { context, page, drivePage, profileDir, close };

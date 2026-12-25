@@ -86,7 +86,7 @@ export function reportText(state: WalkState, dir: string): string {
   }
   if (state.slowest.length > 0) lines.push('## The slowest steps', '', 'How long the page stood still; a busy Mac makes these longer.', '', ...state.slowest.map((slow) => `- ${(slow.ms / 1000).toFixed(2)} s: ${slow.words} (${slow.setting})`), '');
   const notes = Object.entries(state.notes).sort(([, a], [, b]) => b - a);
-  if (notes.length > 0) lines.push('## Checks that could not be made', '', ...notes.map(([words, times]) => `- ${words} (${times.toString()})`), '');
+  if (notes.length > 0) lines.push('## Walks and checks that could not be finished', '', ...notes.map(([words, times]) => `- ${words} (${times.toString()})`), '');
   const skips = Object.entries(state.skips).sort(([, a], [, b]) => b - a).slice(0, 12);
   if (skips.length > 0) lines.push('## Steps that did nothing', '', ...skips.map(([why, times]) => `- ${why} (${times.toString()})`), '');
   lines.push('## What it cannot see', '', CANNOT_SEE, '');

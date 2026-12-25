@@ -88,11 +88,14 @@ class WalkRun {
       if (Date.now() >= this.until) break;
       const seed = this.state.nextSeed;
       this.state.nextSeed += 1;
+      // Kept before it walks: a seed that takes the whole run down is not walked again by the next start.
+      await this.write();
       try {
         await this.oneWalk(seed);
         failedStarts = 0;
       } catch (error) {
         log(`the walk with seed ${seed.toString()} ended early: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
+        this.state.notes['A walk ended early and the next one took over (see the log)'] = (this.state.notes['A walk ended early and the next one took over (see the log)'] ?? 0) + 1;
         await this.walker?.close();
         this.walker = null;
         failedStarts += 1;
@@ -271,6 +274,8 @@ async function main(): Promise<number> {
     const dir = refuseOutDir(options.out ?? join('.tmp/walk', stamp()), REPO_ROOT);
     await mkdir(dir, { recursive: true });
     const state = await readState(dir, options.seed);
+    // night.sh counts these, because a walk that fell over cannot say so itself.
+    if (Number(process.env.WALK_FELL_OVER) > 0) state.notes['The whole run fell over and was started again'] = Number(process.env.WALK_FELL_OVER);
     run = new WalkRun(options, url, dir, state, Date.now() + options.minutes * 60_000, server?.pid ?? null);
     await run.go();
     await run.write();

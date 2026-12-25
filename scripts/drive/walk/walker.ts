@@ -38,6 +38,7 @@ export interface Broken {
 /** A page that answers nothing at all is given up after this long. */
 const GIVE_UP_MS = 30_000;
 const UNDO_CHECK_MS = 40_000;
+const CHANGE_WITHIN_MS = 20_000;
 /** A check or a start does many things, each with a limit of its own; this one keeps a night from hanging on a page that answers none. */
 const GIVE_UP_CHECK_MS = 240_000;
 const SMALL = [[1600, 1200], [1200, 1600], [2400, 1350]] as const;
@@ -298,6 +299,16 @@ export class Walker {
     return open === null ? null : `“${open}” stayed open`;
   }
 
+  /** A change of photo or a save still under way is waited for, as a person does; one that never ends is a fault. */
+  private async stillChanging(): Promise<Fault[] | null> {
+    const deadline = Date.now() + CHANGE_WITHIN_MS;
+    while ((await this.read()).busy) {
+      if (Date.now() > deadline) return [{ kind: 'ignored', message: `A change of photo or a save was still under way after ${(CHANGE_WITHIN_MS / 1000).toString()} s, and nothing said why`, place: 'switch' }];
+      await this.page.waitForTimeout(100);
+    }
+    return null;
+  }
+
   /** Presses Undo or Redo and waits for History to move; the new number of steps to undo, or null when a second press did nothing either. */
   private async travel(way: 'undo' | 'redo', from: number): Promise<number | null> {
     for (let press = 1; press <= 2; press += 1) {
@@ -338,6 +349,8 @@ export class Walker {
   private async checkUndo(): Promise<Fault[]> {
     const inTheWay = await this.calm();
     if (inTheWay !== null) return this.note(`Undo was not checked: ${inTheWay}`);
+    const stuck = await this.stillChanging();
+    if (stuck !== null) return stuck;
     const photo = (await this.read()).photo!;
     const found = await this.compareUndo();
     const now = (await this.read()).photo;
@@ -384,6 +397,8 @@ export class Walker {
   private async checkSaved(): Promise<Fault[]> {
     const inTheWay = await this.calm();
     if (inTheWay !== null) return this.note(`Saving was not checked: ${inTheWay}`);
+    const stuck = await this.stillChanging();
+    if (stuck !== null) return stuck;
     const { page } = this;
     const own = await page.evaluate((id) => window.__gimpshopWalk!.projectPhoto(id), this.projectId);
     if (own === null) return this.note('Saving was not checked: the open photo belongs to no project');

@@ -36,7 +36,7 @@ caffeinate -i -w $$ &
 while [[ -z $stopping ]] && (( $(date +%s) < end - 60 && failures < 20 )); do
   minutes=$(( (end - $(date +%s)) / 60.0 ))
   # The seed goes on from state.json when there is one, so a new start never walks the same way again.
-  node_modules/.bin/vite-node scripts/drive/walk/cli.ts --vary --minutes $minutes --seed $(( $(date +%s) % 1000000 )) --out "$out" "${@:3}" >> "$out/night.log" 2>&1 &
+  WALK_FELL_OVER=$failures node_modules/.bin/vite-node scripts/drive/walk/cli.ts --vary --minutes $minutes --seed $(( $(date +%s) % 1000000 )) --out "$out" "${@:3}" >> "$out/night.log" 2>&1 &
   child=$!
   renice -n 10 -p $child > /dev/null
   # Shortening the last fault may take two minutes more; a walk that is still there after ten hangs.
