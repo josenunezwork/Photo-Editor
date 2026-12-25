@@ -134,6 +134,7 @@ import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasAction
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
+import { WhatsNewHost } from '@/ui/whatsNew/WhatsNewHost';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,
@@ -198,6 +199,7 @@ import { windowMenu } from './menuBar/windowMenu';
 import { filterMenu } from './menuBar/filterMenu';
 import { imageMenu } from './menuBar/imageMenu';
 import { fileMenu } from './menuBar/fileMenu';
+import { helpMenu } from '@/ui/layout/menuBar/helpMenu';
 import { usePhotoLayoutDialog } from '@/ui/layout/menuBar/usePhotoLayoutDialog';
 import { photoFrameRows } from '@/ui/layout/menuBar/photoFrameRows';
 import { personCommands } from './menuBar/personCommands';
@@ -2852,13 +2854,7 @@ export function MenuBar() {
         openAutomationPanel, openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels,
         windowMenuTriggerRef,
       }),
-      {
-        label: 'Help',
-        items: [
-          { label: 'Keyboard Shortcuts', opensDialog: true, shortcut: SHORTCUTS.keyboardShortcuts, onSelect: () => setShortcutsDialogOpen(true) },
-          { label: 'About GIMPshop Web', opensDialog: true, onSelect: () => setAboutDialogOpen(true) },
-        ],
-      },
+      helpMenu({ setAboutDialogOpen, setShortcutsDialogOpen }),
     ];
 
     const withMenuMetadata = (menuLabel: string, items: DropdownItem[]): DropdownItem[] => mapDropdownItems(items, (row) => {
@@ -3587,6 +3583,7 @@ export function MenuBar() {
           <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
         </SeparateSuspense>
       ) : null}
+      <WhatsNewHost />
       {badgePanelOpen || badgePanelMounted ? <BadgePanel onOpenChange={useBadgePanelStore.getState().setOpen} open={badgePanelOpen && hasDocument} /> : null}
       {rareDialogsVisible ? (
         <SeparateSuspense>
