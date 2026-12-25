@@ -20,7 +20,7 @@ export function ExportSizeTabs({ rows, activeId, disabled, onEdit }: {
   disabled: boolean;
   onEdit: (action: ExportQueueAction) => void;
 }) {
-  return <div aria-label="Sizes" className="space-y-1" role="group">
+  return <div aria-label="Sizes" className="mb-2 space-y-1" role="group">
     {rows.map((row) => {
       const size = row.width && row.height ? dimensionText(row.width, row.height) : '—';
       return <div className="flex items-center gap-1" key={row.id}>

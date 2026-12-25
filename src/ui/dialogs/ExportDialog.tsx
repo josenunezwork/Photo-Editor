@@ -571,7 +571,7 @@ export function ExportDialog({
   const formatSetFor = (fileName: string) => buildExportFormatSetPlan({
     ...fileChoices, print: carriesPaperSize(exportFormat) ? print : null, fileName, askedFileName: exportFileName,
     formats: deliveryFormats, width: scopedSourceWidth, height: scopedSourceHeight, maxBytes: byteLimit.maxBytes,
-    sizes: deepColor ? DEEP_SIZE_TARGETS.map((target) => ({ ...target, included: true })) : namedExportSizes(queue.items, sourceLongEdge),
+    sizes: deepColor ? DEEP_SIZE_TARGETS.map((target) => ({ ...target, included: true })) : namedExportSizes(queue.items, sourceLongEdge, squareSize !== undefined),
   });
   // What the name field shows and the files take: `exportFileName`, moved aside when that name was already exported.
   const fileName = nameTyped || scopedSourceWidth === null || scopedSourceHeight === null ? exportFileName
@@ -671,7 +671,7 @@ export function ExportDialog({
     ? displayedPreview.error ?? (avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : EXPORT_WORKSPACE_COPY.dimensionsPending)
     : null);
   const displayedQueueError = awaitingScopedDimensions || !sourceCurrent ? duplicateConfigurationError : queueError;
-  const retainedRows = projectExportQueue(namedExportSizes(queue.items, sourceLongEdge), fileName, exportFormat, scopedSourceWidth, scopedSourceHeight);
+  const retainedRows = projectExportQueue(namedExportSizes(queue.items, sourceLongEdge, squareSize !== undefined), fileName, exportFormat, scopedSourceWidth, scopedSourceHeight);
   const effectiveQueueRows = deepColor
     ? projectExportQueue([{ id: 0, scale: 1, suffix: '', included: true }], fileName, exportFormat, scopedSourceWidth, scopedSourceHeight)
     : retainedRows;
@@ -2319,7 +2319,7 @@ export function ExportDialog({
                     : <AddSizeButton count={queue.items.length} disabled={exporting || sourceLongEdge === 0} onAdd={() => {
                       setLimitNotice(null);
                       setQueue((current) => addSmallerExportSize(squareSize !== undefined && current.items.length === 1
-                        ? { ...current, items: current.items.map((item) => ({ ...item, repeatLongEdge: squareSize })) } : current, sourceLongEdge));
+                        ? { ...current, items: current.items.map((item) => ({ ...item, repeatLongEdge: squareSize })) } : current, sourceLongEdge, squareSize !== undefined));
                     }} />} />
                 </div>
                 {print && carriesPaperSize(exportFormat) && activeDimensions.width && activeDimensions.height ? <ExportPaperRow print={print} disabled={exporting}
