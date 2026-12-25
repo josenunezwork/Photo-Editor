@@ -21,9 +21,7 @@ import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
-import { createSmartObjectContents, writeSmartObjectContents } from './smartObjectContents';
-import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
-import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { commitSmartObjectContentsTab, openSmartObjectContentsTab } from './smartObjectContentsTab';
 import { frameForPlacedImage, notePlaced, placedSetStep, placementInSet } from './placedSet';
 import { usePlaceFiles } from './usePlaceFiles';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
@@ -93,7 +91,7 @@ import { captureOpenPhoto } from './captureOpenPhoto';
 import { fileSavePolicy } from './fileSavePolicy';
 import { useCloseAfterSave } from './useCloseAfterSave';
 import { DOCUMENT_DEPTH_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
-import { canAddDocumentTab as hasDocumentTabCapacity, createEmptyDocumentTab, documentTabLimitMessage, documentTabSessionCapacityError, documentTabTitle, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TABS_SESSION_BYTES, nextDocumentTabIdAfterClose, type DocumentTabSession, type SmartObjectContentsEdit } from '@/lib/document/documentTabs';
+import { canAddDocumentTab as hasDocumentTabCapacity, createEmptyDocumentTab, documentTabLimitMessage, documentTabSessionCapacityError, documentTabTitle, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TABS_SESSION_BYTES, nextDocumentTabIdAfterClose, type DocumentTabSession } from '@/lib/document/documentTabs';
 // Only the synchronous file-kind sniffing and naming is static. The GIMPshop
 // and OpenRaster archive readers/writers are ~12 kB gzip of fflate-driven
 // codec that no boot path needs, so each open/save/export call site loads its
@@ -134,14 +132,13 @@ import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoord
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
-import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type {
   DocumentIsolationToken,
   DocumentTransitionToken,
   EditorDocumentSession,
 } from '@/state/editorStore';
 import { createDocument, replaceLayers, type Document as EditorDocument } from '@/model/Document';
-import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import { showMissingAreaNotice } from './missingAreaNotice';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
@@ -3094,61 +3091,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
    * honest limit, not an oversight: a persisted nested layer stack is the part that makes the model
    * recursive, and it is gated on the memory and history decisions recorded in ADR 0045.
    */
-  const editSmartObjectContents = useCallback(async (layerId?: string) => {
-    const compositor = compositorRef.current;
-    const parentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !parentDocument) {
-      throw new Error('Open or create a document before editing Smart Object contents.');
-    }
-
-    const targetId = layerId ?? parentDocument.activeLayerId;
-    const layer = findLayerById(parentDocument.layers, targetId) ?? null;
-    const smartObject = layer?.smartObject ?? null;
-
-    if (!layer || !smartObject) {
-      throw new Error('Select a Smart Object before editing its contents.');
-    }
-
-    if (layer.locked) {
-      throw new Error(`"${layer.name}" is locked.`);
-    }
-
-    const pixels = useEditorStore.getState().resourceBridge?.readLayerPixels?.(layer) ?? null;
-
-    const sourceMatches = pixels && compositor.captureLayerHistoryResourceProof(layer.id, pixels.width, pixels.height);
-    if (!pixels || !sourceMatches) {
-      throw new Error('The Smart Object contents could not be read back.');
-    }
-
-    const link: SmartObjectContentsEdit = {
-      parentTabId: activeDocumentTabIdRef.current,
-      parentDocumentId: parentDocument.id,
-      layerId: layer.id,
-      layerName: layer.name,
-      parentSourceMatches: (allowPaged) => compositorRef.current === compositor && sourceMatches(allowPaged),
-    };
-    const title = smartObject.originalSourceId ? smartObjectPreviewCopy.previewTitle(smartObject.name) : `${smartObject.name} (contents)`;
-    const opened = await runAsNewDocumentTab(title, async (transitionToken) => {
-      const nextDocument = createSmartObjectContents(smartObject, title, pixels);
-
-      setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
-    });
-
-    if (!opened) {
-      return;
-    }
-
-    const activeId = activeDocumentTabIdRef.current;
-    useDocumentTabsStore.getState().publish(
-      documentTabsRef.current.map((tab) => (tab.id === activeId ? { ...tab, smartObjectEdit: link } : tab)),
-      activeId,
-    );
-    showToast(
-      smartObject.originalSourceId ? smartObjectPreviewCopy.editingOriginal : `Editing the contents of "${smartObject.name}". Use Layer ▸ Smart Object ▸ Commit Contents when you are done.`,
-      'info',
-    );
-  }, [activeDocumentTabIdRef, compositorRef, documentTabsRef, runAsNewDocumentTab, setLoadedDocument, showToast]);
+  const editSmartObjectContents = useCallback((layerId?: string) => openSmartObjectContentsTab(layerId, {
+    activeDocumentTabIdRef,
+    compositorRef,
+    documentTabsRef,
+    runAsNewDocumentTab,
+    setLoadedDocument,
+    showToast,
+  }), [activeDocumentTabIdRef, compositorRef, documentTabsRef, runAsNewDocumentTab, setLoadedDocument, showToast]);
 
   /**
    * Flatten a contents tab back into the Smart Object it came from, then close it.
@@ -3157,67 +3107,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
    * parent can be closed, replaced, rasterized, or have the layer deleted while the contents tab is
    * open. Even when those identities still match, the parent must still hold the source the child opened.
    */
-  const commitSmartObjectContents = useCallback(async () => {
-    const compositor = compositorRef.current;
-    const contentsDocument = useEditorStore.getState().document;
-    const childTabId = activeDocumentTabIdRef.current;
-    const link = documentTabsRef.current.find((tab) => tab.id === childTabId)?.smartObjectEdit ?? null;
-
-    if (!compositor || !contentsDocument || !link) {
-      throw new Error('This tab is not editing Smart Object contents.');
-    }
-
-    const parentTab = documentTabsRef.current.find((tab) => tab.id === link.parentTabId) ?? null;
-
-    if (!parentTab) {
-      throw new Error(`The document holding "${link.layerName}" is no longer open, so the contents cannot be committed.`);
-    }
-
-    if (!link.parentSourceMatches(true)) return 'parent-source-changed' as const;
-
-    // An already-locked destination can refuse without flattening or leaving the contents tab.
-    const savedParent = parentTab.session?.document;
-    const savedLayer = savedParent?.id === link.parentDocumentId ? findLayerById(savedParent.layers, link.layerId) : undefined;
-    if (savedLayer?.smartObject && savedLayer.locked) {
-      throw new ConfirmDialogRefusal(smartObjectPreviewCopy.parentLocked(savedLayer.name));
-    }
-
-    const flattened = compositor.readCompositePixelsSrgb(contentsDocument);
-    await switchDocumentTab(link.parentTabId);
-
-    const parentDocument = useEditorStore.getState().document;
-    const layer = findLayerById(parentDocument?.layers, link.layerId) ?? null;
-
-    if (activeDocumentTabIdRef.current !== link.parentTabId
-      || documentTabsRef.current.find(tab => tab.id === childTabId)?.smartObjectEdit !== link
-      || !parentDocument || parentDocument.id !== link.parentDocumentId || !layer?.smartObject) {
-      throw new Error(`"${link.layerName}" is no longer a Smart Object in that document, so the contents were not committed.`);
-    }
-
-    if (!link.parentSourceMatches()) {
-      await switchDocumentTab(childTabId);
-      return 'parent-source-changed' as const;
-    }
-
-    // Confirm the live lock after the asynchronous tab switch, before taking a backup or writing pixels.
-    if (layer.locked) {
-      await switchDocumentTab(childTabId);
-      throw new ConfirmDialogRefusal(smartObjectPreviewCopy.parentLocked(layer.name));
-    }
-
-    const witness = writeSmartObjectContents(layer, link, flattened);
-    // The contents tab's changes were just saved — into the parent — so closing it must not warn
-    // that "unsaved changes will be lost". Clearing the link at the same time stops a stale one
-    // from surviving if the close is somehow cancelled.
-    useDocumentTabsStore.getState().publish(
-      documentTabsRef.current.map((tab) => (
-        tab.id === childTabId ? { ...tab, dirty: false, smartObjectEdit: undefined } : tab
-      )),
-      activeDocumentTabIdRef.current,
-    );
-    await closeDocumentTab(childTabId);
-    showDocumentEditSuccess(showToast, `Committed the contents of "${link.layerName}"`, witness);
-  }, [activeDocumentTabIdRef, closeDocumentTab, compositorRef, documentTabsRef, showToast, switchDocumentTab]);
+  const commitSmartObjectContents = useCallback(() => commitSmartObjectContentsTab({
+    activeDocumentTabIdRef,
+    closeDocumentTab,
+    compositorRef,
+    documentTabsRef,
+    showToast,
+    switchDocumentTab,
+  }), [activeDocumentTabIdRef, closeDocumentTab, compositorRef, documentTabsRef, showToast, switchDocumentTab]);
 
   const replaceContentsFilePicker = useCallback(() => {
     filePickerModeRef.current = 'replace-contents';
