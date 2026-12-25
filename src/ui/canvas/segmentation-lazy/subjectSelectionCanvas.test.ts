@@ -359,9 +359,9 @@ it('forwards the AbortSignal to refineSubjectCutoutGpu and skips markDirty when 
 });
 
 it('reads a placed photo alone, at its own size, and selects where it lies; a plain layer still reads the picture', async () => {
-  const document = createDocument({ width: 600, height: 400, layers: [
-    createRasterLayer({ id: 'room', width: 600, height: 400 }),
-    { ...createRasterLayer({ id: 'placed', width: 300, height: 200 }), offset: { x: 200, y: 100 } },
+  const document = createDocument({ name: 'room', width: 600, height: 400, layers: [
+    createRasterLayer({ id: 'room', name: 'room', width: 600, height: 400 }),
+    { ...createRasterLayer({ id: 'placed', name: 'placed', width: 300, height: 200 }), offset: { x: 200, y: 100 } },
   ] });
   const read: number[][] = [];
   let photo = true;
