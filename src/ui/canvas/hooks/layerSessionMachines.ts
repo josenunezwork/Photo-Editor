@@ -44,8 +44,11 @@ import {
   smudgeStrokeTouchedTileRects,
   type SmudgeOptions,
 } from '@/tools/paint/smudge';
+import { useHistoryBrushStore } from '@/state/historyBrushStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import { fadedStrokePixels } from '@/ui/canvas/pixelOps/fadedStrokePixels';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import {
   fullLayerHistoryBytes,
@@ -68,6 +71,7 @@ import {
   healPixelsFromStroke,
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import { strokeAxisPoint, type StrokeAxisLock } from './gestureGeometry';
+import { historyBrushPixelsFor } from './historyBrushPixels';
 import { holdLiquify, isLiquifyHoldStep } from './liquifyHold';
 import { copyDrawableTarget, redoFromCopy, restoreDrawableTarget } from './useDrawableTarget';
 import type { CloneSession, ConvolveSession, LiquifySession, RasterFrameFlush, SmudgeSession } from './interactionTypes';
@@ -187,10 +191,11 @@ export function populateCoalescedDocSamples(
   coalescedDocSamples.set(event, samples);
 }
 
+/** `merged`: the document whose picture the stroke copies from, or null for the layer it paints on. */
 function tryPrepareGpuCloneSource(
   currentDocument: EditorDocument,
   target: DrawableTarget,
-  sampleMerged: boolean,
+  merged: EditorDocument | null,
 ): ExportPixelBuffer | null {
   if (
     target.layer.quad
@@ -202,12 +207,12 @@ function tryPrepareGpuCloneSource(
   if (!bridge?.applyGpuCloneDabs) {
     return null;
   }
-  if (sampleMerged && !bridge.stageCloneMergedSource?.(currentDocument)) {
+  if (merged && !bridge.stageCloneMergedSource?.(merged)) {
     return null;
   }
   return {
-    width: sampleMerged ? currentDocument.width : target.width,
-    height: sampleMerged ? currentDocument.height : target.height,
+    width: merged?.width ?? target.width,
+    height: merged?.height ?? target.height,
     data: GPU_CLONE_EMPTY_SENTINEL,
   };
 }
@@ -450,10 +455,10 @@ function tryScheduleCloneAsyncCommit(
   ports: CloneFinishPorts,
   session: CloneSession,
   target: DrawableTarget,
+  rects: readonly TileCaptureRect[] | null,
   label: string,
 ): boolean {
-  const pendingRef = session.gpuClone?.pendingAsyncCommitRef;
-  const rects = combinedStrokeTightTileRects([session.stroke]);
+  const pendingRef = (session.gpuClone ?? session.frameFlush)?.pendingAsyncCommitRef;
   if (!pendingRef || !rects) {
     return false;
   }
@@ -674,7 +679,7 @@ function flushConvolveSession(
     const pixels = convolveWholeDrawablePixels(session, clampedOpacity);
     if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
   } else if (applyImageReplaceScoped(target, session.backupId, rect, convolveFramePixels(session, rect, clampedOpacity))) {
-    recordConvolveWrittenTiles(session, rect);
+    recordWrittenTiles(session.writtenTiles, session.width, rect);
   } else {
     // The region seam refused: rewrite the whole drawable, now and on every later frame.
     session.wholeDrawableRewrite = true;
@@ -684,14 +689,26 @@ function flushConvolveSession(
   completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
 }
 
-function recordConvolveWrittenTiles(session: ConvolveSession, rect: PixelRegionRect): void {
+function recordWrittenTiles(writtenTiles: Set<number>, width: number, rect: PixelRegionRect): void {
   const size = RASTER_HISTORY_TILE_SIZE;
-  const tilesX = Math.ceil(session.width / size);
+  const tilesX = Math.ceil(width / size);
   const tx1 = Math.floor((rect.x + rect.w - 1) / size);
   const ty1 = Math.floor((rect.y + rect.h - 1) / size);
   for (let ty = Math.floor(rect.y / size); ty <= ty1; ty += 1) {
-    for (let tx = Math.floor(rect.x / size); tx <= tx1; tx += 1) session.writtenTiles.add(ty * tilesX + tx);
+    for (let tx = Math.floor(rect.x / size); tx <= tx1; tx += 1) writtenTiles.add(ty * tilesX + tx);
   }
+}
+
+/** The recorded tiles in grid order, or null when a gesture wrote none. */
+function writtenTileRects(writtenTiles: ReadonlySet<number>, width: number, height: number): TileCaptureRect[] | null {
+  if (writtenTiles.size === 0) return null;
+  const size = RASTER_HISTORY_TILE_SIZE;
+  const tilesX = Math.ceil(width / size);
+  return [...writtenTiles].sort((a, b) => a - b).map((key) => {
+    const x = (key % tilesX) * size;
+    const y = Math.floor(key / tilesX) * size;
+    return { x, y, width: Math.min(size, width - x), height: Math.min(size, height - y) };
+  });
 }
 
 /** The history tiles a Blur/Sharpen gesture wrote, in grid order, or null when it wrote none. */
@@ -710,14 +727,7 @@ function convolveWrittenTileRects(session: ConvolveSession): TileCaptureRect[] |
     );
     return near.length > 0 ? near : null;
   }
-  if (session.writtenTiles.size === 0) return null;
-  const size = RASTER_HISTORY_TILE_SIZE;
-  const tilesX = Math.ceil(session.width / size);
-  return [...session.writtenTiles].sort((a, b) => a - b).map((key) => {
-    const x = (key % tilesX) * size;
-    const y = Math.floor(key / tilesX) * size;
-    return { x, y, width: Math.min(size, session.width - x), height: Math.min(size, session.height - y) };
-  });
+  return writtenTileRects(session.writtenTiles, session.width, session.height);
 }
 
 function tryScheduleConvolveAsyncCommit(
@@ -1085,7 +1095,7 @@ export function applyCloneFrame(
 ): void {
   const opacity = ports.toolOptions.brushOpacity / 100;
   if (tryGpuCloneFrame(session, target, opacity, forceSync)) return;
-  const flush = session.mode === 'clone' ? session.frameFlush : null;
+  const flush = session.mode === 'heal' ? null : session.frameFlush;
   if (scheduleRasterFrame(flush, session.layerId, forceSync, () => applyCloneFrame(ports, session, target, true, false))) return;
   if (flush) flush.pendingFrameFlush = false;
   const wasFlushedOnce = flush?.flushedOnce ?? false;
@@ -1094,12 +1104,26 @@ export function applyCloneFrame(
   const rect = session.mode === 'heal'
     ? null
     : needCumulative ? strokeDirtyRect(session.stroke) : strokePendingDirtyRect(session.stroke);
-  if (session.mode === 'clone') {
+  if (session.mode !== 'heal') {
     clearPendingStrokeBounds([session.stroke]);
     if (!rect) {
       if (presentAfter && wasFlushedOnce) flush?.presentNow?.();
       return;
     }
+  }
+
+  if (rect && session.fade) {
+    const { from, writtenTiles } = session.fade;
+    session.hasVisiblePaint = strokeHasCoverage(session.stroke);
+    session.lastAppliedOpacity = opacity;
+    if (!session.wholeDrawableRewrite && ports.applyImageRegion(target, session.backupId, rect, fadedStrokePixels(session, from, rect, opacity), 1, true)) {
+      recordWrittenTiles(writtenTiles, target.width, rect);
+    } else {
+      session.wholeDrawableRewrite = true;
+      ports.applyImage(target, fadedStrokePixels(session, from, { x: 0, y: 0, w: target.width, h: target.height }, opacity), 1, true);
+    }
+    completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
+    return;
   }
 
   if (rect && !session.wholeDrawableRewrite) {
@@ -1223,9 +1247,13 @@ interface LiquifyFinishPorts extends LayerSessionSettlementPorts {
 
 // ── 3. Concrete raster machines ──────────────────────────────────────────────
 
+const CLONE_HISTORY_LABELS: Readonly<Record<CloneSession['mode'], string>> = {
+  clone: 'Clone stroke', heal: 'Healing brush', history: 'History brush',
+};
+
 export const cloneSessionMachine = createLayerSessionMachine<
   CloneSession,
-  [mode?: 'clone' | 'heal'],
+  [mode?: CloneSession['mode']],
   CloneBeginPorts,
   CloneContinuePorts,
   CloneContinuePorts,
@@ -1239,26 +1267,41 @@ export const cloneSessionMachine = createLayerSessionMachine<
     const target = getTarget();
 
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
-    const sourcePoint = cloneSourcePoint(cloneSource, currentDocument.id);
+    // The History Brush copies this layer's own earlier pixels to the place they had: no source to set, and no offset.
+    const history = mode === 'history';
+    const earlier = history ? historyBrushPixelsFor(compositor, target.layer.id) : null;
+    if (history && !earlier) {
+      const { refusal } = useHistoryBrushStore.getState();
+      if (refusal) ports.showToast(refusal, 'info');
+      return null;
+    }
+    const sourcePoint = history ? docPoint : cloneSourcePoint(cloneSource, currentDocument.id);
     if (!sourcePoint) {
       showCloneSourceToast(ports.showToast, currentDocument.id, cloneSourceRefusalCopy);
       return null;
     }
 
-    const layerPoint = documentToSourcePoint(target.layer, docPoint);
-    if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) return null;
-    const sampleMerged = ports.toolOptions.cloneSampleMerged;
-    const sourceBufferPoint = cloneSourceBufferPoint(sourcePoint, currentDocument, target.layer, sampleMerged);
+    const layerPoint = strokeStartPoint(target, docPoint);
+    if (!layerPoint) return null;
+    // To the shader the earlier pixels are the picture of a document that has the layer's own pixel grid.
+    const sampleMerged = history || ports.toolOptions.cloneSampleMerged;
+    const sourceBufferPoint = history ? layerPoint : cloneSourceBufferPoint(sourcePoint, currentDocument, target.layer, sampleMerged);
     if (!sourceBufferPoint) {
       showCloneSourceToast(ports.showToast, currentDocument.id, paintStrokeCopy.cloneSourceOutside(sampleMerged));
       return null;
     }
-    const gpuSource = mode === 'clone' ? tryPrepareGpuCloneSource(currentDocument, target, sampleMerged) : null;
+    const fades = earlier !== null && earlier.seeThrough && !target.layer.transparencyLocked;
+    const merged = earlier ? earlier.document : sampleMerged ? currentDocument : null;
+    const gpuSource = mode === 'heal' || fades ? null : tryPrepareGpuCloneSource(currentDocument, target, merged);
     const backupId = createId('clone-backup');
     ports.copyTarget(target, backupId);
-    const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, sampleMerged, backupId, gpuSource !== null);
-    const sourcePixels = sourceSnapshot
-      ? { width: sourceSnapshot.width, height: sourceSnapshot.height, data: new Uint8Array(0) }
+    const earlierId = earlier?.document?.layers[0]?.id;
+    const sourceSnapshot = earlier
+      ? earlierId ? compositor.createRasterStrokeSource(currentDocument, target.layer, false, earlierId) : undefined
+      : compositor.createRasterStrokeSource?.(currentDocument, target.layer, sampleMerged, backupId, gpuSource !== null);
+    const readLater = sourceSnapshot ?? (earlier && target);
+    const sourcePixels = readLater
+      ? { width: readLater.width, height: readLater.height, data: new Uint8Array(0) }
       : sampleMerged ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(target.layer);
     if (!sourcePixels) {
       useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
@@ -1273,16 +1316,20 @@ export const cloneSessionMachine = createLayerSessionMachine<
       currentDocument.selection,
       target.layer,
     );
-    const destinationBufferPoint = ports.toolOptions.cloneSampleMerged ? docPoint : layerPoint;
-    const { offset: sampleOffset, nextAlignedOffset } = cloneSampleOffset(
-      sourceBufferPoint,
-      destinationBufferPoint,
-      ports.cloneAlignedOffsetRef.current,
-      ports.toolOptions.cloneAligned,
-    );
-    ports.cloneAlignedOffsetRef.current = nextAlignedOffset;
-    const sampleSpace = ports.toolOptions.cloneSampleMerged ? 'document' as const : 'layer' as const;
-    const layerGeometry = {
+    let sampleOffset: LocalPoint = { x: 0, y: 0 };
+    if (!history) {
+      const next = cloneSampleOffset(
+        sourceBufferPoint,
+        sampleMerged ? docPoint : layerPoint,
+        ports.cloneAlignedOffsetRef.current,
+        ports.toolOptions.cloneAligned,
+      );
+      sampleOffset = next.offset;
+      ports.cloneAlignedOffsetRef.current = next.nextAlignedOffset;
+    }
+    const sampleSpace = sampleMerged && !history ? 'document' as const : 'layer' as const;
+    const ownGrid = { w: target.width, h: target.height };
+    const layerGeometry = history ? { offset: { x: 0, y: 0 }, rotation: 0, size: ownGrid, sourceSize: ownGrid } : {
       offset: { ...target.layer.offset },
       rotation: target.layer.rotation,
       size: { ...target.layer.size },
@@ -1307,7 +1354,11 @@ export const cloneSessionMachine = createLayerSessionMachine<
       layerGeometry,
       smoother: createSmoother(initialSample),
       lastRaw: initialSample,
-      gpuClone: gpuSource && ports.paintFrameFlushPortRef ? { strokeKey: backupId, sampleMerged: ports.toolOptions.cloneSampleMerged, flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, presentNow: ports.paintFrameFlushPortRef.current.presentPaintFrameNow, pendingAsyncCommitRef: ports.paintFrameFlushPortRef.current.pendingAsyncCommitRef, isActive: () => _sessionRef.current === session } : null,
+      fade: fades ? {
+        from: createCloneSourceTileCache(compositor.createRasterStrokeSource(currentDocument, target.layer, false, backupId)),
+        writtenTiles: new Set(),
+      } : undefined,
+      gpuClone: gpuSource && ports.paintFrameFlushPortRef ? { strokeKey: backupId, sampleMerged, flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, presentNow: ports.paintFrameFlushPortRef.current.presentPaintFrameNow, pendingAsyncCommitRef: ports.paintFrameFlushPortRef.current.pendingAsyncCommitRef, isActive: () => _sessionRef.current === session } : null,
       frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
     return {
@@ -1331,17 +1382,18 @@ export const cloneSessionMachine = createLayerSessionMachine<
     },
   },
   planFinish: (ports, session, target) => {
-    if (session.gpuClone ? !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true) : session.mode === 'clone') applyCloneFrame(ports, session, target, true);
+    if (session.gpuClone ? !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true) : session.mode !== 'heal') applyCloneFrame(ports, session, target, true);
     session.sourceSnapshot?.dispose();
     if (ports.toolOptions.brushOpacity <= 0 || !(session.hasVisiblePaint || hasVisibleAlpha(session.outputPixels))) return { kind: 'discard' };
-    const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stroke';
-    if (session.gpuClone && !session.wholeDrawableRewrite && tryScheduleCloneAsyncCommit(ports, session, target, label)) return { kind: 'scheduled' };
+    const label = CLONE_HISTORY_LABELS[session.mode];
+    const strokeTiles = session.fade ? writtenTileRects(session.fade.writtenTiles, target.width, target.height) : combinedStrokeTightTileRects([session.stroke]);
+    if ((session.gpuClone || session.fade) && !session.wholeDrawableRewrite && tryScheduleCloneAsyncCommit(ports, session, target, strokeTiles, label)) return { kind: 'scheduled' };
     const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
     const plan = dirtyRect
       ? ports.planTileHistory(
           target,
           session.backupId,
-          combinedStrokeTightTileRects([session.stroke]) ?? (session.gpuClone
+          strokeTiles ?? (session.gpuClone
             ? tileRectsNearCoverage(tileRectsForDirtyRect(dirtyRect, target.width, target.height), strokeCoverageSource(session.stroke), target.width, target.height)
             : filterTileRectsByCoverage(tileRectsForDirtyRect(dirtyRect, target.width, target.height), strokeCoverageSource(session.stroke), target.width)),
         )

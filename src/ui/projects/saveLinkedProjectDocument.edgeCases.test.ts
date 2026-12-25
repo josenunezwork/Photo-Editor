@@ -307,8 +307,8 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
   });
 });
 
-// 2026-12-25: nine edited photos had to be saved tab by tab; one that fails must not be reported as saved.
-it('Save All goes through every unsaved photo, names the one that failed, and comes back', async () => {
+/** A and C have changes, B has none, and C is in front. */
+async function threeTabsForSaveAll(saves: (tabId: string | null) => boolean) {
   const tabs = ['A', 'B', 'C'].map((title) => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, title), { dirty: title !== 'B' });
     return { id: title, kind: 'document' as const, title, dirty: title !== 'B', session: useEditorStore.getState().captureDocumentSession() };
@@ -319,12 +319,27 @@ it('Save All goes through every unsaved photo, names the one that failed, and co
   const actions = {
     showToast, saveProject: vi.fn(),
     switchDocumentTab: vi.fn(async (id: string) => { visited.push(id); useDocumentTabsStore.setState({ activeTabId: id }); }),
-    saveCurrentDocument: vi.fn(async () => useDocumentTabsStore.getState().activeTabId === 'C'),
+    saveCurrentDocument: vi.fn(async () => saves(useDocumentTabsStore.getState().activeTabId)),
   };
   const { saveAllPhotos } = await import('./saveAllPhotos');
+  return { actions, documentId: (title: string) => tabs.find(({ id }) => id === title)!.session!.document!.id, saveAllPhotos, showToast, visited };
+}
+
+// 2026-12-25: nine edited photos had to be saved tab by tab; one that fails must not be reported as saved.
+it('Save All goes through every unsaved photo, names the one that failed, and comes back', async () => {
+  const { actions, saveAllPhotos, showToast, visited } = await threeTabsForSaveAll((tabId) => tabId === 'C');
   const result = await saveAllPhotos(undefined, () => actions);
   expect(result.saved.map(({ title }) => title)).toEqual(['C']);
   expect(result.left.map(({ title }) => title)).toEqual(['A']);
   expect(visited).toEqual(['A', 'C']);
   expect(showToast.mock.lastCall?.slice(0, 2)).toEqual(['1 photo saved. Not saved, and still open: “A”.', 'error']);
+});
+
+// Save All and Export took the answer of a Save All that was already running, and sent out a photo without its edit.
+it('a Save All asked for while another one runs saves its own photos after it', async () => {
+  const { actions, documentId, saveAllPhotos } = await threeTabsForSaveAll(() => true);
+  const first = saveAllPhotos(new Set([documentId('C')]), () => actions);
+  const second = saveAllPhotos(new Set([documentId('A')]), () => actions);
+  expect((await first).saved.map(({ title }) => title)).toEqual(['C']);
+  expect((await second).saved.map(({ title }) => title)).toEqual(['A']);
 });

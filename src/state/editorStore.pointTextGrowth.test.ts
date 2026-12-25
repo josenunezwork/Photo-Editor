@@ -140,6 +140,28 @@ describe('native point-text source growth', () => {
     expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
   });
 
+  it.each([20, 28])('draws a copy that was given other words from those words, on Redo too, in a layer %i wide', (w) => {
+    const { bridge, layer } = setup();
+    const shown = new Map([[layer.id, '20 Hi']]);
+    useEditorStore.getState().setResourceBridge({ ...bridge,
+      createLayer: ({ id, sourceSize }) => { shown.set(id, `${sourceSize.w} `); },
+      disposeLayer: (id) => { shown.delete(id); },
+      duplicateLayer: (from, { id }) => { shown.set(id, shown.get(from)!); },
+      installLayerPixelsChecked: () => false,
+      // As in the app: new pixels never change the size of a layer.
+      replaceLayerPixelsChecked: ({ id }, width) => Boolean(shown.get(id)?.startsWith(`${width} `)
+        && shown.set(id, `${width} ${vi.mocked(renderTextToPixels).mock.lastCall![0].content}`)),
+    });
+    useEditorStore.getState().duplicateActiveLayer({ moved: { layerIds: [layer.id], place: (withCopies, copyIds) => ({ ...withCopies,
+      layers: withCopies.layers.map((copy) => (copy.id === copyIds.get(layer.id) ? { ...copy, sourceSize: { w, h: 10 }, text: { ...copy.text!, content: 'Ho' } } : copy)) }) } });
+    const copyId = useEditorStore.getState().document!.activeLayerId!;
+    expect(shown.get(copyId)).toBe(`${w} Ho`);
+    useEditorStore.getState().undo();
+    expect([...shown]).toEqual([[layer.id, '20 Hi']]);
+    useEditorStore.getState().redo();
+    expect(shown.get(copyId)).toBe(`${w} Ho`);
+  });
+
   it('does not publish a newly measured text source over a changed document', () => {
     const { ctx, bridge } = setup();
     const foreign = createDocument({ name: 'Foreign', width: 100, height: 60, layers: [], activeLayerId: null });

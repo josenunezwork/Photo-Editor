@@ -83,20 +83,22 @@ const PICTURE_PARAMS: Readonly<Record<string, EditorCommandParameters>> = {
   ditherImage: { colors: 4 },
   halftoneImage: { cellSize: 4 },
   inkSketch: { sigma: 0.7 },
-  lowPolyImage: { cellSize: 8 },
+  lowPolyImage: { cellSize: 24 },
   medianDenoise: { radius: 2 },
   oilPaintImage: { radius: 5, tensorRadius: 2 },
   pixelArtImage: { targetSize: 48 },
   quantizeColors: { colors: 6 },
-  stippleImage: { density: 0.01, dotRadius: 0.8 },
+  stippleImage: { density: 0.002, dotRadius: 1.8 },
   superpixelMosaic: { regionSize: 12 },
   surfaceBlur: { radius: 6, rangeSigma: 60 },
   tvDenoise: { iterations: 40, lambda: 40 },
 };
+/** Facets and dots this large are for a picture on a sharp screen, by its longest edge. On a plain one they shrink with it. */
+const DRAWN_FOR: Readonly<Record<string, number>> = { lowPolyImage: 256, stippleImage: 256 };
 
 function pictureParams(method: string, growth: number, sourceEdge: number, edge: number): EditorCommandParameters {
   const own = PICTURE_PARAMS[method];
-  return scaleFilterPreviewParams(method, { ...filterStartValues(method, growth), ...own }, own ? edge : sourceEdge, edge);
+  return scaleFilterPreviewParams(method, { ...filterStartValues(method, growth), ...own }, own ? DRAWN_FOR[method] ?? edge : sourceEdge, edge);
 }
 
 /** The part of the picture the active layer covers: a worker filter changes that layer alone. */

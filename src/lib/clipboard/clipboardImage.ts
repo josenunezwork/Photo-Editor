@@ -6,8 +6,11 @@ export const CLIPBOARD_IMAGE_DOWNSCALES = [0.75, 0.5, 0.25] as const;
 
 export type ClipboardImageScale = 1 | (typeof CLIPBOARD_IMAGE_DOWNSCALES)[number];
 
-/** What a copy takes: the whole photo, the visible pixels in the selection, or the active layer alone. */
-export type ClipboardCopyScope = 'document' | 'selection' | 'active-layer';
+/**
+ * What a copy takes: the whole photo, the visible pixels in the selection, or the active layer alone. `layers` is what
+ * Copy does: with no area marked the photo goes to other apps, and a paste in this one brings the chosen layers.
+ */
+export type ClipboardCopyScope = 'document' | 'selection' | 'active-layer' | 'layers';
 
 export const CLIPBOARD_SELECTION_COPY = {
   action: 'Copy Selected Pixels',
@@ -21,6 +24,7 @@ export const CLIPBOARD_COPY_IMAGE_COPY = {
   failed: 'The photo could not be copied. Your document is unchanged.',
   retry: 'Try again, or select a smaller area.',
   layerCopied: 'Copied layer to clipboard.',
+  layersCopied: (what: string) => `Copied ${what}. Other apps paste the whole photo.`,
   layerTransparent: 'This layer has nothing visible to copy.',
 } as const;
 

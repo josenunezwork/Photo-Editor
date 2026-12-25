@@ -73,7 +73,7 @@ const LEVELS_MARKER_META: Record<LevelsMarkerField, { tone: 'black' | 'middle' |
   lowOutput: { tone: 'black', defaultValue: 0 },
   highOutput: { tone: 'white', defaultValue: 1 },
 };
-const INPUT_MARKERS: readonly LevelsMarkerField[] = ['gamma', 'lowInput', 'highInput'];
+const INPUT_MARKERS: readonly LevelsMarkerField[] = ['lowInput', 'gamma', 'highInput'];
 const OUTPUT_MARKERS: readonly LevelsMarkerField[] = ['lowOutput', 'highOutput'];
 
 /** The handle at the other end of a handle's own scale; black never passes white. */
@@ -110,7 +110,7 @@ interface LevelsHandlesProps {
   channel: LevelsChannel;
   createGesture: EffectGestureFactory<LevelsMap>;
   levels: LevelsMap;
-  /** Bottom to top where they overlap. */
+  /** As the keyboard goes through them, dark to light. The first is where an opened Levels puts it. */
   order: readonly LevelsMarkerField[];
   /** Told which handle a pointer holds. */
   onHold?: (field: LevelsMarkerField | null) => void;
@@ -329,8 +329,8 @@ function LevelsHandles({ channel, createGesture, levels, order, onHold }: Levels
     if (handle?.preview({ ...levels, [channel]: { ...current, [field]: constrained } })) handle.commit();
   };
 
-  // When black and white meet, keep the handle that can still move inward on top. By z-index, never by order:
-  // moving a held handle in the page drops the pointer mid-drag.
+  // Gamma lies under the ends. When black and white meet, keep the handle that can still move inward on top. By z-index,
+  // never by order: moving a held handle in the page drops the pointer mid-drag.
   const [low, high] = order.includes('lowInput') ? ['lowInput', 'highInput'] as const : ['lowOutput', 'highOutput'] as const;
   const lowAboveHigh = current[low] >= current[high] && current[low] > 0.5;
 
@@ -350,7 +350,7 @@ function LevelsHandles({ channel, createGesture, levels, order, onHold }: Levels
             aria-valuemin={valueMin}
             aria-valuenow={valueNow}
             aria-valuetext={String(valueNow)}
-            className={'tone-handle absolute top-0 flex h-6 w-6 -translate-x-1/2 cursor-ew-resize items-start justify-center border-0 bg-transparent p-0 pt-0.5 ' + (isActive ? 'z-20' : field === low && lowAboveHigh ? 'z-[15]' : 'z-10')}
+            className={'tone-handle absolute top-0 flex h-6 w-6 -translate-x-1/2 cursor-ew-resize items-start justify-center border-0 bg-transparent p-0 pt-0.5 ' + (isActive ? 'z-20' : field === 'gamma' ? 'z-[5]' : field === low && lowAboveHigh ? 'z-[15]' : 'z-10')}
             data-held={isActive ? '' : undefined}
             data-levels-marker={field}
             key={field}
@@ -376,8 +376,6 @@ function LevelsHandles({ channel, createGesture, levels, order, onHold }: Levels
     </div>
   );
 }
-
-const INPUT_CELLS: readonly LevelsMarkerField[] = ['lowInput', 'gamma', 'highInput'];
 
 /** The tone under the pointer, or at the held handle, and what Levels makes of it. It listens on its own, so a hover redraws nothing else. */
 function LevelsReading({ channel, graphRef, held, state }: {
@@ -501,7 +499,7 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
       <LevelsHandles channel={channel} createGesture={createGesture} levels={levels} onHold={setHeld} order={INPUT_MARKERS} />
     </div>
     <div className="space-y-2" data-levels-fields="true" key={channel}>
-      <div className="flex items-center justify-between">{INPUT_CELLS.map(field)}{resetRange('input')}</div>
+      <div className="flex items-center justify-between">{INPUT_MARKERS.map(field)}{resetRange('input')}</div>
       <div className="mx-1.5 pt-1">
         <div className="h-2 rounded-full shadow-[inset_0_0_0_1px_var(--control-edge)]" style={{ background: `linear-gradient(90deg, black, ${channel === 'value' || channel === 'alpha' ? 'white' : graphColorForChannel(channel)})` }} />
         <LevelsHandles channel={channel} createGesture={createGesture} levels={levels} order={OUTPUT_MARKERS} />

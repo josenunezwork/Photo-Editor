@@ -86,7 +86,8 @@ export function paintBrushRing(context: CanvasRenderingContext2D, frame: BrushRi
   if (!metrics) return;
 
   const cursor = pointer ?? visiblePhotoCenter(document, viewport, canvasBox);
-  const ringInk = activeTool === 'eraser' ? '#ef4444' : activeTool === 'clone' || activeTool === 'heal' ? canvasInk.ink : '#ececf0';
+  const ringInk = activeTool === 'eraser' ? '#ef4444'
+    : activeTool === 'clone' || activeTool === 'heal' || activeTool === 'historyBrush' ? canvasInk.ink : '#ececf0';
   const light = (alpha: number) => inkAlpha(ringInk, alpha);
   const mirrors = !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
   // Only the answer's light goes out; a ring the pointer holds stays.

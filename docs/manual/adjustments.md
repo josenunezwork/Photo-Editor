@@ -19,7 +19,9 @@ switch it off or throw it away. Adjustments live in the **Adjust** panel.
 3. Move the sliders and watch the photo. A small bar on the photo makes the change weaker or stronger with **Less** and
    **More**.
 
-[![Pro Adjust panel with a newly added Brightness-Contrast node selected beside the layered sample](../screenshots/non-destructive-adjustment.jpg)](../screenshots/non-destructive-adjustment.jpg)
+Here **Saturation** goes down until the shoe is gray, then up until its red is stronger than before:
+
+![The Saturation slider goes down and up, and a red shoe turns gray and then a stronger red with it](../screenshots/adjustments-slider.webp)
 
 | To | Do this |
 | --- | --- |
@@ -91,6 +93,8 @@ less white, for a faded look.
 
 Left is dark, right is bright. Click the line to add a point; pull it up for lighter, down for darker.
 
+![The curve as a soft S over the hills of the photo's tones, beside a desk with a lamp and an open notebook](../screenshots/adjustments-curves.webp)
+
 - **More contrast**: a point on the left a little down, a point on the right a little up.
 - **Adjust on photo**: press on a place in the photo and drag up or down. The curve bends for just those tones.
 - **Curve preset** has ready shapes to start from.
@@ -108,9 +112,9 @@ It becomes an adjustment like the others.
 2. In another open photo choose **Edit ▸ Paste Adjustments…** (⇧⌘V), or **Paste Adjustments to Other Photos…** for all of
    them. A window shows each photo before and after; untick what you do not want.
 3. If the photo belongs to a project, **Edit ▸ Give This Edit to…** does it for the other photos of the project without
-   opening them. Each keeps its earlier version.
+   opening them. Each keeps its earlier version. A linked file with layers, such as a PSD, has to be open in a tab first.
 
-Crops, paint and masks stay behind. Save a mix you like as a [look](presets-and-looks.md) instead when you will need it again.
+Crops, paint and masks stay behind. Auto Levels and the other **Auto** steps are measured again on each photo that gets them. Save a mix you like as a [look](presets-and-looks.md) instead when you will need it again.
 
 ## Good to know
 

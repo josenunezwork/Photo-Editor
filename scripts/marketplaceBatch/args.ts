@@ -15,6 +15,10 @@ Running the same command again continues the run in --out: finished photos are k
 --mask-dir takes your own cut-out masks: gray PNGs, white = product, at the photo's size, named <photo name>.png or <SHA-256>.png.
   The mask is used as it is. --mask-feather softens its edge by 1-10 source pixels (default 0).
   Nothing is enlarged unless you ask. A failed check holds the photo; its picture stays in images/.
+--subject-policy thin, transparent or reflective holds a photo of a wire, a glass or a mirror instead of cutting it out badly,
+  unless you give a mask for it.
+--hole-policy background (the default) clears a part inside the outline that has the backdrop's color, like the gap in a handle;
+  preserve leaves it, for products with a white label.
 --size sets the output size; a small photo is enlarged to reach it. With --no-upscale it is the largest size allowed.
 --upscale enlarges to the profile's own size, as runs without --mask-dir do.
 --keep-tone states that light and color must not change. This command never changes them; the report records the request.

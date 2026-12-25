@@ -11,7 +11,8 @@ changed at any time.
 4. Move the words with the Move tool, `V`.
 
 To change words later, double-click them. To change only some of them, mark those letters first: font, size and color then
-apply to just those.
+apply to just those. ⇧⌘> and ⇧⌘< make marked letters larger and smaller; ⌥ with an arrow key gives them more or less room,
+← and → between the letters, ↑ and ↓ between the lines.
 
 **Move the words while typing** by holding ⌘ and dragging them.
 
@@ -20,11 +21,16 @@ apply to just those.
 **Readable**, in the tool's settings and in the **Adjust** panel, puts a soft shade around the letters, dark or light, only as
 strong as the photo behind them needs. It follows the words when you move them.
 
+To darken one side of the photo under the words, press ⌘K and type **Darken the Top**, or **Bottom**, **Left Side** or
+**Right Side**. A slider says how dark.
+
 ### Type styles
 
 The first field in the tool's settings shows ready styles in your own words: **Hero**, **Headline and Line**, **Poster**,
 **Editorial**, **Caption**, **Handwritten Note**, **On a label** and more. Rest on one to see it on the photo. To keep your
 own, set up a text, open **Type styles** in the **Adjust** panel and save it there.
+
+![The words First light over a mountain lake, and below them a list that shows them in each ready style](../screenshots/text-styles.webp)
 
 ### Fonts
 
@@ -57,7 +63,7 @@ middle and get smaller before they would leave the shape.
 
 ## Shapes
 
-Press `⇧P` and choose rectangle, ellipse, line, arrow, polygon or star. Drag on the photo; ⇧ keeps it square or straight,
+Press `U` and choose rectangle, ellipse, line, arrow, polygon or star. Drag on the photo; ⇧ keeps it square or straight,
 ⌥ draws from the middle, and the space bar moves it while you draw. A rectangle has round corners if you raise its
 radius; a polygon and a star have 3 to 12 sides or points.
 

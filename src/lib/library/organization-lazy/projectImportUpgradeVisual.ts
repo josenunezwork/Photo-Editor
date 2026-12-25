@@ -227,10 +227,7 @@ async function decodeThumbnailVisualPatch(
   );
   try {
     signal?.throwIfAborted();
-    const canvas = document.createElement('canvas');
-    canvas.width = UPGRADE_VISUAL_PATCH_EDGE;
-    canvas.height = UPGRADE_VISUAL_PATCH_EDGE;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
+    const context = new OffscreenCanvas(UPGRADE_VISUAL_PATCH_EDGE, UPGRADE_VISUAL_PATCH_EDGE).getContext('2d', { willReadFrequently: true });
     if (!context) return null;
     // Preserve alpha rather than flattening over white so transparent PNGs stay distinct from opaque white.
     context.clearRect(0, 0, UPGRADE_VISUAL_PATCH_EDGE, UPGRADE_VISUAL_PATCH_EDGE);

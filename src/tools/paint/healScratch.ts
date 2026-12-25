@@ -19,7 +19,7 @@ export interface ScratchCover {
 
 /** How far to each side of a line its surroundings are looked at, as shares of the ring's radius. */
 const SIDES = [0.12, 0.2, 0.32, 0.48];
-/** What the straightened rows show beyond the ring, to compare what lies inside it with. */
+/** What the straightened rows show beyond the ring at least, to compare what lies inside it with. */
 const BEYOND = 10;
 /** A line this many levels off both its sides stands out fully; less counts in proportion. */
 const CLEAR = 22;
@@ -85,7 +85,9 @@ function evenWay(points: readonly Point[], reach: number): Point[] {
 export function findScratch(image: SpotHealImage, points: readonly Point[], radius: number): ScratchCover | null {
   const { width, height, data } = image;
   const half = Math.ceil(radius);
-  const reach = half + BEYOND;
+  const looks = [...new Set(SIDES.map((share) => Math.max(3, Math.round(radius * share))))];
+  // A line at the ring's rim is compared with what lies the widest look further out.
+  const reach = half + Math.max(BEYOND, ...looks);
   const across = reach * 2 + 1;
   const drawn = evenWay(points, half);
   if (drawn.length < Math.max(12, radius * LEAST_LENGTH)) return null;
@@ -163,8 +165,7 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
     return { score: seen ? sum / seen : 0, at, side, sign, clear };
   };
   // The narrowest look that shows the line says most about how wide it is.
-  const lines = [...new Set(SIDES.map((share) => Math.max(3, Math.round(radius * share))))]
-    .flatMap((side) => [bestLine(side, 1, null), bestLine(side, -1, null)]);
+  const lines = looks.flatMap((side) => [bestLine(side, 1, null), bestLine(side, -1, null)]);
   const sure = Math.max(...lines.map((line) => line.score)) >= SURE;
   const best = lines.reduce((found, line) => line.score > found.score * NARROW ? line : found);
   const next = bestLine(best.side, best.sign, best).score;
@@ -275,6 +276,7 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
     // Still off the surroundings' tone as far as a line may reach.
     if (Math.max(off[left - 1 + wide]!, off[right + 1 + wide]!) > Math.max(tone, MORE)) return true;
     const step = Math.max(4, Math.round(half * EDGE_REACH));
+    const outside = half + BEYOND - 2;
     const sides = [[-half * 2 - step, left - SOFT_EDGE * 2 - 1], [right + SOFT_EDGE * 2 + 1, half * 2 + step]] as const;
     for (let c = 0; c < 3; c += 1) for (const [from, to] of sides) {
       /** The tone of each column beside the line: 0 outside the ring, so what reaches past the ring ends there at once. */
@@ -284,8 +286,8 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
         for (let row = first; row <= last; row += 1) {
           const t = at[row]! + u;
           if (Math.abs(t - reach) > half) continue;
-          const a = px[(row * across + 2) * 3 + c]!;
-          const b = px[(row * across + across - 3) * 3 + c]!;
+          const a = px[(row * across + reach - outside) * 3 + c]!;
+          const b = px[(row * across + reach + outside) * 3 + c]!;
           const value = px[(row * across + t) * 3 + c]!;
           // Between the two sides' tones, or beyond them by how much.
           const beyond = value > Math.max(a, b) ? value - Math.max(a, b) : value < Math.min(a, b) ? value - Math.min(a, b) : 0;

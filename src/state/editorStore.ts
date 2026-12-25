@@ -6,6 +6,7 @@ import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
 import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
+import { effectName } from '@/lib/effect/effectName';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
@@ -56,7 +57,6 @@ import { createAnnotationSlice, type AnnotationSlice } from './slices/annotation
 import { createLayerPropertyDraftSlice, type LayerPropertyDraftSlice } from './slices/layerPropertyDraftSlice';
 import { createLayerStyleSlice, layerStyleTargetRefusal, type LayerStyleSlice } from './slices/layerStyleSlice';
 import { createLayerPlacementSlice, type LayerPlacementSlice } from './slices/layerPlacementSlice';
-import { createLayerAlignmentSlice, type LayerAlignmentSlice } from './slices/layerAlignmentSlice';
 import {
   createLayerMaskSlice,
   type LayerMaskSlice,
@@ -131,7 +131,7 @@ import {
   withTransientRevision,
 } from './effectStateHelpers';
 
-import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
+import { autoCommandParams } from '@/lib/autoEnhance';
 import { requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import {
   autoEnhanceHistogramRefusalMessage,
@@ -147,7 +147,7 @@ import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelColumnId, PanelDockPanelId } from '@/lib/shell/panelDock';
 import { mergeEditorStoreSlices, type EditorStoreCore } from './editorStoreSlices';
-import { createParkedTabCommands, type ParkedTabCommands } from './parkedTabCommands';
+import { createParkedTabCommands, withSizeLinkKept, type ParkedTabCommands } from './parkedTabCommands';
 import { noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -210,7 +210,6 @@ import { rememberPresetAddedStyles, stylesWithPresetAdded } from '@/lib/layer/pr
 import { normalizeHexColor } from '@/lib/color/color';
 import type { AppearanceState, ThemeMode } from '@/lib/platform/appearance';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
-import type { HistogramData } from '@/model/Histogram';
 import type { BlendMode, Point } from '@/model/types';
 import {
   combineSelections,
@@ -226,6 +225,7 @@ import type { DrawableKind } from '@/engine/Compositor';
 import type { ColorSamplerDocumentContext } from '@/lib/color/colorSamplers';
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import { layingPixelsAnew } from '@/lib/document/layerPixelRecord';
 
 import {
   clearHistory as clearHistoryState,
@@ -822,7 +822,7 @@ const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract alpha from selection',
 };
 
-export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -3934,19 +3934,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   /**
-   * Publishes a document that differs only in which groups are folded or which layers are shown: no History. It keeps
+   * Publishes a document that differs only in folded groups, shown layers or its other sizes: no History. It keeps
    * the checkpoint of `before`, without which the next Undo or Redo of a retained-pixel command refuses to run.
    */
   const publishViewedDocument = (before: Document, document: Document, patch?: Pick<EditorState, 'dirty'>): void => {
     set((state) => {
       if (state.document !== before) return state;
       recordIsolationDocument(state, undefined, document);
-      linkDocumentHistoryCheckpoint(before, document);
-      linkPublishedDocumentPair(before, document);
-      const command = publishedCommandsByDocument.get(before) ?? commandsUnderViewChange.get(before);
-      if (command) commandsUnderViewChange.set(document, command);
+      carryHistoryOver(before, document);
       return { document, ...patch };
     });
+  };
+  const carryHistoryOver = (before: Document, document: Document): void => {
+    linkDocumentHistoryCheckpoint(before, document);
+    linkPublishedDocumentPair(before, document);
+    const command = publishedCommandsByDocument.get(before) ?? commandsUnderViewChange.get(before);
+    if (command) commandsUnderViewChange.set(document, command);
   };
 
   const setGroupsCollapsed = (collapsedAfter: (group: Layer) => boolean): void => {
@@ -3996,7 +3999,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       viewHeldForRelease = { command, history, before, replayed: state.document };
       return;
     }
-    const document = groupFolds.keep(command, layerVisibility.keep(command, before, state.document));
+    const document = withSizeLinkKept(command, before, groupFolds.keep(command, layerVisibility.keep(command, before, state.document)));
     const dirty = state.dirty && !(layerVisibility.hasChanged(document.id) && cleanHistory.isCleanShowing(history, document));
     if (document === state.document) {
       if (dirty !== state.dirty) set({ dirty });
@@ -4243,8 +4246,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     });
   };
 
-  /** `build` answers with the adjustment, or with why there is nothing to adjust. */
-  const buildAutoNode = (label: AutoEnhanceCommandLabel, build: (histogram: import('@/model/Histogram').HistogramData) => AdjustmentNode | string) => {
+  const buildAutoNode = (label: AutoEnhanceCommandLabel) => {
     settleRasterEditsBeforeHistoryMoves();
     const document = get().document;
     const layer = activeLayerOf(document);
@@ -4263,9 +4265,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
 
-    const node = build(histogram);
-    if (typeof node === 'string') return tellRefusedEdit(node);
-    noteMeasuredOnPhoto(node.id, label, node.params);
+    const params = autoCommandParams(label, histogram);
+    if (!params) return tellRefusedEdit(NO_COLOR_CAST_FOUND);
+    const node = createAdjustmentNode(label === 'Auto White Balance' ? 'channel-mixer' : 'levels');
+    node.params = { ...node.params, ...params };
+    noteMeasuredOnPhoto(node.id, label, node.params, label);
     appendConfiguredNode(node, label);
   };
 
@@ -6546,6 +6550,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const unitMirror: Homography = horizontal
         ? [-1, 0, (2 * box.x + box.w) / layer.sourceSize.w, 0, 1, 0, 0, 0, 1]
         : [1, 0, 0, 0, -1, (2 * box.y + box.h) / layer.sourceSize.h, 0, 0, 1];
+      const mirror = new Map([[layer.id, { kind: 'mirror' as const, horizontal, vertical, within }]]);
       const runFlip = () => {
         const live = get().resourceBridge;
         if (within) live?.flipLayer(layer.id, horizontal, vertical, within);
@@ -6573,7 +6578,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       if (nextRotation !== layer.rotation || nextQuad !== layer.quad || nextOffset !== layer.offset || flipMovesMask || flipMovesAreas) {
-        runDocumentCommand(
+        layingPixelsAnew(mirror, runDocumentCommand)(
           label,
           (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
             current.type === 'raster' && !current.locked
@@ -6594,7 +6599,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       runFlip();
-      get().commitCompletedResourceCommand(label, runFlip, runFlip);
+      layingPixelsAnew(mirror, get().commitCompletedResourceCommand)(label, runFlip, runFlip);
     },
     cropLayerToBounds: (layerId, target = 'canvas') => {
       settleRasterEditsBeforeHistoryMoves();
@@ -6651,7 +6656,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
 
       let cropMade = false;
-      executeCommand({
+      layingPixelsAnew(new Map([[layer.id, { kind: 'cut', rect: cropped.sourceRect, to: cropped.sourceSize }]]), executeCommand)({
         label: LAYER_CROP_LABELS[target],
         do: () => {
           try {
@@ -7070,37 +7075,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         },
       }, options);
     },
-    applyAutoLevels: () => {
-      buildAutoNode('Auto Levels', (histogram) => {
-        const node = createAdjustmentNode('levels');
-        node.params = { ...node.params, levels: autoLevelsMap(histogram) };
-        return node;
-      });
-    },
-    applyAutoColor: () => {
-      buildAutoNode('Auto Color', (histogram) => {
-        const node = createAdjustmentNode('levels');
-        node.params = { ...node.params, levels: autoColorMap(histogram) };
-        return node;
-      });
-    },
-    applyAutoContrast: () => {
-      buildAutoNode('Auto Contrast', (histogram) => {
-        const node = createAdjustmentNode('levels');
-        node.params = { ...node.params, levels: autoContrastMap(histogram) };
-        return node;
-      });
-    },
-    applyAutoWhiteBalance: () => {
-      buildAutoNode('Auto White Balance', (histogram) => {
-        const gains = autoWhiteBalanceGains(histogram);
-        // An adjustment that changes nothing would pass for an answer.
-        if (histogram.neutral && Object.values(gains).every((gain) => Math.abs(gain - 1) < 0.01)) return NO_COLOR_CAST_FOUND;
-        const node = createAdjustmentNode('channel-mixer');
-        node.params = { ...node.params, rr: gains.rr, gg: gains.gg, bb: gains.bb };
-        return node;
-      });
-    },
+    applyAutoLevels: () => buildAutoNode('Auto Levels'),
+    applyAutoColor: () => buildAutoNode('Auto Color'),
+    applyAutoContrast: () => buildAutoNode('Auto Contrast'),
+    applyAutoWhiteBalance: () => buildAutoNode('Auto White Balance'),
     flipDocument: (axis) => {
       get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
@@ -8034,7 +8012,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const label = opDisplayLabel(duplicated.node.type);
+      const label = effectName(duplicated.node);
       executeCommand({
         label: 'Duplicate ' + label,
         do: () => {
@@ -8106,7 +8084,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       retireActiveMaskPropertiesDraftToBefore();
       const before = get().document;
       const node = before ? findLayerEffect(before, layerId, nodeId) : null;
-      const label = node ? 'Reset ' + opDisplayLabel(node.type) : 'Reset effect';
+      const label = node ? 'Reset ' + effectName(node) : 'Reset effect';
       if (!before) return;
       const after = resetEffectParamsValue(before, layerId, nodeId);
       runOperatorDocumentCommand(label, before, after, operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId));
@@ -8406,6 +8384,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       recordUndo: (command, previous, next) => cleanHistory.replay(previous, next, command, 'undo'),
       park: (session) => { get().parkDocumentSession(session); },
       settle: disposeRetiredHistoryAfterPublish,
+      shown: () => get().document,
+      publishUnseen: (before, after, dirty) => {
+        assertDocumentMutationAllowed();
+        publishViewedDocument(before, after, { dirty: dirty || get().dirty });
+      },
+      carryHistory: carryHistoryOver,
     }), createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
       set,
       get,
@@ -8426,9 +8410,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         options?.coalesceKey ? { coalesceKey: options.coalesceKey, undoDocument: options.undoDocument } : undefined,
       ),
     }), createLayerPlacementSlice({
-      get,
-      commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
-    }), createLayerAlignmentSlice({
       get,
       commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
     }), createLayerStyleSelectionSlice({
@@ -8481,6 +8462,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       setGroupsCollapsed,
       changeLayerVisibility,
       admitDocumentGrowthOrWarn,
+      renderTextLayerPixels,
     }), createPhotoFrameSlice({
       get,
       settlePendingStroke: () => {

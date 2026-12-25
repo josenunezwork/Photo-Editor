@@ -57,6 +57,16 @@ describe('renderRecordedDocumentStepsV1 (rec-textrun)', () => {
     expect(recordedRenderHoldKeyV1('step-failed')).toBe('needs-the-app');
   });
 
+  it('lays text out at the size of the photo and shrinks that for a small copy', async () => {
+    const painter = boxPainter(), seen: unknown[] = [];
+    const watched: RecordedTextPainterV1 = { ...painter, paint: (t, w, h, scale) => {
+      seen.push([t.fontSize, t.x, w, h, scale]);
+      return painter.paint({ ...t, fontSize: 2, x: 2, y: 2 }, w, h);
+    } };
+    const drawn = await renderRecordedDocumentStepsV1(grey(20, 10), recipe([text('A', 8, 8)]), ['t'], { painter: watched, photoSize: { width: 80, height: 40 } });
+    expect([drawn.status, seen]).toEqual(['rendered', [[8, 8, 20, 10, { x: 0.25, y: 0.25 }]]]);
+  });
+
   it('holds with no painter available (no DOM) instead of guessing', async () => {
     expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([text('A', 2, 2)]), ['t'])).toEqual({ status: 'held', stepId: 't', reason: 'step-failed' });
   });

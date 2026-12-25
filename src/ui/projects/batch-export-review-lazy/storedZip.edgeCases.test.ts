@@ -1,5 +1,5 @@
 import { File as NodeFile } from 'node:buffer';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { openZipReader } from '@/lib/project/projectArchiveZip';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -130,5 +130,19 @@ describe('createStoredZip edge cases', () => {
     const overLimit = `${'商'.repeat(22_000)}.jpg`;
     expect(overLimit.length).toBeLessThan(0xffff);
     await expect(zip.add(overLimit, nodeBlob(new Uint8Array(1)), () => true)).rejects.toThrow(COPY.zipFileNameTooLong);
+  });
+
+  it('dates a file with the local time it was written, in both of its headers', async () => {
+    vi.setSystemTime(new Date(2026, 11, 25, 14, 43, 12));
+    const out = memoryZipSink();
+    const zip = createStoredZip(out.sink);
+    await zip.add('photo.webp', nodeBlob('x'), () => true);
+    await zip.finish();
+    vi.useRealTimers();
+
+    const bytes = new DataView(await out.blob().arrayBuffer());
+    const written = (((46 << 9) | (12 << 5) | 25) * 0x10000) + ((14 << 11) | (43 << 5) | 6);
+    // The local header, the 10-letter name, one byte, and its 16-byte descriptor stand before the directory.
+    expect([bytes.getUint32(10, true), bytes.getUint32(57 + 12, true)]).toEqual([written, written]);
   });
 });

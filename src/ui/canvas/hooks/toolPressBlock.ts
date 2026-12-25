@@ -10,7 +10,8 @@ import { toolPressBlockCopy } from './toolPressBlockCopy';
 
 export type ToolPressBlockKind =
   | 'quick-mask' | 'hidden' | 'smart-object' | 'text' | 'shape' | 'locked' | 'not-pixels' | 'mask' | 'transparency-locked'
-  | 'move-locked' | 'transform-locked' | 'transform-not-pixels' | 'transform-set-fixed' | 'transform-set-empty' | 'clone-source';
+  | 'move-locked' | 'transform-locked' | 'transform-not-pixels' | 'transform-set-fixed' | 'transform-set-empty' | 'clone-source'
+  | 'history-source';
 
 export interface ToolPressBlockInput {
   readonly activeTool: ToolId;
@@ -41,6 +42,8 @@ export interface ToolPressBlockInput {
   readonly healSampled?: boolean;
   /** The Layers panel selection: a Move press carries all of it when it holds the target. */
   readonly selectedLayerIds?: readonly string[];
+  /** Why the History Brush has no earlier pixels for this layer (`useHistoryBrushRefusal`). */
+  readonly historyRefusal?: string | null;
 }
 
 export interface ToolPressBlock {
@@ -75,7 +78,7 @@ export function transparencyLockRefuses(tool: ToolId, layer: Layer): boolean {
 export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | null {
   const { activeTool, document, activeEditTarget, quickMaskActive, settingSource, spotPointArmed = false } = input;
   if (!document) return null;
-  const block = (kind: ToolPressBlockKind): ToolPressBlock => ({ kind, reason: toolPressBlockCopy[kind] });
+  const block = (kind: keyof typeof toolPressBlockCopy): ToolPressBlock => ({ kind, reason: toolPressBlockCopy[kind] });
   if (activeTool === 'move' || activeTool === 'transform') return layerToolBlock(input, document, block);
   if (!TOOL_CANVAS[activeTool].changesPixels) return null;
   if (quickMaskActive) return QUICK_MASK_PAINT.has(activeTool) ? null : block('quick-mask');
@@ -106,6 +109,7 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
   // Sampled healing refuses the same way; a press that marks Ask's spot is not a stroke.
   const needsSource = activeTool === 'clone' || (activeTool === 'heal' && input.healSampled === true && !spotPointArmed);
   if (needsSource && !sourcePress && input.cloneSourceSet === false) return block('clone-source');
+  if (activeTool === 'historyBrush' && input.historyRefusal) return { kind: 'history-source', reason: input.historyRefusal };
   return null;
 }
 
@@ -119,7 +123,7 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
 function layerToolBlock(
   input: ToolPressBlockInput,
   document: Document,
-  block: (kind: ToolPressBlockKind) => ToolPressBlock,
+  block: (kind: keyof typeof toolPressBlockCopy) => ToolPressBlock,
 ): ToolPressBlock | null {
   const layer = activeLayerOf(document);
   if (!layer || input.quickMaskActive) return null;
@@ -180,6 +184,7 @@ export interface ToolPressRefusalState {
   /** "Set source" armed in the options bar; a held Alt is the cursor's business only. */
   readonly cloneSourceArmed: boolean;
   readonly selectedLayerIds?: readonly string[];
+  readonly historyRefusal?: string | null;
 }
 
 /**
@@ -194,5 +199,6 @@ export function toolPressRefusal(state: ToolPressRefusalState): (tool: ToolId) =
     quickMaskActive: state.quickMaskActive,
     settingSource: state.cloneSourceArmed,
     selectedLayerIds: state.selectedLayerIds,
+    historyRefusal: state.historyRefusal,
   })?.reason ?? null;
 }

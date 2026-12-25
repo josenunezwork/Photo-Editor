@@ -7,7 +7,7 @@ out again, see [Save and export](saving-and-export.md).
 
 - **Drop it** anywhere on the start page. One photo opens in the editor; several together, or a folder, become a
   [project](project-hub.md).
-- **File ▸ Open…** (⌘O), or **Choose Photos…** on the start page.
+- **File ▸ Open…** (⌘O), or **Choose Photos…** on the start page. Each photo gets a tab of its own.
 - **Paste** a picture you copied somewhere else, with ⌘V.
 - **File ▸ Open Recent…** lists what you worked on, newest first.
 - **File ▸ Open Folder in Tabs…** opens everything in a folder.
@@ -56,7 +56,7 @@ after opening lists what was changed. Colors above 8 bits become 8 bits.
 filled with; **Transparent** leaves it see-through.
 
 **File ▸ New from Photos…** puts two to four photos side by side in one picture. Choose a layout, drop the photos into its frames, and set the
-gap, the margin and round corners.
+gap, the margin and round corners. The photos that are open are in it already, with their edits; click a small picture to leave one out.
 
 To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 

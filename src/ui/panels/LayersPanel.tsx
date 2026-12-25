@@ -15,7 +15,7 @@ import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { clsx } from 'clsx';
 import { ChevronDown, Copy, FolderPlus, Plus, Search } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
-import { AlignLayers, ClipToBelow, DuplicateLayer, LayerStyle, Locked, NewLayer, PhotoMerge, RenameLayer, ReorderLayer, Unlocked } from '@/ui/icons/glyphs/layer';
+import { ClipToBelow, DuplicateLayer, LayerStyle, Locked, NewLayer, PhotoMerge, RenameLayer, ReorderLayer, Unlocked } from '@/ui/icons/glyphs/layer';
 import { AddMask, CopyMask, HideAllMask, HideSelectionMask, MaskFromSelection, RevealAllMask } from '@/ui/icons/glyphs/mask';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isSupportedImageFile, isSvgFile } from '@/lib/image/imageFileSupport';
@@ -63,7 +63,7 @@ import { FirstLayerInvite, NewAdjustmentLayerButton } from './LayerAdjustmentMen
 import { loadLayerMenuGlyphs } from './LayerContextMenuLabel';
 import { LayerInfoMark } from './LayerInfoMark';
 import { LayerReviewFallback, LayerWorkflowFallback, PanelButton } from './LayerPanelParts';
-import { LAYER_TOOL_REFUSABLE_CLASS, LayerToolButton, LayerToolDivider, LayerToolsMenu, TransparencyLockButton } from './LayerToolButtons';
+import { AlignLayersButton, LAYER_TOOL_REFUSABLE_CLASS, LayerToolButton, LayerToolDivider, LayerToolsMenu, TransparencyLockButton } from './LayerToolButtons';
 import { layerFindHiddenHeight, layerToolsHeight } from './layerPanelHeights';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
@@ -104,8 +104,6 @@ import { useLayerGroupingWorkflow } from './useLayerGroupingWorkflow';
 import { LAYER_GROUPING_WORKFLOW_COPY } from './layerGroupingWorkflowCopy';
 import { useLayerNamingWorkflow } from './useLayerNamingWorkflow';
 import { LAYER_NAMING_WORKFLOW_COPY } from './layerNamingWorkflowCopy';
-import { useLayerAlignmentWorkflow } from './useLayerAlignmentWorkflow';
-import { LAYER_ALIGNMENT_WORKFLOW_COPY } from './layerAlignmentWorkflowCopy';
 import { revealLayerStyles } from './layerStyleReveal';
 import { useLayerStyleSelectionWorkflow } from './useLayerStyleSelectionWorkflow';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkflowCopy';
@@ -633,15 +631,13 @@ export function LayersPanel() {
   const GroupingDialog = groupingWorkflow.presentation?.workspace;
   const namingWorkflow = useLayerNamingWorkflow(panelRef, layerFilterKey, actions?.showToast);
   const NamingWorkspace = namingWorkflow.presentation?.workspace;
-  const alignmentWorkflow = useLayerAlignmentWorkflow(panelRef, layerFilterKey, actions?.showToast);
-  const AlignmentWorkspace = alignmentWorkflow.presentation?.workspace;
   const styleSelectionWorkflow = useLayerStyleSelectionWorkflow(panelRef, layerFilterKey, actions?.showToast);
   const StyleSelectionWorkspace = styleSelectionWorkflow.presentation?.workspace;
   // Filtered rows include descendants even when their groups are collapsed, so
   // an absent selected ID is outside the filter rather than hidden by collapse.
   const filteredLayerIdSet = useMemo(() => new Set(layers.map((layer) => layer.id)), [layers]);
   const photographicMergeWorkflow = useLayerPhotographicMergeWorkflow(panelRef, layerFilterKey, actions, filteredLayerIdSet);
-  const layerToolActive = Boolean(photographicMergeWorkflow.presentation || namingWorkflow.presentation || alignmentWorkflow.presentation
+  const layerToolActive = Boolean(photographicMergeWorkflow.presentation || namingWorkflow.presentation
     || styleSelectionWorkflow.presentation || clippingWorkflow.presentation || maskReuseWorkflow.presentation);
   // A running tool keeps its launcher visible for focus restoration.
   useEffect(() => { if (layerToolActive) setLayerToolsOpen(true); }, [layerToolActive]);
@@ -2174,14 +2170,7 @@ export function LayersPanel() {
               name={LAYER_NAMING_WORKFLOW_COPY.launcher}
               onPress={namingWorkflow.open}
             />
-            <LayerToolButton
-              detail={document ? noSelectionReason ?? LAYER_ALIGNMENT_WORKFLOW_COPY.tooltip : LAYER_ALIGNMENT_WORKFLOW_COPY.unavailable}
-              disabled={!document || selectedLayerIds.length === 0 || Boolean(alignmentWorkflow.presentation)}
-              icon={AlignLayers}
-              launcherRef={alignmentWorkflow.launcherRef}
-              name={LAYER_ALIGNMENT_WORKFLOW_COPY.launcher}
-              onPress={alignmentWorkflow.open}
-            />
+            <AlignLayersButton />
             <LayerToolButton
               detail={document ? noSelectionReason ?? LAYER_STYLE_SELECTION_WORKFLOW_COPY.tooltip : LAYER_STYLE_SELECTION_WORKFLOW_COPY.unavailable}
               disabled={!document || selectedLayerIds.length === 0 || Boolean(styleSelectionWorkflow.presentation)}
@@ -2225,12 +2214,6 @@ export function LayersPanel() {
             <NamingWorkspace bindContent={namingWorkflow.bindContent} documentName={namingWorkflow.presentation.documentName}
               message={namingWorkflow.presentation.message} onApply={namingWorkflow.apply} onClose={namingWorkflow.close}
               onPresent={namingWorkflow.onPresent} phase={namingWorkflow.presentation.phase} review={namingWorkflow.presentation.review} />
-          ) : null}
-          <LayerReviewFallback copy={LAYER_ALIGNMENT_WORKFLOW_COPY} review={alignmentWorkflow} />
-          {AlignmentWorkspace && alignmentWorkflow.presentation?.review ? (
-            <AlignmentWorkspace bindContent={alignmentWorkflow.bindContent} documentName={alignmentWorkflow.presentation.documentName}
-              message={alignmentWorkflow.presentation.message} onApply={alignmentWorkflow.apply} onClose={alignmentWorkflow.close}
-              onPresent={alignmentWorkflow.onPresent} phase={alignmentWorkflow.presentation.phase} review={alignmentWorkflow.presentation.review} />
           ) : null}
           <LayerReviewFallback copy={LAYER_STYLE_SELECTION_WORKFLOW_COPY} review={styleSelectionWorkflow} />
           {StyleSelectionWorkspace && styleSelectionWorkflow.presentation?.review ? (

@@ -36,7 +36,6 @@ import { LayersPanel } from './LayersPanel';
 import { LAYER_FIND_COPY as FIND_COPY, LAYER_FIND_STORAGE_KEY } from './layerFindToggle';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LAYER_NAMING_WORKFLOW_COPY as NAMING_COPY } from './layerNamingWorkflowCopy';
-import { LAYER_ALIGNMENT_WORKFLOW_COPY as ALIGNMENT_COPY } from './layerAlignmentWorkflowCopy';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY as STYLE_SELECTION_COPY } from './layerStyleSelectionWorkflowCopy';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { closeLayerUngroupQuestion, useLayerUngroupQuestion } from '@/ui/dialogs/layerUngroupQuestion';
@@ -1828,7 +1827,7 @@ describe('LayersPanel accessible names', () => {
     renderPanel();
     revealFindLayers();
     fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
-    for (const copy of [MERGE_COPY, NAMING_COPY, ALIGNMENT_COPY, STYLE_SELECTION_COPY]) {
+    for (const copy of [MERGE_COPY, NAMING_COPY, STYLE_SELECTION_COPY]) {
       const launcher = screen.getByRole('button', { name: copy.launcher });
       expect(launcher.getAttribute('aria-disabled')).toBe('true');
       expect(launcher.hasAttribute('disabled')).toBe(false);

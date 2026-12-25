@@ -2,15 +2,19 @@ import type { Compositor } from '@/engine/Compositor';
 import { edgeBand, edgeColor, FRAME_SIDES, type FrameSize, type Rgb } from '@/lib/document/canvasFrame';
 import type { GroundLook } from '@/lib/document/groundRoom';
 import { documentInAnotherSize, planAnotherSize, type AnotherSizePlan, type GroundFit } from '@/lib/document/sameInAnotherSize';
+import { agreedInAll, printMask, type SizeInHand } from '@/lib/document/sizeNews';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { layerContentBounds, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { mapPoint, mappedMaskLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
-import { layerDocumentCorners } from '@/lib/layer/layerTransform';
+import { documentToSourcePoint, layerDocumentCorners } from '@/lib/layer/layerTransform';
+import { maskGeometry } from '@/lib/layer/maskProperties';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { renderTextToPixels } from '@/lib/text/text';
 import { renderVectorToPixels } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
-import { createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import { layerKey, type SizeLink } from '@/model/SizeLink';
+import type { Point } from '@/model/types';
 import type { VectorContent } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
 import { planUniformTextScale } from '@/state/textUniformScale';
@@ -189,10 +193,10 @@ function vectorAt(content: VectorContent, across: number, down: number, x: numbe
   })) };
 }
 
-interface Redrawn { readonly layer: Layer; readonly pixels: () => { width: number; height: number; data: Uint8Array } }
+export interface Redrawn { readonly layer: Layer; readonly pixels: () => { width: number; height: number; data: Uint8Array } }
 
 /** Text and shapes drawn again for their new size; null for one that can only be stretched. */
-function redrawn(before: Layer, after: Layer, layers: readonly Layer[], map: LayerSetMap, max: number): Redrawn | null {
+export function redrawn(before: Layer, after: Layer, layers: readonly Layer[], map: LayerSetMap, max: number): Redrawn | null {
   if (before.text && map.a === map.d && map.a !== 1) {
     const plan = planUniformTextScale({ ...before, locked: false }, layers, map.a, mapPoint(map, layerDocumentCorners(before)[0]), true);
     if (!plan || plan.sourceSize.w > max || plan.sourceSize.h > max) return null;
@@ -212,25 +216,34 @@ function redrawn(before: Layer, after: Layer, layers: readonly Layer[], map: Lay
   };
 }
 
-/** A canvas-wide mask carried along with the picture; past its old edge it goes on as it was there. */
-function movedMask({ data, height, width }: Pixels, map: LayerSetMap, target: FrameSize) {
+/**
+ * A canvas-wide mask carried along with the picture from where it lay on the canvas `from`, moved or turned there or not.
+ * Past the old canvas it goes on as it was at that edge, as the preview has it.
+ */
+export function movedMask({ data, height, width }: Pixels, layer: Layer, map: LayerSetMap, from: FrameSize, target: FrameSize) {
+  const placed = maskGeometry(layer);
+  const [origin, right, down] = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }].map((point) => documentToSourcePoint(placed, point)) as [Point, Point, Point];
   const next = new Uint8Array(target.width * target.height * 4);
+  const at = (column: number, row: number) => data[(row * width + column) * 4]!;
   for (let y = 0; y < target.height; y += 1) {
-    const v = Math.min(height - 1, Math.max(0, (y + 0.5 - map.f) / map.d - 0.5)), top = Math.floor(v), foot = Math.min(height - 1, top + 1);
+    const inY = Math.min(from.height - 0.5, Math.max(0.5, (y + 0.5 - map.f) / map.d));
     for (let x = 0; x < target.width; x += 1) {
-      const u = Math.min(width - 1, Math.max(0, (x + 0.5 - map.e) / map.a - 0.5)), left = Math.floor(u), side = Math.min(width - 1, left + 1);
-      const at = (column: number, row: number) => data[(row * width + column) * 4]!;
-      const upper = at(left, top) + (at(side, top) - at(left, top)) * (u - left), lower = at(left, foot) + (at(side, foot) - at(left, foot)) * (u - left);
+      const inX = Math.min(from.width - 0.5, Math.max(0.5, (x + 0.5 - map.e) / map.a));
+      const across = origin.x + (right.x - origin.x) * inX + (down.x - origin.x) * inY, far = origin.y + (right.y - origin.y) * inX + (down.y - origin.y) * inY;
       const to = (y * target.width + x) * 4;
-      next[to] = next[to + 1] = next[to + 2] = Math.round(upper + (lower - upper) * (v - top));
       next[to + 3] = 255;
+      if (across < 0 || far < 0 || across >= width || far >= height) continue;
+      const u = Math.min(width - 1, Math.max(0, across - 0.5)), left = Math.floor(u), side = Math.min(width - 1, left + 1);
+      const v = Math.min(height - 1, Math.max(0, far - 0.5)), top = Math.floor(v), foot = Math.min(height - 1, top + 1);
+      const upper = at(left, top) + (at(side, top) - at(left, top)) * (u - left), lower = at(left, foot) + (at(side, foot) - at(left, foot)) * (u - left);
+      next[to] = next[to + 1] = next[to + 2] = Math.round(upper + (lower - upper) * (v - top));
     }
   }
   return { width: target.width, height: target.height, data: next };
 }
 
-/** The picture in one size, as the project file its tab opens from. Everything is read now, while the picture is the open one. */
-export async function fileInSize(compositor: Compositor, tabId: string, picture: PictureInHand, target: FrameSize & { readonly dpi?: number }, fit: GroundFit, name: string): Promise<File> {
+/** The picture in one size, as the project file its tab opens from, tied to the one it is made `from`. Everything is read now, while the picture is the open one. */
+export async function fileInSize(compositor: Compositor, tabId: string, picture: PictureInHand, target: FrameSize & { readonly dpi?: number }, fit: GroundFit, name: string, from: SizeInHand): Promise<File> {
   const isCurrent = () => useEditorStore.getState().document === picture.document;
   const settled = await settleMissingMasks({ document: picture.document, tabId, masks: compositor, isCurrent });
   if (settled.unreadable.length > 0) throw new Error('A layer mask could not be read.');
@@ -249,17 +262,24 @@ export async function fileInSize(compositor: Compositor, tabId: string, picture:
   if (ground) layers = [ground, ...layers];
   const { readLayerDeepPixels, ...deep } = deepSaveOptions(compositor, source, () => undefined);
   const own = (layer: Layer) => layer.id === ground?.id || drawn.has(layer.id);
-  const canvas = { w: target.width, h: target.height };
+  const moved = new Map(layers.flatMap((layer) => {
+    const before = originals.get(layer.id), map = made.plan.maps.get(layer.id);
+    const mask = before && map && layer.hasMask && layer.type !== 'raster' ? compositor.readMaskPixelsSrgb(layer) : null;
+    return mask ? [[layer.id, movedMask(mask, before!, map!, source, target)] as const] : [];
+  }));
+  const link: SizeLink = { family: from.link.family, size: createId('size'), fit, keys: from.link.keys, layers: {} };
+  const here: SizeInHand = { document: made.document, link, pixels: (layer) => {
+    const known = from.pixels(originals.get(layer.id)!), mask = moved.get(layer.id);
+    return known && { picture: known.picture, mask: mask ? printMask(mask) : known.mask };
+  } };
+  const agreed = Object.fromEntries(layers.map((layer) => [layerKey(link, layer.id),
+    layer.id === ground?.id ? { by: link.size, parts: {}, alone: true as const } : agreedInAll(from, originals.get(layer.id)!, here, layer)]));
   const archive = await createGimpshopArchive({
-    document: { ...made.document, name, layers, ...(target.dpi ? { dpi: target.dpi } : {}) },
+    document: { ...made.document, name, layers, sizeLink: { ...link, layers: agreed }, ...(target.dpi ? { dpi: target.dpi } : {}) },
     viewport: { ...useEditorStore.getState().viewport, fit: true },
     readLayerPixels: (layer) => (layer.id === ground?.id ? { width: 1, height: 1, data: Uint8Array.of(...fill!, 255) }
       : drawn.get(layer.id)?.pixels() ?? compositor.readLayerPixelsSrgb(layer)),
-    readMaskPixels: (layer) => {
-      const mask = compositor.readMaskPixelsSrgb(layer);
-      const map = made.plan.maps.get(layer.id);
-      return mask && map && layer.type !== 'raster' ? movedMask(mask, map, { width: canvas.w, height: canvas.h }) : mask;
-    },
+    readMaskPixels: (layer) => moved.get(layer.id) ?? compositor.readMaskPixelsSrgb(layer),
     ...(readLayerDeepPixels ? { ...deep, readLayerDeepPixels: (layer: Layer) => (own(layer) ? null : readLayerDeepPixels(layer)) } : {}),
   });
   if (!isCurrent()) throw new Error('The picture changed while it was being copied.');

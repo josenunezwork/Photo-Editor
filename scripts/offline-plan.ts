@@ -104,7 +104,6 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'layer-clipping-lazy/*': background('layer clipping'),
   'layer-grouping-lazy/*': background('grouping layers'),
   'layer-naming-lazy/*': background('naming layers'),
-  'layer-alignment-lazy/*': background('aligning layers'),
   'layer-photographic-merge-lazy/*': background('photographic layer merge'),
   'clear-history-lazy/*': background('clearing History'),
   'history-return-lazy/*': background('returning to an earlier History state'),

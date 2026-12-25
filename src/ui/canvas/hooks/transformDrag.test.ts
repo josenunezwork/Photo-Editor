@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createRasterLayer, type Layer } from '@/model/Layer';
+import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { createRasterLayer, createTextContent, findLayerById, type Layer } from '@/model/Layer';
 import type { TransformCorners } from '@/ui/canvas/geometry/rectTransform';
 
 import type { TransformInteraction } from './interactionTypes';
@@ -21,7 +22,7 @@ function step(more: Partial<TransformInteraction>, to: [number, number], keys: P
     startRotation: 0, rotation: 0, corners: startCorners, handleIndex: 0, ...more, startCorners,
   };
   const point = { x: draft.start.x + to[0], y: draft.start.y + to[1] };
-  return transformStep(draft, point, { ...none, ...keys }, moving, snaps ? scene : null, 1);
+  return transformStep(draft, point, { ...none, ...keys }, findLayerById(draft.before.layers, draft.layerId) ?? null, snaps ? scene : null, 1);
 }
 
 describe('moving with Free Transform', () => {
@@ -41,6 +42,21 @@ describe('moving with Free Transform', () => {
     const { corners, marks } = step({}, [57, 33], { [key]: true });
     expect(corners).toEqual(box(157, 133, 80, 40));
     expect([marks.lines, marks.gaps]).toEqual([[], []]);
+  });
+
+  it('lands words by their letters, not by the wider frame the Text tool draws round them', () => {
+    const words = { ...layer('words', 0, 0, 400, 300), text: { ...createTextContent(400, 300), content: 'Sale', fontSize: 40, x: 60, y: 90 } };
+    const { x, y, w, h } = layerContentBounds(words);
+    const frame = { layerId: 'words', before: { ...photo, layers: [...photo.layers, words] }, startCorners: box(x - 6, y - 9, w + 14, h + 20) };
+    expect(step(frame, [302 - x - w, 0]).corners[0]).toEqual({ x: 300 - w - 6, y: y - 9 });
+    // Sized too, however far short of the frame's side the words end.
+    for (const wide of [w + 14, 3 * w]) {
+      const ends = (at: TransformCorners) => at[0].x + (at[1].x - at[0].x) * (w + 6) / wide;
+      const pulled = { ...frame, startCorners: box(x - 6, y - 9, wide, h + 20), mode: 'edge', handleIndex: 1 } as const;
+      const to = wide * (304 - x) / (w + 6) - wide;
+      expect(ends(step(pulled, [to, 0], {}, false).corners)).toBeCloseTo(298);
+      expect(ends(step(pulled, [to, 0]).corners)).toBeCloseTo(300);
+    }
   });
 
   it('keeps to one axis with Shift, and to whole pixels', () => {
@@ -98,6 +114,21 @@ describe('bending with Corners', () => {
     const bent = { mode: 'corner', distort: true, handleIndex: 1 } as const;
     expect(step(bent, [12, 7], {}, false).corners).toEqual([{ x: 100, y: 100 }, { x: 192, y: 107 }, { x: 180, y: 140 }, { x: 100, y: 140 }]);
     expect(step(bent, [12, 7], { shiftKey: true }, false).corners[1]).toEqual({ x: 192, y: 100 });
+  });
+
+  it('takes the corner beside it the other way in Perspective, with no keys held', () => {
+    expect(step({ mode: 'corner', distort: true, perspective: true, handleIndex: 1 }, [12, 7], {}, false).corners)
+      .toEqual([{ x: 88, y: 100 }, { x: 192, y: 100 }, { x: 180, y: 140 }, { x: 100, y: 140 }]);
+  });
+
+  it('pulls both ends of the side under the pointer on a turned layer, along that side', () => {
+    const pull = (startCorners: TransformCorners, to: [number, number]) =>
+      step({ mode: 'corner', distort: true, perspective: true, handleIndex: 0, startCorners }, to, {}, false).corners.map(({ x, y }) => [+x.toFixed(6), +y.toFixed(6)]);
+    // A quarter turn: the layer's first corner is the top right one on the canvas.
+    const [a, b, c, d] = box(100, 100, 80, 40);
+    expect(pull([b, c, d, a], [12, 7])).toEqual([[192, 100], [180, 140], [100, 140], [88, 100]]);
+    // An eighth of a turn: a square on its tip.
+    expect(pull([{ x: 100, y: 0 }, { x: 200, y: 100 }, { x: 100, y: 200 }, { x: 0, y: 100 }], [10, 10])).toEqual([[110, 10], [190, 90], [100, 200], [0, 100]]);
   });
 
   it('leans the layer when a side is slid along itself', () => {

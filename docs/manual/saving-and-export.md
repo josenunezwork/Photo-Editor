@@ -37,7 +37,7 @@ steps you can undo.
 
 ## Export a picture
 
-[![Delivery preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
+![Export Image: the photo at the left as it will be saved, at the right the presets, the format, the size, and a button that names the size of the file](../screenshots/export.webp)
 
 1. Press ⇧⌘E, or click the small photo at the top right.
 2. Pick a preset: **Web**, **Shop** (a square with your photo in the middle), **Full size**, **Print**, **PNG** or **WebP**.
@@ -79,11 +79,13 @@ There is no CMYK export; print shops convert sRGB themselves.
 
 ## Copy instead of export
 
-- ⌘C copies what you see, or only the part inside a selection. **Edit ▸ Copy Composite at Scale**, in Pro, makes it
+- ⌘C copies what you see, or only the part inside a selection. **Edit ▸ Copy Merged at Scale**, in Pro, makes it
   smaller.
+- With layers chosen and no selection, ⌘V brings those layers back as layers, into the same photo or another open one.
+  **Edit ▸ Copy Merged** copies one flat picture instead.
 - Right-click a layer and choose **Copy Pixels** to copy that layer alone, see-through parts included.
 - Drag the small photo at the top right to the desktop, a folder or an email, and it lands there as a finished file. It is
-  there in Chrome, Edge and the Mac app.
+  there in Chrome, Edge and the Mac app. Other browsers have an arrow in its place, which opens Export Image.
 
 ## Files with layers
 

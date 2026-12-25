@@ -15,11 +15,17 @@ import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 import type { OffscreenPhotos } from './offscreenGiveEdit';
 
 vi.mock('./offscreenGiveEdit', () => ({ opensOffscreen: () => true, createOffscreenPhotos: vi.fn() }));
+vi.mock('@/lib/library/linkedSource', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/library/linkedSource')>(),
+  readLinkedFile: async () => ({ ok: true, file: new File([linkedBytes], 'c.jpg') }) }));
 
-// The real Library and the real save; only the canvas a photo is drawn on is stood in for.
+vi.mock('@/lib/image/tiffLayers', () => ({
+  readTiffPhotoshopLayersFromFile: async () => ({ parsed: { document: makeSingleLayerDocument(), layerAssets: {}, maskAssets: {} } }) }));
+
+// The real Library and the real save; only the canvas a photo is drawn on and the folder on disk are stood in for.
 const editor = useEditorStore.getState(), library = useLibraryStore.getState(), tabs = useDocumentTabsStore.getState();
 const thumbnail = 'data:image/png;base64,YQ==';
 let stored: Map<string, Document>;
+let linkedBytes: string;
 let actions: GiveEditActions;
 let offscreen: OffscreenPhotos;
 
@@ -36,6 +42,7 @@ const items = () => copyAdjustmentsOf(lit())!.items;
 beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory());
   stored = new Map(['a', 'b', 'c'].map((id) => [`tiles-${id}`, makeSingleLayerDocument({}, { name: `${id}.jpg` })]));
+  linkedBytes = 'the picture on disk';
   let saves = 0;
   actions = {
     snapshotComposite: vi.fn(async () => ({ dataUrl: thumbnail })),
@@ -49,8 +56,8 @@ beforeEach(async () => {
     withTransientLibrarySnapshotDocument: vi.fn(),
   } as unknown as GiveEditActions;
   offscreen = {
-    open: async ({ source }) => {
-      const document = stored.get((source as { tileDocumentId: string }).tileDocumentId);
+    open: async ({ id, source }) => {
+      const document = stored.get(source.kind === 'snapshot' ? source.tileDocumentId : `tiles-${id}`);
       if (!document) throw new Error('The stored photo is gone.');
       return { document, release: vi.fn(), take: (edited) => ({ document: edited, thumbnail: async () => thumbnail, store: async () => {
         saves += 1;
@@ -91,6 +98,32 @@ it('takes the whole run back with one Undo, and Redo gives it again', async () =
   expect(await heads()).toEqual(['tiles-a', 'given-1', 'given-2']);
   expect(await again!.kept!.undo()).toMatchObject({ restored: 2 });
   expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'tiles-c']);
+});
+
+it('takes a photo linked to a file back to it, and Redo gives the edit again while the file holds the same picture', async () => {
+  const row = (await loadProjectStrict('p'))!;
+  await saveProject({ ...row, documents: [photo('a'), photo('b'), photo('c', { kind: 'folder', grantId: 'f'.repeat(32), path: 'c.jpg' })] });
+  const { given } = await give(['b', 'c']);
+  const linked = async () => (await loadProjectStrict('p'))!.documents[2]!;
+  const { originalFolder, revisionAtAdd, source, storageBytes } = await linked();
+  const change = giveEditChange({ id: 'p', createdAt: 1 }, given, new Map(), actions);
+  expect(await change.kept!.undo()).toMatchObject({ restored: 2 });
+  expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'folder']);
+  const again = await change.kept!.redo();
+  expect(await linked()).toMatchObject({ originalFolder, revisionAtAdd, source, storageBytes });
+  expect(await again!.kept!.undo()).toMatchObject({ restored: 2 });
+  expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'folder']);
+  linkedBytes = 'another picture';
+  expect(await again!.kept!.redo()).toBeNull();
+  expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'folder']);
+});
+
+it('leaves a linked file with layers as it is, which read like a photo would lose them', async () => {
+  linkedBytes = 'II*\0';
+  const row = (await loadProjectStrict('p'))!;
+  await saveProject({ ...row, documents: [photo('a'), photo('b'), photo('c', { kind: 'folder', grantId: 'f'.repeat(32), path: 'c.tif' })] });
+  expect((await give(['b', 'c'])).refused).toEqual([{ title: 'c.jpg', reason: COPY.layered }]);
+  expect(await heads()).toEqual(['tiles-a', 'given-1', 'folder']);
 });
 
 it('leaves a photo alone in Undo that was saved again since', async () => {
