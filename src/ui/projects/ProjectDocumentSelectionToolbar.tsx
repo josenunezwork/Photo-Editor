@@ -96,10 +96,11 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, trig
     type="button"><span className={RESERVE_LABEL} data-reserve={COPY.selectPhotos}>{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</span></button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onOpenOne, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent, onCheckConsistency, leaveAlone }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onOpenOne, onRemove, onRating, onFlag, onClearProductDetails, onBackToOriginal, onRename, onAskSet, onMakeConsistent, onCheckConsistency, leaveAlone }: {
   /** The look's own action on the selected photos, drawn by the look's lazy module. */
   leaveAlone?: ReactNode;
   onRename: () => void;
+  onBackToOriginal: () => void;
   onClearProductDetails?: () => void;
   onAskSet?: () => void;
   onMakeConsistent?: () => void;
@@ -265,6 +266,9 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
               </SelectionMenuRow>
               <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runOverlayAction(() => onRename())}>
                 <RowLabel>{total === 1 ? PROJECT_GRID_COPY.renameMenuOne : PROJECT_GRID_COPY.renameMenu}</RowLabel>
+              </SelectionMenuRow>
+              <SelectionMenuRow data-project-selection-original="true" disabled={busy} refusedBy={noneSelected} onSelect={() => runInlineAction(onBackToOriginal)}>
+                <RowLabel>{COPY.backToOriginal}</RowLabel>
               </SelectionMenuRow>
               <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
               <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runInlineAction(() => onFlag('pick'))}>

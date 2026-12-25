@@ -4832,6 +4832,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           subset.begin(ids, selection.ids.size - visibleSelectedCount, opener);
         }}
         onRename={() => photoRename.begin(captureSelectedDocuments())}
+        onBackToOriginal={() => {
+          const request = actions && selection.reserveWork();
+          if (request) void import('./photosBackToOriginal').then(m => m.photosBackToOriginal(project, captureSelectedDocuments(), request.current, actions.showToast))
+            .catch(() => actions.showToast(PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed, 'error')).finally(request.finish);
+        }}
         enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount} shown={visibleDocuments.length}
         busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onSelectShown={() => selection.selectShown(visibleDocuments)}

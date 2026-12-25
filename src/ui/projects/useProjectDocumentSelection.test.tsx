@@ -333,7 +333,7 @@ it('clears product details on selected photos through Selection Actions and rest
       onOpenSelected={() => {}}
       onRating={() => {}}
       onRemove={() => {}}
-      onRename={() => {}}
+      onBackToOriginal={() => {}} onRename={() => {}}
       onReveal={() => {}}
       onSelectShown={() => {}}
       shown={3}
@@ -444,7 +444,7 @@ it('offers Invert Selection, Select Sample, and Select from List with unmatched 
           onOpenSelected={() => {}}
           onRating={() => {}}
           onRemove={() => {}}
-          onRename={() => {}}
+          onBackToOriginal={() => {}} onRename={() => {}}
           onReveal={() => {}}
           onSelectIds={selection.selectIds}
           onSelectSample={() => selection.selectSample(documents)}
