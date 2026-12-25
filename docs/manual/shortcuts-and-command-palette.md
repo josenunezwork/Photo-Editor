@@ -29,7 +29,7 @@ Press ⌘K, type a word, press Enter.
 | ⌘J | Copy the layer, or the selected part, to a new layer |
 | ⌘T | Free Transform |
 | ⌘D | Remove the selection |
-| ⇧⌘E | Export |
+| ⇧⌘E, or ⌥⇧⌘W | Export |
 
 **All of them, always up to date:** press `?`, or choose **Help ▸ Keyboard Shortcuts**. You can search the list.
 
@@ -91,6 +91,7 @@ modes.
 | ⌘L, ⌘M, ⌘U, ⌘B | Levels, Curves, Hue-Saturation, Color Balance |
 | ⇧⌘L, ⇧⌘B | Auto Levels, Auto Color |
 | ⌥⇧⌘B, ⌘I | Black & White, Invert |
+| ⇧⌘R | Lens Correction |
 | ⌘F | The last filter again |
 | ⌥⌘I, ⌥⌘C | Image Size, Canvas Size |
 

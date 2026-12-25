@@ -28,6 +28,11 @@ const ROUND_TRIP_ALLOWLIST: Readonly<Record<string, string>> = {
   'lib/export/exportEncoders.ts': 'putImageData then convertToBlob/toBlob is how the browser encoders are fed.',
 };
 
+/** Project screens that still read a photo's small picture through a <canvas>. No new names. */
+const PAGE_CANVAS_STILL: readonly string[] = [
+  'ui/projects/duplicates-lazy/projectDuplicateScan.ts', 'ui/projects/families-lazy/projectFamilyScan.ts', 'ui/projects/projectTileEnergy.ts',
+];
+
 const CONTEXT_2D = /getContext\(\s*['"`]2d['"`]/;
 const PUT_IMAGE_DATA = /\bputImageData\b/;
 const BLOB_ENCODE = /\b(?:convertToBlob|toBlob)\b/;
@@ -71,6 +76,21 @@ describe('canvas-2D boundary', () => {
 
   it('allows a putImageData + blob-encode round trip only in the allowlisted files, with no stale entry', () => {
     expect(result.roundTrip).toEqual(Object.keys(ROUND_TRIP_ALLOWLIST).sort());
+  });
+
+  /*
+   * macOS shares a <canvas> made for reading with its window server. The first one in a page waits for that connection on the
+   * page's own thread, and on one Mac it took five seconds: the window stood still at the first press that drew a layer's
+   * small picture. An OffscreenCanvas reads the same pixels without it.
+   */
+  it('reads pixels back through an OffscreenCanvas, never through a <canvas> of the page', () => {
+    const reading = sourceFiles(SRC_ROOT).filter((path) => {
+      const source = readFileSync(path, 'utf8');
+      if (!source.includes('willReadFrequently')) return false;
+      const code = codeOnly(source);
+      return code.includes('willReadFrequently') && /createElement\(\s*['"`]canvas['"`]/.test(code) && !code.includes('OffscreenCanvas');
+    }).map((path) => relative(SRC_ROOT, path).split('\\').join('/'));
+    expect(reading.filter((name) => !PAGE_CANVAS_STILL.includes(name))).toEqual([]);
   });
 
   it('flags a new 2D context or round trip (the scanner reaches both predicates)', () => {
