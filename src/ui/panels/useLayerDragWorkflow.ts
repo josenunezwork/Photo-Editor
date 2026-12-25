@@ -1,12 +1,15 @@
 import { useCallback, useLayoutEffect, useRef, useState, type DragEvent, type MutableRefObject, type RefObject } from 'react';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { isDraggingFileOut } from '@/lib/export/dragOut';
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
+import { carryLayers } from '@/ui/canvas/layerCarry';
 import { LAYER_DRAG_COPY, layerDragActionText, layerDragDestinationText } from './layerDragCopy';
 import { setLayerDragGhost } from './layerDragGhost';
+import { useLayerDragOut } from './useLayerDragOut';
 import type { SpringOpenGroups } from './useSpringOpenGroups';
 import { captureLayerMoveOwner, layerMoveOwnerIsCurrent, performLayerDuplicate, performLayerMove, type LayerMoveOwner } from './layerMoveWorkflow';
 
@@ -116,7 +119,7 @@ function rowBelongsToList(row: HTMLElement, layerId: string, list: HTMLDivElemen
 
 function hasLayerPayload(transfer: DataTransfer): boolean {
   const types = Array.from(transfer.types);
-  return !types.includes('Files') && types.includes(LAYER_DRAG_MIME_TYPE);
+  return (isDraggingFileOut() || !types.includes('Files')) && types.includes(LAYER_DRAG_MIME_TYPE);
 }
 
 function dropPosition(event: DragEvent<HTMLElement>, layer: Layer, owner: LayerDragOwner): LayerDropPosition {
@@ -238,6 +241,7 @@ export function useLayerDragWorkflow(
 ) {
   const ownerRef = useRef<LayerDragOwner | null>(null);
   const visitRef = useRef<object>({});
+  const dragOut = useLayerDragOut(listRef);
   const [presentation, setPresentation] = useState<DragPresentation>(EMPTY_PRESENTATION);
   const clearHover = useCallback(() => {
     hoverSpring(null);
@@ -258,6 +262,15 @@ export function useLayerDragWorkflow(
     const domDocument = globalThis.document;
     const view = domDocument.defaultView;
     const cancel = () => retire();
+    // A file on its way to another app takes the focus with it: nothing was canceled.
+    const blur = () => retire(dragOut.carriesFile() ? null : undefined);
+    // Capture: the row's own `onDragEnd` would call it canceled first.
+    const endOutside = (event: globalThis.DragEvent) => {
+      const words = dragOut.end(event);
+      if (words === undefined) return;
+      retire(null);
+      if (words !== null) publishNotice(words);
+    };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') retire();
     };
@@ -270,29 +283,31 @@ export function useLayerDragWorkflow(
         || !ownerNodesAreCurrent(owner, panelRef.current, listRef.current, visitRef.current))) retire(LAYER_DRAG_COPY.retired);
     });
     domDocument.addEventListener('dragstart', cancel, true);
+    domDocument.addEventListener('dragend', endOutside, true);
     domDocument.addEventListener('dragend', cancel);
     domDocument.addEventListener('drop', cancel);
     domDocument.addEventListener('pointerdown', cancel, true);
     domDocument.addEventListener('focusin', cancel, true);
     domDocument.addEventListener('keydown', onKeyDown, true);
     domDocument.addEventListener('visibilitychange', onVisibilityChange);
-    view?.addEventListener('blur', cancel);
+    view?.addEventListener('blur', blur);
     view?.addEventListener('pagehide', cancel);
     return () => {
       ownerRef.current = null;
       visitRef.current = {};
       unsubscribe();
       domDocument.removeEventListener('dragstart', cancel, true);
+      domDocument.removeEventListener('dragend', endOutside, true);
       domDocument.removeEventListener('dragend', cancel);
       domDocument.removeEventListener('drop', cancel);
       domDocument.removeEventListener('pointerdown', cancel, true);
       domDocument.removeEventListener('focusin', cancel, true);
       domDocument.removeEventListener('keydown', onKeyDown, true);
       domDocument.removeEventListener('visibilitychange', onVisibilityChange);
-      view?.removeEventListener('blur', cancel);
+      view?.removeEventListener('blur', blur);
       view?.removeEventListener('pagehide', cancel);
     };
-  }, [listRef, panelRef, rest, retire]);
+  }, [dragOut, listRef, panelRef, publishNotice, rest, retire]);
 
   useLayoutEffect(() => {
     const owner = ownerRef.current;
@@ -320,8 +335,13 @@ export function useLayerDragWorkflow(
       return;
     }
     publishNotice(null);
+    dragOut.start(event, layerId, owner.selectedLayerIds.length);
     setLayerDragGhost(event, document?.layers.find((layer) => layer.id === layerId)?.name ?? '', owner.selectedLayerIds.length);
     setPresentation({ ...EMPTY_PRESENTATION, ids: owner.selectedLayerIds });
+    if (document) carryLayers({
+      by: 'panel', photo: document, held: null, release: () => retire(null),
+      rootIds: operationLayerIdsForRequestedLayer(document, owner.selectedLayerIds, layerId, 'structural'),
+    });
   };
 
   const hoverDestination = (event: DragEvent<HTMLElement>, owner: LayerDragOwner, layer: Layer, position: LayerDropPosition) => {

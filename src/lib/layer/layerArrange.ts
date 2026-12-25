@@ -77,12 +77,10 @@ function arrangeShifts(units: readonly ArrangeUnit[], bounds: ContentBox, kind: 
   return { axis, shifts };
 }
 
-/** Upright layers land on whole pixels, so arranging never resamples them soft; turned ones keep the exact edge. */
+/** A unit with an upright layer lands that layer on whole pixels, so arranging never resamples it soft; turned ones alone keep the exact edge. */
 function unitShift(unit: ArrangeUnit, axis: 'x' | 'y', shift: number): number {
-  const pixels = unit.layers.filter((layer) => layer.type === 'raster');
-  const upright = pixels.every((layer) => !layer.quad && Math.abs(layer.rotation) <= 1e-12);
-  const start = pixels[0]!.offset[axis];
-  const exact = upright ? Math.round(start + shift) - start : shift;
+  const upright = unit.layers.find((layer) => layer.type === 'raster' && !layer.quad && Math.abs(layer.rotation) <= 1e-12);
+  const exact = upright ? Math.round(upright.offset[axis] + shift) - upright.offset[axis] : shift;
   return Math.abs(exact) < 1e-6 ? 0 : exact;
 }
 
@@ -105,14 +103,32 @@ export function arrangeLayers(document: Document, selectedIds: readonly string[]
   const units = arrangeUnits(document, selectedIds);
   if (arrangeRefusal(document, selectedIds, units, kind, reference)) return document;
   const bounds = reference === 'canvas' ? { x: 0, y: 0, w: document.width, h: document.height }
-    : reference === 'selection' ? document.selection!.bounds! : unionBox(units.map(({ box }) => box))!;
+    : reference === 'selection' ? document.selection!.bounds! : arrangedBounds(units)!;
   const { axis, shifts } = arrangeShifts(units, bounds, kind);
+  return movedUnits(document, selectedIds, units, axis, (unit) => unitShift(unit, axis, shifts.get(unit.id)!));
+}
+
+/** Where the selected layers and groups sit together, as the Move tool's X and Y show it; null when nothing there has a place. */
+export function arrangedBounds(units: readonly ArrangeUnit[]): ContentBox | null {
+  return unionBox(units.map(({ box }) => box));
+}
+
+/** The document with everything selected moved as one piece, so that its left or top edge sits at `value`. */
+export function placeLayers(document: Document, selectedIds: readonly string[], axis: 'x' | 'y', value: number): Document {
+  const units = arrangeUnits(document, selectedIds);
+  const bounds = arrangedBounds(units);
+  if (!bounds || !Number.isFinite(value) || arrangeRefusal(document, selectedIds, units, 'left', 'canvas')) return document;
+  const shift = value - bounds[axis];
+  return Math.abs(shift) < 1e-6 ? document : movedUnits(document, selectedIds, units, axis, () => shift);
+}
+
+function movedUnits(document: Document, selectedIds: readonly string[], units: readonly ArrangeUnit[], axis: 'x' | 'y', shiftOf: (unit: ArrangeUnit) => number): Document {
   const along = (layer: Layer, shift: number) => layerWithMappedAreas(layer, axis === 'x' ? translationMap(shift, 0) : translationMap(0, shift), document);
   const moves = new Map<string, number>();
   const unitMoves = new Map<string, number>();
   const carried = new Map<string, number>();
   for (const unit of units) {
-    const shift = unitShift(unit, axis, shifts.get(unit.id)!);
+    const shift = shiftOf(unit);
     if (shift === 0) continue;
     unitMoves.set(unit.id, shift);
     // A group without a mask has nothing of its own to carry; shifting it would isolate a Pass Through group.

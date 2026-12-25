@@ -8,7 +8,7 @@ import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
 import { openProjectHub, showPhotoInProject } from '@/lib/shell/projectHub';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { tabInFront, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
@@ -44,7 +44,8 @@ const NO_TAB_OVERFLOW: TabOverflow = { atEnd: true, atStart: true, present: fals
 /** Tabs run out under the arrows instead of being cut: clear for the arrow's seat, then a short ramp. */
 const edgeFade = (start: boolean, end: boolean) => `linear-gradient(to right, ${start ? 'transparent 24px, #000 56px' : '#000 0'}, ${end ? '#000 calc(100% - 56px), transparent calc(100% - 24px)' : '#000 100%'})`;
 
-const withoutExtension = (name: string) => name.trim().replace(/\.[^.]+$/, '');
+// Known file types only: “Vol. 1” and “Vol. 2” are two names, not one.
+const withoutExtension = (name: string) => name.trim().replace(/\.(?:jpe?g|png|webp|gif|tiff?|bmp|avif|hei[cf]|psd|psb|ora|gimpshop)$/iu, '');
 
 function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -106,8 +107,7 @@ export function DocumentTabStrip() {
   const activeTabId = actions?.activeDocumentTabId ?? '';
   const busy = actions?.documentTabsBusy ?? true;
   // A pressed tab looks chosen at once, while its photo is still on the way.
-  const arrivingTabId = useDocumentTabsStore((state) => state.arrivingTabId);
-  const chosenTabId = arrivingTabId ?? activeTabId;
+  const chosenTabId = useDocumentTabsStore(tabInFront) ?? activeTabId;
   // Gateway reads deliberately materialize a fresh summary array. Membership
   // changes matter to viewport observation; unrelated summary refreshes do not.
   const tabOrderKey = tabs.map((tab) => tab.id).join('\u0001');
@@ -243,6 +243,13 @@ export function DocumentTabStrip() {
     operationFocusOriginRef.current = null;
   }, [activeTabId, operationPending, operationRevision, tabOrderKey]);
 
+  /** A photo asked for here may be exchanged for another while it is on its way. */
+  const showTab = useCallback((tabId: string): Promise<void> => {
+    if (!actions) return Promise.resolve();
+    useDocumentTabsStore.getState().askForTab(tabId);
+    return recovery.run('switch', tabId, (observer) => actions.switchDocumentTab(tabId, observer));
+  }, [actions, recovery]);
+
   const runStripOperation = useCallback(async (operation: () => Promise<void>, focusOrigin?: HTMLElement | null) => {
     if (operationInFlightRef.current) {
       return;
@@ -337,12 +344,12 @@ export function DocumentTabStrip() {
       keyboardOperationRef.current = true;
 
       if (action.type === 'activate') {
-        void runStripOperation(() => recovery.run('switch', action.tabId, (observer) => actions.switchDocumentTab(action.tabId, observer)));
+        void runStripOperation(() => showTab(action.tabId));
       } else {
         void runStripOperation(() => recovery.run('close', action.tabId, (observer) => actions.closeDocumentTab(action.tabId, observer)));
       }
     },
-    [actions, activeTabId, recovery, runStripOperation, tabs, transitionBusy],
+    [actions, activeTabId, recovery, runStripOperation, showTab, tabs, transitionBusy],
   );
 
   const memoryStatus = DOCUMENT_TAB_STRIP_COPY.status(
@@ -411,12 +418,17 @@ export function DocumentTabStrip() {
     // Only the active tab is in the Tab order; focus on another would strand the arrow keys there.
     if (tab && tabMenu.tabId === activeTabId) tab.focus({ preventScroll: true });
   };
-  const returnText = linkedProject
+  // Saving one photo makes a project of the same name; beside its tab the button would print that name a second time.
+  const activeTitle = tabs.find((tab) => tab.id === activeTabId)?.title;
+  const repeatsTab = !!linkedProject && activeTitle !== undefined
+    && linkedProject.documents.length === 1 && !linkedProject.unreadablePhotos?.length
+    && withoutExtension(linkedProject.name) === withoutExtension(activeTitle);
+  const returnText = linkedProject && !repeatsTab
     ? shortenName(linkedProject.name, 18)
     : DOCUMENT_TAB_STRIP_COPY.projects;
-  const returnLabel = linkedProject
-    ? DOCUMENT_TAB_STRIP_COPY.backToProject(linkedProject.name)
-    : DOCUMENT_TAB_STRIP_COPY.backToProjects;
+  const returnLabel = !linkedProject ? DOCUMENT_TAB_STRIP_COPY.backToProjects
+    : repeatsTab ? DOCUMENT_TAB_STRIP_COPY.backToProjectInProjects(linkedProject.name)
+      : DOCUMENT_TAB_STRIP_COPY.backToProject(linkedProject.name);
   const returnTarget = linkedProject
     ? { section: 'projects' as const, projectId: linkedProject.id }
     : undefined;
@@ -529,7 +541,8 @@ export function DocumentTabStrip() {
                 id={`document-tab-${tab.id}`}
                 onClick={(event) => {
                   if (tabDrag.swallowsClick(event.detail) || transitionBusy) return;
-                  if (actions) void runStripOperation(() => recovery.run('switch', tab.id, (observer) => actions.switchDocumentTab(tab.id, observer)), event.currentTarget);
+                  actions?.applyOpenText?.();
+                  if (actions) void runStripOperation(() => showTab(tab.id), event.currentTarget);
                 }}
                 ref={(node) => {
                   if (node) {
@@ -562,7 +575,7 @@ export function DocumentTabStrip() {
                       return;
                     }
                     void runStripOperation(async () => {
-                      await recovery.run('switch', tab.id, (observer) => actions.switchDocumentTab(tab.id, observer));
+                      await showTab(tab.id);
                       // A refused switch resolves too (toast and recovery banner); History must not
                       // collapse the panel being edited and open on the other document. The store,
                       // not the render-time ref, says where the switch landed.

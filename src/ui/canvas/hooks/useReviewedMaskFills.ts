@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { createId } from '@/model/Layer';
 import { useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { AutomationTransientDocumentLease, CanvasActionOutcome } from '@/ui/canvas/CanvasActionsContext';
 import { canvasActionAppliedAtRevision, canvasActionNoOp } from '@/ui/canvas/canvasActionOutcomes';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
@@ -70,7 +71,7 @@ export function useReviewedMaskFills({
       || liquifyRef.current?.layerId === layerId
     );
     if (!compositor || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer || layer.id !== snapshot.activeRasterLayerId || hasActiveRasterEditSession(layer.id)) {
-      const reason = 'Select an unlocked raster layer to fill.';
+      const reason = 'Select an unlocked pixel layer to fill.';
       return canvasActionNoOp(reason, revisionBefore);
     }
 
@@ -126,7 +127,7 @@ export function useReviewedMaskFills({
     );
     if (!compositor || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer
       || layer.id !== snapshot.activeRasterLayerId || hasActiveRasterEditSession(layer.id)) {
-      return canvasActionNoOp('Select an unlocked raster layer to cover.', revisionBefore);
+      return canvasActionNoOp('Select an unlocked pixel layer to cover.', revisionBefore);
     }
 
     const { executeReviewedOpaqueCover } = await import('@/ui/canvas/pixelOps/reviewedMaskFillRun');
@@ -175,7 +176,7 @@ export function useReviewedMaskFills({
       || cloneRef.current?.layerId === layerId || liquifyRef.current?.layerId === layerId;
     if (!compositor || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer
       || layer.id !== snapshot.activeRasterLayerId || hasActiveRasterEditSession(layer.id)) {
-      return canvasActionNoOp('Select an unlocked raster layer to blur.', revisionBefore);
+      return canvasActionNoOp('Select an unlocked pixel layer to blur.', revisionBefore);
     }
     let invertStoredMask = false;
     if (approvedMaskAuthority) {
@@ -217,7 +218,7 @@ export function useReviewedMaskFills({
         return;
       }
       const sourcePixels = compositor.readLayerPixelsSrgb(currentLayer);
-      if (!sourcePixels) { noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable; return; }
+      if (!sourcePixels) { noOpReason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable); return; }
       // Retain the post-readback check as a defensive fence against a stale or
       // malformed compositor resource dimension.
       if (!regionalGaussianBlurSourceFitsBound(sourcePixels.width, sourcePixels.height)) {

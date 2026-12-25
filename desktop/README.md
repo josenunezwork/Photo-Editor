@@ -58,6 +58,19 @@ The shell refuses rows that use the system's keys or words, and redraws the bar 
 named after the photo and the top row dims while another window is in front. The unsaved dot is the page's word and only a
 picture: closing and quitting ask the page itself.
 
+Two File rows are the shell's: New from Clipboard, which only main can do because the page may not read the clipboard, and
+Close Photo. The page adds Open Recent, Share… and Show in Finder (`src/ui/layout/SystemMenuFileRows.tsx`). The Dock icon's
+menu repeats the recent photos of the File menu, and a run fills a bar on the icon.
+
+Closing or quitting with unsaved edits first stores a recovery copy of every open photo (`KEEP_EDITS_EVENT` in `src/main.ts`),
+so the one sheet can say whether anything would be lost.
+
+## Files opened from Finder
+
+A file opened from Finder or the Dock gets a tab of its own; `src/openableFiles.ts` and `electron-builder.yml` list the same
+types. The page receives its name and bytes, never its path. `opened-files.json` in the app's data folder keeps the paths of
+the files Recents lists, so that Recents can open one again; a file that leaves Recents is forgotten there too.
+
 ## Files the page may use
 
 The page may read and write only files the person dropped on it or chose in a macOS panel, and only while the app

@@ -8,7 +8,7 @@ export { TooltipIconButton } from './TooltipIconButton';
 export { NumberInput } from './NumberInput';
 export type { NumberInputProps } from './NumberInput';
 export { DraftNumberInput } from './DraftNumberInput';
-export { Panel, PanelHeader } from './Panel';
+export { Panel } from './Panel';
 export { ScrubValue } from './ScrubValue';
 export { SearchInput } from './SearchInput';
 export { Select } from './Select';

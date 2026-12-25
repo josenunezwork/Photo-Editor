@@ -143,6 +143,8 @@ export interface CanvasInteractionResult {
   readonly onPointerDown: (event: PointerEvent<HTMLElement>) => void;
   readonly onPointerMove: (event: PointerEvent<HTMLElement>) => void;
   readonly endPointer: (event: PointerEvent<HTMLElement>) => void;
+  /** Closes an open lasso trace into its selection, or drops one too short to enclose anything. */
+  readonly closeOpenLassoTrace: () => void;
   readonly clearHealEdgeReadout: () => void;
   readonly healEdgeReadoutRef: MutableRefObject<HTMLDivElement | null>;
   /** Set while a press with the active tool would be refused; its reason fills the readout. */

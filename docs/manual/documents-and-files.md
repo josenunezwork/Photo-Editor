@@ -178,13 +178,14 @@ A logo you use often can live in a [brand kit](project-hub.md#brand-kits): **Fil
 ### Replace Contents
 
 **File ▸ Replace Contents…** swaps the pixels behind the selected raster layer while keeping
-everything that makes it *that* layer: its displayed size and position, rotation, perspective
+everything that makes it *that* layer: its place in the photo, rotation, perspective
 corners, mask, layer styles, adjustment nodes, blend mode, opacity, clipping, and place in the
 stack. Use it to drop a new photo into a mockup you have already positioned and masked.
 
-The replacement is dropped into the existing box, so a new image of a different shape is displayed
-at the size the layer already had. If the layer has a mask and the new image is a different size,
-the mask is resampled to match rather than being discarded.
+A new image of a different shape keeps its own proportions, centered where the old one was: it still
+fills the photo if the old one did, and otherwise stays inside the old one's place. A layer with a mask
+or a perspective, or one you stretched, keeps its exact box, so the new image takes that shape; the
+mask is resampled to match rather than being discarded.
 
 It is one undo step, and it refuses a locked layer, a text layer, or a shape layer — those two
 redraw themselves from their own text or geometry, so replaced pixels would be overwritten by the
@@ -202,7 +203,9 @@ being placed. Try again.`).
 ## Document tabs
 
 The tab strip sits above the canvas. Its parts, left to right: a **Projects** return button
-(tooltip **Back to Projects**, or **Back to “<project>”** for a photo opened from a project), the tab
+(tooltip **Back to Projects**). For a photo in a project the button shows the project's name and opens
+that project (**Back to “<project>”**); while the project holds only this photo under the same name, it
+reads **Projects** and still opens that project (**Back to “<project>” in Projects**). Then come the tab
 list, **Open Documents**, and the **+** new-tab button.
 
 Each tab shows a dot and the document title. The dot turns accent-colored when that document has
@@ -333,9 +336,11 @@ Closing the last tab returns you to the Project Hub with an empty tab ready.
 
 Tab operations fail closed rather than half-finishing. You may see:
 
-- `Another document tab is still loading.`
-- `Finish the edit on the canvas before changing document tabs.`
-- `Finish or cancel the active edit before changing document tabs.`
+- `Another photo is still opening.`
+- `Your last change is still being worked out. Try again when it is done.`
+- `The text you are typing on “<photo>” could not be finished. Go back to it, press Apply or Cancel, then try again.`
+- `An edit on “<photo>” is still open. Finish or cancel it on the photo, then try again.`
+- `You are still drawing on “<photo>”. Finish that first, then try again.`
 - `The editor could not switch tabs. Your current work is still open. Try switching again.`
 - `The editor could not confirm the tab closed. Check which tabs are open and save your work before
   trying again.`
@@ -639,12 +644,27 @@ skipped, and per-document version history is excluded by design. Bounds are 5,00
 documents, 512 MiB per expanded entry, and 64 GiB in all.
 See the Projects chapter for the full workflow.
 
+## SVG drawings
+
+Open, drop, place or paste an SVG, such as a shop's logo, and it comes in as one **shape layer**: scale it to any size and
+it is drawn again, sharp. It is saved with the project, its colors and outlines can be edited like any shape's, and
+**Rasterize** makes it pixels. Pasted SVG text works too. Opened on its own, its longest edge is at least 2000 pixels.
+
+A drawing that shapes cannot hold (words that are not outlines, pictures inside, masks, filters, patterns) comes in as a
+picture instead, at 2048 pixels or more, and a message says why. In the drawing program, turn words into outlines and save again to
+keep it sharp.
+
+An SVG with a script or a web page inside, or one that needs a file from outside, is refused, and so is one above 4 MB.
+Nothing in an SVG is ever run or fetched.
+
+**File ▸ Export Layered File ▸ Export SVG (.svg)** writes one: see [Saving and Export](saving-and-export.md#export-svg-svg).
+
 ## Opening flat images
 
 The editor opens PNG, JPEG, WebP, GIF (first frame), BMP, AVIF, TIFF and HEIC/HEIF files. TIFF uses
 the editor's own decoder; BigTIFF is not supported. HEIC photos need an internet connection the first
-time, to fetch the decoder; the photo itself is decoded on this device. SVG, PDF, `.ai` and `.eps`
-files do not open: export them as PNG first. Folder scans see names only, so they find the types above
+time, to fetch the decoder; the photo itself is decoded on this device. PDF, `.ai` and `.eps`
+files do not open: export them as PNG first. SVG has [its own way in](#svg-drawings). Folder scans see names only, so they find the types above
 plus the project formats.
 
 On open the app:
@@ -701,7 +721,7 @@ The live preview is on the left (**Show preview on** offers **Grid**, **White**
 or **Black**) and the controls are on the right. On a viewport at least 768 px wide and 640 px tall the preview stays in view while the
 settings column scrolls, so the picture you are judging does not leave the screen.
 
-**Export scope.** Under **More options**, in **Source and Color**; the Width and Height of every queued size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a
+**What to export.** Under **More options**, in **Source and Color**; the Width and Height of every queued size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a
 remembered scope no longer applies the dialog falls back and says so: *"Selection export was remembered, but
 this document has no active selection. Using the whole image instead."* and the equivalent for Layer.
 
@@ -898,7 +918,7 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 ## What can go wrong
 
 **"“`<name>`” is not a kind of file the editor opens. The file is unchanged. …"** — The message ends with
-the types that do open. A camera RAW the editor does not read ([Camera RAW](#camera-raw)), GIMP `.xcf` and drawings (SVG, PDF) each get their own sentence instead.
+the types that do open. A camera RAW the editor does not read ([Camera RAW](#camera-raw)), GIMP `.xcf` and pages (PDF, `.ai`) each get their own sentence instead.
 
 **"“`<name>`” is empty (0 bytes), so there is nothing to open. …"** — Usually a download or copy that never
 finished. Fetch the file again.
@@ -930,9 +950,10 @@ the load; they are never patched over.
 **"Up to 24 documents can stay open at once. Save and close a tab before opening another." /
 "N files not opened. Up to 24 documents can stay open at once…"** — The tab cap. Close something.
 
-**"Another document tab is still loading." / "Finish the active raster edit before changing document
-tabs." / "Finish or cancel the active edit before changing document tabs."** — A tab operation is
-fenced behind in-flight work. Finish or cancel the stroke, transform, or text edit first.
+**"Another photo is still opening." / "An edit on “`<photo>`” is still open…" / "You are still
+drawing on “`<photo>`”…"** — A tab operation waits for work in progress. Going to another photo finishes
+open text and lasso traces by itself, and keeps an open crop box or Pen path for when you come back;
+only a stroke or drag still held, or text that cannot be applied, stops it.
 
 **"The new document was not created or opened."** — The open failed; the half-created tab is removed and your previous document is restored.
 

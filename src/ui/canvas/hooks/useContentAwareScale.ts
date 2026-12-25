@@ -1,4 +1,5 @@
 import { useCallback, type MutableRefObject } from 'react';
+import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
@@ -7,6 +8,7 @@ import { scaleGuides } from '@/lib/shell/guides';
 import { replaceLayers } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { SizeRequest } from '@/ui/canvas/CanvasActionsContext';
 import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelledMessage, contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage, contentAwareScaleStaleMessage, contentAwareScaleSuccessMessage } from '@/ui/canvas/contentAwareScaleCopy';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
@@ -77,7 +79,7 @@ export function useContentAwareScale({
       });
 
       if (!admission.admitted) {
-        showToast(admission.refusal.message, 'error');
+        showMemoryLimit(showToast, admission.refusal);
         return;
       }
 
@@ -180,7 +182,7 @@ export function useContentAwareScale({
           );
           if (!witness) {
             compositor.disposeLayerResource(layer.id);
-            showToast(contentAwareScalePublicationFailedMessage, 'error');
+            showToast(pixelFailureReason(contentAwareScalePublicationFailedMessage), 'error');
             return;
           }
           publishedWitness = witness;
@@ -197,7 +199,7 @@ export function useContentAwareScale({
             if (!(liveDocumentOwnsLayer || historyOwnsLayer)) {
               compositor.disposeLayerResource(layer.id);
             }
-            showToast(contentAwareScalePublicationFailedMessage, 'error');
+            showToast(pixelFailureReason(contentAwareScalePublicationFailedMessage), 'error');
             return;
           }
           try {
@@ -219,7 +221,7 @@ export function useContentAwareScale({
           if (!(liveDocumentOwnsLayer || historyOwnsLayer)) {
             try { compositor.disposeLayerResource(layer.id); } catch { /* Exact absence is not required before publication. */ }
           }
-          showToast(contentAwareScalePublicationFailedMessage, 'error');
+          showToast(pixelFailureReason(contentAwareScalePublicationFailedMessage), 'error');
         } finally {
           if (contentAwareScaleOperationRef.current === controller) {
             contentAwareScaleOperationRef.current = null;

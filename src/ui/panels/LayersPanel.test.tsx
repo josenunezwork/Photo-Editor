@@ -8,7 +8,7 @@ import { useEffect, type ReactNode } from 'react';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
@@ -31,17 +31,15 @@ import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { LAYER_GROUPING_WORKFLOW_COPY as GROUP_COPY } from './layerGroupingWorkflowCopy';
-import { LAYER_WORKFLOW_FILTER_COPY as FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
+import { LAYER_WORKFLOW_FILTER_COPY as FILTER_COPY } from './layerWorkflowFilterCopy';
 import { LayersPanel } from './LayersPanel';
 import { LAYER_FIND_COPY as FIND_COPY, LAYER_FIND_STORAGE_KEY } from './layerFindToggle';
-import { LAYER_SELECTION_WORKSPACE_COPY as SELECTION_COPY } from './layerSelectionWorkspaceCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LAYER_NAMING_WORKFLOW_COPY as NAMING_COPY } from './layerNamingWorkflowCopy';
 import { LAYER_ALIGNMENT_WORKFLOW_COPY as ALIGNMENT_COPY } from './layerAlignmentWorkflowCopy';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY as STYLE_SELECTION_COPY } from './layerStyleSelectionWorkflowCopy';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
-import { closeLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
-import { confirmLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewConfirm';
+import { closeLayerUngroupQuestion, useLayerUngroupQuestion } from '@/ui/dialogs/layerUngroupQuestion';
 
 const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
 const originalHasPointerCaptureDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'hasPointerCapture');
@@ -267,7 +265,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  closeLayerUngroupReview();
+  closeLayerUngroupQuestion();
   closeLayerMaskReview();
   useEditorStore.getState().setResourceBridge(null);
   useEditorStore.getState().setDocument(null);
@@ -638,8 +636,7 @@ describe('LayersPanel document and row presentation', () => {
 
     expect(screen.getByRole('button', { name: 'Move Layer' }).getAttribute('aria-disabled')).not.toBe('true');
 
-    await user.click(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel }));
-    await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'hero');
 
     // The explicit Move dialog requires an unfiltered stack.
     const refused = screen.getAllByRole('button', { name: 'Clear filters to reorder layers' });
@@ -828,6 +825,35 @@ describe('LayersPanel selection and direct row actions', () => {
     fireEvent.keyDown(row('Group Child'), { key: 'ArrowLeft' });
     expect(useEditorStore.getState().activeLayerId).toBe(group.id);
     expect(document.activeElement).toBe(row('Retouch Group'));
+  });
+
+  it('gives the keys back to the photo after a press on a row, and keeps Delete the last stop of a keyboard visit', async () => {
+    installStandardDocument();
+    const photo = document.createElement('section');
+    photo.id = 'canvas-workspace';
+    photo.tabIndex = -1;
+    document.body.append(photo);
+    onTestFinished(() => photo.remove());
+    renderPanel();
+    const target = row('Group Child');
+
+    fireEvent.pointerDown(target);
+    act(() => target.focus());
+    fireEvent.click(target);
+    await waitFor(() => expect(document.activeElement).toBe(photo));
+
+    fireEvent.keyDown(photo, { key: 'Tab' });
+    act(() => target.focus());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(document.activeElement).toBe(target);
+    const stops: string[] = [];
+    fireEvent.keyDown(target, { key: 'ArrowRight' });
+    while (document.activeElement && !stops.includes(document.activeElement.getAttribute('data-layer-cell')!)) {
+      stops.push(document.activeElement.getAttribute('data-layer-cell')!);
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
+    }
+    expect(stops.length).toBeGreaterThan(2);
+    expect(stops.indexOf('delete')).toBe(stops.length - 1);
   });
 
   it('does not turn Shift plus Left or Right hierarchy navigation into range selection', () => {
@@ -1085,39 +1111,24 @@ describe('LayersPanel selection and direct row actions', () => {
 });
 
 describe('LayersPanel groups, filters, and rename', () => {
-  it('reviews one context group without mutating selected peers or History on Cancel', async () => {
-    const { group, child, hero } = installStandardDocument();
-    useEditorStore.getState().setLayerSelection([group.id, hero.id], group.id);
-    renderPanel();
-    const before = useEditorStore.getState();
-    await openContextMenu(group.name);
-    await openContextSubmenu('Groups');
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Ungroup Layer' }));
-    const review = useLayerUngroupReviewStore.getState().review;
-    expect(review).toMatchObject({ groupId: group.id, phase: 'review' });
-    expect(review?.origin?.panel.deref()?.contains(review.origin.filters.deref() ?? null)).toBe(true);
-    expect(useEditorStore.getState().document).toBe(before.document);
-    expect(useEditorStore.getState().history).toBe(before.history);
-    expect(selectedIds()).toEqual(new Set([group.id, hero.id]));
-    act(() => closeLayerUngroupReview());
-    expect(layerById(child.id).parentId).toBe(group.id);
-    expect(selectedIds()).toEqual(new Set([group.id, hero.id]));
-  });
-
-  it('retains the existing unselected-row activation before capturing Ungroup review', async () => {
+  it('ungroups a plain group at once, and asks first only when the group carries something of its own', async () => {
     const { group, child } = installStandardDocument();
     renderPanel();
-    const history = useEditorStore.getState().history;
+    act(() => useEditorStore.getState().setLayerOpacity(group.id, 0.5));
     await openContextMenu(group.name);
-    expect(useEditorStore.getState().activeLayerId).toBe(group.id);
-    expect(selectedIds()).toEqual(new Set([group.id]));
     await openContextSubmenu('Groups');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Ungroup Layer' }));
-    expect(useEditorStore.getState().history).toBe(history);
-    act(() => confirmLayerUngroupReview());
-    expect(useLayerUngroupReviewStore.getState().review?.phase).toBe('applied');
+    expect(useLayerUngroupQuestion.getState().asked).toMatchObject({ groupId: group.id });
+    expect(layerById(child.id).parentId).toBe(group.id);
+
+    act(() => { closeLayerUngroupQuestion(); useEditorStore.getState().undo(); });
+    await openContextMenu(group.name);
+    await openContextSubmenu('Groups');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ungroup Layer' }));
+    expect(useLayerUngroupQuestion.getState().asked).toBeNull();
     expect(layerById(child.id).parentId).toBeNull();
-    expect(useEditorStore.getState().document?.layers.some((layer) => layer.id === group.id)).toBe(false);
+    act(() => useEditorStore.getState().undo());
+    expect(layerById(child.id).parentId).toBe(group.id);
   });
 
   it('makes a filtered-out active target clear and recoverable without disabling its safe controls', async () => {
@@ -1129,14 +1140,14 @@ describe('LayersPanel groups, filters, and rename', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
 
     const notice = selectedLayersOutsideFilteredViewNotice(1);
-    const status = screen.getByText(notice.message).closest('[role="status"]');
+    const status = screen.getByText(notice).closest('[role="status"]');
     expect(status).toBeDefined();
-    expect(status?.textContent).toContain(notice.message);
-    expect(screen.getByRole('button', { name: 'Clear Filters' })).toBeTruthy();
+    expect(status?.textContent).toContain(notice);
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-disabled')).not.toBe('true');
 
-    await user.click(screen.getByRole('button', { name: 'Clear Filters' }));
-    expect(screen.queryByText(notice.message)).toBeNull();
+    await user.click(screen.getByRole('button', { name: FILTER_COPY.menu }));
+    await user.click(screen.getByRole('menuitem', { name: 'Show 1 selected layer left out here' }));
+    expect(screen.queryByText(notice)).toBeNull();
     expect(row('Hero Glow')).toBeTruthy();
   });
 
@@ -1523,45 +1534,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(lastHistoryLabel()).toBe('Duplicate layer');
   });
 
-  it('opens Merge Down confirmation and dispatches only after approval', async () => {
-    installStandardDocument();
-    const mergeDown = vi.fn();
-    const user = userEvent.setup();
-    renderPanel({ mergeDown });
-
-    await openContextMenu('Hero Glow');
-    await user.click(screen.getByRole('menuitem', { name: 'Merge Down' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Merge Down' });
-    expect(mergeDown).not.toHaveBeenCalled();
-    expect(dialog.textContent).toContain('Background Plate');
-
-    await user.click(within(dialog).getByRole('button', { name: 'Merge Down' }));
-    expect(mergeDown).toHaveBeenCalledTimes(1);
-  });
-
-  it('withdraws Merge Down when its neighbor changes and refuses a stale Confirm after target change', async () => {
-    const { base, hero } = installStandardDocument();
-    const mergeDown = vi.fn();
-    const user = userEvent.setup();
-    renderPanel({ mergeDown });
-
-    await openContextMenu('Hero Glow');
-    await user.click(screen.getByRole('menuitem', { name: 'Merge Down' }));
-    expect(await screen.findByRole('alertdialog', { name: 'Merge Down' })).toBeTruthy();
-    act(() => useEditorStore.getState().setLayerName(base.id, 'New Lower Layer'));
-    expect(screen.queryByRole('alertdialog', { name: 'Merge Down' })).toBeNull();
-    expect(mergeDown).not.toHaveBeenCalled();
-
-    await openContextMenu('Hero Glow');
-    await user.click(screen.getByRole('menuitem', { name: 'Merge Down' }));
-    const confirm = within(await screen.findByRole('alertdialog', { name: 'Merge Down' }))
-      .getByRole('button', { name: 'Merge Down' });
-    confirm.addEventListener('click', () => useEditorStore.getState().setActiveEditTarget({ kind: 'mask', layerId: hero.id }), { once: true });
-    fireEvent.click(confirm);
-    expect(mergeDown).not.toHaveBeenCalled();
-    expect(screen.queryByRole('alertdialog', { name: 'Merge Down' })).toBeNull();
-  });
-
   it('creates a white mask from the context submenu and selects the new mask target', async () => {
     const { base } = installStandardDocument();
     const createMask = vi.fn();
@@ -1614,41 +1586,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     );
     const policy = showToast.mock.calls[0]?.[4];
     expect(typeof policy === 'object' ? policy.undoCommand?.deref() : undefined).toBe(state.history.undoStack.at(-1));
-  });
-
-  it('gates context-menu mask deletion behind confirmation when consequences exist', async () => {
-    const fixture = standardDocument();
-    const heroWithEffect: Layer = {
-      ...fixture.hero,
-      locked: false,
-      effects: [{ id: 'fx-1', type: 'gaussian-blur', enabled: true, params: { radius: 4 } }],
-    };
-    installDocument({
-      ...fixture.document,
-      layers: fixture.document.layers.map((layer) => (layer.id === fixture.hero.id ? heroWithEffect : layer)),
-    });
-    const copyMask = vi.fn();
-    const deleteMask = vi.fn();
-    useEditorStore.getState().setResourceBridge({
-      copyMask,
-      deleteMask,
-    } as unknown as LayerResourceBridge);
-    const user = userEvent.setup();
-    renderPanel();
-
-    await openContextMenu('Hero Glow');
-    await openContextSubmenu('Masks');
-    await user.click(screen.getByRole('menuitem', { name: 'Delete Layer Mask' }));
-    const dialog = await screen.findByRole('dialog', { name: MASK_COPY.deleteTitle });
-    expect(copyMask).not.toHaveBeenCalled();
-    expect(deleteMask).not.toHaveBeenCalled();
-    expect(layerById(fixture.hero.id).hasMask).toBe(true);
-
-    await user.click(within(dialog).getByRole('button', { name: MASK_COPY.delete }));
-    expect(copyMask).toHaveBeenCalledWith(fixture.hero.id, expect.stringMatching(/^delete-mask-backup-/));
-    expect(deleteMask).toHaveBeenCalledWith(fixture.hero.id);
-    expect(layerById(fixture.hero.id).hasMask).toBe(false);
-    expect(lastHistoryLabel()).toBe('Delete layer mask');
   });
 
   it('surfaces mask disabled reasons in the lazy context submenu', async () => {
@@ -1949,22 +1886,19 @@ describe('LayersPanel calm by default (UX10)', () => {
     });
   }
 
-  it('keeps search, the counter-and-filter row and the match buttons behind Find Layers below the threshold', async () => {
+  it('keeps search, and its menu behind Find Layers below the threshold', async () => {
     installDocument(stackOf(8 - 1));
     const user = userEvent.setup();
     renderPanel();
 
     expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.queryByLabelText(/^Layer stack status:/)).toBeNull();
-    expect(screen.queryByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel })).toBeNull();
-    expect(screen.queryByRole('button', { name: SELECTION_COPY.select })).toBeNull();
-    expect(screen.queryByRole('button', { name: SELECTION_COPY.add })).toBeNull();
+    expect(screen.queryByRole('button', { name: FILTER_COPY.menu })).toBeNull();
     expect(screen.queryByRole('button', { name: FIND_COPY.hide })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: FIND_COPY.reveal }));
     const search = screen.getByRole('searchbox', { name: 'Search layers' });
     await waitFor(() => expect(document.activeElement).toBe(search));
-    expect(screen.getByLabelText(/^Layer stack status:/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: FILTER_COPY.menu })).toBeTruthy();
     expect(screen.queryByRole('button', { name: FIND_COPY.reveal })).toBeNull();
 
     // Clearing the query closes Find and restores its header button.
@@ -2006,24 +1940,6 @@ describe('LayersPanel calm by default (UX10)', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'Calm');
     act(() => useEditorStore.getState().setDocument({ ...stack, layers: stack.layers.slice(1) }));
     expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: SELECTION_COPY.select })).toBeTruthy();
-  });
-
-  it('moves focus to Find Layers when collapsing a single-layer review removes the review control', async () => {
-    const stack = stackOf(3);
-    installDocument(stack);
-    const user = userEvent.setup();
-    renderPanel();
-    revealFindLayers();
-
-    act(() => useEditorStore.getState().setLayerSelection([stack.layers[0]!.id, stack.layers[1]!.id], stack.layers[1]!.id));
-    await user.click(screen.getByRole('button', { name: 'Review selected layers · 2 layers' }));
-    act(() => useEditorStore.getState().setLayerSelection([stack.layers[1]!.id], stack.layers[1]!.id));
-    // An open review stays until collapsed; collapsing it now removes the control under focus.
-    const review = screen.getByRole('button', { name: 'Review selected layers · 1 layer' });
-    await user.click(review);
-    expect(screen.queryByRole('button', { name: /^Review selected layers/u })).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel })));
   });
 
   it('keeps opacity recovery and its settlement feedback outside row layout', async () => {

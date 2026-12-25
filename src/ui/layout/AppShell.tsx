@@ -2,7 +2,8 @@ import { WaitBlock, WaitLine } from '@/ui/primitives/Waiting';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
-import { useAfterFirstScreen } from './useAfterFirstScreen';
+import { keepNoticesClearOfBars } from './noticeClearance';
+import { useAfterFirstScreen, warmAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { SystemMenuSeat } from './SystemMenuSeat';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -42,12 +43,14 @@ import type {
   AgentWorkspaceSheetModeRequest,
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { MenuBar } from '@/ui/layout/MenuBar';
-import { TWO_UP_WIDTH_VARIABLE, useTwoUpStore } from '@/state/twoUpStore';
-import { TwoUpSeat } from '@/ui/layout/TwoUpSeat';
+import { TWO_UP_LEFT_WIDTH_VARIABLE, TWO_UP_WIDTH_VARIABLE, useTwoUpStore } from '@/state/twoUpStore';
+import { TwoUpSeat, TwoUpStage } from '@/ui/layout/TwoUpSeat';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
 import { EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
+import { KeysWithoutMenuBar } from './KeysWithoutMenuBar';
+import { NarrowPanelDockOpenButton, PanelDockRestoreButton } from './PanelDockOpenButtons';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -67,8 +70,6 @@ import {
   isAutomationPanelCommandEventDetail,
   isAutomationPanelVisibilityEventDetail,
   isNarrowPanelDockWorkspace,
-  panelDockRestoreLabel,
-  panelDockRestoreTooltip,
   type AutomationPanelCommand,
 } from '@/lib/shell/panelDock';
 import {
@@ -102,7 +103,7 @@ import {
   useServiceWorkerUpdateStore,
 } from '@/lib/platform/swUpdate';
 import { guardExportDeparture } from '@/lib/shell/exportDepartureGuard';
-import { isAutomationWorkspaceTarget, isLocalShortcutBoundary, useGlobalKeymap } from '@/lib/shell/keymap';
+import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import {
   hasActiveAutomationJobInTab,
   useAutomationJobCoordinatorPublished,
@@ -129,12 +130,16 @@ import {
 //   5. Automation Recovery Guard          — Quarantine and reload UI stay coupled to the automation failure boundary.
 //   6. Isolation and Update Overlays      — Recovery sizing, isolation interception, and service-worker notices share top chrome.
 //   7. Responsive Workspace Controls      — Narrow Agent and panel-dock hooks, sheets, and resize controls share viewport policy.
-//   8. Dock Resize and Restore Controls   — Wide-layout dock affordances retain one keyboard and pointer interaction contract.
+//   8. Dock Resize Control                — Wide-layout dock affordances retain one keyboard and pointer interaction contract.
 //   9. Zen Mode Chrome                    — The final canvas-only escape surface remains local to the application frame.
 // Search for "── N." to jump. Readers that parse this file as text: AppShell.test.tsx.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy Runtime and Chrome Boundaries ─────────────────────────────────────
+
+const loadSaveRules = () => import('./AppShellSaveRules');
+// The Hub lists open photos too, without the tab strip that brings the rules.
+warmAfterFirstScreen(loadSaveRules);
 
 const AutomationWorkspaceHost = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationWorkspaceHost'))
@@ -175,7 +180,7 @@ const Toolbar = retryableSurface(async () => ({
   default: (await importEditorChrome()).Toolbar,
 }), 'Toolbar', 'seat-below', false, { group: editingTools });
 const DocumentTabStrip = retryableSurface(async () => ({
-  default: (await importEditorChrome()).DocumentTabStrip,
+  default: (await Promise.all([importEditorChrome(), loadSaveRules()]))[0].DocumentTabStrip,
 }), 'Document Tabs', 'seat-below', false, { group: editingTools });
 const StatusBar = retryableSurface(async () => ({
   default: (await importEditorChrome()).StatusBar,
@@ -780,7 +785,7 @@ export function AppShell() {
    * column that template draws, plus its 4 px handle — so a fixed overlay
    * inset by it can never enter the dock or the Ask column. The bottom gutter
    * is the status-bar row. Zen and Hub draw neither, so both are `0px` there.
-   * Two Up's pane, inside the stage's own column, adds its measured width.
+   * Two Up's second half, inside the stage's own column, adds its measured width on the side it stands on.
    */
   const editorRightGutterPx =
     hubOpen
@@ -803,6 +808,9 @@ export function AppShell() {
     '--editor-right-gutter': twoUpOpen && !hubOpen && !zenMode
       ? `calc(${editorRightGutterPx.toString()}px + var(${TWO_UP_WIDTH_VARIABLE}, 0px))`
       : `${editorRightGutterPx.toString()}px`,
+    '--editor-left-gutter': twoUpOpen && !hubOpen && !zenMode
+      ? `calc(var(--toolbar-w) + var(${TWO_UP_LEFT_WIDTH_VARIABLE}, 0px))`
+      : 'var(--toolbar-w)',
   } as CSSProperties;
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
   const [narrowPanelSheetContext, setNarrowPanelSheetContext] = useState<
@@ -816,6 +824,7 @@ export function AppShell() {
   usePhotoPressFocus();
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const [noticeSeat, setNoticeSeat] = useState<HTMLDivElement | null>(null);
+  useEffect(() => (noticeSeat ? keepNoticesClearOfBars(noticeSeat) : undefined), [noticeSeat]);
   const outsideNotice = useContext(EditorNoticeContentContext);
   useAskStageFit(!hubOpen && agentWorkspaceActive && agentWorkspaceSurface === 'ask' && !agentSheetViewport, canvasStageRef);
   const agentWorkspaceHostRef = useRef<HTMLDivElement | null>(null);
@@ -1417,11 +1426,7 @@ export function AppShell() {
                     </Suspense>
                   )}
                   {hubOpen || creativeStudioOpen || agentWorkspaceModalActive ? null : <CanvasProjectPhotoConflict />}
-                  {/* Always wrapped, so opening Two Up never remounts the canvas. */}
-                  <div className="flex min-h-0 min-w-0 flex-1">
-                    <div className="flex min-h-0 min-w-0 flex-1 flex-col"><CanvasView /></div>
-                    {zenMode || hubOpen ? null : <TwoUpSeat />}
-                  </div>
+                  <TwoUpStage seat={zenMode || hubOpen ? null : <TwoUpSeat />}><CanvasView /></TwoUpStage>
                 </div>
                 <div
                   className="pointer-events-none absolute inset-0 z-20"
@@ -1871,26 +1876,6 @@ function HistoryTransitionAnnouncer() {
       {announcement}
     </span>
   );
-}
-
-const noDialog = (): void => undefined;
-const NO_MENU_BAR_DIALOGS: Parameters<typeof useGlobalKeymap>[1] = {
-  toggleCommandPalette: noDialog,
-  toggleShortcuts: noDialog,
-  openNewDocument: noDialog,
-  openNewLayer: noDialog,
-  openExport: noDialog,
-  openMergeDown: noDialog,
-  copyEditorHandoffPack: noDialog,
-};
-
-/**
- * The Menu Bar mounts the editor's only keymap, so a broken one would take Save and Undo with it while the
- * person goes on editing. The dialogs live in the Menu Bar too, so the keys that open one do nothing.
- */
-function KeysWithoutMenuBar() {
-  useGlobalKeymap(useOptionalCanvasActions(), NO_MENU_BAR_DIALOGS);
-  return null;
 }
 
 function CanvasProjectPhotoConflict() {
@@ -2463,57 +2448,7 @@ function NarrowPanelDockSheet({
   );
 }
 
-// ── 8. Dock Resize and Restore Controls ───────────────────────────────────────
-
-/**
- * D5-2 — the stage's floating buttons sit BELOW the document tab strip, never
- * on it. `<main>` is their positioned ancestor and the `h-8` strip is its first
- * row, so the `top-3` these wrappers used to carry put a `min-h-11` trigger's
- * lower half over the strip at `z-page`: a press at the New-tab button's own
- * centre landed on the floating button instead, and at 375 and 480 the whole
- * right end of the tab row — the overflow chevron included — was unreachable.
- * 44 px clears the 32 px strip outright. Nothing else occupies that band: the
- * zoom readout is centred at `top-12` and the selection bar is left-anchored at
- * `top-14`, and all three surfaces are suppressed together in Zen and the Hub.
- */
-const STAGE_FLOATING_BUTTON_CLASS = 'absolute right-2 top-11 z-page';
-
-function NarrowPanelDockOpenButton({
-  buttonRef,
-  onClick,
-  open,
-}: {
-  buttonRef: RefObject<HTMLButtonElement>;
-  onClick: () => void;
-  open: boolean;
-}) {
-  return (
-    <div
-      className={
-        open
-          ? `pointer-events-none invisible ${STAGE_FLOATING_BUTTON_CLASS}`
-          : STAGE_FLOATING_BUTTON_CLASS
-      }
-    >
-      <Tooltip content="Open the Adjust panel as a temporary drawer" side="left">
-        <button
-          aria-label="Open Adjust drawer"
-          className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2.5 text-[11px] font-medium text-primary shadow-xl shadow-black/25 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-          data-narrow-panel-sheet-trigger="true"
-          onClick={onClick}
-          ref={buttonRef}
-          type="button"
-        >
-          <PanelsLeftRight
-            aria-hidden="true"
-            className="h-3.5 w-3.5 text-accent"
-          />
-          Adjust
-        </button>
-      </Tooltip>
-    </div>
-  );
-}
+// ── 8. Dock Resize Control ───────────────────────────────────────────────────
 
 function PanelDockResizeHandle({
   onWidthChange,
@@ -2624,25 +2559,6 @@ function PanelDockResizeHandle({
         />
       </div>
     </Tooltip>
-  );
-}
-
-function PanelDockRestoreButton({ onClick }: { onClick: () => void }) {
-  const experienceMode = useEditorStore((state) => state.experienceMode);
-
-  return (
-    <div className={STAGE_FLOATING_BUTTON_CLASS}>
-      <Tooltip content={panelDockRestoreTooltip(experienceMode)} side="left">
-        <IconButton
-          className="border-border bg-panel shadow-xl shadow-black/20 backdrop-blur-sm"
-          label={panelDockRestoreLabel()}
-          onClick={onClick}
-          size="sm"
-        >
-          <PanelsLeftRight aria-hidden="true" className="h-3.5 w-3.5" />
-        </IconButton>
-      </Tooltip>
-    </div>
   );
 }
 

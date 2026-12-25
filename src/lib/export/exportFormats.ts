@@ -33,6 +33,14 @@ export function sourcePhotoExportFormat(document: Pick<Document, 'layers'>): Exp
   return null;
 }
 
+/** What the export of this photo starts from: its own format, or PNG where a cutout would lose its transparency. */
+export function offeredExportFormat(document: Pick<Document, 'layers'>): ExportFormat {
+  const format = sourcePhotoExportFormat(document) ?? 'png';
+  if (format !== 'jpeg' && format !== 'bmp') return format;
+  return document.layers.some((layer) => layer.visible && (layer.blendMode === 'erase'
+    || layer.effects.some((effect) => effect.enabled && effect.type === 'color-fill' && effect.params.transparent === true))) ? 'png' : format;
+}
+
 export interface PixelBuffer {
   width: number;
   height: number;

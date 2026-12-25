@@ -1,6 +1,6 @@
 import { releaseAskDocumentForPaging } from '@/lib/shell/askDocumentPaging';
 import type { Compositor } from '@/engine/Compositor';
-import { estimateLayerEffectCacheBytes, estimateDocumentSessionBytes, type DocumentTabSession } from '@/lib/document/documentTabs';
+import { estimateLayerEffectCacheBytes, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import { estimateRetainedMemory, type HistoryState } from '@/state/history';
@@ -130,6 +130,50 @@ async function requireHeldHistoryFits(renderer: Compositor, leavingId: string): 
   if (!heldHistoryFits(renderer)) throw new DocumentPagingStorageError(null);
 }
 
+/** Everything a document holds in the renderer: its layers, and the copies its History keeps. */
+function heldResourceIds(renderer: Compositor, document: Document): string[] {
+  return [...new Set([...document.layers.filter(layer => layer.type === 'raster' || layer.hasMask).map(layer => layer.id), ...renderer.resources.residentLayerResourceIds(document.id),
+    // Copies still stored because they did not load last time: forgetting them here would mean never trying again.
+    ...(renderer.resources.documentResourceIds(document.id) ?? []).filter(id => renderer.resources.isLayerResourcePaged(id))])];
+}
+
+/** The two photos of Two Up may both stay loaded while they fit; larger ones go through the page store at every switch. */
+export function photosFitTogether(first: DocumentTabSession, second: DocumentTabSession): boolean {
+  return [first, second].reduce((bytes, tab) => bytes + (tab.session ? estimateDocumentSessionBytes(tab.session) : 0), 0) <= MAX_DOCUMENT_TABS_SESSION_BYTES;
+}
+
+/**
+ * Leaves the photo being left loaded, so Two Up can come back to it at once. What it owns is written down first: the
+ * next photo's own page-out takes every resource that no other document is known to own.
+ */
+export function keepLeftDocumentLoaded(renderer: Compositor, document: Document): void {
+  renderer.prepareForDocumentPaging?.(document.id, document.layers.map(layer => layer.id));
+  const ids = heldResourceIds(renderer, document);
+  renderer.resources.rememberDocumentResourceIds(document.id, ids);
+  renderer.releaseDocumentPagingResources?.(document.id, ids, true);
+}
+
+/** Loads a photo that is not the open one, ahead of the switch to it. */
+export async function loadDocumentAhead(renderer: Compositor, document: Document): Promise<void> {
+  if (!renderer.resources.documentResourceIds(document.id)) renderer.resources.rememberDocumentResourceIds(document.id, document.layers.map(layer => layer.id));
+  await hydrateDocumentResources(renderer, document);
+}
+
+/**
+ * Pages out every photo but the open one, History steps included. One that cannot be written stays loaded and is tried
+ * again at the next visit. The caller owns the resource visit.
+ */
+export async function pageOtherDocuments(renderer: Compositor, tabs: readonly DocumentTabSession[], keepId?: string): Promise<void> {
+  for (const { session } of tabs) {
+    const document = session?.document;
+    if (!document || document.id === keepId || useEditorStore.getState().document?.id === document.id) continue;
+    try {
+      await spillHistorySteps(renderer, document.id, session.history);
+      await pageInactiveDocument(renderer, document);
+    } catch { /* Failed scratch writes retain their textures; the next resource visit retries them. */ }
+  }
+}
+
 /** Only the fenced document transition may page the still-published source. */
 export async function pageTransitionDocument(renderer: Compositor, document: Document, history: HistoryState, ownsTransition: () => boolean): Promise<void> {
   try {
@@ -140,9 +184,7 @@ export async function pageTransitionDocument(renderer: Compositor, document: Doc
     // Await every tile write before releasing source textures. Commands and cursor stay owned by the session.
     await spillHistorySteps(renderer, document.id, history);
     await requireHeldHistoryFits(renderer, document.id);
-    const ids = [...new Set([...document.layers.filter(layer => layer.type === 'raster' || layer.hasMask).map(layer => layer.id), ...renderer.resources.residentLayerResourceIds(document.id),
-      // Copies still stored because they did not load last time: forgetting them here would mean never trying again.
-      ...(renderer.resources.documentResourceIds(document.id) ?? []).filter(id => renderer.resources.isLayerResourcePaged(id))])];
+    const ids = heldResourceIds(renderer, document);
     renderer.prepareForDocumentPaging?.(document.id, ids);
     renderer.resources.rememberDocumentResourceIds(document.id, ids);
     for (const id of ids) {
@@ -192,8 +234,8 @@ export async function captureDocumentTabPreview(renderer: Compositor, document: 
   const cached = previews.get(document);
   if (cached) return cached;
   const sample = typeof renderer.captureCompositeSampleAsync === 'function'
-    ? await renderer.captureCompositeSampleAsync(document, 1024, undefined, stillCurrent)
-    : renderer.captureCompositeSample(document, 1024);
+    ? await renderer.captureCompositeSampleAsync(document, 1024, undefined, stillCurrent, true)
+    : renderer.captureCompositeSample(document, 1024, true);
   if (!sample) throw new Error('The tab preview was not read.');
   const preview = await encodePreviewPng(sample);
   previews.set(document, preview);

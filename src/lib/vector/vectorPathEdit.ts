@@ -76,10 +76,11 @@ export function withAnchor(
   if (!shape || !subpath || !subpath.anchors[ref.anchorIndex]) return content;
 
   const anchors = subpath.anchors.map((anchor, index) => (index === ref.anchorIndex ? next : anchor));
-  return replaceSubpath(content, ref, { ...subpath, anchors });
+  return withSubpath(content, ref, { ...subpath, anchors });
 }
 
-function replaceSubpath(
+/** Replaces one subpath, rebuilding only what holds it. */
+export function withSubpath(
   content: VectorContent,
   ref: VectorAnchorRef,
   next: VectorSubpath,
@@ -123,12 +124,22 @@ export function moveVectorAnchor(
   });
 }
 
+/** Whether both handles lie on one line through the anchor, within about half a degree. A handle on the anchor has no direction to disagree. */
+function handlesLineUp(anchor: VectorAnchor, a: Point, b: Point | null | undefined): boolean {
+  if (!b) return true;
+  const ax = a.x - anchor.x, ay = a.y - anchor.y, bx = b.x - anchor.x, by = b.y - anchor.y;
+  const lengths = Math.hypot(ax, ay) * Math.hypot(bx, by);
+  return lengths < 1e-6 || (ax * bx + ay * by < 0 && Math.abs(ax * by - ay * bx) <= lengths * 0.01);
+}
+
 /**
  * Moves one handle.
  *
  * Without `breakTangent` the opposite handle mirrors through the anchor, keeping the curve smooth —
  * the default every bezier editor uses. With it, only the dragged handle moves, which is how you
  * make a corner that still has curvature on each side.
+ *
+ * A point whose handles were already broken apart stays broken: straightening it again would undo a corner the person made.
  *
  * The mirror preserves the opposite handle's own LENGTH rather than making it symmetric: shortening
  * one side of a smooth point should not silently rescale the other. Only the direction is mirrored.
@@ -149,7 +160,7 @@ export function moveVectorHandle(
   if (breakTangent) return withAnchor(content, ref, next);
 
   const other = anchor[opposite];
-  if (!other) return withAnchor(content, ref, next);
+  if (!other || !handlesLineUp(anchor, other, anchor[kind])) return withAnchor(content, ref, next);
 
   const dx = to.x - anchor.x;
   const dy = to.y - anchor.y;
@@ -185,7 +196,7 @@ export function deleteVectorAnchor(content: VectorContent, ref: VectorAnchorRef)
   if (subpath.anchors.length <= minimum) return null;
 
   const anchors = subpath.anchors.filter((_, index) => index !== ref.anchorIndex);
-  return replaceSubpath(content, ref, { ...subpath, anchors });
+  return withSubpath(content, ref, { ...subpath, anchors });
 }
 
 /**

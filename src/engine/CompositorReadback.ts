@@ -391,7 +391,7 @@ export class CompositorReadback {
    * PBO submission that samples it.
    */
   async readSampleTextureSrgbAsync(
-    resolveSource: () => Readonly<{ texture: Texture; linearDownsample: boolean }> | null,
+    resolveSource: () => Readonly<{ texture: Texture; linearDownsample: boolean; release?: () => void }> | null,
     width: number,
     height: number,
     signal?: AbortSignal,
@@ -400,15 +400,12 @@ export class CompositorReadback {
     if (!readback || this.disposed || signal?.aborted) return null;
     const source = resolveSource();
     if (!source) return null;
-    return readback.readTextureSrgbAsync(
-      this.asyncReadbackPorts(),
-      source.texture,
-      width,
-      height,
-      false,
-      signal,
-      source.linearDownsample,
-    );
+    // The read is submitted before this call returns, so a texture made for it can go at once.
+    try {
+      return readback.readTextureSrgbAsync(this.asyncReadbackPorts(), source.texture, width, height, false, signal, source.linearDownsample);
+    } finally {
+      source.release?.();
+    }
   }
 
   /**

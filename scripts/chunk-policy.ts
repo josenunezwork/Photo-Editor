@@ -118,6 +118,15 @@ export const WORK_RECOVERY_SOURCE_PATHS = Object.freeze([
  * `import()`. The search words have their own chunk because Ask reads them and must not load the palette for them.
  */
 export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
+  'menu-rare-badges': [
+    'src/lib/badge/badgeColors.ts',
+    'src/lib/badge/badgeDesigns.ts',
+    'src/lib/badge/badgeWords.ts',
+    'src/lib/badge/calmCorner.ts',
+    'src/ui/badges/BadgePanel.tsx',
+    'src/ui/badges/makeBadge.ts',
+  ],
+  'menu-rare-words-in-shape': ['src/state/textInShape.ts'],
   'menu-rare-command-words': [
     'src/lib/command/commandAliases.ts',
     'src/lib/command/commandPalette.ts',
@@ -127,9 +136,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-palette': [
     'src/lib/command/commandPaletteRequestProbe.ts',
     'src/lib/command/commandPaletteSearch.ts',
+    'src/lib/command/searchWishes.ts',
+    'src/lib/command/searchWords.ts',
     'src/lib/shell/favoriteCommands.ts',
     'src/ui/layout/CommandPalette.tsx',
+    'src/ui/icons/glyphs/commandGlyphs.ts',
     'src/ui/layout/commandPaletteAgentOffer.ts',
+    'src/ui/layout/commandPaletteGlyph.ts',
     'src/ui/layout/commandPaletteNavigation.ts',
   ],
   // What only the planner's tool catalogue reads.
@@ -189,7 +202,27 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/layeredExportReportReference.ts',
     'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
+  // The top bar holds the seat; the picture in it arrives after the photo.
+  'menu-rare-paste-adjustments': [
+    'src/lib/effect/copiedAdjustments.ts',
+    'src/ui/canvas/photoVersionPictures.ts',
+    'src/ui/dialogs/PasteAdjustmentsDialog.tsx',
+    'src/ui/dialogs/pasteAdjustments.ts',
+    'src/ui/dialogs/pasteAdjustmentsCopy.ts',
+  ],
+  'menu-rare-drag-out': [
+    'src/ui/canvas/hooks/dragOutFile.ts',
+    'src/ui/layout/PhotoDragOut.tsx',
+    'src/ui/layout/photoDragOutCopy.ts',
+  ],
   'menu-rare-openraster': ['src/lib/project/openRaster.ts'],
+  'menu-rare-svg': [
+    'src/lib/image/svgPicture.ts',
+    'src/lib/vector/svgPathData.ts',
+    'src/lib/vector/svgShapes.ts',
+    'src/ui/canvas/hooks/openSvg.ts',
+  ],
+  'menu-rare-svg-export': ['src/lib/project/svgCopy.ts', 'src/lib/project/svgExport.ts', 'src/ui/canvas/hooks/svgLayeredFile.ts'],
   // Opens what fits of a document that is too large to open whole.
   'menu-rare-oversized-open': [
     'src/lib/project/oversizedArchive.ts',
@@ -208,9 +241,23 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/savedSelectionReturn.ts',
   ],
   'menu-rare-shortcuts': ['src/ui/dialogs/ShortcutsDialog.tsx'],
+  'menu-rare-photo-layout': [
+    'src/lib/layer/photoLayouts.ts',
+    'src/ui/dialogs/PhotoLayoutDialog.tsx',
+    'src/ui/dialogs/photoLayoutCopy.ts',
+  ],
   'menu-rare-match-color': [
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
     'src/ui/canvas/pixelOps/matchColorRun.ts',
+  ],
+  'menu-rare-find-specks': [
+    'src/lib/specks/speckAmount.ts',
+    'src/lib/specks/speckPatches.ts',
+    'src/ui/canvas/find-specks-lazy/FindSpecks.tsx',
+    'src/ui/canvas/find-specks-lazy/commitCleanedSpecks.ts',
+    'src/ui/canvas/find-specks-lazy/findSpecksCopy.ts',
+    'src/ui/canvas/find-specks-lazy/speckRings.ts',
+    'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
 } as const);
@@ -225,11 +272,19 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/ui/automation/shared/EditorCommandRegistry.tsx',
 ] as const;
 
+/** Mend Cut-Out works on what the subject finder found, so it is stored with it and not in every install. */
+const CUTOUT_MEND_SOURCE_PATHS = [
+  'src/tools/paint/cutoutMend.ts',
+  'src/ui/canvas/segmentation-lazy/CutoutMendPanel.tsx',
+  'src/ui/canvas/segmentation-lazy/cutoutMendCopy.ts',
+] as const;
+
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
 export const AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS = Object.freeze([
   ...AUTOMATION_RUNTIME_SOURCE_PATHS.map((path) => ({ chunk: 'AutomationRoot', match: 'exact' as const, path })),
   ...WORK_RECOVERY_SOURCE_PATHS.map((path) => ({ chunk: 'work-recovery', match: 'exact' as const, path })),
   ...START_UP_SHARED_SOURCE_PATHS.map((path) => ({ chunk: 'start-up-shared', match: 'exact' as const, path })),
+  ...CUTOUT_MEND_SOURCE_PATHS.map((path) => ({ chunk: 'local-segmentation', match: 'exact' as const, path })),
   ...Object.entries(BACKGROUND_FEATURE_SOURCE_PATHS).flatMap(([chunk, paths]) =>
     paths.map((path) => ({ chunk, match: 'exact' as const, path }))),
 ]);
@@ -252,6 +307,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/CompositorReadback.ts',
   'src/engine/LayerStyleRenderer.ts',
   'src/engine/ResourceManager.ts',
+  'src/engine/backdropKeys.ts',
   'src/engine/compositeDirtyRegion.ts',
   'src/engine/gl/context.ts',
   'src/engine/gl/fboPool.ts',
@@ -286,7 +342,10 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/displayPyramid.ts',
   'src/engine/gl/draftDownsample.ts',
   'src/engine/gl/separableResample.ts',
+  'src/engine/layerRim.ts',
+  'src/engine/liquifyGridUpload.ts',
   'src/engine/placedLayerCopies.ts',
+  'src/engine/rimPainter.ts',
   'src/engine/shaders/ops/edgeSafeDetail.ts',
   'src/lib/layer/placedCopySize.ts',
 ] as const);
@@ -414,6 +473,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/layer/layerTransform.ts',
   'src/lib/layer/layerUngroup.ts',
   'src/lib/layer/layerWorkflowFilters.ts',
+  'src/lib/layer/photoFrame.ts',
   'src/lib/library/imageCollectionSchema.ts',
   'src/lib/library/imageCollectionTransactions.ts',
   'src/lib/library/libraryDb.ts',
@@ -472,8 +532,10 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/focusLayer.ts',
   'src/lib/shell/guides.ts',
   'src/lib/shell/healReadout.ts',
+  'src/lib/shell/heldToolKey.ts',
   'src/lib/shell/keymap.ts',
   'src/lib/shell/panelDock.ts',
+  'src/lib/shell/photoKeyboard.ts',
   'src/lib/shell/projectHub.ts',
   'src/lib/shell/adjustPanelState.ts',
   'src/lib/shell/savedColors.ts',
@@ -516,9 +578,14 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/effectDraft.ts',
   'src/state/effectStateHelpers.ts',
   'src/state/history.ts',
+  'src/state/graphicsMemoryNotice.ts',
   'src/state/layerOpacityDraft.ts',
+  'src/state/layerSelectionCapture.ts',
   'src/state/layerStateHelpers.ts',
   'src/state/libraryStore.ts',
+  'src/state/memoryLimitNotice.ts',
+  'src/state/memoryRefusalNotices.ts',
+  'src/state/parkedTabCommands.ts',
   'src/state/savedSelectionHistory.ts',
   'src/state/selectionMemoryBilling.ts',
   'src/state/slices/annotationSlice.ts',
@@ -533,12 +600,15 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/layerStyleSelectionSlice.ts',
   'src/state/slices/layerStyleSlice.ts',
   'src/state/slices/layerThumbnailSlice.ts',
+  'src/state/slices/photoFrameSlice.ts',
   'src/state/slices/presetSlices.ts',
   'src/state/slices/quickMaskSlice.ts',
   'src/state/slices/recentFilesSlice.ts',
   'src/state/slices/selectionSlices.ts',
   'src/state/slices/viewportSlice.ts',
   'src/state/slices/workspaceSlice.ts',
+  'src/state/sourceLayerPixels.ts',
+  'src/state/textLayerInk.ts',
   'src/state/textSourceHistory.ts',
   'src/state/textStateHelpers.ts',
   'src/tools/paint/brush.ts',
@@ -558,6 +628,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/ui/primitives/Dialog.tsx',
   'src/ui/primitives/IconButton.tsx',
   'src/ui/primitives/Tooltip.tsx',
+  'src/ui/primitives/dialogChoiceEnter.ts',
   'src/ui/primitives/dialogLayout.tsx',
   'src/ui/primitives/draftInput.ts',
   'src/ui/primitives/dropdownMeta.ts',
@@ -1070,6 +1141,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportMoreOptions.ts',
   'src/lib/export/exportFlowSettings.ts',
   'src/ui/dialogs/ExportDialog.tsx',
+  'src/ui/dialogs/ExportMetadataSection.tsx',
+  'src/ui/dialogs/exportScopeFallback.ts',
   'src/ui/dialogs/ExportPreviewToolbar.tsx',
   'src/ui/dialogs/ExportPreviewViewport.tsx',
   'src/ui/dialogs/ExportQuickPresetChips.tsx',
@@ -1078,7 +1151,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/useExportPreviewEncodes.ts',
   'src/ui/dialogs/ExportPreviewDivider.tsx',
   'src/ui/dialogs/exportPreviewState.ts',
-  'src/ui/dialogs/useExportFormatSizes.ts',
+  'src/ui/dialogs/useExportChoiceSizes.ts',
+  'src/ui/dialogs/exportChoiceFile.ts',
   'src/ui/dialogs/useExportPreviewDetail.ts',
   'src/ui/dialogs/useExportDeliveryReceipt.ts',
   'src/ui/dialogs/exportDeliveryReceiptModel.ts',

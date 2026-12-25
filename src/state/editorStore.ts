@@ -1,8 +1,5 @@
-import { maskCompositeGeometry } from '@/lib/layer/maskProperties';
 import { persistRecentColors } from '@/lib/recent/recentColors';
-import type { SelectionSourceChannel } from '@/lib/selection/maskSelection';
-import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
-import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
+import { getSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { createGroupFoldHistory } from './groupFoldHistory';
@@ -34,7 +31,7 @@ import {
   recordedSelectionPayloadV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
-import { createWorkspaceSlice, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
+import { createWorkspaceSlice, type MaskGrays, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
@@ -66,6 +63,7 @@ import {
   type MaskPropertiesDraftToken,
 } from './slices/layerMaskSlice';
 import { createLayerStackSlice, type LayerStackSlice } from './slices/layerStackSlice';
+import { createPhotoFrameSlice, type PhotoFrameSlice } from './slices/photoFrameSlice';
 import type { LayerResourceBridge } from './layerResourceBridge';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
 import { createViewportSlice, fitViewport, fitViewportForDocument, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
@@ -106,14 +104,13 @@ import {
   MIN_TEXT_LETTER_SPACING,
   MIN_TEXT_LINE_HEIGHT,
   TEXT_BOX_FIT_LABELS,
-  TEXT_CENTER_LABELS,
   TEXT_FIT_LABELS,
-  TEXT_SELECTION_LABELS,
   clampFiniteNumber,
   normalizeTextUpdate,
   textLayerRequest,
   type TextFitTarget,
 } from './textStateHelpers';
+import { centerTextLayerOnCanvas, selectTextLayerInk } from './textLayerInk';
 import { planUniformTextScale } from './textUniformScale';
 import {
   committedRevisionAfterPreview,
@@ -142,8 +139,10 @@ import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/
 import { createAdjustmentNode, createNewAdjustmentNode, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
-import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
+import type { EssentialPanelDockPanelId, PanelColumnId, PanelDockPanelId } from '@/lib/shell/panelDock';
 import { mergeEditorStoreSlices, type EditorStoreCore } from './editorStoreSlices';
+import { createParkedTabCommands, type ParkedTabCommands } from './parkedTabCommands';
+import { noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
 import type { Homography } from '@/lib/homography';
@@ -170,7 +169,8 @@ import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplaceme
 import { canReplaceBackground, planNewBackground, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
-import { drawnOnPhoto, growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
+import type { ShapeWithWords } from '@/model/shapeWithWords';
+import { growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
@@ -184,11 +184,11 @@ import {
   type VectorShapeKind,
   type VectorStroke,
 } from '@/model/VectorContent';
-import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
+import { fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
-import { documentSelectionToSource, layerDocumentCorners, layerRotationCenter, sourceSelectionToDocument, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { documentSelectionToSource, layerDocumentCorners, layerRotationCenter, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
   croppedLayerRefusal,
@@ -220,6 +220,7 @@ import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry'
 
 import {
   clearHistory as clearHistoryState,
+  detachOldestSteps,
   createHistoryState,
   detachHistory,
   disposeHistoryCommands,
@@ -239,8 +240,12 @@ import {
   type HistoryTrimSignal,
 } from './history';
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
-import { graphicsMemoryNotice } from './graphicsMemoryNotice';
+import { historyStepTaken, isMemoryRefusal, type HistoryRoom } from './memoryLimitNotice';
+import { pixelFailureReason } from './graphicsMemoryNotice';
+import { createMemoryRefusalNotices } from './memoryRefusalNotices';
 import { createLayerCropReplay } from './layerCropReplay';
+import { createLayerSelectionCapture } from './layerSelectionCapture';
+import { createSourceLayerPixels } from './sourceLayerPixels';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
 import { decideGestureUndoTarget, gestureUndoDocuments } from './gestureUndoTarget';
@@ -570,6 +575,8 @@ export interface DocumentMutationOptions {
   readonly recipeMintWitness?: HistoryRecipeMintWitnessV1;
   /** Trusted local origin for the one mask this command creates from an area. */
   readonly maskOrigin?: MaskOrigin;
+  /** Exact layer selection published with the completed document and restored by Redo. */
+  readonly selectedLayerIdsAfter?: readonly string[];
 }
 
 /**
@@ -587,8 +594,6 @@ export interface CompletedDocumentResourceCommandOptions extends DocumentMutatio
   readonly disposeRetainedSnapshots?: () => void;
   /** Compatibility alias for a retained-command retirement hook. */
   readonly onRetire?: () => void;
-  /** Exact layer selection published with the completed document and restored by Redo. */
-  readonly selectedLayerIdsAfter?: readonly string[];
   /**
    * Checked restoration for this exact active History command, independently
    * of its initial isolation grant. Compensation restores and verifies the
@@ -741,6 +746,8 @@ export const HISTORY_MEMORY_EVICTION_WARNING_MESSAGE =
 export interface DocumentByteAdmissionWarning {
   id: number;
   message: string;
+  /** The History steps the notice offers to clear. */
+  room?: HistoryRoom | null;
 }
 
 class CleanupAggregateError extends Error {
@@ -804,7 +811,7 @@ const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract alpha from selection',
 };
 
-export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -822,6 +829,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   appearance: AppearanceState;
   experienceMode: ExperienceMode;
   maskForegroundWhite: boolean;
+  maskGrays: MaskGrays;
   foregroundColor: string;
   backgroundColor: string;
   recentColors: string[];
@@ -832,6 +840,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   textFontSizeAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
+  panelOrder: readonly PanelColumnId[];
+  hiddenPanels: readonly PanelColumnId[];
   panelDockFocusRequest: PanelDockFocusRequest | null;
   panelDockFocusGeneration: number;
   panelWidth: number;
@@ -902,6 +912,10 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   acknowledgePanelDockFocus: (generation: number) => void;
   setPanelWidth: (width: number) => void;
   togglePanel: (panel: PanelId) => void;
+  movePanel: WorkspaceSliceActions['movePanel'];
+  hidePanel: WorkspaceSliceActions['hidePanel'];
+  showPanel: WorkspaceSliceActions['showPanel'];
+  resetPanels: WorkspaceSliceActions['resetPanels'];
   toggleRulers: () => void;
   toggleGuides: () => void;
   toggleAnnotations: () => void;
@@ -1064,6 +1078,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
    */
   jumpToHistory: (entryIndex: number, whenLoaded?: () => void) => 'ran' | 'loading';
   clearHistory: () => void;
+  /** Gives up the steps a refused edit offered to clear, as far as History still holds them. Answers how many went. */
+  clearHistoryRoom: (room: HistoryRoom) => number;
   dismissHistoryMemoryWarning: () => void;
   dismissDocumentByteAdmissionWarning: () => void;
   flipLayer: (layerId: string | undefined, axis: LayerFlipAxis) => void;
@@ -1152,6 +1168,11 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   ) => void;
   /** False when the path was not added: the person has been told why, and the caller still holds the path. */
   addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => boolean;
+  /**
+   * Puts a group with its live shape and text on top of everything as one History step, and selects `selectedLayerId`.
+   * Null when there was no room. `cancelTextLayerCreation` takes the step back while nothing came after it.
+   */
+  addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string) => Command | null;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -1662,7 +1683,6 @@ interface SavedSelectionMetadataPublication {
 
 export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const savedSelectionHistory = createSavedSelectionHistory();
-  let pendingLayerSelection: AbortController | null = null;
   const cleanHistory = createDocumentCleanHistory();
   const groupFolds = createGroupFoldHistory();
   const layerVisibility = createLayerVisibilityHistory();
@@ -2028,9 +2048,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     phase: 'running' | 'quarantined' | 'recovering';
     quarantine: StudioPublicationTransitionQuarantine | null;
   } | null = null;
-  const createHistoryThumbnailCache = (): HistoryThumbnailCache => new HistoryThumbnailCache(() => {
+  const createHistoryThumbnailCache = (history?: HistoryState): HistoryThumbnailCache => new HistoryThumbnailCache(() => {
     set((state) => ({ historyThumbnailVersion: state.historyThumbnailVersion + 1 }));
-  });
+  }, history);
+  /** The cache for the next photo in front; the pictures of the one leaving wait with its history. */
+  const nextHistoryThumbnailCache = (history?: HistoryState): HistoryThumbnailCache => {
+    const { historyThumbnailCache: leaving, history: left } = get();
+    leaving.keepFor(left);
+    leaving.clear();
+    return createHistoryThumbnailCache(history);
+  };
   let historyThumbnailTargetGeneration = 0;
   const historyThumbnailTarget = (
     document: Document | null,
@@ -2419,8 +2446,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         transition.rollbackSavedSelectionEntries, savedSelectionRetentionSources(), undefined, false) : null;
     if (restoreMetadata && !savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.capacity);
     documentReplacementEpoch += 1;
-    get().historyThumbnailCache.clear();
-    const historyThumbnailCache = createHistoryThumbnailCache();
+    const historyThumbnailCache = nextHistoryThumbnailCache(session.history);
     const document = documentWithActiveLayerInvariant(session.document);
     const normalizedLayerState = document
       ? setDocumentForLayerMutation(document, session, session.selectedLayerIds)
@@ -2543,41 +2569,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
     }
   };
-  const renderTextLayerPixels = (layer: Layer): void => {
-    if (!layer.text) {
-      return;
-    }
-
-    const sourceSize = layerSourceSize(layer);
-    const bridge = get().resourceBridge;
-    if (!bridge) return;
-    const pixels = renderTextToPixels(layer.text, sourceSize.w, sourceSize.h);
-    if (bridge.replaceLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
-    if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
-    throw new TextureRefusedError('Text pixels could not be installed atomically.');
-  };
-  // Authored vector sources can predate the current rasterizer/backend. History
-  // retains native sources; only new content is rasterized through this helper.
-  const renderVectorLayerPixels = (layer: Layer): void => {
-    if (!layer.vector) {
-      return;
-    }
-
-    const bridge = get().resourceBridge;
-
-    if (!bridge) {
-      return;
-    }
-
-    const sourceSize = layerSourceSize(layer);
-    const rendered = drawnOnPhoto(renderVectorToPixels, layer)(layer.vector, sourceSize.w, sourceSize.h);
-    const pixels = new Uint8Array(rendered.buffer, rendered.byteOffset, rendered.byteLength);
-    // Vector rasterization supplies straight sRGB bytes. Checked installation
-    // converts them into source storage before replacing the live, masked layer.
-    if (bridge.replaceLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
-    if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
-    throw new TextureRefusedError('Vector pixels could not be installed atomically.');
-  };
+  // Both throw when the graphics card has no room, and the layer keeps the pixels it had.
+  const { renderTextLayerPixels, renderVectorLayerPixels } = createSourceLayerPixels(() => get().resourceBridge);
 
   // Applies decideGestureUndoTarget to a command's options. Call after settling any pending raster
   // commit. Returns `options` itself when nothing changes, so a second resolve is a no-op.
@@ -2713,7 +2706,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   // documentTabs byte policy whether the pure after-model still fits before any resource-bridge
   // call or history entry exists. A refusal is never a silent early-return — it publishes a
   // one-time warning on the HistoryMemoryWarning toast channel and reports `false` to the caller.
-  let nextDocumentByteAdmissionWarningId = 0;
+  const { historyStepError, tellGraphicsMemoryRefusal, tellHistoryStepRefusal, tellOverLimit, tellRefusedEdit } = createMemoryRefusalNotices(get, set);
   const admitDocumentGrowthOrWarn = (beforeDocument: Document, afterDocument: Document): boolean => {
     const verdict = admitDocumentByteGrowth({
       beforeDocument,
@@ -2726,13 +2719,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return true;
     }
 
-    nextDocumentByteAdmissionWarningId += 1;
-    set({
-      documentByteAdmissionWarning: {
-        id: nextDocumentByteAdmissionWarningId,
-        message: verdict.refusal.message,
-      },
-    });
+    tellOverLimit(verdict.refusal, get().history, beforeDocument);
     return false;
   };
 
@@ -2784,8 +2771,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       additionalCommandHistoryBytes: expectedHistoryBytes - existingHistoryBytes,
     });
     if (verdict.admitted) return true;
-    nextDocumentByteAdmissionWarningId += 1;
-    set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: verdict.refusal.message } });
+    tellOverLimit(verdict.refusal, state.history, state.document);
     return false;
   };
 
@@ -3021,9 +3007,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const runQueuedHistorySteps = (steps: readonly QueuedHistoryStep[]): void => {
     for (let index = 0; index < steps.length; index += 1) {
       const step = steps[index]!;
-      if (step === 'undo') get().undo();
-      else if (step === 'redo') get().redo();
-      else {
+      if (step === 'undo' || step === 'redo') {
+        if (!historyStepTaken(() => { get()[step](); })) {
+          reportDroppedJumps(steps.slice(index + 1));
+          return;
+        }
+      } else {
         let outcome: 'ran' | 'loading' | 'threw' = 'threw';
         try {
           // Still waiting on a load of its own: that wait now owes the caller its call.
@@ -3190,13 +3179,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     do: () => setDocumentFromCommand(afterEndpoint.resolve()),
     undo: () => setDocumentFromCommand(resolveBefore()),
   });
-
-  /** True when `error` was a full graphics card, which the person then reads about. */
-  const tellGraphicsMemoryRefusal = (error: unknown, during: 'edit' | 'undo' | 'redo'): boolean => {
-    const historyMemoryWarning = graphicsMemoryNotice(error, during);
-    if (historyMemoryWarning) set({ historyMemoryWarning });
-    return historyMemoryWarning !== null;
-  };
 
   const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
     assertHistoryTransactionIdle();
@@ -4054,8 +4036,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || source.resourceBridge.installLayerPixelsChecked !== bridgeMethods.install || source.resourceBridge.captureLayerResourceSnapshot !== bridgeMethods.capture
         || source.resourceBridge.restoreLayerResourceSnapshotChecked !== bridgeMethods.restoreSnapshot || source.resourceBridge.maxTextureSize !== bridgeMethods.maxTextureSize))) return false;
     if (plan.kind === 'refused') {
-      nextDocumentByteAdmissionWarningId += 1;
-      set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: TEXT_SOURCE_MEASUREMENT_REFUSAL } });
+      tellRefusedEdit(TEXT_SOURCE_MEASUREMENT_REFUSAL);
       return false;
     }
     const after = plan.kind === 'grow'
@@ -4066,8 +4047,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       || !source.resourceBridge.restoreLayerResourceSnapshotChecked || !source.resourceBridge.installLayerPixelsChecked
       || !Number.isSafeInteger(source.resourceBridge.maxTextureSize)
       || plan.layer.sourceSize.w > source.resourceBridge.maxTextureSize! || plan.layer.sourceSize.h > source.resourceBridge.maxTextureSize!)) {
-      nextDocumentByteAdmissionWarningId += 1;
-      set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: TEXT_SOURCE_GROWTH_REFUSAL } });
+      tellRefusedEdit(TEXT_SOURCE_GROWTH_REFUSAL);
       return false;
     }
     const beforeId = createId('text-before');
@@ -4114,8 +4094,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || bridge.captureLayerResourceSnapshot !== methods.capture || bridge.restoreLayerResourceSnapshotChecked !== methods.restoreSnapshot
         || bridge.maxTextureSize !== methods.maxTextureSize))) return true;
     if (!plannedText) {
-      nextDocumentByteAdmissionWarningId += 1;
-      set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: TEXT_SOURCE_MEASUREMENT_REFUSAL } });
+      tellRefusedEdit(TEXT_SOURCE_MEASUREMENT_REFUSAL);
       return true;
     }
     runTextDocumentCommand(label, layer.id, current => updateLayer(current, layer.id,
@@ -4175,11 +4154,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, whole.parentId);
     // A layer as large as its shape; a shadow lives on its blur, so it has the photo's area.
     const layer = placement ? { ...whole, vector: content } : planNewShapeLayer(whole, content, get().resourceBridge?.maxTextureSize ?? Infinity);
-    if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
+    // A layer placed under another belongs to it, so that one stays chosen and the next step works on it.
+    const insert = (document: Document) => placement
+      ? { ...insertLayer(document, layer, index), activeLayerId: placement.below.id } : insertLayer(document, layer, index);
+    if (!admitDocumentGrowthOrWarn(before, insert(before))) return false;
 
     runDocumentCommand(
       label,
-      (document) => insertLayer(document, layer, index),
+      insert,
       () => {
         const bridge = get().resourceBridge;
 
@@ -4198,7 +4180,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       undefined,
       undefined,
       { consumesFreshCanvas: true },
+      placement && (() => [placement.below.id]),
     );
+    if (placement) return true;
 
     set({
       activeLayerId: layer.id,
@@ -4219,7 +4203,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const added = addAdjustments(before, layer.id, [node]);
-    if (!added.ok) return refuseDocumentEdit(added.message);
+    if (!added.ok) return tellRefusedEdit(added.message);
     const after = added.document;
 
     executeCommand({
@@ -4248,29 +4232,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const histogram = (bridge?.captureSelectionHistogram ?? bridge?.captureHistogram)?.(layer);
 
     if (!histogram || histogram.sampleCount === 0) {
-      // CanvasView already projects this one-shot refused-mutation channel as
-      // an error toast. Auto enhance performed no document or history work.
-      nextDocumentByteAdmissionWarningId += 1;
-      set({
-        documentByteAdmissionWarning: {
-          id: nextDocumentByteAdmissionWarningId,
-          message: autoEnhanceHistogramRefusalMessage(
-            label,
-            layer.type,
-            histogram ? 'empty' : 'unavailable',
-          ),
-        },
-      });
+      // Auto enhance performed no document or history work.
+      const reason = autoEnhanceHistogramRefusalMessage(label, layer.type, histogram ? 'empty' : 'unavailable');
+      tellRefusedEdit(histogram ? reason : pixelFailureReason(reason));
       return;
     }
 
-    appendConfiguredNode(build(histogram), label);
-  };
-
-  /** One-shot refusal toast (CanvasView projects `documentByteAdmissionWarning`) for an edit that changed nothing. */
-  const refuseDocumentEdit = (message: string) => {
-    nextDocumentByteAdmissionWarningId += 1;
-    set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message } });
+    const node = build(histogram);
+    noteMeasuredOnPhoto(node.id, label, node.params);
+    appendConfiguredNode(node, label);
   };
 
   const applyLayerStylePresetDefinition = (preset: LayerStylePreset, options?: DocumentMutationOptions, swap = false) => {
@@ -4278,7 +4248,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const target = activeLayerOf(get().document);
     const refusal = target ? layerStyleTargetRefusal(target) : null;
     if (refusal) {
-      refuseDocumentEdit(refusal);
+      tellRefusedEdit(refusal);
       return;
     }
     const styles = instantiateStylePreset(preset);
@@ -4296,7 +4266,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (!targetId) return;
     const target = findLayerById(get().document?.layers, targetId);
     if (target?.text && target.locked) {
-      refuseDocumentEdit('Unlock the text layer to change its style.'); // textPlacementCopy.unlockToStyle (a UI module)
+      tellRefusedEdit('Unlock the text layer to change its style.'); // textPlacementCopy.unlockToStyle (a UI module)
       return;
     }
     runTextDocumentCommand('Apply ' + preset.label + ' text style', targetId, (document) => {
@@ -4639,85 +4609,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return Object.freeze({ code: 'undone', preimage: preimage && (verifiedUndoPublications.get(result.history)?.preimage ?? preimage) });
   };
 
-  const selectFromLayer = async (
-    channel: SelectionSourceChannel,
-    layerId?: string | null,
-    mode?: SelectionCombineMode,
-    callerSignal?: AbortSignal,
-  ): Promise<LayerSelectionResult> => {
-    if (callerSignal?.aborted) return 'superseded';
-    try { flushPendingRasterCommit(); } catch { return 'unavailable'; }
-    const before = get();
-    const { document, history, resourceBridge: bridge } = before;
-
-    if (!document) {
-      return 'no-document';
-    }
-
-    const layer = layerId == null ? activeLayerOf(document) : findLayerById(document.layers, layerId);
-
-    if (!layer || (channel === 'mask' ? !layer.hasMask : layer.type !== 'raster')) {
-      return 'no-layer';
-    }
-
-    if (!bridge || (channel === 'mask'
-      ? !bridge.readEffectiveMaskPixelsAsync && !bridge.readMaskPixels
-      : !bridge.readLayerSelectionPixelsAsync)) {
-      return 'unavailable';
-    }
-    if (bridge.isDocumentEditActive?.()) return 'superseded';
-
-    pendingLayerSelection?.abort();
-    const controller = new AbortController();
-    pendingLayerSelection = controller;
-    const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
-    const isCurrent = (state: EditorState) => state.document === document && state.history === history
-      && state.resourceBridge === bridge && state.documentReplacementEpoch === before.documentReplacementEpoch
-      && state.hubOpen === before.hubOpen && state.quickMaskActive === before.quickMaskActive
-      && state.effectDraft === before.effectDraft && state.opacityDraft === before.opacityDraft
-      && state.automationDocumentIsolationActive === before.automationDocumentIsolationActive;
-    // A round trip through a different document or bridge also invalidates this capture.
-    const unsubscribe = api.subscribe(state => {
-      if (!isCurrent(state)) controller.abort();
-    });
-
-    try {
-      assertDocumentMutationAllowed();
-      const pixels = channel === 'mask'
-        ? (bridge.readEffectiveMaskPixelsAsync
-          ? await bridge.readEffectiveMaskPixelsAsync(layer, signal)
-          : bridge.readMaskPixels?.(layer))
-        : await bridge.readLayerSelectionPixelsAsync?.(layer, channel === 'alpha', signal);
-      if (signal.aborted) return 'superseded';
-      if (!pixels) return 'unavailable';
-
-      const geometry = channel === 'mask' ? maskCompositeGeometry(layer) : layer;
-      const { offset, rotation, size, sourceSize, quad } = geometry;
-      const prepared = await prepareMaskSelection({
-        pixels, channel, geometry: { offset, rotation, size, sourceSize, quad },
-        width: document.width, height: document.height, current: document.selection, mode,
-      }, signal);
-      if (signal.aborted || !isCurrent(get()) || hasPendingRasterCommit() || bridge.isDocumentEditActive?.()) {
-        return 'superseded';
-      }
-      if (!prepared) return 'unavailable';
-      if (prepared === 'empty') return 'empty';
-
-      const { selection, summary } = prepared;
-      if (selection && summary) attachSelectionBlockSummary(selection, summary);
-      unsubscribe();
-      const label = channel === 'mask' ? 'Mask to selection'
-        : channel === 'luminosity' ? 'Select luminosity'
-          : ALPHA_SELECTION_LABELS[mode ?? 'replace'];
-      get().setSelectionDirect(selection, label);
-      return 'applied';
-    } catch {
-      return signal.aborted ? 'superseded' : 'unavailable';
-    } finally {
-      unsubscribe();
-      if (pendingLayerSelection === controller) pendingLayerSelection = null;
-    }
-  };
+  // Reading a layer's pixels takes a moment: any change to the photo meanwhile drops the result, and a second
+  // request replaces the first.
+  const { selectFromLayer, abortPendingLayerSelection } = createLayerSelectionCapture({
+    get,
+    subscribe: api.subscribe,
+    assertDocumentMutationAllowed,
+    flushPendingRasterCommit,
+    hasPendingRasterCommit,
+    alphaSelectionLabels: ALPHA_SELECTION_LABELS,
+  });
 
   /** One live model preview at a time (mask properties, layer styles, Blend If): no History until its commit. */
   const modelDraft = {
@@ -5525,8 +5426,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       documentReplacementEpoch += 1;
-      get().historyThumbnailCache.clear();
-      const historyThumbnailCache = createHistoryThumbnailCache();
+      const historyThumbnailCache = nextHistoryThumbnailCache();
       publishCanvasPointer(null);
       set((state) => {
         const canFit = installedDocument !== null && hasMeasuredCanvas(state.canvasSize);
@@ -5603,9 +5503,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const undoSelectedLayerIds = undoDocument === before ? beforeSelectedLayerIds : normalizeSelectedLayerIds(undoDocument, beforeSelectedLayerIds);
       const afterSelectedLayerIds = normalizeSelectedLayerIds(
         committedAfter,
-        committedAfter.activeLayerId === before.activeLayerId
-          ? beforeSelectedLayerIds
-          : committedAfter.activeLayerId ? [committedAfter.activeLayerId] : [],
+        options?.selectedLayerIdsAfter
+          ?? (committedAfter.activeLayerId === before.activeLayerId
+            ? beforeSelectedLayerIds
+            : committedAfter.activeLayerId ? [committedAfter.activeLayerId] : []),
       );
       const command: Command = {
         label,
@@ -5933,8 +5834,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       assertDocumentReplacementAllowed();
       documentReplacementEpoch += 1;
       const document = createBlankDocument(width, height);
-      get().historyThumbnailCache.clear();
-      const historyThumbnailCache = createHistoryThumbnailCache();
+      const historyThumbnailCache = nextHistoryThumbnailCache();
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       publishCanvasPointer(null);
@@ -6138,7 +6038,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get().setSelectionDirect(createFullSelection(document.width, document.height), 'Select all');
     },
     selectNone: () => {
-      pendingLayerSelection?.abort();
+      abortPendingLayerSelection();
       get().setSelectionDirect(null, 'Select none');
     },
     invertSelection: () => {
@@ -6216,9 +6116,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           documentReplacementEpochBefore,
           replay?.token,
         );
-      } catch (error) {
+      } catch (thrown) {
+        const error = historyStepError(thrown, documentBefore);
         // Told, so a press ends here. A program that asked still needs to know that nothing was undone.
-        if (tellGraphicsMemoryRefusal(error, 'undo') && request === 'press') return;
+        if (tellHistoryStepRefusal(error, 'undo') && request === 'press') return;
         throw error;
       }
       keepViewAfterReplay(result.command, result.history, documentBefore);
@@ -6344,7 +6245,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
         }
         } catch (error) {
-          cursorFatalError = error;
+          cursorFatalError = historyStepError(error, documentBefore);
         }
         const currentHistory = get().history;
         const expectedCursorHistory = cursorPublicationHistory ?? result.history;
@@ -6361,6 +6262,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           cursorNotificationErrors,
           cursorFatalError,
         );
+      } catch (error) {
+        // Told below, so a press ends here, as it does for Undo.
+        if (request !== 'press' || !isMemoryRefusal(error)) throw error;
+        return;
       } finally {
         const terminalReplayFailure = activeHistoryReplay?.terminalFailure === true
           || resourceReplayQuarantinedCommands.has(result.command);
@@ -6389,7 +6294,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
         } finally {
           activeHistoryTransaction = null;
-          tellGraphicsMemoryRefusal(cursorFatalError, 'redo');
+          tellHistoryStepRefusal(cursorFatalError, 'redo');
         }
         if (historyJumpDepth === 0) {
           try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
@@ -6438,8 +6343,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           return 'loading';
         }
         const before = get().history;
-        get().undo();
-        if (get().history === before) {
+        if (!historyStepTaken(() => { get().undo(); }) || get().history === before) {
           break;
         }
       }
@@ -6458,8 +6362,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           return 'loading';
         }
         const before = get().history;
-        get().redo();
-        if (get().history === before) {
+        if (!historyStepTaken(() => { get().redo(); }) || get().history === before) {
           break;
         }
         remainingRedo -= 1;
@@ -6515,6 +6418,33 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (cleanupError) {
         throw cleanupError;
       }
+      } finally {
+        activeHistoryTransaction = null;
+      }
+    },
+    clearHistoryRoom: ({ lastUndo, lastUndone }) => {
+      assertHistoryTransactionIdle();
+      settleRasterEditsBeforeHistoryMoves();
+      assertDocumentMutationAllowed();
+      const history = get().history;
+      const through = (stack: readonly Command[], last: WeakRef<Command> | null) => {
+        const command = last?.deref();
+        return command ? stack.indexOf(command) + 1 : 0;
+      };
+      const undoSteps = through(history.undoStack, lastUndo);
+      const undoneSteps = through(history.redoStack, lastUndone);
+      if (undoSteps + undoneSteps === 0) return 0;
+      activeHistoryTransaction = historyTransactionSentinel;
+      try {
+        const detached = detachOldestSteps(history, undoSteps, undoneSteps);
+        cleanHistory.carry(history, detached.history);
+        try {
+          set({ history: detached.history });
+        } finally {
+          // Published before its subscribers ran, so the steps are released even when one of them throws.
+          try { disposeCommandsThatRemainDetached(detached.retiredCommands); } catch { publishHistoryCleanupWarning(); }
+        }
+        return undoSteps + undoneSteps;
       } finally {
         activeHistoryTransaction = null;
       }
@@ -7041,7 +6971,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const node = createNewAdjustmentNode(type);
       const label = opDisplayLabel(type);
       const added = addAdjustments(before, layer.id, [node]);
-      if (!added.ok) return refuseDocumentEdit(added.message);
+      if (!added.ok) return tellRefusedEdit(added.message);
       const after = added.document;
       const command: Command = {
         icon: 'adjustment',
@@ -7065,7 +6995,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (review && (before !== review.source || layer.type !== 'raster' || layer.locked
         || hasPendingRasterCommit() || !Number.isFinite(review.opacity) || review.opacity <= 0 || review.opacity > 1)) return false;
       const draft = buildLutEffect(before, layer.id, asset, review?.opacity);
-      if (!draft.ok) { refuseDocumentEdit(draft.message); return false; }
+      if (!draft.ok) { tellRefusedEdit(draft.message); return false; }
       const { node, addedAsset } = draft;
       const after = review ? { ...draft.after, revision: before.revision + 1 } : draft.after;
       executeCommand({
@@ -7097,7 +7027,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (nodes.length === 0) return;
 
       const added = addAdjustments(before, layer.id, nodes);
-      if (!added.ok) return refuseDocumentEdit(added.message);
+      if (!added.ok) return tellRefusedEdit(added.message);
       const after = added.document;
       const lastId = nodes[nodes.length - 1]?.id ?? null;
       executeCommand({
@@ -7357,25 +7287,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         )),
       );
     },
-    textLayerToSelection: (layerId, mode = 'replace') => {
-      const document = get().document;
-      const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = findLayerById(document?.layers, targetId) ?? null;
-
-      if (!document || !targetId || !layer?.text) {
-        return;
-      }
-
-      const sourceSize = layerSourceSize(layer);
-      const localSelection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
-      const selection = sourceSelectionToDocument(localSelection, layer, document);
-
-      if (!selection.bounds) {
-        return;
-      }
-
-      get().applySelection(selection, mode, TEXT_SELECTION_LABELS[mode]);
-    },
+    textLayerToSelection: (layerId, mode = 'replace') => selectTextLayerInk(get, layerId, mode),
     layerBoundsToSelection: (layerId, mode = 'replace') => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
@@ -7396,69 +7308,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       get().applySelection(selection, mode, LAYER_BOUNDS_SELECTION_LABELS[mode]);
     },
-    centerTextLayer: (layerId, axis = 'both') => {
-      const document = get().document;
-      const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = findLayerById(document?.layers, targetId) ?? null;
-
-      if (!document || !targetId || !layer?.text || layer.locked) {
-        return;
-      }
-
-      if (runPointTextPlacement(document, layer, TEXT_CENTER_LABELS[axis],
-        { x: 0, y: 0, w: document.width, h: document.height },
-        axis === 'horizontal' ? 'center-horizontal' : axis === 'vertical' ? 'center-vertical' : 'center-both')) return;
-      const sourceSize = layerSourceSize(layer);
-      // Tightly-sized unmasked unrotated text layers (such as styled point text) would lose their
-      // glyphs if text.x/y moved past sourceSize; center them by translating layer.offset instead.
-      if (!layer.hasMask && layer.rotation === 0 && (sourceSize.w < document.width || sourceSize.h < document.height)) {
-        const localSelection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
-        if (!localSelection.bounds) {
-          return;
-        }
-        const { x, y, w, h } = localSelection.bounds;
-        const corners = [
-          sourceToDocumentPoint(layer, { x, y }),
-          sourceToDocumentPoint(layer, { x: x + w, y }),
-          sourceToDocumentPoint(layer, { x: x + w, y: y + h }),
-          sourceToDocumentPoint(layer, { x, y: y + h }),
-        ];
-        const xs = corners.map((corner) => corner.x);
-        const ys = corners.map((corner) => corner.y);
-        const inkCenterX = (Math.min(...xs) + Math.max(...xs)) / 2;
-        const inkCenterY = (Math.min(...ys) + Math.max(...ys)) / 2;
-        const dx = axis === 'vertical' ? 0 : document.width / 2 - inkCenterX;
-        const dy = axis === 'horizontal' ? 0 : document.height / 2 - inkCenterY;
-        if (dx === 0 && dy === 0) {
-          return;
-        }
-        const nextOffset = { x: layer.offset.x + dx, y: layer.offset.y + dy };
-        runDocumentCommand(
-          TEXT_CENTER_LABELS[axis],
-          (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-            current.text && !current.locked ? layerMovedToOffset(current, nextOffset) : current
-          )),
-        );
-        return;
-      }
-      const selection = textToSelection(layer.text, document.width, document.height);
-
-      if (!selection.bounds) {
-        return;
-      }
-
-      const patch = centeredTextPosition(layer.text, document.width, document.height, selection.bounds, axis);
-
-      runTextDocumentCommand(
-        TEXT_CENTER_LABELS[axis], targetId,
-        (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-          current.text && !current.locked
-            ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
-            : current
-        )),
-        { preserveTextSourceSize: true },
-      );
-    },
+    centerTextLayer: (layerId, axis = 'both') => centerTextLayerOnCanvas({
+      get,
+      runDocumentCommand,
+      runTextDocumentCommand,
+      runPointTextPlacement,
+    }, layerId, axis),
     fitTextLayerToWidth: (layerId, target = 'canvas') => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
@@ -7831,6 +7686,37 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         throw error;
       }
     },
+    addShapeWithWords: ({ group, shape, text }, label, selectedLayerId) => {
+      settleRasterEditsBeforeHistoryMoves();
+      const before = get().document;
+      if (!before) return null;
+      const made = [group, shape, text];
+      const withMade = (document: Document) => replaceLayers(document, [...document.layers, ...made], selectedLayerId);
+      if (!admitDocumentGrowthOrWarn(before, withMade(before))) return null;
+      const dispose = () => { for (const { id } of [shape, text]) get().resourceBridge?.disposeLayer(id); };
+      try {
+        runDocumentCommand(label, withMade, () => {
+          try {
+            for (const layer of [shape, text]) get().resourceBridge?.createLayer(layer);
+            renderVectorLayerPixels(shape);
+            renderTextLayerPixels(text);
+          } catch (error) {
+            dispose();
+            throw error;
+          }
+        }, dispose, undefined, undefined, { consumesFreshCanvas: true });
+      } catch (error) {
+        // The graphics card had no room, and the notice has said so.
+        if (error instanceof TextureRefusedError) return null;
+        throw error;
+      }
+      const after = get().document;
+      const command = after && publishedCommandsByDocument.get(after);
+      if (!after || !command || after === before) return null;
+      textLayerCreations.set(command, { before, after, epoch: get().documentReplacementEpoch });
+      set({ activeLayerId: selectedLayerId, selectedLayerIds: [selectedLayerId], effectSoloTarget: null, selectedEffectId: null });
+      return command;
+    },
     addContactShadow: (source, target, shadow) => {
       const state = get();
       if (state.document !== source || activeLayerOf(source) !== target || !state.resourceBridge
@@ -7875,21 +7761,33 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const bridge = get().resourceBridge;
       const growth = !bridge || canGrowVectorLayer(bridge) ? growShapeLayer(layer, next, document, bridge?.maxTextureSize ?? Infinity) : null;
       const drawn = growth?.layer.vector ?? next;
-      const source = vectorSourceHistory.prepare({ layer, previousLayer, next: drawn, growth,
-        undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
+      let source: ReturnType<typeof vectorSourceHistory.prepare>;
+      try {
+        source = vectorSourceHistory.prepare({ layer, previousLayer, next: drawn, growth,
+          undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
+      } catch (error) {
+        if (tellGraphicsMemoryRefusal(error, 'edit')) return;
+        throw error;
+      }
       if (source === 'refused') return;
       const historyOptions = { ...options, ...(source?.ownStep ? { coalesceKey: undefined, undoDocument: undefined } : {}), onRetire: source?.retire };
-      runDocumentCommand(
-        label.trim() || 'Edit vector shape',
-        (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
-          current.vector && !current.locked ? growth?.layer ?? { ...current, vector: next } : current
-        )),
-        source?.redo,
-        source?.undo,
-        source?.backupIds,
-        source?.memoryBytes,
-        historyOptions,
-      );
+      try {
+        runDocumentCommand(
+          label.trim() || 'Edit vector shape',
+          (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
+            current.vector && !current.locked ? growth?.layer ?? { ...current, vector: next } : current
+          )),
+          source?.redo,
+          source?.undo,
+          source?.backupIds,
+          source?.memoryBytes,
+          historyOptions,
+        );
+      } catch (error) {
+        // The graphics card had no room, and the notice has said so.
+        if (error instanceof TextureRefusedError) return;
+        throw error;
+      }
 
       // Structural edits (delete anchor) shift the positional indices; clamp
       // the selection against the committed content rather than letting the
@@ -8066,7 +7964,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     setAdjustmentArea: (layerId, nodeId, to) => {
       const { document } = get();
       const moved = document ? moveAdjustmentArea(document, layerId, nodeId, to) : null;
-      if (moved && !moved.ok) return refuseDocumentEdit(moved.message);
+      if (moved && !moved.ok) return tellRefusedEdit(moved.message);
       runDocumentCommand(to === 'whole' ? 'Cover whole layer' : 'Use current selection', (current) => {
         const next = moveAdjustmentArea(current, layerId, nodeId, to);
         return next.ok ? next.document : current;
@@ -8416,7 +8314,28 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
   };
 
-  return mergeEditorStoreSlices(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
+  return mergeEditorStoreSlices(state, createParkedTabCommands({
+      assertIdle: () => {
+        assertHistoryTransactionIdle();
+        assertDocumentTransitionAllowed();
+        if (activeDocumentIsolation) throw new Error('Automation owns the active document until the variant is restored.');
+      },
+      publishFromCommand: (document, selectedLayerIds) => setDocumentFromCommand(document, undefined, selectedLayerIds),
+      recordCommit: (command, before, after, plan, previous) => {
+        billRetainedSelectionMask(command, before, after);
+        recordHistoryCommandDocuments(command, before, after);
+        completedDocumentCommandWitnesses.set(command, { before, after, initialPublishedAfter: after, resourceReplayPublication: null });
+        // The tab's open file may only be overwritten by a document descended from the one it was read into.
+        linkPublishedDocuments(command, after, before);
+        publishedCommandsByDocument.set(after, command);
+        cleanHistory.push(previous, plan.history, command);
+        groupFolds.record(previous, command);
+        layerVisibility.record(previous, command, before, after);
+      },
+      recordUndo: (command, previous, next) => cleanHistory.replay(previous, next, command, 'undo'),
+      park: (session) => { get().parkDocumentSession(session); },
+      settle: disposeRetiredHistoryAfterPublish,
+    }), createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
       set,
       get,
       assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed,
@@ -8447,7 +8366,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }), createLayerStyleSlice({
       get,
       set,
-      refuse: (message) => refuseDocumentEdit(message),
+      refuse: (message) => tellRefusedEdit(message),
       commitDocumentChange: (label, buildNext, resourceDo, resourceUndo, backupIds, memoryBytes, options) => runDocumentCommand(
         label,
         buildNext,
@@ -8489,6 +8408,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       runDocumentCommand,
       setGroupsCollapsed,
       changeLayerVisibility,
+      admitDocumentGrowthOrWarn,
+    }), createPhotoFrameSlice({
+      get,
+      settlePendingStroke: () => {
+        settleRasterEditsBeforeHistoryMoves();
+        retireActiveMaskPropertiesDraftToBefore();
+      },
+      runDocumentCommand,
+      renderVectorLayerPixels,
       admitDocumentGrowthOrWarn,
     }), createViewportSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createLayerThumbnailSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createSavedSelectionSlice({
       set,

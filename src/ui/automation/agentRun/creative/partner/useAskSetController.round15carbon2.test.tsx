@@ -33,6 +33,7 @@ vi.mock('@/lib/automation/generalImage/client', () => ({ createGeneralImageWorke
 
 vi.mock('@/lib/platform/fsAccess', () => ({
   ensureReadPermission: async () => true,
+  askReadPermission: async () => 'granted',
 }));
 
 vi.mock('@/lib/image/pngDecoder', () => ({

@@ -187,6 +187,7 @@ const MASK_LABEL_TERMS = ['mask'] as const;
 // 'blur stroke' / 'sharpen stroke' (Blur/Sharpen tool) and 'delete selected pixels' (a pixel erase) must win
 // over the bare 'blur', 'sharpen' and 'select' terms of the later adjustment and selection families.
 const PAINT_LABEL_TERMS = [
+  'clean specks',
   'red-eye',
   'cut pixels',
   'brush',
@@ -745,6 +746,29 @@ export function redoCommand(history: HistoryState): {
     spilledCommands: spilledCommands.filter((entry) => retained.has(entry)),
     trimSignal: keptOversizedEntry || evictedForMemory > 0 ? { evictedForMemory, keptOversizedEntry } : null,
   };
+}
+
+/**
+ * The timeline without its oldest `undoSteps` and its furthest `undoneSteps`, and the steps to release once it is
+ * published. Every step that stays still leads to the photo it led to before.
+ */
+export function detachOldestSteps(history: HistoryState, undoSteps: number, undoneSteps: number): {
+  history: HistoryState; retiredCommands: readonly Command[];
+} {
+  const undoStack = history.undoStack.slice(undoSteps);
+  const redoStack = history.redoStack.slice(undoneSteps);
+  const retained = new Set<Command>([...undoStack, ...redoStack]);
+  const evicted = uniqueDetachedCommands(history.undoStack.slice(0, undoSteps), retained);
+  const discarded = uniqueDetachedCommands(history.redoStack.slice(0, undoneSteps), retained);
+  for (const entry of evicted) commandEligibleForBottomEviction.add(entry);
+  for (const entry of discarded) {
+    commandCurrentlyUndone.add(entry);
+    commandEligibleForBottomEviction.delete(entry);
+  }
+  const next: HistoryState = { ...history, undoStack, redoStack, estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack) };
+  if (undoSteps > 0) mintHistoryBaselineToken(next);
+  else carryHistoryBaselineToken(history, next);
+  return { history: next, retiredCommands: [...evicted, ...discarded] };
 }
 
 export function clearHistory(history: HistoryState): HistoryState {

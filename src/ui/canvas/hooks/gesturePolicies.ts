@@ -16,14 +16,17 @@ import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import {
   largestFittingHealDiameter,
+  SPOT_HEAL_AUTOMATIC_MAX_RADIUS,
   spotHealAutomaticSearchPlan,
   spotHealDabRect,
+  spotHealEdgeDabRect,
   spotHealSearchHasRoom,
   spotHealSearchRect,
 } from '@/tools/paint/spotHeal';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import { partFitsWhenMoved, rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
 import { healLayerIsPlain, turnedHealDabGeometry, type HealSourcePlace } from '@/ui/canvas/pixelOps/healTurnedLayer';
 import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
@@ -107,6 +110,7 @@ export function showCloneSourceToast(showToast: ShowNotification, documentId: st
   showToast(message, 'info', action, undefined, {
     ...operationNotificationPolicy(documentId, 'info'),
     replaceKey: 'clone-source',
+    untilNextEdit: true,
   });
 }
 
@@ -132,28 +136,40 @@ export function healDabGeometry(
 ) {
   if (!healLayerIsPlain(target.layer)) return turnedHealDabGeometry(target, document, docPoint, sourcePoint, sampleMerged, diameter);
   const targetCenter = documentToSourcePoint(target.layer, docPoint);
-  const targetRect = spotHealDabRect({ center: targetCenter, width: target.width, height: target.height }, diameter);
-  if (!targetRect) return null;
+  const targetSpace = { center: targetCenter, width: target.width, height: target.height };
+  const targetRect = spotHealDabRect(targetSpace, diameter) ?? spotHealEdgeDabRect(targetSpace, diameter);
+  const onLayer = targetRect && rectOnImage(targetRect, target);
+  if (!onLayer) return null;
 
   const center = sampleMerged ? sourcePoint ?? docPoint
     : sourcePoint ? documentToSourcePoint(target.layer, sourcePoint) : targetCenter;
   const { width, height } = sampleMerged ? document : target;
   if (sourcePoint) {
-    const sourceRect = spotHealDabRect({ center, width, height }, diameter);
-    return sourceRect ? { targetCenter, targetRect, kind: 'sampled' as const, sourceRect, documentShift: undefined } : null;
+    const sourceRect = spotHealDabRect({ center, width, height }, diameter) ?? spotHealEdgeDabRect({ center, width, height }, diameter);
+    return sourceRect && partFitsWhenMoved(onLayer, targetRect, sourceRect, { width, height }) ? { targetCenter, targetRect, brushRadius: diameter / 2, kind: 'sampled' as const, sourceRect, documentShift: undefined } : null;
   }
-  const plan = spotHealAutomaticSearchPlan(diameter / 2);
-  const searchRect = plan && spotHealSearchRect({ center, width, height }, plan);
-  return plan && searchRect ? {
+  // The brush itself never needs a reduced search; a dab enlarged to hold the spot under a large one can.
+  const reduction = Math.max(1, Math.ceil(Math.round(diameter / 2) / SPOT_HEAL_AUTOMATIC_MAX_RADIUS));
+  const plan = reduction <= 2 ? spotHealAutomaticSearchPlan(diameter / 2 / reduction) : null;
+  const scored = plan && spotHealSearchRect({
+    center: { x: center.x / reduction, y: center.y / reduction },
+    width: Math.floor(width / reduction),
+    height: Math.floor(height / reduction),
+  }, plan, true);
+  const searchTarget = scored && { x: center.x / reduction - scored.x, y: center.y / reduction - scored.y };
+  return plan && scored && searchTarget ? {
     targetCenter,
     targetRect,
+    brushRadius: diameter / 2,
     kind: 'automatic' as const,
-    searchRect,
+    searchRect: { x: scored.x * reduction, y: scored.y * reduction, w: scored.w * reduction, h: scored.h * reduction },
     plan,
-    searchTarget: { x: center.x - searchRect.x, y: center.y - searchRect.y },
-    reduction: 1,
+    searchTarget,
+    reduction,
     sourceFrom: (found: LocalPoint): HealSourcePlace | null => {
-      const rect = spotHealDabRect({ center: { x: searchRect.x + found.x, y: searchRect.y + found.y }, width, height }, diameter);
+      const at = reduction === 1 ? { x: scored.x + found.x, y: scored.y + found.y }
+        : { x: center.x + (found.x - Math.round(searchTarget.x)) * reduction, y: center.y + (found.y - Math.round(searchTarget.y)) * reduction };
+      const rect = spotHealDabRect({ center: at, width, height }, diameter);
       return rect && { rect };
     },
   } : null;
@@ -181,7 +197,7 @@ export function healLayerRefusal(document: EditorDocument, layer: Layer | null):
 export function canvasDraftOf(live: CanvasInteraction): CanvasDraft | null {
   if (!live) return null;
   switch (live.type) {
-    case 'pen': return { kind: live.type, label: 'Pen anchor', points: live.anchors };
+    case 'pen': return { kind: live.type, label: 'Pen anchor', points: live.continues ? live.anchors.slice(live.continues.startCount - 1) : live.anchors };
     case 'magneticLasso': return { kind: live.type, label: 'Lasso point', points: live.anchors };
     case 'lasso': return live.mode === 'polygon'
       ? { kind: live.mode, label: 'Lasso point', points: live.points }

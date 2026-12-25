@@ -469,3 +469,41 @@ describe('the app stays alive while a run works', () => {
     expect(app.sheets).toEqual([unsavedChangesMessage('quit')]);
   });
 });
+
+describe('leaving with unsaved edits that can be kept', () => {
+  const setUp = (kept: boolean, answer: boolean) => {
+    const asked: unknown[] = [];
+    const calls: string[] = [];
+    const guard = createUnloadGuard({
+      confirm: (kind, _reason, keptNow) => { asked.push([kind, keptNow]); return answer; },
+      keepEdits: async () => { calls.push('keep'); return kept; },
+      quit: () => calls.push('quit'),
+      close: () => calls.push('close'),
+    });
+    /** One unload the page refuses; true when it is let through. */
+    const unload = () => { let through = false; guard.willPreventUnload({ preventDefault: () => { through = true; } }); return through; };
+    return { asked, calls, guard, unload };
+  };
+
+  it('stores a copy first, asks once, and lets the second quit through without another question', async () => {
+    const s = setUp(true, true);
+    s.guard.beforeQuit();
+    expect(s.unload()).toBe(false);
+    expect(s.unload()).toBe(false);
+    await vi.waitFor(() => expect(s.calls).toEqual(['keep', 'quit']));
+    expect(s.asked).toEqual([['quit', true]]);
+    expect(s.unload()).toBe(true);
+    expect(s.asked).toHaveLength(1);
+  });
+
+  it('says when the copy failed, and after Cancel asks again on the next close', async () => {
+    const s = setUp(false, false);
+    s.guard.windowClose();
+    expect(s.unload()).toBe(false);
+    await vi.waitFor(() => expect(s.asked).toEqual([['close', false]]));
+    expect(s.calls).toEqual(['keep']);
+    s.guard.windowClose();
+    expect(s.unload()).toBe(false);
+    await vi.waitFor(() => expect(s.asked).toHaveLength(2));
+  });
+});

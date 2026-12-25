@@ -52,7 +52,7 @@ See [Non-destructive adjustments](adjustments.md),
 
 **Outcome:** repair one small local spot without choosing a source first.
 
-1. Select an unlocked raster layer.
+1. Select an unlocked pixel layer.
 2. Press `J` or choose **Healing Brush**.
 3. With a brush no larger than 32 px, click the blemish once. **Spot Heal** chooses one bounded local
    source for that click.
@@ -120,7 +120,7 @@ The on-device route needs no provider. In the `agentic` artifact, **Use a Model*
 
 1. Choose **File ▸ Export Image…** or press `Shift+Cmd/Ctrl+E`. Choose **More
    options** to reach the scope, metadata and size limits.
-2. Choose the format, output matte, metadata, and an **Export scope** of **Document**,
+2. Choose the format, output matte, metadata, and **What to export**: **Document**,
    **Selection**, or **Layer**.
 3. Inspect **Show preview on** and **File size**. Add responsive sizes if needed.
 4. Press the export button (it names the format and size, or **Export N Files**) only after checking the live

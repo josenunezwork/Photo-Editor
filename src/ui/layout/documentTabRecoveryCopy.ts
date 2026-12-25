@@ -22,8 +22,8 @@ export const DOCUMENT_TAB_RECOVERY_COPY = {
     switch (outcome.code) {
       case 'none': return 'Done.';
       case 'busy': return 'Another document operation is still in progress.';
-      case 'edit': return 'Finish or cancel the active edit before changing document tabs.';
-      case 'missing': return 'That document tab is no longer open.';
+      case 'edit': return 'Finish or cancel the open edit on the photo, then try again.';
+      case 'missing': return 'That photo is no longer open.';
       case 'changed': return 'The photo changed. Check it, then try again.';
       case 'save': return 'Save and Close didn’t finish. Check the photo and its file, then try again.';
       case 'cleanup': return 'Done, but some temporary files couldn’t be cleared. Your photo is fine.';

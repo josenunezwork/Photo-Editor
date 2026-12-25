@@ -36,7 +36,6 @@ import {
   type SelectionModifierKeys,
 } from '@/lib/selection/selectionInteraction';
 
-import type { PaintImageEncoding } from '@/engine/Compositor';
 import {
   filterTileRectsByCoverage,
   mergeContiguousTileRects,
@@ -82,6 +81,7 @@ import {
 } from '@/lib/vector/vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { DELETE_VECTOR_ANCHOR_BLOCKED, deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
+import type { PenOnPath } from '@/lib/vector/penOnPath';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import { toolHasFamily, type ToolId } from '@/model/toolRegistry';
 import { shortcutPlatform } from '@/lib/shell/shortcutLabels';
@@ -144,14 +144,17 @@ import {
 } from '@/tools/paint/brush';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
-import { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, reduceHealSearch, turnedHealCoverage, type HealSourcePlace } from '@/ui/canvas/pixelOps/healTurnedLayer';
+import { clearOutside, isSolidWithin, isWithin, readPastEdge, rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
+import { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, turnedHealCoverage } from '@/ui/canvas/pixelOps/healTurnedLayer';
 import { brushRingMetrics } from '@/lib/shell/brushCursorRing';
-import { healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
 import { useCanvasDragUndo } from './useCanvasDragUndo';
 import { useHealWasmPreload } from './useHealWasmPreload';
-import { findSpotHealSource, spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
+import { spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
+import { calmHealRim } from '@/tools/paint/spotUnderBrush';
+import { aimHealDab } from '@/ui/canvas/pixelOps/healDabAim';
 import { applyLiquifyPath as applyLiquifyFieldPath } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothPath } from '@/tools/paint/strokeSmoothing';
 import {
@@ -186,7 +189,12 @@ import {
 } from '@/lib/layer/layerSetTransform';
 import { commitLayerSetMap } from '@/state/layerSetTransform';
 import { redrawScaledShape } from '@/state/sharpLayerScale';
+import { isPlainPhotoFrame } from '@/state/slices/photoFrameSlice';
+import { photoFrameBox } from '@/lib/layer/photoFrame';
+import { pointAtPhotoFrame } from '@/ui/canvas/photoFrameTarget';
+import { photoFramesSwappedBy, SWAP_PHOTOS_LABEL, trackPhotoFrameSwap } from './photoFrameSwap';
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, cropTurnAngle, drawnCropRect, horizonAngle, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from '@/tools/cropGeometry';
@@ -212,6 +220,7 @@ import {
 } from '@/ui/canvas/geometry/rectTransform';
 import { applyBucketFillToDrawable, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
 import { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
+import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import {
   eraseCoverageForTarget,
   selectionValue,
@@ -260,6 +269,7 @@ import {
   magneticSegmentEndsClose,
   snapAngleEndpoint,
   movePressAt,
+  wordsOfShapeAt,
   moveHistoryLabel,
   moveSelectionIds,
   moveTargetOffsets,
@@ -268,6 +278,8 @@ import {
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
 } from './gestureGeometry';
+import { carryMoveToOtherPhoto } from './moveToOtherPhoto';
+import { dropMagneticAnchors, magneticResumeDistance } from './magneticAnchors';
 import { placementSnapLines, snapPlacementPoint } from './placementSnap';
 import { panWithinReach, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
@@ -275,6 +287,7 @@ import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useC
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
+import { PEN_HOVER_CURSOR, penPathTarget, pressPenOnPath, writeContinuedPath } from './penPathTarget';
 import { showsPenPath, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRingShapes';
@@ -286,13 +299,8 @@ import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { useCanvasWheel } from './useCanvasWheel';
 import { trackLineStart, CANVAS_PRESS_FOCUS } from './useStraightPaintGesture';
-import {
-  copyDrawableTarget,
-  copyForRedo,
-  drawablePaintColor,
-  restoreDrawableTarget,
-  useDrawableTarget,
-} from './useDrawableTarget';
+import { drawablePaintColor, redoFromCopy, useDrawableTarget } from './useDrawableTarget';
+import { useDrawablePixelWrites } from './useDrawablePixelWrites';
 import { useGradientEdit } from './useGradientEdit';
 import { useColorPickerSample } from './useColorPickerSample';
 import { useQuickSelectGesture, type QuickSelectGesturePorts } from './useQuickSelectGesture';
@@ -605,6 +613,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   /** The pointer rests where a selection-tool press would carry the outline. */
   const [selectionMoveHover, setSelectionMoveHover] = useState(false);
   const [vectorEditHover, setVectorEditHover] = useState(false);
+  const [penHover, setPenHover] = useState<PenOnPath['kind'] | null>(null);
   const modifierKeysRef = useRef<SelectionModifierKeys>({ shiftKey: false, altKey: false });
   const [modifierKeys, setModifierKeys] = useState<SelectionModifierKeys>({ shiftKey: false, altKey: false });
 
@@ -859,23 +868,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     dragPreviewDocumentRef.current = null;
   }, [cancelPreviewFrame, dragPreviewDocumentRef, liveFields]);
 
-  const copyTarget = useCallback(
-    (target: DrawableTarget, backupId: string) => {
-      const bridge = useEditorStore.getState().resourceBridge;
-
-      copyDrawableTarget(bridge, target, backupId);
-    },
-    [],
-  );
-
-  const restoreTarget = useCallback(
-    (target: DrawableTarget, backupId: string) => {
-      const bridge = useEditorStore.getState().resourceBridge;
-
-      restoreDrawableTarget(bridge, target, backupId);
-    },
-    [],
-  );
+  const { applyImage, applyImageRegion, copyTarget, restoreTarget } = useDrawablePixelWrites(dirtyRef);
 
   const applyCoverage = useCallback(
     (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100, effect?: PaintCoverageEffect, colorHex = foregroundColor) => {
@@ -1036,71 +1029,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       brushFlushStateRef.current.set(primary, { fingerprint, document, bridge });
     },
     [applyCoverage, applyCoverageRegion, brushFlushStateRef, dirtyRef, document, foregroundColor, restoreTarget, toolOptions.brushOpacity],
-  );
-
-  const applyImage = useCallback(
-    (target: DrawableTarget, pixels: Uint8Array, opacity: number, replace = false, paintEncoding?: PaintImageEncoding) => {
-      useEditorStore.getState().resourceBridge?.applyImage(target.layer.id, target.kind, target.width, target.height, pixels, opacity, replace, paintEncoding);
-      dirtyRef.current = true;
-    },
-    [dirtyRef],
-  );
-
-  /**
-   * Region-scoped variant of {@link applyImage}. `pixels` is the **rect-packed**
-   * sub-image (exactly `rect.w * rect.h * 4` bytes — the compositor refuses any
-   * other length); only `rect` is uploaded and composited, sampling the
-   * pre-gesture `sourceId` snapshot so texels outside the rect keep their exact
-   * RGBA16F values instead of being rewritten from the 8-bit buffer. Returns
-   * false when the seam is unavailable, so callers fall back to the
-   * whole-drawable path. Callers holding a full-drawable buffer pack it with
-   * {@link imagePixelsRegion} first; the clone frame fills a rect-sized buffer
-   * directly and so never materialises a full-drawable one at all.
-   *
-   * In composite mode this is also what lets Clone drop its per-sample restore:
-   * the shader samples `sourceId` — the pre-gesture backup — rather than the
-   * destination, so `region(backup, rect, paint)` equals
-   * `restore(backup); applyImage(wholePaint)` restricted to `rect`. Outside the
-   * rect the whole-drawable form composites zero alpha over the backup, which
-   * is the identity for every pixel the drawable's opening full apply already
-   * settled — so the two paths agree byte for byte, frame for frame.
-   */
-  const applyImageRegion = useCallback(
-    (
-      target: DrawableTarget,
-      sourceId: string,
-      rect: PixelRegionRect,
-      pixels: Uint8Array,
-      opacity: number,
-      replace = false,
-      paintEncoding?: PaintImageEncoding,
-    ) => {
-      const bridge = useEditorStore.getState().resourceBridge;
-
-      if (!bridge?.applyImageRegion) {
-        return false;
-      }
-
-      const applied = bridge.applyImageRegion(
-        target.layer.id,
-        target.kind,
-        sourceId,
-        target.width,
-        target.height,
-        rect,
-        pixels,
-        opacity,
-        replace,
-        paintEncoding,
-      );
-
-      if (applied) {
-        dirtyRef.current = true;
-      }
-
-      return applied;
-    },
-    [dirtyRef],
   );
 
   /**
@@ -1570,21 +1498,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             backupId,
             rects,
             label,
-            commitRegionTileCommand,
+            // Named before the commit, not once it is over: the line's start watches the store, and drops out at a
+            // document change nobody announced.
+            (...commit: Parameters<typeof commitRegionTileCommand>) => {
+              straightPaintGesture?.publishing(pointerId);
+              return commitRegionTileCommand(...commit);
+            },
             {
               consumesFreshCanvas: target.kind === 'layer' && eraserLeavesVisibleContent,
               coalesceKey: `brush-gesture:${backupId}`,
             },
-            true,
             () => {
               strokeRef.current = null;
             },
-            (witness) => {
-              if (witness) {
-                straightPaintGesture?.publishing(pointerId);
-              }
-              straightPaintGesture?.settle(pointerId, witness, endpoint);
-            },
+            (witness) => straightPaintGesture?.settle(pointerId, witness, endpoint),
           )
         ) {
           return;
@@ -1624,11 +1551,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
       const finalId = createId('paint-final');
-      copyForRedo(() => copyTarget(target, finalId));
+      const redo = redoFromCopy(() => copyTarget(target, finalId), () => restoreTarget(target, finalId));
       straightPaintGesture?.publishing(pointerId);
       const witness = commitCompletedResourceCommand(
         label,
-        () => restoreTarget(target, finalId),
+        redo,
         () => restoreTarget(target, backupId),
         [finalId, backupId],
         fullLayerHistoryBytes(target.width, target.height),
@@ -1897,9 +1824,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const healHoverPointRef = useRef<LocalPoint | null>(null);
   useHealWasmPreload(activeTool);
   const healPausedForQuickMask = useEditorStore((state) => activeTool === 'heal' && state.quickMaskActive);
-  const queueHealRefusal = useCallback((message: string, action?: ToastAction) => {
+  const queueHealRefusal = useCallback((message: string, action?: ToastAction, offLayer = false) => {
     const session = healStrokeRef.current;
-    if (session) session.refusal = { message, action };
+    if (session && !(offLayer && session.refusal)) session.refusal = { message, action, offLayer };
   }, [healStrokeRef]);
   const flushHealRefusal = useCallback(() => {
     const session = healStrokeRef.current;
@@ -2045,9 +1972,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [cancelHealStroke, healStrokeRef]);
 
   /** Each dab has a checked regional upload; only pointer-up publishes the accumulated tile pair. */
-  const applyBoundedSpotHeal = useCallback((docPoint: LocalPoint): boolean => {
+  const applyBoundedSpotHeal = useCallback((docPoint: LocalPoint): 'done' | 'refused' | 'stopped' => {
     const session = healStrokeRef.current;
-    if (!session) return false;
+    if (!session) return 'stopped';
     const initial = useEditorStore.getState();
     const currentDocument = initial.document;
     const target = getDrawableTarget();
@@ -2056,12 +1983,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const toolOptions = session.options;
     if (currentDocument !== session.document || bridge !== session.bridge || target?.layer.id !== session.target.layer.id) {
       cancelHealStroke();
-      return false;
+      return 'stopped';
     }
     if (!currentDocument || !target || target.kind !== 'layer' || !compositor || !bridge
       || !bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked || !bridge.applyImageRegion || !spotHealLayerIsEligible(target.layer)) {
       if (currentDocument) showToast(healLayerRefusal(currentDocument, target?.layer ?? null), 'refused');
-      return false;
+      return 'stopped';
     }
     const diameter = healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true);
     const radius = diameter / 2;
@@ -2070,15 +1997,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const sourcePoint = session.sourceOffset ? healSourcePoint(target.layer, sampleMerged, docPoint, session.sourceOffset) : null;
     if (!sourcePoint && !spotHealAutomaticSearchPlan(radius)) {
       queueHealRefusal(paintStrokeCopy.healCheckedSourceRefusal);
-      return false;
+      return 'refused';
     }
     const geometryAt = (size: number) => healDabGeometry(target, currentDocument, docPoint, sourcePoint, sampleMerged, size);
     const geometry = geometryAt(diameter);
     if (!geometry || !healGeometryHasSourceRoom(geometry)) {
       const capacity = healCapacity(diameter, geometryAt);
+      // Without a source to place, a dab has no geometry only where the brush lies off the layer altogether.
+      const offLayer = !geometry && !healDabGeometry(target, currentDocument, docPoint, null, sampleMerged, Math.min(diameter, HEAL_AUTOMATIC_MAX_DIAMETER));
       if (capacity === 0) {
         queueHealRefusal(geometry ? paintStrokeCopy.healNoSourceRoom
-          : sourcePoint ? paintStrokeCopy.healEdgeSampledNoRoom : paintStrokeCopy.healEdgeNoRoom);
+          : sourcePoint && !offLayer ? paintStrokeCopy.healEdgeSampledNoRoom : paintStrokeCopy.healEdgeNoRoom, undefined, offLayer);
       } else {
         const documentId = currentDocument.id;
         const layerId = target.layer.id;
@@ -2095,30 +2024,29 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           },
         });
       }
-      return false;
+      return 'refused';
     }
-    const { targetCenter, targetRect } = geometry;
-    let cachedSearch: { rect: PixelRegionRect; pixels: ExportPixelBuffer } | null = null;
-    let sourcePlace: HealSourcePlace | null = geometry.kind === 'sampled' ? { rect: geometry.sourceRect, documentShift: geometry.documentShift } : null;
-    if (geometry.kind === 'automatic') {
-      const { plan, searchRect, searchTarget, reduction, sourceFrom } = geometry;
-      const searchPixels = sampleMerged
-        ? (session.mergedPixels?.read(searchRect) ?? compositor.readCompositeRegionPixelsSrgb(currentDocument, searchRect))
-        : session.pixels.read(searchRect);
-      const found = searchPixels ? findSpotHealSource(reduceHealSearch(searchPixels, reduction), searchTarget, { radius: plan.radius, maxSearchRadius: plan.maxSearchRadius }) : null;
-      if (!found || !searchPixels) {
-        const layerOnly = !sampleMerged && searchPixels && !spotHealSourceRegionIsOpaque(searchPixels);
-        queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal, layerOnly ? sampleAllLayersAction(currentDocument) : undefined);
-        return false;
-      }
-      cachedSearch = { rect: searchRect, pixels: searchPixels };
-      sourcePlace = sourceFrom(found);
-      cloneAlignedOffsetRef.current = null;
-    }
+    const readDocumentPixels = (rect: PixelRegionRect) => readPastEdge(rect, currentDocument, (part) =>
+      session.mergedPixels?.read(part) ?? compositor.readCompositeRegionPixelsSrgb(currentDocument, part));
+    const readLayerPixels = (rect: PixelRegionRect) => readPastEdge(rect, target, (part) => session.pixels.read(part));
+    const aim = aimHealDab({
+      geometry, geometryAt, diameter, layer: target.layer, docPoint, sampleMerged,
+      space: sampleMerged ? currentDocument : target,
+      firstDab: session.dabs.first,
+      read: sampleMerged ? readDocumentPixels : readLayerPixels,
+    });
+    const { targetCenter, targetRect } = aim.geometry;
+    /** What the dab may change: all of its square, unless the brush hangs over the layer's edge. */
+    const layerRect = rectOnImage(targetRect, target) ?? targetRect;
+    const pastEdge = layerRect.w !== targetRect.w || layerRect.h !== targetRect.h;
+    const cachedSearch = aim.search;
+    const sourcePlace = aim.source;
     if (!sourcePlace) {
-      queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal);
-      return false;
+      const layerOnly = !sampleMerged && cachedSearch && !spotHealSourceRegionIsOpaque(cachedSearch.pixels);
+      queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal, layerOnly ? sampleAllLayersAction(currentDocument) : undefined);
+      return 'refused';
     }
+    if (geometry.kind === 'automatic') cloneAlignedOffsetRef.current = null;
     const sliceCachedSearch = (sub: PixelRegionRect): ExportPixelBuffer | null => {
       if (!cachedSearch) return null;
       const { rect, pixels } = cachedSearch;
@@ -2132,20 +2060,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       };
     };
     const original = (!sampleMerged ? sliceCachedSearch(targetRect) : null)
-      ?? session.pixels.read(targetRect);
+      ?? readLayerPixels(targetRect);
     const { rect: sourceRect, documentShift } = sourcePlace;
-    const readDocument = (rect: PixelRegionRect) => sliceCachedSearch(rect)
-      ?? session.mergedPixels?.read(rect) ?? compositor.readCompositeRegionPixelsSrgb(currentDocument, rect);
-    const sourcePixels = sampleMerged ? readDocument(sourceRect) : sliceCachedSearch(sourceRect) ?? session.pixels.read(sourceRect);
+    const readDocument = (rect: PixelRegionRect) => sliceCachedSearch(rect) ?? readDocumentPixels(rect);
+    const sourcePixels = sampleMerged ? readDocument(sourceRect) : sliceCachedSearch(sourceRect) ?? readLayerPixels(sourceRect);
     const source = sourcePixels && documentShift
       ? documentPixelsOnLayer(target.layer, targetRect, documentShift, sourcePixels, sourceRect) : sourcePixels;
     if (!original || !source) {
-      showToast('Healing could not read this area. Try again.', 'error');
-      return false;
+      showToast(pixelFailureReason('Healing could not read this area. Try again.'), 'error');
+      return 'stopped';
     }
-    if (!spotHealSourceRegionIsOpaque(source)) {
+    if (!isSolidWithin(source, targetRect, layerRect)) {
       queueHealRefusal(paintStrokeCopy.healOpaqueSourceRefusal, sampleMerged ? undefined : sampleAllLayersAction(currentDocument));
-      return false;
+      return 'refused';
     }
     const mergedTargetRect: PixelRegionRect | null = plainLayer ? {
       x: Math.round(target.layer.offset.x) + targetRect.x,
@@ -2153,33 +2080,36 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       w: targetRect.w,
       h: targetRect.h,
     } : healDocumentRect(target.layer, targetRect, { x: 0, y: 0 }, currentDocument);
-    const mergedTargetInBounds = mergedTargetRect !== null && mergedTargetRect.x >= 0
+    const mergedTargetReadable = mergedTargetRect !== null && (pastEdge || (mergedTargetRect.x >= 0
       && mergedTargetRect.y >= 0
       && mergedTargetRect.x + mergedTargetRect.w <= currentDocument.width
-      && mergedTargetRect.y + mergedTargetRect.h <= currentDocument.height;
+      && mergedTargetRect.y + mergedTargetRect.h <= currentDocument.height));
     // An opaque target keeps its own pixels as the membrane, exactly as before; the
     // composite (which also shows layers above) only stands in where the layer is see-through.
-    let targetOpaque = true;
-    for (let i = 3; i < original.data.length; i += 4) {
-      if (original.data[i] !== 255) { targetOpaque = false; break; }
-    }
-    const backdropPixels = sampleMerged && mergedTargetInBounds && !targetOpaque ? readDocument(mergedTargetRect) : null;
-    const targetBackdrop = backdropPixels && mergedTargetRect && !plainLayer
+    const targetOpaque = isSolidWithin(original, targetRect, layerRect);
+    const backdropPixels = sampleMerged && mergedTargetReadable && !targetOpaque ? readDocument(mergedTargetRect) : null;
+    const backdrop = backdropPixels && mergedTargetRect && !plainLayer
       ? documentPixelsOnLayer(target.layer, targetRect, { x: 0, y: 0 }, backdropPixels, mergedTargetRect) : backdropPixels ?? original;
+    // Beside a placed picture lies another one: the repair takes its tone from this layer's side only.
+    const targetBackdrop = pastEdge && backdrop !== original ? clearOutside(backdrop, targetRect, layerRect) : backdrop;
     const hard = Math.max(toolOptions.healAutomatic ? 0.8 : 0, Math.min(0.95, toolOptions.healHardness / 100));
     const coverage = plainLayer ? new Float32Array(targetRect.w * targetRect.h)
-      : turnedHealCoverage(target.layer, targetRect, docPoint, { radius, hard, opacity: toolOptions.brushOpacity / 100 }, currentDocument.selection);
+      : turnedHealCoverage(target.layer, targetRect, docPoint, { radius, hard, opacity: toolOptions.brushOpacity / 100 }, currentDocument.selection, aim.spotAt);
     if (plainLayer) for (let y = 0; y < targetRect.h; y += 1) for (let x = 0; x < targetRect.w; x += 1) {
       const dx = targetRect.x + x + 0.5 - targetCenter.x;
       const dy = targetRect.y + y + 0.5 - targetCenter.y;
       const distance = Math.hypot(dx, dy);
       const edge = radius * hard;
       const brush = distance >= radius ? 0 : distance <= edge || edge >= radius ? 1 : (radius - distance) / (radius - edge);
-      coverage[y * targetRect.w + x] = brush * (toolOptions.brushOpacity / 100) * selectionValue(currentDocument.selection, target.layer.offset.x + targetRect.x + x + 0.5, target.layer.offset.y + targetRect.y + y + 0.5);
+      coverage[y * targetRect.w + x] = Math.max(brush, brush < 1 ? aim.spotAt(x, y) : 0) * (toolOptions.brushOpacity / 100) * selectionValue(currentDocument.selection, target.layer.offset.x + targetRect.x + x + 0.5, target.layer.offset.y + targetRect.y + y + 0.5);
     }
     const holes = new Uint8Array(coverage.length);
     for (let i = 0; i < holes.length; i += 1) holes[i] = coverage[i]! > 0 ? 1 : 0;
-    const healed = healRegion(source.data, targetBackdrop.data, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
+    if (pastEdge) for (let i = 0; i < coverage.length; i += 1) {
+      if (!isWithin(targetRect.x + (i % targetRect.w), targetRect.y + Math.floor(i / targetRect.w), layerRect)) coverage[i] = 0;
+    }
+    const rim = calmHealRim(source.data, targetBackdrop.data, holes, targetRect.w, targetRect.h, aim, geometry.kind === 'sampled');
+    const healed = healRegion(source.data, rim, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
     const expectedData = new Uint8Array(original.data);
     let changed = false;
     for (let i = 0; i < coverage.length; i += 1) {
@@ -2214,14 +2144,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
       }
     }
-    if (!changed) return true;
+    if (!changed) return 'done';
     const live = useEditorStore.getState();
     const liveTarget = getDrawableTarget();
     if (live.document !== currentDocument || live.document.revision !== currentDocument.revision || live.resourceBridge !== bridge
       || !liveTarget || liveTarget.kind !== 'layer' || liveTarget.layer.id !== target.layer.id) {
       showToast('The photo changed while you were healing, so this part was not applied. Try again.', 'info');
-      return false;
+      return 'stopped';
     }
+    const cropped = (data: Uint8Array) => (pastEdge
+      ? new Uint8Array(imagePixelsRegion(data, targetRect.w, { x: layerRect.x - targetRect.x, y: layerRect.y - targetRect.y, w: layerRect.w, h: layerRect.h })) : data);
+    const layerData = cropped(expectedData);
     let committed = false;
     try {
       const captureLive = (rects: readonly { x: number; y: number; width: number; height: number }[]) =>
@@ -2230,15 +2163,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       let beforeCaptured = false;
       commitBoundedRegionPixelOpTransaction({
         expectedDocumentId: currentDocument.id, expectedRevision: currentDocument.revision,
-        original, expected: { width: original.width, height: original.height, data: expectedData },
-        rects: healStrokeTileRects(targetRect, target.width, target.height),
+        original: { width: layerRect.w, height: layerRect.h, data: cropped(original.data) }, expected: { width: layerRect.w, height: layerRect.h, data: layerData },
+        rects: healStrokeTileRects(layerRect, target.width, target.height),
         captureTiles: (rects) => {
           if (beforeCaptured) return captureLive(rects);
           beforeCaptured = true;
           return session.tiles.before(rects, captureLive);
         },
-        uploadReplaceRegion: () => bridge.applyImageRegion!(target.layer.id, 'layer', target.layer.id, target.width, target.height, targetRect, expectedData, 1, true),
-        readbackRegion: () => compositor.readLayerRegionPixelsSrgb(healReadableLayer(target.layer), targetRect),
+        uploadReplaceRegion: () => bridge.applyImageRegion!(target.layer.id, 'layer', target.layer.id, target.width, target.height, layerRect, layerData, 1, true),
+        readbackRegion: () => compositor.readLayerRegionPixelsSrgb(healReadableLayer(target.layer), layerRect),
         restoreTilesChecked: (desired, current) => bridge.restoreDrawableTilesChecked!(target.layer.id, 'layer', desired, current),
         commit: (diff) => {
           session.tiles.append(diff);
@@ -2246,17 +2179,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         },
       });
       committed = true;
-      session.pixels.write(targetRect, expectedData);
+      session.pixels.write(layerRect, layerData);
       // The composite this dab changed depends on masks, blend modes and layers above, so
       // it is read again rather than estimated (the cache holds checked pixels only).
       if (mergedTargetRect) session.mergedPixels?.forget(mergedTargetRect);
       dirtyRef.current = true;
-      return true;
+      return 'done';
     } catch (error) {
       if (error instanceof BoundedRegionPixelOpIntegrityError) throw error;
       showToast(committed ? 'Could not confirm healing here. Check the photo and History before trying again.'
-        : 'Healing could not be applied here. This part of the layer is unchanged. Try again.', 'error');
-      return false;
+        : pixelFailureReason('Healing could not be applied here. This part of the layer is unchanged. Try again.'), 'error');
+      return 'stopped';
     }
   }, [cancelHealStroke, cloneAlignedOffsetRef, compositorRef, dirtyRef, getDrawableTarget, healStrokeRef, queueHealRefusal, showToast]);
 
@@ -2321,8 +2254,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return false;
         }
         try {
-          if (!applyBoundedSpotHeal(docPoint)) {
-            flushHealRefusal();
+          // Refused only at this place, as over the photo's edge: the stroke goes on to where it can heal.
+          if (applyBoundedSpotHeal(docPoint) === 'stopped') {
             cancelHealStroke();
             return false;
           }
@@ -2336,7 +2269,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event, docPoint, mode,
       );
     },
-    [applyBoundedSpotHeal, applyImage, applyImageRegion, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, compositorRef, copyTarget, flushHealRefusal, getDrawableTarget, healStrokeRef, restoreTarget, showToast, toolOptions],
+    [applyBoundedSpotHeal, applyImage, applyImageRegion, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, restoreTarget, showToast, toolOptions],
   );
 
   const continueClone = useCallback(
@@ -2547,16 +2480,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // Only the filled rectangle is composited from the backup, sampling one
       // coverage byte per pixel. If that is refused, a mask takes the
       // whole-drawable pass: the RGBA region pass skips one of its rounding steps.
-      const appliedAsRegion = applyBucketFillToDrawable(
-        useEditorStore.getState().resourceBridge, target, backupId, coverage,
-        drawablePaintColor(target, hexToRgba(foregroundColor)), toolOptions.fillOpacity / 100,
-      );
-      if (appliedAsRegion) {
-        dirtyRef.current = true;
-      } else if (target.kind === 'layer') {
-        applyCoverageRegion(target, backupId, coverage.rect, bucketFillCoverageToRectBytes(coverage), false, 'normal', toolOptions.fillOpacity / 100);
-      } else {
-        applyCoverage(target, bucketFillCoverageToFullBytes(coverage, target.width, target.height), false, 'normal', toolOptions.fillOpacity / 100);
+      try {
+        const appliedAsRegion = applyBucketFillToDrawable(
+          useEditorStore.getState().resourceBridge, target, backupId, coverage,
+          drawablePaintColor(target, hexToRgba(foregroundColor)), toolOptions.fillOpacity / 100,
+        );
+        if (appliedAsRegion) {
+          dirtyRef.current = true;
+        } else if (target.kind === 'layer') {
+          applyCoverageRegion(target, backupId, coverage.rect, bucketFillCoverageToRectBytes(coverage), false, 'normal', toolOptions.fillOpacity / 100);
+        } else {
+          applyCoverage(target, bucketFillCoverageToFullBytes(coverage, target.width, target.height), false, 'normal', toolOptions.fillOpacity / 100);
+        }
+      } catch (error) {
+        restoreTarget(target, backupId);
+        useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+        throw error;
       }
       // The coverage composite is a float pass over the live RGBA16F drawable,
       // so texels the fill did not cover keep their exact values and the filled
@@ -2567,7 +2506,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         target.kind === 'layer'
         && tryScheduleAsyncLayerTileCommit(
           pendingAsyncCommitRef, target, backupId, tileRects, fillLabel, commitRegionTileCommand,
-          { consumesFreshCanvas: true }, true,
+          { consumesFreshCanvas: true },
         )
       ) {
         return;
@@ -2587,10 +2526,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (discardUnchangedFullDrawable(target, backupId)) return;
       const finalId = createId('bucket-final');
-      copyForRedo(() => copyTarget(target, finalId));
+      const redo = redoFromCopy(() => copyTarget(target, finalId), () => restoreTarget(target, finalId));
       commitCompletedResourceCommand(
         fillLabel,
-        () => restoreTarget(target, finalId),
+        redo,
         () => restoreTarget(target, backupId),
         [finalId, backupId],
         fullLayerHistoryBytes(target.width, target.height),
@@ -2746,6 +2685,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (!targetIsLive()) {
           return;
         }
+        if (outcome.kind === 'unread') {
+          showToast(pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable), 'error');
+          return;
+        }
         if (outcome.kind === 'unwitnessed') {
           fillOnMainThread();
           return;
@@ -2826,7 +2769,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     preview: (selection) => { previewSelectionOverlay?.(selection, selection !== null); },
     failed: () => {
       const noLayer = !toolOptions.quickSelectSampleMerged && !pickerSampleLayer(useEditorStore.getState().document);
-      showToast(noLayer ? WAND_NO_PIXEL_LAYER_HINT : QUICK_SELECT_FAILED, noLayer ? 'info' : 'error');
+      showToast(noLayer ? WAND_NO_PIXEL_LAYER_HINT : pixelFailureReason(QUICK_SELECT_FAILED, 'other'), noLayer ? 'info' : 'error');
     },
   };
   const quickSelect = useQuickSelectGesture(activeTool === 'quickSelect', quickSelectPortsRef);
@@ -3223,6 +3166,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           ? sourceCache.readCompositeSync(compositor, currentDocument)
           : sourceCache.readLayerSync(compositor, layer);
         if (!source) {
+          showToast(pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable, 'other'), 'error');
           return;
         }
         const selection = computeExactWandSelectionFromSource(
@@ -3287,11 +3231,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             : await sourceCache.readLayerAsync(compositor, layer, controller.signal);
 
           if (
-            !source
-            || controller.signal.aborted
+            controller.signal.aborted
             || wandSelectAbortRef.current !== controller
             || useEditorStore.getState().document !== currentDocument
-            || sample.x < 0
+          ) {
+            return;
+          }
+          if (!source) {
+            showToast(pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable, 'other'), 'error');
+            return;
+          }
+          if (
+            sample.x < 0
             || sample.y < 0
             || sample.x >= source.pixels.width
             || sample.y >= source.pixels.height
@@ -3733,7 +3684,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           if (!currentAnchor || currentAnchor.x !== request.anchor.x || currentAnchor.y !== request.anchor.y) {
             return current;
           }
-          return { ...current, cursor: result.cursor, livePath: result.path, livePathFallback: result.fallback };
+          const next = { ...current, cursor: result.cursor, livePath: result.path, livePathFallback: result.fallback };
+          // A straight fallback line follows no edge, so only a click fixes a point on it.
+          return request.dropsAnchors && !result.fallback ? dropMagneticAnchors(next, useEditorStore.getState().viewport.zoom) : next;
         });
       },
       requestFrame: (callback) => window.requestAnimationFrame(callback),
@@ -3758,9 +3711,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
   }, [activeTool, document?.id, releaseMagneticSession, setInteraction]);
 
-  const requestMagneticPath = useCallback((anchor: LocalPoint, cursor: LocalPoint) => {
+  /** Where the pointer was when a point was taken back: the same anchor must not drop again before it has moved on. */
+  const magneticHoldRef = useRef<LocalPoint | null>(null);
+  const requestMagneticPath = useCallback((anchor: LocalPoint, cursor: LocalPoint, dropsAnchors = false) => {
     magneticSchedulerRef.current?.request({
       anchor,
+      dropsAnchors,
       dedupePoint: cursor,
       key: magneticSourceKey + '@' + anchor.x.toString() + '@' + anchor.y.toString(),
       point: cursor,
@@ -3806,6 +3762,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (priorClick && draft.type !== 'pen') {
       lassoTraceClickRef.current = { ...priorClick, vertices: draft.type === 'lasso' ? draft.points : draft.anchors };
     }
+    if (draft.type === 'magneticLasso') magneticHoldRef.current = draft.cursor;
     if (draft.type === 'magneticLasso' && draft.cursor) requestMagneticPath(draft.anchors[draft.anchors.length - 1]!, draft.cursor);
   }, [interactionRef, polygonCorner, requestMagneticPath, setInteraction]);
 
@@ -3913,6 +3870,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     releaseMagneticSession();
   }, [applySelection, finishLassoTrace, releaseMagneticSession, toolOptions.featherRadius, toolOptions.selectionMode]);
 
+  const closeOpenLassoTrace = () => {
+    const live = interactionRef.current;
+    if (live?.type === 'lasso' && live.mode === 'polygon') commitPolygonLasso(live.points);
+    else if (live?.type === 'magneticLasso') commitMagneticLasso(live);
+  };
+
   const onCanvasClick = (event: ReactMouseEvent<HTMLElement>) => {
     const press = lassoTracePressRef.current;
     const priorClick = lassoTraceClickRef.current;
@@ -3992,6 +3955,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (magneticSessionRef.current) {
       magneticSessionRef.current.solveToken += 1;
     }
+    magneticHoldRef.current = null;
     const anchors = [...(magneticDraft?.anchors ?? []), anchor];
     setInteraction({ type: 'magneticLasso', anchors, cursor: anchor, segments, livePath: [], livePathFallback: false });
     lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: anchors };
@@ -4052,7 +4016,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const commitPenPath = useCallback((session: PenInteraction) => {
     const path = penDraftToVectorPath(session.anchors, session.closed);
 
-    if (!path) {
+    // Gone: the path it went on from is no longer there, so what was drawn becomes a path of its own.
+    const goneOn = session.continues ? writeContinuedPath(session.continues, session, path) : 'gone';
+    // Refused for want of memory, the drawn points stay on the canvas to be tried again.
+    if (goneOn === 'refused') return;
+    if (goneOn === 'written' || !path) {
       retireSteppedDraft();
       interactionRef.current = null;
       setInteraction(null);
@@ -4250,7 +4218,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const startPickerDrag = (event: PointerEvent<HTMLElement>, point: LocalPoint, docPoint: LocalPoint, background: boolean) => {
     const swatches = useEditorStore.getState();
     const setColor = background ? setBackgroundColor : setForegroundColor;
-    // On a mask the swatch shows black or white, not the plain colour, so
+    // On a mask the swatch shows the mask's own grey, not the plain colour, so
     // a cancel puts back the one shown.
     const original = background ? paintBackgroundColor(swatches) : paintForegroundColor(swatches);
     const color = samplePickerColor(docPoint, showToast);
@@ -4427,7 +4395,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const uniformTextScale = draft.mode === 'corner' && !draft.distort && beforeLayer && afterLayer
           ? detectUniformTextCornerScale(beforeLayer, transformCorners(beforeLayer), transformCorners(afterLayer))
           : null;
-        const redrawn = (uniformTextScale && useEditorStore.getState().scaleTextLayerUniformly(
+        const reframed = draft.mode !== 'rotate' && !draft.distort && isPlainPhotoFrame(beforeLayer) && isPlainPhotoFrame(afterLayer)
+          && useEditorStore.getState().resizePhotoFrame(draft.layerId, photoFrameBox(afterLayer), label);
+        const redrawn = reframed || (uniformTextScale && useEditorStore.getState().scaleTextLayerUniformly(
           draft.layerId,
           uniformTextScale.scale,
           uniformTextScale.nextOffset,
@@ -4676,8 +4646,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (move) {
+      move.carry?.end();
       restoreDragStartDocument(move.before);
       moveRef.current = null;
+      pointAtPhotoFrame(null);
     }
 
     if (interaction?.type === 'transform') {
@@ -4786,11 +4758,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       event.preventDefault();
       return;
     }
-    const layer = textLayerAtDocumentPoint(document, docPoint);
+    const layer = textLayerAtDocumentPoint(document, docPoint)
+      ?? (activeTool === 'move' ? wordsOfShapeAt(document, docPoint) : null);
 
     if (layer && beginInlineTextEdit(layer)) {
       moveRef.current = null;
-      publishPreviewDocument(document);
+      // Opening the text made it the current layer, which `document` from before does not know.
+      publishPreviewDocument(useEditorStore.getState().document ?? document);
       event.preventDefault();
       return;
     }
@@ -5433,6 +5407,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const existing = interaction?.type === 'pen' ? interaction : null;
       const first = existing?.anchors[0] ?? null;
 
+      // With no path in hand, a press on the active layer's own path works on it. Shift starts a new path there.
+      const pressed = existing || event.shiftKey ? null : pressPenOnPath(currentDocument, docPoint, viewport.zoom);
+      if (pressed) {
+        if (pressed.kind === 'blocked') showToast(DELETE_VECTOR_ANCHOR_BLOCKED, 'info');
+        if (pressed.kind === 'draft') setInteraction({ type: 'pen', ...pressed.draft, closed: false, cursor: docPoint });
+        setPenHover(null);
+        return;
+      }
+
       // Clicking back onto the first anchor closes the subpath and commits it,
       // The target is a fixed reach in screen pixels, so it holds at any zoom.
       if (existing && first && penDraftCanClose(existing.anchors, docPoint, viewport.zoom)) {
@@ -5444,12 +5427,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // released in place it is a corner, dragged it gets new handles.
       const placed = existing?.anchors ?? [];
       const last = placed[placed.length - 1];
+      // The end a drawn path was taken up at keeps its curve, however often it is pressed.
+      if (existing?.continues?.startCount === placed.length && penDraftRetakesLast(placed, docPoint, viewport.zoom)) return;
       const anchors: PenDraftAnchor[] = last && penDraftRetakesLast(placed, docPoint, viewport.zoom)
         ? [...placed.slice(0, -1), { x: last.x, y: last.y }]
         : [...placed, last ? snapAngleEndpoint(last, docPoint, event.shiftKey) : { x: docPoint.x, y: docPoint.y }];
       setInteraction({
         type: 'pen',
         anchors,
+        continues: existing?.continues,
         closed: false,
         cursor: docPoint,
         drag: { pointerId: event.pointerId, anchorIndex: anchors.length - 1 },
@@ -5558,7 +5544,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const editTarget = useEditorStore.getState().activeEditTarget;
       const { target: layer, lockedOnTop } = editTarget?.kind === 'mask' ? { target: activeLayerOf(document), lockedOnTop: null }
         : selectedPixels.holds(document, docPoint) ? { target: activeLayerOf(document), lockedOnTop: null }
-          : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds);
+          : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds, viewport.zoom);
 
       if (!layer) {
         if (lockedOnTop) {
@@ -5967,7 +5953,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     updateCursor(point);
     moveHoverRef.current = activeTool === 'move' && document && event.buttons === 0 && !spacePressedRef.current
       && !quickMaskActive && activeEditTarget?.kind !== 'mask' && toolOptions.moveAutoSelect !== 'off' && !selectedPixels.holds(document, docPoint)
-      ? movePressAt(document, docPoint, toolOptions.moveAutoSelect, selectedLayerIds).target?.id ?? null : null;
+      ? movePressAt(document, docPoint, toolOptions.moveAutoSelect, selectedLayerIds, viewport.zoom).target?.id ?? null : null;
     if (selectedPixels.move(event, docPoint, viewport.zoom)) return;
     const selectionMove = selectionMoveRef.current;
     if (selectionMove?.pointerId === event.pointerId) {
@@ -6016,6 +6002,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         || hitCornerGrip(rectCornerGrips(vectorHoverLayer, vectorHoverLayer.vector, viewport.zoom), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) !== null
       : false;
     setVectorEditHover((current) => (current === overVectorAnchor ? current : overVectorAnchor));
+    setPenHover(activeTool === 'pen' && !interaction && event.buttons === 0 && !event.shiftKey
+      ? penPathTarget(document, docPoint, viewport.zoom)?.onPath.kind ?? null : null);
 
     if (areaPreviewOn && event.pointerType !== 'touch') {
       if (
@@ -6128,6 +6116,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
+      if (carryMoveToOtherPhoto(move, event, docPoint, { guideSnapMarksRef, moveRef, restoreDragStartDocument, schedulePreviewDocument })) {
+        event.preventDefault();
+        return;
+      }
       let dx = docPoint.x - move.start.x;
       let dy = docPoint.y - move.start.y;
       let lockHorizontalPosition = false;
@@ -6221,6 +6213,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           useEditorStore.getState().activeEditTarget?.kind === 'mask' ? move.layerId : undefined,
         ),
       );
+      trackPhotoFrameSwap(move, docPoint);
       event.preventDefault();
       return;
     }
@@ -6339,10 +6332,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // Presentation only: the scheduler publishes a new live path on a
         // trailing frame, so no state churns per move and document.selection
         // is untouched until the boundary closes.
-        requestMagneticPath(anchor, {
+        const cursor = {
           x: Math.min(document.width - 1, Math.max(0, docPoint.x)),
           y: Math.min(document.height - 1, Math.max(0, docPoint.y)),
-        });
+        };
+        const held = magneticHoldRef.current;
+        const resume = magneticResumeDistance(viewport.zoom);
+        if (held && Math.hypot(docPoint.x - held.x, docPoint.y - held.y) >= resume) magneticHoldRef.current = null;
+        // Well off the photo the pointer is on its way to a menu or a button, not along an edge.
+        const onPhoto = Math.hypot(docPoint.x - cursor.x, docPoint.y - cursor.y) <= resume;
+        requestMagneticPath(anchor, cursor, onPhoto && magneticHoldRef.current === null);
       }
 
       event.preventDefault();
@@ -6741,7 +6740,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           healing.retirePending?.();
           if (healStrokeRef.current !== healing) return;
           const diff = healing.tiles.diff();
-          flushHealRefusal();
+          // A stroke that healed what lies on the layer has nothing to say about the part beside it.
+          if (!healing.refusal?.offLayer || diff.before.length === 0) flushHealRefusal();
           if (healStrokeRef.current !== healing) return;
           healStrokeRef.current = null;
           if (diff.before.length) {
@@ -6781,9 +6781,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (move && move.pointerId === event.pointerId) {
       const after = useEditorStore.getState().document;
       moveRef.current = null;
+      pointAtPhotoFrame(null);
 
-      if (cancelled) {
+      if (cancelled || move.carry) {
         restoreDragStartDocument(move.before);
+        if (cancelled) move.carry?.end();
+        else move.carry?.drop(event.clientX, event.clientY);
       } else if (after && after !== move.before) {
         const ownedAfter = claimDragPreviewForCommit(move.before);
         if (ownedAfter) {
@@ -6791,7 +6794,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // so no same-document History or automation edit can be overwritten
           // while rebasing the drag-start predecessor for the commit.
           const movedLayer = findLayerById(move.before.layers, move.layerId);
-          commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move'), move.before,
+          const editTarget = useEditorStore.getState().activeEditTarget;
+          const swapped = photoFramesSwappedBy(move);
+          if (swapped) commitDocumentChange(SWAP_PHOTOS_LABEL, move.before, swapped);
+          else commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move', editTarget?.kind === 'mask' ? editTarget.layerId : undefined), move.before,
             withCarriedSelection(move.before, ownedAfter, move.offsets, move.marks?.delta ?? { x: 0, y: 0 }));
         }
       }
@@ -7304,6 +7310,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const liveMove = moveRef.current;
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && liveMove) {
         moveRef.current = null;
+        liveMove.carry?.end();
         restoreDragStartDocument(liveMove.before);
         const moveContainer = containerRef.current;
         if (moveContainer?.hasPointerCapture(liveMove.pointerId)) moveContainer.releasePointerCapture(liveMove.pointerId);
@@ -7612,7 +7619,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
 
         commitDocumentChange(
-          moveHistoryLabel(currentDocument, layer, offsets, 'Nudge'),
+          moveHistoryLabel(currentDocument, layer, offsets, 'Nudge', editKind === 'mask' ? layer.id : undefined),
           currentDocument,
           after,
           { coalesceKey: run.key, undoDocument: run.undoDocument },
@@ -7674,7 +7681,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [transformRotating]);
   const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass
     ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null)
-    ?? (interaction?.type === 'vectorEdit' ? 'cursor-grabbing' : activeTool === 'directSelect' && !interaction && vectorEditHover ? 'cursor-move' : null);
+    ?? (interaction?.type === 'vectorEdit' ? 'cursor-grabbing' : activeTool === 'directSelect' && !interaction && vectorEditHover ? 'cursor-move' : null)
+    ?? (activeTool === 'pen' && !interaction && penHover ? PEN_HOVER_CURSOR[penHover] : null);
   const storedCombineMode = activeTool === 'quickSelect' ? toolOptions.quickSelectMode : toolOptions.selectionMode;
   const selectionGestureView = {
     activeTool,
@@ -7731,6 +7739,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setTransformHoverCursor(null);
     setSelectionMoveHover(false);
     setVectorEditHover(false);
+    setPenHover(null);
     setCursor(null);
     hideWandPreview();
     placePressBlockReadout(null);
@@ -7788,6 +7797,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     cancelPaintGesture,
     clearHealEdgeReadout,
     clearPointerCursor,
+    closeOpenLassoTrace,
     commitActiveTransform,
     commitCrop,
     cursorClass,

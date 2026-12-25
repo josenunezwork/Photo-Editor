@@ -5,6 +5,7 @@ import { decodeBlobToImageData, imageDataToMask } from '@/lib/export/exportForma
 import { decodeBlobToSrgbBitmap } from '@/lib/image/open';
 import { ArchiveLimitError } from '@/lib/platform/archiveLimits';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError, TextureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { beginOpening } from '@/lib/platform/openingWait';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { planOversizedDocument, type OversizedBudget, type OversizedDocumentPlan, type OversizedKind, type OversizedPicture } from '@/lib/project/oversizedDocument';
 import { decodeReducedPng } from '@/lib/project/oversizedPng';
@@ -55,7 +56,14 @@ export async function openOversizedCopy(
   assertDocumentFitsTextureLimit(plan.document, compositor.caps.maxTextureSize);
 
   const review = oversizedFileReview(plan, refusal);
-  if (!await askToOpenOversizedCopy(review)) return false;
+  // The question is the person's to answer in their own time, so the opening card stays away meanwhile.
+  const question = beginOpening(file.name);
+  question.keep();
+  try {
+    if (!await askToOpenOversizedCopy(review)) return false;
+  } finally {
+    question.end();
+  }
 
   let copy = null as Document | null;
   const opened = await ports.runAsNewDocumentTab(plan.document.name, async (transitionToken) => {

@@ -1,5 +1,6 @@
 import { Suspense, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { Compositor } from '@/engine/Compositor';
+import { graphicsMemoryJustRefused } from '@/engine/gl/textureRefusedError';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { proposeStraightenForDocument } from '@/tools/cropGeometry';
@@ -61,15 +62,20 @@ export function CropActionStripSeat({
           const source = useEditorStore.getState().document;
           const original = interactionRef.current;
           if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
-          const { proposeStraighten } = await import('@/tools/autoStraighten');
+          const { proposeSureStraighten } = await import('@/tools/sureStraighten');
           if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
           const proposal = proposeStraightenForDocument(source, shown => {
-            const sample = compositorRef.current?.captureCompositeSample(shown, 384);
+            const sample = compositorRef.current?.captureCompositeSample(shown, 512);
             dirtyRef.current = true;
-            return sample ? proposeStraighten(sample) : null;
+            return sample ? proposeSureStraighten(sample) : null;
           });
-          if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
-          return proposal !== null;
+          // The sample comes back empty where the graphics card had no room, which says nothing about the photo.
+          if (!proposal && graphicsMemoryJustRefused()) throw new Error('No graphics memory to read the photo.');
+          if (!proposal) return 'unsure';
+          // Whole tenths, so the figure in the field is the angle kept.
+          const angle = Math.round(proposal.angle * 1800 / Math.PI) * Math.PI / 1800 || 0;
+          setInteraction(current => current === original ? { ...original, angle } : current);
+          return angle === 0 ? 'level' : 'turned';
         }}
         onApply={(rect) => {
           if (!cropPreviewEntry.current()) return false;

@@ -11,10 +11,14 @@ export const BACKGROUND_REPLACEMENT_COPY = {
   continue: 'Choose Backdrop',
   cancel: 'Cancel',
   keep: 'Keep',
+  mend: 'Mend Cut-Out',
   /** The group made when the photo is several layers together. */
   group: 'Photo',
   removeHistory: 'Remove background',
   maskHistory: 'Add mask from selection',
+  photoMasked: (photo: string, empty: string, inSelection: boolean) =>
+    `The mask is on “${photo}”, because “${empty}” ${inSelection ? 'shows nothing in the selection' : 'is empty'}.`,
+  photoHasMask: (photo: string, empty: string) => `“${empty}” is empty, and “${photo}” already has a mask. Select “${photo}” to change it.`,
   noPhoto: 'No visible layer holds this subject. Show the photo’s layer, then try again.',
   locked: (name: string) => `Unlock “${name}” first. It is part of the photo.`,
   unavailable: 'The background could not be replaced. The photo has not changed.',

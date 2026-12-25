@@ -35,6 +35,28 @@ highlights” or “hdr” in [Ask](ask.md); **Keep** is required there before a
 
 ---
 
+## Do the same to other photos
+
+Correct one photo of a shoot, then give the others the same adjustments:
+
+1. On the corrected photo choose **Edit → Copy Adjustments** (Shift+Cmd/Ctrl+C). It copies the adjustments you see
+   on the photo, those on its adjustment layers included. To copy only one layer's, right-click the layer and
+   choose **Adjustments → Copy Adjustments**.
+2. For one photo, go to its tab and choose **Edit → Paste Adjustments…** (Shift+Cmd/Ctrl+V). For all open photos,
+   choose **Paste Adjustments to Other Photos…**. The same commands are in the **⋯** menu of the Adjust panel.
+3. The window shows each photo before and after. Untick a photo, or a kind of adjustment, to leave it out. A photo
+   that cannot take the paste says why.
+
+Crop, painting and masks stay with each photo. What depends on the first photo is listed by itself and starts
+unticked: Auto Levels and a white balance picked from the photo, an adjustment of a selected area, a vignette with
+a moved center. After a project is saved and opened again, the app no longer knows that Auto Levels or a white
+balance was measured, and lists it with the others.
+
+A pasted adjustment replaces one of the same kind that covers the whole layer. The paste is one step in each photo's
+own History. **Undo All** in the notice takes it back everywhere, except in a photo you have changed since.
+
+---
+
 ## The model: an editable stack per layer
 
 Each layer owns an ordered list of **AdjustmentNode** entries (`src/model/AdjustmentNode.ts`). A node

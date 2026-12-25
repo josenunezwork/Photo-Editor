@@ -17,6 +17,7 @@ import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
 import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
+import { exportedNames, exportSizeTag, freeExportName, rememberExportedName } from '@/lib/export/exportedNames';
 import { exportOperation } from '@/lib/export/exportOperation';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, isWebpSizeRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
@@ -29,6 +30,7 @@ import { exportEncodedSize, exportEncodeOptions } from '@/lib/export/exportEncod
 import { resolveExportOptions } from '@/lib/export/exportOptions';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
+import type { Document as EditorDocument } from '@/model/Document';
 import { createId, findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
@@ -108,6 +110,12 @@ function normalizeExportFileName(name: string, format: ExportRequest['format']):
   return `${sanitizeFileName(stripExportExtension(name))}.${exportExtension(format)}`;
 }
 
+/** A name that was asked for is kept; the photo's own makes room when a file was already exported under it. */
+function exportNameFor(requested: string | undefined, documentName: string, format: ExportRequest['format'], { width, height }: { width: number; height: number }): string {
+  return requested ? normalizeExportFileName(requested, format)
+    : freeExportName(normalizeExportFileName(documentName, format), (fileName) => [{ fileName, width, height }], exportedNames());
+}
+
 /**
  * Output size of a document or selection export, known without reading pixels
  * (same clipping as `scopedExportPixels16`); null for the active layer, whose
@@ -123,6 +131,15 @@ function nativeScopeSize(document: { width: number; height: number; selection: {
   const right = Math.max(x + 1, Math.min(document.width, Math.ceil(rect.x + rect.w)));
   const bottom = Math.max(y + 1, Math.min(document.height, Math.ceil(rect.y + rect.h)));
   return { width: right - x, height: bottom - y };
+}
+
+function samePixels(current: EditorDocument | null, captured: EditorDocument): boolean {
+  return current !== null && current.id === captured.id && current.revision === captured.revision && current.layers === captured.layers
+    && current.lutAssets === captured.lutAssets && current.width === captured.width && current.height === captured.height;
+}
+
+function withLayerChosen(document: EditorDocument, layerId: string): EditorDocument {
+  return { ...document, activeLayerId: layerId, layers: document.layers.map((layer) => layer.id === layerId && !layer.visible ? { ...layer, visible: true } : layer) };
 }
 
 type LoadedCompositeExportActions = Omit<CompositeExportActions, 'copyCompositeToClipboard' | 'deepColorExportAvailable' | 'discardPreparedExport' | 'readExportPreviewPixels' | 'exportComposite' | 'quickExportPng'> & {
@@ -146,7 +163,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
     if (hasInlineTextDraft(documentId)) throw new ExportRefusal(EXPORT_DELIVERY_COPY.activeTextEdit);
   };
 
-  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, reduceToFit, outcomeShown }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
+  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, reduceToFit, outcomeShown, takeFile, layerId }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
 
@@ -223,14 +240,18 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
           encodedBytes = deepBlob.size;
           if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
           assertExportByteLimit(deepBlob.size, maxBytes);
-          const deepFileName = requestedFileName
-            ? normalizeExportFileName(requestedFileName, format)
-            : normalizeExportFileName(currentDocument.name, format);
+          if (takeFile) {
+            assertTextEditSettled(currentDocument.id);
+            takeFile({ blob: deepBlob, fileName: normalizeExportFileName(requestedFileName || currentDocument.name, format), width: pixels16.width, height: pixels16.height });
+            return;
+          }
+          const deepFileName = exportNameFor(requestedFileName, currentDocument.name, format, pixels16);
           await beforeDownload?.();
           if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
           assertTextEditSettled(currentDocument.id);
           if (delivery) delivery.current = { status: 'request-unconfirmed', fileName: deepFileName };
           downloadBlob(deepBlob, deepFileName);
+          rememberExportedName(deepFileName, exportSizeTag(pixels16.width, pixels16.height));
           handoffCompleted = true;
           if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName, byteSize: deepBlob.size };
           rememberRecentFile(deepFileName, 'export');
@@ -245,9 +266,11 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         }
         captureStarted = true;
         const capturedRevision = currentDocument.revision;
-        const pixels = await scopedExportPixelsAsync(compositor, currentDocument, scope, () => {
+        const pixels = await scopedExportPixelsAsync(compositor, layerId ? withLayerChosen(currentDocument, layerId) : currentDocument, scope, () => {
           const current = useEditorStore.getState();
-          return !signal?.aborted && current.document === currentDocument && currentDocument.revision === capturedRevision;
+          // A file made ahead of a drag outlives the choice of a layer, which replaces the document and changes no pixel.
+          return !signal?.aborted && (current.document === currentDocument || (takeFile !== undefined && samePixels(current.document, currentDocument)))
+            && currentDocument.revision === capturedRevision;
         });
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
         const size: FittedExportSize = reduceToFit
@@ -259,9 +282,13 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         encodedBytes = blob.size;
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
         assertExportByteLimit(blob.size, maxBytes);
-        const fileName = requestedFileName
-          ? normalizeExportFileName(requestedFileName, format)
-          : normalizeExportFileName(currentDocument.name, format);
+        const encoded = exportEncodedSize(pixels.width, pixels.height, options);
+        if (takeFile) {
+          assertTextEditSettled(currentDocument.id);
+          takeFile({ blob, fileName: normalizeExportFileName(requestedFileName || currentDocument.name, format), ...encoded });
+          return;
+        }
+        const fileName = exportNameFor(requestedFileName, currentDocument.name, format, encoded);
         // A long encode can outlive an automation lease. Re-establish its durable
         // fence before the browser download, recent entry and completion notice.
         await beforeDownload?.();
@@ -269,10 +296,10 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         assertTextEditSettled(currentDocument.id);
         if (delivery) delivery.current = { status: 'request-unconfirmed', fileName };
         downloadBlob(blob, fileName);
+        rememberExportedName(fileName, exportSizeTag(encoded.width, encoded.height));
         handoffCompleted = true;
         if (delivery) delivery.current = { status: 'download-requested', fileName, byteSize: blob.size };
         rememberRecentFile(fileName, 'export');
-        const encoded = exportEncodedSize(pixels.width, pixels.height, options);
         const smaller = Math.max(encoded.width, encoded.height) < Math.max(pixels.width, pixels.height);
         // The desktop app saved it to Downloads: offer Finder instead of a preview tab.
         const finished = size.reducedTo

@@ -6,8 +6,10 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import type { RecentPhotoWork } from './recentWork';
 
+export type RecentWorkActions = Pick<CanvasActions, 'canAddDocumentTab' | 'closeDocumentTab' | 'openFileByMode' | 'openLibrarySnapshotInTab' | 'showToast' | 'switchDocumentTab'>;
+
 export interface RecentWorkOpener {
-  openRecentPhoto(work: RecentPhotoWork, actions: CanvasActions): Promise<void>;
+  openRecentPhoto(work: Pick<RecentPhotoWork, 'project' | 'ref'>, actions: RecentWorkActions): Promise<void>;
   openRecentOriginal(source: AnyLinkedSource, actions: CanvasActions): Promise<void>;
   openRecentSavedFile(source: AnyLinkedSource, actions: CanvasActions): Promise<void>;
   originalSource(ref: LibraryDocumentRef): AnyLinkedSource | null;

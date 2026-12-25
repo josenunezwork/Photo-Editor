@@ -19,6 +19,7 @@ import {
   type SpotHealSource,
 } from '@/tools/paint/spotHeal';
 import { selectionValue, type DrawableTarget } from './coverage';
+import { partFitsWhenMoved, rectOnImage } from './healPastEdge';
 import type { PixelRegionRect } from './regionTileHistory';
 
 /**
@@ -92,11 +93,8 @@ function brushFootprint(target: DrawableTarget, docPoint: Point, diameter: numbe
   const x = Math.floor(left - pad);
   const y = Math.floor(top - pad);
   const rect: PixelRegionRect = { x, y, w: Math.ceil(right + pad) - x, h: Math.ceil(bottom + pad) - y };
-  return rectFits(rect, target.width, target.height) && rect.w * rect.h <= SPOT_HEAL_MAX_REGION_PIXELS ? { rect, radius } : null;
-}
-
-function rectFits(rect: PixelRegionRect, width: number, height: number): boolean {
-  return rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= width && rect.y + rect.h <= height;
+  const onLayer = right > 0 && bottom > 0 && left < target.width && top < target.height ? rectOnImage(rect, target) : null;
+  return onLayer && rect.w * rect.h <= SPOT_HEAL_MAX_REGION_PIXELS ? { rect, onLayer, radius } : null;
 }
 
 /** Whole pixels, with float noise dropped first so a half cannot round either way from dab to dab. */
@@ -146,12 +144,14 @@ export function turnedHealDabGeometry(
   if (!footprint) return null;
   const { layer } = target;
   const targetCenter = documentToSourcePoint(layer, docPoint);
-  const base = { targetCenter, targetRect: footprint.rect };
+  const searchRadius = sampleMerged ? diameter / 2 : footprint.radius;
+  /** `brushRadius` is measured where a source is searched: document pixels for All layers, else layer pixels. */
+  const base = { targetCenter, targetRect: footprint.rect, brushRadius: searchRadius };
 
   const sourceAt = (shift: Point): HealSourcePlace | null => {
     if (!sampleMerged) {
       const rect = shifted(footprint.rect, shift);
-      return rectFits(rect, target.width, target.height) ? { rect } : null;
+      return partFitsWhenMoved(footprint.onLayer, footprint.rect, rect, target) ? { rect } : null;
     }
     const center = { x: docPoint.x + shift.x, y: docPoint.y + shift.y };
     if (!spotHealDabRect({ center, width: document.width, height: document.height }, diameter)) return null;
@@ -168,7 +168,6 @@ export function turnedHealDabGeometry(
   }
 
   // A photo shown smaller than it is puts more layer pixels under the brush than the search scores, so it scores a reduced copy.
-  const searchRadius = sampleMerged ? diameter / 2 : footprint.radius;
   const reduction = Math.max(1, Math.ceil(Math.round(searchRadius) / SPOT_HEAL_AUTOMATIC_MAX_RADIUS));
   const plan = reduction <= MAX_SEARCH_REDUCTION ? spotHealAutomaticSearchPlan(searchRadius / reduction) : null;
   const size = sampleMerged ? document : target;
@@ -177,7 +176,7 @@ export function turnedHealDabGeometry(
     center: { x: center.x / reduction, y: center.y / reduction },
     width: Math.floor(size.width / reduction),
     height: Math.floor(size.height / reduction),
-  }, plan);
+  }, plan, true);
   if (!plan || !scored) return null;
   const searchTarget = { x: center.x / reduction - scored.x, y: center.y / reduction - scored.y };
   return {
@@ -286,6 +285,7 @@ export function turnedHealCoverage(
   docPoint: Point,
   brush: { readonly radius: number; readonly hard: number; readonly opacity: number },
   selection: Selection | null,
+  spotAt?: (x: number, y: number) => number,
 ): Float32Array {
   const coverage = new Float32Array(rect.w * rect.h);
   const toDocument = prepareSourceToDocumentPoint(layer);
@@ -294,8 +294,10 @@ export function turnedHealCoverage(
   for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
     if (!toDocument(rect.x + x + 0.5, rect.y + y + 0.5, point)) continue;
     const distance = Math.hypot(point.x - docPoint.x, point.y - docPoint.y);
-    if (distance >= brush.radius) continue;
-    const falloff = distance <= edge || edge >= brush.radius ? 1 : (brush.radius - distance) / (brush.radius - edge);
+    const round = distance >= brush.radius ? 0
+      : distance <= edge || edge >= brush.radius ? 1 : (brush.radius - distance) / (brush.radius - edge);
+    const falloff = round < 1 && spotAt ? Math.max(round, spotAt(x, y)) : round;
+    if (falloff <= 0) continue;
     coverage[y * rect.w + x] = falloff * brush.opacity * selectionValue(selection, point.x, point.y);
   }
   return coverage;

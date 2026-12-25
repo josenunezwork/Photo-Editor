@@ -28,7 +28,7 @@ layers, the badge is not drawn; the tooltip and the tab's accessible name keep t
 
 To reach the panel from the keyboard or the menus:
 
-- **Window ▸ Panels ▸ Layers** in Essentials, where a tick marks the panel that is showing. In Pro the same entry reads **Window ▸ Panels ▸ Layers** (a checkable toggle).
+- **Window ▸ Panels ▸ Layers** in Essentials, where a tick marks the panel that is showing. In Pro the same entry hides or shows the panel; a tick means it is in the dock, open or folded.
   (The "… in Pro" / "… in Pro Workspace" wording belongs to the Pro-only panels — Automation, Scopes,
   Navigator, Channels, and Project — never to Layers.)
 - **Window ▸ Go to Panel ▸ Go to Layers Panel** selects Layers and moves keyboard focus to its Pro header or
@@ -141,10 +141,13 @@ stronger accent marker and an inset accent bar; other selected rows carry a ligh
 | **Shift**-click | Selects the visible range from the stable anchor to the clicked row |
 | **Cmd**-click (macOS) / **Ctrl**-click | Adds or removes one row from the selection |
 | **Shift + Cmd/Ctrl**-click | Adds the range to the existing selection |
-| **Arrow Up / Down** with a row focused | Moves *which* layer is active up or down the visible list — it does not reorder the stack |
+| **Arrow Up / Down** with a row focused from the keyboard | Moves *which* layer is active up or down the visible list — it does not reorder the stack |
 | **Shift + Arrow Up / Down** | Extends or contracts the range from the anchor |
 | **Cmd/Ctrl + Arrow Up / Down** | Moves focus along the list and leaves the selection alone |
 | **Space** (or **Cmd/Ctrl + Space**) | Toggles the focused row in or out of the selection |
+
+After a click on a row the keys act on the photo: the arrows nudge, **Space** pans and letters pick tools; **F2** still
+renames the layer and **Delete** still removes it. To walk the list with the arrows, come into it with **Tab**.
 
 The active row always remains inside the selection. Removing the active row from a multi-selection
 promotes the nearest remaining row instead of leaving nothing active. If a filter or a collapsed
@@ -237,6 +240,8 @@ From the **Layer** menu, with more options:
 - **Layer ▸ Groups ▸ New Group…** opens a dialog with a **Name** field; the name is required. Its summary
   reads `… · Group layer · Empty, blends with layers below · 1600 × 1000 px`.
 - **Layer ▸ Add Text Layer…**
+- **Layer ▸ Add Badge…** puts a price, a discount or a "New" on the photo; see
+  [Badges](text-and-vector.md#badges).
 - **Layer ▸ Add Contact Shadow** adds a grounded contact shadow below the active raster layer.
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels Adjustment Layer**,
   **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**, and **New White Balance Adjustment Layer**.
@@ -397,6 +402,22 @@ Rules worth knowing:
   one ordered block; an unselected clipped layer is never dragged along.
 - If other layers are clipped to the layer you are deleting, the confirmation says so before you
   commit: the lowest one is released onto the backdrop and the rest re-anchor to it.
+
+### Photo frames and layouts
+
+A photo frame is a shape layer with a photo clipped to it, so a project with frames opens like any other.
+
+- **File ▸ New from Photos…** makes a new image from a layout: two, three or four photos, one large with
+  three small, before / after with a dividing line, or a row. **Gap** (or **Line**), **Margin** and
+  **Corners** act on the preview while you drag; the background is a color or none.
+- **Layer ▸ New Frame** adds one rectangle, rounded or circle frame, in the selection's box if there is one.
+- Drop or paste a photo and it fills the frame. Several photos fill the empty frames in order. A photo
+  dropped on a full frame replaces the one in it, as one Undo step.
+- With the **Move** tool, drag one frame's photo onto another frame to swap them. Double-click a frame to
+  move and scale the photo inside it, or, when it is empty, to choose a photo.
+- **Layer ▸ Change Photo Layout…** rearranges the frames that are there. The photos keep their order.
+
+"Drop a photo" is a hint over the canvas. An empty frame is exported in its own color, white at first.
 
 ### Reviewing a clipping relationship change
 
@@ -1128,7 +1149,7 @@ original layers, masks, and effects are not independently editable in it.
 | Show or hide several layers | Drag along their eye icons |
 | Merge Down, or Merge Layers / Merge Group when several layers or a group are selected | **Cmd/Ctrl+E** |
 | Set layer opacity (applies to the current selection; or active paint tool opacity when a paint/fill tool is active) | **1**–**9** (10%–90%), **0** (100%) |
-| Rename, with the layer's name button focused | **F2** |
+| Rename the active layer | **F2** |
 | Keep the name and rename the next / previous row | **Tab** / **Shift+Tab** |
 | Move the active-layer highlight up / down the list (not a reorder) | **Arrow Up / Down** |
 | Extend layer selection | **Shift + Arrow Up / Down** |

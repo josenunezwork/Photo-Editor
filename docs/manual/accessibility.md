@@ -131,8 +131,9 @@ nudge the active layer behind you.
 
 ### The panel dock
 
-**Pro workspace.** Each panel header is a real `<button>` with `aria-expanded` and `aria-controls`,
-so collapsing and expanding a panel is a normal keyboard toggle and the state is announced. The whole
+**Pro workspace.** Each open panel's header is a real `<button>` that folds it, and **Option+Up** and
+**Option+Down** on it move the panel, announcing its new place. Every panel in the dock also has a toggle
+button in the row at the foot, pressed while the panel is open. The whole
 36 px header row is the collapse control, not just the text inside it, so pointing anywhere on the
 'Layers' or 'Adjust' strip hits the toggle. Two resize separators are keyboard-operable:
 
@@ -204,7 +205,7 @@ focused row:
 | Extend the multi-selection to the previous or next layer | Shift+↑ ↓ |
 | Move focus without changing the selection | Cmd/Ctrl+↑ ↓ |
 | Add or remove this layer from the multi-selection | Space (or Cmd/Ctrl+Space) |
-| Open a closed group; otherwise enter the row's controls (eye, pixels, mask, lock) | → |
+| Open a closed group; otherwise enter the row's controls (eye, pixels, mask, lock, and Delete last) | → |
 | Close an open group; otherwise go to the parent group | ← |
 | Open this layer's menu (hide, lock, group, masks and more) | Shift+F10 |
 | Rename this layer | Enter / F2 |
@@ -305,7 +306,8 @@ Inventory updates preserve result identity; a disappearing result requires a del
 These describe source behavior for the workflow-reach changes. Real keyboard, IME, speech,
 assistive-technology, narrow-layout and focus acceptance are separate qualification work.
 
-**Escape and an uncommitted numeric draft.** A numeric field commits on blur or `Enter`, and while it
+**Escape and an uncommitted numeric draft.** A numeric field commits on blur or `Enter`; in the options row
+and the panels `Enter` also hands the keyboard back to the photo. While it
 is holding an uncommitted edit the first `Escape` belongs to the field: it reverts to the committed
 value and leaves the dialog open, so a stray keypress cannot discard every other value you had set
 up. The second `Escape`, with the draft gone, closes the dialog as before. A committed value is also

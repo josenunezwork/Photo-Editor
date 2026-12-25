@@ -3,6 +3,7 @@
  * layer blending, presentation, and the paint and resample passes. Effect shaders live
  * under `shaders/ops`; the lazily loaded GPU dab evaluator keeps its own in `gpuPaint.ts`.
  */
+import { layerRimGLSL } from './layerRim';
 import { blendModeGLSL } from './shaders/blend';
 import {
   blendIfGLSL,
@@ -157,6 +158,8 @@ uniform int uHasMask;
 uniform int uHasClipBase;
 uniform int uPremultiplied;
 uniform int uLayerIsDocument;
+// 0: the layer's own box cuts whole pixels, or 1: its rim fades, 2: it fills every pixel its rim crosses.
+uniform int uRim;
 uniform int uFIndex;
 uniform int uBlendSpace;
 uniform int uCompositeAtop;
@@ -171,7 +174,7 @@ ${colorManagementGLSL}
 ${blendModeGLSL}
 
 ${blendIfGLSL}
-
+${layerRimGLSL}
 vec2 rotatePoint(vec2 p, float angle) {
   float s = sin(angle);
   float c = cos(angle);
@@ -182,9 +185,12 @@ void main() {
   vec4 base = texture(uBase, vUv);
   vec2 docPx = vec2(vUv.x * uDocumentSize.x, (1.0 - vUv.y) * uDocumentSize.y);
   vec2 layerUv;
+  float rim = 1.0;
 
   if (uLayerIsDocument == 1) {
     layerUv = vUv;
+    // A finished clipping run fades by its base's rim.
+    if (uRim == 1) rim = layer_rim(vUv);
   } else {
     vec2 layerPx;
 
@@ -203,7 +209,16 @@ void main() {
       layerPx = rotatePoint(docPx - layerCenter, -uLayerRotation) + uLayerSize * 0.5;
     }
 
-    if (layerPx.x < 0.0 || layerPx.y < 0.0 || layerPx.x >= uLayerSize.x || layerPx.y >= uLayerSize.y) {
+    if (uRim != 0) {
+      rim = layer_rim(vUv);
+      if (uRim == 2) rim = ceil(rim);
+      // A pixel the edge crosses may have its centre outside: it shows the layer's last row or column.
+      layerPx = clamp(layerPx, vec2(0.0), uLayerSize);
+    } else if (layerPx.x < 0.0 || layerPx.y < 0.0 || layerPx.x >= uLayerSize.x || layerPx.y >= uLayerSize.y) {
+      rim = 0.0;
+    }
+
+    if (rim == 0.0) {
       outColor = base;
       return;
     }
@@ -223,7 +238,7 @@ void main() {
   outColor = blend_rgba(
     base,
     layer,
-    clamp(uOpacity * mask * clipBase * blendIf, 0.0, 1.0),
+    clamp(uOpacity * mask * clipBase * blendIf * rim, 0.0, 1.0),
     uFIndex,
     uBlendSpace,
     uCompositeAtop,
@@ -385,6 +400,19 @@ void main() {
     bool insideSel = docPx.x >= 0 && docPx.y >= 0 && docPx.x < selSize.x && docPx.y < selSize.y;
     float coverage = insideSel ? clamp(texelFetch(uInspectMask, docPx, 0).r, 0.0, 1.0) : 0.0;
     outColor = vec4(mix(display, uMaskTint, (1.0 - coverage) * 0.5), 1.0);
+    return;
+  }
+
+  if (uMaskView > 3) {
+    // A cut-out being mended: what is taken away stays faintly over the new backdrop (4: uMaskTint, linear) or over
+    // clear (5), mixed in linear light. Four taps of the mask, whose first row is the top one, keep its edge smooth.
+    vec2 reach = 0.25 / vec2(uZoom * uDevicePixelRatio);
+    vec2 at = uZoom >= 1.0 ? floor(imagePx) + 0.5 : imagePx;
+    if (uZoom >= 1.0) reach = vec2(0.0);
+    float coverage = 0.25 * (texture(uInspectMask, (at + reach) / uMaskSize).r + texture(uInspectMask, (at - reach) / uMaskSize).r
+      + texture(uInspectMask, (at + vec2(reach.x, -reach.y)) / uMaskSize).r + texture(uInspectMask, (at + vec2(-reach.x, reach.y)) / uMaskSize).r);
+    vec3 behind = uMaskView == 4 ? uMaskTint : srgb_to_linear(checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio));
+    outColor = vec4(linear_to_srgb(mix(behind, srgb_to_linear(display), mix(0.22, 1.0, coverage))), 1.0);
     return;
   }
 

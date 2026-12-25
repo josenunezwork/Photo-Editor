@@ -19,7 +19,7 @@ import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, replaceLayers } from '@/model/Document';
 import { ALL_CHANNELS_TARGETED, ALL_CHANNELS_VISIBLE, channelWriteMask } from '@/model/EditorValueTypes';
 import { createRasterLayer } from '@/model/Layer';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
@@ -47,6 +47,7 @@ import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
+import { beginPlacedSet, placedSetStep, settlePlacedSet } from './placedSet';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
 import { savedRevertFileFor } from './savedRevertSource';
@@ -607,6 +608,30 @@ describe('useDocumentIO', () => {
     openImage.mockClear();
     await result.current.openPickedFiles([accepted, second], 'open');
     expect(openImage.mock.calls.map(([file, mode]) => [file.name, mode])).toEqual([['accepted.png', 'open'], ['second.png', 'open']]);
+    useEditorStore.getState().setDocument(null);
+  });
+
+  it('takes every file placed together back with one Undo, and brings them back with one Redo', () => {
+    const start = createBlankDocument(300, 200, 'Composite');
+    useEditorStore.getState().setDocument(start);
+    const set = beginPlacedSet(useEditorStore.getState().document!, 3);
+    for (const name of ['a', 'b']) {
+      const before = useEditorStore.getState().document!;
+      const layer = createRasterLayer({ name, width: 100, height: 100 });
+      const step = placedSetStep(set);
+      useEditorStore.getState().commitDocumentChange(step.label, before, replaceLayers(before, [...before.layers, layer], layer.id), step.history);
+      set.layerIds.push(layer.id);
+      set.looseIds.push(layer.id);
+    }
+    settlePlacedSet(set);
+    const count = () => useEditorStore.getState().document!.layers.length - start.layers.length;
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(set.layerIds);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(count()).toBe(0);
+    useEditorStore.getState().redo();
+    expect(count()).toBe(2);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(set.layerIds);
     useEditorStore.getState().setDocument(null);
   });
 
@@ -1965,6 +1990,37 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(askedAfterChange).toEqual([true]);
   });
 
+  // 2026-12-24: presses during a change of photo were lost, and the panels went on telling of (and Undo waited on) the old photo.
+  it.each([
+    { asks: 'third', opens: 'third', seen: ['source', 'third'] },
+    { asks: 'source', opens: 'source', seen: ['source'] },
+  ])('opens only the photo a person asked for last: $asks', async ({ asks, opens, seen }) => {
+    const sessions = ['second', 'third', 'source'].map((name) => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, name), { dirty: false });
+      return sessionTab(name, useEditorStore.getState().captureDocumentSession());
+    });
+    const source = useEditorStore.getState().document!;
+    const tabs = useDocumentTabsStore.getState();
+    tabs.publish(sessions, 'source');
+    const { result } = renderHook(() => useDocumentLifecycle(lifecyclePorts(source)));
+    const shown = ['source'];
+    const stop = useEditorStore.subscribe(({ document }) => { if (document && document.name !== shown.at(-1)) shown.push(document.name); });
+
+    expect(tabs.askForTab('second')).toBe(false);
+    const change = result.current.switchDocumentTab('second');
+    expect(tabs.askForTab(asks)).toBe(true);
+    await change;
+    stop();
+
+    expect(shown).toEqual(seen);
+    expect(useDocumentTabsStore.getState()).toMatchObject({ activeTabId: opens, arrivingTabId: null, askedTabId: null, busy: false });
+    // A change that other work began goes where that work sent it.
+    const other = result.current.switchDocumentTab('second');
+    expect(tabs.askForTab(asks)).toBe(false);
+    await other;
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('second');
+  });
+
   // 2026-12-24: a picture pasted with Cmd+V opened as if it were saved, so closing its tab threw the only copy away.
   it.each([
     { kind: 'a pasted picture', name: `${PASTED_IMAGE_NAME}.png`, options: { recordRecent: false }, asks: true },
@@ -2994,7 +3050,7 @@ describe('hub drop of several photos', () => {
       await result.current.openFolderPicker();
       expect(getFile).toHaveBeenCalledTimes(200);
       expect(openImage).toHaveBeenCalledTimes(MAX_DOCUMENT_TABS);
-      expect(showToast).toHaveBeenCalledWith(folderScanLimitNotice('tabs'), 'info');
+      expect(showToast.mock.calls.map(([message]) => message)).toContain(folderScanLimitNotice('tabs'));
     } finally {
       vi.unstubAllGlobals();
     }

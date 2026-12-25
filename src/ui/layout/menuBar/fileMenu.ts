@@ -11,6 +11,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { REVERT_COPY } from '@/ui/canvas/hooks/savedRevertSource';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
+import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
@@ -30,6 +31,7 @@ export interface FileMenuContext extends Pick<EditorState,
   openExportDialog: () => void;
   openLayeredExport: (mode: LayeredExportMode) => void;
   openNewDialog: () => void;
+  openNewFromPhotos: () => void;
   openSampleTourCommand: (item: EmptyCanvasSampleTourItem) => Promise<void>;
   openSaveAsDialog: () => void;
   paletteDisabledReason: (menuLabel: string, title: string) => string;
@@ -53,7 +55,7 @@ export interface FileMenuContext extends Pick<EditorState,
 export function fileMenu(context: FileMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-    openExportDialog, openLayeredExport, openNewDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+    openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
     PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
     setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     setRecentDialogOpen,
@@ -69,6 +71,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         ...(hubFileCommands.importFolder ? [{ label: START_SECTION_COPY.importFolderAsProject, humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => { rememberDialogOpener(null); hubFileCommands.importFolder?.(); } } satisfies DropdownItem] : []),
       ] satisfies DropdownItem[] : []),
       { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
+      { label: MENU_ROW_NAMES.newFromPhotos + '…', commandId: 'editor.file.new-from-photos', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openNewFromPhotos },
       // Native file pickers never mount a React Dialog using useDialogFocusRestore,
       // so clear the opener captured by withRememberedDialogOpener to avoid hijacking
       // focus return of the next unrelated dialog.
@@ -130,6 +133,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
           { label: 'Export OpenRaster (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
           { label: 'Export OpenRaster — Flattened (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
           { label: 'Export Photoshop (.psd)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
+          { commandId: 'editor.file.export-svg', humanOnly: true, label: 'Export SVG (.svg)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('svg') },
         ],
       },
       { label: '-' },

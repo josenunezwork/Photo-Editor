@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { blendHealChannel, blendHealPixelOver, healRegion } from './heal';
 import * as spotHeal from './spotHeal';
+import { findSpotUnderBrush } from './spotUnderBrush';
 import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import {
   applySpotHealPatches,
@@ -287,6 +288,23 @@ describe('spotHeal', () => {
     }
     return { width, height, data };
   }
+
+  it('covers a spot the brush only just holds, and never a larger shape it only touches or lies on', () => {
+    const disc = (radius: number, speck = 0) => image(160, 160, (x, y) => {
+      const distance = Math.hypot(x + 0.5 - 80, y + 0.5 - 80);
+      const value = distance < speck ? 20 : distance < radius ? 90 : 200 + (x + y) % 2;
+      return [value, value, value, 255];
+    });
+    const spot = findSpotUnderBrush(disc(10), { x: 80, y: 80 }, 9, () => true)!;
+    expect(spot.radius).toBeGreaterThan(11);
+    expect(spot.coverageAt(80.5, 70.5)).toBe(1);
+    expect(spot.coverageAt(80.5, 60.5)).toBe(0);
+    // Beside a button: the repair stays the brush's own size and keeps the button's colour out.
+    const beside = findSpotUnderBrush(disc(11), { x: 95, y: 80 }, 8, () => true)!;
+    expect([beside.radius, beside.touchesAt(89, 80), beside.coverageAt(80, 80)]).toEqual([8, true, 0]);
+    // A speck on the button, well inside the brush: nothing to add.
+    expect(findSpotUnderBrush(disc(15, 3), { x: 80, y: 80 }, 9, () => true)).toBeNull();
+  });
 
   describe('healing edge capacity', () => {
     it.each([

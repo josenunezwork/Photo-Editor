@@ -29,6 +29,7 @@ const emptyState = (): WorkflowState => ({ phase: 'editing', details: null, resu
 export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | null, actions: ExportActions) {
   const [fileName, setFileName] = useState(request?.fileName ?? '');
   const [mode, setMode] = useState<LayeredExportMode>(request?.mode ?? 'openraster');
+  const [selectedLayersOnly, setSelectedLayersOnly] = useState(false);
   const [state, setState] = useState<WorkflowState>(emptyState);
   const [reference, setReference] = useState<ReferenceState>({ details: null, message: null });
   const stateRef = useRef(state);
@@ -56,6 +57,7 @@ export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | n
     retire();
     setFileName(request?.fileName ?? '');
     setMode(request?.mode ?? 'openraster');
+    setSelectedLayersOnly(false);
     publish(emptyState());
     setReference({ details: null, message: null });
     return () => {
@@ -71,7 +73,7 @@ export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | n
       publish({ ...emptyState(), phase: 'failed', error: LAYERED_EXPORT_DIALOG_COPY.invalidName });
       return;
     }
-    const submitted = { mode, fileName };
+    const submitted = { mode, fileName, selectedLayersOnly: mode === 'svg' && selectedLayersOnly };
     const action = actions[submitted.mode];
     const previous = releaseRef.current;
     const attempt: Attempt = { controller: new AbortController(), decision: null, completion: null };
@@ -89,6 +91,7 @@ export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | n
         }
         const result = await action(submitted.fileName, {
           signal: attempt.controller.signal,
+          selectedLayersOnly: submitted.selectedLayersOnly,
           reviewPrepared: (details) => {
             if (!current()) return Promise.resolve<'download' | 'discard'>('discard');
             return new Promise<'download' | 'discard'>((resolve) => {
@@ -147,5 +150,5 @@ export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | n
     retire();
     setReference({ details: null, message: null });
   };
-  return { fileName, setFileName, mode, setMode, state, reference, prepare, changeSettings, download, keepReference, clearReference, dismiss };
+  return { fileName, setFileName, mode, setMode, selectedLayersOnly, setSelectedLayersOnly, state, reference, prepare, changeSettings, download, keepReference, clearReference, dismiss };
 }

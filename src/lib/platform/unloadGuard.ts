@@ -49,6 +49,11 @@ function detachListeners(): void {
   window.removeEventListener('beforeunload', onBeforeUnload);
 }
 
+/** Whether anything registered here would still ask before the window goes. */
+export function hasActiveUnloadGuard(): boolean {
+  return [...guards].some((guard) => guard.isActive());
+}
+
 /**
  * Registers a predicate that prompts before tab/window unload (`beforeunload`) whenever it returns `true`,
  * while honouring the desktop app's quit-sheet events so Electron never double-prompts.

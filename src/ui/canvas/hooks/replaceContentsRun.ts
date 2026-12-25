@@ -1,16 +1,21 @@
 import { type Compositor } from '@/engine/Compositor';
 import { type LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
+import { graphicsMemoryJustRefused, TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes, documentTabsMemoryBytes } from '@/lib/document/documentTabs';
+import { applyHomography, homographyFromRect, isRenderableQuad } from '@/lib/homography';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
+import { coveringPlacement, photoFrameBox, photoFrameHolding } from '@/lib/layer/photoFrame';
 import { type ShowNotification } from '@/lib/platform/notifications';
 import { type Document as EditorDocument } from '@/model/Document';
+import type { Size } from '@/model/types';
 import { type Layer, findLayerById, type layerSourceSize } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import { HistoryStepOverLimitError } from '@/state/memoryLimitNotice';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
-import { FileOpenRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { REPLACE_CONTENTS_COPY } from '@/ui/canvas/hooks/replaceContentsCopy';
 import { replacementMemoryReservation } from '@/ui/canvas/hooks/replaceContentsMemory';
 import { stageReplaceContents } from '@/ui/canvas/hooks/replaceContentsStage';
@@ -32,16 +37,52 @@ export interface ReplaceContentsRun {
   readonly showToast: ShowNotification;
 }
 
+/** Where the new picture sits, and which part of the old mask (in the old picture's pixels) now lies over it. */
+type ReplacedPlace = Pick<Layer, 'offset' | 'size'> & Partial<Pick<Layer, 'quad'>> & { readonly maskRect?: { x: number; y: number; w: number; h: number } };
+
+/**
+ * Where a picture of another shape sits: in proportion, centered on the old one, filling the photo if the old one did
+ * and inside its place if not. Behind a mask or in perspective it always stays inside, so the outline the person made
+ * still holds and nothing of the new picture is cut off. A layer stretched by hand, or with its mask moved on its own,
+ * keeps its exact box.
+ */
+function replacedPicturePlace(target: Layer, before: Size, next: Size, canvas: EditorDocument): ReplacedPlace | null {
+  const { offset, quad, size } = target;
+  const maskMoved = target.maskProperties?.offset;
+  if ((target.hasMask && (maskMoved?.x || maskMoved?.y)) || !(size.w > 0 && size.h > 0)) return null;
+  // A box rounded to whole pixels is off its picture's shape by up to a pixel a side; more than that is a stretch.
+  const holds = (picture: Size) => Math.abs(size.w * picture.h - size.h * picture.w) <= picture.w + picture.h;
+  if (!holds(before) || holds(next)) return null;
+  const fillsPhoto = !target.hasMask && !quad && target.rotation === 0 && offset.x <= 0 && offset.y <= 0
+    && offset.x + size.w >= canvas.width && offset.y + size.h >= canvas.height;
+  const frame = photoFrameHolding(canvas.layers, target);
+  if (frame && target.rotation === 0 && !target.hasMask && !quad) return coveringPlacement(next, photoFrameBox(frame));
+  const scale = (fillsPhoto ? Math.max : Math.min)(size.w / next.w, size.h / next.h);
+  const box = { w: Math.max(1, Math.round(next.w * scale)), h: Math.max(1, Math.round(next.h * scale)) };
+  const at = { x: Math.round((size.w - box.w) / 2), y: Math.round((size.h - box.h) / 2) };
+  const place = {
+    size: box, offset: { x: Math.round(offset.x + (size.w - box.w) / 2), y: Math.round(offset.y + (size.h - box.h) / 2) },
+    maskRect: { x: at.x / size.w * before.w, y: at.y / size.h * before.h, w: box.w / size.w * before.w, h: box.h / size.h * before.h },
+  };
+  if (!quad) return place;
+  const surface = homographyFromRect(size.w, size.h, quad.corners);
+  const corner = (x: number, y: number) => surface && applyHomography(surface, { x, y });
+  const corners = [corner(at.x, at.y), corner(at.x + box.w, at.y), corner(at.x + box.w, at.y + box.h), corner(at.x, at.y + box.h)];
+  return isRenderableQuad(corners) ? { ...place, quad: { corners } } : null;
+}
+
 /** Replaces the layer once its new source has been measured; every step re-asserts the caller's owner check. */
 export async function executeReplaceContents({
   file, openImageFile, assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast,
 }: ReplaceContentsRun): Promise<void> {
   const provenance = await createRasterSourceProvenance(file, 'place');
   assertOwner();
+  const { maskRect, ...place } = replacedPicturePlace(target, originalSize, { w: nextSource.width, h: nextSource.height }, currentDocument) ?? {};
   const afterLayer: Layer = {
     ...target,
     sourceProvenance: provenance,
     sourceSize: { w: nextSource.width, h: nextSource.height },
+    ...place,
   };
   const after: EditorDocument = {
     ...currentDocument,
@@ -62,7 +103,7 @@ export async function executeReplaceContents({
     historyBytes: initial.history.estimatedMemoryBytes,
     additionalCommandHistoryBytes: retainedBytes,
   });
-  if (!admission.admitted) throw new FileOpenRefusal(admission.refusal.message);
+  if (!admission.admitted) throw new MemoryLimitRefusal(admission.refusal);
   if (![originalSize.w, originalSize.h, nextSource.width, nextSource.height].every(value => Number.isSafeInteger(value) && value > 0)
     || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes) || !Number.isSafeInteger(reservation.replay)
     || oldArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES
@@ -80,7 +121,7 @@ export async function executeReplaceContents({
       throw new Error(REPLACE_CONTENTS_COPY.sourceNotRetained);
     }
     assertOwner();
-    afterSnapshot = stageReplaceContents(compositor, target, beforeSnapshot, opened, nextSource.width, nextSource.height, assertOwner);
+    afterSnapshot = stageReplaceContents(compositor, target, beforeSnapshot, opened, nextSource.width, nextSource.height, assertOwner, maskRect);
     assertOwner();
     const captureReplayOwner = () => {
       const runtime = compositorRef.current;
@@ -94,7 +135,15 @@ export async function executeReplaceContents({
     type ReplayOwner = ReturnType<typeof captureReplayOwner>;
     let redoOwner: ReplayOwner | null = null;
     let undoOwner: ReplayOwner | null = null;
+    // A step refused for want of room wrote nothing, so there is nothing to put back. Putting the pixels back asks for
+    // the same room: refused again, it would lock the photo.
+    let refusedUntouched = false;
+    const putBack = (restorePixels: () => void) => {
+      if (!refusedUntouched) restorePixels();
+      refusedUntouched = false;
+    };
     const restore = (snapshot: LayerResourceSnapshot | null, expectedLayer: Layer, owner: ReplayOwner | null): void => {
+      refusedUntouched = false;
       if (!snapshot) throw new Error(REPLACE_CONTENTS_COPY.historyRetired);
       if (!owner) throw new Error(REPLACE_CONTENTS_COPY.historyOwnerLost);
       const state = owner.state.deref();
@@ -121,7 +170,10 @@ export async function executeReplaceContents({
         historyBytes: state.history.estimatedMemoryBytes,
         additionalCommandHistoryBytes: 0,
       });
-      if (!replayAdmission.admitted) throw new Error(replayAdmission.refusal.message);
+      if (!replayAdmission.admitted) {
+        refusedUntouched = true;
+        throw new HistoryStepOverLimitError(replayAdmission.refusal);
+      }
       const assertReplayOwner = () => {
         const latest = useEditorStore.getState();
         if (compositorRef.current !== runtime || latest.document !== state.document || latest.history !== state.history
@@ -131,7 +183,16 @@ export async function executeReplaceContents({
           throw new Error(REPLACE_CONTENTS_COPY.historyOwnerChanged);
       };
       assertReplayOwner();
-      restoreMethod.call(runtime, snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+      try {
+        restoreMethod.call(runtime, snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+      } catch (error) {
+        if (!(error instanceof TextureRefusedError) && !graphicsMemoryJustRefused()) throw error;
+        assertReplayOwner();
+        // The checked restore lets go of the shown pixels only once the new ones are proven, so they should still be there.
+        const shown = snapshot === beforeSnapshot ? afterSnapshot : beforeSnapshot;
+        refusedUntouched = shown !== null && compareMethod.call(runtime, shown, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        throw error instanceof TextureRefusedError ? error : new TextureRefusedError('No graphics memory for the layer of this History step.');
+      }
       assertReplayOwner();
     };
     const verify = (snapshot: LayerResourceSnapshot | null): void => {
@@ -162,8 +223,8 @@ export async function executeReplaceContents({
         {
           onRetire: () => { beforeSnapshot = null; afterSnapshot = null; redoOwner = null; undoOwner = null; },
           resourceReplayRecovery: {
-            compensateRedo: () => restore(beforeSnapshot, target, redoOwner),
-            compensateUndo: () => restore(afterSnapshot, afterLayer, undoOwner),
+            compensateRedo: () => putBack(() => restore(beforeSnapshot, target, redoOwner)),
+            compensateUndo: () => putBack(() => restore(afterSnapshot, afterLayer, undoOwner)),
             verifyPublishedRedo: () => verify(afterSnapshot),
             verifyPublishedUndo: () => verify(beforeSnapshot),
           },

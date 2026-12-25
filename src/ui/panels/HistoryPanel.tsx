@@ -136,6 +136,7 @@ import {
   HISTORY_SEARCH_CLEAR_LABEL,
   HISTORY_TIMELINE_LABEL,
   HISTORY_NO_EDITS_BODY,
+  HISTORY_NO_EDITS_SHORT_BODY,
   HISTORY_NO_EDITS_TITLE,
   historyUndoneNote,
   historyBookmarkDeleteLabel,
@@ -209,6 +210,7 @@ import { useHistoryBookmarkWorkflow, type HistoryBookmarkReview } from './useHis
 import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice, historyTimelineReturnNeedsAttention } from './HistoryTimelineReturnNotice';
 import { useSaveSteps } from './useSaveSteps';
+import { usePressLeavesKeysToPhoto } from './usePressLeavesKeysToPhoto';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
@@ -392,6 +394,9 @@ function rowStepText(entry: { command: Command | null; label: string }, runName:
 }
 
 // ── 2. History panel orchestration ───────────────────────────────────────────
+
+/** The panel height from which the picture, the words and the button of a photo without edits all show. */
+const FIRST_EDIT_PICTURE_PX = 340;
 
 /** `dockHeight`: the height the Pro dock gives History, which it sizes from this panel's measured rows and counters line. */
 export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; dockHeight?: number }) {
@@ -843,6 +848,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const jumpToRow = useCallback((index: number) => {
     textDraftRef.current.runEdit(() => returnToRow(index));
   }, [returnToRow]);
+  usePressLeavesKeysToPhoto(historyTimelineRef);
   const scrubbing = useHistoryScrub(historyTimelineRef, active, {
     admit: () => textDraftRef.current.admitEdit(),
     land: jumpToRow,
@@ -1668,13 +1674,13 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       {undoneShown ? <p className="px-0.5 text-[11px] leading-4 text-muted" data-history-undone-note="">{historyUndoneNote(stats.redoCount)}</p> : null}
       {hasDocument ? <HistoryHoverCard active={active} currentIndex={currentIndex} stepAt={hoverStepAt} timelineRef={historyTimelineRef} /> : null}
       {hasDocument && !filtering && entries.length === 1 ? <div data-history-first-edit="true">
-        <DockPanelEmpty
+        {dockHeight !== undefined && dockHeight < FIRST_EDIT_PICTURE_PX ? <DockPanelEmpty body={HISTORY_NO_EDITS_SHORT_BODY} compact title={HISTORY_NO_EDITS_TITLE} /> : <DockPanelEmpty
           action={__AGENT_RUNS__ ? <button type="button" className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
             onClick={() => openAskEntry(__AGENT_RUNS__)}>{FIRST_RUN_EMPTY_COPY.historyAsk}</button> : undefined}
           body={HISTORY_NO_EDITS_BODY}
           spot="historySteps"
           title={HISTORY_NO_EDITS_TITLE}
-        />
+        />}
       </div> : null}
       {/* With only the opening step there is nothing to count or bookmark yet, so the footer counts and the Bookmarks card wait for the first edit. */}
       {hasDocument && entries.length > 1 ? (

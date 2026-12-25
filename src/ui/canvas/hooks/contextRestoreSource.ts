@@ -15,6 +15,8 @@ import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { SavedSelection } from '@/model/SavedSelection';
 import { createSelectionFromMask } from '@/model/Selection';
+import { drawnOnPhoto } from '@/lib/vector/shapeSourcePlan';
+import { renderVectorToPixels } from '@/lib/vector/vector';
 import type { ContextReopenSource } from './contextReopenSources';
 
 /** A source decoded off the GPU, ready to upload. Nothing is on the context yet. */
@@ -183,6 +185,13 @@ export async function prepareContextReopen(
   if (source.kind === 'sample') {
     const sample = await import('@/lib/image/sample');
     return { kind: 'sample', model: sample.createSampleDocumentModel(), sample };
+  }
+  if (source.kind === 'drawing') {
+    return preparedLayers(source.document, source.document.layers.map((model): PreparedReopenLayer => {
+      const { w: width, h: height } = layerSourceSize(model);
+      const drawn = model.vector && drawnOnPhoto(renderVectorToPixels, model)(model.vector, width, height);
+      return { model, mask: null, pixels: drawn ? { kind: 'rgba', width, height, data: new Uint8Array(drawn.buffer, drawn.byteOffset, drawn.byteLength) } : { kind: 'clear' } };
+    }), options.maxTextureSize);
   }
   if (source.kind === 'project') return prepareProject(source.file, options.maxTextureSize);
   if (source.kind === 'openraster') return prepareOpenRaster(source.file, options.maxTextureSize);

@@ -20,14 +20,11 @@ export const RECENT_WORK_COPY = {
   restore: 'Restore',
   reopen: 'Reopen',
   pickAgain: 'Choose…',
-  /** The hub's search gives the state under a piece of work a line of its own. */
-  originalOf: (name: string) => `The original of ${name}`,
-  savedVersionOf: (name: string) => `The saved version of ${name}`,
   /** Where a piece of work lives. */
   inProject: (name: string) => `In project ${name}`,
   onComputer: 'On this computer',
-  inBrowser: 'This browser only',
-  unsaved: 'Unsaved',
+  get inBrowser() { return savesGoStraightToDownloads() ? 'Only in this app' : 'This browser only'; },
+  unsaved: 'Unsaved changes',
   openNow: 'Open now',
   restoreLabel: (name: string) => `Restore unsaved work on ${name}`,
   /** A card's second way in: the state its work was made from. */

@@ -239,7 +239,7 @@
 
   /*
    * Editor: the seat is the top-centre floating seat over the canvas gutter, centered between rail and dock, 12 px under
-   * the document tab strip (2rem). It takes no grid row, so the canvas never moves when a
+   * the document tab strip (2rem), or below the bars in its way (`noticeClearance.ts`). It takes no grid row, so the canvas never moves when a
    * notice arrives. Three cards of three lines and the "more" line fit whole; past that the seat scrolls. The seat itself
    * ignores the pointer; its notices and scrollbar take it back.
    */
@@ -247,7 +247,7 @@
     align-content: flex-start;
     flex-direction: column;
     flex-wrap: nowrap;
-    inset-inline: var(--toolbar-w) var(--editor-right-gutter, 0px);
+    inset-inline: var(--editor-left-gutter, var(--toolbar-w)) var(--editor-right-gutter, 0px);
     justify-content: flex-start;
     margin-inline: auto;
     max-height: 13rem;
@@ -256,13 +256,13 @@
     pointer-events: none;
     position: absolute;
     scrollbar-gutter: auto;
-    top: calc(var(--topbar-h) + var(--optionsbar-h) + 2rem + 0.75rem);
-    width: min(40rem, calc(100% - var(--toolbar-w) - var(--editor-right-gutter, 0px) - 1.5rem));
+    top: calc(var(--topbar-h) + var(--optionsbar-h) + 2rem + 0.75rem + var(--notice-clear, 0px));
+    width: min(40rem, calc(100% - var(--editor-left-gutter, var(--toolbar-w)) - var(--editor-right-gutter, 0px) - 1.5rem));
     z-index: var(--z-notice);
   }
 
   .app-chrome[data-hub-open='false'][data-zen='true'] > .editor-notice-seat {
-    top: 0.75rem;
+    top: calc(0.75rem + var(--notice-clear, 0px));
   }
 
   .app-chrome[data-hub-open='false'] > .editor-notice-seat:not(:has(> :not(.sr-only))) {
@@ -295,7 +295,7 @@
     padding-block: 0.125rem;
   }
 
-  .app-chrome[data-hub-open='false'] > .editor-notice-seat > .editor-notice {
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat > :is(.editor-notice, [data-document-tab-recovery]) {
     height: auto;
   }
 

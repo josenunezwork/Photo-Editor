@@ -16,6 +16,7 @@ import { FrameDialogFooter } from './FrameDialogFooter';
 import { FRAME_SHEET_WIDTH_CLASS, SizeMiniature, usePhotoThumbnail } from './FrameMiniature';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 import { SizeFacts } from './SizeFacts';
+import { useCarvedSample } from './useCarvedSample';
 import {
   displayInUnit, isPrintUnit, MAX_SIZE_DPI, pixelsPerUnit, readSizeEntry, RESAMPLE_ITEMS, resampleSentence, resolutionForPrint, scaleText,
   SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, sizeWithSide, withResolution, type PrintedSize, type ResampleMethod, type SizeUnit,
@@ -68,8 +69,7 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
   const formId = useId();
   const widthInputRef = useRef<HTMLInputElement>(null);
   const sheetStyle = usePhotoSheetStyle(open);
-  // A content-aware scale keeps the subject's shape, which a stretched copy would not show; it draws the two sizes alone.
-  const thumbnail = usePhotoThumbnail(open && kind === 'image');
+  const photoSample = usePhotoThumbnail(open);
   const deviceMax = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
   const maxPx = Math.min(MAX_PROJECT_DIMENSION, deviceMax ?? MAX_PROJECT_DIMENSION);
   const photoRatio = document.width / document.height;
@@ -96,6 +96,8 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
   const shown = typing ? withField(typing.field, typing.value) : printed;
   const sameSize = shown.size.width === document.width && shown.size.height === document.height;
   const unchanged = sameSize && shown.dpi === document.dpi;
+  // A content-aware scale keeps the subject's shape, which a stretched copy would not show: the small copy is carved too.
+  const thumbnail = useCarvedSample(photoSample, document, kind === 'content-aware' ? shown.size : null);
   const disabledReason = !unchanged ? null : kind === 'image' ? SIZE_ONLY_COPY.sameSize : SIZE_ONLY_COPY.unchanged;
   const note = kind === 'content-aware'
     ? (document.layers.length > 1 ? SIZE_ONLY_COPY.combines : null)

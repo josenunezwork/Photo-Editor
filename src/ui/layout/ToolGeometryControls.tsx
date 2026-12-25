@@ -9,6 +9,7 @@ import { groupContentBounds } from '@/lib/layer/groupContentBounds';
 import type { Layer } from '@/model/Layer';
 import { NumberInput } from '@/ui/primitives/NumberInput';
 
+import { MoveSetPosition } from './MoveSetPosition';
 import { GlyphSegment } from './OptionGlyphControls';
 import { TRANSFORM_GLYPHS } from './optionGlyphs';
 import { toolGeometryDraftCopy } from './toolGeometryDraftCopy';
@@ -17,16 +18,18 @@ import { shownGeometry, useToolGeometryDraft } from './useToolGeometryDraft';
 // Same tight label gap and inset as the W and H fields, so the unit fits beside a five-character figure.
 const FIELD_SEAT = 'min-w-0 [&>label]:gap-1 [&>label>span]:min-w-0';
 
-/** Transform on a group or several selected layers edits their shared frame; anything else edits the one layer. */
+/** On a group or several selected layers, Transform edits their shared frame and Move their shared place; anything else edits the one layer. */
 export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'move' | 'transform' }) {
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
+  const several = layer?.type === 'group' || selectedLayerIds.length > 1;
   // Read only when there may be a set, so one layer's slider previews leave the bar alone.
-  const document = useEditorStore((state) => (tool === 'transform' && (layer?.type === 'group' || selectedLayerIds.length > 1) ? state.document : null));
+  const document = useEditorStore((state) => (tool === 'transform' && several ? state.document : null));
   const set = document ? layerSetTarget(document, layer?.id, selectedLayerIds) : null;
-  return set ? <LayerSetTransformFields inline target={set} /> : <LayerGeometryControls layer={layer} tool={tool} />;
+  if (tool === 'move' && several) return <MoveSetPosition />;
+  return set ? <LayerSetTransformFields inline target={set} /> : <LayerGeometryControls key={tool} layer={layer} tool={tool} />;
 }
 
-/** Numeric geometry shares one draft owner; native placement remains the only mutation path. */
+/** Numeric geometry shares one draft owner; native placement remains the only mutation path. Keyed by tool: a refusal goes with its field. */
 function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'move' | 'transform' }) {
   const mode = useEditorStore((state) => state.toolOptions.transformMode ?? 'scale');
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);

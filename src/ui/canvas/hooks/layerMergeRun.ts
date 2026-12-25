@@ -10,6 +10,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { createRasterLayer, findLayerById } from '@/model/Layer';
 import { commandPublishedForDocument, commandPublishedForWitness, liveRasterGestureSettled, rollBackLiveRasterGesture, useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { MultiLayerMergeWorkerHost } from '@/ui/canvas/pixelOps/multiLayerMergeWorkerHost';
 import {
@@ -291,7 +292,7 @@ export async function executeMultiLayerMerge(
     }
   } catch {
     if (!closedRef.current) {
-      showToast(EDITOR_ERROR.merge, 'error');
+      showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
     }
     return;
   }
@@ -332,7 +333,7 @@ export async function executeMultiLayerMerge(
           // happened to the document while it resolved.
           if (!documentStillCurrent()) {
             if (!closedRef.current) {
-              showToast('The document changed before the merge could start, so nothing was merged. Try again.', 'error');
+              showToast('The photo changed before the merge could start, so nothing was merged. Try again.', 'refused');
             }
             return;
           }
@@ -379,7 +380,7 @@ export async function executeMultiLayerMerge(
             unsubscribeWorkerWatch = useEditorStore.subscribe(() => {
               if (!documentStillCurrent()) {
                 cancelledForDocumentChange = true;
-                workerHost.cancel('The document changed before the merge could finish, so nothing was merged. Try again.');
+                workerHost.cancel('The photo changed before the merge could finish, so nothing was merged. Try again.');
               }
             });
             const workerOutcome = await workerHost.run({
@@ -394,13 +395,13 @@ export async function executeMultiLayerMerge(
 
             if (workerOutcome.kind === 'cancelled') {
               if (cancelledForDocumentChange && !closedRef.current) {
-                showToast('The document changed before the merge could finish, so nothing was merged. Try again.', 'error');
+                showToast('The photo changed before the merge could finish, so nothing was merged. Try again.', 'refused');
               }
               return;
             }
             if (workerOutcome.kind !== 'ok') {
               if (!closedRef.current) {
-                showToast(EDITOR_ERROR.merge, 'error');
+                showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
               }
               return;
             }
@@ -410,7 +411,7 @@ export async function executeMultiLayerMerge(
               || workerOutcome.data.byteLength !== currentDocument.width * currentDocument.height * 4
             ) {
               if (!closedRef.current) {
-                showToast(EDITOR_ERROR.merge, 'error');
+                showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
               }
               return;
             }
@@ -425,7 +426,7 @@ export async function executeMultiLayerMerge(
           }
           if (!documentStillCurrent()) {
             if (!closedRef.current) {
-              showToast('The document changed before the merge could finish, so nothing was merged. Try again.', 'error');
+              showToast('The photo changed before the merge could finish, so nothing was merged. Try again.', 'refused');
             }
             return;
           }
@@ -462,7 +463,7 @@ export async function executeMultiLayerMerge(
           );
         } catch {
           if (!closedRef.current) {
-            showToast(EDITOR_ERROR.merge, 'error');
+            showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
           }
         } finally {
           unsubscribeWorkerWatch();
@@ -479,7 +480,7 @@ export async function executeMultiLayerMerge(
     }
   } catch {
     if (!closedRef.current) {
-      showToast(EDITOR_ERROR.merge, 'error');
+      showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
     }
   } finally {
     if (workerHost && identity && workerHost.generation === identity.generation) {

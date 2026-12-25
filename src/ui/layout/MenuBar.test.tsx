@@ -10,7 +10,7 @@ import { savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { firstActiveResultIndex, rankPaletteCommands } from '@/lib/command/commandPalette';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
@@ -1475,6 +1475,9 @@ describe('Agent Run topbar shortcut', () => {
 });
 
 describe('recent file clearing', () => {
+  // The first import of every menu dialog can outlast a query's own wait; the test is about the answer, not the load.
+  beforeAll(async () => { await import('@/ui/dialogs/menuBarDialogs'); });
+
   it('keeps the confirmation open and preserves the retry path when durable recent assets cannot be erased', async () => {
     const originalClearRecentFiles = useEditorStore.getState().clearRecentFiles;
     const clearRecentFiles = vi.fn(async () => false);
@@ -2694,10 +2697,8 @@ describe('Reset Workspace is enabled exactly when the layout differs from the de
       expect(windowRow('Reset Workspace')?.disabled).toBe(true);
       act(() => persistAutomationPanelCollapsed(false));
       expect(windowRow('Reset Workspace')?.disabled).toBe(false);
-      expect(windowRow('Automation')?.checked).toBe(true);
       act(() => useEditorStore.getState().resetWorkspace());
       expect(windowRow('Reset Workspace')?.disabled).toBe(true);
-      expect(windowRow('Automation')?.checked).toBe(false);
     } finally {
       restore();
     }
@@ -2726,7 +2727,7 @@ describe('Reset Workspace is enabled exactly when the layout differs from the de
   });
 });
 
-describe('Window ▸ Panels checks a panel only while it is visible', () => {
+describe('Window ▸ Panels checks a panel while it is in the dock', () => {
   function renderPanels(collapsed: Partial<Record<'history' | 'color', boolean>>, showPanels = true) {
     const previous = useEditorStore.getState();
     useEditorStore.setState({
@@ -2741,24 +2742,15 @@ describe('Window ▸ Panels checks a panel only while it is visible', () => {
     return { history, restore: () => { cleanup(); localStorage.clear(); useEditorStore.setState(previous, true); } };
   }
 
-  it('leaves History unchecked while it is folded under Color, and choosing it shows History', () => {
-    const { history, restore } = renderPanels({ history: false, color: false });
-    try {
-      expect(history().checked).toBe(false);
-      act(() => { history().onSelect?.(); });
-      expect(useEditorStore.getState().collapsedPanels).toMatchObject({ history: false, color: true });
-      expect(history().checked).toBe(true);
-    } finally {
-      restore();
-    }
-  });
-
-  it('checks an open History beside a closed Color, and choosing it closes History', () => {
+  it('hides a panel whole, and choosing it again brings it back open in its place', () => {
     const { history, restore } = renderPanels({ history: false, color: true });
     try {
-      expect(history().checked).toBe(true);
+      const { panelOrder } = useEditorStore.getState();
       act(() => { history().onSelect?.(); });
-      expect(useEditorStore.getState().collapsedPanels.history).toBe(true);
+      expect(useEditorStore.getState()).toMatchObject({ hiddenPanels: ['history'], collapsedPanels: { history: true } });
+      expect(history().checked).toBe(false);
+      act(() => { history().onSelect?.(); });
+      expect(useEditorStore.getState()).toMatchObject({ hiddenPanels: [], collapsedPanels: { history: false }, panelOrder });
     } finally {
       restore();
     }

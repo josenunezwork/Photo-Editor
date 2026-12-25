@@ -1,4 +1,4 @@
-import { commandAliasTitle, commandPhraseTitles, normalizeCommandPhrase } from './commandAliases';
+import { COMMAND_PHRASES, commandAliasTitle, commandPhraseTitles, normalizeCommandPhrase } from './commandAliases';
 import { commandPaletteSharedNeed } from './commandPaletteCopy';
 import {
   KEYWORD_CONNECTOR_TOKENS,
@@ -11,6 +11,10 @@ import {
   type PaletteCommandMatchHint,
   type PaletteMatchClass,
 } from './commandPalette';
+import {
+  ANY_MENU, CLOSEST, SUBJECT, begunPhraseKeys, phraseNote, openingPhraseKeys, plainWordKeys, readWish, searchPhraseKey, wishContent, type LabelKey,
+} from './searchWishes';
+import { SEARCH_ONLY_PHRASES } from './searchWords';
 
 /**
  * What a person typing in Search Commands gets. Ask ranks its editor tools with `rankPaletteCommands`, so a change
@@ -20,6 +24,8 @@ export interface PaletteSearchResult {
   matches: PaletteCommandMatch[];
   /** The words searched instead, when the typed ones found nothing and a near spelling did. */
   correctedQuery: string | null;
+  /** Said above the rows when they are not what the words ask: nothing here does that, it takes two steps, or these are only near. */
+  note: string | null;
 }
 
 /**
@@ -49,152 +55,14 @@ const TIER = {
 } as const;
 type Tier = (typeof TIER)[keyof typeof TIER];
 
+/** At or below this only letters inside a word matched, which a near spelling or a read wish beats. */
+const LOOSE_SCORE = TIER.fuzzy - TIER.group;
+
 const WORD = /[\p{L}\p{N}°:]+/gu;
-const SPELLINGS: Readonly<Record<string, string>> = {
-  centre: 'center', colour: 'color', colours: 'colors', grey: 'gray', greys: 'grays',
-};
+const SPELLINGS: Readonly<Record<string, string>> = { centre: 'center', grey: 'gray', greys: 'grays' };
+const americanSpelling = (word: string): string => SPELLINGS[word] ?? word.replace(/^colour/u, 'color');
 /** Shorter words have too many neighbours one letter away ("move", "more") to guess at. */
 const SHORTEST_CORRECTED_WORD = 4;
-
-/**
- * What a person says of the photo ("too dark", "less yellow"), under the commands that answer it, likeliest first.
- * `plainWordKeys` also reads each with "make" or "turn" before it and "photo" after it, so list the bare words.
- */
-const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: readonly string[]]> = [
-  [['Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
-    'brighten', 'lighten', 'darken', 'brighter', 'lighter', 'darker', 'too dark', 'too bright', 'too light', 'more light', 'less light',
-    'less bright', 'less dark', 'more brightness', 'increase brightness', 'brighten up', 'underexposed', 'overexposed']],
-  [['Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
-    'more contrast', 'less contrast', 'increase contrast', 'add contrast', 'reduce contrast', 'washed out', 'looks flat']],
-  [['Image > Shadows-Highlights', 'Tools > Dodge / Burn'], [
-    'bring out shadows', 'brighten shadows', 'lighten shadows', 'lift shadows', 'dark shadows', 'recover highlights', 'darken highlights', 'blown out', 'backlit', 'recover sky', 'less shine', 'less shiny', 'too shiny', 'too much shine']],
-  [['Image > Hue-Saturation', 'Image > Vibrance'], [
-    'saturate', 'more color', 'more colorful', 'more saturated', 'more saturation', 'less color', 'less colorful', 'less saturated', 'less saturation', 'too colorful', 'duller']],
-  [['Image > Vibrance', 'Image > Hue-Saturation', 'Image > Clarity'], ['pop', 'colors pop', 'more vivid', 'more vibrant', 'brighter colors']],
-  [['Image > Black & White', 'Image > Desaturate'], ['black and white', 'into black and white', 'to black and white', 'remove color', 'remove colors', 'no color', 'without color', 'colorless']],
-  [['Image > Color Temperature', 'Image > Color Balance', 'Image > Auto White Balance'], [
-    'less yellow', 'too yellow', 'more yellow', 'less orange', 'too orange', 'less blue', 'too blue', 'more blue', 'warmer', 'cooler', 'colder', 'too warm', 'too cold', 'too cool']],
-  [['Image > Color Balance', 'Image > Selective Color', 'Image > Auto White Balance'], [
-    'less green', 'too green', 'more green', 'less red', 'too red', 'more red', 'less pink', 'too pink', 'less purple', 'less magenta']],
-  [['Image > Auto Color', 'Image > Auto White Balance'], ['fix color', 'fix colors', 'wrong colors', 'colors look wrong']],
-  [['Image > Auto Contrast', 'Image > Auto Levels', 'Image > Auto Color'], ['better', 'look better', 'improve', 'improve photo', 'enhance', 'fix photo', 'fix image', 'fix picture']],
-  [['Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
-    'sharp', 'sharper', 'crisper', 'clearer', 'more sharp', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus']],
-  // "Blurry" alone complains; "make it blurry" asks.
-  [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'softer', 'too sharp']],
-  [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur face', 'blur faces', 'hide face', 'blur part']],
-  [['Image > Dehaze'], ['remove haze', 'remove fog', 'less hazy', 'less foggy', 'hazy', 'foggy', 'too hazy']],
-  [['Filter > Film Grain'], ['add grain', 'more grain', 'grainier']],
-  [['Image > Canvas Size'], [
-    'bigger canvas', 'larger canvas', 'smaller canvas', 'wider canvas', 'taller canvas', 'increase canvas', 'increase canvas size', 'extend canvas', 'expand canvas', 'enlarge canvas',
-    'resize canvas', 'reduce canvas', 'shrink canvas', 'grow canvas', 'canvas bigger', 'canvas larger', 'canvas smaller', 'canvas wider', 'canvas taller', 'more canvas',
-    'more space', 'more room', 'add space', 'add margin', 'add border', 'more space around', 'add space around', 'extend background', 'extend edges']],
-  [['Image > Image Size'], ['smaller', 'bigger', 'larger', 'enlarge', 'reduce', 'too big', 'too small', 'increase size', 'image larger', 'change resolution', 'increase resolution', 'higher resolution', 'fewer pixels']],
-  [['Tools > Crop'], ['cut edges', 'cut off edges', 'cut off', 'trim edges', 'remove edges', 'crop edges', 'cut down']],
-  [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['tilted', 'crooked', 'fix crooked', 'less crooked', 'straight', 'not straight', 'slanted', 'level horizon', 'crooked horizon']],
-  [['Image > Rotate 90° CW', 'Image > Rotate 90° CCW'], ['sideways', 'on its side']],
-  [['Select > Subject', 'Select > Replace Background'], ['cut out person', 'cut out subject', 'cut out object', 'extract person', 'extract subject', 'isolate person', 'isolate subject']],
-  [['Select > Replace Background'], ['background white', 'background transparent', 'new background', 'different background', 'clear background', 'no background', 'white backdrop']],
-  [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
-    'remove something', 'remove thing', 'get rid of something', 'remove spot', 'remove spots', 'remove dust', 'remove scratch', 'remove scratches', 'remove pimple', 'remove pimples', 'remove acne',
-    'remove blemish', 'remove blemishes', 'remove wrinkles', 'remove mole', 'remove wires', 'remove stain', 'remove watermark', 'remove text', 'remove shadow', 'fix skin', 'clean up', 'retouch']],
-  [['Layer > Add Text Layer', 'Tools > Text'], ['write', 'write on', 'add words', 'add writing', 'add letters', 'put text on', 'text on', 'type on', 'add name', 'add date']],
-  [['Tools > Brush', 'Tools > Pencil'], ['draw', 'draw on', 'paint on', 'doodle', 'scribble']],
-  [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
-  [['File > Place as Layer'], [
-    'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
-  [['File > Export for Web'], [
-    'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
-  [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
-  [['File > Revert to Saved', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original']],
-  [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
-  [['Looks > Browse Looks'], ['old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
-  [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
-];
-
-/**
- * Whole searches for one command that `COMMAND_PHRASES` cannot hold, because Ask reads that table and either answers
- * these words with other tools or leaves them to the engine. Each value is the menu and the registered title.
- */
-export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly string[]>> = {
-  ...Object.fromEntries(PLAIN_WORDS.flatMap(([targets, phrases]) => phrases.map((phrase) => [phrase, targets]))),
-  download: 'File > Export for Web',
-  'zoom to fit': 'View > Fit on Screen',
-  ai: 'Window > Ask',
-  chat: 'Window > Ask',
-  inverse: 'Select > Invert',
-  'select inverse': 'Select > Invert',
-  'inverse selection': 'Select > Invert',
-  'dark mode': 'View > Dark',
-  'dark theme': 'View > Dark',
-  'night mode': 'View > Dark',
-  'light mode': 'View > Light',
-  'light theme': 'View > Light',
-  // Opacity, blend mode and layer styles are controls inside a panel, so the words lead to that panel.
-  layers: 'Window > Go to Layers Panel',
-  opacity: 'Window > Go to Layers Panel',
-  'layer opacity': 'Window > Go to Layers Panel',
-  'blend mode': 'Window > Go to Layers Panel',
-  'blend modes': 'Window > Go to Layers Panel',
-  'blending mode': 'Window > Go to Layers Panel',
-  adjustment: 'Window > Go to Adjust Panel',
-  adjustments: 'Window > Go to Adjust Panel',
-  'layer style': 'Window > Go to Adjust Panel',
-  'layer styles': 'Window > Go to Adjust Panel',
-  'layer effects': 'Window > Go to Adjust Panel',
-  'quick selection': 'Tools > Magic Wand',
-  'quick selection tool': 'Tools > Magic Wand',
-  'quick select': 'Tools > Magic Wand',
-  'smart object': 'Layer > Convert to Smart Object',
-  'remove object': ['Tools > Healing Brush', 'Edit > Content-Aware Fill'],
-  'remove person': ['Tools > Healing Brush', 'Edit > Content-Aware Fill'],
-  'remove people': ['Tools > Healing Brush', 'Edit > Content-Aware Fill'],
-  upscale: 'Image > Image Size',
-  'new tab': 'File > New',
-  tabs: 'Window > Open Documents',
-  'switch tab': 'Window > Open Documents',
-  'switch tabs': 'Window > Open Documents',
-  'side by side': ['View > Two Up', 'View > Show Before and After'],
-  'split view': 'View > Two Up',
-  'split screen': 'View > Two Up',
-  '2 up': 'View > Two Up',
-  'two up': 'View > Two Up',
-  'single view': 'View > Two Up',
-  'compare documents': 'View > Two Up',
-  'compare photos': 'View > Two Up',
-  'reset layout': 'Window > Reset Workspace',
-  'reset panels': 'Window > Reset Workspace',
-  'default workspace': 'Window > Reset Workspace',
-  swatches: 'Window > Go to Color Panel',
-  'group layers': ['Layer > Group Selected Layers', 'Layer > Group Layer'],
-  'save copy': 'File > Save Project As',
-};
-
-/** A `SEARCH_ONLY_PHRASES` target as the index spells it: the menu, then the title in the alias table's spelling. */
-export function searchPhraseKey(group: string, title: string): string {
-  // Two Up is titled Single while it is on; the words that open it also find the way out.
-  return group + ' > ' + commandAliasTitle(title === 'Single' ? 'Two Up' : title);
-}
-
-const SEARCH_PHRASE_KEYS = new Map(Object.entries(SEARCH_ONLY_PHRASES).map(([phrase, targets]) => [
-  phrase,
-  [targets].flat().map((target) => {
-    const at = target.indexOf(' > ');
-    return searchPhraseKey(target.slice(0, at), target.slice(at + 3));
-  }),
-]));
-
-/**
- * The commands a whole search names: as typed first, then without the words that only say it is about this photo, unless
- * the shared table already answers the whole phrase ("make it square" is a crop).
- */
-function plainWordKeys(phrase: string): readonly string[] {
-  const exact = SEARCH_PHRASE_KEYS.get(phrase);
-  if (exact || commandPhraseTitles(phrase).length > 0) return exact ?? [];
-  const bare = phrase.replace(/^(?:make|turn|get|look) /u, '');
-  return [bare, bare.replace(SUBJECT, ''), bare.replace(/^(?:photo|image|picture) /u, '')]
-    .map((words) => SEARCH_PHRASE_KEYS.get(words)).find((keys) => keys !== undefined) ?? [];
-}
 
 /** A row that turns something on or off is found by either word, whichever its label says now. */
 const ON_OFF_LABEL = /^(?:Show|Hide) |^(?:Open|Go to) .+ Panel/u;
@@ -209,12 +77,10 @@ function onOffWords(command: PaletteCommand): string {
 const PAIRED_LABEL = /^(\p{L}+)(?:-| \/ )(\p{L}+)$/u;
 /** Variations on a command, listed after the command itself. */
 const VARIATION_GROUPS = new Set(['Look Presets', 'Layer Effects Presets', 'Type Style Presets', 'Tool Options']);
-/** "Copy History Summary" and "Clear History" act on the thing; "history" alone asks for the thing. */
+/** "Copy History Summary", "Clear History" and "Hide History Panel" act on the thing; "history" alone asks for the thing. */
 const ACTS_ON_THE_THING = new Set(['copy', 'clear', 'delete', 'reset']);
 /** Every tool carries these two keywords; its own other names follow them. */
 const TOOL_KEYWORDS = new Set(['tool', 'select']);
-/** "crop image" is Crop: the last word only says what the command works on. */
-const SUBJECT = / (?:photo|image|picture)$/u;
 
 interface Word { text: string; start: number }
 
@@ -283,7 +149,7 @@ function indexCommand(command: PaletteCommand, index: number, title: string): In
     chord: command.shortcut ? shortcutChord(command.shortcut, true) : null,
     variation: VARIATION_GROUPS.has(command.group),
     refused: !command.enabled && commandPaletteSharedNeed(command.disabledReason ?? null) === null,
-    actsOnTheThing: ACTS_ON_THE_THING.has(titleWords[0]?.text ?? ''),
+    actsOnTheThing: ACTS_ON_THE_THING.has(titleWords[0]?.text ?? '') || HIDE_PANEL_LABEL.test(command.title),
     shape: titleWords.length === 1 ? 0 : KEYWORD_CONNECTOR_TOKENS.has(titleWords[1]?.text ?? '') ? 1 : 2,
   };
 }
@@ -292,7 +158,7 @@ function buildIndex(commands: readonly PaletteCommand[], displayTitle: DisplayTi
   const entries = commands.map((command, index) => indexCommand(command, index, displayTitle(command)));
   const titleWords = entries.flatMap((entry) => entry.titleWords.map((word) => word.text));
   const otherWords = entries.flatMap((entry) => [...entry.groupWords, ...wordTexts(entry.command.title), ...entry.keywords]);
-  const words = new Set([...titleWords, ...otherWords]);
+  const words = new Set([...titleWords, ...otherWords, ...phraseWords()]);
   const spellings = new Map<string, string[]>();
   for (const word of words) {
     if (word.length < SHORTEST_CORRECTED_WORD) continue;
@@ -301,6 +167,13 @@ function buildIndex(commands: readonly PaletteCommand[], displayTitle: DisplayTi
     else spellings.set(word[0]!, [word]);
   }
   return { entries, words, spellings };
+}
+
+let knownPhraseWords: ReadonlySet<string> | null = null;
+/** Every word of the phrase tables: such a word is no slip ("bluer"), and a slip may be mended to it ("wrinkels"). */
+function phraseWords(): ReadonlySet<string> {
+  knownPhraseWords ??= new Set([...Object.keys(SEARCH_ONLY_PHRASES), ...Object.values(COMMAND_PHRASES).flat()].flatMap(wordTexts));
+  return knownPhraseWords;
 }
 
 /** The palette searches one list on every keystroke, so the words are split once per list. */
@@ -456,7 +329,10 @@ function phraseMatch(entry: IndexedCommand, query: TypedQuery, order: number): F
 
 /** The command named outright or by its words, best way first; null when only a part of a word could match. */
 function matchNamed(entry: IndexedCommand, query: TypedQuery): Found | null {
-  if (entry.labels.includes(query.text)) {
+  const searchPhraseRank = query.searchPhraseKeys.findIndex((key) => entry.searchPhraseKeys.includes(key));
+  // A curated list may lead with something else than the command of that very name: "border" is the canvas before the selection's.
+  if (searchPhraseRank < 0 && query.searchPhraseKeys.length > 0 && entry.refused && entry.labels.includes(query.text)) return phraseMatch(entry, query, 0);
+  if (searchPhraseRank < 0 && entry.labels.includes(query.text)) {
     const shown = entry.labels[0] === query.text;
     const words = shown ? entry.titleWords : [];
     const last = words[words.length - 1];
@@ -467,7 +343,6 @@ function matchNamed(entry: IndexedCommand, query: TypedQuery): Found | null {
     };
   }
   if (query.chord !== null && entry.chord === query.chord) return { entry, tier: TIER.alias, hint: { kind: 'shortcut' }, ranges: [], order: 0 };
-  const searchPhraseRank = query.searchPhraseKeys.findIndex((key) => entry.searchPhraseKeys.includes(key));
   if (searchPhraseRank >= 0) return phraseMatch(entry, query, searchPhraseRank - query.searchPhraseKeys.length);
   const phraseRank = query.phraseTitles.findIndex((title) => entry.phraseTitles.includes(title));
   if (phraseRank >= 0) return phraseMatch(entry, query, phraseRank);
@@ -562,6 +437,18 @@ function searchWords(index: SearchIndex, query: string, recentCommandIds: readon
   }));
 }
 
+/** How many commands a wish lists: it names the nearest, not everything near. */
+const MOST_WISHED = 6;
+
+function wishedCommands(index: SearchIndex, keys: readonly string[], recentCommandIds: readonly string[]): PaletteCommandMatch[] {
+  const names = (entry: IndexedCommand, key: string) => (key.startsWith(ANY_MENU)
+    ? entry.phraseTitles.includes(key.slice(ANY_MENU.length)) : entry.searchPhraseKeys.includes(key));
+  const entries = [...new Set(keys.flatMap((key) => index.entries.filter((entry) => names(entry, key))))];
+  return entries.sort((a, b) => Number(a.refused) - Number(b.refused)).slice(0, MOST_WISHED).map(({ command }) => ({
+    command, recent: recentCommandIds.includes(command.id), score: 0, ranges: [], matchClass: 2 as const,
+  }));
+}
+
 /** Edits between two words: a letter added, dropped or changed, or two neighbours swapped. Stops counting past `limit`. */
 function editDistance(a: string, b: string, limit: number): number {
   if (Math.abs(a.length - b.length) > limit) return limit + 1;
@@ -582,6 +469,19 @@ function editDistance(a: string, b: string, limit: number): number {
   return last[b.length]!;
 }
 
+/** Two letters traded places with others between them: "rezise". */
+function isSwap(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  const at = [...a].flatMap((letter, index) => (letter === b[index] ? [] : [index]));
+  return at.length === 2 && a[at[0]!] === b[at[1]!] && a[at[1]!] === b[at[0]!];
+}
+
+/** "Sharpening" and "bluring" ask for Sharpen and Blur. */
+function verbOf(index: SearchIndex, word: string): string | null {
+  const stem = /^(.{3,})ing$/u.exec(word)?.[1];
+  return stem === undefined ? null : [stem, stem + 'e', stem.replace(/(.)\1$/u, '$1')].find((known) => index.words.has(known)) ?? null;
+}
+
 /** The query with each unknown word replaced by the nearest title word, else alias word; null when one has none. */
 function nearSpelling(index: SearchIndex, query: string): string | null {
   let changed = false;
@@ -593,12 +493,18 @@ function nearSpelling(index: SearchIndex, query: string): string | null {
       continue;
     }
     if (text.length < SHORTEST_CORRECTED_WORD) return null;
+    const verb = verbOf(index, text);
+    if (verb !== null) {
+      corrected.push(verb);
+      changed = true;
+      continue;
+    }
     let nearest: string | null = null;
     let distance = text.length >= 8 ? 3 : 2;
     for (const candidate of index.spellings.get(text[0]!) ?? []) {
       // Only the last letter changed is another form of the word, not a slip: "darker" is a request, not "darken".
       if (candidate.length === text.length && candidate.slice(0, -1) === text.slice(0, -1)) continue;
-      const edits = editDistance(text, candidate, distance - 1);
+      const edits = isSwap(text, candidate) ? 1 : editDistance(text, candidate, distance - 1);
       if (edits < distance) {
         distance = edits;
         nearest = candidate;
@@ -614,15 +520,19 @@ function nearSpelling(index: SearchIndex, query: string): string | null {
 
 export const COMMAND_PALETTE_UNAVAILABLE_SECTION = 'Unavailable';
 
-/** The heading a row sits under when nothing is typed; null for a recent one, which the Recent chips above already name. */
-export function commandPaletteHomeSection(match: PaletteCommandMatch): string | null {
+export const COMMAND_PALETTE_RECENT_SECTION = 'Recent';
+/** Enough to find what was just used; the rest stay in their menus below. */
+const RECENT_ROWS = 5;
+
+/** The heading a row sits under when nothing is typed. */
+export function commandPaletteHomeSection(match: PaletteCommandMatch): string {
   if (!match.command.enabled) return COMMAND_PALETTE_UNAVAILABLE_SECTION;
-  return match.recent ? null : match.command.group;
+  return match.recent ? COMMAND_PALETTE_RECENT_SECTION : match.command.group;
 }
 
 /** Commands registered outside their menu (Histogram, in View) join it, so each heading appears once. */
 function inSections(matches: readonly PaletteCommandMatch[]): PaletteCommandMatch[] {
-  const sections = new Map<string | null, PaletteCommandMatch[]>();
+  const sections = new Map<string, PaletteCommandMatch[]>();
   for (const match of matches) {
     const section = commandPaletteHomeSection(match);
     const rows = sections.get(section);
@@ -639,14 +549,53 @@ export function searchPaletteCommands(
   displayTitle: DisplayTitle,
 ): PaletteSearchResult {
   if (query.trim().length === 0) {
-    const listed = rankPaletteCommands(commands, query, commands.length, recentCommandIds, displayTitle);
-    return { matches: inSections(listed), correctedQuery: null };
+    const listed = rankPaletteCommands(commands, query, commands.length, recentCommandIds.slice(0, RECENT_ROWS), displayTitle);
+    return { matches: inSections(listed), correctedQuery: null, note: null };
   }
   const index = searchIndex(commands, displayTitle);
-  const spelled = query.replace(WORD, (word) => SPELLINGS[word.toLowerCase()] ?? word);
+  const spelled = query.replace(WORD, (word) => americanSpelling(word.toLowerCase()));
   const matches = searchWords(index, spelled, recentCommandIds);
-  const correctedQuery = matches.length === 0 ? nearSpelling(index, spelled) : null;
-  if (correctedQuery === null) return { matches, correctedQuery };
-  const corrected = searchWords(index, correctedQuery, recentCommandIds);
-  return { matches: corrected, correctedQuery: corrected.length > 0 ? correctedQuery : null };
+  const phrase = normalizeCommandPhrase(spelled);
+  const note = phraseNote(phrase);
+  const long = phrase.split(' ').length > 2;
+  const best = matches[0]?.score ?? -1;
+  const ledBy = (keys: readonly string[]): PaletteSearchResult | null => {
+    const led = wishedCommands(index, keys, recentCommandIds);
+    const listed = new Set(led.map((match) => match.command.id));
+    return led.length > 0 ? { matches: [...led, ...matches.filter((match) => !listed.has(match.command.id))], correctedQuery: null, note } : null;
+  };
+  if (best > TIER.fuzzy - TIER.keyword) return { matches, correctedQuery: null, note };
+  if (best === TIER.fuzzy - TIER.keyword) return (long ? ledBy(openingPhraseKeys(phrase)) : null) ?? { matches, correctedQuery: null, note };
+  const begun = ledBy(begunPhraseKeys(phrase));
+  if (begun) return begun;
+  // Words that only begin some keywords of one command name it when there are one or two; of a sentence they say little.
+  if (!long && best > LOOSE_SCORE) return { matches, correctedQuery: null, note };
+
+  const labelKey: LabelKey = (label) => index.entries.find((entry) => !entry.variation && entry.labels.includes(label))?.searchPhraseKeys[0] ?? null;
+  const wished = (words: string): PaletteSearchResult | null => {
+    const wish = readWish(words, labelKey);
+    const found = wish ? wishedCommands(index, wish.keys, recentCommandIds) : [];
+    return wish && found.length > 0 ? { matches: found, correctedQuery: null, note: wish.note } : null;
+  };
+  const correctedQuery = nearSpelling(index, spelled);
+  const mended = (): PaletteSearchResult | null => {
+    if (correctedQuery === null) return null;
+    const corrected = searchWords(index, correctedQuery, recentCommandIds).filter((match) => match.score > LOOSE_SCORE);
+    return corrected.length > 0 ? { matches: corrected, correctedQuery, note: phraseNote(normalizeCommandPhrase(correctedQuery)) } : null;
+  };
+  /** The naming words together, then the last one, which is mostly the thing: "lower the saturation". */
+  const nearest = (): PaletteSearchResult | null => {
+    const content = wishContent(phrase);
+    if (content.length === 0 || content.length === phrase.split(' ').length && content.length === 1) return null;
+    for (const words of new Set([content.join(' '), content[content.length - 1]!])) {
+      const found = searchWords(index, words, recentCommandIds).filter((match) => match.score >= TIER.fuzzy - TIER.keyword).slice(0, MOST_WISHED);
+      if (found.length > 0) return { matches: found.map(({ command, recent }) => ({ command, recent, score: 0, ranges: [], matchClass: 2 })), correctedQuery: null, note: CLOSEST };
+    }
+    return null;
+  };
+  // One or two words that find nothing are likelier a slip; a sentence is likelier a wish with a word nobody listed.
+  return (long ? wished(phrase) ?? mended() : mended() ?? wished(phrase))
+    ?? (correctedQuery !== null && matches.length === 0 ? wished(normalizeCommandPhrase(correctedQuery)) : null)
+    ?? nearest()
+    ?? { matches, correctedQuery: null, note: null };
 }

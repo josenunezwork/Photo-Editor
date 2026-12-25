@@ -15,6 +15,7 @@ import type {
 } from '@/model/AdjustmentNode';
 import { autoContrastMap, autoLevelsMap } from '@/lib/autoEnhance';
 import { srgbToLinearChannel } from '@/lib/color/color';
+import { MEASURED_LABEL, noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { useEditorStore } from '@/state/editorStore';
@@ -469,7 +470,10 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
     const highInput = linear ? srgbToLinearChannel(fitted.highInput) : fitted.highInput;
     if (lowInput === current.lowInput && highInput === current.highInput) return;
     const handle = createGesture();
-    if (handle?.preview({ ...levels, [channel]: { ...current, lowInput, highInput } })) handle.commit();
+    const next = { ...levels, [channel]: { ...current, lowInput, highInput } };
+    if (!handle?.preview(next)) return;
+    handle.commit();
+    if (nodeId) noteMeasuredOnPhoto(nodeId, MEASURED_LABEL.autoLevels, { levels: next });
   };
 
   return <div className="space-y-2" data-tone-glide={live ? undefined : ''} data-tone-primary="levels">

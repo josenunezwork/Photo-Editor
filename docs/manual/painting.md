@@ -1,6 +1,6 @@
 # Painting, filling, and retouching
 
-**Quick start:** select an unlocked raster layer or mask, choose the tool, check Tool Options, and make a short test stroke before working across the image.
+**Quick start:** select an unlocked pixel layer or mask, choose the tool, check Tool Options, and make a short test stroke before working across the image.
 
 This chapter covers every tool that writes pixels with a pointer gesture: Brush, Pencil, Eraser,
 Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and
@@ -71,7 +71,7 @@ and then hold Shift.
 
 ### Painting into one channel
 
-In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels** makes that channel
+In the Pro workspace, selecting a channel row in the **Channels** panel makes that channel
 the paint target: Brush, Pencil, Eraser, Bucket Fill, Dodge / Burn and Sponge then write only that
 channel and leave the others exactly as they were, whether or not the canvas is showing the
 single-channel grayscale view. Gradient, Clone, Healing Brush, Blur / Sharpen, Smudge and Liquify are
@@ -294,14 +294,14 @@ at the same 192 px diameter.
 ## Brush tips
 
 Brush and Eraser can stamp an **image tip** instead of the procedural round dab. Open the picker from
-the Tool Options bar — the button is labeled with the current tip's name, and its accessible name carries that
-name too — **Brush tip: Rough Round** — so a voice-control user can activate the control
-by saying what they can read (WCAG 2.5.3 Label in Name). It opens on the tip in use; the arrow keys move
-through the list and Enter picks. A pick closes the list, so the next press on the photo paints. Beside each
-name is a stroke drawn with that tip at the current Hardness and Spacing. The popover is headed **Brush tips** and, once you import one, shows how
-many slots are used, for example `3 of 24 imported`.
+the Tool Options bar: its button is a stroke of the tip in hand in the present color, and its accessible name
+says which tip that is, **Brush tip: Rough Round**. It opens on the tip in use, which carries a tick; the arrow keys
+move through the list and Enter picks. A pick closes the list, so the next press on the photo paints. Each row shows one
+dab at the size it lands on the photo at the present zoom, the name, and a stroke in the present color at the current
+Hardness and Spacing; a very dark color is shown on a light ground. The heading gives the brush size, and once you
+import a tip a line below the list shows how many slots are used, for example `3 of 24 imported`.
 
-The list is:
+The four tips you picked last stand first. The rest of the list is:
 
 1. **Round** — the procedural tip. This is the only tip that honors the **Hardness** slider.
 2. Four built-in starter tips, generated deterministically: **Rough Round**, **Chalk**,
@@ -542,7 +542,7 @@ The membrane uses signed linear-light corrections while source texture stays at 
 Use similar surrounding tone; hard edges may need a different source or Clone.
 
 The Size control, status chip and cursor all show the actual repair diameter, up to 192 px.
-Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced, and has no Hardness slider; spacing is fixed for continuous overlap.
+The ring need not be larger than the mark: a click that covers a good part of a small spot repairs all of it, a little past the ring if need be. Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced, and has no Hardness slider; spacing is fixed for continuous overlap.
 
 One completed stroke commits one **Healing brush** History entry. Undo restores the exact original
 tiles, including overlapping dabs. A canceled stroke restores its tiles without writing History.
@@ -671,7 +671,7 @@ selection untouched, and both preserve the layer's alpha.
 
 Their refusals are explicit:
 
-- *Select an unlocked raster layer to fill.*
+- *Select an unlocked pixel layer to fill.*
 - *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.*
 - *The selection does not overlap the active layer.*
 - *No selected pixels on the active layer.*
@@ -688,7 +688,8 @@ With a layer mask selected as the edit target, Brush, Pencil, Eraser, Bucket Fil
 the mask instead of the pixels.
 
 For Brush, Pencil, and Bucket Fill the mask is single-channel, so the foreground color contributes its
-**luminance**: white paints the mask in, black paints it out, mid grays give partial coverage. The
+**luminance**: white paints the mask in, black paints it out, mid grays give partial coverage. Pick
+a gray in the swatch or the Color panel as you would any color; a color becomes its gray. The
 Eraser removes mask coverage regardless of the foreground color. **Hide** and **Reveal** in the options
 bar pick the color for you, and **X** swaps them. An inverted mask works the same way: white
 always reveals and black always hides, as its thumbnail shows. A Gradient placed on a mask is
@@ -724,7 +725,7 @@ is active temporarily previews the Eyedropper cursor and color loupe; a click, o
 release, samples the foreground color without switching tools, mutating pixels, or writing History. (Clone and Healing
 Brush keep **Alt/Option-click** for setting their source.)
 
-`[` and `]` step by 1 px below 32 px, by 5 px from 32 px, by 10 px from 96 px, by 20 px from 200 px and by 50 px from 500 px,
+`[` and `]` step by 1 px below 10 px, by 2 px from 10 px, by 5 px from 30 px, by 10 px from 100 px, by 20 px from 200 px and by 50 px from 500 px,
 clamped to 1–1000 px — the same range the **Size** slider in the options bar covers.
 
 `Shift+[` and `Shift+]` move hardness by 5 and clamp to 0–100.

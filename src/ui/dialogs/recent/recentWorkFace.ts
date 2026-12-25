@@ -5,6 +5,7 @@ import {
   formatRecentWhen, recentAssetHasHandle, recentAssetThumbnail, recentLibraryHandle, recentLibraryLink, recentLibraryPhoto,
 } from '@/lib/library/recentAssetView';
 import type { LibraryProject, RecentAsset } from '@/lib/library/types';
+import { canOpenFileAgain } from '@/lib/platform/openedFilesAgain';
 import { recentFileKindLabel } from '@/lib/recent/recentFiles';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -33,11 +34,11 @@ export function recentWorkFace(work: RecentWork, recentAssets: Record<string, Re
       return { meta: `${when} · ${recentFileKindLabel('project')}, ${countNoun(work.project.documents.length, 'photo')}`,
         thumbnail: work.project.documents.find(ref => ref.thumbnail)?.thumbnail, label: COPY.openProjectLabel(work.name), action: COPY.open, icon: FolderOpen };
     case 'unsaved': {
-      // A recovery copy keeps no picture, so its card shows the last one of the same photo.
-      const under = work.under && 'id' in work.under ? recentWorkFace(work.under, recentAssets, projects).thumbnail : undefined;
+      // A copy without a picture (an older one, or no room for it) shows the last one of the same photo.
+      const under = !work.picture && work.under && 'id' in work.under ? recentWorkFace(work.under, recentAssets, projects).thumbnail : undefined;
       return {
-        meta: work.tab ? `${COPY.unsaved} · ${COPY.openNow}` : `${COPY.unsaved} · ${when} · ${COPY.inBrowser}`,
-        thumbnail: under,
+        meta: work.tab ? `${COPY.unsaved} · ${COPY.openNow}` : `${COPY.unsaved} · ${when} · ${work.projectName ? COPY.inProject(work.projectName) : COPY.inBrowser}`,
+        thumbnail: work.picture ?? under,
         live: work.tab?.preview,
         label: work.tab ? COPY.openLabel(work.name) : COPY.restoreLabel(work.name),
         action: work.tab ? COPY.open : COPY.restore,
@@ -48,7 +49,8 @@ export function recentWorkFace(work: RecentWork, recentAssets: Record<string, Re
       const { entry } = work;
       const ownHandle = recentAssetHasHandle(recentAssets, entry);
       const photo = ownHandle ? undefined : recentLibraryPhoto(entry, projects);
-      const reopens = ownHandle || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects);
+      const reopens = ownHandle || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects)
+        || (!work.tab && canOpenFileAgain(entry.name));
       const openNow = !reopens && work.tab !== undefined;
       const where = openNow ? COPY.openNow : !reopens ? COPY.pickAgainNote : photo?.projectName ? COPY.inProject(photo.projectName) : COPY.onComputer;
       return {

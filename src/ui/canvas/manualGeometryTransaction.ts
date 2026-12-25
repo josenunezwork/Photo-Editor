@@ -4,12 +4,14 @@ import type { Document as EditorDocument } from '@/model/Document';
 import { type Compositor } from '@/engine/Compositor';
 import { type AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
+import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { selectionRetainedBytes } from '@/model/Selection';
 import { useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { type GeometryCompanion } from '@/ui/canvas/geometryCompanion';
 import { withGeometryCompanion } from './geometryCompanionCommit';
@@ -53,11 +55,11 @@ export async function executeCheckedGeometry({
   historyLabel, operation, fitViewportOnAspectChange, fitViewportOnSizeChange, resourceModule,
 }: ManualGeometryTransaction): Promise<DocumentCommitWitness | undefined> {
   if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize) {
-    showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'error');
+    showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'refused');
     return;
   }
   if (work.afterPlan.some((entry) => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
-    showToast(geometryEditLayerLimitMessage(runtime.caps.maxTextureSize), 'error');
+    showToast(geometryEditLayerLimitMessage(runtime.caps.maxTextureSize), 'refused');
     return;
   }
   const plannedSelectionBytes = planned.selectionPlan?.outputBytes ?? selectionRetainedBytes(beforeDocument.selection);
@@ -79,7 +81,7 @@ export async function executeCheckedGeometry({
   });
   const admission = !durableAdmission.admitted ? durableAdmission : transientAdmission;
   if (!admission.admitted) {
-    showToast(admission.refusal.message, 'error');
+    showMemoryLimit(showToast, admission.refusal);
     return;
   }
   try {
@@ -91,7 +93,7 @@ export async function executeCheckedGeometry({
   const prepared = withGeometryCompanion(useEditorStore.getState(), companion);
   if (prepared.document !== beforeDocument || prepared.history !== initial.history || prepared.resourceBridge !== bridge
     || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
-    showToast(geometryEditDocumentChangedMessage, 'error');
+    showToast(geometryEditDocumentChangedMessage, 'refused');
     return;
   }
   let token: DocumentIsolationToken;
@@ -254,7 +256,7 @@ export async function executeCheckedGeometry({
       return;
     }
     try { if (!released) release(current); } catch { quarantine(); }
-    showToast(geometryEditFailedMessage(operation), 'error');
+    showToast(pixelFailureReason(geometryEditFailedMessage(operation)), 'error');
     return;
   }
 }

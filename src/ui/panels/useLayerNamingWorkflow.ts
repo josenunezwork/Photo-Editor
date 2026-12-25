@@ -1,16 +1,18 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import type { Document } from '@/model/Document';
-import type { ActiveEditTarget, LayerResourceBridge } from '@/state/editorStore';
+import type { ActiveEditTarget, EditorState, LayerResourceBridge } from '@/state/editorStore';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, RADIX_FOCUS_GUARD_SELECTOR } from '@/lib/shell/focusLayer';
 import type { LayerNamingReview } from '@/ui/panels/layer-naming-lazy/layerNamingModel';
 import { LAYER_NAMING_WORKFLOW_COPY as COPY } from './layerNamingWorkflowCopy';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import type { ShowNotification } from '@/lib/platform/notifications';
 
 type Context = ReturnType<typeof useEditorStore.getState>;
 type Module = typeof import('@/ui/panels/layer-naming-lazy/LayerNamingWorkspace');
-export type LayerNamingPhase = 'loading' | 'ready' | 'applied' | 'unchanged' | 'refused' | 'retired' | 'uncertain';
+export type LayerNamingPhase = 'loading' | 'ready' | 'unchanged' | 'refused' | 'retired' | 'uncertain';
 interface Owner {
   readonly document: WeakRef<Document>;
   readonly history: WeakRef<HistoryState>;
@@ -124,7 +126,7 @@ function visible(element: HTMLElement): boolean {
 }
 
 /** One visit owns weak native witnesses; the optional body retains only detached naming metadata. */
-export function useLayerNamingWorkflow(panelRef: RefObject<HTMLDivElement>, filterKey: string) {
+export function useLayerNamingWorkflow(panelRef: RefObject<HTMLDivElement>, filterKey: string, notify: ShowNotification | undefined) {
   const [presentation, setPresentation] = useState<Presentation | null>(null);
   const visitRef = useRef<Visit | null>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
@@ -212,6 +214,13 @@ export function useLayerNamingWorkflow(panelRef: RefObject<HTMLDivElement>, filt
     frameRef.current?.dispose();
   }, []);
 
+  // The work is seen in Layers: the box goes, and the notice carries Undo.
+  const settle = (visit: Visit, before: EditorState, message: string) => {
+    visit.consumed = true;
+    showDocumentEditSuccess(notify, message, before);
+    close();
+  };
+
   const observe = (visit: Visit, panel: HTMLDivElement) => {
     const dom = panel.ownerDocument;
     const canvas = dom.getElementById('canvas-workspace');
@@ -219,7 +228,7 @@ export function useLayerNamingWorkflow(panelRef: RefObject<HTMLDivElement>, filt
     for (let node: HTMLElement | null = panel; node && node !== dom.body; node = node.parentElement) ancestors.push(node);
     const ownSurface = (surface: Element) => Boolean(visit.content?.deref() && surface.contains(visit.content.deref()!))
       || surface.contains(panel);
-    const livePresentation = () => dom.visibilityState === 'visible' && visible(panel)
+    const livePresentation = () => (visit.presented || dom.visibilityState === 'visible') && visible(panel)
       && !PREVIEW_ATTRIBUTES.some((name) => canvas?.getAttribute(name) === 'true')
       && ancestors.every((node) => !node.hasAttribute('inert') && node.getAttribute('data-narrow-panel-sheet') !== 'closed')
       && [...dom.querySelectorAll(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)].every(ownSurface);
@@ -269,14 +278,16 @@ export function useLayerNamingWorkflow(panelRef: RefObject<HTMLDivElement>, filt
         || target === visit.opener.deref() || target.matches(RADIX_FOCUS_GUARD_SELECTOR) || visit.content?.deref()?.contains(target))) return;
       retire(visit);
     };
-    const visibility = () => { if (dom.visibilityState !== 'visible') retire(visit); };
-    const leave = () => retire(visit);
+    // Once shown, another window leaves it as it is; the observers above still close it when the photo moves on.
+    const visibility = () => { if (!visit.presented && dom.visibilityState !== 'visible') retire(visit); };
+    const leave = () => { if (!visit.presented) retire(visit); };
+    const gone = () => retire(visit);
     dom.addEventListener('pointerdown', gesture, true);
     dom.addEventListener('keydown', gesture, true);
     dom.addEventListener('focusin', focus, true);
     dom.addEventListener('visibilitychange', visibility);
     dom.defaultView?.addEventListener('blur', leave);
-    dom.defaultView?.addEventListener('pagehide', leave);
+    dom.defaultView?.addEventListener('pagehide', gone);
     visit.dispose = () => {
       unsubscribe(); observer.disconnect();
       dom.removeEventListener('pointerdown', gesture, true);
@@ -284,7 +295,7 @@ export function useLayerNamingWorkflow(panelRef: RefObject<HTMLDivElement>, filt
       dom.removeEventListener('focusin', focus, true);
       dom.removeEventListener('visibilitychange', visibility);
       dom.defaultView?.removeEventListener('blur', leave);
-      dom.defaultView?.removeEventListener('pagehide', leave);
+      dom.defaultView?.removeEventListener('pagehide', gone);
       visit.dispose = () => undefined; visit.drain = () => undefined;
     };
     if (!livePresentation()) retire(visit);
@@ -390,8 +401,8 @@ export function useLayerNamingWorkflow(panelRef: RefObject<HTMLDivElement>, filt
       && successorContext(after) && freshHistory(owner, after.history, 'Rename layers');
     const unchanged = !visit.departed && current(owner, after);
     visit.dispatch = null;
-    if (!visit.departed) finish(visit, proven ? 'applied' : unchanged ? 'refused' : 'uncertain',
-      proven ? COPY.applied(changedCount) : unchanged ? COPY.refused : COPY.uncertain);
+    if (proven) settle(visit, before, COPY.applied(changedCount));
+    else if (!visit.departed) finish(visit, unchanged ? 'refused' : 'uncertain', unchanged ? COPY.refused : COPY.uncertain);
   };
   return { presentation, launcherRef, open, close, bindContent, onPresent, apply };
 }

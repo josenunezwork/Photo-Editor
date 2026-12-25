@@ -1,10 +1,7 @@
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
-import type { SettledExportEncoding } from './exportEncodingComparisonOwner';
 import type { ExportPreviewFallbackReason } from './exportPreviewCopy';
 
 export interface ExportPreviewState {
-  publication: SettledExportEncoding | null;
-  comparisonNotice: { readonly encodingKey: string; readonly text: string } | null;
   byteSize: number | null;
   measuredEncodingKey: string | null;
   dataUrl: string | null;
@@ -27,8 +24,6 @@ export interface ExportPreviewState {
 }
 
 export const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
-  publication: null,
-  comparisonNotice: null,
   byteSize: null,
   measuredEncodingKey: null,
   dataUrl: null,

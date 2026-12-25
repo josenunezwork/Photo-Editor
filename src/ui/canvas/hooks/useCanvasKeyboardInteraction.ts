@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef } from 'react';
 
+import { svgFileFromText } from '@/lib/image/imageFileSupport';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
@@ -42,7 +43,7 @@ export interface CanvasKeyboardInteractionPorts {
 }
 
 /** Lossless first: when the clipboard offers several image types, PNG wins. */
-const CLIPBOARD_IMAGE_TYPE_PREFERENCE = ['image/png', 'image/webp', 'image/jpeg', 'image/gif'];
+const CLIPBOARD_IMAGE_TYPE_PREFERENCE = ['image/svg+xml', 'image/png', 'image/webp', 'image/jpeg', 'image/gif'];
 
 /** The clipboard image type to read: the most preferred one offered, else the first `image/*`. */
 export function preferredClipboardImageType(types: readonly string[]): string | undefined {
@@ -106,7 +107,7 @@ function isEditableForPointerPanHandoff(
   return ports.isEditableTarget(handoffHost);
 }
 
-/** Opening a photo leaves the caret in Ask's box. While it is empty a Space starts no sentence, so it can pan the photo. */
+/** After a request the caret stays in Ask's box. While it is empty a Space starts no sentence, so it can pan the photo. */
 function isEmptyAskBox(target: EventTarget | null): boolean {
   return target instanceof HTMLTextAreaElement && target.matches('[data-ask-composer]') && target.value === '';
 }
@@ -221,8 +222,11 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       if (document.visibilityState === 'hidden') onWindowBlur();
     };
     const onPaste = (event: ClipboardEvent) => {
-      if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(event.target)
-        || (ports.isEditableTarget(event.target) && !rowPassesPasteToCanvas(event.target))) return;
+      // Chromium aims a paste at the text nearest the last click, which can be a word in Ask or the Activity button. The
+      // person means the place the keyboard is, and with focus on nothing that is the photo.
+      const target = document.activeElement ?? event.target;
+      if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(target)
+        || (ports.isEditableTarget(target) && !rowPassesPasteToCanvas(target))) return;
       const clipboard = event.clipboardData;
       if (!clipboard) return;
       const files = Array.from(clipboard.files);
@@ -231,7 +235,8 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       const itemType = preferredClipboardImageType(items.map((item) => item.type));
       const file = files.find((candidate) => fileType !== undefined && candidate.type === fileType)
         ?? (itemType === undefined ? undefined : items.find((item) => item.type === itemType)?.getAsFile() ?? undefined);
-      const pastedFile = file && new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'), { type: file.type, lastModified: file.lastModified });
+      const pastedFile = file ? new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'), { type: file.type, lastModified: file.lastModified })
+        : svgFileFromText(clipboard.getData('text/plain'), PASTED_IMAGE_NAME);
       const view = ports.getViewState();
       const intent = imageImportIntent(view);
       const copying = imageCopyInProgress();

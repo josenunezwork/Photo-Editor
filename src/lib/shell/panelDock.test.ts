@@ -6,7 +6,7 @@ import {
   clampPanelDockWidth,
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
   DEFAULT_PANEL_DOCK_LAYOUT,
-  defaultProPanelDockStackHeight,
+  DEFAULT_PANEL_ORDER,
   dispatchAutomationPanelCommand,
   essentialPanelDockPanelLabel,
   hasSavedProPanelDockSplit,
@@ -25,12 +25,7 @@ import {
   panelDockRestoreTooltip,
   persistPanelDockLayoutPrefs,
   persistPanelDockWidth,
-  PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX,
   PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
-  PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX,
-  PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX,
-  PRO_PANEL_DOCK_LOWER_PANEL_IDS,
-  type ProPanelDockLowerPanelId,
   resetPanelDockAuxiliaryPrefs,
   wholeLayerListHeight,
   PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
@@ -43,19 +38,12 @@ import {
   loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
   panelDockBadgeShowsLabel,
-  panelDockPanelToReveal,
   persistAutomationPanelCollapsed,
   persistInspectorDisclosurePrefs,
   persistProPanelDockSplitPercent,
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
-  PRO_PANEL_DOCK_USABLE_PX,
-  proPanelDockBelowHeight,
-  proPanelDockColorHeight,
-  proPanelDockHistoryHeight,
-  proPanelDockRoom,
-  proPanelDockStackHeight,
-  proPanelDockUserStackMinimum,
 } from './panelDockView';
+import { planPanelColumn, type PanelColumnInput, type PanelColumnPlan } from './panelColumnPlan';
 
 afterEach(() => {
   useAgentWorkspaceStore.setState({
@@ -125,94 +113,6 @@ describe('adaptive panel dock geometry', () => {
     expect(clampProPanelDockSplitPercent(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 20)).toBe(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT);
     expect(clampProPanelDockSplitPercent(49.6)).toBe(50);
     expect(clampProPanelDockSplitPercent(Number.NaN)).toBe(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
-  });
-
-  it('reserves whole layer rows while retaining the first Inspector controls', () => {
-    for (const [dock, rows] of [[612, 4], [792, 7]]) {
-      const stack = defaultProPanelDockStackHeight(dock, 24, 232, 53, 7);
-      expect((stack - 232) / 53).toBe(rows);
-      expect(dock - 24 - stack).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX);
-    }
-  });
-
-  // 287 and 315 are the measured stack chrome with History and Color collapsed below Layers,
-  // without and with blend guidance in the selected-layer strip.
-  it('counts the History and Color headers before promising layer rows', () => {
-    for (const [dock, chrome, rows] of [[612, 287, 3], [612, 315, 3], [792, 287, 6], [792, 315, 6]]) {
-      const stack = defaultProPanelDockStackHeight(dock, 24, chrome, 53, 7);
-      expect((stack - chrome) / 53).toBe(rows);
-      expect(dock - 24 - stack).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX);
-      expect(Math.round(stack / (dock - 24) * 100)).toBeLessThanOrEqual(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT);
-    }
-  });
-
-  it('keeps all six Inspector group headers in view once six rows leave room for them', () => {
-    const stack = defaultProPanelDockStackHeight(992, 24, 315, 53, 6);
-    expect((stack - 315) / 53).toBe(6);
-    expect(992 - 24 - stack).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX);
-  });
-
-  describe('proPanelDockStackHeight', () => {
-    const base = { handle: 24, chrome: 217, row: 53, layerCount: 12, floor: 290, adjustmentSelected: false, userSplit: false };
-    const rows = (stack: number | null, chrome = base.chrome) => Math.floor((stack! - chrome) / base.row);
-
-    it.each([[612, 5], [792, 8]])('keeps %i px docks row-first with no adjustment', (height, count) => {
-      const stack = proPanelDockStackHeight({ ...base, height });
-      expect(rows(stack)).toBe(count);
-      expect(height - 24 - stack!).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX);
-    });
-
-    it('does not reserve empty rows in the seven-layer sample', () => {
-      expect(rows(proPanelDockStackHeight({ ...base, height: 792, layerCount: 7 }))).toBe(7);
-    });
-
-    it('returns rows once the Inspector has its whole offer', () => {
-      const stack = proPanelDockStackHeight({ ...base, height: 1100, adjustmentSelected: true });
-      expect(rows(stack)).toBe(8);
-      expect(1100 - 24 - stack!).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX);
-    });
-
-    it('retains the stack minimum and its short-window fallback', () => {
-      expect(proPanelDockStackHeight({ ...base, height: 612, layerCount: 1, chrome: 180, adjustmentSelected: true })).toBe(290);
-      expect(proPanelDockStackHeight({ ...base, height: 452, adjustmentSelected: true }))
-        .toBe(proPanelDockStackHeight({ ...base, height: 452 }));
-    });
-
-    it.each([[612, 330], [612, 380], [792, 440]])('keeps three layer rows in a %i px dock with %i px of chrome and Color open', (height, chrome) => {
-      const input = { ...base, row: 40, chrome, height, floor: 0, colorOpen: true };
-      const stack = proPanelDockStackHeight(input)!;
-      const color = proPanelDockBelowHeight(input);
-      expect(color).toBeLessThanOrEqual(proPanelDockColorHeight(height));
-      expect(stack - color - (chrome - 33)).toBeGreaterThanOrEqual(120);
-      expect(height - 24 - stack).toBeGreaterThanOrEqual(0);
-    });
-
-    // Measured at 1280x720 (612 px dock) and 1440x900 (792 px): 235 px of stack chrome with the
-    // History and Color headers, 40 px layer and History rows, and a 15 px History counters line.
-    describe('with History open below Layers', () => {
-      const open = { handle: 24, chrome: 235, row: 40, floor: 0, adjustmentSelected: false, userSplit: false, historyRow: 40, historyFooter: 15 };
-      const history = proPanelDockHistoryHeight(40, 15);
-      it.each([[612, 2], [612, 8], [792, 2], [792, 8]])('a %i px dock with %i layers keeps three rows each and the Inspector header', (height, layerCount) => {
-        const stack = proPanelDockStackHeight({ ...open, height, layerCount })!;
-        const layerList = stack - open.chrome - (history - 37);
-        expect(Math.floor(layerList / 40)).toBeGreaterThanOrEqual(Math.min(3, layerCount));
-        expect(height - 24 - stack).toBeGreaterThanOrEqual(37);
-      });
-      it.each([612, 792])('leaves the divider a real range both ways from the default in a %i px dock', height => {
-        const stack = proPanelDockStackHeight({ ...open, height, layerCount: 2 })!;
-        const percent = clampProPanelDockSplitPercent(stack / (height - 24) * 100);
-        expect(stack).toBeGreaterThan(proPanelDockUserStackMinimum({ layers: true, history: true, color: false, historyReserve: history }));
-        expect(percent).toBeLessThan(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT);
-      });
-    });
-
-    it('leaves a divider the person placed alone in every state', () => {
-      for (const height of [612, 792]) {
-        for (const adjustmentSelected of [false, true]) {
-          expect(proPanelDockStackHeight({ ...base, height, adjustmentSelected, userSplit: true })).toBeNull();
-        }
-      }
-    });
   });
 
   it('loads and persists the sanitized Pro dock split', () => {
@@ -381,6 +281,8 @@ describe('panel dock layout storage', () => {
           navigator: false,
         },
         showPanels: false,
+        panelOrder: DEFAULT_PANEL_ORDER,
+        hiddenPanels: [],
       });
     });
   });
@@ -411,7 +313,7 @@ describe('panel dock layout storage', () => {
     };
 
     withStorageMock(createStorageMock(() => JSON.stringify(stored), () => undefined), () => {
-      expect(loadPanelDockLayoutPrefs()).toEqual(stored);
+      expect(loadPanelDockLayoutPrefs()).toEqual({ ...stored, panelOrder: DEFAULT_PANEL_ORDER, hiddenPanels: [] });
     });
   });
 
@@ -425,7 +327,7 @@ describe('panel dock layout storage', () => {
 
     withStorageMock(createStorageMock((key) => key === 'gimpshop:panelDockLayout' ? JSON.stringify(savedBeforeRename) : null, () => undefined), () => {
       const loaded = loadPanelDockLayoutPrefs();
-      expect(loaded).toEqual(savedBeforeRename);
+      expect(loaded).toEqual({ ...savedBeforeRename, panelOrder: DEFAULT_PANEL_ORDER, hiddenPanels: [] });
       expect(essentialPanelDockPanelLabel(loaded.activeEssentialPanel)).toBe('Adjust');
     });
   });
@@ -481,6 +383,9 @@ describe('panel dock layout storage', () => {
           project: true,
         },
         showPanels: false,
+        panelOrder: ['properties', 'layers'],
+        // Navigator is open, so it is not a hidden one.
+        hiddenPanels: ['layers', 'navigator'],
       }),
     );
 
@@ -497,6 +402,8 @@ describe('panel dock layout storage', () => {
         project: true,
       },
       showPanels: false,
+      panelOrder: ['properties', 'automation', 'scopes', 'navigator', 'channels', 'project', 'layers', 'history', 'color'],
+      hiddenPanels: ['layers'],
     });
   });
 });
@@ -682,18 +589,6 @@ describe('whole-row default dock sizing', () => {
     expect(wholeLayerListHeight(Infinity, 53)).toBe(0);
   });
 
-  it('snaps default dock heights to whole rows while reserving Inspector space', () => {
-    for (let height = 600; height <= 1000; height += 0.5) {
-      const stack = defaultProPanelDockStackHeight(height, 24, 232, 52.5);
-      expect((stack - 232) % 52.5).toBe(0);
-      expect(stack).toBeGreaterThan(232);
-      expect(height - 24 - stack).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX);
-      expect(Math.round(stack / (height - 24) * 100)).toBeLessThanOrEqual(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT);
-    }
-    expect(defaultProPanelDockStackHeight(400, 24, 208, 52.5)).toBeCloseTo(169.2);
-    expect(defaultProPanelDockStackHeight(452, 24, 208, 53)).toBeCloseTo(192.6);
-  });
-
   it('distinguishes a saved default-valued drag from an unsaved default', () => {
     for (const value of ['45', '63', '57']) {
       withStorageMock(createStorageMock(() => value, () => undefined), () => expect(hasSavedProPanelDockSplit()).toBe(true));
@@ -704,58 +599,25 @@ describe('whole-row default dock sizing', () => {
   });
 });
 
-it('does not reserve empty layer rows for a short document', () => {
-  expect(defaultProPanelDockStackHeight(1000, 24, 208, 53, 1)).toBe(261);
-  expect(defaultProPanelDockStackHeight(1000, 24, 208, 53, 30)).toBe(632);
-});
-
-describe('panelDockPanelToReveal', () => {
-  const ALL_COLLAPSED = {
-    layers: true, properties: true, history: true, color: true,
-    scopes: true, navigator: true, channels: true, project: true,
+describe('planPanelColumn', () => {
+  // A 1280 x 720 and a 1440 x 900 dock without its strip; 176 px of Layers chrome and 36 px rows, thirty layers.
+  const base: PanelColumnInput = {
+    height: 577, divider: 12, layers: { chrome: 176, row: 36 }, historyRow: 40, historyFooter: 15, content: {},
+    upper: ['layers'], lower: ['properties'], layerCount: 30, adjustmentSelected: false, split: null, focus: null,
   };
+  const total = ({ heights }: PanelColumnPlan) => Object.values(heights).reduce((sum, height) => sum + height, 0);
 
-  it('names the one Pro panel that just opened', () => {
-    expect(panelDockPanelToReveal(ALL_COLLAPSED, { ...ALL_COLLAPSED, channels: false }, 'pro')).toBe('channels');
-    expect(panelDockPanelToReveal(
-      { ...ALL_COLLAPSED, layers: false },
-      { ...ALL_COLLAPSED, navigator: false },
-      'pro',
-    )).toBe('navigator');
-  });
-
-  it('reveals nothing when nothing, or several panels, opened', () => {
-    expect(panelDockPanelToReveal(ALL_COLLAPSED, ALL_COLLAPSED, 'pro')).toBeNull();
-    expect(panelDockPanelToReveal(ALL_COLLAPSED, { ...ALL_COLLAPSED, scopes: false, channels: false }, 'pro')).toBeNull();
-    expect(panelDockPanelToReveal({ ...ALL_COLLAPSED, scopes: false }, ALL_COLLAPSED, 'pro')).toBeNull();
-  });
-
-  it('never reveals in Essentials, whose dock is tabs', () => {
-    expect(panelDockPanelToReveal(ALL_COLLAPSED, { ...ALL_COLLAPSED, history: false }, 'essentials')).toBeNull();
-  });
-});
-
-describe('proPanelDockRoom', () => {
-  // 1440 x 900 with Layers and Inspector open: the lower group keeps six headers and a control row.
-  const lower = (open: readonly ProPanelDockLowerPanelId[], natural: Partial<Record<ProPanelDockLowerPanelId, number>> = {}) =>
-    PRO_PANEL_DOCK_LOWER_PANEL_IDS.map(id => ({ id, open: open.includes(id), natural: natural[id] }));
-
-  it('leaves the dock alone when nothing was just opened', () => {
-    expect(proPanelDockRoom({ groupHeight: 300, stackSlack: 200, panels: lower(['properties', 'channels']), focus: null })).toBeNull();
-    expect(proPanelDockRoom({ groupHeight: 300, stackSlack: 200, panels: lower(['properties']), focus: 'channels' })).toBeNull();
-  });
-
-  it('collapses the lowest other panel, never the one just opened or the Inspector', () => {
-    const open = ['properties', 'scopes', 'navigator', 'channels'] as const;
-    const room = proPanelDockRoom({ groupHeight: 300, stackSlack: 0, panels: lower(open), focus: 'channels' })!;
-    expect(room.collapse).toEqual(['navigator', 'scopes']);
-    expect(room.heights.channels).toBe(PRO_PANEL_DOCK_USABLE_PX.channels);
-    expect(room.heights.properties).toBeDefined();
-    expect(room.stackGive).toBe(0);
-    // A dock too short for the opened panel alone gives it the whole group, so its own body scrolls.
-    const tiny = proPanelDockRoom({ groupHeight: 150, stackSlack: 0, panels: lower(['properties', 'channels']), focus: 'channels' })!;
-    expect(tiny.collapse).toEqual([]);
-    expect(tiny.heights.channels).toBe(150);
-    expect(tiny.fits).toBe(false);
+  it('fills the column exactly, folds only for the panel just opened, and never Layers or Adjust', () => {
+    expect(planPanelColumn(base).heights).toEqual({ layers: 356, properties: 209 });
+    const crowded = planPanelColumn({ ...base, lower: ['properties', 'scopes', 'navigator'], focus: 'scopes' });
+    expect(crowded.fold).toEqual(['navigator']);
+    expect(crowded.fits).toBe(true);
+    expect(total(crowded)).toBe(577 - 12 - 4);
+    expect(planPanelColumn({ ...base, lower: ['properties', 'scopes', 'navigator'] }).fold).toEqual([]);
+    // Where a panel stands changes no height.
+    const moved = planPanelColumn({ ...base, height: 757, upper: ['properties'], lower: ['layers', 'history'] });
+    expect(moved.heights).toEqual(planPanelColumn({ ...base, height: 757, upper: ['layers', 'history'] }).heights);
+    // A placed divider stops where a panel would lose its least height.
+    expect(planPanelColumn({ ...base, split: 28 }).heights.layers).toBe(284);
   });
 });

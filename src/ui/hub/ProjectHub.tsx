@@ -29,7 +29,6 @@ import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projec
 import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projects/projectGridScrollState';
 import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
-import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultGroup, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchRecent, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { askSetKeepFocusOwed } from '@/ui/projects/askSetKeepFocus';
@@ -44,21 +43,22 @@ import { RECOVERY_RAIL_LABEL, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/r
 import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useWaitingRecovery } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
-import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { useStartRecentProjects } from './startRecentProjects';
 import { focusHubCards } from './hubCardKeys';
 import { existingSampleProject } from './hubSampleExisting';
-import { isSavedUnder, recentUnderName, recentWork } from '@/ui/dialogs/recent/recentWork';
+import { projectPhotoWork, recentUnderName, recentWork, type RecentWork } from '@/ui/dialogs/recent/recentWork';
 import { provideRecentWorkHubParts } from '@/ui/dialogs/recent/recentWorkHubParts';
 import { recentWorkFace } from '@/ui/dialogs/recent/recentWorkFace';
 import { RecentsSection, START_CARD_GRID, StartRecentRow, type RecentsSectionProps } from './RecentsSection';
-import { RECENT_WORK_COPY } from '@/ui/dialogs/recent/recentWorkCopy';
+import { onEditedPhotosFound } from '@/lib/library/editedPhotosFound';
+import { HubSearchRow } from './HubSearchRow';
 import { SAMPLE_PHOTO } from './samplePhoto';
 import { useOpenRecentWork } from '@/ui/dialogs/recent/useOpenRecentWork';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { HubDropOverlay } from './HubDropOverlay';
+import { useOpeningWait } from '@/ui/primitives/useOpeningWait';
 import { HubOpeningPhoto } from './HubOpeningPhoto';
 import { useHubOpeningPhoto } from './hubOpeningPhotoStore';
 import { deviceNeverHadLibrary, noteLibraryHydrated } from './hubFirstRun';
@@ -110,37 +110,6 @@ const HUB_SEARCH_LIST_ID = 'hub-search-results';
 
 function clampSearchResultIndex(index: number, resultCount: number): number {
   return resultCount === 0 ? 0 : Math.max(0, Math.min(index, resultCount - 1));
-}
-
-/**
- * Render `text` with the fuzzy-match `ranges` wrapped in accent `<mark>`s.
- * Replicates the command-palette `highlightTitle` idiom so hub-search results
- * highlight identically (`highlightTitle` in `CommandPalette.tsx`).
- */
-function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode {
-  if (ranges.length === 0) return text;
-  const segments: ReactNode[] = [];
-  let cursor = 0;
-
-  for (const [start, end] of ranges) {
-    if (start > cursor) {
-      segments.push(text.slice(cursor, start));
-    }
-    segments.push(
-      <mark
-        className="bg-transparent font-semibold text-accent-hover"
-        key={start}
-      >
-        {text.slice(start, end)}
-      </mark>,
-    );
-    cursor = end;
-  }
-
-  if (cursor < text.length) {
-    segments.push(text.slice(cursor));
-  }
-  return segments;
 }
 
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
@@ -225,8 +194,9 @@ function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView |
       className={notice ? 'mx-3 mt-2 flex min-h-9 min-w-0 items-center gap-2 rounded-panel bg-panel py-1.5 pl-3 pr-1 text-[13px] text-primary' : 'contents'}
       data-recovery-startup-notice={notice ? notice.kind : undefined} role={notice ? 'region' : undefined}>
       {notice ? <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} /> : null}
-      <p aria-live="polite" className={notice ? 'min-w-0 flex-1 line-clamp-2 text-[13px] text-primary' : 'sr-only'} role="status" title={notice?.message}>
-        {text ? (text.secondary ? <><span>{text.primary}</span><span className="text-secondary">{text.secondary}</span></> : text.primary) : ''}
+      <p aria-live="polite" className={notice ? 'min-w-0 flex-1 text-[13px] text-primary' : 'sr-only'} role="status" title={notice?.message}>
+        {text ? <span className="line-clamp-2">{text.primary}{text.secondary ? <span className="text-secondary">{text.secondary}</span> : null}</span> : ''}
+        {notice?.lost ? <span className="block text-[12px] text-secondary" data-recovery-lost="true">{notice.lost}</span> : null}
       </p>
       {notice ? (
         <span className="flex shrink-0 items-center gap-1">
@@ -270,6 +240,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
   const actions = useOptionalCanvasActions();
   const openingPhoto = useHubOpeningPhoto();
+  const openingWaitShown = useOpeningWait() !== null;
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
@@ -332,6 +303,8 @@ export function ProjectHub(props: ProjectHubProps) {
   const [searchKind, setSearchKind] = useState<HubSearchKind | 'all'>('all');
   const [searchResultLimit, setSearchResultLimit] = useState(HUB_SEARCH_PAGE_SIZE);
   const [activeIndex, setActiveIndex] = useState(0);
+  // Right goes to the active row's second choice, the state its photo was made from; Left comes back.
+  const [secondChoiceActive, setSecondChoiceActive] = useState(false);
   const [searchPopoverOpen, setSearchPopoverOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
@@ -392,7 +365,19 @@ export function ProjectHub(props: ProjectHubProps) {
   const searchableRecents = useMemo(() => recentWorks.flatMap((work): HubSearchRecent[] => work.kind === 'project' ? [] : [{
     id: work.id, name: work.name, at: work.at, kind: work.kind === 'file' ? work.entry.kind : 'image',
     ...(work.under ? { underName: recentUnderName(work.under) } : {}),
+    ...(work.kind === 'photo' ? { photo: { projectId: work.project.id, refId: work.ref.id } } : work.kind === 'unsaved' && work.photo ? { photo: work.photo } : {}),
   }]), [recentWorks]);
+  // What a row opens: the newest state of the photo, as its Recents card does. Null where the row leads to a project page.
+  const workOf = (result: HubSearchResult): RecentWork | null => {
+    if (result.kind === 'project') return null;
+    if (result.kind === 'recent') return recentWorks.find(work => work.id === result.recentId) ?? null;
+    const recent = searchableRecents.find(({ photo }) => photo?.projectId === result.projectId && photo.refId === result.refId);
+    if (recent) return recentWorks.find(work => work.id === recent.id) ?? null;
+    const project = searchableProjects.find(item => item.id === result.projectId);
+    const ref = project?.documents.find(item => item.id === result.refId);
+    // A photo whose pixels are on another device cannot open here; its project page says so.
+    return project && ref && ref.source.kind !== 'placeholder' ? projectPhotoWork(project, ref) : null;
+  };
   // Group for display (Projects, Photos, Recent, then notes-only projects) but keep one flat, display-ordered
   // list so the roving index and the rendered rows share a coordinate space.
   // `matchTotal` is the uncapped count from the same scan; the rendered page can
@@ -434,6 +419,7 @@ export function ProjectHub(props: ProjectHubProps) {
   useEffect(() => {
     setActiveIndex(0);
   }, [trimmedQuery, searchKind]);
+  useEffect(() => { setSecondChoiceActive(false); }, [activeIndex, orderedResultIdentity, trimmedQuery]);
 
   useEffect(() => {
     setActiveIndex((index) => clampSearchResultIndex(index, orderedResultCount));
@@ -471,21 +457,24 @@ export function ProjectHub(props: ProjectHubProps) {
     [],
   );
 
-  // Jump to a result: projects land on their detail view; documents additionally
-  // flash the target tile via the ephemeral store field (data-doc-search-hit),
-  // cleared after a beat so the highlight is momentary. Both dismiss the dropdown.
-  const activateSearchResult = (result: HubSearchResult) => {
-    if (result.kind === 'recent') {
-      const work = recentWorks.find(candidate => candidate.id === result.recentId);
-      if (work && !result.under) recentOpener.openWork(work);
-      else if (work && work.kind !== 'project' && work.under) recentOpener.openUnder(work.under);
-      setQuery('');
-      setSearchKind('all');
-      setSearchPopoverOpen(false);
-      setMobileSearchOpen(false);
-      searchInputRef.current?.blur();
+  // A photo opens, as from Recents. A project lands on its detail view, and so does a photo that cannot open here, with
+  // its tile flashed via the ephemeral store field (data-doc-search-hit). Each dismisses the dropdown.
+  const activateSearchResult = (result: HubSearchResult, second = false) => {
+    const work = workOf(result);
+    if (work) {
+      guardExportDeparture(() => {
+        const under = work.kind === 'project' ? undefined : work.under;
+        if (second && under) recentOpener.openUnder(under);
+        else recentOpener.openWork(work);
+        setQuery('');
+        setSearchKind('all');
+        setSearchPopoverOpen(false);
+        setMobileSearchOpen(false);
+        searchInputRef.current?.blur();
+      });
       return;
     }
+    if (result.kind === 'recent') return;
     // "Keep exporting" leaves the search as it was: query, results and focus stay on the field.
     guardExportDeparture(() => {
       setHubSection('projects');
@@ -563,11 +552,18 @@ export function ProjectHub(props: ProjectHubProps) {
       );
       return;
     }
+    const field = event.currentTarget;
+    if (searchActive && ((event.key === 'ArrowRight' && !secondChoiceActive && field.selectionStart === query.length && activeHasSecond)
+      || (event.key === 'ArrowLeft' && secondChoiceActive))) {
+      event.preventDefault();
+      setSecondChoiceActive(event.key === 'ArrowRight');
+      return;
+    }
     if (event.key === 'Enter') {
       const target = searchActive ? orderedResults[activeResultIndex] : undefined;
       if (target) {
         event.preventDefault();
-        activateSearchResult(target);
+        activateSearchResult(target, secondChoiceActive);
       }
       return;
     }
@@ -588,59 +584,29 @@ export function ProjectHub(props: ProjectHubProps) {
     }
   };
 
-  const recentContext = ({ recentId, under }: Extract<HubSearchResult, { kind: 'recent' }>): string => {
-    const work = recentWorks.find(candidate => candidate.id === recentId);
-    if (!work) return '';
-    if (!under || work.kind === 'project' || !work.under) return recentWorkFace(work, props.recentAssets, allProjects).meta;
-    return isSavedUnder(work.under) ? RECENT_WORK_COPY.savedVersionOf(work.name) : RECENT_WORK_COPY.originalOf(work.name);
-  };
+  const activeResult = orderedResults[activeResultIndex];
+  const activeWork = searchActive && activeResult ? workOf(activeResult) : null;
+  const activeHasSecond = activeWork !== null && activeWork.kind !== 'project' && activeWork.under !== undefined;
 
-  // One listbox option. `onMouseDown` (not `onClick`) with `preventDefault`
-  // activates without first blurring the input — the blur would tear the dropdown
-  // down before the click resolved.
   const renderSearchRow = (result: HubSearchResult): ReactNode => {
     const index = orderedResults.indexOf(result);
-    const active = index === activeResultIndex;
-
+    const work = workOf(result);
     return (
-      <div
-        aria-selected={active}
-        className={clsx(
-          'cursor-pointer px-3 py-1.5 transition-colors duration-150 ease-pro',
-          active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
-        )}
-        data-active={active ? 'true' : undefined}
-        data-hub-search-result
+      <HubSearchRow
+        active={index === activeResultIndex}
+        cover={result.kind === 'recent' ? undefined : searchableProjects.find(project => project.id === result.projectId)?.documents
+          .find(ref => (result.kind === 'document' ? ref.id === result.refId : ref.thumbnail))?.thumbnail}
+        face={work ? recentWorkFace(work, props.recentAssets, allProjects) : null}
         id={`${HUB_SEARCH_LIST_ID}-option-${index}`}
+        isRecent={work !== null && recentWorks.includes(work)}
         key={hubSearchResultId(result)}
-        onMouseDown={(event) => {
-          if (event.button !== 0) {
-            return;
-          }
-          event.preventDefault();
-          activateSearchResult(result);
-        }}
-        onMouseEnter={() => setActiveIndex(index)}
-        role="option"
-      >
-        <span className="block min-w-0 truncate text-[13px]">{highlightRanges(result.title, result.titleRanges)}</span>
-        {result.kind === 'project' ? (
-          <span className="numeric block min-w-0 truncate text-[11px] text-muted" data-hub-search-project-context>
-            {PROJECT_LIFECYCLE_COPY.photos(photoCounts.get(result.projectId) ?? 0)}{result.archived ? ` · ${PROJECT_LIFECYCLE_COPY.archived}` : ''}
-          </span>
-        ) : null}
-        {result.kind === 'document' && result.projectName ? (
-          <span className="block min-w-0 truncate text-[11px] text-muted">in {result.projectName}</span>
-        ) : null}
-        {result.kind === 'recent' ? (
-          <span className="numeric block min-w-0 truncate text-[11px] text-muted">{recentContext(result)}</span>
-        ) : null}
-        {result.snippet ? (
-          <span className="block min-w-0 truncate text-[11px] text-muted">
-            {highlightRanges(result.snippet, result.snippetRanges ?? [])}
-          </span>
-        ) : null}
-      </div>
+        onActivate={(second) => { activateSearchResult(result, second); }}
+        onPoint={() => { setActiveIndex(index); }}
+        photoCount={result.kind === 'project' ? photoCounts.get(result.projectId) ?? 0 : 0}
+        result={result}
+        secondActive={secondChoiceActive && index === activeResultIndex}
+        under={work && work.kind !== 'project' ? work.under : undefined}
+      />
     );
   };
 
@@ -921,6 +887,11 @@ export function ProjectHub(props: ProjectHubProps) {
     }
     return false;
   };
+  const showToast = actions?.showToast;
+  // An import that left out a photo because it is here with edits says so, with the way to add it all the same.
+  useEffect(() => showToast && onEditedPhotosFound((found) => {
+    void import('./offerEditedPhotoCopies').then(({ offerEditedPhotoCopies }) => { offerEditedPhotoCopies(found, showToast); }, () => undefined);
+  }), [showToast]);
   const showTab = (tabId: string) => { void handleContinue(tabId); };
   const restoreUnsaved = props.recoveryNotice?.onRestore ?? props.onReviewRecovery;
   const recentOpener = useOpenRecentWork({ recentAssets: props.recentAssets, onOpenRecent: props.onOpenRecent, onRestoreUnsaved: restoreUnsaved, onShowTab: showTab });
@@ -978,7 +949,7 @@ export function ProjectHub(props: ProjectHubProps) {
     >
       <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
       {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
-      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="wait-quiet pointer-events-none absolute inset-0 z-cover grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
+      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy && !openingWaitShown ? <div className="wait-quiet pointer-events-none absolute inset-0 z-cover grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-floating border border-hairline bg-elevated px-4 py-3 text-[13px] text-primary shadow-floating">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:pl-2 sm:pr-4" data-hub-header>
@@ -1075,7 +1046,7 @@ export function ProjectHub(props: ProjectHubProps) {
             <input
               aria-activedescendant={
                 searchActive && orderedResults[activeResultIndex]
-                  ? `${HUB_SEARCH_LIST_ID}-option-${activeResultIndex}`
+                  ? `${HUB_SEARCH_LIST_ID}-option-${activeResultIndex}${secondChoiceActive ? '-second' : ''}`
                   : undefined
               }
               aria-autocomplete="list"

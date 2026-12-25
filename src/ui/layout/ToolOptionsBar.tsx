@@ -6,15 +6,16 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { createContext, Fragment, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeftRight, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Upload } from 'lucide-react';
-import { SetSource } from '@/ui/icons/glyphs/extra-slim-options';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeftRight, Bold, Check, ChevronDown, Copy, Italic, Plus, RotateCcw, Upload } from 'lucide-react';
 import { NewLayer } from '@/ui/icons/glyphs/layer';
+import { FindSpecks } from '@/ui/icons/glyphs/extra-slim-options';
+import { openFindSpecks } from '@/ui/canvas/findSpecksState';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
-import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
+import { clonePaintLayerIsEligible, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { CropOverlaySelect, CropSessionOptions } from './CropSessionOptions';
 import { MARQUEE_RATIO_PRESETS } from '@/tools/cropPresets';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
@@ -29,7 +30,7 @@ import { DEFAULT_GRADIENT_STOPS, normalizeGradientStops, sampleGradientStops } f
 import { GRADIENT_PRESETS, instantiateGradientPreset } from '@/tools/paint/gradientPresets';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
-import { MAX_CUSTOM_BRUSH_TIPS } from '@/lib/shell/brushTipLibrary';
+import { MAX_CUSTOM_BRUSH_TIPS, type StoredBrushTip } from '@/lib/shell/brushTipLibrary';
 import { decodeBrushTipPngFile, decodeStoredBrushTip } from '@/lib/shell/brushTipImages';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
@@ -43,12 +44,14 @@ import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { MaskTintSwatches } from '@/ui/canvas/overlay/MaskTintSwatches';
 import { QUICK_SELECT_SIZE_MAX, QUICK_SELECT_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
 import { toolHasFamily } from '@/model/toolRegistry';
+import { PhotoOnItsWay } from './PhotoOnItsWay';
 import { ShapeSelectionHost } from './ShapeSelectionHost';
 import { SHAPE_SELECTION_COPY } from './shapeSelectionCopy';
 import { DirectSelectOptions } from './DirectSelectOptions';
 import { ViewOptions } from './ViewOptions';
 import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
 import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
+import { CloneSourceArmToggle, CloneSourceStatus } from './CloneSourceControls';
 import { CropFrameActions, GlyphAction, GlyphSegment, MoveAutoSelectControl, OptionSwitchButton, SubjectSelectActions } from './OptionGlyphControls';
 import {
   BLUR_SHARPEN_GLYPHS, COMBINE_ICONS, CONNECTIVITY_GLYPHS, DODGE_BURN_GLYPHS, HEAL_GLYPHS, LASSO_GLYPHS, LIQUIFY_GLYPHS, MARQUEE_GLYPHS,
@@ -120,15 +123,18 @@ import type { SliderKind } from '@/ui/primitives/sliderArt';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolIcons } from './Toolbar';
-import { BrushStrokePreview } from './BrushStrokePreview';
+import { BrushDabPreview, BrushStrokePreview } from './BrushStrokePreview';
+import { loadRecentBrushTips, recentTipsFirst, rememberBrushTip, ROUND_TIP_ID } from '@/lib/recent/recentBrushTips';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
+import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
+import { Badge } from '@/ui/icons/glyphs/badge';
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
+import { MoveSetSize } from './MoveSetPosition';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
-import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
@@ -228,7 +234,7 @@ export function ToolOptionsBar() {
   const showsPaintBlendMode = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil');
   const showsSymmetry = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
   // The shared frame's fields say what a group or multi-selection needs said.
-  const transformsSet = activeTool === 'transform' && layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null;
+  const transformsSet = (activeTool === 'transform' || activeTool === 'move') && layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null;
   const geometryGuideText = transformsSet ? null : geometryToolGuideText(activeTool, activeLayer);
   const [layerEdit] = useState(createOneStepLayerEdit);
   // The shape in its frame is what the paint, width and radius here show and change, and the next shape follows it. A
@@ -453,11 +459,11 @@ export function ToolOptionsBar() {
       {quickMaskReroutesTool || quickMaskPausesTool ? (
         <>
           <QuickMaskStatePill paused={quickMaskPausesTool} />
-          {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle black={foregroundColor === '#000000'} /> : null}
+          {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle color={foregroundColor} /> : null}
         </>
       ) : null}
       {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
-        <MaskPaintToggle black={foregroundColor === '#000000'} />
+        <MaskPaintToggle color={foregroundColor} />
       ) : null}
     </>
   );
@@ -796,6 +802,9 @@ export function ToolOptionsBar() {
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
             />,
           ) : null}
+          {activeTool === 'heal' && !quickMaskPausesTool ? (
+            <GlyphAction detail={toolOptionsBarCopy.findSpecksTooltip} glyph={FindSpecks} label={toolOptionsBarCopy.findSpecksLabel} onPress={openFindSpecks} />
+          ) : null}
           {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool && activeLayer?.name !== toolOptionsBarCopy.retouchLayerName ? group('paint-retouch-layer',
             <GlyphAction detail={toolOptionsBarCopy.retouchLayerTooltip} glyph={NewLayer} label={toolOptionsBarCopy.retouchLayerAction} onPress={startRetouchLayer} />,
           ) : null}
@@ -1114,6 +1123,7 @@ export function ToolOptionsBar() {
           position, so only the size is left, as a quiet label (Transform has
           W and H fields, so it needs none); otherwise the
           pill says why they cannot. The tooltip keeps the whole sentence. */}
+      {activeTool === 'move' && transformsSet ? <MoveSetSize /> : null}
       {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? activeTool === 'transform' ? null : (
         <Tooltip content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText} side="bottom">
           <span className="flex shrink-0 items-center gap-2">
@@ -1283,6 +1293,9 @@ export function ToolOptionsBar() {
               onValueChange={(value) => updateToolOptions(shapeListOptions(value))}
               value={shapeListChoice(options)}
             />
+          ) : null}
+          {activeTool === 'shape' && document ? (
+            <GlyphAction detail={toolOptionsBarCopy.badges.detail} glyph={Badge} label={toolOptionsBarCopy.badges.label} onPress={() => useBadgePanelStore.getState().setOpen(true)} />
           ) : null}
           {activeTool === 'shape' && shapeKindUsesSides(options.shapeKind) ? (
             <SliderField
@@ -1455,11 +1468,12 @@ export function ToolOptionsBar() {
   return (
     <section
       aria-label={toolOptionsBarCopy.controlsLabel(activeToolMeta.label)}
-      className="graphite-top flex h-optionsbar min-w-0 items-center overflow-hidden border-b border-strong bg-panel-raised px-3"
+      className="graphite-top relative flex h-optionsbar min-w-0 items-center overflow-hidden border-b border-strong bg-panel-raised px-3"
       data-document-state="ready"
       data-tool-options-bar="true"
       ref={optionsBarRef}
     >
+      <PhotoOnItsWay place="options" />
       {/* Horizontal scrolling stays as the last resort for a phone-width bar
           whose fixed groups alone do not fit; it has no buttons of its own. */}
       <div
@@ -2254,12 +2268,6 @@ function textAlignIcon(align: TextContent['align']): ReactNode {
 
 // ── 5. Brush Tip Library ───────────────────────────────────────────────────────
 
-/** The round tip at its real softness, so the picker shows what Hardness does. */
-function RoundTipThumbnail({ hardness, size }: { hardness: number; size: string }) {
-  const core = Math.min(98, Math.max(0, hardness)).toString();
-  return <span aria-hidden="true" className={'block rounded-full ' + size} style={{ backgroundImage: `radial-gradient(closest-side, #ececf0 ${core}%, transparent)` }} />;
-}
-
 function BrushTipThumbnail({ dataUrl, size = 'h-8 w-8', tip }: { dataUrl?: string; size?: string; tip?: BrushTip }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -2303,6 +2311,10 @@ function BrushTipPicker({
   const tipSelectionIntentRef = useRef(0);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
+  // Read as the list opens, so the rows never move under the pointer.
+  const [recentTips, setRecentTips] = useState<readonly string[]>([]);
+  const zoom = useEditorStore((state) => (listOpen ? state.viewport.zoom : 1));
+  const foreground = useEditorStore(paintForegroundColor);
   const starters = getStarterBrushTips();
   const activeId = activeTool === 'eraser' ? options.eraserTipId : options.brushTipId;
   const angle = activeTool === 'eraser' ? options.eraserTipAngle : options.brushTipAngle;
@@ -2410,26 +2422,43 @@ function BrushTipPicker({
   // A pick closes the list: it hangs over the photo, and the next press there should paint.
   const pickTip = (id: string | null) => {
     setListOpen(false);
+    rememberBrushTip(id ?? ROUND_TIP_ID);
     void selectTip(id);
   };
-  const strokeLook = { hardness: options.brushHardness, spacing: options.brushSpacing, angle, followsStroke: followsDirection };
+  const strokeLook = { color: activeTool === 'eraser' ? null : foreground, hardness: options.brushHardness, spacing: options.brushSpacing };
+  const turn = { angle, followsStroke: followsDirection };
+  const still = { angle: 0, followsStroke: false };
+  const rows: { id: string; name: string; tip?: BrushTip; stored?: StoredBrushTip }[] = recentTipsFirst([
+    { id: ROUND_TIP_ID, name: 'Round' },
+    ...starters.map((tip) => ({ id: tip.id, name: tip.name, tip })),
+    ...customTips.map((stored) => ({ id: stored.id, name: stored.name, stored, ...(decodedTips[stored.id] ? { tip: decodedTips[stored.id]! } : {}) })),
+  ], recentTips);
 
   return (
     <>
-      <Popover.Root onOpenChange={setListOpen} open={listOpen}>
+      <Popover.Root onOpenChange={(open) => {
+        if (open) setRecentTips(loadRecentBrushTips());
+        setListOpen(open);
+      }} open={listOpen}>
+        <Tooltip content={toolOptionsBarCopy.brushTipTrigger(activeName)} side="bottom">
         <Popover.Trigger asChild>
           <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[116px] items-center gap-2 rounded bg-button-fill pl-1 pr-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
-            <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
-              {activeId === null
-                ? <RoundTipThumbnail hardness={options.brushHardness} size="h-3.5 w-3.5" />
-                : <BrushTipThumbnail dataUrl={activeStored?.dataUrl} size="h-4 w-4" tip={activeTip} />}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-left">{activeName}</span>
+            {activeId === null || activeTip ? (
+              <span className="flex min-w-0 flex-1">
+                <BrushStrokePreview {...strokeLook} {...(activeTip ? { ...turn, tip: activeTip } : still)} diameter={9} height={20} width={80} />
+              </span>
+            ) : (
+              <>
+                <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas"><BrushTipThumbnail dataUrl={activeStored?.dataUrl} size="h-4 w-4" /></span>
+                <span className="min-w-0 flex-1 truncate text-left">{activeName}</span>
+              </>
+            )}
             <ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
           </button>
         </Popover.Trigger>
+        </Tooltip>
         <Popover.Portal>
-          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[286px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'} collisionPadding={8} sideOffset={6} onOpenAutoFocus={(event) => {
+          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[360px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'} collisionPadding={8} sideOffset={6} onOpenAutoFocus={(event) => {
             // Open on the tip in use, scrolled into view, so the arrows start from it.
             const current = tipListRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
             if (!current) return;
@@ -2438,37 +2467,36 @@ function BrushTipPicker({
           }}>
             <div className="mb-2 flex items-center justify-between px-1">
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
-              {customTips.length > 0 ? <span className="numeric text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</span> : null}
+              <span className="numeric text-[11px] text-secondary">{toolOptionsBarCopy.brushTipSize(options.brushSize)}</span>
             </div>
-            <div className="max-h-72 space-y-1 overflow-y-auto pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
-              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => pickTip(null)} ref={roundTipRef} type="button">
-                <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><RoundTipThumbnail hardness={options.brushHardness} size="h-6 w-6" /></span>
-                <span className="flex-1">Round</span>
-                <BrushStrokePreview {...strokeLook} angle={0} followsStroke={false} />
-              </button>
-              {starters.map((tip) => (
-                <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === tip.id ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} key={tip.id} onClick={() => pickTip(tip.id)} type="button">
-                  <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><BrushTipThumbnail tip={tip} /></span>
-                  <span className="min-w-0 flex-1 truncate">{tip.name}</span>
-                  <BrushStrokePreview {...strokeLook} tip={tip} />
-                </button>
-              ))}
-              {customTips.map((stored) => (
-                <div className={clsx('flex items-center rounded pr-1 transition-colors duration-150 ease-pro hover:bg-hover', activeId === stored.id && POPOVER_ACTIVE_ROW_CLASS)} key={stored.id}>
-                  <button aria-pressed={activeId === stored.id} className={clsx('focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[12px]', activeId === stored.id ? 'text-primary' : 'text-secondary')} onClick={() => pickTip(stored.id)} type="button">
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
-                    <span className="min-w-0 flex-1 truncate">{stored.name}</span>
-                    {decodedTips[stored.id] ? <BrushStrokePreview {...strokeLook} tip={decodedTips[stored.id]} /> : null}
-                  </button>
-                  <Tooltip content={'Delete brush tip “' + stored.name + '”'} side="top">
-                    <button aria-label={'Delete brush tip “' + stored.name + '”'} className="btn btn-ghost btn-danger-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
-                  </Tooltip>
-                </div>
-              ))}
+            <div className="max-h-80 space-y-1 overflow-y-auto pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
+              {rows.map(({ id, name, stored, tip }) => {
+                const round = id === ROUND_TIP_ID;
+                const active = round ? activeId === null : activeId === id;
+                const look = { ...strokeLook, ...(tip ? { ...turn, tip } : still) };
+                return (
+                  <div className={clsx('flex items-center rounded transition-colors duration-150 ease-pro hover:bg-hover', stored && 'pr-1', active && POPOVER_ACTIVE_ROW_CLASS)} key={id}>
+                    <button aria-label={name} aria-pressed={active} className={clsx('focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 text-left text-[12px]', active ? 'text-primary' : 'text-secondary')} onClick={() => pickTip(round ? null : id)} ref={round ? roundTipRef : undefined} type="button">
+                      {round || tip
+                        ? <BrushDabPreview {...look} diameter={options.brushSize * zoom} edge={44} />
+                        : <span className="grid h-11 w-11 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored?.dataUrl} /></span>}
+                      <span className="min-w-0 flex-1 truncate">{name}</span>
+                      {active ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> : null}
+                      {round || tip ? <BrushStrokePreview {...look} diameter={22} height={44} width={stored ? 128 : 160} /> : null}
+                    </button>
+                    {stored ? (
+                      <Tooltip content={'Delete brush tip “' + stored.name + '”'} side="top">
+                        <button aria-label={'Delete brush tip “' + stored.name + '”'} className="btn btn-ghost btn-danger-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                      </Tooltip>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
             <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className={POPOVER_QUIET_BUTTON_CLASS + ' mt-2 h-7 w-full justify-center gap-1.5'} disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
               <Upload aria-hidden="true" className="h-3.5 w-3.5" /> Import Tip…
             </button>
+            {customTips.length > 0 && !brushTipLibraryFull ? <p className="numeric mt-1 text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</p> : null}
             {brushTipLibraryFull ? <p className="mt-1 text-[11px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
             <input accept="image/png,.png" aria-label="Import brush tip PNG" className="hidden" onChange={(event) => void importTip(event)} ref={fileInput} type="file" />
           </Popover.Content>
@@ -2619,112 +2647,6 @@ function startRetouchLayer() {
   if (useEditorStore.getState().document !== before.document) before.updateToolOptions({ cloneSampleMerged: true });
 }
 
-/**
- * The pointer route to a clone or healing source point.
- *
- * Arming makes the next canvas press set the source, so a pointer without an
- * Alt key can use the same sampling gesture. That press clears the toggle.
- *
- * `h-10` on a coarse pointer is this repository's shipped touch floor and the
- * tallest control `--optionsbar-h` (40 px) can hold without clipping.
- */
-function CloneSourceArmToggle({
-  armed,
-  descriptionId,
-  disabled,
-  onToggle,
-  tool,
-}: {
-  armed: boolean;
-  descriptionId?: string;
-  disabled: boolean;
-  onToggle: () => void;
-  tool: 'clone' | 'heal';
-}) {
-  // Escape backs out of an armed Set source, unless something already handled
-  // the key (a canvas gesture, a draft field) or focus is in an editable control.
-  useEffect(() => {
-    if (!armed) {
-      return undefined;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || isEditableTarget(event.target)) {
-        return;
-      }
-      event.preventDefault();
-      onToggle();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [armed, onToggle]);
-  const button = (
-    <button
-      aria-describedby={descriptionId}
-      aria-pressed={armed}
-      className={clsx(
-        'btn btn-ghost focus-ring mo-press flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-[12px] font-medium [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 transition-colors duration-150 ease-pro',
-        armed ? 'bg-accent-surface-strong text-primary hover:bg-accent-surface-strong' : 'text-secondary hover:bg-button-fill hover:text-primary',
-      )}
-      disabled={disabled}
-      onClick={onToggle}
-      type="button"
-    >
-      <SetSource aria-hidden="true" size={16} />
-      {toolOptionsBarCopy.cloneSourceArm}
-    </button>
-  );
-  return disabled ? button : (
-    <Tooltip content={tool === 'heal' ? toolOptionsBarCopy.healSourceArmTooltip : toolOptionsBarCopy.cloneSourceArmTooltip}>
-      {button}
-    </Tooltip>
-  );
-}
-
-function CloneSourceStatus({
-  armed,
-  editingMask,
-  id,
-  sampleMerged,
-  tool,
-}: {
-  armed: boolean;
-  editingMask: boolean;
-  id: string;
-  sampleMerged: boolean;
-  tool: 'clone' | 'heal';
-}) {
-  // Never shows effect values: holds the pre-drag document through a Properties slider drag.
-  const document = useDocumentExceptEffectPreview();
-  const source = useEditorStore((state) => state.cloneSource);
-  const point = cloneSourcePoint(source, document?.id);
-  const layer = activeLayerOf(document);
-  let text: string = tool === 'heal' ? toolOptionsBarCopy.healSourceNeeded : toolOptionsBarCopy.cloneSourceNeeded;
-  if (!clonePaintLayerIsEligible(layer, editingMask)) {
-    text = editingMask ? toolOptionsBarCopy.cloneMaskTarget : toolOptionsBarCopy.cloneTargetNeeded;
-  } else if (armed) {
-    text = toolOptionsBarCopy.cloneSourcePicking;
-  } else if (point && document) {
-    text = cloneSourceBufferPoint(point, document, layer, sampleMerged)
-      ? (tool === 'heal' ? toolOptionsBarCopy.healSourceReady : toolOptionsBarCopy.cloneSourceReady)
-      : toolOptionsBarCopy.cloneSourceInvalid;
-  }
-  // Always as wide as the longest thing it says while a source is set, so the controls after it never move.
-  const statusLine = (
-    <span
-      className="inline-grid shrink-0 whitespace-nowrap text-[11px] text-secondary after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]"
-      data-reserve={toolOptionsBarCopy.cloneSourcePicking}
-      id={id}
-      role="status"
-    >
-      {text}
-    </span>
-  );
-  // Healing's key hint rides the "needed" line as a tooltip; the line itself reads the same as Clone's.
-  return tool === 'heal' && text === toolOptionsBarCopy.healSourceNeeded
-    ? <Tooltip content={toolOptionsBarCopy.healSourceHint()} side="bottom">{statusLine}</Tooltip>
-    : statusLine;
-}
-
 function ToolGuidePill({ content, text }: { content: string; text: string }) {
   return (
     <Tooltip content={content} side="bottom">
@@ -2743,7 +2665,7 @@ const maskPaintSwatch = (isBlack: boolean) => (
 );
 
 /** White paints the selection in and black paints it out, whatever the painting colors are. */
-function QuickMaskPaintToggle({ black }: { black: boolean }) {
+function QuickMaskPaintToggle({ color }: { color: string }) {
   return (
     <div className="shrink-0">
       <ToggleGroup
@@ -2752,15 +2674,15 @@ function QuickMaskPaintToggle({ black }: { black: boolean }) {
           { icon: maskPaintSwatch(true), label: toolOptionsBarCopy.quickMaskRemove, tooltip: toolOptionsBarCopy.quickMaskPaintTooltip('Remove', true), value: 'remove' },
         ]}
         label={toolOptionsBarCopy.quickMaskPaint}
-        onValueChange={() => useEditorStore.getState().swapColors()}
-        value={black ? 'remove' : 'select'}
+        onValueChange={(value) => useEditorStore.getState().setForegroundColor(value === 'remove' ? '#000000' : '#ffffff', false)}
+        value={color === '#000000' ? 'remove' : color === '#ffffff' ? 'select' : ''}
       />
     </div>
   );
 }
 
-/** Black hides and white reveals, inverted mask or not. */
-function MaskPaintToggle({ black }: { black: boolean }) {
+/** Black hides and white reveals, inverted mask or not; with a grey picked, neither is on. */
+function MaskPaintToggle({ color }: { color: string }) {
   const swatch = maskPaintSwatch;
   return (
     <div className="shrink-0">
@@ -2770,8 +2692,8 @@ function MaskPaintToggle({ black }: { black: boolean }) {
           { icon: swatch(false), label: toolOptionsBarCopy.maskReveal, tooltip: toolOptionsBarCopy.maskPaintTooltip('Reveal', false), value: 'reveal' },
         ]}
         label={toolOptionsBarCopy.maskPaint}
-        onValueChange={() => useEditorStore.getState().swapColors()}
-        value={black ? 'hide' : 'reveal'}
+        onValueChange={(value) => useEditorStore.getState().setForegroundColor(value === 'hide' ? '#000000' : '#ffffff', false)}
+        value={color === '#000000' ? 'hide' : color === '#ffffff' ? 'reveal' : ''}
       />
     </div>
   );

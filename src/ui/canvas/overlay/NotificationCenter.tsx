@@ -4,7 +4,7 @@ import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, X } from 'lucide-
 import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
-import { isStandingNotification, NOTICE_KINDS, type EditorNotification, type NoticeKind } from '@/lib/platform/notifications';
+import { isStandingNotification, NOTICE_KINDS, notificationsInTurn, type EditorNotification, type NoticeKind } from '@/lib/platform/notifications';
 import { notificationsForDocument, notificationAutoDismissDelay, notificationAgeLabel } from '@/lib/platform/notificationTiming';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { IconButton, Tooltip } from '@/ui/primitives';
@@ -217,7 +217,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const panelAvailable = historyVisible && rows.length > 0;
   const activeIds = useMemo(() => new Set(active.map((item) => item.id)), [active]);
   const clearable = history.some((item) => !isStandingNotification(item, activeIds));
-  const current = notificationsForDocument(active, activeDocumentId);
+  const current = notificationsInTurn(notificationsForDocument(active, activeDocumentId));
   const live = liveNotificationSlice(current);
   const showOverflow = live.hidden > 0 && panelAvailable && !open;
   // The badge counts what waits behind the bell, not the error already on its card.

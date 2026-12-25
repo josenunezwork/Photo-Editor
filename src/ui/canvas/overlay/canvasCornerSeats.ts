@@ -169,7 +169,7 @@ export const NEXT_STEPS_STRIP_PORTAL_ID = 'contextual-action-bar-portal';
  * corner with it: AppShell hides the strip's portal while the card is up, and
  * the strip returns here, unmoved, when the card goes.
  */
-export const NEXT_STEPS_STRIP_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
+export const NEXT_STEPS_STRIP_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--editor-left-gutter,var(--toolbar-w))+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
 
 /**
  * The action row's own height on a fine pointer: `p-1` around a 28 px control,
@@ -185,7 +185,7 @@ export const NEXT_STEPS_STRIP_ROW_REM = 2.25;
  * {@link NEXT_STEPS_STRIP_PLACEMENT_CLASS}); when it retires, the strip
  * is back where it was.
  */
-export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex justify-center sm:absolute sm:bottom-3 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)]';
+export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex justify-center sm:absolute sm:bottom-3 sm:left-[calc(var(--editor-left-gutter,var(--toolbar-w))+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)]';
 
 /**
  * The view bar's own element, as `CanvasViewBar` marks it. Ask's manual card
@@ -226,6 +226,12 @@ export function askCardStandsOnCanvasCorner(
  * the seat is a class pair like seat 2's.
  */
 export const SELECTION_BAR_BOTTOM_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
+
+/**
+ * One bar on the photo at a time: while Ask's own small menu stands on the marked area, the selection's bar steps aside.
+ * The two are siblings in the canvas workspace, so this needs nothing from Ask but the attribute its menu carries.
+ */
+export const YIELDS_TO_ASK_TAG_CLASS = '[:has(>[data-ask-area-tag])>&]:hidden';
 
 /**
  * A wrapped Pro selection bar stays left of the Jobs launcher's stage-right

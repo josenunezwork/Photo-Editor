@@ -9,9 +9,10 @@ import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } fro
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { OPEN_BATCH_INFO_POLICY } from '@/ui/canvas/hooks/openImportCopy';
 import { useDocumentIO } from '@/ui/canvas/hooks/useDocumentIO';
 import { INGEST_SKIP_REASONS } from '@/lib/library/bulkIngestSummary';
-import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice } from '@/ui/projects/folderScanCopy';
+import { folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
 import { clearPendingDropProjects, getPendingDropProjectCount, subscribeDropProjectRequest, takeDropProjectRequest } from './hubDropProject';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
@@ -110,9 +111,8 @@ describe('pickFolderAsProject', () => {
     const request = takeDropProjectRequest();
     expect(request?.files).toHaveLength(5_000);
     expect(request?.handles).toEqual(entries.slice(0, 5_000));
-    expect(request?.folderScan).toEqual({ limitReached: true });
+    expect(request?.folderScan).toMatchObject({ limitReached: true });
     if (count > 5_000) expect(entries[5_000].getFile).not.toHaveBeenCalled();
-    expect(deps.showToast).toHaveBeenCalledExactlyOnceWith(folderScanLimitNotice('ingest', 5_000), 'info');
   });
 
   it('cancels without a request or navigation and lets the next click proceed', async () => {
@@ -182,7 +182,6 @@ describe('pickFolderAsProject', () => {
     expect(takeDropProjectRequest()?.files).toEqual([admitted.file]);
     expect(tooDeep.values).not.toHaveBeenCalled();
     expect(skipped.handle.getFile).not.toHaveBeenCalled();
-    expect(deps.showToast).toHaveBeenCalledExactlyOnceWith(folderScanDepthNotice(1, 6), 'info');
   });
 
   it.each(['picker', 'file'])('returns failed and releases ownership after a %s error even if toast throws', async (source) => {
@@ -228,7 +227,6 @@ describe('pickFolderAsProject', () => {
     expect(request?.preSkipped).toEqual([
       { name: 'locked.jpg', reason: INGEST_SKIP_REASONS.permissionDenied },
     ]);
-    expect(deps.showToast).toHaveBeenCalledWith(folderScanUnreadableSubfoldersNotice(1), 'info');
   });
 
   it('reports skipped camera RAW files from a picked folder and ignores .DS_Store', async () => {
@@ -313,10 +311,8 @@ describe('pickFolderAsProject on the desktop host', () => {
     expect(folders.read).not.toHaveBeenCalled();
     const request = takeDropProjectRequest();
     expect(request?.paths).toHaveLength(4_999);
-    expect(request?.folderScan).toEqual({ limitReached: true });
+    expect(request?.folderScan).toMatchObject({ limitReached: true });
     expect(request?.folderSource).toEqual({ kind: 'grant', grantId: id, name: 'Big' });
-    expect(deps.showToast).toHaveBeenCalledWith(folderScanDepthNotice(1, 6), 'info');
-    expect(deps.showToast).toHaveBeenCalledWith(folderScanLimitNotice('ingest', 5_000), 'info');
   });
 
   // The shell's reply holds at most 5,000 names (folders and non-photos included; the contract
@@ -328,8 +324,7 @@ describe('pickFolderAsProject on the desktop host', () => {
     expect(await pickFolderAsProject(deps)).toBe('requested');
     const request = takeDropProjectRequest();
     expect(request?.paths).toHaveLength(5_000);
-    expect(request?.folderScan).toEqual({ limitReached: true });
-    expect(deps.showToast).toHaveBeenCalledExactlyOnceWith(folderScanLimitNotice('ingest', 5_000), 'info');
+    expect(request?.folderScan).toMatchObject({ limitReached: true });
   });
 
   it('a full reply of mixed names reports the limit for the photos it kept', async () => {
@@ -339,8 +334,7 @@ describe('pickFolderAsProject on the desktop host', () => {
     expect(await pickFolderAsProject(deps)).toBe('requested');
     const request = takeDropProjectRequest();
     expect(request?.paths).toHaveLength(2_500);
-    expect(request?.folderScan).toEqual({ limitReached: true });
-    expect(deps.showToast).toHaveBeenCalledExactlyOnceWith(folderScanLimitNotice('ingest', 5_000), 'info');
+    expect(request?.folderScan).toMatchObject({ limitReached: true });
   });
 
   it('a full reply with no photos in it is not called empty', async () => {
@@ -358,7 +352,7 @@ describe('pickFolderAsProject on the desktop host', () => {
     shellFolders(async () => ({ ok: true, value: { id: 'e'.repeat(32), name: 'Nearly' } }), async () => ({ ok: true, value: listed }));
     const deps = ports();
     expect(await pickFolderAsProject(deps)).toBe('requested');
-    expect(takeDropProjectRequest()?.folderScan).toEqual({ limitReached: false });
+    expect(takeDropProjectRequest()?.folderScan).toMatchObject({ limitReached: false });
     expect(deps.showToast).not.toHaveBeenCalled();
   });
 
@@ -433,7 +427,7 @@ it('openFolderPicker still opens tabs with hubOpen true', async () => {
   await result.current.openFolderPicker();
   expect(entries.filter(entry => entry.getFile.mock.calls.length > 0)).toHaveLength(200);
   expect(openImage).toHaveBeenCalledTimes(MAX_DOCUMENT_TABS);
-  expect(showToast).toHaveBeenCalledWith(folderScanLimitNotice('tabs'), 'info');
+  expect(showToast).toHaveBeenCalledWith(folderScanLimitNotice('tabs'), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
   expect(getPendingDropProjectCount()).toBe(0);
   expect(useLibraryStore.getState()).toMatchObject({ hubSection: 'start', hubProjectId: 'previous' });
 });

@@ -32,7 +32,7 @@ assets; that backup is separate from running the filter.
 | --- | --- |
 | **Filter** menu | The Blur, Sharpen, Noise, Pixel, Stylize, and Distort effect categories (36 operations), one submenu per category. The Pixel category holds a single operation, so **Pixelize** sits inline between the Noise and Stylize submenus. |
 | **Image** menu | The four Auto corrections, then the **Tone** and **Color** submenus (25 operations), then the geometry commands, then the Image-menu photo actions under the **Repair & Detail** and **Artistic** submenus (**Dither (Floyd–Steinberg)** stays in Search Commands so **Filter ▸ Stylize ▸ Dither** is the one Dither menu row). **Match Color to Reference…** and **Match Color to Layer Below** sit in **Repair & Detail**, between **Dehaze…** and **Surface Blur…**. **Canny Edges…** and **Normal Map…** close the Pro menu as top-level rows (and stay in Search Commands in Essentials): they produce a map rather than a treatment. |
-| **Edit** menu | **Content-Aware Fill** and **Smooth Fill** — the two selection-driven fills — followed by **Remove Red-eye**, a selection-required pixel correction. |
+| **Edit** menu | **Find Specks…**, which looks for dust and small scratches; then **Content-Aware Fill** and **Smooth Fill** — the two selection-driven fills — followed by **Remove Red-eye**, a selection-required pixel correction. |
 | Adjust → effect stack header → **Add** | **Import 3D LUT…** first, then a searchable list of the other 61 effects, with an extra button per search row to add that operation as an adjustment layer instead. |
 | Color panel → saved colors → **Extract palette from image** | The palette-extraction photo action. |
 | Search Commands (`Cmd/Ctrl+K`) | Every menu command above, by title or by curated search synonyms. |
@@ -350,6 +350,7 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 
 | Command | What it needs | Algorithm |
 | --- | --- | --- |
+| Edit ▸ Find Specks… (also in the Healing Brush options) | An unlocked raster layer; a selection limits where it looks | Rings each speck, bit of lint, and short thin scratch on a calm surface. The slider goes from few to many, a click leaves one out, and **Clean** fills the rest with Content-Aware Fill as one undoable step. Pixels outside the rings stay as they are. Areas full of marks, such as print or stitching, are left alone. |
 | Edit ▸ Content-Aware Fill | An unlocked raster layer **and** a selection | Coarse-to-fine PatchMatch (Barnes et al. 2009): structure is found on a small copy, then real full-size pixels are copied and evened out at the edge. It looks at the selection plus a margin of 0.8 × its longest edge, from 64 to 768 px, seed 1. |
 | Edit ▸ Smooth Fill | An unlocked raster layer **and** a selection | Harmonic / Laplace fill at full size — the smoothest surface matching the surrounding boundary — with the grain of the photo around it. Best for scratches, wires, and small objects on smooth or gradient backgrounds, where a texture-copy fill would look busy. |
 | Edit ▸ Remove Red-eye | An unlocked raster layer **and** a small selection around the eye | Reduces only red-dominant pixels inside the selected source region, weighted by exact selection coverage so feathered edges stay smooth. It commits one undoable `Red-eye removal` command; no detector chooses a face, eye, or region. |
@@ -489,7 +490,7 @@ These are the app's real messages and what they mean.
 
 **Before the action starts**
 
-- *Select an unlocked raster layer to denoise.* (and the equivalent wording for each action —
+- *Select an unlocked pixel layer to denoise.* (and the equivalent wording for each action —
   *…to equalize*, *…to dehaze*, *…to blur*, *…to sort*, *…to quantize*, *…to dither*, *…to abstract*,
   *…for low poly*, *…to ink*, *…for Retinex*, *…to smooth*, *…to stipple*, *…to paint*,
   *…to halftone*, *…for edge detection*, *…for the normal map*, *…to sketch*, *…to filter*,
@@ -499,14 +500,14 @@ These are the app's real messages and what they mean.
   sibling underneath the active layer inside the same group.
 - *Open an image to extract a palette.* No document is open.
 - *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.* The fill
-  commands need a selection. (Their no-layer wording is shared: *Select an unlocked raster layer to
+  commands need a selection. (Their no-layer wording is shared: *Select an unlocked pixel layer to
   fill.*)
 - *This LUT is empty or larger than 2 MiB. Your photo is unchanged. Choose another LUT.* / *1D LUTs are not supported.* The local picker or
   strict `.cube` parser rejected the chosen file before a node was added. Other malformed directives,
   sample counts, cube sizes, and input domains report their own exact parser error.
 - *The document changed during import. The LUT was not added. Choose the file again.* Import finished after
   the selected document, revision, or layer changed, so the parsed asset was not attached.
-- *Select an unlocked raster layer and make a selection around the eye first.* **Remove Red-eye**
+- *Select an unlocked pixel layer and make a selection around the eye first.* **Remove Red-eye**
   needs both. *Red-eye removal needs a small selection around the eye, on the photo layer itself.* means
   the selection covers none of the layer or over one million of its pixels. *No red-eye pixels were found in the selection.* means no pixel met the local
   red-dominance test, so nothing changed.

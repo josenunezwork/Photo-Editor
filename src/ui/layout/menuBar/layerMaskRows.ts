@@ -7,6 +7,8 @@ import type { Document } from '@/model/Document';
 import type { MaskFill } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
+import { addMaskWhereItShows } from '@/ui/canvas/addMaskWhereItShows';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { runMaskCommand } from '@/ui/dialogs/maskCommandStore';
@@ -14,7 +16,7 @@ import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
 export interface LayerMaskRowsContext extends Pick<EditorState,
-  'addLayerMask' | 'maskClipboard' | 'selectFromActiveLayerMask' | 'toggleLayerMaskEnabled'
+  'maskClipboard' | 'selectFromActiveLayerMask' | 'toggleLayerMaskEnabled'
 > {
   actions: CanvasActions | null;
   activeLayer: Layer | null;
@@ -33,7 +35,7 @@ export interface LayerMaskRowsContext extends Pick<EditorState,
  */
 export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: DropdownItem[]; hiddenMaskRows: DropdownItem[] } {
   const {
-    actions, activeLayer, addLayerMask, canApplyMask, document, hasDocument, hasSelection, maskClipboard,
+    actions, activeLayer, canApplyMask, document, hasDocument, hasSelection, maskClipboard,
     openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openSelectionAdjustDialog, selectFromActiveLayerMask,
     toggleLayerMaskEnabled,
   } = context;
@@ -66,7 +68,7 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
       // camera verb, and the title rule would file an undoable document
       // change under 'view'.
       sideEffect: 'reversible-edit',
-      onSelect: () => addLayerMask(fillMode),
+      onSelect: () => addMaskWhereItShows(fillMode, actions),
     };
   };
 
@@ -117,7 +119,7 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
         if (result === 'empty') {
           actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
         } else if (result !== 'applied' && result !== 'superseded') {
-          actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+          actions?.showToast(pixelFailureReason(MENU_BAR_SELECTION_COPY.maskUnavailable, 'other'), 'error');
         }
       },
     },
@@ -133,7 +135,7 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
         if (result === 'empty') {
           actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
         } else if (result !== 'applied' && result !== 'superseded') {
-          actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+          actions?.showToast(pixelFailureReason(MENU_BAR_SELECTION_COPY.maskUnavailable, 'other'), 'error');
         }
       },
     })),

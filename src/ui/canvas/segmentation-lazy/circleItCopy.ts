@@ -42,7 +42,7 @@ export const CIRCLE_IT_NO_MATCH_MESSAGE =
   'No clear local match was found. Keep the ring selection or draw again.';
 export const CIRCLE_IT_COLD_FAILURE_MESSAGE =
   'The local match is not ready. You can keep the ring selection now or try again.';
-export const CIRCLE_IT_STALE_MESSAGE = 'The document changed. Draw or review a fresh region.';
+export const CIRCLE_IT_STALE_MESSAGE = 'The photo changed. Draw the area again.';
 export const CIRCLE_IT_SKY_EXPLANATION =
   'Sky is an experimental local top-edge estimate, not a model class. Inspect its boundary carefully.';
 

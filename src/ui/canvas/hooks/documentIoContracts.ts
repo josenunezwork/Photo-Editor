@@ -2,11 +2,14 @@ import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import type { MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
+import type { OpeningWait } from '@/lib/platform/openingWait';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import type { DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
+import type { OpenBatchFailure } from './openImportCopy';
+import type { PlacedSet } from './placedSet';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { DocumentTransitionToken } from '@/state/editorStore';
@@ -21,13 +24,19 @@ export type FilePickerMode = 'open' | 'place' | 'replace-contents';
 
 export interface DocumentTabFailureFeedback {
   reported: boolean;
+  /** Why the photo in front could not be left, for a page that shows the refusal itself. */
+  reason?: string;
 }
 
 /** Multi-file opens pass a collector so every failed file lands in one application notice. */
 export interface BatchOpenFileOptions extends OpenImageFileOptions {
   readonly onOpenFailure?: (error: unknown) => void;
+  /** The person cancelled the wait; nothing opened and nothing was reported. */
+  readonly onCancelled?: () => void;
   /** Receives a file that opened as a smaller copy, so the batch notice can name it. */
   readonly onOpenedSmallerCopy?: (fileName: string) => void;
+  /** This file is one of several placed together: they share one History step and stand side by side. */
+  readonly placedSet?: PlacedSet;
 }
 
 export interface OpenProjectRuntimeOptions {
@@ -55,6 +64,8 @@ export interface RepairOpenOptions extends BatchOpenFileOptions {
 export interface LifecycleOpenOptions extends RepairOpenOptions {
   /** Holds feedback and Recents metadata until the tab transaction publishes. */
   deferPublication?: (effect: OpenPublicationEffect) => void;
+  /** The wait a person can cancel while a file is placed as a layer. */
+  placing?: OpeningWait;
 }
 
 interface LoadedProjectMask {
@@ -97,6 +108,7 @@ export interface DocumentIOPorts {
   readonly openPhotoshop: (file: File, options?: BatchOpenFileOptions, layeredTiff?: ParsedPhotoshopDocument) => Promise<boolean | void>;
   readonly showToast: ShowNotification;
   /** Without it a file that is already open opens again in a tab of its own. */
+  readonly closeDocumentTab?: (tabId: string) => Promise<void>;
   readonly switchDocumentTab?: (tabId: string) => Promise<void>;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
@@ -163,8 +175,12 @@ export interface DocumentIOActions {
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
     openInTab?: boolean,
+    /** The id of the empty frame under the pointer. */
+    intoFrame?: string,
   ) => Promise<void>;
   readonly openPickedFiles: (files: File[], mode: FilePickerMode) => Promise<void>;
+  /** Several images into the open photo in one History step. `failures` starts with the files already refused. */
+  readonly placeFiles: (openable: readonly File[], failures: OpenBatchFailure[]) => Promise<void>;
   /** Swap the active raster layer's pixels, keeping its transform, mask, styles, and stacking. */
   readonly replaceLayerContents: (file: File) => Promise<void>;
   readonly captureLibrarySnapshot: (

@@ -1,57 +1,15 @@
-import { useId, useRef, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { useId, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
 import { clsx } from 'clsx';
-import { FoldVertical } from 'lucide-react';
+import { MoreHorizontal } from 'lucide-react';
 
-import { PANEL_DOCK_PANEL_LABELS } from '@/lib/shell/panelDock';
 import { panelDockBadgeShowsLabel } from '@/lib/shell/panelDockView';
 import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 import { FoldMark } from './controlMarks';
-import { PanelBodyMotion } from './layoutMotion';
+import { Dropdown, type DropdownItem } from './Dropdown';
+import { PanelContextMenu } from './PanelContextMenu';
 import { Tooltip } from './Tooltip';
-
-interface PanelProps {
-  title: string;
-  scrollGroup?: 'stack' | 'inspector';
-  badge?: PanelHeaderBadge;
-  collapsed: boolean;
-  onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
-  /** Folds every other panel. Left out while this is already the only one open. */
-  onShowOnly?: () => void;
-  headerButtonRef?: Ref<HTMLButtonElement>;
-  children: ReactNode;
-  workingHeight?: number;
-  /** The height a flexible panel never goes under, when its content asks for more than the class's own. */
-  leastHeight?: number;
-}
-
-export function Panel({ title, badge, collapsed, onToggle, onShowOnly, headerButtonRef, children, scrollGroup, workingHeight, leastHeight }: PanelProps) {
-  const contentId = useId();
-  const bodyRef = useRef<HTMLDivElement | null>(null);
-  // The Adjust panel (id `properties`) fills its group before the specialist panels that follow in the group scroll.
-  const expandedClassName = title === 'Layers' ? 'min-h-[212px] flex-[2]'
-    : title === PANEL_DOCK_PANEL_LABELS.properties ? 'h-full shrink-0' : workingHeight ? 'shrink-0' : 'min-h-[84px] flex-1';
-  const layoutClassName = scrollGroup ? ' flex flex-col ' + (collapsed ? 'shrink-0' : expandedClassName) : '';
-
-  return (
-    <section className={'relative min-h-0 min-w-0 w-full overflow-clip transition-none graphite-panel rounded-panel border-b border-strong bg-panel' + layoutClassName} style={scrollGroup && !collapsed && (workingHeight || leastHeight) ? { height: workingHeight, minHeight: leastHeight } : undefined}>
-      <PanelHeader
-        badge={badge}
-        collapsed={collapsed}
-        contentId={contentId}
-        headerButtonRef={headerButtonRef}
-        onShowOnly={onShowOnly}
-        onToggle={onToggle}
-        title={title}
-      />
-      <div className={'min-h-0 min-w-0 w-full' + (scrollGroup ? ' flex-1 overflow-y-auto overscroll-contain' : '')} data-pro-dock-scroll={scrollGroup} aria-label={scrollGroup ? title : undefined} role={scrollGroup ? 'region' : undefined} hidden={collapsed} id={contentId} ref={bodyRef}>
-        {collapsed ? null : children}
-      </div>
-      <PanelBodyMotion of={bodyRef} open={!collapsed} />
-    </section>
-  );
-}
 
 export interface PanelHeaderBadge {
   ariaLabel: string;
@@ -63,94 +21,122 @@ export interface PanelHeaderBadge {
 /** `notice` is for a setting left on that changes what tools do; a plain count is never one. */
 export type PanelHeaderBadgeTone = 'active' | 'muted' | 'neutral' | 'notice';
 
-export interface PanelHeaderToggleMeta {
-  ariaLabel: string;
-  tooltip: string;
+/** What a drag shows on a panel: the one in the hand dims, the others step aside for the line. */
+export interface PanelDragPlace {
+  readonly held: boolean;
+  readonly shift: number;
+}
+
+export interface PanelProps {
+  id: string;
+  title: string;
+  badge?: PanelHeaderBadge;
+  /** Header included. Undefined until the dock has measured itself. */
+  height?: number;
+  drag?: PanelDragPlace;
+  /** The kind of scroller its body is, for the code that looks it up. */
+  scrollGroup: 'stack' | 'inspector';
+  menu: DropdownItem[];
+  headerButtonRef?: Ref<HTMLButtonElement>;
+  onFold: (event: MouseEvent<HTMLButtonElement>) => void;
+  onHeaderKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onHeaderPointerDown: (event: PointerEvent<HTMLElement>) => void;
+  children: ReactNode;
+}
+
+/** An open panel of the Pro column. A folded one is a glyph in the strip below it (`PanelStrip`). */
+export function Panel({ id, title, badge, height, drag, scrollGroup, menu, headerButtonRef, onFold, onHeaderKeyDown, onHeaderPointerDown, children }: PanelProps) {
+  const contentId = useId();
+  return (
+    <section
+      className={clsx('relative flex min-h-0 min-w-0 w-full flex-col overflow-clip graphite-panel rounded-panel border-b border-strong bg-panel', height === undefined ? 'flex-1' : 'shrink-0',
+        // Only while a drag is on: the drop itself is played by `DockFoldMotion`.
+        drag ? 'transition-[transform,opacity] duration-[var(--mo-move)] ease-pro' : 'transition-none', drag?.held && 'opacity-55')}
+      data-dock-item={id}
+      data-dock-panel={id}
+      style={{ height, ...(drag?.shift ? { transform: `translateY(${String(drag.shift)}px)` } : {}) }}
+    >
+      <PanelHeader
+        badge={badge}
+        contentId={contentId}
+        headerButtonRef={headerButtonRef}
+        menu={menu}
+        onFold={onFold}
+        onKeyDown={onHeaderKeyDown}
+        onPointerDown={onHeaderPointerDown}
+        title={title}
+      />
+      <div aria-label={title} className="min-h-0 min-w-0 w-full flex-1 overflow-y-auto overscroll-contain" data-pro-dock-scroll={scrollGroup} id={contentId} role="region">
+        {children}
+      </div>
+    </section>
+  );
 }
 
 interface PanelHeaderProps {
   title: string;
   badge?: PanelHeaderBadge;
-  collapsed: boolean;
   contentId: string;
-  onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
-  /** Folds every other panel. Left out while this is already the only one open. */
-  onShowOnly?: () => void;
+  menu: DropdownItem[];
   headerButtonRef?: Ref<HTMLButtonElement>;
+  onFold: (event: MouseEvent<HTMLButtonElement>) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onPointerDown: (event: PointerEvent<HTMLElement>) => void;
 }
 
-export function PanelHeader({ title, badge, collapsed, contentId, onShowOnly, onToggle, headerButtonRef }: PanelHeaderProps) {
-  const toggleMeta = panelHeaderToggleMeta(title, collapsed, badge);
+function PanelHeader({ title, badge, contentId, menu, onFold, onKeyDown, onPointerDown, headerButtonRef }: PanelHeaderProps) {
+  const option = shortcutPlatform(currentPlatformLabel()) === 'mac' ? '⌥' : 'Alt';
+  const base = 'Collapse ' + title + ' panel';
 
   return (
-    // The header stays outside an independently scrolling Pro panel body. The toggle lies under the whole strip, so a
-    // press anywhere on it folds the panel and only the actions above it answer for themselves. Its 8 px inset plus the
+    // The header stays outside its panel's scrolling body. The button lies under the whole strip, so a press anywhere on
+    // it folds the panel, a drag moves it, and only the actions above it answer for themselves. Its 4 px inset plus the
     // dock's 1px left border keeps it clear of the 4px vertical dock resize handle's 24px spacing box.
-    <header className={'group/header sticky top-0 z-10 flex h-8 shrink-0 items-center justify-end gap-0.5 border-b border-border bg-panel-raised pr-9' + (title === 'Layers' ? ' [@media(pointer:coarse)]:h-12' : '')}>
-      <Tooltip content={toggleMeta.tooltip} side="left">
-        <button
-          aria-controls={contentId}
-          aria-expanded={!collapsed}
-          aria-label={toggleMeta.ariaLabel}
-          className={clsx('focus-ring absolute inset-x-1 inset-y-0.5 flex min-w-0 items-center gap-2 rounded px-2 text-left text-[12px] font-medium transition-colors duration-[var(--mo-hover)] hover:bg-hover hover:text-primary active:bg-active',
-            collapsed ? 'text-secondary' : 'text-primary')}
-          onClick={onToggle}
-          ref={headerButtonRef}
-          type="button"
-        >
-          <span className="truncate">{title}</span>
-          {badge && panelDockBadgeShowsLabel(badge) ? (
-            <span
-              aria-hidden="true"
-              className={panelHeaderBadgeClassName(badge.tone)}
-            >
-              {badge.label}
-            </span>
-          ) : null}
-          {/* Down is open, as in the sections inside a panel; folded points right. */}
-          <FoldMark className={clsx('ml-auto h-3.5 w-3.5 shrink-0 text-muted opacity-dim group-hover/header:opacity-100')} open={!collapsed} />
-        </button>
-      </Tooltip>
-      {onShowOnly ? (
-        <Tooltip content={'Show only ' + title} side="left">
-          {/* Out of the tab order: Option-Enter on the header itself does the same. */}
+    <PanelContextMenu items={menu} label={title + ' panel'}>
+      <header className={'group/header relative z-10 flex h-8 shrink-0 items-center justify-end gap-0.5 border-b border-border bg-panel-raised pr-9' + (title === 'Layers' ? ' [@media(pointer:coarse)]:h-12' : '')}>
+        <Tooltip content={'Fold ' + title} detail="Drag to move" more={option + '-click folds the others'} side="left">
           <button
-            aria-label={'Show only the ' + title + ' panel'}
-            className="mo-press relative grid h-6 w-6 place-items-center rounded text-muted opacity-0 hover:bg-active hover:text-primary group-hover/header:opacity-100 [@media(pointer:coarse)]:hidden"
-            onClick={onShowOnly}
-            tabIndex={-1}
+            aria-controls={contentId}
+            aria-expanded
+            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+            aria-label={badge ? base + '. ' + badge.ariaLabel : base}
+            className="focus-ring absolute inset-x-1 inset-y-0.5 flex min-w-0 items-center gap-2 rounded px-2 text-left text-[12px] font-medium text-primary transition-colors duration-[var(--mo-hover)] hover:bg-hover active:bg-active"
+            onClick={onFold}
+            onKeyDown={onKeyDown}
+            onPointerDown={onPointerDown}
+            ref={headerButtonRef}
             type="button"
           >
-            <FoldVertical aria-hidden="true" className="h-3.5 w-3.5" />
+            <span className="truncate">{title}</span>
+            {badge && panelDockBadgeShowsLabel(badge) ? (
+              <span aria-hidden="true" className={panelHeaderBadgeClassName(badge.tone)}>{badge.label}</span>
+            ) : null}
+            {/* Down is open, as in the sections inside a panel. */}
+            <FoldMark className="ml-auto h-3.5 w-3.5 shrink-0 text-muted opacity-dim group-hover/header:opacity-100" open />
           </button>
         </Tooltip>
-      ) : null}
-      {title === 'Layers' ? <div className="relative flex items-center" data-layer-header-actions="true" /> : null}
-    </header>
+        <Dropdown
+          align="end"
+          items={menu}
+          trigger={(
+            <button
+              aria-label={title + ' panel options'}
+              className="focus-ring mo-press relative grid h-6 w-6 place-items-center rounded text-muted opacity-0 hover:bg-active hover:text-primary focus-visible:opacity-100 group-hover/header:opacity-100 data-[state=open]:bg-active data-[state=open]:text-primary data-[state=open]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+              type="button"
+            >
+              <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          )}
+          triggerTooltip="Panel options"
+          triggerTooltipSide="left"
+        />
+        {title === 'Layers' ? <div className="relative flex items-center" data-layer-header-actions="true" /> : null}
+      </header>
+    </PanelContextMenu>
   );
 }
 
-export function panelHeaderToggleMeta(
-  title: string,
-  collapsed: boolean,
-  badge?: Pick<PanelHeaderBadge, 'ariaLabel' | 'tooltip'>,
-  platform = currentPlatformLabel(),
-): PanelHeaderToggleMeta {
-  const action = collapsed ? 'Expand' : 'Collapse';
-  const base = action + ' ' + title + ' panel';
-  // Not "focus": the gesture collapses every other visible panel and persists
-  // that layout (workspaceSlice `focusPanel`), which is "show only this panel".
-  const key = shortcutPlatform(platform) === 'mac' ? '⌥' : 'Alt';
-  // The tooltip stays short; the badge's counts live only in the accessible name.
-  const tooltip = action + ' ' + title + ' (' + key + '-click: only this panel)';
-
-  return {
-    ariaLabel: badge ? base + '. ' + badge.ariaLabel : base,
-    tooltip,
-  };
-}
-
-export function panelHeaderBadgeClassName(tone: PanelHeaderBadgeTone = 'neutral'): string {
+function panelHeaderBadgeClassName(tone: PanelHeaderBadgeTone = 'neutral'): string {
   // 96 px holds the longest Navigator reading ("<0.1% visible") whole; a longer label still ellipsises.
   const base = 'numeric inline-block max-w-[96px] shrink-0 truncate text-[11px] font-normal';
 
@@ -158,6 +144,6 @@ export function panelHeaderBadgeClassName(tone: PanelHeaderBadgeTone = 'neutral'
     return base + ' rounded bg-accent-muted px-1.5 py-0.5 text-primary';
   }
 
-  // Counts sit in the header as quiet text, so a dock of folded panels is not a column of pills.
+  // Counts sit in the header as quiet text.
   return base + ' text-muted';
 }

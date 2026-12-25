@@ -150,7 +150,9 @@ export function useSaveSteps(): SaveStepsWorkflow {
       if (!owner.presented && ownerRef.current === owner) { release(); setReview(null); }
     };
     const depart = () => publishPhase(owner, 'retired');
-    const visibility = () => { if (globalThis.document.hidden) depart(); };
+    // Once shown, another window leaves the review as it is; the store watch marks it stale if the photo moves on.
+    const away = () => { if (!owner.presented) depart(); };
+    const visibility = () => { if (globalThis.document.hidden) away(); };
     const drawer = opener.closest('[data-narrow-panel-sheet]');
     const observer = new MutationObserver(() => {
       if (drawer?.getAttribute('data-narrow-panel-sheet') !== 'open') depart();
@@ -159,13 +161,13 @@ export function useSaveSteps(): SaveStepsWorkflow {
     globalThis.document.addEventListener('pointerdown', pendingGesture, true);
     globalThis.document.addEventListener('keydown', pendingGesture, true);
     globalThis.document.addEventListener('visibilitychange', visibility);
-    window.addEventListener('blur', depart);
+    window.addEventListener('blur', away);
     owner.unsubscribe = () => {
       unsubscribe(); observer.disconnect();
       globalThis.document.removeEventListener('pointerdown', pendingGesture, true);
       globalThis.document.removeEventListener('keydown', pendingGesture, true);
       globalThis.document.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('blur', depart);
+      window.removeEventListener('blur', away);
     };
     setReview(owner.review);
     void import('./SaveStepsDialog').then((module) => {

@@ -149,6 +149,8 @@ export const FILE_DROP_OVERLAY_LABELS = {
 
 const DROP_OPENS_TAB = 'Drop to open in a tab';
 
+const dropOpens = (type: string) => isSupportedImageType(type) || type === 'image/svg+xml';
+
 /** Layered files open on their own, never as one layer, though the browser calls them images too. */
 const LAYERED_IMAGE_TYPE = /photoshop|openraster|psd/u;
 
@@ -159,19 +161,24 @@ const LAYERED_IMAGE_TYPE = /photoshop|openraster|psd/u;
 export function emptyCanvasDropOverlayMeta(
   hasDocument: boolean,
   drag?: { readonly count: number; readonly type: string; readonly altKey?: boolean } | null,
+  frames?: { readonly over: 'fill' | 'replace' | null; readonly empty: number },
 ): EmptyCanvasDropOverlayMeta {
+  if (hasDocument && drag && !drag.altKey && frames && (drag.count > 1 ? frames.empty > 0 : isSupportedImageType(drag.type) && (frames.over || frames.empty > 0))) {
+    const label = drag.count > 1 ? 'Drop to fill the frames' : frames.over === 'replace' ? 'Drop to replace this photo' : 'Drop to fill the frame';
+    return { ariaLabel: label, label };
+  }
   if (drag && drag.count > 1) {
     const label = `Drop to open ${countNoun(drag.count, 'file')} in tabs`;
     return { ariaLabel: label, label };
   }
-  if (hasDocument && drag && isSupportedImageType(drag.type)) {
+  if (hasDocument && drag && dropOpens(drag.type)) {
     if (drag.altKey) return { ariaLabel: DROP_OPENS_TAB, label: DROP_OPENS_TAB };
     const label = 'Drop to place as a layer';
     const hint = `Hold ${altKeyLabel()} to open in a tab`;
     return { ariaLabel: `${label}. ${hint}`, label, hint };
   }
   // With a photo open, a layered file still opens on its own; with none, any supported picture simply opens.
-  if (drag && (LAYERED_IMAGE_TYPE.test(drag.type) || (!hasDocument && isSupportedImageType(drag.type)))) {
+  if (drag && (LAYERED_IMAGE_TYPE.test(drag.type) || (!hasDocument && dropOpens(drag.type)))) {
     const label = hasDocument ? DROP_OPENS_TAB : 'Drop to open';
     return { ariaLabel: label, label };
   }

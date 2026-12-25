@@ -14,15 +14,15 @@ export const SUBJECT_SELECTION_COPY = {
   backgroundHint: 'Select the background on this device.',
   /** Follows either hint while there is a selection to combine with. `alt` is the key as this keyboard prints it. */
   combineHint: (alt: string) => ' Shift adds, ' + alt + ' subtracts, both together intersect.',
-  partsTitle: 'Separate parts found',
-  partsHint: 'Choose which parts of the subject to use.',
-  allParts: 'All Parts',
-  largestPart: 'Largest Part Only',
-  cancelReview: 'Cancel',
   keep: {
     replace: 'Keep Selection',
     add: 'Add to Selection',
     subtract: 'Subtract from Selection',
     intersect: 'Intersect with Selection',
   },
+  mend: 'Mend by Brush',
+  mendHint: 'Paint in what the selection missed, or brush away what it should not hold.',
+  mendHistory: 'Mend selection',
+  mendClosed: 'Mending stopped. The photo has not changed.',
+  mendBack: 'Go On',
 } as const;

@@ -8,7 +8,9 @@ import { MenuBar } from '@/ui/layout/MenuBar';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { PaletteCommand } from './commandPaletteCore';
 import { commandPaletteDisplayTitle, commandPaletteRowPlace } from './commandPaletteCopy';
-import { SEARCH_ONLY_PHRASES, searchPaletteCommands, searchPhraseKey } from './commandPaletteSearch';
+import { searchPaletteCommands } from './commandPaletteSearch';
+import { searchPhraseKey } from './searchWishes';
+import { SEARCH_ONLY_PHRASES } from './searchWords';
 
 /**
  * Sixty things a person types, against the very list MenuBar hands Search Commands: the rows only a person may run and
@@ -98,8 +100,8 @@ const SIXTY: ReadonlyArray<readonly [query: string, first: string]> = [
   ['remove person', 'Tools > Healing Brush'],
   ['layers', 'Window > Go to Layers Panel'],
   ['show layers panel', 'Window > Go to Layers Panel'],
-  ['history', 'Window > Show History Panel'],
-  ['color panel', 'Window > Show Color Panel'],
+  ['history', 'Window > Go to History Panel'],
+  ['color panel', 'Window > Go to Color Panel'],
   ['histogram', 'View > Histogram'],
   ['hide panels', 'View > Hide Panels'],
   ['levls', 'Image > Levels'],
@@ -119,12 +121,14 @@ describe('sixty things a person types into Search Commands', () => {
     expect(SIXTY.map(([query]) => [query, rows(query)[0] ? named(rows(query)[0]!.command) : null])).toEqual(SIXTY);
   });
 
-  it('lists each panel once while it is hidden, and Hide beside Go to while it shows', () => {
-    const windowRows = (query: string) => rows(query).filter((match) => match.command.group === 'Window' && match.command.title.endsWith('Panel')).map((match) => match.command.title);
-    expect(windowRows('history panel')).toEqual(['Show History Panel']);
-    expect(windowRows('layers panel')).toEqual(['Hide Layers Panel', 'Go to Layers Panel']);
-    for (const query of ['focus history panel', 'go to history panel', 'show history panel']) expect(named(rows(query)[0]!.command)).toBe('Window > Show History Panel');
-  });
+  it('lists each panel once while it is hidden, and Go to above Hide while it is open or folded', async () => {
+    const hidden = await listWith({ hiddenPanels: ['history'] });
+    act(() => useEditorStore.setState({ hiddenPanels: original.hiddenPanels }));
+    const windowRows = (query: string, list = commands) => rows(query, list).filter((match) => match.command.group === 'Window' && match.command.title.endsWith('Panel')).map((match) => match.command.title);
+    expect(windowRows('history panel', hidden)).toEqual(['Show History Panel']);
+    for (const panel of ['History', 'Layers']) expect(windowRows(panel + ' panel')).toEqual([`Go to ${panel} Panel`, `Hide ${panel} Panel`]);
+    for (const query of ['focus history panel', 'go to history panel', 'show history panel']) expect(named(rows(query, hidden)[0]!.command)).toBe('Window > Show History Panel');
+  }, 60_000);
 
   it('dims the appearance in use and says so, whether the app follows the system or not', async () => {
     const inUse = (list: readonly PaletteCommand[]) => list.filter((command) => command.disabledReason === 'Already in use').map((command) => command.title);
