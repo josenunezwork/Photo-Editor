@@ -6593,7 +6593,7 @@ export function CanvasView() {
       });
   }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, healStrokeRef, liquifyRef, setCancellableBusyWork, showToast, sourceDocumentEditIsActive, strokeRef]);
 
-  const pasteImageFromClipboard = useCallback(async () => {
+  const pasteImageFromClipboard = useCallback(async (into = false) => {
     try {
       const intent = imageImportIntent(useEditorStore.getState());
       const file = await readImageFileFromClipboard();
@@ -6603,7 +6603,7 @@ export function CanvasView() {
         return;
       }
 
-      await openImageInDocumentTab(file, intent, { recordRecent: false, pasted: true });
+      await openImageInDocumentTab(file, intent, { recordRecent: false, pasted: true, ...(into ? { into } : {}) });
     } catch (error) {
       showToast(clipboardPasteErrorMessage(error, typeof navigator.clipboard?.read === 'function'), 'error');
     }

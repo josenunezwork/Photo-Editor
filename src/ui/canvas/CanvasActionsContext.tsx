@@ -488,7 +488,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** With no scope, the visible pixels in the selection, or the whole photo when nothing is selected. */
   copyCompositeToClipboard: (scale?: ClipboardImageScale, scope?: ClipboardCopyScope) => Promise<void>;
   cutPixelsToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
-  pasteImageFromClipboard: () => Promise<void>;
+  /** `into` masks the pasted photo to the selection. */
+  pasteImageFromClipboard: (into?: boolean) => Promise<void>;
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void | Promise<unknown>;
   /** Canvas Size with a colored fill for the new space. The person's own dialog only, like Trim. */
   resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void;
@@ -662,7 +663,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   runReviewedMultiLayerMerge: LayerPhotographicMergeActions['runReviewedMultiLayerMerge'];
   flattenImage: () => void;
   mergeDown: () => void;
-  mergeLayers: (kind: LayerMergeSetKind) => void;
+  /** `keep` leaves the merged layers and puts the result above them: Stamp Selected Layers. */
+  mergeLayers: (kind: LayerMergeSetKind, keep?: boolean) => void;
   showToast: ShowNotification;
   fitToWindow: () => void;
   actualSize: () => void;

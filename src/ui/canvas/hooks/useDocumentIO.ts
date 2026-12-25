@@ -23,6 +23,7 @@ import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { commitSmartObjectContentsTab, openSmartObjectContentsTab } from './smartObjectContentsTab';
 import { frameForPlacedImage, notePlaced, placedSetStep, placementInSet } from './placedSet';
+import { maskedToSelection } from './pasteInto';
 import { usePlaceFiles } from './usePlaceFiles';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
@@ -770,7 +771,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // resolution, so scaling the layer back up loses nothing.
       const { frame, replaced, ...covering } = frameForPlacedImage(currentDocument, layer.size, options) ?? {};
       const placement = 'size' in covering ? covering : placed(svg?.size ?? layer.size);
-      const placedLayer: Layer = {
+      const unmasked: Layer = {
         ...layer,
         ...(frame ? { clipToBelow: true } : {}),
         parentId: frame ? frame.parentId : parentId,
@@ -779,6 +780,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         size: { w: Math.max(1, Math.round(placement.size.w)), h: Math.max(1, Math.round(placement.size.h)) },
         offset: placement.offset,
       };
+      const placedLayer = options.into ? maskedToSelection(unmasked, currentDocument, compositor) : unmasked;
       layers.splice(frame ? layers.indexOf(frame) + 1 : insertIndex, 0, placedLayer);
       const deferredPublication: OpenPublicationEffect[] = [];
       if (options.recordRecent !== false) {
@@ -799,9 +801,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           return flushOpenPublicationEffects(deferredPublication);
         }
         commitWitness = commitDocumentChange(
-          options.pasted ? 'Paste image' : step.label,
+          options.into ? 'Paste into selection' : options.pasted ? 'Paste image' : step.label,
           currentDocument,
-          replaceLayers(currentDocument, layers, layer.id),
+          { ...replaceLayers(currentDocument, layers, layer.id), ...(placedLayer.hasMask ? { selection: null } : {}) },
           { consumesFreshCanvas: true, ...step.history },
         );
         notePlaced(options.placedSet, layer.id, frame);

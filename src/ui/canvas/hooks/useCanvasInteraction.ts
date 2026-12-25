@@ -165,6 +165,7 @@ import {
   frameAngle, layerSetFrame, layerSetTarget, mapBetweenFrames, mappedFrame, mappedLayerSet, rememberLayerSetFrame, translationMap,
 } from '@/lib/layer/layerSetTransform';
 import { commitLayerSetMap } from '@/state/layerSetTransform';
+import { rememberTransform } from '@/state/transformAgain';
 import { redrawScaledShape } from '@/state/sharpLayerScale';
 import { isPlainPhotoFrame } from '@/state/slices/photoFrameSlice';
 import { photoFrameBox } from '@/lib/layer/photoFrame';
@@ -4334,6 +4335,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // final geometry. A failed claim means another mutation won the race;
       // leave that state untouched rather than restoring the drag start.
       if (after && !unchanged) {
+        rememberTransform(transformCorners(beforeLayer), transformCorners(afterLayer));
         const uniformTextScale = draft.mode === 'corner' && !draft.distort && beforeLayer && afterLayer
           ? detectUniformTextCornerScale(beforeLayer, transformCorners(beforeLayer), transformCorners(afterLayer))
           : null;
@@ -4370,6 +4372,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       layerSetCornersRef.current = null;
       const claimed = claimDragPreviewForCommit(draft.before);
       const map = claimed && corners && draft.startCorners ? mapBetweenFrames(draft.startCorners, corners) : null;
+      if (map && draft.startCorners && corners) rememberTransform(draft.startCorners, corners);
       if (map) commitLayerSetMap('Free transform', map);
       setInteraction(null);
     },

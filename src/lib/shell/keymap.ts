@@ -712,6 +712,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
+      // Photoshop's comma and period: the brush tip before or after this one, the first or last with Shift.
+      if ((event.code === 'Comma' || event.code === 'Period') && /^[,.<>]$/.test(event.key) && (store.activeTool === 'brush' || store.activeTool === 'eraser')) {
+        stepBrushTip(store.activeTool, event.code === 'Comma' ? -1 : 1, event.shiftKey, actions?.showToast);
+        event.preventDefault();
+        return;
+      }
+
       // Bare `/` opens Ask when it is closed; if Ask is already open and visible,
       // `AskComposer`'s document listener handles `/` first and calls `preventDefault`.
       if (event.key === '/' && !event.shiftKey && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
@@ -1044,6 +1051,15 @@ function optionChordLetter(event: Pick<KeyboardEvent, 'code' | 'key'>): string {
 function unlessCanvasTakes(event: KeyboardEvent, run: () => void): void {
   const claimed = event.key === 'F5' ? () => false : () => event.defaultPrevented;
   window.setTimeout(() => { if (!claimed()) run(); }, 0);
+}
+
+function stepBrushTip(tool: 'brush' | 'eraser', direction: -1 | 1, toEnd: boolean, notify: GlobalKeymapActions['showToast']): void {
+  void import('./brushTipChoices').then(({ chooseBrushTip, steppedBrushTip }) => {
+    const { decodedBrushTips, toolOptions, updateToolOptions } = useEditorStore.getState();
+    const choice = steppedBrushTip(decodedBrushTips, toolOptions, tool, direction, toEnd);
+    updateToolOptions(chooseBrushTip(choice, tool));
+    notify?.(choice.name, 'info');
+  }).catch(() => undefined);
 }
 
 /** Adds the next layer below or above the selected ones to the selection; the active layer stays the active one. */

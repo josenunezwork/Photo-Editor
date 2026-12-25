@@ -56,6 +56,8 @@ export interface OpenProjectRuntimeOptions {
 export type OpenPublicationEffect = () => void;
 
 export interface RepairOpenOptions extends BatchOpenFileOptions {
+  /** Paste Into: the selection becomes the pasted layer's mask. */
+  into?: boolean;
   beforeRepairPublication?: () => Promise<void>;
   repairPublicationStillAllowed?: () => boolean;
   onRepairPublication?: (owner: DocumentTabTransitionOwner) => void;
