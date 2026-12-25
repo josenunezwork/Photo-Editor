@@ -142,8 +142,8 @@ Some edits need a model. The [image engine](./docs/manual/general-image-editing.
 runs on your computer, plans the edit with a model you choose, and shows you the result to keep or
 drop. Before the first request, a card names the service, what it receives and the spending limit.
 
-Claude Sonnet 5.6 planned this one, and Gemini painted it in one $0.04 image call. The engine itself
-points out a small smudge to check.
+Here it takes a spoon and its shadow off a table. Claude Sonnet 5.6 planned it, and Gemini painted it
+in one $0.04 image call. The engine itself points out a small smudge to check.
 
 <p><img src="./docs/readme/clip-engine-remove.webp" alt="A mug of coffee on a wooden table. A brush stroke marks the spoon beside it and the spoon's shadow, “remove the spoon and its shadow” is typed, the photo is sent on the Send card, and the spoon is gone. The engine notes a small dark smudge left in the wood." width="800" /></p>
 <br>
