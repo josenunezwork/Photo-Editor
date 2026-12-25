@@ -54,13 +54,13 @@ const Tile = memo(function Tile({ current, documentWidth, frame, index, onPick, 
   const button = (
     <button
       aria-disabled={tile.disabled || undefined}
-      className={`${choiceCard(false)} block w-full min-w-0 rounded-md p-1 pb-0.5 ${tile.disabled ? 'cursor-not-allowed opacity-dim' : ''}`}
+      className={`${choiceCard(false)} block w-full min-w-0 rounded p-1 pb-0.5 ${tile.disabled ? 'cursor-not-allowed opacity-dim' : ''}`}
       data-filter-tile={tile.key}
       onClick={() => { if (!tile.disabled) onPick(tile.item); }}
       tabIndex={current ? 0 : -1}
       type="button"
     >
-      <span aria-hidden="true" className="relative block aspect-[5/3] overflow-hidden rounded bg-inset">
+      <span aria-hidden="true" className="relative block aspect-[5/3] overflow-hidden rounded-[3px] bg-inset">
         {picture ? <canvas className="block h-full w-full object-cover" ref={canvasRef} style={{ animation: 'wait-arrive var(--mo-swap) var(--ease-out) backwards' }} />
           : picture === undefined ? <SkeletonSheen index={index % 5} /> : null}
       </span>

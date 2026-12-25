@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { OP_DEFINITIONS, opDisplayLabel } from '@/engine/ops/registry';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
@@ -11,6 +11,7 @@ import { activeLayerOf } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import type { WholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
+import { adjustmentPictureVariants } from '@/ui/panels/adjust/adjustmentExamples';
 import { pictureFrame, type AdjustmentPictureFrame } from '@/ui/panels/adjust/useAdjustmentPictures';
 import { SmallPictureShelf, useSmallPhotoPictures, useSmallPicture } from '@/ui/panels/adjust/useSmallPhotoPictures';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
@@ -99,19 +100,13 @@ function layerCoverage(document: Document, picture: SmallPhotoPicture): WholeLay
 
 /** The photo wearing each live filter, straight from the canvas's renderer; and the plain photo the worker starts from. */
 function useLiveVariants(groups: readonly FilterGalleryGroup[], span: number, blendMode: ReturnType<typeof blendModeOf>): readonly SmallPhotoVariant[] {
-  const [examples, setExamples] = useState<typeof import('@/ui/panels/adjust/adjustmentExamples') | null>(null);
-  useEffect(() => {
-    let mounted = true;
-    import('@/ui/panels/adjust/adjustmentExamples').then((module) => { if (mounted) setExamples(module); }, () => undefined);
-    return () => { mounted = false; };
-  }, []);
   const types = groups.flatMap(({ tiles }) => tiles.flatMap(({ type }) => type ?? [])).join(' ');
   return useMemo(() => {
-    if (!examples || !blendMode || span <= 0) return NO_VARIANTS;
-    const made = new Map(examples.adjustmentPictureVariants(span).map((variant) => [variant.key, variant]));
+    if (!blendMode || span <= 0) return NO_VARIANTS;
+    const made = new Map(adjustmentPictureVariants(span).map((variant) => [variant.key, variant]));
     // In the order they stand, so the ones in view come first.
     return [{ key: PLAIN, kind: 'blend', mode: blendMode }, ...types.split(' ').flatMap((type) => made.get(type) ?? [])];
-  }, [blendMode, examples, span, types]);
+  }, [blendMode, span, types]);
 }
 
 const blendModeOf = (document: Document | null) => activeLayerOf(document)?.blendMode;
