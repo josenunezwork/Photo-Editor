@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import { createBlankDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createHistoryState } from '@/state/history';
@@ -90,6 +91,17 @@ describe('Replace Contents on a layered scene', () => {
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().document?.layers.map(layer => layer.id)).toEqual(before.layers.map(layer => layer.id));
     expect(resources.get(target.id)?.source.data).toEqual(new Uint8Array(16).fill(9));
+  });
+
+  it('takes off a step fitted to the old picture, says so, and Undo brings it back', async () => {
+    const { target, result, showToast } = setup();
+    target.effects = [createNewAdjustmentNode('sepia'), createNewAdjustmentNode('smooth-skin')];
+    const types = () => useEditorStore.getState().document!.layers[3]!.effects.map(({ type }) => type);
+    await result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }));
+    expect(types()).toEqual(['sepia']);
+    expect(showToast.mock.lastCall![0]).toContain('Smooth Skin was fitted to the old photo');
+    useEditorStore.getState().undo();
+    expect(types()).toEqual(['sepia', 'smooth-skin']);
   });
 
   it('uses the bounded reservation for same-size unmasked replacement and replay', async () => {

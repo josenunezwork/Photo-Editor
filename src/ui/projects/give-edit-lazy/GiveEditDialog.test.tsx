@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -51,6 +52,16 @@ it('offers a copied edit to the other photos of the project, rejects left out', 
   expect(screen.getByRole('button', { name: COPY.give(2) })).toBeTruthy();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Light' }));
   expect(screen.getByRole('button', { name: COPY.give(2) }).getAttribute('title')).toBe(COPY.nothingChosen);
+}, 30_000);
+
+it('says which adjustment stays behind, and has no tick for it', async () => {
+  const document = lit(), [layer] = document.layers;
+  const edited = { ...document, layers: [{ ...layer!, effects: [...layer!.effects, createNewAdjustmentNode('smooth-skin')] }] };
+  rememberProjectDocumentLink(edited.id, { projectId: 'p', refId: 'a' });
+  render(<GiveEditSeat />);
+  act(() => giveEditToProject(edited, vi.fn()));
+  expect(await screen.findByText(/^Smooth Skin stays behind/, {}, { timeout: 15_000 })).toBeTruthy();
+  expect(screen.queryByRole('checkbox', { name: /Smooth Skin/ })).toBeNull();
 }, 30_000);
 
 it('offers nothing for a photo that is in no project', () => {
