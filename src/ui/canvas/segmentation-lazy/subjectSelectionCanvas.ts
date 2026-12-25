@@ -78,6 +78,8 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     const document = source.identity as Document, { layer } = photoToRead(document, readRenderer());
     return layer ? placeOnPhoto(found, layer, document, inverted) : found;
   };
+  /** The thing lies in the part of the placed photo that hangs over the edge of the picture. */
+  const outOfPicture = (): 'review' => { notify(SUBJECT_SELECTION_COPY.noSubject); return 'review'; };
   const read = (): SubjectBackgroundSource | null => {
     const state = useEditorStore.getState(), renderer = readRenderer(), document = state.document;
     if (!renderer || !document || editIsActive() || state.studioPublicationTransitionQuarantine) return null;
@@ -177,7 +179,10 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       );
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
-    publish: (source, found, mode, label) => publish(source, placed(source, found, label === SUBJECT_SELECTION_COPY.background), mode, label),
+    publish: (source, own, mode, label) => {
+      const found = placed(source, own, label === SUBJECT_SELECTION_COPY.background);
+      return own.bounds && !found.bounds ? outOfPicture() : publish(source, found, mode, label);
+    },
     fitEdge: async (source, subject) => {
       // Loaded on first use; without it the outline is as the finder left it.
       const edge = await import('@/lib/selection/hardCutoutEdge').catch(() => null);
@@ -281,6 +286,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         if (!validate(source)) return false;
         // Judged in the photo it was found in: a small thing in a large room is not "almost nothing".
         const doubt = cutoutDoubt(own, selection.isUnsure()), found = placed(source, own);
+        if (own.bounds && !found.bounds) return outOfPicture();
         // A person or a table that runs out of the picture is ordinary for a selection; it is said where a new background is chosen.
         if (onReview && (doubtNeedsMending(doubt) || (!accept && doubt?.kind === 'unsure')) && open(found, doubt)) return 'review';
         const document = useEditorStore.getState().document;
