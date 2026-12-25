@@ -1,6 +1,5 @@
 import { srgbToLinearChannel } from '@/lib/color/color';
-import type { ColorImage } from '@/lib/matchColor';
-import type { CubeLut3D } from '@/lib/pixelOps/lutCube';
+import type { ColorImage, createMatchColorCube } from '@/lib/matchColor';
 
 type Rgb = readonly [number, number, number];
 
@@ -65,7 +64,7 @@ export function sceneLight({ data }: ColorImage): Rgb {
 }
 
 /** A look that puts a cut-out in the scene's light: whites take its warmth, and every color stays its own. */
-export function createSceneLightCube(scene: ColorImage, title: string): CubeLut3D {
+export function createSceneLightCube(scene: ColorImage, title: string): ReturnType<typeof createMatchColorCube> {
   const gains = sceneLight(scene);
   // Red changes fastest. Two steps are exact: the look only multiplies.
   const data = Float32Array.from({ length: 24 }, (_, at) => ((Math.floor(at / 3) >> (at % 3)) & 1) * gains[at % 3]!);

@@ -4,7 +4,7 @@ import { ArrowRight, Palette } from 'lucide-react';
 
 import { buildLutEffect } from '@/lib/layer/lutEffect';
 import { createMatchColorCube, type ColorImage } from '@/lib/matchColor';
-import { createSceneLightCube, isCutOut } from '@/lib/pixelOps/sceneLight';
+import { createSceneLightCube, isCutOut } from '@/lib/sceneLight';
 import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
 import { createId } from '@/model/Layer';
 import { createLutAsset, type LutAsset } from '@/model/LutAsset';
