@@ -1,0 +1,62 @@
+import { clsx } from 'clsx';
+import { TriangleAlert, type LucideIcon } from 'lucide-react';
+
+import { TooltipIconButton } from '@/ui/primitives';
+import { BusyMark } from '@/ui/primitives/BusyMark';
+
+interface PanelButtonProps {
+  disabled?: boolean;
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  /** A stable hook for the page driver; an attribute only. */
+  testId?: string;
+  shortcut?: string;
+  tooltip?: string;
+}
+
+export function PanelButton({ disabled = false, icon: Icon, label, onClick, shortcut, testId, tooltip }: PanelButtonProps) {
+  return (
+    <TooltipIconButton data-testid={testId} disabled={disabled} label={label} onClick={onClick} shortcut={shortcut} side="bottom" size="sm" tooltip={tooltip ?? label}>
+      <Icon aria-hidden="true" className="h-4 w-4" />
+    </TooltipIconButton>
+  );
+}
+
+interface LayerWorkflowFallbackProps {
+  bindContent?: (node: HTMLElement | null) => void;
+  closeLabel: string;
+  loadFailed: boolean;
+  message: string;
+  onClose: () => void;
+}
+
+export function LayerWorkflowFallback({ bindContent, closeLabel, loadFailed, message, onClose }: LayerWorkflowFallbackProps) {
+  return (
+    <div
+      className="flex flex-col items-center gap-2 rounded-floating bg-control-fill px-3 py-3 text-center"
+      data-layer-workflow-fallback={loadFailed ? 'failed' : 'loading'}
+      ref={bindContent}
+    >
+      <span
+        aria-hidden="true"
+        className={clsx(
+          'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
+          loadFailed ? 'bg-warn-surface text-warn' : 'bg-accent-surface text-primary',
+        )}
+      >
+        {loadFailed
+          ? <TriangleAlert className="h-4 w-4" strokeWidth={2} />
+          : <span className="inline-flex"><BusyMark size={16} /></span>}
+      </span>
+      <p className="text-[12px] leading-4 text-secondary" role="status">{message}</p>
+      <button
+        className="btn btn-ghost focus-ring mo-press min-h-8 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
+        onClick={onClose}
+        type="button"
+      >
+        {closeLabel}
+      </button>
+    </div>
+  );
+}

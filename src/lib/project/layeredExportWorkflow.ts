@@ -2,7 +2,7 @@ import type { Document } from '@/model/Document';
 
 /** Layered export review carries immutable metadata; encoded bytes stay with native delivery. */
 export const MAX_REVIEWED_LAYERED_EXPORT_BYTES = 512 * 1024 * 1024;
-export type LayeredExportMode = 'openraster' | 'flattened-openraster' | 'photoshop';
+export type LayeredExportMode = 'openraster' | 'flattened-openraster' | 'photoshop' | 'svg';
 export interface LayeredExportWarning {
   readonly code: string;
   readonly message: string;
@@ -25,6 +25,8 @@ export interface LayeredExportDetails {
   readonly warnings: readonly LayeredExportWarning[];
 }
 export interface LayeredExportOptions {
+  /** SVG only: the selected layers, cut to what they show, in place of the whole page. */
+  readonly selectedLayersOnly?: boolean;
   readonly reviewPrepared?: (details: LayeredExportDetails) => Promise<'download' | 'discard'>;
   /** Closing or replacing a review revokes delivery even after its decision resolves. */
   readonly signal?: AbortSignal;
