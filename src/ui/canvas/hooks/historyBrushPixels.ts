@@ -83,9 +83,10 @@ function wantedPixels(document: Document | null): Wanted | string | null {
   if (!document || layer?.type !== 'raster' || layer.text || layer.vector || layer.smartObject) return null;
   const documentId = document.id;
   const opened = openedLayersOf(documentId);
-  const step = historyBrushStepOf(documentId)?.step ?? null;
-  // A new, duplicated or recovered document came from no file; its History starts with what it held.
-  if (step || !opened) {
+  const marked = historyBrushStepOf(documentId);
+  // A document the app itself put into a tab was read from no file: the start of its History stands in for that.
+  if (marked || !opened) {
+    const step = marked?.step ?? null;
     const { undoStack } = useEditorStore.getState().history;
     const index = step ? undoStack.indexOf(step) : -1;
     if (step && index < 0) return REFUSALS.undoneStep;
@@ -284,6 +285,8 @@ export function keepHistoryBrushPixels(compositorRef: MutableRefObject<Composito
   clearTimeout(leaving);
   look();
   const stopFollowing = useEditorStore.subscribe((state, previous) => {
+    // A cleared History starts from the photo as it is now.
+    if (state.history !== previous.history && state.history.undoStack.length + state.history.redoStack.length === 0 && held && 'step' in held.from) letGo();
     // A turn or flip is tied to its History step by another listener of the same change, which may still be to come.
     if (state.document !== previous.document || state.history !== previous.history
       || state.effectDraft !== previous.effectDraft || state.opacityDraft !== previous.opacityDraft) queueMicrotask(look);

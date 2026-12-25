@@ -52,7 +52,7 @@ export function HistoryBrushMark({ currentIndex, isMarked, steps }: Readonly<{
       >
         {/* Opaque: it covers the dot and the line of the row. */}
         <span className={clsx('grid h-[18px] w-[18px] place-items-center rounded-full',
-          marked ? 'bg-accent text-on-accent' : 'border border-hairline bg-panel text-secondary opacity-0 group-hover/brush:opacity-100 group-hover/mark:text-primary')}
+          marked ? 'bg-action text-on-action' : 'border border-hairline bg-panel text-secondary opacity-0 group-hover/brush:opacity-100 group-hover/mark:text-primary')}
         >
           <HistoryBrush aria-hidden="true" className="h-3 w-3" />
         </span>

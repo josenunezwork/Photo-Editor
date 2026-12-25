@@ -1,5 +1,5 @@
 import type { Size } from '@/model/types';
-import { historyBaselineToken, type Command, type HistoryState } from '@/state/history';
+import type { Command, HistoryState } from '@/state/history';
 
 import type { DocumentGeometryOperation, DocumentGeometryPlan } from './documentGeometry';
 
@@ -66,13 +66,13 @@ export function photoPixelMoves({ operation, resourceEntries }: Pick<DocumentGeo
     source ? [[layerId, { kind: 'photo', operation, from: source.from, to: source.to }]] : [])));
 }
 
-/** The canvas calls this for each change of a photo's History, so Undo, Redo and a cleared start are followed. */
-export function followPixelMoves(documentId: string, before: HistoryState, after: HistoryState): void {
+/** The canvas calls this for each change of a photo's History, so Undo, Redo and a new start of History are followed. */
+export function followPixelMoves(documentId: string, before: HistoryState, after: HistoryState, startMoved = false): void {
   const top = after.undoStack.at(-1);
   if (publishing?.size && top && !before.undoStack.includes(top) && !before.redoStack.includes(top)) {
     recordOf(documentId).steps.push({ command: new WeakRef(top), moves: publishing, applied: true });
   }
-  if (before.undoStack.length > 0 && historyBaselineToken(before) !== historyBaselineToken(after)) recordOf(documentId).startMoved = true;
+  if (startMoved) recordOf(documentId).startMoved = true;
   const record = records.get(documentId);
   if (!record) return;
   for (const step of record.steps) {
