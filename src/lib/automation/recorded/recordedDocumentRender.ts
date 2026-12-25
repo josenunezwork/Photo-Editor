@@ -14,8 +14,8 @@ import { recordedFontFamiliesV1, recordedQuoteFontFamilyV1, type RecordedHoldRea
 
 /** A Look, or a filter the CPU path has no kernel for: drawn on the photo by the editor's renderer (`recordedEffectRender.ts`). */
 export type RecordedEffectStepV1 = Extract<AutomationRecipeStep, { type: 'apply-look-preset' | 'minted-effect-add' | 'minted-adjustment-add' }>;
-/** Null when it cannot draw this photo; the step then holds it. */
-export type RecordedEffectPainterV1 = (source: RecordedRasterV1, step: RecordedEffectStepV1) => Promise<RecordedRasterV1 | null>;
+/** `photo` is the photo's own size when `source` is a small copy of it. Null when it cannot draw this photo; the step then holds it. */
+export type RecordedEffectPainterV1 = (source: RecordedRasterV1, step: RecordedEffectStepV1, photo?: Readonly<{ width: number; height: number }>) => Promise<RecordedRasterV1 | null>;
 
 /** Steps drawn into the photo, below any text. A Look carrying its own snapshot is another app version's and stays "needs the app". */
 export function isRecordedEffectStepV1(step: AutomationRecipeStep): step is RecordedEffectStepV1 {

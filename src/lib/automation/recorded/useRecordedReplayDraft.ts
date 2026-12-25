@@ -295,7 +295,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
     while (waiting.length > 0 && (before === null || waiting[0]!.before.has(before))) {
       const { stepId, step } = waiting.shift()!;
       options.signal?.throwIfAborted();
-      const next = await paint!(drawn, step);
+      const next = await paint!(drawn, step, photoSize ?? undefined);
       if (!next) throw new EffectNotDrawn(stepId);
       drawn = next;
     }

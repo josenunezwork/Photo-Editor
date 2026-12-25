@@ -39,8 +39,27 @@ async function nodesOf(step: RecordedEffectStepV1, gl: Compositor, photo: Docume
   return [{ ...node, params: { ...node.params, ...structuredClone(step.params) } as AdjustmentNode['params'], opacity: (step.opacityBps ?? 10_000) / 10_000 }];
 }
 
+function canvas2d(width: number, height: number): CanvasRenderingContext2D {
+  const context = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d');
+  if (!context) throw new Error('No 2D canvas context.');
+  context.imageSmoothingQuality = 'high';
+  return context;
+}
+
+function resized({ data, height, width }: RecordedRasterV1, to: Readonly<{ width: number; height: number }>): RecordedRasterV1 {
+  const from = canvas2d(width, height), into = canvas2d(to.width, to.height);
+  from.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
+  into.drawImage(from.canvas, 0, 0, to.width, to.height);
+  return { width: to.width, height: to.height, data: new Uint8Array(into.getImageData(0, 0, to.width, to.height).data.buffer) };
+}
+
 /** Null when this photo cannot be drawn here (too large for the graphics card, or its context is gone): the step is held. */
-export const drawRecordedEffectV1: RecordedEffectPainterV1 = async (source, step) => {
+export const drawRecordedEffectV1: RecordedEffectPainterV1 = async (source, step, photoSize) => {
+  if (photoSize && photoSize.width !== source.width) {
+    // Blocks, blurs and grain are sized in the photo's pixels, so a small copy is drawn at the photo's size and shrunk again.
+    const drawn = await drawRecordedEffectV1(resized(source, photoSize), step);
+    return drawn && resized(drawn, source);
+  }
   clearTimeout(idle);
   try {
     if (renderer?.isContextLost()) release();
