@@ -1,11 +1,12 @@
 import type { SpotHealImage } from './spotHeal';
 
 /**
- * Finds the scratch a healing stroke was drawn along. The ring is several times wider than a scratch, so over print
- * the repair must leave alone everything under the ring that is not the scratch itself.
+ * Finds the scratch, crease or hair a healing stroke was drawn along. The ring is several times wider than such a
+ * line, and beside it lies what the repair must leave alone: a pattern, a railing, the side of a nose.
  *
- * The pixels under the stroke are laid out straight, one row per pixel of the way. There a scratch is a line of one
- * color that keeps its width from end to end; letters, their gaps and the edges of a design do not.
+ * The pixels under the stroke are laid out straight, one row per pixel of the way. There the flaw is a ridge that
+ * runs from end to end: lighter than both its sides, or darker than both, whatever lies beside it. Its color, width
+ * and strength may change on the way. Dots, letters and edges that cross the stroke are ridges for a few rows only.
  */
 
 interface Point { readonly x: number; readonly y: number }
@@ -16,25 +17,41 @@ export interface ScratchCover {
   readonly cover: Float32Array;
 }
 
-/** RGB distance within which a pixel has the scratch's color. */
-const NEAR = 42;
-/** Colors further apart than this are looked at one by one. */
-const APART = 26;
-const MOST_COLORS = 16;
-/** A color seen on a smaller share of the way cannot be the scratch. */
-const LEAST_SEEN = 0.1;
-/** The widest scratch, as a share of the ring; a wider flaw is a spot, which the dabs heal. */
-const WIDEST = 0.6;
-/** Share of the way on which the line must have its color and width. Strokes over clean print reach 0.45 at most. */
-const SURE = 0.7;
+/** How far to each side of a line its surroundings are looked at, as shares of the ring's radius. */
+const SIDES = [0.12, 0.2, 0.32, 0.48];
+/** What the straightened rows show beyond the ring, to compare what lies inside it with. */
+const BEYOND = 10;
+/** A line this many levels off both its sides stands out fully; less counts in proportion. */
+const CLEAR = 22;
+/** Share of the way on which the line must stand out, and how much more than the next best line under the stroke. */
+const SURE = 0.8;
+const OVER_NEXT = 1.35;
+/** A fainter line counts where nothing else under the stroke comes near it: a pattern has many lines, a sky has none. */
+const FAINT = 0.25;
+const FAINT_OVER_NEXT = 4;
+/** A wider look at the line must show it this much more clearly to be preferred. */
+const NARROW = 1.08;
 /** A stroke shorter than this many ring radii says nothing about a line. */
-const LEAST_LENGTH = 4;
-/** Rows in a row (nearly all of them) that must show the line before it counts as begun. */
-const BEGIN = 12;
+const LEAST_LENGTH = 1.5;
 /** What is filled beyond the line on each side: its soft edge. */
 const SOFT_EDGE = 2;
+/** A blot on the line may be this much wider than the line on each side. */
+const WIDER = 3;
+/** The repair never goes further from the way than this many ring radii: what lies there was not asked for. */
+const FURTHEST = 1.25;
+/** Levels by which something beside the line may differ from what lies outside the ring. Scratches reach 4, rails and spoons 22. */
+const MORE = 10;
+/** Ground whose levels lie further apart than this is not calm, and more of it standing out than this is a pattern or an edge. */
+const CALM = 5;
+const MOST_SPECKS = 0.08;
 /** Rows filled past each end of the line. */
 const ENDS = 6;
+/** Levels by which the line's own tone, or the shadow beside it, must differ from the surroundings all along the way. */
+const LEAST_TONE = 3;
+/** The same as a share of the line's tone. */
+const TONE_SHARE = 0.12;
+
+const middleOf = (values: number[]): number => values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
 
 /** One point for each pixel of the way, evened out over `reach` so that a shaky hand does not swing the rows. */
 function evenWay(points: readonly Point[], reach: number): Point[] {
@@ -62,10 +79,18 @@ function evenWay(points: readonly Point[], reach: number): Point[] {
 export function findScratch(image: SpotHealImage, points: readonly Point[], radius: number): ScratchCover | null {
   const { width, height, data } = image;
   const half = Math.ceil(radius);
-  const across = half * 2 + 1;
-  const way = evenWay(points, half);
+  const reach = half + BEYOND;
+  const across = reach * 2 + 1;
+  const drawn = evenWay(points, half);
+  if (drawn.length < Math.max(12, radius * LEAST_LENGTH)) return null;
+  // The ring reaches past both ends of the way, and so may the scratch.
+  const lead = (from: Point, to: Point): Point[] => {
+    const length = Math.hypot(from.x - to.x, from.y - to.y) || 1;
+    return Array.from({ length: half }, (_, k) => ({ x: from.x + (from.x - to.x) / length * (k + 1), y: from.y + (from.y - to.y) / length * (k + 1) }));
+  };
+  const steady = Math.min(half, drawn.length - 1);
+  const way = [...lead(drawn[0]!, drawn[steady]!).reverse(), ...drawn, ...lead(drawn[drawn.length - 1]!, drawn[drawn.length - 1 - steady]!)];
   const rows = way.length;
-  if (rows < radius * LEAST_LENGTH) return null;
 
   /** The image point `side` pixels beside row `row`. */
   const placeAt = (row: number, side: number): Point => {
@@ -74,120 +99,224 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
     const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     return { x: way[row]!.x - (to.y - from.y) / length * side, y: way[row]!.y + (to.x - from.x) / length * side };
   };
-  /** Byte offset of each straightened pixel, or -1 off the image and where it is see-through. */
-  const at = new Int32Array(rows * across).fill(-1);
+  /** The straightened pixels, three rows averaged so that grain counts less. NaN off the image and where it is see-through. */
+  const straight = new Float32Array(rows * across * 3).fill(NaN);
   for (let row = 0; row < rows; row += 1) for (let t = 0; t < across; t += 1) {
-    const place = placeAt(row, t - half);
+    const place = placeAt(row, t - reach);
     const x = Math.floor(place.x);
     const y = Math.floor(place.y);
     const offset = (y * width + x) * 4;
-    if (x >= 0 && y >= 0 && x < width && y < height && data[offset + 3] === 255) at[row * across + t] = offset;
+    if (x < 0 || y < 0 || x >= width || y >= height || data[offset + 3] !== 255) continue;
+    for (let c = 0; c < 3; c += 1) straight[(row * across + t) * 3 + c] = data[offset + c]!;
+  }
+  const px = straight.slice();
+  for (let k = across * 3; k < px.length - across * 3; k += 1) {
+    const mean = (straight[k - across * 3]! + straight[k]! + straight[k + across * 3]!) / 3;
+    if (!Number.isNaN(mean)) px[k] = mean;
   }
 
-  // Which colors lie along most of the way.
-  const seenOn = new Int32Array(4096);
-  const lastRow = new Int32Array(4096).fill(-1);
-  const sums = new Float64Array(4096 * 4);
-  for (let row = 0; row < rows; row += 1) for (let t = 0; t < across; t += 1) {
-    const offset = at[row * across + t]!;
-    if (offset < 0) continue;
-    const bin = (data[offset]! >> 4) << 8 | (data[offset + 1]! >> 4) << 4 | data[offset + 2]! >> 4;
-    if (lastRow[bin] !== row) { lastRow[bin] = row; seenOn[bin]! += 1; }
-    for (let c = 0; c < 3; c += 1) sums[bin * 4 + c]! += data[offset + c]!;
-    sums[bin * 4 + 3]! += 1;
-  }
-  const colors: [number, number, number][] = [];
-  const common = Array.from(seenOn.keys()).filter((bin) => seenOn[bin]! >= rows * LEAST_SEEN).sort((a, b) => seenOn[b]! - seenOn[a]!);
-  for (const bin of common) {
-    const count = sums[bin * 4 + 3]!;
-    const color: [number, number, number] = [sums[bin * 4]! / count, sums[bin * 4 + 1]! / count, sums[bin * 4 + 2]! / count];
-    if (colors.every((other) => Math.hypot(other[0] - color[0], other[1] - color[1], other[2] - color[2]) > APART)) colors.push(color);
-    if (colors.length === MOST_COLORS) break;
-  }
-
-  let best: { score: number; line: Int16Array; wide: number; first: number; last: number } | null = null;
-  const run = new Uint16Array(rows * across);
-  const middle = new Float32Array(rows * across);
-  const cost = new Float32Array(rows * across);
+  interface Line { readonly score: number; readonly at: Int16Array; readonly side: number; readonly sign: 1 | -1; readonly clear: Float32Array }
+  const strength = new Float32Array(rows * across);
+  const total = new Float32Array(rows * across);
   const from = new Int8Array(rows * across);
-  for (const color of colors) {
-    // How wide this color lies across the way at each place, and where its middle is.
-    run.fill(0);
-    const widths = new Int32Array(across + 2);
-    for (let row = 0; row < rows; row += 1) {
-      let start = -1;
-      for (let t = 0; t <= across; t += 1) {
-        const offset = t < across ? at[row * across + t]! : -1;
-        const near = offset >= 0 && Math.hypot(data[offset]! - color[0], data[offset + 1]! - color[1], data[offset + 2]! - color[2]) <= NEAR;
-        if (near) { if (start < 0) start = t; continue; }
-        if (start < 0) continue;
-        run.fill(t - start, row * across + start, row * across + t);
-        middle.fill((t + start - 1) / 2, row * across + start, row * across + t);
-        widths[t - start]! += 1;
-        start = -1;
+  /** The line from end to end that stands out most, kept away from `other`. */
+  const bestLine = (side: number, sign: 1 | -1, other: Line | null): Line => {
+    for (let row = 0; row < rows; row += 1) for (let t = 0; t < across; t += 1) {
+      const index = row * across + t;
+      let out = 0;
+      const inRing = Math.abs(t - reach) <= half;
+      if (inRing && !(other && Math.abs(t - other.at[row]!) <= other.side + side)) for (let c = 0; c < 3; c += 1) {
+        const own = px[index * 3 + c]!;
+        const left = px[(index - side) * 3 + c]!;
+        const right = px[(index + side) * 3 + c]!;
+        // Past the edge of the photo there is one side only.
+        const least = Math.min(Number.isNaN(left) ? Infinity : (own - left) * sign, Number.isNaN(right) ? Infinity : (own - right) * sign);
+        if (least > out && least < Infinity) out = least;
       }
+      strength[index] = Math.min(1, out / CLEAR);
+      let most = row ? -Infinity : 0;
+      if (row) for (let turn = -1; turn <= 1; turn += 1) {
+        if (t + turn < 0 || t + turn >= across) continue;
+        const sum = total[index - across + turn]! - Math.abs(turn) * 0.12;
+        if (sum > most) { most = sum; from[index] = turn; }
+      }
+      total[index] = most + strength[index]!;
     }
-    for (let wide = 2; wide <= across * WIDEST; wide += 1) {
-      if (widths[wide]! < Math.max(widths[wide - 1]!, widths[wide + 1]!, rows * 0.06)) continue;
-      const give = Math.max(1.5, wide * 0.22);
-      const fits = (index: number) => run[index]! > 0 && Math.abs(run[index]! - wide) <= give;
-      // The cheapest line from end to end that stays on runs of this width.
-      for (let row = 0; row < rows; row += 1) for (let t = 0; t < across; t += 1) {
-        const index = row * across + t;
-        const own = !run[index] ? 1 : fits(index) ? Math.min(0.3, Math.abs(middle[index]! - t) * 0.1) : run[index]! > wide ? 0.6 : 0.8;
-        let least = row ? Infinity : 0;
-        if (row) for (let side = -1; side <= 1; side += 1) {
-          if (t + side < 0 || t + side >= across) continue;
-          const total = cost[index - across + side]! + Math.abs(side) * 0.15;
-          if (total < least) { least = total; from[index] = side; }
-        }
-        cost[index] = least + own;
-      }
-      let end = 0;
-      for (let t = 1; t < across; t += 1) if (cost[(rows - 1) * across + t]! < cost[(rows - 1) * across + end]!) end = t;
-      const line = new Int16Array(rows);
-      for (let row = rows - 1; row >= 0; row -= 1) { line[row] = end; end += from[row * across + end]!; }
+    let end = 0;
+    for (let t = 1; t < across; t += 1) if (total[(rows - 1) * across + t]! > total[(rows - 1) * across + end]!) end = t;
+    const at = new Int16Array(rows);
+    const clear = new Float32Array(rows);
+    let seen = 0;
+    let sum = 0;
+    for (let row = rows - 1; row >= 0; row -= 1) {
+      at[row] = end;
+      clear[row] = strength[row * across + end]!;
+      if (row >= half && row < rows - half && !Number.isNaN(px[(row * across + end) * 3]!)) { seen += 1; sum += clear[row]!; }
+      end += from[row * across + end]!;
+    }
+    return { score: seen ? sum / seen : 0, at, side, sign, clear };
+  };
+  // The narrowest look that shows the line says most about how wide it is.
+  const lines = [...new Set(SIDES.map((share) => Math.max(3, Math.round(radius * share))))]
+    .flatMap((side) => [bestLine(side, 1, null), bestLine(side, -1, null)]);
+  const sure = Math.max(...lines.map((line) => line.score)) >= SURE;
+  const best = lines.reduce((found, line) => line.score > found.score * NARROW ? line : found);
+  const next = bestLine(best.side, best.sign, best).score;
+  if (best.score < FAINT || best.score < next * (sure ? OVER_NEXT : FAINT_OVER_NEXT)) return null;
+  const { at, clear, side, sign } = best;
 
-      const onLine = (row: number) => fits(row * across + line[row]!);
-      const begins = (row: number, step: 1 | -1) => {
-        let on = 0;
-        for (let k = 0; k < BEGIN; k += 1) if (onLine(row + step * k)) on += 1;
-        return on >= BEGIN * 0.75;
-      };
-      let first = 0;
-      while (first < rows - BEGIN && !begins(first, 1)) first += 1;
-      let last = rows - 1;
-      while (last > BEGIN && !begins(last, -1)) last -= 1;
-      if (last <= first) continue;
-      let on = 0;
-      let missing = 0;
+  // The whole way is filled, faint ends too, and past both ends of it as long as the line still shows.
+  const shows = (row: number): boolean => {
+    let sum = 0;
+    for (let k = Math.max(0, row - 4); k <= Math.min(rows - 1, row + 4); k += 1) sum += clear[k]!;
+    return sum / 9 >= best.score * 0.3;
+  };
+  let first = half;
+  while (first > 0 && shows(first - 1)) first -= 1;
+  let last = rows - 1 - half;
+  while (last < rows - 1 && shows(last + 1)) last += 1;
+
+  // How wide it is with the shadow beside it: what differs from the surroundings on most of the way. A pattern does not.
+  const wide = side * 3 + 6;
+  const own = (row: number, u: number, c: number): number => {
+    const t = at[row]! + u;
+    return t < 0 || t >= across ? NaN : px[(row * across + t) * 3 + c]!;
+  };
+  const besideOf = (row: number, c: number): { left: number; right: number } => {
+    const mean = (to: number) => {
+      let sum = 0;
+      let count = 0;
+      for (let k = 0; k < 4; k += 1) { const value = own(row, to * (wide - k), c); if (!Number.isNaN(value)) { sum += value; count += 1; } }
+      return count ? sum / count : NaN;
+    };
+    const left = mean(-1);
+    const right = mean(1);
+    return { left: Number.isNaN(left) ? right : left, right: Number.isNaN(right) ? left : right };
+  };
+  const off = new Float32Array(wide * 2 + 1);
+  for (let c = 0; c < 3; c += 1) {
+    const beside = Array.from({ length: rows }, (_, row) => besideOf(row, c));
+    for (let u = -wide; u <= wide; u += 1) {
+      const values: number[] = [];
       for (let row = first; row <= last; row += 1) {
-        if (onLine(row)) on += 1;
-        else if (!run[row * across + line[row]!]) missing += 1;
+        const { left, right } = beside[row]!;
+        const value = own(row, u, c) - left - (right - left) * (u + wide) / (wide * 2);
+        if (!Number.isNaN(value)) values.push(value);
       }
-      const length = last - first + 1;
-      const score = on / length * Math.min(1, length / (rows * 0.8)) - missing / length * 0.5;
-      if (!best || score > best.score) best = { score, line, wide, first, last };
+      off[u + wide] = Math.max(off[u + wide]!, Math.abs(middleOf(values)));
     }
   }
-  if (!best || best.score < SURE) return null;
+  const outer = middleOf([...off.subarray(0, side), ...off.subarray(wide * 2 + 1 - side)]);
+  const tone = Math.max(LEAST_TONE, outer * 2.5, Math.max(...off.subarray(wide - 1, wide + 2)) * TONE_SHARE);
+  const edge = (step: 1 | -1): number => {
+    let u = 0;
+    while (Math.abs(u) < side * 2 && (off[u + step + wide]! > tone || off[u + step * 2 + wide]! > tone)) u += step;
+    return u;
+  };
+  const left = edge(-1);
+  const right = edge(1);
 
-  const reach = best.wide / 2 + SOFT_EDGE;
-  const spine: Point[] = [];
-  for (let row = Math.max(0, best.first - ENDS); row <= Math.min(rows - 1, best.last + ENDS); row += 1) spine.push(placeAt(row, best.line[row]! - half));
-  const x0 = Math.max(0, Math.floor(Math.min(...spine.map((p) => p.x)) - reach - 1));
-  const y0 = Math.max(0, Math.floor(Math.min(...spine.map((p) => p.y)) - reach - 1));
-  const w = Math.min(width, Math.ceil(Math.max(...spine.map((p) => p.x)) + reach + 1)) - x0;
-  const h = Math.min(height, Math.ceil(Math.max(...spine.map((p) => p.y)) + reach + 1)) - y0;
+  if (isPartOfMore()) return null;
+
+  const spine: (Point & { readonly reach: number })[] = [];
+  for (let row = Math.max(0, first - ENDS); row <= Math.min(rows - 1, last + ENDS); row += 1) {
+    // Where the line is wider than elsewhere, a blot or a torn edge, it still has its own tone.
+    const widened = (from: number, step: 1 | -1): number => {
+      let u = from;
+      while (Math.abs(u - from) < WIDER) {
+        let far = 0;
+        let near = 0;
+        for (let c = 0; c < 3; c += 1) {
+          const ground = (own(row, from + step * (side + 3), c));
+          far = Math.max(far, (own(row, 0, c) - ground) * sign);
+          near = Math.max(near, (own(row, u + step, c) - ground) * sign);
+        }
+        if (!(far > CLEAR / 2 && near > far * 0.4)) break;
+        u += step;
+      }
+      return u;
+    };
+    const from = widened(left, -1);
+    const to = widened(right, 1);
+    const low = Math.max(at[row]! - reach + from - SOFT_EDGE, -half * FURTHEST);
+    const high = Math.min(at[row]! - reach + to + SOFT_EDGE, half * FURTHEST);
+    spine.push({ ...placeAt(row, (low + high) / 2), reach: (high - low + 1) / 2 });
+  }
+  spine.push(...specksBeside(first, last));
+  const widest = Math.max(...spine.map((p) => p.reach));
+  const x0 = Math.max(0, Math.floor(Math.min(...spine.map((p) => p.x)) - widest - 1));
+  const y0 = Math.max(0, Math.floor(Math.min(...spine.map((p) => p.y)) - widest - 1));
+  const w = Math.min(width, Math.ceil(Math.max(...spine.map((p) => p.x)) + widest + 1)) - x0;
+  const h = Math.min(height, Math.ceil(Math.max(...spine.map((p) => p.y)) + widest + 1)) - y0;
   if (w <= 0 || h <= 0) return null;
   const cover = new Float32Array(w * h);
   for (const p of spine) {
-    for (let y = Math.max(0, Math.floor(p.y - y0 - reach - 1)); y < Math.min(h, p.y - y0 + reach + 1); y += 1) {
-      for (let x = Math.max(0, Math.floor(p.x - x0 - reach - 1)); x < Math.min(w, p.x - x0 + reach + 1); x += 1) {
-        const strength = Math.min(1, reach + 0.5 - Math.hypot(x0 + x + 0.5 - p.x, y0 + y + 0.5 - p.y));
+    for (let y = Math.max(0, Math.floor(p.y - y0 - p.reach - 1)); y < Math.min(h, p.y - y0 + p.reach + 1); y += 1) {
+      for (let x = Math.max(0, Math.floor(p.x - x0 - p.reach - 1)); x < Math.min(w, p.x - x0 + p.reach + 1); x += 1) {
+        const strength = Math.min(1, p.reach + 0.5 - Math.hypot(x0 + x + 0.5 - p.x, y0 + y + 0.5 - p.y));
         if (strength > cover[y * w + x]!) cover[y * w + x] = strength;
       }
     }
   }
   return { rect: { x: x0, y: y0, w, h }, cover };
+
+  /**
+   * Whether what lies beside the line differs from what lies outside the ring all along the way: then the line is the
+   * shine on a rail or the seam of a strap, and the stroke was meant for the whole of it.
+   */
+  function isPartOfMore(): boolean {
+    // Still off the surroundings' tone as far as a line may reach.
+    if (Math.max(off[left - 1 + wide]!, off[right + 1 + wide]!) > Math.max(tone, MORE)) return true;
+    for (let u = -half * 2; u <= half * 2; u += 1) {
+      if (u >= left - SOFT_EDGE * 2 && u <= right + SOFT_EDGE * 2) continue;
+      for (let c = 0; c < 3; c += 1) {
+        const values: number[] = [];
+        for (let row = first; row <= last; row += 1) {
+          const t = at[row]! + u;
+          if (Math.abs(t - reach) > half) continue;
+          const a = px[(row * across + 2) * 3 + c]!;
+          const b = px[(row * across + across - 3) * 3 + c]!;
+          const value = px[(row * across + t) * 3 + c]!;
+          // Between the two sides' tones, or beyond them by how much.
+          const beyond = value > Math.max(a, b) ? value - Math.max(a, b) : value < Math.min(a, b) ? value - Math.min(a, b) : 0;
+          if (!Number.isNaN(value) && !Number.isNaN(a + b)) values.push(beyond);
+        }
+        if (values.length > (last - first) * 0.5 && Math.abs(middleOf(values)) > MORE) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Dust that the ring passed over beside the line. Only on calm ground: dots and freckles are many, dust is not. */
+  function specksBeside(from: number, to: number): (Point & { reach: number })[] {
+    const found: (Point & { reach: number })[] = [];
+    // The windows overlap by half, so whatever is small lies whole in one of them.
+    for (let start = from; start <= to; start += Math.ceil(half / 2)) {
+      const end = Math.min(to, start + half - 1);
+      const levels: number[][] = [[], [], []];
+      const each = (visit: (index: number, row: number, t: number) => void) => {
+        for (let row = start; row <= end; row += 1) for (let t = reach - half; t <= reach + half; t += 1) {
+          const index = row * across + t;
+          if (t >= at[row]! + left - SOFT_EDGE - WIDER && t <= at[row]! + right + SOFT_EDGE + WIDER) continue;
+          if (!Number.isNaN(px[index * 3]!)) visit(index, row, t);
+        }
+      };
+      each((index) => levels.forEach((level, c) => level.push(px[index * 3 + c]!)));
+      if (levels[0]!.length < across) continue;
+      const ground = levels.map(middleOf);
+      const spread = Math.max(...levels.map((level, c) => middleOf(level.map((value) => Math.abs(value - ground[c]!)))));
+      if (spread > CALM) continue;
+      const odd = Math.max(16, spread * 6);
+      const specks: (Point & { reach: number })[] = [];
+      let runsOut = false;
+      each((index, row, t) => {
+        if (ground.every((level, c) => Math.abs(px[index * 3 + c]! - level) <= odd)) return;
+        // Dust lies inside the ring; a letter or an edge goes on past its rim or along the way.
+        if (Math.abs(t - reach) >= half - 1 || (row === start && start > from) || (row === end && end < to)) runsOut = true;
+        specks.push({ ...placeAt(row, t - reach), reach: SOFT_EDGE + 1 });
+      });
+      if (!runsOut && specks.length < levels[0]!.length * MOST_SPECKS) found.push(...specks);
+    }
+    return found;
+  }
 }

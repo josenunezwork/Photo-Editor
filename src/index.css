@@ -916,9 +916,9 @@
 	   * The canvas takes keyboard focus from "Skip to canvas" and from Esc in Ask's empty box. Its own outline sits under
 	   * the WebGL canvas and overlays, so the ring is a non-interactive layer above them. It takes the canvas text tone,
 	   * because the light theme's dark ink vanishes on the dark surround; the inner line shows it over a pale photo.
-	   * One hairline: any shortcut pressed on the canvas shows it, and a heavier frame reads as a selection or an error.
+	   * One hairline: a heavier frame reads as a selection or an error.
 	   */
-	  #canvas-workspace:focus-visible::after {
+	  html:not([data-mo-quiet]) #canvas-workspace:focus-visible::after {
 	    position: absolute;
 	    z-index: var(--z-cover);
 	    inset: 0;
@@ -1406,6 +1406,20 @@
 @media not (forced-colors: active) {
   html:not([data-mo-keys]) :is([role^='menuitem'], [role='option'])[data-highlighted]:focus-visible {
     outline-color: transparent;
+  }
+}
+
+/* The focus is where the pointer put it, and no key has moved or used it since: no ring (`data-mo-quiet`, motionInput.ts). */
+@media not (forced-colors: active) {
+  html[data-mo-quiet] :focus-visible {
+    --focus-ring-outer: transparent !important;
+    outline-color: transparent !important;
+  }
+
+  html[data-mo-quiet] :focus-visible,
+  html[data-mo-quiet] .group:focus-visible * {
+    --tw-ring-color: transparent !important;
+    --tw-ring-offset-color: transparent !important;
   }
 }
 

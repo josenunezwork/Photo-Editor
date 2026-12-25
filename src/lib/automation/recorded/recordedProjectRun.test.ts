@@ -13,9 +13,10 @@ import { recordedFontMissingSentenceV1, RECORDED_HOLD_REASON_COPY } from './reco
 import { boxPainter } from './recordedDocumentRender.test';
 import { placeAnchoredV1 } from './recordedGeneralize';
 import { recordedOnWholePhotoV1, recordedTextOnPartStepIdsV1 } from './recordedWholePhoto';
-import { reproduceRecordedProjectOutputV1, runRecordedProjectBatchV1, type RecordedProjectRunRowV1, type RecordedProjectPhotoReaderV1 } from './recordedProjectRun';
+import { reproduceRecordedProjectOutputV1, runRecordedProjectBatchV1, type RecordedProjectRasterV1, type RecordedProjectRunRowV1, type RecordedProjectPhotoReaderV1 } from './recordedProjectRun';
 import type { RecordedConstraintV1 } from './recordedAutomationTypes';
-import type { RecordedTextPainterV1 } from './recordedDocumentRender';
+import type { RecordedEffectPainterV1, RecordedTextPainterV1 } from './recordedDocumentRender';
+import { recordedRunRefusalV1 } from './recordedRunRefusal';
 
 /** Light grey backdrop and a product square; `noise` makes a photo with no product to find. */
 function shot(size: number, tint: number, noise = false): RecordedRoleSampleV1 {
@@ -236,6 +237,25 @@ describe('runRecordedProjectBatchV1 with text steps (rec-textrun)', () => {
     const tryOn = await recordedReplayDraftPhotoV1(auto, { photoId: 'a', name: 'a', pixels: textPhotos.a! }, { textPainter });
     expect(visits[0]!.row.holds).toEqual([]);
     expect(Array.from(visits[0]!.raster!.data)).toEqual(Array.from(tryOn.after!.data));
+  });
+
+  it('draws a Look at its turn among the adjustments and under the text, and holds the photo when it cannot', async () => {
+    const look = { id: 'l', say: 'Apply Vintage', from: { historyIndex: 1, producer: 'operator-apply-look' }, kind: 'document',
+      literal: { type: 'apply-look-preset', presetId: 'vintage' }, binding: { kind: 'literal' }, status: 'decided' } as RecordedStepV1;
+    const invert = async (source: RecordedProjectRasterV1) => ({ ...source, data: source.data.map((value, index) => (index % 4 === 3 ? value : 255 - value)) });
+    const run = async (steps: readonly RecordedStepV1[], effectPainter: RecordedEffectPainterV1) => {
+      let out = null as Readonly<{ row: RecordedProjectRunRowV1; raster: RecordedProjectRasterV1 | null }> | null;
+      await runRecordedProjectBatchV1(automation(steps), ['a'], readText, (row, raster) => { out = { row, raster }; }, undefined, { textPainter: boxPainter(), effectPainter });
+      return out!;
+    };
+    const [brightened, under, over, withText] = [await run([brighten], invert), await run([look, brighten], invert), await run([brighten, look], invert), await run([caption, brighten, look], invert)];
+    expect(over.raster!.data).toEqual((await invert(brightened.raster!)).data);
+    expect(under.raster!.data).not.toEqual(over.raster!.data);
+    expect(withText.raster!.data).toEqual((await run([brighten, look, caption], invert)).raster!.data);
+    expect(await run([brighten, look], async () => null)).toEqual({ row: { photoId: 'a', holds: [{ stepId: 'l', reason: 'needs-the-app' }], output: null }, raster: null });
+    expect(recordedRunRefusalV1(automation([brighten, look, caption]))).toBeNull();
+    const resize = { ...look, id: 'r', say: 'Resize the canvas', from: { historyIndex: 2, producer: 'operator-resize-canvas' }, literal: { type: 'resize-canvas', width: 10, height: 10, anchor: 'center' } } as RecordedStepV1;
+    expect(recordedRunRefusalV1(automation([look, resize]))?.sentence).toBe('“Resize the canvas” changes the canvas size, which needs the editor.');
   });
 
   it('still holds a document kind the renderer refuses as needs-the-app', async () => {

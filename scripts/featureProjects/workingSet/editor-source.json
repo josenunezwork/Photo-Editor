@@ -6,6 +6,7 @@
     "package.json",
     "postcss.config.js",
     "public/_headers",
+    "public/apple-touch-icon.png",
     "public/icon-192.png",
     "public/icon-512.png",
     "public/icon-maskable-512.png",

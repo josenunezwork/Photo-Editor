@@ -15,6 +15,8 @@ export const MATCH_COLOR_COPY = {
   turnOffCompare: 'Turn Off Compare',
   changed: 'The photo or reference changed. Open Match Color again.',
   needsReference: 'Open another photo or add a photo layer',
+  needsPhotoBelow: 'No photo layer below to match color from.',
+  already: (reference: string) => `Already matched to ${reference}.`,
   keepNeedsReference: 'Choose a reference to preview.',
   keepZeroStrength: 'Strength is 0%, so there is nothing to keep.',
   keep: 'Keep',

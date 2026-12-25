@@ -1,3 +1,4 @@
+import type { RecordedRunBlockerV1 } from '@/lib/automation/recorded/recordedRunRefusal';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { PROJECT_RUN_AUTOMATION_MENU_COPY } from '@/ui/projects/recorded-lazy/projectRunAutomationMenuCopy';
 
@@ -16,7 +17,6 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   openInEditor: 'Open in Editor',
   /** Why a chosen automation can't run on a whole project, known from its steps before any photo is read. */
   refused: Object.freeze({
-    'adds-text': 'Adds text, which needs the editor.',
     'resizes-canvas': 'Changes the canvas size, which needs the editor.',
     'needs-the-editor': 'Has a step that needs the editor.',
     'cannot-repeat': "Has a step that can't repeat on other photos.",
@@ -144,7 +144,7 @@ export interface ProjectRunAutomationRouteV1 {
   readonly automationId: string;
 }
 
-export type ProjectRunAutomationBlockerV1 = 'adds-text' | 'resizes-canvas' | 'needs-the-editor' | 'cannot-repeat' | 'nothing-to-do';
+export type ProjectRunAutomationBlockerV1 = RecordedRunBlockerV1;
 
 /** The quiet line for stored rows this version skips (kept in storage, never shown as choices). */
 export function projectRunAutomationUnreadableRowsCopy(count: number): string {

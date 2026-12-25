@@ -632,7 +632,8 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     press(canvas, anchors[0]);
     press(canvas, anchors[1]);
     key('Enter');
-    expect(activeLayerOf(useEditorStore.getState().document)?.vector?.shapes[0]?.stroke.enabled).toBe(true);
+    const { document: drawn, foregroundColor } = useEditorStore.getState();
+    expect(activeLayerOf(drawn)?.vector?.shapes[0]?.stroke).toMatchObject({ color: foregroundColor, enabled: true });
   });
 
   it.each(['first anchor', 'closing anchor'] as const)('drops the %s press when focus switches documents', (anchor) => {

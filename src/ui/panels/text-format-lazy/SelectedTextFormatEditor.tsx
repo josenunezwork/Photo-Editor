@@ -46,7 +46,7 @@ function TextFormatGlyph({ field, value }: { readonly field: TextFormatNumber; r
       </svg>
     </span>;
   }
-  // Size runs on a log curve so 6 to 400 px reads evenly; the glyph itself stays inside its 32-unit tile.
+  // Size runs on a log curve so 6 to 2000 px reads evenly; the glyph itself stays inside its 32-unit tile.
   const sizeT = Math.log(value / min) / Math.log(max / min);
   const style = field === 'fontSize' ? { fontSize: `${(8 + sizeT * 18).toFixed(1)}px` }
     : field === 'fontWeight' ? { fontSize: '22px', fontWeight: Math.round(Math.min(900, Math.max(100, value)) / 100) * 100 }

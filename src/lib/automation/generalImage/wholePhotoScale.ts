@@ -3,6 +3,7 @@ import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import {
   ensureFeatheredAreaMask,
   measureAreaMaskSupport,
+  requestPixelsBeside,
   type AreaEditProviderTarget,
   type AreaEditRect,
 } from './areaEdit';
@@ -269,11 +270,15 @@ export function planWholePhotoScale(
   const isGeminiFixedCanvas = provider === 'gemini' && (!hasMask || !isGeminiFullFrame);
   const sourcePixels = documentWidth * documentHeight;
 
-  const maxRequestPixels = candidateCount === 3
+  const attachedPixels = target?.attachedPixels ?? 0;
+  const maxAlonePixels = candidateCount === 3
     ? (hasMask ? MAX_MULTI_CANDIDATE_MASKED_WHOLE_PHOTO_REQUEST_PIXELS : MAX_MULTI_CANDIDATE_WHOLE_PHOTO_REQUEST_PIXELS)
     : (hasMask || sourcePixels > GENERAL_IMAGE_LIMITS.maxPixels
       ? MAX_SCALED_WHOLE_PHOTO_REQUEST_PIXELS
       : GENERAL_IMAGE_LIMITS.maxPixels);
+  // A task holds the photo twice, and its mask, beside the attached images (`validateGeneralImageTaskInput`).
+  const maxRequestPixels = attachedPixels > 0
+    ? Math.min(maxAlonePixels, requestPixelsBeside(attachedPixels, candidateCount === 3 ? (hasMask ? 5 : 4) : hasMask ? 3 : 2)) : maxAlonePixels;
 
   let chosen: Readonly<{ width: number; height: number }>;
   if (isGeminiFixedCanvas) {
@@ -330,9 +335,11 @@ export function planWholePhotoScale(
 export function askCaptureProviderTarget(
   worker: Readonly<{ imageService: (AreaEditProviderTarget & { readonly provider: string }) | null; layerProgram?: true }> | null,
   allowImageServices: boolean,
+  attachedPixels = 0,
 ): AreaEditProviderTarget {
-  if (allowImageServices && worker?.imageService && worker.layerProgram !== true) return { ...worker.imageService, candidateCount: 1 };
-  return worker ? { provider: 'python', candidateCount: 1 } : { candidateCount: 1 };
+  const beside = attachedPixels > 0 ? { attachedPixels } : {};
+  if (allowImageServices && worker?.imageService && worker.layerProgram !== true) return { ...worker.imageService, candidateCount: 1, ...beside };
+  return worker ? { provider: 'python', candidateCount: 1, ...beside } : { candidateCount: 1, ...beside };
 }
 
 // ── 3. Linear-light downsampling ────────────────────────────────────────

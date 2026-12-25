@@ -61,8 +61,9 @@ export interface AskComposerProps {
   readonly areaControls?: ReactNode;
   readonly areaTools?: ReactNode;
   /**
-   * The photo is being re-read after a change (for example Undo). A send pressed in that brief window is held and
-   * goes out once sending is available again, as long as the words are unchanged and the wait stays short.
+   * The photo is being re-read after a change (for example Undo), or the request before this one still runs. A send
+   * pressed in that brief window is held and goes out once sending is available again, as long as the words are
+   * unchanged and the wait stays short.
    */
   readonly holdSendWhileReloading?: boolean;
   /**

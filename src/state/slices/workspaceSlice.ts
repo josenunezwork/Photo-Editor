@@ -1,4 +1,4 @@
-import { effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
+import { DEFAULT_EFFECT_COMPARISON_SPLIT, effectComparisonSplitOnScreen, effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { applyAppearance, loadAppearance, resolveThemeMode, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/platform/appearance';
 import { applyExperienceMode, loadExperienceMode, saveExperienceMode, toggleExperienceMode as nextExperienceMode, type ExperienceMode } from '@/lib/shell/experienceMode';
@@ -12,7 +12,7 @@ import { startingTextFontSize } from '@/model/Layer';
 import { normalizeHexColor, hexToRgba, lumaSrgb } from '@/lib/color/color';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
-import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { CanvasSize, ToolId, ToolOptionsState, Viewport } from '@/model/EditorValueTypes';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR } from '@/state/editorStateHelpers';
 
@@ -20,6 +20,8 @@ type SetState<State> = (partial: Partial<WorkspaceSliceState> | ((state: State) 
 
 export interface WorkspaceSliceState {
   document: Document | null;
+  viewport?: Viewport;
+  canvasSize?: CanvasSize;
   selectedEffectId: string | null;
   activeTool: ToolId;
   appearance: AppearanceState;
@@ -318,6 +320,10 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     return savedPaletteReceipt(before, next);
   }
 
+  /** Before and After opens with its divider in the middle of what is on screen, wherever it stood the last time. */
+  const comparisonTurned = ({ canvasSize, document, viewport }: WorkspaceSliceState, compareEffectsEnabled: boolean) => ({ compareEffectsEnabled,
+    compareEffectsSplit: compareEffectsEnabled && viewport && canvasSize ? effectComparisonSplitOnScreen(document, viewport, canvasSize) : DEFAULT_EFFECT_COMPARISON_SPLIT });
+
   const slice: WorkspaceSlice = {
     cloneSource: null,
     setCloneSource: (cloneSource) => set({ cloneSource }),
@@ -400,8 +406,8 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     togglePanels: () => set((state) => { const showPanels = !state.showPanels; return panelLayoutChange(state, { showPanels }); }), togglePerfHud: () => set((state) => ({ showPerfHud: !state.showPerfHud })), toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })), setZenMode: (zenMode) => set({ zenMode }),
     setHubOpen: (hubOpen) => { assertWorkspaceMutationAllowed(); set((state) => !hubOpen && state.document === null ? {} : { hubOpen }); },
     leaveHubForAsk: () => { assertWorkspaceMutationAllowed(); set({ hubOpen: false }); },
-    setCompareEffectsEnabled: (compareEffectsEnabled) => { assertWorkspaceMutationAllowed(); set((state) => compareEffectsEnabled === state.compareEffectsEnabled || (compareEffectsEnabled && !effectComparisonSummary(state.document).available) ? {} : { compareEffectsEnabled }); },
-    toggleCompareEffects: () => { assertWorkspaceMutationAllowed(); set((state) => state.compareEffectsEnabled ? { compareEffectsEnabled: false } : effectComparisonSummary(state.document).available ? { compareEffectsEnabled: true } : {}); },
+    setCompareEffectsEnabled: (compareEffectsEnabled) => { assertWorkspaceMutationAllowed(); set((state) => compareEffectsEnabled === state.compareEffectsEnabled || (compareEffectsEnabled && !effectComparisonSummary(state.document).available) ? {} : comparisonTurned(state, compareEffectsEnabled)); },
+    toggleCompareEffects: () => { assertWorkspaceMutationAllowed(); set((state) => state.compareEffectsEnabled ? comparisonTurned(state, false) : effectComparisonSummary(state.document).available ? comparisonTurned(state, true) : {}); },
     setCompareEffectsSplit: (split) => { assertWorkspaceMutationAllowed(); set((state) => { if (!state.compareEffectsEnabled || !effectComparisonSummary(state.document).available) return {}; const compareEffectsSplit = normalizeEffectComparisonSplit(split); return compareEffectsSplit === state.compareEffectsSplit ? {} : { compareEffectsSplit }; }); },
     setCompareEffectsPeek: (compareEffectsPeek) => { assertWorkspaceMutationAllowed(); set((state) => compareEffectsPeek === state.compareEffectsPeek || (compareEffectsPeek && !effectComparisonSummary(state.document).available) ? {} : { compareEffectsPeek }); },
     setEffectSoloTarget: (target) => { assertWorkspaceMutationAllowed(); set((state) => { if (!target) return state.effectSoloTarget === null ? {} : { effectSoloTarget: null }; if (state.effectSoloTarget?.documentId === target.documentId && state.effectSoloTarget.layerId === target.layerId && state.effectSoloTarget.nodeId === target.nodeId) return {}; return state.document && state.selectedEffectId === target.nodeId && effectSoloTargetAvailable(state.document, target) ? { effectSoloTarget: target } : {}; }); },

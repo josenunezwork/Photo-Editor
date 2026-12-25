@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as encoding from '@/lib/export/exportFormats';
 import { runControlledProjectExport } from '@/lib/library/batchExport';
 import { PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
-import { planConfiguredBatchExportNames } from '@/lib/library/batchExportNamePlanner';
+import { planConfiguredBatchExportNames, type BatchExportResume } from '@/lib/library/batchExportNamePlanner';
 import {
   DEFAULT_BATCH_EXPORT_SETTINGS,
   resolveBatchExportLongEdgePx,
@@ -17,6 +17,7 @@ import { runConfiguredBatchExport, type ConfiguredBatchExportInput } from './bat
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import * as conversion from './convertBatchExportFile';
 import { mergePresetOutcomes, presetFolderNames, runPresetSequence, type PresetExportRun } from './exportPresetBatch';
+import { resumedSecondEdge, twoSizePresets } from './twoSizeExport';
 
 /** Three synthetic photos; no photo data is read. */
 const photos: LibraryDocumentRef[] = Array.from({ length: 3 }, (_, index) => ({
@@ -490,4 +491,12 @@ describe('preset sequencing', () => {
       },
     });
   });
+});
+
+it('finishes a two-size export in both of its sizes', () => {
+  const presets = twoSizePresets({ ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'full' }, 1200);
+  expect(presets.map(({ name, settings }) => [name, settings.longEdgePreset, settings.customLongEdgePx])).toEqual([
+    ['Full size', 'full', DEFAULT_BATCH_EXPORT_SETTINGS.customLongEdgePx], ['1200 px', 'custom', 1200]]);
+  expect(resumedSecondEdge({ presets } as unknown as BatchExportResume)).toBe(1200);
+  expect(resumedSecondEdge({ presets: [{ id: 'web' }, { id: 'print' }] } as unknown as BatchExportResume)).toBeNull();
 });

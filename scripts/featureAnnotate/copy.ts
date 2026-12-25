@@ -1,6 +1,8 @@
+import { APP_NAME } from '@/lib/brand';
+
 export const COPY = {
   details: 'Details · Help and Pixel Corrections', view: 'Photo view', review: 'Facts and draft',
-  title: 'Feature Annotation', brand: 'GIMPshop Web · Private Designer Proof',
+  title: 'Feature Annotation', brand: `${APP_NAME} · Private Designer Proof`,
   intro: 'Mark two visible details on each photo. Confirm the literal facts, then return the finished draft to the operator.',
   private: 'Offline and private. No uploads or autosave. Save Draft downloads unfinished work; Load Draft restores it after a reload.',
   boundary: 'The dashed frame is the original photo boundary. White outside it is preview padding. Marks use original pixels.',

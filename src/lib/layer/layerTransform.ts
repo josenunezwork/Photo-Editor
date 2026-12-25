@@ -812,7 +812,7 @@ export function layerMoveCarriesLock(document: Pick<Document, 'layers'>, layer: 
   return document.layers.some((other) => other.locked && layerIsInside(document, other, layer.id));
 }
 
-function layerIsInside(document: Pick<Document, 'layers'>, layer: Pick<Layer, 'id' | 'parentId'>, groupId: string): boolean {
+export function layerIsInside(document: Pick<Document, 'layers'>, layer: Pick<Layer, 'id' | 'parentId'>, groupId: string): boolean {
   const visited = new Set<string>([layer.id]);
   let parentId = layer.parentId;
   while (parentId && !visited.has(parentId)) {
