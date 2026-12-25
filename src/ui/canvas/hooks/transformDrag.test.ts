@@ -49,8 +49,14 @@ describe('moving with Free Transform', () => {
     const { x, y, w, h } = layerContentBounds(words);
     const frame = { layerId: 'words', before: { ...photo, layers: [...photo.layers, words] }, startCorners: box(x - 6, y - 9, w + 14, h + 20) };
     expect(step(frame, [302 - x - w, 0]).corners[0]).toEqual({ x: 300 - w - 6, y: y - 9 });
-    const sized = step({ ...frame, mode: 'edge', handleIndex: 1 }, [298 - x - w, 0]).corners;
-    expect(sized[0].x + (sized[1].x - sized[0].x) * (w + 6) / (w + 14)).toBeCloseTo(300);
+    // Sized too, however far short of the frame's side the words end.
+    for (const wide of [w + 14, 3 * w]) {
+      const ends = (at: TransformCorners) => at[0].x + (at[1].x - at[0].x) * (w + 6) / wide;
+      const pulled = { ...frame, startCorners: box(x - 6, y - 9, wide, h + 20), mode: 'edge', handleIndex: 1 } as const;
+      const to = wide * (304 - x) / (w + 6) - wide;
+      expect(ends(step(pulled, [to, 0], {}, false).corners)).toBeCloseTo(298);
+      expect(ends(step(pulled, [to, 0]).corners)).toBeCloseTo(300);
+    }
   });
 
   it('keeps to one axis with Shift, and to whole pixels', () => {
