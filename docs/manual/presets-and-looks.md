@@ -18,7 +18,7 @@ The Adjust panel is one of the four panels available in both Essentials and Pro.
 | **Look presets** | Editable adjustment/filter nodes appended to the layer's effect stack | 24 | A selected raster or adjustment layer |
 | **Auto corrections** | One configured **Levels** or **Channel Mixer** node, derived from the layer's histogram | 4 commands | A selected raster layer with visible pixels |
 | **Layer Styles (FX) presets** | Editable layer styles appended to the layer's style list | 11 | A selected raster layer |
-| **Type Style presets** | Typography values written onto a text layer, or into the Text tool's options | 12 | A selected editable text layer (Adjust) / the Text tool (options bar) |
+| **Type Style presets** | Typography values written onto a text layer, or into the Text tool's options | 6 | A selected editable text layer (Adjust) / the Text tool (options bar) |
 
 Three of the four are purely non-destructive: they add nodes or styles that render on the GPU
 and can be re-ordered, faded, disabled, or deleted afterwards. Type Style presets are the
@@ -37,7 +37,7 @@ preset.
 | Adjust → **Layer Styles** → the preset row | The FX preset chips, their search box, and **+ Save styles** |
 | Adjust → **Type styles** (text layers only, collapsed by default) | The Type Style chips, their search box, and **+ Save Type** |
 | **Image** menu, top four items | **Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |
-| Tool Options bar, Text tool, first control in that group | The **Style** menu: the same pictures, for the text being typed, the selected text layer or the next text |
+| Tool Options bar, Text tool, first control in that group | The **Type style preset** dropdown, which sets the tool's defaults rather than a layer |
 | Search Commands (`Cmd/Ctrl+K`) | Every look, FX, and Type Style preset as a runnable command, plus the four Auto commands |
 | Canvas next-steps strip (**Essentials only**) | On a raster layer, **Auto Contrast** and the **Vivid** look appear as suggestions. The bar is hidden entirely in the Pro workspace, so this route does not exist there |
 
@@ -283,21 +283,40 @@ shows the whole style stack and names how many styles that is.
 ## Type Style presets
 
 A Type Style is a typography bundle: font family, size, weight/bold, italic, alignment, line
-height, letter spacing, and color. Twelve are ready-made; they are listed, with how they fit themselves to the
-photo, under [Type Styles](text-and-vector.md#type-styles).
+height, letter spacing, and color. There are six built-ins.
 
-Each is a picture of your own words in that style on your own photo. Rest on it to see it on the photo itself.
+| Style | Font | Size | Weight | Align | Line | Track | Color |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Hero** | Sans (Inter) | 72 px | Bold | Left | 1.08 | -1 | `#FFFFFF` |
+| **Poster** | Display | 96 px | Bold | Center | 0.95 | 0 | `#F8FAFC` |
+| **Editorial** | Serif | 56 px | Italic | Left | 1.18 | 0.2 | `#F4EFE7` |
+| **Caption** | Sans (Inter) | 24 px | Regular | Left | 1.35 | 0 | `#D6D6DF` |
+| **Annotation** | Sans (Inter) | 32 px | Bold | Left | 1.2 | 0.5 | `#FFD166` |
+| **Mono Label** | Mono | 20 px | Bold | Left | 1.25 | 1 | `#B9F6FF` |
 
-**Adjust → Type styles** restyles the **selected text layer**. It is collapsed by default, and its summary shows
-the total number of Type Styles. Clicking a picture is one History step, such as `Apply Hero text style`.
+Each one is a tile of letters set in that style. Rest on it to see it on the selected text layer.
 
-**Style** in the Text tool's options bar does the same for the text being typed or the selected text layer. With
-neither, it sets the style and foreground color of the next text you create.
+### Two different places, two different meanings
+
+This distinction matters and is easy to trip over.
+
+**Adjust → Type styles** restyles the **selected text layer**. It appears only when a text
+layer is selected, is collapsed by default, and its summary shows the total number of Type Styles
+available (`6 styles`). Clicking a chip rewrites that layer's typography, re-renders its pixels,
+and creates one history command named `Apply Hero text style`.
+
+**Tool Options bar → Type style preset** (Text tool active) sets the **tool's** defaults for the
+*next* text you create, and also sets the foreground color to the preset's color. It does not
+touch any existing layer. The dropdown is grouped: **Current** (a single entry labeled
+`None`, always listed, and selected whenever your settings match no preset), **Built-in**,
+and — if you have saved any — **Custom**. Selecting the `None` entry does nothing; it is the
+"you have edited these by hand" state.
 
 ### Value clamping
 
 Applied values are clamped to the text model's ranges: font size 6–400 px, letter spacing
--20 to 80, line height 0.5–3, font weight 1–1000, font stretch 50–200. A hand-edited custom preset that is not will be clamped, silently, at
+-20 to 80, line height 0.5–3, font weight 1–1000, font stretch 50–200. All six built-ins are
+well inside those bounds; a hand-edited custom preset that is not will be clamped, silently, at
 apply time.
 
 ### Searching
