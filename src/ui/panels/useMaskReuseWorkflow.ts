@@ -20,6 +20,7 @@ export interface MaskReuseReview {
   readonly sourceName: string;
   readonly sourcePath: string;
   readonly sourceEnabled: boolean;
+  readonly replacesSelection: boolean;
   readonly message: string | null;
 }
 interface Owner {
@@ -218,7 +219,8 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
     if (!owner) return;
     const visit: Visit = {
       review: { visit: {}, phase: 'source', documentName: state.document.name, sourceId: source.id,
-        sourceName: source.name, sourcePath: sourcePath(state.document, source), sourceEnabled: source.maskEnabled, message: null },
+        sourceName: source.name, sourcePath: sourcePath(state.document, source), sourceEnabled: source.maskEnabled,
+        replacesSelection: Boolean(state.document.selection), message: null },
       owner, departed: false, selectionAbort: new AbortController(), dispatch: null, content: null, opener: new WeakRef(opener),
       drain: () => undefined, dispose: () => undefined,
     };
