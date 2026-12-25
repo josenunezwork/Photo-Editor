@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 
 import { requireDriveUrl, startDevServer } from '../drive/lib';
 import { planCut, type TakeFrames } from './cut';
-import { filmIntro, makeIntro } from './intro';
+import { filmIntro, makeIntro, stillIntro } from './intro';
 import { drawReel, type Reel } from './reel';
 import { Stage } from './stage';
 import { CLIPS, STILLS, TAKES } from './takes';
@@ -110,8 +110,11 @@ async function cutClip(name: string, clip: Clip, { out, media }: Folders, only?:
 async function makeOpening({ out, media }: Folders): Promise<string> {
   const svg = join(media, `${INTRO}.svg`);
   await makeIntro(out, svg);
+  const picture = join(out, INTRO, 'still.png');
+  await stillIntro(svg, picture);
+  ffmpeg(['-i', picture, '-c:v', 'libwebp', '-q:v', '92', join(media, `${INTRO}-still.webp`)]);
   await filmIntro(out, svg);
-  return `${svg}, ${((await stat(svg)).size / 1024).toFixed(0)} kB`;
+  return `${svg}, ${((await stat(svg)).size / 1024).toFixed(0)} kB, and its still`;
 }
 
 /** Does one part, prints one line about it, and says whether it went well. */
@@ -126,13 +129,18 @@ async function part(name: string, work: () => Promise<string>, whole: boolean): 
   }
 }
 
-/** Everything. What the video and the README's first clip show is filmed first, so a run that is broken off gives those. */
+/** Everything README.md shows. Its video and its first clip come first, so a run that is broken off gives those. */
 async function filmAll(url: string, folders: Folders): Promise<string[]> {
   const failed: string[] = [];
   const run = async (name: string, work: () => Promise<string>): Promise<void> => { if (!(await part(name, work, false))) failed.push(name); };
-  const wanted = ['showcase', 'hero', ...Object.keys(CLIPS)].flatMap((name) => CLIPS[name]!.segments.map((segment) => segment.take));
+  const readme = await readFile(join(ROOT, 'README.md'), 'utf8');
+  const shown = new Set<string>();
+  for (const name of new Set(['showcase', 'hero', ...Object.keys(CLIPS)])) {
+    if (readme.includes(CLIPS[name]!.file)) shown.add(name);
+    else console.log(`clip ${name}: left out, because README.md does not show ${CLIPS[name]!.file}`);
+  }
   const again: string[] = [];
-  for (const name of new Set([...wanted, ...Object.keys(TAKES)])) {
+  for (const name of new Set([...shown].flatMap((clip) => CLIPS[clip]!.segments.map((segment) => segment.take)))) {
     const take = TAKES[name];
     if (take?.off !== undefined) console.log(`${name}: left out, because ${take.off}`);
     else if (take && !(await part(name, () => recordTake(name, take, url, folders, false), false))) again.push(name);
@@ -140,9 +148,11 @@ async function filmAll(url: string, folders: Folders): Promise<string[]> {
   // A busy machine can make a page come too late. What fails twice is broken.
   for (const name of again) await run(name, () => recordTake(name, TAKES[name]!, url, folders, false));
   for (const [name, still] of Object.entries(STILLS)) await run(`still ${name}`, () => takeStill(name, still, url, folders));
+  // The picture other sites show beside a link has the editor's still in it.
+  if (folders.media === join(ROOT, 'docs/readme')) await run('link picture', async () => { await import('../render-og-image'); return join(ROOT, 'public/og-image.jpg'); });
   await run(INTRO, () => makeOpening(folders));
-  for (const [name, clip] of Object.entries(CLIPS)) {
-    const missing = [] as string[];
+  for (const name of shown) {
+    const clip = CLIPS[name]!, missing = [] as string[];
     for (const take of new Set(clip.segments.map((segment) => segment.take))) if (!(await isThere(join(framesOf(folders.out, take), 'frames.json')))) missing.push(take);
     if (missing.length > 0) console.log(`clip ${name}: left out, because these takes are not filmed: ${missing.join(', ')}`);
     else await run(`clip ${name}`, () => cutClip(name, clip, folders));

@@ -217,11 +217,11 @@ export const stills: Record<string, Still> = {
       await putBehind(s, await s.photo(0.15, 0.26), await s.photo(0.62, 0.42));
       await s.click(s.role('button', 'Collapse group'), 0);
       await s.click(s.anchor('layers-panel').getByText('Dusk', { exact: true }).first(), 0);
-      // The whole curve in view: the Layers panel has room to spare.
+      // The whole curve in view, from its channels down to its points: the Layers panel has room to spare.
       const divider = await s.point(s.page.getByRole('separator', { name: /^Resize panel groups/ }));
       await s.drag([divider, { x: divider.x, y: divider.y - 22 }], 300);
       await s.hover({ x: divider.x, y: 620 }, 0);
-      await scrollPanel(s, 14);
+      await scrollPanel(s, 5);
       await s.page.getByText('Hints are off').waitFor({ state: 'hidden' });
       await s.idle();
       await s.tidy();

@@ -2,10 +2,13 @@
 import type { Locator } from '@playwright/test';
 
 import type { Stage } from '../stage';
-import { openTile, PRODUCTS } from './hand';
+import { openTile } from './hand';
 import type { Clip, Still, Take } from './types';
 
-const title = (photo: string): string => photo.slice(4).replace(/^./, (letter) => letter.toUpperCase());
+const ARRIVALS = [
+  ['cat-sneaker', 'Sneaker'], ['cat-lamp', 'Lamp'], ['cat-mug', 'Mug'], ['cat-basket', 'Basket'],
+  ['cat-candle', 'Candle'], ['cat-cushion', 'Cushion'], ['cat-bowl', 'Bowl'], ['cat-vase', 'Vase'],
+] as const;
 
 /** A click on something that must already be there: a wrong step fails in seconds instead of a minute. */
 async function press(s: Stage, target: Locator, ms: number): Promise<void> {
@@ -34,7 +37,7 @@ export const takes: Record<string, Take> = {
       // The drive library answers the system folder picker as if it were closed. Without a picker, as in Safari and
       // Firefox, the app exports a zip, and that is what this take shows.
       await s.page.evaluate(() => { Reflect.deleteProperty(window, 'showDirectoryPicker'); });
-      await s.photoProject({ name: 'Spring collection', photos: PRODUCTS.map((photo) => [photo, title(photo)] as const) });
+      await s.photoProject({ name: 'New arrivals', photos: ARRIVALS });
       await s.idle();
       await press(s, s.role('button', 'Not Now'), 0);
       await s.pause(600);

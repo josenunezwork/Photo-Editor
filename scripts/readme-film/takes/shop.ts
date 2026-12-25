@@ -1,13 +1,7 @@
 // Make Shop-Ready: a project of eight product photos, and one photo in the editor.
 import type { Stage } from '../stage';
-import { menu } from './hand';
+import { menu, SPRING } from './hand';
 import type { Clip, Still, Take } from './types';
-
-/** Products on plain grounds, in an order that keeps like colours and shapes apart. */
-const SHELF = [
-  ['navy-backpack', 'Navy backpack'], ['cat-vase', 'Ribbed vase'], ['coral-shoe', 'Coral runner'], ['clay-mug', 'Clay mug'],
-  ['cat-sneaker', 'White sneaker'], ['cat-mug', 'Speckled mug'], ['cream-headphones', 'Cream headphones'], ['ribbed-vase', 'Bottle vase'],
-] as const;
 
 const tile = (s: Stage, title: string) => s.page.getByRole('gridcell').filter({ hasText: title }).locator('img').first();
 
@@ -17,7 +11,7 @@ export const takes: Record<string, Take> = {
     scheme: 'dark',
     models: true,
     prepare: async (s) => {
-      await s.photoProject({ name: 'Spring collection', photos: SHELF });
+      await s.photoProject({ name: 'Spring collection', photos: SPRING });
       await s.click(s.role('button', 'Not Now'), 0);
       await s.click(s.role('button', 'View'), 0);
       await s.click(s.role('button', 'Large'), 0);
@@ -54,13 +48,13 @@ export const takes: Record<string, Take> = {
       await s.mark('done');
       await s.pause(500);
       // The made photos are square, so their rows are taller: a short scroll, to where the first row stands close under the bar, shows all eight.
-      const [row, bar] = [await s.box(tile(s, SHELF[0][1])), await s.box(s.page.getByPlaceholder('Find a photo…'))];
+      const [row, bar] = [await s.box(tile(s, SPRING[0][1])), await s.box(s.page.getByPlaceholder('Find a photo…'))];
       const way = row.y - bar.y - bar.height - 16;
       for (let step = 0; step < 10; step += 1) { await s.page.mouse.wheel(0, way / 10); await s.pause(30); }
       await s.pause(500);
       await s.mark('grid');
       await s.pause(2600);
-      for (const [, title] of SHELF) await s.mark(title, await s.box(tile(s, title)));
+      for (const [, title] of SPRING) await s.mark(title, await s.box(tile(s, title)));
     },
   },
 

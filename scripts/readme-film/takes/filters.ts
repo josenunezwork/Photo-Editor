@@ -1,10 +1,8 @@
 // Every filter as a picture of the open photo; Glow is picked, turned up, and switched off and on again.
-import type { Locator } from '@playwright/test';
-
 import type { Stage } from '../stage';
 import type { Clip, Still, Take } from './types';
 
-const tile =(s: Stage, name: string) => s.page.locator('[data-filter-tile]').filter({ has: s.page.getByText(name, { exact: true }) });
+const tile = (s: Stage, name: string) => s.page.locator('[data-filter-tile]').filter({ has: s.page.getByText(name, { exact: true }) });
 
 /** The tiles have their pictures, the ones below the fold included. Smooth Skin has none where there is no face. */
 async function wallComplete(s: Stage): Promise<void> {
@@ -15,12 +13,10 @@ async function wallComplete(s: Stage): Promise<void> {
   await s.pause(450);
 }
 
-/** Turns the wheel until the tile stands well inside the window; nothing moves when it does already. */
-async function bring(s: Stage, target: Locator): Promise<void> {
-  for (let step = 0; step < 60; step += 1) {
-    const { y, height } = (await target.boundingBox())!;
-    if (y >= 150 && y + height <= 700) return;
-    await s.page.mouse.wheel(0, y < 150 ? -54 : 54);
+/** Rolls the wall down, or up again, in the small steps of a hand on a wheel. */
+async function roll(s: Stage, distance: 54 | -54): Promise<void> {
+  for (let step = 0; step < 8; step += 1) {
+    await s.page.mouse.wheel(0, distance);
     await s.pause(45);
   }
 }
@@ -48,13 +44,11 @@ export const takes: Record<string, Take> = {
       await s.hover({ x: 640, y: 420 }, 600);
       await s.pause(300);
       await s.mark('scroll');
-      for (let step = 0; step < 8; step += 1) {
-        await s.page.mouse.wheel(0, 54);
-        await s.pause(45);
-      }
+      await roll(s, 54);
       await s.pause(900);
       await s.mark('strong');
-      await bring(s, tile(s, 'Glow'));
+      await roll(s, -54);
+      await s.pause(350);
       await s.hover(tile(s, 'Light Leak'), 450);
       await s.pause(250);
       await s.hover(tile(s, 'Glow'), 500);

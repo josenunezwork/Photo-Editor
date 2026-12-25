@@ -1,8 +1,14 @@
 // Moves several takes share.
 import type { Stage } from '../stage';
 
-/** A project of real-looking products, one photo each. */
-export const PRODUCTS = ['cat-sneaker', 'cat-lamp', 'cat-mug', 'cat-basket', 'cat-candle', 'cat-cushion', 'cat-bowl', 'cat-vase'] as const;
+/**
+ * The project "Spring collection", the same wherever the README shows it: products on plain grounds, the most colorful four
+ * first, because its card shows those, and like shapes apart.
+ */
+export const SPRING = [
+  ['coral-shoe', 'Coral runner'], ['cat-mug', 'Speckled mug'], ['navy-backpack', 'Navy backpack'], ['clay-mug', 'Clay mug'],
+  ['cat-sneaker', 'White sneaker'], ['cat-vase', 'Ribbed vase'], ['cream-headphones', 'Cream headphones'], ['ribbed-vase', 'Bottle vase'],
+] as const;
 
 /** On the status bar: here the pointer covers nothing and brings up no tip. */
 export const ASIDE = { x: 300, y: 790 } as const;

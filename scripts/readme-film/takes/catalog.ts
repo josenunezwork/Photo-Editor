@@ -1,6 +1,6 @@
 // One look for a whole catalogue: tried on samples, adjusted, used on every photo, and the odd ones reviewed first.
 import type { Stage } from '../stage';
-import { PRODUCTS, suggestedLookButton, suggestedLookReady } from './hand';
+import { SPRING, suggestedLookButton, suggestedLookReady } from './hand';
 import type { Clip, Still, Take } from './types';
 
 const background = (s: Stage, name: string) => s.role('radio', name).or(s.role('button', name)).first();
@@ -10,7 +10,7 @@ const catalogue: Take = {
   models: true,
   off: 'the suggested look holds back most of the demo photos',
   prepare: async (s) => {
-    await s.photoProject({ name: 'Spring collection', photos: PRODUCTS });
+    await s.photoProject({ name: 'Spring collection', photos: SPRING });
     await suggestedLookReady(s);
     // The settings stay open once used, so the clip can start with them in view.
     await s.click(s.role('button', 'Adjust'), 0);
