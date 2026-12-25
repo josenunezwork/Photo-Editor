@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-oldkeep",
+  "files": [
+    "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The worker only gains one more exact comparison of the photo with its own saved picture, asked after the two existing ones said no and only for results made before 2026-12-16T23:28:11Z. It decides whether Keep may go on; the result, its layers and its composite are built by the same unchanged lines from the same inputs, so no saved Look, prepared photo or hold comes out differently. projectMethodKeep.worker.test.ts covers the accepted and both refused cases."
+}
