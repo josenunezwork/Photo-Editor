@@ -22,7 +22,7 @@ Undo brings all of them back.
 ## Move
 
 Drag. With **Auto-select** on, the layer you press on is the one that moves; turn it off to move only the layer chosen in
-the panel, whatever lies over it.
+the panel, whatever lies over it. The photo under everything stays where it is until you have clicked it.
 
 | To | Do this |
 | --- | --- |
@@ -49,7 +49,7 @@ Press ⌘T. The layer gets a frame.
 | A side | Stretches it |
 | Outside the frame | Turns it. ⇧ stops every 15° |
 | Inside | Moves it |
-| A corner with ⌘ held, or with **Distort** chosen | Moves only that corner, for a sign on a wall or a screen |
+| A corner with ⌘ held, or with **Distort** chosen | Moves only that corner, for a sign on a wall or a screen. With ⌥⇧ too, the corner beside it goes the other way: drag one top corner out and walls that lean stand upright |
 | A side with ⌘ held | Leans it |
 
 Each drag counts at once. Enter goes back to the tool you had; **Esc** during a drag puts the layer back. The settings

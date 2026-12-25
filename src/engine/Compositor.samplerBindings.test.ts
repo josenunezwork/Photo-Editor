@@ -245,18 +245,19 @@ describe('GPU Quick Mask present path (uMaskView == 3)', () => {
     expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskView', { kind: 'int', value: 3 });
   });
 
-  it('keeps uMaskView == 3 on top-down floor(imagePx) alignment, and tints both overlays with the chosen color', () => {
+  it('reads the selection for uMaskView == 3 from the top down, and tints both overlays with the chosen color', () => {
     expect(presentFragmentShader).toContain('if (uMaskView == 1 || uMaskView == 2)');
     expect(presentFragmentShader).toContain('outColor = vec4(mix(display, uMaskTint, (1.0 - coverage) * 0.5), 1.0);');
     expect(presentFragmentShader).toContain('if (uMaskView == 3)');
-    expect(presentFragmentShader).toContain('ivec2 docPx = ivec2(floor(imagePx));');
-    expect(presentFragmentShader).toContain('texelFetch(uInspectMask, docPx, 0).r');
+    expect(presentFragmentShader).toContain('if (uMaskView == 3) return at;');
+    expect(presentFragmentShader).toContain('texelFetch(uInspectMask, ivec2(px), 0).r');
+    expect(presentFragmentShader).toContain('ivec2(x, selection ? y : size.y - 1 - y)');
     expect(presentFragmentShader.split('uMaskTint, (1.0 - coverage) * 0.5')).toHaveLength(3);
     // uMaskView == 3 must execute after uChannelMode computes display so Quick Mask overlays channel views cleanly.
-    expect(presentFragmentShader.indexOf('if (uMaskView == 3)')).toBeGreaterThan(presentFragmentShader.indexOf('if (uChannelMode != 0)'));
+    expect(presentFragmentShader.lastIndexOf('if (uMaskView == 3)')).toBeGreaterThan(presentFragmentShader.indexOf('if (uChannelMode != 0)'));
   });
 
-  it('matches the CPU overlay pixel alignment and sRGB tint colour within 1/255 across fractional pan/zoom', () => {
+  it('matches the CPU overlay pixel alignment and sRGB tint colour across fractional pan/zoom: within 1/255, zoomed out within 5/255', () => {
     const docSize = { width: 17, height: 13 };
     const selData = new Float32Array(docSize.width * docSize.height);
     for (let y = 0; y < docSize.height; y += 1) {
@@ -268,6 +269,19 @@ describe('GPU Quick Mask present path (uMaskView == 3)', () => {
     const selection = createSelectionFromMask(docSize.width, docSize.height, selData);
     const canvasSize = { width: 30, height: 24 };
     const display = [0.25, 0.6, 0.85] as const;
+    // inspectedCoverage zoomed out: the mean of what lies under the pixel, by how much of it does.
+    const mean = (data: Float32Array, imageX: number, imageY: number, side: number) => {
+      const share = (at: number, i: number, length: number) =>
+        Math.max(0, Math.min(at + side, length, i + 1) - Math.max(at - side, 0, i));
+      let sum = 0;
+      let total = 0;
+      data.forEach((value, i) => {
+        const weight = share(imageX, i % docSize.width, docSize.width) * share(imageY, Math.floor(i / docSize.width), docSize.height);
+        sum += value * weight;
+        total += weight;
+      });
+      return sum / total;
+    };
 
     for (const { sel, viewport } of [
       { sel: selection, viewport: { zoom: 1.35, panX: 3.4, panY: 2.2 } },
@@ -299,7 +313,9 @@ describe('GPU Quick Mask present path (uMaskView == 3)', () => {
           expect(cpuR).toBe(255);
           const docX = Math.floor(imageX);
           const docY = Math.floor(imageY);
-          const cov = sel ? Math.min(1, Math.max(0, sel.data[docY * docSize.width + docX]!)) : 0;
+          const zoomedOut = viewport.zoom < 1;
+          const cov = !sel ? 0 : zoomedOut ? mean(sel.data, imageX, imageY, 0.5 / viewport.zoom)
+            : Math.min(1, Math.max(0, sel.data[docY * docSize.width + docX]!));
           const gpuAlpha = (1 - cov) * 0.5;
           const cpuAlpha = cpuA / 255;
 
@@ -314,7 +330,7 @@ describe('GPU Quick Mask present path (uMaskView == 3)', () => {
             display[2] * (1 - cpuAlpha),
           ];
           for (let c = 0; c < 3; c += 1) {
-            expect(Math.abs(gpuOut[c]! - cpuOut[c]!)).toBeLessThanOrEqual(1 / 255 + 1e-6);
+            expect(Math.abs(gpuOut[c]! - cpuOut[c]!)).toBeLessThanOrEqual((zoomedOut ? 5 : 1) / 255 + 1e-6);
           }
         }
       }

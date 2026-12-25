@@ -22,6 +22,8 @@ export function textBoxGrownToWords(before: TextContent, after: TextContent, roo
 
 /** A paragraph narrower than this breaks its words. */
 const LEAST_EMS = 8;
+/** With this much of the photo beside them, large words that each fit there stay where they were begun. */
+const ROOM_ENOUGH = 0.75;
 
 /** Where new words may reach on the photo, in the layer's own pixels. */
 export interface TextEdges { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
@@ -41,7 +43,8 @@ export function textWrappedAtEdge(text: TextContent, edges: TextEdges | undefine
   try {
     const frame = textFrameBox(text, measureTextEditingLayout(text));
     if (all < 1 || frame.w <= room) return text;
-    if (room >= Math.min(all, text.fontSize * LEAST_EMS)) {
+    const oneByOne = { ...text, content: text.content.replace(/\s/g, '\n') };
+    if (room >= Math.min(all, text.fontSize * LEAST_EMS) || (room >= ROOM_ENOUGH * all && textFrameBox(oneByOne, measureTextEditingLayout(oneByOne)).w <= room)) {
       return { ...text, boxWidth: Math.floor(room), x: Math.round(align === 'left' ? x : align === 'right' ? x - room : x - room / 2) };
     }
     if (frame.w > all) return { ...text, boxWidth: Math.floor(all), x: edges.left };
@@ -58,6 +61,18 @@ export function textAboveFoot(text: TextContent, edges: TextEdges | undefined): 
     if (text.y + h <= edges.bottom) return text;
     return { ...text, y: Math.round(Math.max(Math.min(text.y, edges.top), edges.bottom - h)) };
   } catch { return text; }
+}
+
+/** What the photo's edges did to words begun at a point: where they stood before they wrapped or stepped aside, and how far they moved up. */
+export interface TextMovedByEdges { readonly x?: number; readonly up: number }
+
+/** Words keep to the photo's edges and, set smaller or cut shorter, go back to where they were begun. `settle` sees them before their foot is minded. */
+export function textWithinEdges(text: TextContent, edges: TextEdges | undefined, moved: TextMovedByEdges | undefined, settle: (wrapped: TextContent) => TextContent = (wrapped) => wrapped): { readonly text: TextContent; readonly moved?: TextMovedByEdges } {
+  const begun = moved?.x === undefined ? text : { ...text, boxWidth: undefined, x: moved.x };
+  const wrapped = textWrappedAtEdge(begun, edges), settled = settle(wrapped);
+  const low = moved?.up ? { ...settled, y: settled.y + moved.up } : settled;
+  const inside = textAboveFoot(low, edges), up = low.y - inside.y;
+  return { text: inside, ...(wrapped !== begun || up > 0 ? { moved: { up, ...(wrapped !== begun ? { x: begun.x } : {}) } } : {}) };
 }
 
 /**

@@ -1,4 +1,6 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
+import type { Layer } from '@/model/Layer';
+import { canvasRows } from './coverage';
 import type { PixelRegionRect } from './regionTileHistory';
 
 /** Edge of one cached square of layer pixels. A dab step exposes at most one new strip of these. */
@@ -27,12 +29,49 @@ export class HealStrokePixels {
     private readonly width: number,
     private readonly height: number,
     private readonly readLayer: (rect: PixelRegionRect) => ReadbackPixels | null,
+    /** Set when what a crop cut away of the layer is not to be healed from. */
+    private readonly shownOn?: { readonly layer: Layer; readonly canvas: { readonly width: number; readonly height: number } },
   ) {
     this.columns = Math.ceil(width / TILE);
   }
 
-  /** Tightly packed copy of `rect`, or `null` when it leaves the layer or the layer cannot be read. */
+  /**
+   * Tightly packed copy of `rect`, see-through where the canvas ends, or `null` when it leaves the layer or the layer
+   * cannot be read.
+   */
   read(rect: PixelRegionRect): ReadbackPixels | null {
+    const pixels = this.stored(rect);
+    if (pixels) this.eachHidden(rect, (from, to) => { for (let at = from; at < to; at += 4) pixels.data[at + 3] = 0; });
+    return pixels;
+  }
+
+  /** `data` for `rect` with the pixels the canvas does not show as the layer holds them, so that an upload keeps them. */
+  keepHidden(rect: PixelRegionRect, data: Uint8Array): Uint8Array {
+    let kept = data;
+    let stored: Uint8Array | undefined;
+    this.eachHidden(rect, (from, to) => {
+      if (!stored) {
+        stored = this.stored(rect)?.data;
+        if (!stored) throw new Error('The cut-away part of the photo could not be read.');
+        kept = data.slice();
+      }
+      kept.set(stored.subarray(from, to), from);
+    });
+    return kept;
+  }
+
+  /** The byte ranges of `rect` that the canvas does not show. */
+  private eachHidden(rect: PixelRegionRect, visit: (from: number, to: number) => void): void {
+    const rows = this.shownOn && canvasRows(this.shownOn.layer, rect, this.shownOn.canvas);
+    if (!rows) return;
+    for (let y = 0; y < rect.h; y += 1) {
+      const row = y * rect.w;
+      if (rows[y * 2]! > 0) visit(row * 4, (row + rows[y * 2]!) * 4);
+      if (rows[y * 2 + 1]! < rect.w) visit((row + rows[y * 2 + 1]!) * 4, (row + rect.w) * 4);
+    }
+  }
+
+  private stored(rect: PixelRegionRect): ReadbackPixels | null {
     const { x, y, w, h } = rect;
     if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(w) || !Number.isInteger(h)
       || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > this.width || y + h > this.height) return null;

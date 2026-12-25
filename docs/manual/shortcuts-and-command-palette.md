@@ -35,6 +35,9 @@ Press ⌘K, type a word, press Enter.
 
 **All of them, always up to date:** press `?`, or choose **Help ▸ Keyboard Shortcuts**. You can search the list.
 
+**Coming from Photoshop?** Most of its keys do the same here, among them those for the tools, filling, cutting and blend
+modes.
+
 ## Tools
 
 | Key | Tool | Key | Tool |

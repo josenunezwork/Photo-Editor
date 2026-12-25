@@ -203,7 +203,7 @@ import {
   type DrawableTarget,
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickableColor } from '@/ui/canvas/pixelOps/pickerSample';
-import { lockRefusal, moveLockRefusal, paintLockRefusal, refuseWithoutPixelLayer } from '@/ui/canvas/lockRefusal';
+import { lockRefusal, lockRefusalCopy, moveLockRefusal, paintLockRefusal, refuseWithoutPixelLayer } from '@/ui/canvas/lockRefusal';
 // The clone/heal source sentences are shared with the Tool Options control that
 // arms the gesture, so they live in that surface's copy module — a leaf with no
 // runtime of its own — rather than being written twice.
@@ -235,12 +235,13 @@ import {
   moveTargetOffsets,
   moveTargetVisibleBounds,
   nearestGuideAtPoint,
+  photoUnderTheRest,
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
 } from './gestureGeometry';
 import { carryMoveToOtherPhoto } from './moveToOtherPhoto';
 import { dropMagneticAnchors, magneticResumeDistance, withMagneticEdgeShown } from './magneticAnchors';
-import { placementSnapLines, snapPlacementPoint } from './placementSnap';
+import { placementSnapLines, reachesPhoto, snapPlacementPoint } from './placementSnap';
 import { panWithinReach, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
@@ -1999,7 +2000,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const sourcePlace = aim.source;
     session.scratch?.dab(targetCenter, sourcePlace?.score);
     if (!sourcePlace) {
-      const layerOnly = !sampleMerged && cachedSearch && !spotHealSourceRegionIsOpaque(cachedSearch.pixels);
+      const layerOnly = !sampleMerged && cachedSearch
+        && !spotHealSourceRegionIsOpaque({ ...cachedSearch.pixels, data: session.pixels.keepHidden(cachedSearch.rect, cachedSearch.pixels.data) });
       queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal, layerOnly ? sampleAllLayersAction(currentDocument) : undefined);
       return 'refused';
     }
@@ -2183,12 +2185,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
           dabs: new HealStrokeDabs(applyBoundedSpotHeal, cancelHealStroke),
           tiles: new HealStrokeTiles(), sourceOffset: sampled?.offset ?? null, endpoint: docPoint,
-          pixels: new HealStrokePixels(target.width, target.height, (rect) => compositorRef.current?.readLayerRegionPixelsSrgb(healReadableLayer(target.layer), rect) ?? null),
+          pixels: new HealStrokePixels(target.width, target.height, (rect) => compositorRef.current?.readLayerRegionPixelsSrgb(healReadableLayer(target.layer), rect) ?? null,
+            toolOptions.healAutomatic && !toolOptions.cloneSampleMerged ? { layer: target.layer, canvas: doc } : undefined),
           mergedPixels: toolOptions.cloneSampleMerged
             ? new HealStrokePixels(doc.width, doc.height, (rect) => compositorRef.current?.readCompositeRegionPixelsSrgb(doc, rect) ?? null)
             : undefined,
-          scratch: toolOptions.healAutomatic && !toolOptions.cloneSampleMerged && healLayerIsPlain(target.layer)
-            ? new HealScratchStroke(healEffectiveDiameter(toolOptions.brushSize, true) / 2) : undefined,
+          scratch: toolOptions.healAutomatic && !toolOptions.cloneSampleMerged
+            ? HealScratchStroke.on(target.layer, healEffectiveDiameter(toolOptions.brushSize, true) / 2) : undefined,
           options: { ...toolOptions },
         };
         if (toolOptions.healAutomatic === false && !source) {
@@ -3931,6 +3934,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (!shapeDragHasExtent(toolOptions.shapeKind, rect)) {
       return;
     }
+    // Nor is one dragged wholly beside the photo, where nobody would see it.
+    const photo = useEditorStore.getState().document;
+    if (photo && !reachesPhoto(rect, photo)) return;
 
     // A line is exempt: it has no Fill or Stroke switch and always gets its stroke below.
     if (toolOptions.shapeKind !== 'line' && !style.fill.enabled && !style.stroke.enabled) {
@@ -5540,7 +5546,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       let before = currentDocument ?? document;
-      if (document.activeLayerId !== layer.id) {
+      const staysPut = document.activeLayerId !== layer.id && !selection && !event.altKey && photoUnderTheRest(document, layer);
+      if (document.activeLayerId !== layer.id && !staysPut) {
         if (selection) useEditorStore.getState().setLayerSelection(selection, layer.id);
         else useEditorStore.getState().setActiveLayer(layer.id);
         // Activating the layer publishes a new document; the drag preview may
@@ -5559,6 +5566,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         offsets: moveTargetOffsets(document, layer, editTarget?.kind === 'mask' ? layer.id : undefined, selection),
         copies: event.altKey && editTarget?.kind !== 'mask',
         commandPressed: event.metaKey || event.ctrlKey,
+        staysPut,
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -6097,7 +6105,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
-      if (carryMoveToOtherPhoto(move, event, docPoint, { guideSnapMarksRef, moveRef, restoreDragStartDocument, schedulePreviewDocument })) {
+      if (carryMoveToOtherPhoto(move, event, docPoint, { guideSnapMarksRef, moveRef, restoreDragStartDocument, schedulePreviewDocument }) || move.staysPut) {
         event.preventDefault();
         return;
       }
@@ -6755,6 +6763,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         restoreDragStartDocument(move.before);
         if (cancelled) move.carry?.end();
         else move.carry?.drop(event.clientX, event.clientY);
+      } else if (move.staysPut) {
+        const released = screenToDocument(getLocalPoint(event.clientX, event.clientY));
+        if (moveDragStarted(move.start, released, viewport.zoom)) showToast(lockRefusalCopy.photoStays, 'info');
+        else useEditorStore.getState().setActiveLayer(move.layerId);
       } else if (move.copy) {
         if (restoreDragStartDocument(move.before)) keepMoveCopy(move);
       } else if (after && after !== move.before) {

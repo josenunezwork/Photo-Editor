@@ -6,7 +6,7 @@ import { applyTextSplice, type TextSplice } from './textSplice';
 import type { TextContent } from '@/model/Layer';
 
 import type { ReadableText } from './readableText';
-import { textAboveFoot, textBoxGrownToWords, textWrappedAtEdge, type TextEdges } from './textBoxGrowth';
+import { textAboveFoot, textBoxGrownToWords, textWithinEdges, textWrappedAtEdge, type TextEdges, type TextMovedByEdges } from './textBoxGrowth';
 import { textKeptInPlace, withQuietLines } from './textStyleOnPhoto';
 import type { TextStylePreset } from './textStylePresets';
 
@@ -23,6 +23,8 @@ export interface TextDraftFrame {
   readonly readable?: ReadableText | null;
   /** The style chosen during this edit, while it still shapes lines to come: a headline's second line is typed quiet. */
   readonly style?: TextStylePreset;
+  /** Words the photo's edges moved, until somebody places or boxes them. */
+  readonly moved?: TextMovedByEdges;
 }
 
 interface TextDraftCompositionCheckpoint {
@@ -84,10 +86,11 @@ export function applyTextDraftMutation(session: TextDraftSession, mutation: Text
 
   const splices = [...session.splices.slice(0, before.spliceCount), mutation.splice];
   const styled = before.style ? withQuietLines(applied.text, before.style) : applied.text;
-  const typed = textAboveFoot(keepTextLinesInPlace(before.currentText, textWrappedAtEdge(styled, session.edges)), session.edges);
+  const typed = textWithinEdges(styled, session.edges, before.moved, (wrapped) => keepTextLinesInPlace(before.currentText, wrapped));
   const current: TextDraftFrame = {
     ...before,
-    currentText: textBoxGrownToWords(before.currentText, typed, roomBelow),
+    currentText: textBoxGrownToWords(before.currentText, typed.text, roomBelow),
+    moved: typed.moved,
     selection: mutation.selectionAfter,
     spliceCount: splices.length,
   };
@@ -180,7 +183,7 @@ export function resizeTextDraft(session: TextDraftSession, text: TextContent, co
   if (session.composition || text === currentText || text.content !== currentText.content) return session;
   return {
     ...session,
-    current: { ...session.current, currentText: text },
+    current: { ...session.current, currentText: text, moved: undefined },
     future: [],
     past: coalesce && session.past.length > 0 ? session.past : boundedPast(session.past, session.current),
   };
@@ -189,9 +192,10 @@ export function resizeTextDraft(session: TextDraftSession, text: TextContent, co
 /** Puts a style or a shadow on the draft as one Undo step. */
 export function dressTextDraft(session: TextDraftSession, worn: Pick<TextDraftFrame, 'currentText' | 'readable' | 'style'>, coalesce = false): TextDraftSession {
   if (session.composition) return session;
+  const { currentText, moved } = session.current, stays = worn.currentText.x === currentText.x && worn.currentText.boxWidth === currentText.boxWidth;
   return {
     ...session,
-    current: { ...session.current, ...worn },
+    current: { ...session.current, moved: stays ? moved : undefined, ...worn },
     future: [],
     past: coalesce && session.past.length > 0 ? session.past : boundedPast(session.past, session.current),
   };
@@ -232,16 +236,19 @@ export function updateTextDraftLayout(
   const { style } = session.current;
   const range = options?.range ?? null;
   const dressed = !range && style ? withQuietLines(styled.text, style) : styled.text;
-  const aligned = patch.x === undefined ? textWrappedAtEdge(textKeptInPlace(currentText, dressed), 'boxWidth' in patch ? undefined : session.edges) : dressed;
+  // Placed, boxed or aligned by hand, words no longer go back to where they were begun.
+  const placed = (['align', 'boxHeight', 'boxWidth', 'overflow', 'x', 'y'] as const).some((key) => key in patch);
+  const within = placed ? null : textWithinEdges(dressed, session.edges, session.current.moved);
+  const aligned = within?.text ?? (patch.x === undefined ? textWrappedAtEdge(textKeptInPlace(currentText, dressed), 'boxWidth' in patch ? undefined : session.edges) : dressed);
   const nextText = patch.boxHeight === undefined && patch.boxWidth === undefined
-    ? textBoxGrownToWords(currentText, patch.y === undefined ? textAboveFoot(aligned, session.edges) : aligned, options?.roomBelow ?? 0) : aligned;
+    ? textBoxGrownToWords(currentText, within || patch.y !== undefined ? aligned : textAboveFoot(aligned, session.edges), options?.roomBelow ?? 0) : aligned;
   const changed = (Object.keys(nextText) as Array<keyof TextContent>).some((key) => !Object.is(currentText[key], nextText[key]));
   if (!changed) return session;
   const coalesce = options?.coalesce === true && session.past.length > 0;
   return {
     ...session,
     // Letters sized by hand keep their size: the style no longer shapes the lines typed after them.
-    current: { ...session.current, currentText: nextText, ...(range && QUIET_FIELDS.some((field) => patch[field] !== undefined) ? { style: undefined } : {}) },
+    current: { ...session.current, currentText: nextText, moved: within?.moved, ...(range && QUIET_FIELDS.some((field) => patch[field] !== undefined) ? { style: undefined } : {}) },
     future: [],
     past: coalesce ? session.past : boundedPast(session.past, session.current),
   };
