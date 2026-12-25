@@ -1,6 +1,7 @@
 /** Export progress counts browser download requests, which the browser may still cancel. */
 
 import { countNoun } from '@/lib/shell/copyFormat';
+import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 
 /** Progress and cancellation for the current encoder and its remaining queue. */
@@ -55,9 +56,16 @@ export function exportBatchOutcomeMessage(saved: number, total: number, reason?:
   return reason ? summary + ' ' + reason : summary;
 }
 
+const REFUSALS: readonly string[] = [EXPORT_DELIVERY_COPY.activeTextEdit, EXPORT_DELIVERY_COPY.deepUnavailable,
+  EXPORT_DELIVERY_COPY.deepNative, EXPORT_DELIVERY_COPY.webpTooLarge];
+/** The sentence says what to change; any other reason only says that it failed. */
+export const isExportRefusalReason = (reason: string | undefined): boolean => reason !== undefined
+  && (REFUSALS.includes(reason) || /^This file is .+, over the .+ limit/u.test(reason));
+
 /**
  * What the alert strip says when files did not export: what happened, what is safe, one action.
- * One file is named; several are counted. `stalled` says the encoder stopped responding.
+ * One file is named; several are counted. `stalled` says the encoder stopped responding. `refusal`: the export's own
+ * check turned the only file down, and its sentence says why and what to change.
  */
 export function exportBatchFailureMessage(
   failed: number,
@@ -65,7 +73,9 @@ export function exportBatchFailureMessage(
   saved: number,
   fileName: string | null,
   stalled: boolean,
+  refusal?: string,
 ): string {
+  if (total <= 1 && refusal) return refusal;
   const what = stalled ? 'stopped responding while exporting.' : 'could not be exported.';
   if (total <= 1) return (fileName ?? 'The photo') + ' ' + what + ' Your photo is unchanged. Try again.';
   const others = saved > 0 ? ' The other ' + saved.toString() + ' ' + (saved === 1 ? 'was' : 'were') + ' sent to Downloads.' : '';
