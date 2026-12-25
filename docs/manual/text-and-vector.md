@@ -21,6 +21,9 @@ apply to just those. ⇧⌘> and ⇧⌘< make marked letters larger and smaller;
 **Readable**, in the tool's settings and in the **Adjust** panel, puts a soft shade around the letters, dark or light, only as
 strong as the photo behind them needs. It follows the words when you move them.
 
+To darken one side of the photo under the words, press ⌘K and type **Darken the Top**, or **Bottom**, **Left Side** or
+**Right Side**. A slider says how dark.
+
 ### Type styles
 
 The first field in the tool's settings shows ready styles in your own words: **Hero**, **Headline and Line**, **Poster**,
