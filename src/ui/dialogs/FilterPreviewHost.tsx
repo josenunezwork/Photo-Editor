@@ -28,7 +28,6 @@ import {
   isTooFineForPreview,
   leastPreviewEdge,
   paintPreviewPixels,
-  previewWorkerMethod,
   scaleFilterPreviewParams,
   type PreviewFrame,
 } from './filterDialogPreviewParams';
@@ -432,7 +431,7 @@ export function FilterPreviewHost({
           : await host.run({
           coverage,
           identity,
-          method: previewWorkerMethod(nextJob.method, scaledParams),
+          method: nextJob.method,
           params: scaledParams,
           width: source.width,
           height: source.height,
@@ -919,9 +918,11 @@ function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, r
         if (stopped) break;
         const { frame } = source;
         const params = scaleFilterPreviewParams(method, filterDialogPresetValues(method, preset, {}, growth), source.sourceLongEdge, source.longEdge);
+        // Stipple's density counts the dots of a whole photo; a detail holds its share of them.
+        const share = (Math.max(frame.width, frame.height) / source.longEdge) ** 2;
         const outcome = await host.run({
           coverage: 'whole', height: frame.height, identity: host.nextIdentity('photo-action-preset', method, 0),
-          method: previewWorkerMethod(method, params), params,
+          method, params: typeof params.density === 'number' ? { ...params, density: params.density * share } : params,
           pixels: new Uint8ClampedArray(frame.data), width: frame.width,
         });
         if (stopped) break;

@@ -1516,14 +1516,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/srgbProfile.ts' },
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/tiff.ts' },
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/tiff16.ts' },
-  // The 22 whole-layer CPU filters, bound to the first-use `whole-layer-filters`
-  // root. These pins MUST stay above the `src/lib/pixelOps/` prefix pin below:
-  // `manualChunkForPinnedSource` returns the FIRST match, so the prefix would
-  // otherwise keep pulling all 21 filter modules back into the
-  // install-precached chunk while the registry alone moved out, splitting one
-  // load-together graph across two chunks and two budgets.
+  // The whole-layer CPU filters, bound to the first-use `whole-layer-filters` root. These pins MUST stay above the
+  // `src/lib/pixelOps/` prefix pin below: `manualChunkForPinnedSource` returns the FIRST match, so the prefix would
+  // otherwise keep pulling every filter module back into the install-precached chunk while the registry alone moved
+  // out, splitting one load-together graph across two chunks and two budgets.
   //
-  // The list is exact-path and one line per module rather than a
+  // The list names every module by its exact path rather than using a
   // `src/lib/pixelOps/` sub-prefix, for the reason the Creative Studio comment
   // gives: the directory also holds `exposureFusion`, `focusStack`,
   // `imagePyramid` (Layer > Merge, reached from CanvasView's own
@@ -1553,6 +1551,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/stipple.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/totalVariation.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/xdog.ts' },
+  ...['evenLighting', 'lowPolyDetail', 'stippleDots'].map((name) => ({ chunk: 'whole-layer-filters' as const, match: 'exact' as const, path: `src/lib/pixelOps/${name}.ts` as const })),
   // `whole-layer-pixel-ops` keeps Layer > Merge's float-pyramid modes in
   // `assets/`, install-precached, so Merge works after a cold offline open.
   // It has no on-demand route; its prefix follows the exact filter pins above.

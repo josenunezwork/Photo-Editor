@@ -1,4 +1,4 @@
-import { getOpDefinition } from '@/engine/ops/registry';
+import { getOpDefinition, OIL_PAINT_MAX_RADIUS } from '@/engine/ops/registry';
 import { effectParamDisplayLabel, readsAsPercent } from '@/lib/effect/effectParamLabels';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 
@@ -49,7 +49,7 @@ export const EFFECT_STRENGTH_CONTROLS: Partial<Record<AdjustmentOpType, EffectSt
   'split-toning': { params: ['amount'], min: 0, max: 1, step: 0.1 },
   'chromatic-aberration': { params: ['amount'], min: 0, max: 30, step: 1, suffix: ' px' },
   'film-grain': { params: ['intensity'], min: 0, max: 1, step: 0.05 },
-  'oil-paint': { params: ['radius'], min: 1, max: 6, step: 1, suffix: ' px' },
+  'oil-paint': { params: ['radius'], min: 1, max: OIL_PAINT_MAX_RADIUS, step: 1, suffix: ' px' },
   'tilt-shift': { params: ['blur'], min: 0, max: 40, step: 2, suffix: ' px' },
   scanlines: { params: ['intensity'], min: 0, max: 1, step: 0.1 },
   'high-pass': { params: ['radius'], min: 1, max: 50, step: 1, suffix: ' px' },

@@ -6,7 +6,7 @@ import { loadFilters2Wasm } from '@/lib/pixelOps/filters2Wasm';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { workerFilterSpec } from './wholeLayerFilterRegistry';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
-import { PHOTO_NOISE_METHOD, RETINEX_PREVIEW_METHOD } from './wholeLayerFilterWorkerProtocol';
+import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterBandRequest,
   WholeLayerFilterJobIdentity,
@@ -174,7 +174,7 @@ function linearToSrgbByteUncached(value: number): number {
  */
 const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
   'retinexImage', 'denoiseImage', 'oilPaintImage', 'tvDenoise', 'anisotropicSmooth', 'inkSketch', 'surfaceBlur',
-  'superpixelMosaic', 'medianDenoise', 'adaptiveEqualize', RETINEX_PREVIEW_METHOD,
+  'superpixelMosaic', 'medianDenoise', 'adaptiveEqualize',
 ]);
 
 /** Methods whose kernel asks `filters2Wasm.ts` (`native/filters2-wasm/filters2.wasm`). */
