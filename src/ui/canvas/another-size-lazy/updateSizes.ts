@@ -1,7 +1,7 @@
 import type { Compositor } from '@/engine/Compositor';
 import { planAnotherSize } from '@/lib/document/sameInAnotherSize';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { linkHavingGiven, linkWithNews, newsFor, printMask, type PixelPrints, type SizeInHand, type SizeNews } from '@/lib/document/sizeNews';
+import { linkHavingGiven, linkWithNews, newsFor, printMask, type PixelPrints, type SizeNews } from '@/lib/document/sizeNews';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { operationNotificationPolicy, shownEverywhere } from '@/lib/platform/notifications';
 import { askWhichSize, useSizeNews, useSizeQuestions, type SizeAnswers, type SizeQuestion } from '@/lib/shell/anotherSizeState';
@@ -21,7 +21,7 @@ import { acquireDocumentResourceVisit, pageInactiveDocument } from '@/ui/canvas/
 import { lookAtPicture, movedMask, type PictureInHand } from './anotherSize';
 import { SIZE_NEWS_COPY as COPY } from './copy';
 import { printsOf, readPrints, rememberPrints, sizeInHand } from './pixelPrints';
-import { gaveToAll, giftsFor, questionsFor, questionsToShow, type Gift, type SizeTaking } from './sizeQuestions';
+import { giftsFor, givesToAll, questionsFor, questionsToShow, type Gift, type SizeTaking } from './sizeQuestions';
 import { needsLayingOut, sizeWithNews, type LaidOut, type ToDraw } from './sizeWithNews';
 
 type NoticeActions = Pick<CanvasActions, 'refreshTabPictures' | 'showToast'>;
@@ -148,7 +148,7 @@ const pixelsOf = (news: readonly SizeNews[]) => [...new Set(news.flatMap((item) 
 type Layout = (from: SizeTaking, size: Document) => Promise<LaidOut>;
 
 /** Brings one size what it is to get, as one step of its own History. Null when it had it all along, a sentence when it cannot take it. */
-async function bring(renderer: Compositor, size: SizeTaking, isOpen: boolean, gifts: readonly Gift[], noted: (now: SizeInHand) => SizeInHand['link'], stillSo: () => boolean, layOut: Layout): Promise<Step | Refusal | null> {
+async function bring(renderer: Compositor, size: SizeTaking, isOpen: boolean, gifts: readonly Gift[], isGiver: boolean, stillSo: () => boolean, layOut: Layout): Promise<Step | Refusal | null> {
   const { hand: mine, tabId, title } = size, before = mine.document;
   const plans = new Map<Gift, LaidOut | null>();
   for (const gift of gifts) plans.set(gift, needsLayingOut(gift.for(mine).news) ? await layOut(gift.from, before) : null);
@@ -171,8 +171,8 @@ async function bring(renderer: Compositor, size: SizeTaking, isOpen: boolean, gi
       if (news.length > 0) label ||= COPY.step(gift.from.title);
       now = { document: news.length > 0 ? document : now.document, link, pixels };
     }
-    const link = noted(now), store = useEditorStore.getState();
-    if (now.document === before) { if (link !== mine.link) store.linkSizes(tabId, link); return null; }
+    const link = isGiver ? linkHavingGiven(now) : now.link, store = useEditorStore.getState();
+    if (now.document === before) { if (link !== before.sizeLink) store.linkSizes(tabId, link); return null; }
     const after = { ...now.document, sizeLink: link }, stays = new Set(after.layers.map(({ id }) => id));
     command = commit(renderer, size, isOpen, before, after, made.filter((id) => stays.has(id)), label);
     // What a second gift drew over was never seen.
@@ -241,10 +241,14 @@ async function update(renderer: Compositor, actions: NoticeActions, answers: Siz
       await ready(mine, pixelsOf(newsFor(giver.hand, mine.hand)));
       all.push(mine);
     }
-    const others = all.slice(1), questions = questionsFor(giver, others);
+    const questions = questionsFor(giver, all.slice(1));
     if (questions.length > 0 && !answers) { asked = await questionsToShow(renderer, questions, ready, signal); return asked; }
     const chosen: SizeAnswers = answers ?? new Map();
-    for (const size of others) if ([...chosen.values()].includes(size.tabId)) await ready(size);
+    for (const [at, size] of all.entries()) {
+      if (size === giver || ![...chosen.values()].includes(size.tabId)) continue;
+      await ready(size);
+      all[at] = { ...size, hand: { ...size.hand, link: linkHavingGiven(size.hand, givesToAll(size.tabId, questions, chosen)) } };
+    }
     const stillSo = () => documentIn(giver.tabId) === giver.hand.document;
     const looks = new Map<SizeTaking, PictureInHand>();
     const layOut: Layout = async (from, size) => {
@@ -255,10 +259,9 @@ async function update(renderer: Compositor, actions: NoticeActions, answers: Siz
       return { boxOf, plan: planAnotherSize(from.hand.document, size, !photoGround ? 'stretch' : fit === 'stretch' ? startFit : fit, boxOf, ground) };
     };
     // The giver takes its own last, where another size's version was chosen for all: until then it is what the others are given.
-    for (const size of [...others, giver]) {
+    for (const size of [...all.slice(1), giver]) {
       if (size === giver && steps.length === 0 && refused.length > 0) break;
-      const noted = (now: SizeInHand) => (size === giver ? linkHavingGiven(now) : [...chosen.values()].includes(size.tabId) ? linkHavingGiven(now, gaveToAll(size.tabId, questions, chosen)) : now.link);
-      const result = await bring(renderer, size, isOpen(size.tabId), giftsFor(size, giver, all, questions, chosen), noted, stillSo, layOut).catch(() => COPY.failed);
+      const result = await bring(renderer, size, isOpen(size.tabId), giftsFor(size, giver, all, questions, chosen), size === giver, stillSo, layOut).catch(() => COPY.failed);
       if (typeof result === 'string') refused.push(`${size.title}: ${result}`);
       else if (result) steps.push(result);
     }

@@ -5,7 +5,7 @@ import { createBlankDocument, type Document } from '@/model/Document';
 import { createRasterLayer, createTextContent } from '@/model/Layer';
 
 import { documentInAnotherSize, planAnotherSize, type GroundFit } from './sameInAnotherSize';
-import { linkHavingGiven, linkToGive, linkWithNews, newsFor, type SizeInHand } from './sizeNews';
+import { isSameIn, linkHavingGiven, linkToGive, linkWithNews, newsFor, type SizeInHand } from './sizeNews';
 
 const part = (name: string, x: number, y: number, width: number, height: number) => createRasterLayer({ id: name, name, width, height, offset: { x, y } });
 
@@ -132,5 +132,11 @@ describe('two sizes of one picture', () => {
     expect(heard(say(poster, '19 July'), square)).toEqual([['both'], []]);
     // A line taken out of the poster is not taken from the square, where a person had written another date.
     expect(newsFor(inHand({ ...poster, layers: [] }), inHand(square))).toMatchObject([{ kind: 'gone', changedHere: true }]);
+    // The date the square had kept to itself, and now chosen for all, is no longer its own only.
+    expect(isSameIn(inHand(poster), inHand(square), 'date', null)).toBe(false);
+    const given = { ...square, sizeLink: linkHavingGiven(inHand(square), () => true) };
+    expect(heard(given, poster)).toEqual([['part'], []]);
+    // It stays a person's own also once it was given: the others may have been undone since.
+    expect(newsFor(inHand({ ...poster, layers: [] }), inHand(given))).toMatchObject([{ kind: 'gone', changedHere: true }]);
   });
 });

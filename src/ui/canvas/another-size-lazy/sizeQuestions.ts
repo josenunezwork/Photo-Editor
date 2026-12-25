@@ -1,5 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
-import { isQuestion, newsChosen, newsFor, type SizeInHand, type SizeNews } from '@/lib/document/sizeNews';
+import { isQuestion, isSameIn, newsChosen, newsFor, type SizeInHand, type SizeNews } from '@/lib/document/sizeNews';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import type { SizeAnswers, SizeQuestion } from '@/lib/shell/anotherSizeState';
 import type { Document } from '@/model/Document';
@@ -27,15 +27,13 @@ export function questionsFor(giver: SizeTaking, others: readonly SizeTaking[]): 
       open.set(item.key, entry);
     }
   }
-  const questions = [...open].map(([key, { changed, parts, whole }]): OpenQuestion => {
-    const question: OpenQuestion = { key, parts: whole ? null : parts, versions: [] };
-    const isSame = (a: SizeTaking, b: SizeTaking) => ![...newsFor(a.hand, b.hand), ...newsFor(b.hand, a.hand)].some((item) => covers(question, item));
-    const versions: SizeTaking[][] = [[giver]];
-    for (const size of changed) {
-      const alike = versions.find(([first]) => isSame(first!, size));
+  const questions = [...open].map(([key, entry]): OpenQuestion => {
+    const parts = entry.whole ? null : entry.parts, versions: SizeTaking[][] = [[giver]];
+    for (const size of entry.changed) {
+      const alike = versions.find(([first]) => isSameIn(first!.hand, size.hand, key, parts));
       if (alike) alike.push(size); else versions.push([size]);
     }
-    return { ...question, versions };
+    return { key, parts, versions };
   });
   // As they stand in the picture, from the top.
   const topOf = ({ key, versions }: OpenQuestion) => {
@@ -56,6 +54,8 @@ export function giftsFor(size: SizeTaking, giver: SizeTaking, all: readonly Size
       const news: SizeNews[] = [], kept: SizeNews[] = [];
       for (const item of newsFor(giver.hand, now)) {
         const asked = questions.find((question) => covers(question, item)), answer = asked && answers.get(asked.key);
+        // The picture made of words that stay words here.
+        if (item.kind === 'new' && kept.some(({ key }) => key === item.key)) continue;
         if (answer === undefined ? !isQuestion(item) : answer === giver.tabId || (answer === null && !isQuestion(item))) {
           news.push(item.kind === 'both' ? { ...item, kind: 'part' } : item);
         } else if (answer === null) kept.push(item);
@@ -71,9 +71,9 @@ export function giftsFor(size: SizeTaking, giver: SizeTaking, all: readonly Size
   return gifts;
 }
 
-/** Whether every size got this part of a layer from the size `tabId`. */
-export const gaveToAll = (tabId: string, questions: readonly OpenQuestion[], answers: SizeAnswers) => (key: string, part: LinkedPart | null): boolean =>
-  answers.get(key) === tabId && questions.some((question) => question.key === key && (!question.parts || (part !== null && question.parts.has(part))));
+/** Whether every size gets this part of a layer from the size `tabId`. */
+export const givesToAll = (tabId: string, questions: readonly OpenQuestion[], answers: SizeAnswers) => (key: string, part: LinkedPart): boolean =>
+  answers.get(key) === tabId && questions.some((question) => question.key === key && (question.parts?.has(part) ?? true));
 
 /** The longer side of a small picture, and of the whole one it is cut from, in pixels. */
 const LOOK = 440, MOST_READ = 2048;
