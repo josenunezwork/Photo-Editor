@@ -59,13 +59,13 @@ offline.
 
 The feature counts below come from the runtime registries:
 
-- **62 operations** — tone, color, blur, sharpen, noise, pixel, stylize and distort.
+- **63 operations** — tone, color, blur, sharpen, noise, pixel, stylize and distort.
 - **8 layer styles** — drop and inner shadow, outer and inner glow, bevel and emboss, stroke, and
   color and gradient overlay.
 
 | | |
 |---|---|
-| **62** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
+| **63** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | **24** live-preview look presets |
 
 <img src="./docs/readme/clip-live-slider.gif" alt="The sunset sample photo in the editor: the Exposure slider in the Adjust panel is dragged up, down and back to zero, and the photo brightens and darkens as the pointer moves" width="720" />
@@ -284,7 +284,7 @@ README drifts from them.
 
 ```text
 $ npm run stats
-Non-destructive operations     62
+Non-destructive operations     63
 Operation categories           8
 Blend modes                    61 (40 default, 21 legacy)
 One-click look presets         24

@@ -4,7 +4,7 @@
  * under `shaders/ops`; the lazily loaded GPU dab evaluator keeps its own in `gpuPaint.ts`.
  */
 import { layerRimGLSL } from './layerRim';
-import { blendModeGLSL } from './shaders/blend';
+import { blendModeGLSL, paintBlendGLSL, paintedUnderGLSL } from './shaders/blend';
 import {
   blendIfGLSL,
   blendIfUniformsGLSL,
@@ -538,6 +538,7 @@ export const paintCoverageFragmentShader = [
   'uniform float uSpongeRate;',
   // Per-component write mask, 1 = this component may change. All ones is the ordinary stroke.
   'uniform vec4 uChannelWrite;',
+  paintedUnderGLSL,
   'out vec4 outColor;',
   colorManagementGLSL,
   'const float EPSILON = 1e-6;',
@@ -548,14 +549,7 @@ export const paintCoverageFragmentShader = [
   '  vec3 rgb = outA > 1e-6 ? premul / outA : vec3(0.0);',
   '  return vec4(rgb, outA);',
   '}',
-  // Multiply/Screen blend only against the backdrop's opaque fraction, as gpuPaint.ts does; keep the two the same.
-  'vec3 paintBlend(vec4 dst, vec4 src) {',
-  '  if (dst.a <= 1e-6 || uBlendMode == 0) return src.rgb;',
-  '  vec3 blended = src.rgb;',
-  '  if (uBlendMode == 1) blended = dst.rgb * src.rgb;',
-  '  else if (uBlendMode == 2) blended = 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);',
-  '  return mix(src.rgb, blended, clamp(dst.a, 0.0, 1.0));',
-  '}',
+  paintBlendGLSL,
   'vec3 rgb2hsl(vec3 c) {',
   '  float mx = max(c.r, max(c.g, c.b)); float mn = min(c.r, min(c.g, c.b));',
   '  float lightness = (mx + mn) * 0.5; float hue = 0.0; float saturation = 0.0; float delta = mx - mn;',
@@ -617,7 +611,8 @@ export const paintCoverageFragmentShader = [
   '    hsl.y = uSpongeMode == 0 ? clamp(hsl.y * (1.0 + 0.333333 * uSpongeRate), 0.0, 1.0) : hsl.y * (1.0 - 0.333333 * uSpongeRate);',
   '    outColor = vec4(mix(dst.rgb, srgb_to_linear(clamp(hsl2rgb(hsl), 0.0, 1.0)), cov), dst.a);',
   '  } else {',
-  '    outColor = srcOver(dst, vec4(paintBlend(dst, uColor), uColor.a), cov);',
+  '    vec4 under = paintedUnder(dst);',
+  '    outColor = srcOver(under, vec4(paintBlend(under, uColor), uColor.a), cov);',
   '  }',
   // Channel restriction (IMP51). Deliberately NOT gl.colorMask: the caller draws into a POOLED
   // framebuffer and then copies the whole thing back over the destination, so masked components

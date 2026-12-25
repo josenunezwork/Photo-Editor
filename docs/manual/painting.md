@@ -217,7 +217,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Symmetry | Off | Off / Vertical / Horizontal / Both Axes / Radial |
 | Radial segments (**Segments**) | 6 | 2–16 |
 | Radial style | Rotations | Rotations / Mirrored |
-| Mode (paint blend mode) | Normal | Normal / Multiply / Screen |
+| Mode (paint blend mode) | Normal | Normal / Multiply / Screen / Overlay / Soft Light / Color / Luminosity |
 | Clone source alignment | Same spot | Same spot / Aligned |
 | Clone sample | This layer | This layer / All layers |
 | Dodge / Burn mode, range, exposure | Dodge, Midtones, 50 | — / — / 0–100 |
@@ -268,7 +268,9 @@ layer mask is named for it: **Brush stroke on mask**.
   smoothed cursor is snapped to the true release point so the stroke always reaches where you let go.
   Hold the pointer still and the paint catches up with it; a thin line shows how far behind it is.
 - **Mode** — paint blend mode, offered for Brush and Pencil only. The choices are **Normal**,
-  **Multiply**, and **Screen**. (This is a *tool* blend mode; the far larger set of layer blend modes
+  **Multiply**, **Screen**, **Overlay**, **Soft Light**, **Color** (gives the paint's hue and
+  saturation and keeps the photo's light and shade) and **Luminosity** (the other way around). The last four
+  compute as the layer blend modes of the same name do. (This is a *tool* blend mode; the far larger set of layer blend modes
   lives in the Layers panel and is a separate feature.)
 
 **Pressure.** For Brush, Pencil and Eraser, **Pen pressure** in the options bar chooses what a pen's pressure
@@ -849,8 +851,8 @@ Custom brush tips *are* persisted, in this browser's local storage only.
   `docs/CAPABILITY_MATRIX.md`.
 - **Custom brush tips are not portable.** They are excluded from `.gimpshop` projects, from exports,
   and from portable project archives, and they do not follow you to another browser or device.
-- **The paint blend mode set is deliberately small.** Brush and Pencil offer Normal, Multiply, and
-  Screen. The full GIMP blend-mode set applies to *layers*, not to the paint tool.
+- **The paint blend mode set is deliberately small.** Brush and Pencil offer seven:
+  Normal, Multiply, Screen, Overlay, Soft Light, Color and Luminosity. The full GIMP blend-mode set applies to *layers*, not to the paint tool.
 - **Some GIMP paint features are absent.** There is no airbrush mode, no anti-erase mode on the
   Eraser (Anti-erase exists only as a *layer* blend mode), and no line-art bucket fill. The Gradient
   offers the four shapes, three color modes, two blend spaces, reverse, and dither listed above —

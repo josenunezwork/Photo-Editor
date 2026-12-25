@@ -48,6 +48,7 @@ export type AdjustmentOpType =
   | 'photo-filter'
   | 'color-fill'
   | 'clarity'
+  | 'smooth-skin'
   | 'split-toning'
   | 'chromatic-aberration'
   | 'film-grain'

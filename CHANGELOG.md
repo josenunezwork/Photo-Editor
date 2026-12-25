@@ -27,7 +27,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - A press on the end of a layer's name no longer deletes the layer.
 - A mask gets room when a blur is added or made wider, and moving clipped or masked layers redraws only what changed.
 
-#### Filters
+#### Filters and painting
+- **Smooth Skin** evens out blotches, redness and shine and keeps the pores. It finds the skin by itself, or uses your selection.
+- The **Brush** and **Pencil** also paint with **Overlay**, **Soft Light**, **Color** and **Luminosity**.
 - **Filter > All Filters…** shows every filter as a picture of your own photo before you choose one.
 - Stipple, halftone, crosshatch, ink lines, grain and scanlines start at a size that suits the photo.
 

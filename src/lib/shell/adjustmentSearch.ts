@@ -226,6 +226,10 @@ const ADJUSTMENT_SEARCH_METADATA = {
     description: 'Smooth pixels into painterly strokes with a controllable sampling radius.',
     keywords: ['painterly', 'brush', 'artistic', 'smear', 'paint'],
   },
+  'smooth-skin': {
+    description: 'Even out blotches, redness and shine on the skin alone, and keep its pores.',
+    keywords: ['skin', 'smooth', 'soften', 'face', 'portrait', 'retouch', 'blotches', 'blemish', 'pimple', 'acne', 'redness', 'shine', 'shiny', 'wrinkles', 'beauty', 'airbrush'],
+  },
   'tilt-shift': {
     description: 'Blur outside a focus band for miniature and depth-of-field looks.',
     keywords: ['miniature', 'dof', 'depth of field', 'focus', 'bokeh'],

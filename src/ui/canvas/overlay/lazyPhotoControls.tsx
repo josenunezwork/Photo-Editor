@@ -3,12 +3,13 @@
  * load with the editor's bars and panels: once the Hub is idle, or as soon as someone points at a photo. Once loaded they
  * draw in the same frame as their host, as if imported.
  */
-import { Suspense, useRef, type ComponentProps } from 'react';
+import { Suspense, useEffect, useRef, type ComponentProps } from 'react';
 
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
 import { useAnotherSizeDialog } from '@/lib/shell/anotherSizeState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
-import { useShopReadyRequests } from '@/lib/shell/shopReadyState';
+import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
+import { registerSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import { useEditorStore } from '@/state/editorStore';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { editingTools, importEditorChrome } from '@/ui/layout/editorChromeImport';
@@ -52,6 +53,8 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const shopReady = useShopReadyRequests() > 0;
   const behind = usePutBehindRequest();
   const anotherSize = useAnotherSizeDialog((state) => state.asked);
+  useEffect(() => registerSmoothSkin((settings) => { void import('@/ui/canvas/smooth-skin-lazy/smoothSkinRun').then((module) => module.addSmoothSkin(settings),
+    () => shopReadyPort()?.notify('Smooth Skin did not load. Check your connection, then try again.', 'error')); }), []);
   return (
     <>
       {strip ? <Suspense fallback={null}><NextSteps {...props} /></Suspense> : null}

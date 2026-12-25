@@ -38,6 +38,7 @@ export const OP_GLYPHS: Partial<Record<AdjustmentOpType, string>> = {
   'box-blur': 'M6.5 6.5h3v3h-3zM4.25 4.25h7.5v7.5h-7.5zM2 2h12v12H2z',
   'motion-blur': ring(11, 8, 2.75) + 'M2 5.5h5M1.5 8h5M2 10.5h5',
   'radial-blur': 'M8 2.5A5.5 5.5 0 0 1 13.5 8M8 13.5A5.5 5.5 0 0 1 2.5 8M8 5.25A2.75 2.75 0 0 1 10.75 8M8 10.75A2.75 2.75 0 0 1 5.25 8',
+  'smooth-skin': 'M3.5 6a4.5 4.5 0 0 1 9 0v2.5a4.5 5 0 0 1-9 0zM6 10.5q2 1.5 4 0M13 1.5v3M11.5 3h3',
   'tilt-shift': 'M2 6h12M2 10h12M4 3h8M4 13h8',
   'unsharp-mask': 'M8 2.5 13.5 13h-11zM8 6l3 5.5H5z',
   sharpen: 'M8 2.5 13.5 13h-11zM8 2.5V13',

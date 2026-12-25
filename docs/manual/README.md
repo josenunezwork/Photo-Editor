@@ -75,8 +75,8 @@ matches what you are actually trying to do. Keep
 
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
-| [adjustments.md](adjustments.md) | The non-destructive per-layer effect stack, effects vs adjustment layers, the full 62-operation catalog with parameters, Curves and Levels, ordering/solo/bypass, and the auto corrections | Anyone doing tonal or color work |
-| [filters.md](filters.md) | **All Filters**, every filter as a picture of your own photo; the same 61 effects from the Filter-menu side, plus the 25 **photo actions**: 23 destructive whole-layer operations, selection-bounded Content-Aware Fill, and read-only Extract Palette; their working-resolution caps; and how to tell similar-sounding entries apart | Anyone reaching for a filter |
+| [adjustments.md](adjustments.md) | The non-destructive per-layer effect stack, effects vs adjustment layers, the full 63-operation catalog with parameters, Curves and Levels, ordering/solo/bypass, and the auto corrections | Anyone doing tonal or color work |
+| [filters.md](filters.md) | **All Filters**, every filter as a picture of your own photo; the same 62 effects from the Filter-menu side, plus the 25 **photo actions**: 23 destructive whole-layer operations, selection-bounded Content-Aware Fill, and read-only Extract Palette; their working-resolution caps; and how to tell similar-sounding entries apart | Anyone reaching for a filter |
 | [presets-and-looks.md](presets-and-looks.md) | The 24 built-in look presets and how auditioning works, the four Auto corrections, the 11 FX presets, Type Style presets, and saving/managing your own | Anyone who wants a starting point rather than a slider |
 | [color-management.md](color-management.md) | Foreground/background color, the Color Picker and saved picks, contrast checking, palettes, the document's color settings, embedded ICC profiles, the Scopes panel, and the histogram | Color-critical work; print and web delivery |
 
@@ -130,7 +130,7 @@ heading as a current list of omissions.
 
 `documents-and-files.md` and `saving-and-export.md` both cover export; the first is
 format-oriented ("what is inside a TIFF?"), the second delivery-oriented ("how do I ship this?").
-`adjustments.md` and `filters.md` both cover the 62-operation catalog from different menus.
+`adjustments.md` and `filters.md` both cover the 63-operation catalog from different menus.
 `agent-run.md` and `reviewed-procedures.md` retain short retirement references for historical links.
 These are intentional, and their numbers agree.
 
