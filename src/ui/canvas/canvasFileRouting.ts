@@ -58,6 +58,11 @@ export function isPhotoshopFileCandidate(file: Pick<File, 'name' | 'type'>): boo
   return name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === PHOTOSHOP_MIME_TYPE;
 }
 
+/** A format made for layers. A TIFF can hold them too, which only its content tells. */
+export function isLayeredFormat(file: Pick<File, 'name' | 'type'>): boolean {
+  return isGimpshopProjectFile(file) || isOpenRasterFile(file) || isPhotoshopFileCandidate(file);
+}
+
 export function normalizeProjectFileName(name: string): string {
   const withoutExtension = name.trim().replace(/(?:\.gimpshop)+$/i, '');
   return sanitizeFileName(withoutExtension) + '.gimpshop';

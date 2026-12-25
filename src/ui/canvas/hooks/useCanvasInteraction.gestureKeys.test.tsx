@@ -1020,7 +1020,7 @@ describe('Cmd/Ctrl+Z over an unfinished draft', () => {
   // Every tool, by name: a new one fails to compile here until someone says what its press does.
   const pressOf: Record<ToolId, 'drag' | 'click'> = {
     move: 'drag', transform: 'drag', marquee: 'drag', lasso: 'drag', magneticLasso: 'drag', wand: 'click', quickSelect: 'drag', crop: 'drag',
-    brush: 'drag', pencil: 'drag', eraser: 'drag', bucket: 'click', gradient: 'drag', clone: 'drag', heal: 'drag',
+    brush: 'drag', pencil: 'drag', eraser: 'drag', bucket: 'click', gradient: 'drag', clone: 'drag', heal: 'drag', historyBrush: 'drag',
     dodgeBurn: 'drag', sponge: 'drag', blurSharpen: 'drag', smudge: 'drag', liquify: 'drag', text: 'drag', pen: 'drag',
     directSelect: 'drag', shape: 'drag', picker: 'drag', zoom: 'drag', hand: 'drag',
   };

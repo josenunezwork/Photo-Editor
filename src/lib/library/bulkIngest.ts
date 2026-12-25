@@ -476,7 +476,9 @@ type EditedPhotoCheck = (source: IngestSource, kind: IngestKind, hash: string | 
   link?: LibraryDocumentFolderSource) => Promise<boolean>;
 
 function isEditedFolderPhoto(doc: LibraryDocumentRef, link: LibraryDocumentFolderSource): boolean {
-  return doc.replacedSource === undefined && doc.originalFolder?.grantId === link.grantId && doc.originalFolder.path === link.path;
+  // Once its edit is taken back a photo is its file again, and keeps the edit as a version.
+  const file = doc.source.kind === 'folder' ? doc.source : doc.originalFolder;
+  return doc.replacedSource === undefined && file?.grantId === link.grantId && file.path === link.path;
 }
 
 /**

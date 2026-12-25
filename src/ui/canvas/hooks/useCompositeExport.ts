@@ -153,13 +153,15 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         // edit, Undo or tab switch can come between.
         const prepared = Promise.all([
           load().catch(() => { throw new ImageCopyRefusal(''); }), compositorRef.current?.loadAsyncReadback(),
-        ]).then(([actions, reader]) => {
+          // Without it the picture still goes out, as before there were layers to hold.
+          scope === 'layers' ? import('./pasteCopiedLayers').catch(() => null) : null,
+        ]).then(([actions, reader, layers]) => {
           const current = useEditorStore.getState();
           if (current.document !== document || current.documentReplacementEpoch !== documentReplacementEpoch) {
             throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.changed : CLIPBOARD_COPY_IMAGE_COPY.changed);
           }
           if (reader === false) throw new Error('The pixel reader did not load.');
-          return actions.prepareClipboardCopy(document.id, scale, scope);
+          return actions.prepareClipboardCopy(document.id, scale, scope, layers?.holdChosenLayers);
         });
         const written = writeImageToClipboard(prepared);
         const done = (async () => {

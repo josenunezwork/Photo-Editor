@@ -98,7 +98,7 @@ export interface GlobalKeymapActions {
   canSaveCurrentDocumentInHub?: () => boolean;
   saveCurrentDocument?: () => Promise<boolean>;
   leaveEditorForProjectHub?: () => Promise<void>;
-  copyCompositeToClipboard: () => Promise<void>;
+  copyCompositeToClipboard: (scale?: undefined, scope?: 'layers') => Promise<void>;
   cutPixelsToClipboard: () => Promise<void>;
   showToast?: (message: string, tone: 'info') => void;
   fitToWindow: () => void;
@@ -113,7 +113,6 @@ interface KeymapDialogs {
   openNewDocument: () => void;
   openNewLayer: () => void;
   openExport: () => void;
-  openSaveAs?: () => void;
   /** Runs a menu command by its id, or says why it cannot run. */
   runCommand?: (id: string) => void;
   /** Fills with the foreground or background color and keeps the layer's transparency. */
@@ -357,12 +356,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (shift && !alt) {
-          if (key === 's') {
-            if (hasDocument) dialogs.openSaveAs?.();
-            event.preventDefault();
-            return;
-          }
-
           if (key === 'n') {
             if (hasDocument && admitEdit()) {
               dialogs.openNewLayer();
@@ -509,7 +502,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (key === 'c') {
           if (hasDocument) {
-            void actions?.copyCompositeToClipboard();
+            void actions?.copyCompositeToClipboard(undefined, 'layers');
           }
 
           event.preventDefault();
@@ -716,9 +709,12 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      // Photoshop's comma and period: the brush tip before or after this one, the first or last with Shift.
-      if ((event.code === 'Comma' || event.code === 'Period') && /^[,.<>]$/.test(event.key) && (store.activeTool === 'brush' || store.activeTool === 'eraser')) {
-        stepBrushTip(store.activeTool, event.code === 'Comma' ? -1 : 1, event.shiftKey);
+      // Photoshop's comma and period: the brush tip or the gradient before or after this one, the first or last with Shift.
+      if ((event.code === 'Comma' || event.code === 'Period') && /^[,.<>]$/.test(event.key)
+        && (store.activeTool === 'brush' || store.activeTool === 'eraser' || store.activeTool === 'gradient')) {
+        const direction = event.code === 'Comma' ? -1 : 1;
+        if (store.activeTool === 'gradient') stepGradient(direction, event.shiftKey);
+        else stepBrushTip(store.activeTool, direction, event.shiftKey);
         event.preventDefault();
         return;
       }
@@ -1066,6 +1062,14 @@ function stepBrushTip(tool: 'brush' | 'eraser', direction: -1 | 1, toEnd: boolea
     await readImportedTips();
     const { customBrushTips, decodedBrushTips, toolOptions, updateToolOptions } = useEditorStore.getState();
     updateToolOptions(chooseBrushTip(steppedBrushTip(brushTipChoices(customBrushTips, decodedBrushTips), toolOptions, tool, direction, toEnd), tool));
+  }).catch(() => undefined);
+}
+
+/** The options row shows the new colors, and a gradient drawn just now takes them. */
+function stepGradient(direction: -1 | 1, toEnd: boolean): void {
+  void import('./gradientChoices').then(({ steppedGradient }) => {
+    const { toolOptions, updateToolOptions } = useEditorStore.getState();
+    updateToolOptions(steppedGradient(toolOptions, direction, toEnd));
   }).catch(() => undefined);
 }
 

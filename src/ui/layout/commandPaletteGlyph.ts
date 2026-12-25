@@ -41,6 +41,12 @@ const SEARCH_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.view.zoom-in': toolIcons.zoom,
   'editor.view.zoom-out': toolIcons.zoom,
   'human:inspector:looks': g.Look,
+  'human:darken:top': toolIcons.gradient,
+  'human:darken:bottom': toolIcons.gradient,
+  'human:darken:left': toolIcons.gradient,
+  'human:darken:right': toolIcons.gradient,
+  'human:paint:burn': toolIcons.dodgeBurn,
+  'human:paint:dodge': toolIcons.dodgeBurn,
 };
 
 const GROUP_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {

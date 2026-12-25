@@ -1,4 +1,5 @@
 import type { DrawableKind } from '@/engine/Compositor';
+import { noteEmptyLayer } from '@/lib/document/layerPixelRecord';
 import { documentSelectionToSource } from '@/lib/layer/layerTransform';
 import { replaceLayers, updateLayer, type Document } from '@/model/Document';
 import type { DuplicateLayerOptions, LayerDropPosition, NewGroupOptions, NewLayerOptions } from '@/model/EditorValueTypes';
@@ -286,6 +287,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) {
         return;
       }
+      if (fill === 'transparent') noteEmptyLayer(before.id, layer.id);
 
       runDocumentCommand(
         'Add layer',
