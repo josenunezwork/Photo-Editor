@@ -83,6 +83,17 @@ export const BadgePicture = () => (
   </>
 );
 
+export const TextStylesPicture = () => (
+  <>
+    <Photo h={76} hasSun={false} w={128} x={24} y={14} />
+    <Part at={0.9} lasts={0.8} move="show"><rect height={52} rx={9} width={80} x={48} y={26} {...PAPER} stroke="none" /><rect height={52} rx={9} width={80} x={48} y={26} {...MARK_TINT} stroke="none" /></Part>
+    <Drawn at={0.1} d="M57 68L72 34 87 68" lasts={0.9} width={4} />
+    <Drawn at={0.5} d="M62.5 56h19" lasts={0.5} width={4} />
+    <Drawn at={0.7} d="M117 57.5a10.5 10.5 0 1 0-21 0 10.5 10.5 0 0 0 21 0" lasts={0.7} width={4} />
+    <Drawn at={1.1} d="M117 47v21" lasts={0.4} width={4} />
+  </>
+);
+
 /** One stroke, from a height. */
 const stroke = (y: number) => `M66 ${y.toString()}c13-11 25-11 38 0s25 11 38 0`;
 export const BrushesPicture = () => (

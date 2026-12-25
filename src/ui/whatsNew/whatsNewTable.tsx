@@ -7,7 +7,7 @@ import type { WHATS_NEW_DAY } from '@/ui/layout/menuBar/whatsNewStore';
 import type { WhatsNewTry } from './tryWhatsNew';
 import {
   ArrowPicture, BadgePicture, BrushesPicture, DragOutPicture, HealPicture, LayoutPicture, MendPicture, PanelsPicture, SameEditsPicture, SearchPicture,
-  SharpPicture, SpecksPicture, TwoUpPicture, type WhatsNewPicture,
+  SharpPicture, SpecksPicture, TextStylesPicture, TwoUpPicture, type WhatsNewPicture,
 } from './whatsNewPictures';
 
 /** What a person wants to do. The page shows the groups in this order. */
@@ -48,6 +48,11 @@ const WHATS_NEW = [
     id: 'badges', group: 'Text and Badges', title: 'Ready-Made Badges', short: 'badges', day: '2026-12-24', picture: BadgePicture,
     sentence: 'Put a price, a discount or a “New” on the photo, in colors taken from it.',
     tryIt: async (app) => { await app.showPhoto(); await app.run('editor.layer.add-badge'); },
+  },
+  {
+    id: 'text-styles', group: 'Text and Badges', title: 'Text That Stands Out', day: '2026-12-24', picture: TextStylesPicture,
+    sentence: 'Pick a ready style for your words, and Readable keeps them clear on any photo.',
+    tryIt: async (app) => { await app.showPhoto(); if (await app.run('tool:text')) await app.openOptionsList('text-styles'); },
   },
   {
     id: 'arrows', group: 'Text and Badges', title: 'Arrows', day: '2026-12-24', picture: ArrowPicture,
