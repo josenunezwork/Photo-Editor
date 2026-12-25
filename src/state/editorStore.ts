@@ -141,7 +141,7 @@ import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/
 import { createAdjustmentNode, createNewAdjustmentNode, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
-import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
+import type { EssentialPanelDockPanelId, PanelColumnId, PanelDockPanelId } from '@/lib/shell/panelDock';
 import { mergeEditorStoreSlices, type EditorStoreCore } from './editorStoreSlices';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -838,6 +838,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   textFontSizeAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
+  panelOrder: readonly PanelColumnId[];
+  hiddenPanels: readonly PanelColumnId[];
   panelDockFocusRequest: PanelDockFocusRequest | null;
   panelDockFocusGeneration: number;
   panelWidth: number;
@@ -908,6 +910,10 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   acknowledgePanelDockFocus: (generation: number) => void;
   setPanelWidth: (width: number) => void;
   togglePanel: (panel: PanelId) => void;
+  movePanel: WorkspaceSliceActions['movePanel'];
+  hidePanel: WorkspaceSliceActions['hidePanel'];
+  showPanel: WorkspaceSliceActions['showPanel'];
+  resetPanels: WorkspaceSliceActions['resetPanels'];
   toggleRulers: () => void;
   toggleGuides: () => void;
   toggleAnnotations: () => void;

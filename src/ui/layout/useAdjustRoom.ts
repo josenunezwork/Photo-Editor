@@ -1,43 +1,51 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
-import { PRO_PANEL_DOCK_PANEL_HEADER_PX, PRO_PANEL_DOCK_STACK_MIN_ROWS } from '@/lib/shell/panelDock';
+import { PANEL_HEADER_PX, PANEL_LEAST_ROWS } from '@/lib/shell/panelColumnPlan';
 import { useEditorStore } from '@/state/editorStore';
 import { revealEffectEditor, revealProPanelDockTarget } from './proPanelDockReveal';
 
-/** What the Pro dock measured about itself, in pixels. */
-export interface AdjustRoomFit {
-  /** Both groups together. */
+/** The Pro column as it stands, in pixels, with Layers and Adjust both open. */
+export interface AdjustRoomInput {
+  /** Every open panel together, the gaps between them included. */
   available: number;
-  /** Everything above the divider that is not a layer row: as it stands, and with History and Color folded. */
+  /** Layers with History and Color, and that height without its layer rows: as it stands, and with those two folded. */
+  stack: number;
   open: number;
   folded: number;
   row: number;
   layerCount: number;
-}
-
-interface AdjustRoomInput extends AdjustRoomFit {
-  /** The upper group's own height. */
-  stack: number;
-  /** What the panels opened below Adjust hold: a person who opened Scopes watches them while they adjust. */
+  /** What the other panels hold: a person who opened Scopes watches them while they adjust. */
   below: number;
+  /** Whether Layers stands above Adjust, and how much of History and Color does. What is above Adjust moves it. */
+  layersAbove: boolean;
+  othersAbove: number;
 }
 
 export interface AdjustRoom {
-  /** The upper group's height while a person works in Adjust. */
+  /** What Layers, History and Color share while a person works in Adjust. */
   stack: number;
-  /** History and Color show as headers until then. */
+  /** History and Color are folded until then. */
   fold: boolean;
 }
 
 /** Room for `need` pixels of settings: from the layer rows past the least, then from an open History or Color. */
 function adjustRoom(need: number, { available, open, folded, row, layerCount, stack, below }: AdjustRoomInput): AdjustRoom | null {
-  const wanted = available - PRO_PANEL_DOCK_PANEL_HEADER_PX - need - below;
-  const least = Math.min(PRO_PANEL_DOCK_STACK_MIN_ROWS, layerCount);
+  const wanted = available - PANEL_HEADER_PX - need - below;
+  const least = Math.min(PANEL_LEAST_ROWS, layerCount);
   const withRows = (chrome: number) => Math.ceil(chrome + row * Math.min(layerCount, Math.max(least, Math.floor((wanted - chrome) / row))));
   const fold = folded < open && withRows(open) > wanted;
   const height = withRows(fold ? folded : open);
   return wanted < stack && height < stack ? { stack: height, fold } : null;
 }
+
+/** How far down the column Adjust starts, but for what no room it takes can change. */
+function adjustTop(input: AdjustRoomInput, room: AdjustRoom | null): number {
+  const { stack, fold } = room ?? { stack: input.stack, fold: false };
+  const others = input.open - input.folded;
+  return (input.layersAbove ? stack - (fold ? 0 : others) : 0) + (fold ? 0 : input.othersAbove);
+}
+
+const ADJUST_BODY = '[data-dock-panel="properties"] > [data-pro-dock-scroll]';
 
 type Place = 'adjust' | 'layers' | 'dock' | null;
 
@@ -45,7 +53,7 @@ type Place = 'adjust' | 'layers' | 'dock' | null;
  * Adjust takes the height its settings need while a person works in them, and gives it back once they have left for
  * other work. Both moves wait until no button is down and until they carry nothing away from under the pointer: it is
  * off the dock, or what it rests on stays where it is.
- * `input` is null where the upper group's height is not the dock's to change: a placed divider, a folded panel.
+ * `input` is null where the heights are not the dock's to change: a placed divider, Layers or Adjust folded.
  */
 export function useAdjustRoom(dockRef: RefObject<HTMLElement | null>, input: AdjustRoomInput | null, panels: string): { room: AdjustRoom | null; leave: () => void } {
   const [need, setNeed] = useState<number | null>(null);
@@ -53,7 +61,8 @@ export function useAdjustRoom(dockRef: RefObject<HTMLElement | null>, input: Adj
   const selectedEffectId = useEditorStore(state => state.selectedEffectId);
   const room = need !== null && input ? adjustRoom(need, input) : null;
   const height = room?.stack ?? input?.stack ?? 0;
-  const now = useRef({ need, input, height });
+  const top = input ? adjustTop(input, room) : 0;
+  const now = useRef({ need, input, height, top });
   /** Where things were scrolled to before Adjust grew. */
   const before = useRef<{ body: number; list: { top: number; height: number } | null; layerId: string | null; effectId: string | null } | null>(null);
   /** What the person took up; `shown` brings the whole adjustment into view, where nothing is under the pointer or it was just opened. */
@@ -63,7 +72,7 @@ export function useAdjustRoom(dockRef: RefObject<HTMLElement | null>, input: Adj
 
   useLayoutEffect(() => {
     const dock = dockRef.current;
-    const body = dock?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
+    const body = dock?.querySelector<HTMLElement>(ADJUST_BODY);
     const list = dock?.querySelector<HTMLElement>('[data-layer-list-scroll]');
     const was = before.current;
     if (!body || !was) return;
@@ -82,9 +91,9 @@ export function useAdjustRoom(dockRef: RefObject<HTMLElement | null>, input: Adj
         revealEffectEditor(body, editor);
         revealProPanelDockTarget(body, grown.target as HTMLElement, 0);
       } else {
-        // Adjust grows upward, so its settings stay where they are on screen as far as there is something above to show.
-        const group = body.closest<HTMLElement>('[data-pro-dock-group]')!;
-        const taken = now.current.height - height;
+        // Where Adjust grows upward its settings stay where they are on screen as far as there is something above to show.
+        const group = body.closest<HTMLElement>('[data-dock-column]')!;
+        const taken = now.current.top - top;
         const fromGroup = Math.min(taken, group.scrollTop);
         group.scrollTop -= fromGroup;
         body.scrollTop = grown.scrolled - (taken - fromGroup);
@@ -111,7 +120,7 @@ export function useAdjustRoom(dockRef: RefObject<HTMLElement | null>, input: Adj
     return () => { observer.disconnect(); clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the room is taken or given back, not when the dock is measured again.
   }, [need]);
-  useLayoutEffect(() => { now.current = { need, input, height }; });
+  useLayoutEffect(() => { now.current = { need, input, height, top }; });
 
   const active = input !== null;
   // A panel folded or opened by hand, or a divider placed, is a new layout: the room taken from the old one goes back.
@@ -129,17 +138,17 @@ export function useAdjustRoom(dockRef: RefObject<HTMLElement | null>, input: Adj
     let over: Place = null;
     let overList: HTMLElement | null = null;
     let pending: Element | 'leave' | null = null;
-    const bodyOf = () => dock.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
+    const bodyOf = () => dock.querySelector<HTMLElement>(ADJUST_BODY);
     const placeOf = (target: EventTarget | null): Place => {
       if (!(target instanceof Element) || !dock.contains(target)) return null;
-      const section = target.closest('[data-pro-dock-group] > section');
+      const section = target.closest('[data-dock-panel]');
       return section?.contains(bodyOf()) ? 'adjust' : section?.querySelector('[data-layer-list-scroll]') ? 'layers' : 'dock';
     };
     /** Adding an adjustment and leaving one are not yet, or no longer, work in its settings. */
     const isSetting = (target: EventTarget | null): target is Element => target instanceof Element
       && bodyOf()?.contains(target) === true && !target.closest('[data-inspector-effects-header], [data-selected-effect-toolbar]');
     const grow = (target: Element, how: 'focus' | 'press' | 'wheel') => {
-      const { need: had, input: size, height: shown } = now.current;
+      const { need: had, input: size, height: shown, top: shownTop } = now.current;
       const body = bodyOf();
       if (!body || !size) return;
       const editor = body.querySelector('[data-effect-editor]');
@@ -150,7 +159,7 @@ export function useAdjustRoom(dockRef: RefObject<HTMLElement | null>, input: Adj
       const next = wanted > (had ?? 0) ? adjustRoom(wanted, size) : null;
       if (!next || next.stack >= shown) return;
       if (how === 'press' && over !== null
-        && (over !== 'adjust' || body.scrollTop + body.closest('[data-pro-dock-group]')!.scrollTop < shown - next.stack)) {
+        && (over !== 'adjust' || body.scrollTop + body.closest('[data-dock-column]')!.scrollTop < shownTop - adjustTop(size, next))) {
         pending = target;
         return;
       }
@@ -170,8 +179,8 @@ export function useAdjustRoom(dockRef: RefObject<HTMLElement | null>, input: Adj
       const { need: had, input: size, height: shown } = now.current;
       if (had === null) { pending = null; return; }
       if (over !== null) {
-        // The list grows at its foot, so its rows stay put unless it is scrolled near its end.
-        if (!overList || (overList.scrollTop > 0 && overList.scrollTop + overList.clientHeight + (size?.stack ?? 0) - shown > overList.scrollHeight)) return;
+        // Under Adjust the whole list would move. Over it the list grows at its foot, so its rows stay put unless it is scrolled near its end.
+        if (!overList || !size?.layersAbove || (overList.scrollTop > 0 && overList.scrollTop + overList.clientHeight + size.stack - shown > overList.scrollHeight)) return;
         if (before.current) before.current.list = null;
       }
       pending = null;

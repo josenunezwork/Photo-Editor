@@ -203,7 +203,7 @@ left behind. A photo you left at Fit is fitted again to the canvas you return to
 The Navigator is one of three **Pro-only** panels (with Scopes and Project). It lives in the Pro
 right dock under **Adjust and tools** and is **collapsed by default**.
 
-- **Pro:** **Window ▸ Panels ▸ Navigator**, or **Window ▸ Go to Panel ▸ Go to Navigator
+- **Pro:** the **Navigator** glyph at the foot of the dock, or **Window ▸ Go to Panel ▸ Go to Navigator
   Panel** to move focus to it.
 - **Essentials:** the same menu entries read **Window ▸ Panels ▸ Navigator in Pro** and **Window ▸ Go to Panel ▸ Go to
   Navigator in Pro** (registered in Search Commands as **Open Navigator Panel in Pro Workspace**
