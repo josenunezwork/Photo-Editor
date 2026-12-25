@@ -24,12 +24,13 @@ export interface OpenDocumentsProps {
   onActivate: (tabId: string, isCurrentRequest: () => boolean) => Promise<boolean>;
   onReviewRecovery?: () => void;
   onReviewTabsToClose?: (opener: HTMLElement) => void;
+  onSaveAll?: () => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   showTrigger?: boolean;
 }
 
-export function OpenDocumentsDialog({ tabs, activeTabId, busy, saveText = (tab) => (tab.dirty ? copy.unsavedState : copy.cleanState), onActivate, onReviewRecovery, onReviewTabsToClose,
+export function OpenDocumentsDialog({ tabs, activeTabId, busy, saveText = (tab) => (tab.dirty ? copy.unsavedState : copy.cleanState), onActivate, onReviewRecovery, onReviewTabsToClose, onSaveAll,
   onOpenChange }: Omit<OpenDocumentsProps, 'open' | 'showTrigger' | 'onOpenChange'> & { onOpenChange: (open: boolean) => void }) {
   const [query, setQuery] = useState('');
   const [unsavedOnly, setUnsavedOnly] = useState(false);
@@ -167,6 +168,11 @@ export function OpenDocumentsDialog({ tabs, activeTabId, busy, saveText = (tab) 
           onReviewRecovery();
         }} type="button">{RECOVERY_REVIEW_LABEL}</button> : null}
       </div>
+      {onSaveAll && tabs.some((tab) => tab.kind === 'document' && tab.dirty) ? <button className={`${DIALOG_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`} onClick={() => {
+        if (composingRef.current || requestRef.current || latestRef.current.busy) return;
+        changeOpen(false);
+        onSaveAll();
+      }} type="button">{copy.saveAll}</button> : null}
       <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => changeOpen(false)} type="button">{copy.done}</button>
       {onReviewTabsToClose && reviewUnavailable ? <span className="sr-only" id={listId + '-review-reason'}>
         {documentCount === 0 ? copy.reviewTabsNoDocuments : busy || pending ? copy.reviewTabsWaiting : copy.reviewTabsComposing}</span> : null}

@@ -25,9 +25,11 @@ export interface CloseDocumentRequest {
   saveFileName?: string;
   feedback?: string;
   storagePressure?: boolean;
+  /** Close All with more photos to ask about: one answer saves them all and closes what was saved. */
+  canSaveAll?: boolean;
   /** Small preview of the document; without it the body shows a document glyph. */
   thumbnail?: string;
-  resolve: (action: 'cancel' | 'discard' | 'save' | 'switch-to-save' | 'save-copy' | 'save-to-project') => void;
+  resolve: (action: 'cancel' | 'discard' | 'save' | 'switch-to-save' | 'save-copy' | 'save-to-project' | 'save-all') => void;
   title: string;
 }
 
@@ -77,6 +79,9 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
   // Nobody asked to close here: another photo was wanted and there was no room to set this one aside.
   const lastPressureRef = useRef(false);
   if (request) lastPressureRef.current = request.storagePressure === true;
+  // Four answers need one row.
+  const lastSaveAllRef = useRef(false);
+  if (request) lastSaveAllRef.current = request.canSaveAll === true;
   const primaryClass = `${CONFIRM_ACTION_BUTTON_CLASS} shrink-0 whitespace-nowrap`;
   const discardButton = (
     <button
@@ -103,6 +108,11 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
         >
           {request?.storagePressure ? DOCUMENT_PAGING_COPY.keepWorking : CLOSE_DOCUMENT_DIALOG_COPY.cancel}
         </button>
+        {request?.canSaveAll ? (
+          <button className={`${CONFIRM_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`} onClick={() => request.resolve('save-all')} type="button">
+            {CLOSE_DOCUMENT_DIALOG_COPY.saveAllAndClose}
+          </button>
+        ) : null}
         {request?.saveToProject ? (
           <button className={copyFirst ? `${CONFIRM_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap` : primaryClass} onClick={() => request.resolve('save-to-project')} type="button">
             {CLOSE_DOCUMENT_DIALOG_COPY.saveAndClose}
@@ -147,6 +157,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
       }}
       open={request !== null}
       role={CONFIRM_DIALOG_ACCESSIBILITY.role}
+      surfaceWidthClass={lastSaveAllRef.current ? 'w-[min(560px,calc(100vw-24px))]' : undefined}
       // The header × cancels, like Escape: it never discards.
       showCloseButton
       subtitle={title}
