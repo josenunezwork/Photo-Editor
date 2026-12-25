@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { resolve } from 'node:path';
+import { posix, resolve } from 'node:path';
 import type { Plugin, Rollup } from 'vite';
 import { isUnservedBuildFile, offlineTier } from './offline-plan';
 
@@ -740,50 +740,71 @@ function isOnDemandCatalogueCheckAssetPath(path: string): boolean {
   return normalized.startsWith('catalogue-check-lazy/');
 }
 
-/**
- * Per chunk, the files whose code every page or worker running it must have loaded already: its own static imports, and
- * those of the page or worker it runs in. Checking them again before a lazy part opens proves nothing, and naming them
- * in every chunk cost the offline install 34 kB. A chunk that also runs in a worker keeps what only the page holds.
- */
-export function filesHeldBefore(chunks: readonly Pick<Rollup.OutputChunk, 'fileName' | 'imports' | 'dynamicImports' | 'isEntry'>[]): Map<string, ReadonlySet<string>> {
+/** Finds what an emitted file imports. The worker half of `src/lib/platform/swPreload.ts` reads files with it. */
+const IMPORT_LINE = /\b(?:from|import)\s*"(\.{1,2}\/[^"]+\.js)"/gu;
+
+type ChunkGraph = readonly Pick<Rollup.OutputChunk, 'fileName' | 'imports' | 'dynamicImports' | 'isEntry' | 'facadeModuleId'>[];
+
+/** A file and everything the given edges lead to from it. */
+function filesFrom(chunks: ChunkGraph, start: string, edges: (chunk: ChunkGraph[number]) => readonly string[]): Set<string> {
   const byName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
-  const closure = (start: string, edges: (chunk: (typeof chunks)[number]) => readonly string[]): Set<string> => {
-    const reached = new Set([start]);
-    for (const name of reached) for (const next of byName.has(name) ? edges(byName.get(name)!) : []) reached.add(next);
-    return reached;
-  };
-  const roots = chunks.filter((chunk) => chunk.isEntry).map(({ fileName }) => ({
-    held: closure(fileName, (chunk) => chunk.imports),
-    runs: closure(fileName, (chunk) => [...chunk.imports, ...chunk.dynamicImports]),
-  }));
-  return new Map(chunks.map(({ fileName }) => {
-    const [first, ...others] = roots.filter((root) => root.runs.has(fileName));
-    const shared = [...first?.held ?? []].filter((name) => others.every((root) => root.held.has(name)));
-    return [fileName, new Set([...shared, ...closure(fileName, (chunk) => chunk.imports)])];
-  }));
+  const reached = new Set([start]);
+  for (const name of reached) for (const next of byName.has(name) ? edges(byName.get(name)!) : []) reached.add(next);
+  return reached;
+}
+const staticFiles = (chunks: ChunkGraph, start: string) => filesFrom(chunks, start, (chunk) => chunk.imports);
+const allFiles = (chunks: ChunkGraph, start: string) => filesFrom(chunks, start, (chunk) => [...chunk.imports, ...chunk.dynamicImports]);
+const isPage = (chunk: ChunkGraph[number]) => chunk.isEntry && Boolean(chunk.facadeModuleId?.endsWith('.html'));
+
+/**
+ * Which file imports which, for every lazy part of a page: `name,1,4;name;…`, where a number is a place in the list and
+ * a name has no `.js`. What the page's start-up holds is left out, and so is a file with no imports that nothing here
+ * imports. Read by `src/lib/platform/swPreload.ts`. Written once in the page's own file: as a list in every lazy part
+ * the same names cost the offline install 51 kB. A worker has no table and reads the imports in the files instead.
+ */
+export function lazyFileTable(chunks: ChunkGraph, page: string): string {
+  const held = staticFiles(chunks, page);
+  const reached = allFiles(chunks, page);
+  const edges = new Map(chunks.filter(({ fileName }) => reached.has(fileName) && !held.has(fileName))
+    .map(({ fileName, imports }) => [fileName, imports.filter((name) => !held.has(name))]));
+  const imported = new Set([...edges.values()].flat());
+  const names = [...edges.keys()].filter((name) => imported.has(name) || edges.get(name)!.length > 0).sort();
+  const place = new Map(names.map((name, index) => [name, index]));
+  const below = new Map(names.map((name) => [name, filesFrom(chunks, name, (chunk) => edges.get(chunk.fileName) ?? [])]));
+  // An import that another import of the same file brings along is not written.
+  const needed = (name: string) => edges.get(name)!.filter((next) =>
+    !edges.get(name)!.some((other) => other !== next && below.get(other)!.has(next) && !(below.get(next)!.has(other) && other > next)));
+  return names.map((name) => [name.replace(/\.js$/u, ''), ...needed(name).map((next) => place.get(next)!)].join(',')).join(';');
 }
 
-/** Keep Vite's preload implementation, but admit its complete closure before any request. */
+/** Keep Vite's preload implementation, but admit everything a lazy part needs before any request. */
 export function offlinePreloadPlugin(): Plugin {
   let emittedChunks = new Set<string>();
-  let held = new Map<string, ReadonlySet<string>>();
   return {
     name: 'gimpshop-offline-preload',
     apply: 'build',
     enforce: 'post',
     config() {
       return { build: { modulePreload: { resolveDependencies(filename, dependencies, context) {
-        const missing = dependencies.filter((name) => !held.get(context.hostId)?.has(name));
-        // Vite omits singleton imports. Keep their emitted target in the cache query,
-        // but never resurrect a pure-CSS JavaScript chunk Vite already removed.
-        return context.hostType === 'js' && emittedChunks.has(filename) && missing.length === 0
-          ? [filename] : missing;
+        if (context.hostType !== 'js' || !emittedChunks.has(filename)) return dependencies;
+        // The part alone: what it imports is in the page's table. A pure-CSS JavaScript chunk Vite removed never gets here.
+        return [filename];
       } } } };
     },
+    // Runs before Vite writes the lists into the chunks.
     generateBundle(_options, bundle) {
       const chunks = Object.values(bundle).filter((entry) => entry.type === 'chunk');
       emittedChunks = new Set(chunks.map((entry) => entry.fileName));
-      held = filesHeldBefore(chunks);
+      for (const { code, fileName, imports } of chunks) {
+        const read = new Set([...code.matchAll(IMPORT_LINE)].map(([, url]) => posix.join(posix.dirname(fileName), url)));
+        if (read.size !== new Set(imports).size || imports.some((name) => !read.has(name))) throw new Error(`A worker would misread what ${fileName} imports (IMPORT_LINE)`);
+      }
+      for (const page of chunks.filter(isPage)) {
+        const root = '../'.repeat(page.fileName.split('/').length - 1) || './';
+        page.code = `globalThis.gimpshopLazyFiles(${JSON.stringify(lazyFileTable(chunks, page.fileName))},new URL(${JSON.stringify(root)},import.meta.url).href);\n${page.code}`;
+        // One line more above everything the map describes.
+        if (page.map) page.map.mappings = `;${page.map.mappings}`;
+      }
     },
     transform(source, id) {
       if (id !== '\0vite/preload-helper.js') return;
@@ -793,9 +814,9 @@ export function offlinePreloadPlugin(): Plugin {
         code: `import { loadWithCachedPreload } from ${JSON.stringify(resolve(import.meta.dirname, '../src/lib/platform/swPreload.ts'))};\n`
           + source.replace(declaration, 'const vitePreload =')
           + `;export const __vitePreload = (load, deps, importer) => {
-  return loadWithCachedPreload(() => typeof document === 'undefined' ? load() : vitePreload(load, deps, importer),
+  return loadWithCachedPreload((files) => typeof document === 'undefined' ? load() : vitePreload(load, files, importer),
     (deps || []).map(dep => new URL(assetsURL(dep, importer), typeof document === 'undefined' ? importer : document.baseURI).href),
-    error => typeof document === 'undefined' ? Promise.reject(error) : vitePreload(() => Promise.reject(error), [], importer));
+    error => typeof document === 'undefined' ? Promise.reject(error) : vitePreload(() => Promise.reject(error), [], importer), ${IMPORT_LINE.toString()});
 };`,
         map: null,
       };

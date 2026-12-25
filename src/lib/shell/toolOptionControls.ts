@@ -1,11 +1,10 @@
 import { layerContentPosition, layerContentVisibleSize } from '@/lib/layer/layerContentGeometry';
 import { layerTransformPosition, layerVisibleBoxSize } from '@/lib/layer/layerQuad';
-import type { DodgeBurnRange, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
-import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
+import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textFontLabel } from '@/lib/text/textOptions';
-import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
+import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { altKeyLabel, cloneSourceRoutesBrief } from '@/lib/shell/cloneSourceRoutes';
 import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/adjustPanelState';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
@@ -21,19 +20,18 @@ export { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN };
 //   1. Option Shapes and Shared Ranges  — The Pick option slices, the shared brush-size range, and every readout meta interface.
 //   2. Status Label Vocabularies        — Record tables that give each enum exactly one spelling on screen.
 //   3. Control Catalogs                 — Compact number, slider, and toggle-item builders every Tool Options control reads.
-//   4. Label Formatters                 — Private rounding, percentage, and phrase helpers shared by the guide text below.
-//   5. Paint Status Chips               — The canvas paint chip sentence and the chip label beside it.
-//   6. Status Bar Field Density         — The visibility class of every gated status-bar field.
-//   7. Paint and Picker Guides          — Fixed behaviors, the clone and heal pills, and the picker intent and sampling metas.
-//   8. Selection, Fill, and Text Guides — Guide text for the selection, wand, bucket, gradient, and text tools.
-//   9. Layer Geometry Guides            — The move tool geometry pill and the numeric x, y, and angle controls beside it.
-//  10. Vector and Crop Guides           — Shape, pen, Direct Selection, and crop guide text with their toggle catalogs.
+//   4. Label Formatters                 — Private rounding and phrase helpers shared by the guide text below.
+//   5. Status Bar Field Density         — The visibility class of every gated status-bar field.
+//   6. Paint and Picker Guides          — Fixed behaviors, the clone and heal pills, and the picker intent and sampling metas.
+//   7. Selection, Fill, and Text Guides — Guide text for the selection, wand, bucket, gradient, and text tools.
+//   8. Layer Geometry Guides            — The move tool geometry pill and the numeric x, y, and angle controls beside it.
+//   9. Vector and Crop Guides           — Shape, pen, Direct Selection, and crop guide text with their toggle catalogs.
 // Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Option Shapes and Shared Ranges ───────────────────────────────────────
 
-type PaintToolOptions = Pick<
+export type PaintToolOptions = Pick<
   ToolOptionsState,
   'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'healAutomatic' | 'healHardness' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
 > & Partial<Pick<
@@ -760,10 +758,6 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
 
 // ── 4. Label Formatters ──────────────────────────────────────────────────────
 
-function roundedPercent(value: number): string {
-  return Math.round(value).toString() + '%';
-}
-
 function pickerTargetGuideLabel(target: PickerToolOptions['pickerTarget']): string {
   return target === 'foreground' ? 'Foreground swatch' : 'Background swatch';
 }
@@ -839,76 +833,7 @@ function textStyleLabel(bold: boolean, italic: boolean): string {
   return 'Regular';
 }
 
-/**
- * The tonal range a Dodge/Burn stroke targets, in the words its own ToggleGroup
- * renders. Kept module-private: nothing outside this
- * module prints the range.
- */
-const DODGE_BURN_RANGE_LABELS: Record<DodgeBurnRange, string> = {
-  shadows: 'Shadows',
-  midtones: 'Midtones',
-  highlights: 'Highlights',
-};
-
-// ── 5. Paint Status Chips ────────────────────────────────────────────────────
-
-export function paintToolStatusText(activeTool: ToolId, options: PaintToolOptions): string | null {
-  if (!toolHasFamily(activeTool, 'paint-dab')) {
-    return null;
-  }
-
-  // Heal states the hardness the dab paints with (clamped like the slider), not the stored number.
-  const hardness = activeTool === 'pencil' ? 100 : Math.round(activeTool === 'heal' ? healEffectiveHardness(options.healHardness, options.healAutomatic === true) : options.brushHardness);
-  // Heal repairs at most `HEAL_MAX_DIAMETER`, so the chip states the footprint
-  // the click reaches rather than the number the Size slider is parked on.
-  const statedSize = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
-  const parts = [
-    'Size ' + Math.round(statedSize).toString() + ' px',
-    (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? 'Image tip' : 'Hardness ' + hardness.toString() + '%',
-    'Opacity ' + roundedPercent(options.brushOpacity),
-    'Flow ' + roundedPercent(options.brushFlow),
-    'Spacing ' + Math.round(options.brushSpacing).toString() + '%',
-  ];
-
-  switch (activeTool) {
-    case 'brush': case 'pencil': case 'eraser':
-      break;
-    case 'dodgeBurn':
-      parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exposure ' + roundedPercent(options.dodgeBurnExposure ?? 50));
-      break;
-    case 'sponge':
-      parts.unshift(options.spongeMode === 'desaturate' ? 'Desaturate' : 'Saturate', 'Rate ' + roundedPercent(options.spongeRate ?? 50));
-      break;
-    case 'blurSharpen':
-      parts.unshift(options.blurSharpenMode === 'sharpen' ? 'Sharpen' : 'Blur', 'Rate ' + roundedPercent(options.blurSharpenRate ?? 50));
-      break;
-    case 'smudge':
-      parts.splice(2, 2);
-      parts.unshift('Smudge', 'Rate ' + roundedPercent(options.smudgeRate ?? 50));
-      break;
-    // Heal has no Flow or Spacing, and only Sampled healing has a source to align.
-    case 'heal':
-      parts.splice(3, 2);
-      if (options.healAutomatic === false) parts.push(options.cloneAligned ? 'Aligned' : 'Same spot');
-      parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
-      break;
-    case 'clone':
-      parts.push(options.cloneAligned ? 'Aligned' : 'Same spot');
-      parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
-      break;
-    default:
-      // A new paint tool stops the type check here until its settings are worded.
-      return activeTool satisfies never;
-  }
-
-  return parts.join(' · ');
-}
-
-export function paintToolStatusLabel(activeTool: ToolId): string | null {
-  return toolPaintChipLabel(activeTool);
-}
-
-// ── 6. Status Bar Field Density ──────────────────────────────────────────────
+// ── 5. Status Bar Field Density ──────────────────────────────────────────────
 
 /**
  * Which status readouts give way in a narrow window. The save state, the size, the zoom and the "?" are never gated.
@@ -928,7 +853,7 @@ export function statusBarFieldClass(field: keyof typeof STATUS_BAR_FIELD_CLASS):
   return STATUS_BAR_FIELD_CLASS[field];
 }
 
-// ── 7. Paint and Picker Guides ───────────────────────────────────────────────
+// ── 6. Paint and Picker Guides ───────────────────────────────────────────────
 
 export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavior | null {
   if (activeTool === 'pencil') {
@@ -1009,7 +934,7 @@ export function pickerLayerSampleWarningMeta(
   };
 }
 
-// ── 8. Selection, Fill, and Text Guides ──────────────────────────────────────
+// ── 7. Selection, Fill, and Text Guides ──────────────────────────────────────
 
 export function textToolGuideText(options: TextToolOptions): string {
   return [
@@ -1022,7 +947,7 @@ export function textToolGuideText(options: TextToolOptions): string {
   ].join(' · ');
 }
 
-// ── 9. Layer Geometry Guides ─────────────────────────────────────────────────
+// ── 8. Layer Geometry Guides ─────────────────────────────────────────────────
 
 /**
  * The Move / Transform readout's visible text.
@@ -1086,7 +1011,7 @@ export function geometryToolGuideTooltip(activeTool: ToolId, layer: GeometryGuid
   ].join(' · ');
 }
 
-// ── 10. Vector and Crop Guides ───────────────────────────────────────────────
+// ── 9. Vector and Crop Guides ───────────────────────────────────────────────
 
 const SHAPE_KIND_STATUS_LABELS: Record<VectorToolOptions['shapeKind'], string> = {
   ellipse: 'Ellipse',

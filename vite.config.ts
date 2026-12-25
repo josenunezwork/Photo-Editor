@@ -558,7 +558,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/cropOperationRect.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts' },
   // The set preview worker gives backdrop back (Ask's rules would bring the page along); the edge fit loads on first use, not with every segmentation worker.
-  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline'] as const)
+  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline', 'selection/subjectByOutline'] as const)
     .map((name): ManualChunkSourcePin => ({ chunk: 'agent-set-pixels', match: 'exact', path: `src/lib/${name}.ts` })),
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
@@ -1141,6 +1141,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopShownLayers.ts' },
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },

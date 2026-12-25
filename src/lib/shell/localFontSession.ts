@@ -1,5 +1,4 @@
 import {
-  discoverLocalFonts,
   localFontAccessCapability,
   type LocalFontDiscoveryResult,
   type LocalFontFaceMetadata,
@@ -56,9 +55,10 @@ export function subscribeLocalFontSession(listener: () => void): () => void {
 
 /**
  * Queries installed local fonts once per browser session on explicit user
- * action and shares the loaded faces across every mounted FontBrowser.
+ * action and shares the loaded faces across every mounted FontBrowser. The list
+ * brings `discover` along, so its code waits for the list too.
  */
-export function loadSessionLocalFonts(): Promise<LocalFontSessionSnapshot> {
+export function loadSessionLocalFonts(discover: () => Promise<LocalFontDiscoveryResult>): Promise<LocalFontSessionSnapshot> {
   if (inFlight !== null) {
     return inFlight;
   }
@@ -79,7 +79,7 @@ export function loadSessionLocalFonts(): Promise<LocalFontSessionSnapshot> {
 
   const request = (async (): Promise<LocalFontSessionSnapshot> => {
     try {
-      const result = await discoverLocalFonts();
+      const result = await discover();
 
       if (epoch !== requestEpoch) {
         return getLocalFontSessionSnapshot();

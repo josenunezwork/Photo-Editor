@@ -122,7 +122,16 @@ export function layerContentMovedTo(layer: Layer, axis: keyof Point, value: numb
   return Math.abs(delta) < 1e-9 ? layer : layerMovedToOffset(layer, { ...layer.offset, [axis]: layer.offset[axis] + delta });
 }
 
+/** Gives the artwork its W and H and leaves its X and Y, the edges a person sees, where they were, however it is turned or bent. */
 export function layerContentSizedTo(layer: Layer, size: Size): Layer {
+  const sized = layerContentStretchedTo(layer, size);
+  if (sized === layer) return layer;
+  const from = layerContentPosition(layer), to = layerContentPosition(sized);
+  const dx = from.x - to.x, dy = from.y - to.y;
+  return Math.hypot(dx, dy) < 1e-9 ? sized : layerMovedToOffset(sized, { x: sized.offset.x + dx, y: sized.offset.y + dy });
+}
+
+function layerContentStretchedTo(layer: Layer, size: Size): Layer {
   if (!layerContentSourceBox(layer)) return layerSizedTo(layer, size);
   if (!quadTransform(layer)) return layerWithContentFrame(layer, { offset: layerContentFrame(layer).offset, size });
   const sized = layerSizedTo({ ...layer, quad: { corners: layerContentCorners(layer) } }, size);

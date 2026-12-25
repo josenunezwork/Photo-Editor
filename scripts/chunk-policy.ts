@@ -127,8 +127,17 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/badges/BadgePanel.tsx',
     'src/ui/badges/makeBadge.ts',
   ],
+  'menu-rare-shop-ready': [
+    'src/lib/layer/shopReadyPlan.ts',
+    'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
+    'src/ui/canvas/shop-ready-lazy/measureShopReady.ts',
+    'src/ui/canvas/shop-ready-lazy/shopReadyCopy.ts',
+    'src/ui/canvas/shop-ready-lazy/shopReadyRun.ts',
+  ],
   // The Add adjustment list shows plain names until they are stored.
   'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
+  // The font button shows its font without them.
+  'menu-rare-fonts': ['src/lib/shell/fontCatalogList.ts', 'src/lib/shell/fontShelf.ts', 'src/ui/panels/FontList.tsx', 'src/ui/panels/adjust/textPreviewFrame.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
   'menu-rare-words-in-shape': ['src/state/photoUnderWords.ts', 'src/state/textInShape.ts'],
   'menu-rare-command-words': [
@@ -198,6 +207,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/editor-coach-lazy/GestureDrawing.tsx',
     'src/ui/canvas/editor-coach-lazy/ToolHint.tsx',
     'src/ui/canvas/editor-coach-lazy/toolHintLessons.ts',
+    'src/ui/canvas/editor-coach-lazy/toolHintMemory.ts',
+    // The cards behind the status bar's "?" and photo facts: one of them switches these hints.
+    'src/lib/shell/paintToolStatus.ts',
+    'src/lib/shell/statusBarFacts.ts',
+    'src/ui/layout/StatusPopovers.tsx',
+    'src/ui/layout/toolGestureRows.ts',
   ],
   'menu-rare-layered-export': [
     'src/ui/dialogs/LayeredExportDialog.tsx',
@@ -254,8 +269,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/TextLayerDialog.copy.ts',
     'src/ui/dialogs/TextLayerDialog.tsx',
     'src/ui/dialogs/TrimDialog.tsx',
-    'src/ui/dialogs/layerDuplicateReviewCopy.ts',
     'src/ui/dialogs/fillPaint.ts',
+    'src/ui/dialogs/layerDuplicateReviewCopy.ts',
     'src/ui/dialogs/layerDuplicateReviewModel.ts',
     'src/ui/dialogs/rareMenuBarDialogs.ts',
   ],
@@ -596,6 +611,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/experienceMode.ts',
   'src/lib/shell/focusLayer.ts',
   'src/lib/shell/guides.ts',
+  'src/lib/shell/commandKeys.ts',
   'src/lib/shell/healReadout.ts',
   'src/lib/shell/heldCommandMove.ts',
   'src/lib/shell/heldToolKey.ts',
@@ -1225,6 +1241,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportPreviewState.ts',
   'src/ui/dialogs/useExportChoiceSizes.ts',
   'src/ui/dialogs/exportSizeFit.ts',
+  'src/ui/dialogs/lastExportFiles.ts',
+  'src/ui/dialogs/useWhiteEdge.ts',
   'src/ui/dialogs/useExportSizeFit.ts',
   'src/ui/dialogs/exportChoiceFile.ts',
   'src/ui/dialogs/useExportPreviewDetail.ts',

@@ -10,7 +10,7 @@ export interface DocumentSizePreset {
 
 export type DocumentSetupFill = 'transparent' | 'white' | 'foreground' | 'background';
 
-export const DOCUMENT_SIZE_PRESETS: DocumentSizePreset[] = [
+export const DOCUMENT_SIZE_PRESETS: readonly [hd: DocumentSizePreset, letter: DocumentSizePreset, square: DocumentSizePreset] = [
   { label: 'HD', width: 1920, height: 1080, dpi: 72 },
   { label: 'Letter', width: 2550, height: 3300, dpi: 300 },
   { label: 'Square', width: 2048, height: 2048, dpi: 72 },

@@ -36,6 +36,7 @@ beforeEach(() => {
   }));
   store().setResourceBridge({
     disposeLayer: (id: string) => { pixels.delete(id); },
+    readLayerPixels: (layer: Layer) => ({ data: pixels.get(layer.id)!, height: layer.sourceSize.h, width: layer.sourceSize.w }),
     installLayerPixelsChecked: (layer: Layer, _width: number, _height: number, data: Uint8Array) => {
       if (pixels.has(layer.id)) return false;
       pixels.set(layer.id, data.slice());
@@ -69,6 +70,19 @@ describe('canvas fill', () => {
       expect(store().document).toStrictEqual(grown);
       expect(bytes()).toEqual(filled);
     }
+  });
+
+  it('stretches the fill that is there when the color is the same, and adds one for another color', () => {
+    resize({ anchor: 'center', height: 7, kind: 'resize-canvas', width: 8 }, canvasFillCompanion([9, 8, 7]));
+    const first = store().document!.layers[0]!.id;
+    const before = resize({ anchor: 'center', height: 20, kind: 'resize-canvas', width: 8 }, canvasFillCompanion([9, 8, 7]));
+    expect(store().document!.layers.map((layer) => layer.id)).toEqual([first, 'photo']);
+    expect(layerDocumentCorners(store().document!.layers[0]!)).toEqual([{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 20 }, { x: 0, y: 20 }]);
+    store().undo();
+    expect(store().document).toBe(before);
+    expect(pixels.has(first)).toBe(true);
+    resize({ anchor: 'center', height: 20, kind: 'resize-canvas', width: 8 }, canvasFillCompanion([1, 1, 1]));
+    expect(store().document!.layers).toHaveLength(3);
   });
 
   it('leaves no pixels behind when the step does not finish, and keeps them when it did', () => {

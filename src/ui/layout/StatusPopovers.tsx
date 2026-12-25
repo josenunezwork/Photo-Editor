@@ -8,8 +8,9 @@ import { documentMemoryStatusMeta, documentStructureStatusMeta } from '@/lib/doc
 import { groupContentBounds } from '@/lib/layer/groupContentBounds';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { currentPlatformLabel, SHORTCUTS, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
-import { statusBarColorPipelineMeta, statusBarGeometryMeta, statusBarLayerMeta, statusBarTargetMeta } from '@/lib/shell/statusBar';
-import { paintToolStatusLabel, paintToolStatusText } from '@/lib/shell/toolOptionControls';
+import { statusBarColorPipelineMeta, statusBarTargetMeta } from '@/lib/shell/statusBar';
+import { statusBarGeometryMeta, statusBarLayerMeta } from '@/lib/shell/statusBarFacts';
+import { paintToolStatusLabel, paintToolStatusText } from '@/lib/shell/paintToolStatus';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
@@ -17,7 +18,8 @@ import { useToolHintMemory } from '@/ui/canvas/editor-coach-lazy/toolHintMemory'
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { Switch } from '@/ui/primitives/Switch';
 
-import { anywhereGestures, toolGestures, type ToolGesture, type ToolGestureContext } from './toolGestures';
+import { anywhereGestures, toolGestures, type ToolGesture } from './toolGestureRows';
+import type { ToolGestureContext } from './toolGestures';
 
 const KEY_CAP = 'numeric font-sans inline-flex h-[18px] min-w-[18px] items-center justify-center whitespace-nowrap rounded-sm bg-control-fill px-1 '
   + 'text-[11px] font-medium leading-none text-primary shadow-[inset_0_0_0_1px_var(--hairline),0_1px_0_var(--hairline)]';

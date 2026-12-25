@@ -9,12 +9,12 @@ import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { beginHubOpeningPhoto, settleHubOpeningPhoto } from '@/ui/hub/hubOpeningPhotoStore';
 import { rememberFileFromFinder } from './openFileTab';
 import { OPEN_BATCH_NOTICE_POLICY } from './openImportCopy';
+import { tabsAreBusy } from './openingTurn';
 
 export type LaunchedFileActions = Pick<CanvasActions, 'openFileByMode' | 'openFileList' | 'showToast'>;
 
@@ -30,11 +30,6 @@ export const LAUNCHED_FILES_COPY = {
   waiting: (names: readonly string[]) => `${names.length === 1 ? named(names) : countNoun(names.length, 'file')} will open when you close this dialog.`,
   unreadable: (names: readonly string[]) => `${named(names)} ${names.length === 1 ? 'was' : 'were'} not opened because the browser could not read ${names.length === 1 ? 'it' : 'them'}. Your open work is unchanged. Use File > Open to choose ${names.length === 1 ? 'the file' : 'the files'}.`,
 } as const;
-
-function tabsAreBusy(): boolean {
-  const { busy, transitioning } = useDocumentTabsStore.getState();
-  return busy || transitioning;
-}
 
 /**
  * An open that starts during another tab's load is refused, and File > Open cannot be reached behind a dialog.

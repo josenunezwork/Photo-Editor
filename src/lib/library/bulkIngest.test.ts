@@ -148,14 +148,14 @@ describe('ingestFilesToProject dispatch', () => {
 
     const { scanOpenableFilesInDirectory } = await import('@/lib/platform/fsAccess');
     const { entries } = await scanOpenableFilesInDirectory(folder, isIngestableFileName);
-    expect(entries.map(entry => entry.file.name)).toEqual(['IMG_0001.HEIC', 'IMG_0002.heif', 'a.png']);
+    expect(entries.map(entry => entry.file.name)).toEqual(['a.png', 'IMG_0001.HEIC', 'IMG_0002.heif']);
 
     const { deps, refs } = captureRefs();
     const summary = await ingestFilesToProject(entries.map(entry => ({ file: entry.file, handle: entry.handle })), 'p1', deps);
 
     expect(summary.added).toBe(3);
     expect(summary.skipped).toEqual([]);
-    expect(refs.map(ref => ref.title)).toEqual(['IMG_0001', 'IMG_0002', 'a']);
+    expect(refs.map(ref => ref.title)).toEqual(['a', 'IMG_0001', 'IMG_0002']);
   });
 
   it('routes each extension to its matching parser', async () => {

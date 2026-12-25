@@ -16,6 +16,7 @@ import {
   toolQuietsNextStepsStrip,
 } from '@/lib/shell/nextStepsStrip';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import { requestShopReady, useShopReadyOpen } from '@/lib/shell/shopReadyState';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -23,8 +24,29 @@ import { useCutoutMending } from '@/ui/canvas/cutoutMendState';
 
 import { NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
 import { NextStepsStrip } from './NextStepsStrip';
-import { COPY_SELECTED_ID, MEND_SELECTION_ID } from './stepGlyphs';
+import { COPY_SELECTED_ID, MEND_SELECTION_ID, SHOP_READY_ID } from './stepGlyphs';
 import { auditionPlace } from './useStepPreview';
+
+/** The open photo's id while nothing has been done to it and it looks like one product on a plain backdrop. */
+function useUntouchedProductPhoto(wanted: boolean): boolean {
+  const id = useEditorStore((state) => (wanted && state.history.undoStack.length === 0 && state.document?.layers.length === 1
+    && state.document.layers[0]?.type === 'raster' ? state.document.id : null));
+  const [product, setProduct] = useState<string | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let gone = false;
+    const look = async () => {
+      const { looksLikeProductPhoto } = await import('@/ui/canvas/shop-ready-lazy/measureShopReady');
+      const { document, resourceBridge } = useEditorStore.getState();
+      const sample = !gone && document?.id === id ? resourceBridge?.captureCompositeSample(160) : null;
+      if (sample) setProduct(looksLikeProductPhoto(sample) ? id : null);
+    };
+    // The photo and the tools come first.
+    const timer = window.setTimeout(() => { look().catch(() => { /* Only the offer is missing; the menu has the command. */ }); }, 400);
+    return () => { gone = true; window.clearTimeout(timer); };
+  }, [id]);
+  return id !== null && product === id;
+}
 
 export interface NextStepsStripMountProps {
   commandCount: number;
@@ -74,6 +96,8 @@ export function NextStepsStripMount({
   const askOpen = useAgentWorkspaceStore(state => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
   const draftOnPhoto = useCanvasDraftPresent();
   const cutoutMending = useCutoutMending();
+  const shopReadyOpen = useShopReadyOpen();
+  const productPhoto = useUntouchedProductPhoto(visible);
   // Every suggestion would act on the document under text that is still being typed.
   const typingOnCanvas = useCanvasDraftHistoryStore((state) => state.draft !== null);
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
@@ -90,7 +114,13 @@ export function NextStepsStripMount({
 
   // Copying only the selected area and mending its edge by brush have no menu command, so the strip is where they are offered.
   const steps = useMemo((): readonly ContextualCommandSuggestion[] => {
-    if (!hasSelection) return suggestions;
+    if (!hasSelection) {
+      return productPhoto ? [{
+        command: { id: SHOP_READY_ID, title: 'Make Shop-Ready', group: 'Image', enabled: true, run: requestShopReady },
+        label: 'Make Shop-Ready',
+        rationale: 'Put the product on white: straight, square, with a soft shadow.',
+      }, ...suggestions] : suggestions;
+    }
     // After Add Mask, or after whatever leads where a mask cannot be added: the first step is the one with words.
     const at = Math.max(1, suggestions.findIndex(({ command }) => command.id === 'editor.layer.add-mask-from-selection') + 1);
     return [...suggestions.slice(0, at), {
@@ -105,7 +135,7 @@ export function NextStepsStripMount({
       label: CLIPBOARD_SELECTION_COPY.action,
       rationale: 'Copy what the photo shows inside the selection.',
     }, ...suggestions.slice(at)];
-  }, [hasSelection, suggestions]);
+  }, [hasSelection, productPhoto, suggestions]);
 
   useEffect(() => {
     setPortal(globalThis.document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID));
@@ -154,7 +184,7 @@ export function NextStepsStripMount({
     }
   }, []);
 
-  if (!portal || !visible || draftOnPhoto || cutoutMending || askOpen || typingOnCanvas) {
+  if (!portal || !visible || draftOnPhoto || cutoutMending || shopReadyOpen || askOpen || typingOnCanvas) {
     return null;
   }
 
@@ -173,7 +203,7 @@ export function NextStepsStripMount({
       onMoreActions={onMoreActions}
       onPreview={previewSuggestion}
       onRun={(suggestion) => {
-        if (suggestion.command.id === COPY_SELECTED_ID || suggestion.command.id === MEND_SELECTION_ID) void suggestion.command.run();
+        if ([COPY_SELECTED_ID, MEND_SELECTION_ID, SHOP_READY_ID].includes(suggestion.command.id)) void suggestion.command.run();
         else onRun(suggestion);
       }}
       quiet={brushInHand && !hasSelection}

@@ -189,7 +189,8 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
 
   /**
    * Layer via Cut: the selected pixels leave `source` for a copy of it, in one step. The copy keeps the mask, adjustments,
-   * styles and placement, so the photo looks the same until one of the two is moved.
+   * styles and placement, so the photo looks the same until one of the two is moved. Layers clipped to `source` stay with it: they no longer show
+   * over the cut piece, which goes above them.
    */
   const cutSelectionToNewLayer = (before: Document, source: Layer, name: string | undefined) => {
     const { bounds, data, width } = documentSelectionToSource(before.selection!, source);
@@ -330,6 +331,9 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       if (!before || !active) {
         return;
       }
+
+      // A cut takes from one layer; it never turns into a plain duplicate.
+      if (options.cut && beforeState.selectedLayerIds.length > 1) return;
 
       if (options.fromSelection && before.selection?.bounds && active.type === 'raster' && beforeState.selectedLayerIds.length <= 1) {
         (options.cut ? cutSelectionToNewLayer : copySelectionToNewLayer)(before, active, options.name);
