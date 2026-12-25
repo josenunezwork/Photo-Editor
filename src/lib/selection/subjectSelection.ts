@@ -90,6 +90,8 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
       }
       finally { signal?.removeEventListener('abort', cancel); if (active === abort) active = null; }
     },
+    /** The finder's own word that the last subject may be wrong. */
+    isUnsure: () => preparation.isSubjectLowConfidence(),
     async warmPhoto(signal: AbortSignal) {
       if (active || disposed || signal.aborted) return;
       const cancel = () => preparation.invalidate();

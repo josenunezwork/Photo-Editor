@@ -5,6 +5,7 @@ import { Adjustment, AutoColor, AutoContrast, AutoWhiteBalance, FillAndStroke, H
 import { Copy, Export, SaveProject } from '@/ui/icons/glyphs/file';
 import { DuplicateLayer, GroupLayers, Locked, MergeDown, NewLayer, NewText, PlaceImage, Rasterize, Unlocked } from '@/ui/icons/glyphs/layer';
 import { MaskFromSelection } from '@/ui/icons/glyphs/mask';
+import { MendAdd } from '@/ui/icons/glyphs/mend';
 import { CenterOnCanvas, FitToCanvas, FitView } from '@/ui/icons/glyphs/place';
 import {
   BorderSelection, CropToSelection, Deselect, Feather, FillFromAround, GrowSelection, InvertSelection, RefineEdge, SelectionToLayer, ShrinkSelection,
@@ -14,10 +15,12 @@ import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
 import { PaintBucket } from '@/ui/icons/toolIcons';
 
 export const COPY_SELECTED_ID = 'strip.copy-selected-pixels';
+export const MEND_SELECTION_ID = 'strip.mend-selection';
 
 /** From the family files, never from `commandGlyphs`: the strip loads at start-up and that file names the whole set. */
 const STEP_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   [COPY_SELECTED_ID]: Copy,
+  [MEND_SELECTION_ID]: MendAdd,
   'editor.edit.content-aware-fill': FillFromAround,
   'editor.file.export-as': Export,
   'editor.file.place-as-layer': PlaceImage,

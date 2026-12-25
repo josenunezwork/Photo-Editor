@@ -388,6 +388,19 @@ void main() {
     return;
   }
 
+  if (uMaskView > 3) {
+    // A cut-out being mended: what is taken away stays faintly over the new backdrop (4: uMaskTint, linear) or over
+    // clear (5), mixed in linear light. Four taps of the mask, whose first row is the top one, keep its edge smooth.
+    vec2 reach = 0.25 / vec2(uZoom * uDevicePixelRatio);
+    vec2 at = uZoom >= 1.0 ? floor(imagePx) + 0.5 : imagePx;
+    if (uZoom >= 1.0) reach = vec2(0.0);
+    float coverage = 0.25 * (texture(uInspectMask, (at + reach) / uMaskSize).r + texture(uInspectMask, (at - reach) / uMaskSize).r
+      + texture(uInspectMask, (at + vec2(reach.x, -reach.y)) / uMaskSize).r + texture(uInspectMask, (at + vec2(-reach.x, reach.y)) / uMaskSize).r);
+    vec3 behind = uMaskView == 4 ? uMaskTint : srgb_to_linear(checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio));
+    outColor = vec4(linear_to_srgb(mix(behind, srgb_to_linear(display), mix(0.22, 1.0, coverage))), 1.0);
+    return;
+  }
+
   outColor = vec4(display, 1.0);
 }
 `;

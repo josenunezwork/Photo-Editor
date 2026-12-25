@@ -46,8 +46,8 @@ interface CanvasDragPort {
   readonly drop: () => void;
 }
 
-/** Transform Selection's box can open over a path the tools have not finished, so each keeps its own steps. */
-type CanvasDraftOwner = 'tools' | 'transform-selection';
+/** Transform Selection's box and an open cut-out can stand over a path the tools have not finished, so each keeps its own steps. */
+type CanvasDraftOwner = 'tools' | 'transform-selection' | 'cutout-mend';
 
 interface OwnedDraft {
   port: CanvasDraftPort | null;
@@ -70,6 +70,7 @@ const pointTimes = new WeakMap<object, number>();
 const owned: Record<CanvasDraftOwner, OwnedDraft> = {
   tools: { port: null, draft: null, steps: [] },
   'transform-selection': { port: null, draft: null, steps: [] },
+  'cutout-mend': { port: null, draft: null, steps: [] },
 };
 let dragPort = null as CanvasDragPort | null;
 /** Points and boxes Undo took, oldest first. A new edit or a new draft step clears them, as it clears Redo. */
@@ -255,9 +256,9 @@ function takeBack(own: OwnedDraft, step: CanvasDraftPort['stepBack']): void {
   refreshLabels();
 }
 
-/** Backspace in a draft of the tools: takes the step back whatever is newer, and Redo can return it. */
-export function takeBackCanvasDraft(step: CanvasDraftPort['stepBack']): void {
-  takeBack(owned.tools, step);
+/** Backspace in a draft of the tools, or a draft's own Undo button: takes the step back whatever is newer, and Redo can return it. */
+export function takeBackCanvasDraft(step: CanvasDraftPort['stepBack'], owner: CanvasDraftOwner = 'tools'): void {
+  takeBack(owned[owner], step);
 }
 
 /** Brings back the point or box the last Undo took; false leaves Redo to History. */

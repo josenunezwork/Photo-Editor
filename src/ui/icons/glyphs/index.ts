@@ -4,6 +4,7 @@ export * from './file';
 export * from './history';
 export * from './layer';
 export * from './mask';
+export * from './mend';
 export * from './option';
 export * from './place';
 export * from './selection';

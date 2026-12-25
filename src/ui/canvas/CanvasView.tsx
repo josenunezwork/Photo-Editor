@@ -393,7 +393,11 @@ import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
 import type { LutAsset } from '@/model/LutAsset';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
-import type { PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
+import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
+import type { CutoutMendView } from '@/engine/gl/cutoutMendMask';
+import type { SubjectReview } from './segmentation-lazy/subjectSelectionCanvas';
+import { publishCutoutMending, useCutoutMending } from './cutoutMendState';
+import { mendBackdrop, useBackgroundReplacement } from './hooks/useBackgroundReplacement';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
@@ -541,7 +545,7 @@ const InstantEffectPill = retryableSurface(async () => ({ default: (await import
 const GeometryProgressDialog = retryableSurface(async () => ({ default: (await import('./GeometryProgressDialog')).GeometryProgressDialog }), 'Progress', 'corner');
 const TransformSelection = retryableSurface(async () => ({ default: (await import('./transform-selection-lazy/TransformSelection')).TransformSelection }), 'Transform Selection', 'corner');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'corner');
-const SubjectPartsReview = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }), 'Local Selection', 'corner');
+const CutoutMendPanel = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CutoutMendPanel }), 'Mend Cut-Out', 'corner');
 /*
  * CR8 Cut B — the editor coach's one lazy seam.
  *
@@ -990,9 +994,11 @@ export function CanvasView() {
   // marching ants and never becomes document.selection until the dialog submits.
   const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
   const [overlayPreviewAlone, setOverlayPreviewAlone] = useState(false);
-  const [subjectSelectionPreview, setSubjectSelectionPreview] = useState<Selection | null>(null);
+  const cutoutMending = useCutoutMending();
+  const cutoutReviewRef = useRef<SubjectReview | null>(null);
+  const cutoutMendViewRef = useRef<CutoutMendView | null>(null);
   const backdropPreviewRef = useRef<{ source: EditorDocument; spec: BackdropReplacementPreviewSpec } | null>(null);
-  const displayedOverlayPreview = subjectSelectionPreview ?? overlayPreviewSelection;
+  const displayedOverlayPreview = cutoutMending ? null : overlayPreviewSelection;
   const [historyScrubPreview, setHistoryScrubPreview] = useState<HistoryScrubPreview | null>(null);
   const [annotationPlacementActive, setAnnotationPlacementActive] = useState(false);
   const [openAnnotationId, setOpenAnnotationId] = useState<string | null>(null);
@@ -1480,6 +1486,9 @@ export function CanvasView() {
     || moveRef.current !== null
     || sourceDocumentDraftIsActive()
   ), [healStrokeRef, cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
+
+  /** Also a cut-out a person is mending: another photo or a reload would lose it, though the photo itself is not being changed. */
+  const photoWorkIsOpen = useCallback(() => sourceDocumentEditIsActive() || cutoutReviewRef.current?.mend.canUndo === true, [sourceDocumentEditIsActive]);
 
   const guideWorkflowEditIsActive = useCallback((): boolean => (
     sourceDocumentEditIsActive()
@@ -3115,6 +3124,7 @@ export function CanvasView() {
             compositor.setMaskView(useMaskViewStore.getState());
             compositor.setMaskTint(useMaskTintStore.getState().tint.rgb);
             compositor.setQuickMaskView(quickMaskGpuActive);
+            compositor.setCutoutMend(cutoutMendViewRef.current);
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
             if (latest.compareEffectsPeek && latest.adjustmentBefore?.source === renderDocument) {
@@ -3430,10 +3440,10 @@ export function CanvasView() {
     // While quick mask is active the committed selection renders as the red
     // tint instead of marching ants, so the boundary extraction is skipped
     // outright; wand/overlay *preview* boundaries keep drawing.
-    let committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && !overlayPreviewAlone && document?.selection?.bounds
+    let committedSelectionBoundary = !quickMaskActive && !cutoutMending && !selectionRefinement.view?.preview && !transformingSelection && !overlayPreviewAlone && document?.selection?.bounds
       ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
       : null;
-    let wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
+    let wandPreviewBoundary = !cutoutMending && wandPreviewSelection?.bounds
       ? selectionBoundary(wandPreviewSelection, viewport, canvasSize, 'preview')
       : null;
     let overlayPreviewBoundary = displayedOverlayPreview?.bounds
@@ -3694,10 +3704,10 @@ export function CanvasView() {
         || boundaryViewport.zoom !== viewport.zoom
       ) {
         boundaryViewport = viewport;
-        committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && !overlayPreviewAlone && document?.selection?.bounds
+        committedSelectionBoundary = !quickMaskActive && !cutoutMending && !selectionRefinement.view?.preview && !transformingSelection && !overlayPreviewAlone && document?.selection?.bounds
           ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
           : null;
-        wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
+        wandPreviewBoundary = !cutoutMending && wandPreviewSelection?.bounds
           ? selectionBoundary(wandPreviewSelection, viewport, canvasSize, 'preview')
           : null;
         overlayPreviewBoundary = displayedOverlayPreview?.bounds
@@ -4075,7 +4085,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, cutoutMending, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -4772,7 +4782,7 @@ export function CanvasView() {
     saveLinkedProject: saveLinkedProjectForClose,
     showToast,
     sourceDocumentDraftIsActive,
-    sourceDocumentEditIsActive,
+    sourceDocumentEditIsActive: photoWorkIsOpen,
     strokeRef,
     tabOperationBusyRef,
     tabTransitionRef,
@@ -7026,61 +7036,27 @@ export function CanvasView() {
     return useEditorStore.getState().document === expectedDocument && !signal.aborted ? fallback : null;
   }, [resolveWandWorkerHost]);
 
-  const subjectSelection = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
+  const markCanvasDirty = useCallback(() => { dirtyRef.current = true; }, []);
+  const subjectSelection = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, (message, action) => showToast(message, 'info', action), markCanvasDirty,
     () => !!latestRef.current.document && !tabTransitionRef.current && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
       && deferHeavyWorkRef.current.size === 0 && !wholeLayerWorkerHostRef.current?.busy && contentAwareScaleOperationRef.current === null
       && !globalThis.document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)
       && canvasInteractionState.panRef.current === null && pinchRef.current === null
       && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
-    beginWandBusyOverlay, setSubjectSelectionPreview);
-  const { select: selectSubject } = subjectSelection;
-  const [backdropReview, setBackdropReview] = useState<{
-    source: EditorDocument; bridge: LayerResourceBridge; target: PhotoMaskTarget; selection: Selection | null;
-  } | null>(null);
-  const closeBackdropReview = useCallback(() => {
-    backdropPreviewRef.current = null;
-    setBackdropReview(null);
-    setSubjectSelectionPreview(null);
-    dirtyRef.current = true;
-  }, []);
-  useEffect(() => {
-    if (backdropReview && (document !== backdropReview.source || useEditorStore.getState().resourceBridge !== backdropReview.bridge)) closeBackdropReview();
-  }, [backdropReview, canvasGeneration, closeBackdropReview, document]);
-  const reviewBackdrop = useCallback((source: EditorDocument, target: PhotoMaskTarget, selection: Selection | null) => {
-    const { document: live, resourceBridge: bridge } = useEditorStore.getState();
-    if (live !== source || !bridge) return;
-    backdropPreviewRef.current = { source, spec: { layerId: target.layer.id, target, subjectSelection: selection, color: '#ffffff' } };
-    setBackdropReview({ source, bridge, target, selection });
-    setSubjectSelectionPreview(null);
-    dirtyRef.current = true;
-  }, []);
-  const previewBackdropColor = useCallback((color: string | null) => {
-    if (!backdropReview) return;
-    const { source, target, selection } = backdropReview;
-    backdropPreviewRef.current = { source, spec: { layerId: target.layer.id, target, subjectSelection: selection, color } };
-    dirtyRef.current = true;
-  }, [backdropReview]);
-  const openBackgroundReplacement = useCallback(async () => {
-    const { document } = useEditorStore.getState();
-    if (!document || guideWorkflowEditIsActive() || hasPendingRasterCommit()) return;
-    const pending = fullResolutionBlockReason(document.id);
-    if (pending) { showToast(pending, 'info'); return; }
-    try {
-      const { findCutOutPhoto, findPhotoMaskTarget } = await import('./photoMask');
-      if (useEditorStore.getState().document !== document || guideWorkflowEditIsActive()) return;
-      const cutOut = findCutOutPhoto(document, showToast);
-      if (cutOut) reviewBackdrop(document, cutOut, null);
-      if (cutOut !== undefined) return;
-      // A refusal has said why itself, so the subject counts as taken either way.
-      const accept = (source: EditorDocument, selection: Selection) => {
-        const target = findPhotoMaskTarget(source, selection, compositorRef.current, showToast);
-        if (target) reviewBackdrop(source, target, selection);
-        return true;
-      };
-      if (document.selection?.bounds) accept(document, document.selection);
-      else await selectSubject('subject', 'replace', true, { accept, label: BACKGROUND_REPLACEMENT_COPY.continue });
-    } catch { showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'); }
-  }, [guideWorkflowEditIsActive, reviewBackdrop, selectSubject, showToast]);
+    beginWandBusyOverlay, useCallback((review: SubjectReview | null) => {
+      cutoutReviewRef.current = review;
+      cutoutMendViewRef.current = review && { mask: review.mend, backdrop: mendBackdrop(review.backdrop) };
+      publishCutoutMending(review !== null);
+      dirtyRef.current = true;
+    }, []));
+  const { mend: mendCutout, select: selectSubject } = subjectSelection;
+  const { backdropReview, closeBackdropReview, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor } = useBackgroundReplacement({
+    backdropPreviewRef, canvasGeneration, compositorRef, dirtyRef, editIsActive: guideWorkflowEditIsActive, mend: mendCutout, selectSubject, showToast,
+  });
+  const mendSelection = useCallback(() => {
+    const found = useEditorStore.getState().document?.selection;
+    if (found?.bounds) void mendCutout({ found, doubt: null, history: SUBJECT_SELECTION_COPY.mendHistory, action: SUBJECT_SELECTION_COPY.keep.replace, backdrop: 'tint' });
+  }, [mendCutout]);
   const maskPhotoToSelection = useCallback(async () => {
     const { document } = useEditorStore.getState();
     if (guideWorkflowEditIsActive() || hasPendingRasterCommit()) return false;
@@ -7088,13 +7064,6 @@ export function CanvasView() {
     if (useEditorStore.getState().document !== document) return true;
     return photo.maskPhotoToSelection(compositorRef.current, showToast);
   }, [guideWorkflowEditIsActive, showToast]);
-  const keepBackdrop = useCallback((color: string | null) => {
-    if (!backdropReview || guideWorkflowEditIsActive()) return false;
-    try {
-      const { source, bridge, selection, target } = backdropReview;
-      return useEditorStore.getState().replaceLayerBackground(source, bridge, selection, color, target);
-    } catch { return false; }
-  }, [backdropReview, guideWorkflowEditIsActive]);
 
   const addContactShadow = useCallback(async () => {
     const { document: source, resourceBridge } = useEditorStore.getState();
@@ -8013,6 +7982,7 @@ export function CanvasView() {
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
       openBackgroundReplacement: () => void openBackgroundReplacement(),
+      mendSelection,
       maskPhotoToSelection,
       addContactShadow,
       openSamSelection,
@@ -8964,14 +8934,14 @@ export function CanvasView() {
       {document && transformingSelection ? (
         <Suspense fallback={null}><TransformSelection barClassName={selectionBarClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
       ) : null}
-      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection ? (
+      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection && !cutoutMending ? (
         <SelectionBar className={selectionBarClass} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}
           onFit={fitSelectionFromHud} onInvert={invertSelection} outlineShown={quickMaskActive || selectionHasOutline(document.selection)} registry={commandRegistry} selection={document.selection!} />
       ) : null}
       {selectionRefinement.view ? <Suspense fallback={null}><SelectionRefinementMount workflow={selectionRefinement} /></Suspense> : null}
       {subjectSelection.review ? (
         <Suspense fallback={null}>
-          <SubjectPartsReview {...subjectSelection.review} choose={subjectSelection.choose} keep={subjectSelection.keepReview} cancel={subjectSelection.closeReview} />
+          <CutoutMendPanel cancel={subjectSelection.cancelReview} keep={subjectSelection.keepReview} markDirty={markCanvasDirty} review={subjectSelection.review} spacePressedRef={canvasInteractionState.spacePressedRef} />
         </Suspense>
       ) : null}
       <CanvasViewBar guideEditIsActive={guideWorkflowEditIsActive} />
@@ -9102,7 +9072,7 @@ export function CanvasView() {
       <OversizedFileSeat />
       {backdropReview && (
         <Suspense fallback={null}>
-          <BackgroundReplacementDialog existingMask={backdropReview.target.layer.hasMask} grouped={backdropReview.target.document !== backdropReview.source} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
+          <BackgroundReplacementDialog startColor={backdropReview.color} doubt={backdropReview.doubt} mend={mendBackdropCutout} existingMask={backdropReview.target.layer.hasMask} grouped={backdropReview.target.document !== backdropReview.source} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
         </Suspense>
       )}
       {matchColorReview && (

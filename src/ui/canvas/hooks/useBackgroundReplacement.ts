@@ -1,0 +1,145 @@
+import { useCallback, useEffect, useState, type MutableRefObject, type RefObject } from 'react';
+
+import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
+import type { Compositor } from '@/engine/Compositor';
+import type { CutoutMendView } from '@/engine/gl/cutoutMendMask';
+import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
+import type { ShowNotification } from '@/lib/platform/notifications';
+import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
+import type { PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
+import type { Document as EditorDocument } from '@/model/Document';
+import type { Selection } from '@/model/Selection';
+import { hasPendingRasterCommit, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import type { CutoutDoubt, CutoutMend } from '@/tools/paint/cutoutMend';
+import type { ReviewedSubjectReceiver } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
+
+import type { useSubjectSelectionCommand } from './useSubjectSelectionCommand';
+
+type SubjectSelectionCommand = ReturnType<typeof useSubjectSelectionCommand>;
+
+const WHITE = '#ffffff';
+
+interface BackdropReview {
+  readonly source: EditorDocument;
+  readonly bridge: LayerResourceBridge;
+  readonly target: PhotoMaskTarget;
+  /** The cut-out, or null when the photo already has its mask. */
+  readonly selection: Selection | null;
+  /** What the app doubts about the cut-out, until a person has had it open for mending. */
+  readonly doubt: CutoutDoubt | null;
+  /** The mending so far, so a second look goes on from it. */
+  readonly mend: CutoutMend | null;
+  readonly color: string | null;
+}
+
+interface Ports {
+  readonly backdropPreviewRef: MutableRefObject<{ source: EditorDocument; spec: BackdropReplacementPreviewSpec } | null>;
+  readonly canvasGeneration: number;
+  readonly compositorRef: RefObject<Compositor>;
+  readonly dirtyRef: MutableRefObject<boolean>;
+  readonly editIsActive: () => boolean;
+  readonly mend: SubjectSelectionCommand['mend'];
+  readonly selectSubject: SubjectSelectionCommand['select'];
+  readonly showToast: ShowNotification;
+}
+
+/** What the screen puts behind a cut-out being mended, in linear light. */
+export function mendBackdrop(backdrop: string | null): CutoutMendView['backdrop'] {
+  if (backdrop === null || backdrop === 'tint') return backdrop;
+  const [red, green, blue] = rgbaToLinearTuple(hexToRgba(backdrop));
+  return [red, green, blue];
+}
+
+/** Select ▸ Replace Background: finds the subject, lets a person mend it, then puts a backdrop under it in one command. */
+export function useBackgroundReplacement({
+  backdropPreviewRef, canvasGeneration, compositorRef, dirtyRef, editIsActive, mend, selectSubject, showToast,
+}: Ports) {
+  const document = useEditorStore((state) => state.document);
+  const [backdropReview, setBackdropReview] = useState<BackdropReview | null>(null);
+
+  const closeBackdropReview = useCallback(() => {
+    backdropPreviewRef.current = null;
+    setBackdropReview(null);
+    dirtyRef.current = true;
+  }, [backdropPreviewRef, dirtyRef]);
+  useEffect(() => {
+    if (backdropReview && (document !== backdropReview.source || useEditorStore.getState().resourceBridge !== backdropReview.bridge)) closeBackdropReview();
+  }, [backdropReview, canvasGeneration, closeBackdropReview, document]);
+
+  const show = useCallback((review: BackdropReview, color: string | null) => {
+    const { selection, source, target } = review;
+    backdropPreviewRef.current = { source, spec: { layerId: target.layer.id, target, subjectSelection: selection, color } };
+    dirtyRef.current = true;
+  }, [backdropPreviewRef, dirtyRef]);
+
+  const reviewBackdrop = useCallback((source: EditorDocument, target: PhotoMaskTarget, selection: Selection | null,
+    { color = WHITE, doubt = null, mend: mended = null }: Partial<Pick<BackdropReview, 'color' | 'doubt' | 'mend'>> = {}) => {
+    const { document: live, resourceBridge: bridge } = useEditorStore.getState();
+    if (live !== source || !bridge) return;
+    const review = { source, bridge, target, selection, doubt, mend: mended, color };
+    show(review, color);
+    setBackdropReview(review);
+  }, [show]);
+
+  const previewBackdropColor = useCallback((color: string | null) => {
+    if (backdropReview) show(backdropReview, color);
+  }, [backdropReview, show]);
+
+  const receive = useCallback(async (color: string | null): Promise<ReviewedSubjectReceiver> => {
+    const { findPhotoMaskTarget } = await import('../photoMask');
+    return (source, selection, doubt, mended) => {
+      const target = findPhotoMaskTarget(source, selection, compositorRef.current, showToast);
+      if (target) reviewBackdrop(source, target, selection, { color, doubt, mend: mended });
+      return target !== null;
+    };
+  }, [compositorRef, reviewBackdrop, showToast]);
+
+  const openBackgroundReplacement = useCallback(async () => {
+    const { document: source } = useEditorStore.getState();
+    if (!source || editIsActive() || hasPendingRasterCommit()) return;
+    const pending = fullResolutionBlockReason(source.id);
+    if (pending) { showToast(pending, 'info'); return; }
+    try {
+      const { findCutOutPhoto } = await import('../photoMask');
+      const accept = await receive(WHITE);
+      if (useEditorStore.getState().document !== source || editIsActive()) return;
+      const cutOut = findCutOutPhoto(source, showToast);
+      if (cutOut) reviewBackdrop(source, cutOut, null);
+      if (cutOut !== undefined) return;
+      if (source.selection?.bounds) accept(source, source.selection, null, null);
+      else await selectSubject('subject', 'replace', true, { accept, action: BACKGROUND_REPLACEMENT_COPY.continue, backdrop: WHITE });
+    } catch { showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'); }
+  }, [editIsActive, receive, reviewBackdrop, selectSubject, showToast]);
+
+  /** From the backdrop back to the photo, with the color still behind it; the panel leads here again. */
+  const mendBackdropCutout = useCallback(async () => {
+    const review = backdropReview;
+    if (!review?.selection) return;
+    const { doubt, mend: mended, selection, source, target } = review;
+    const color = backdropPreviewRef.current?.spec.color ?? null;
+    const mark = mended?.mark ?? 0;
+    try {
+      const accept = await receive(color);
+      closeBackdropReview();
+      await mend({
+        ...(mended ? { mend: mended } : {}), found: selection, doubt, history: BACKGROUND_REPLACEMENT_COPY.history, action: BACKGROUND_REPLACEMENT_COPY.continue,
+        backdrop: color, accept,
+        back: () => {
+          mended?.returnTo(mark);
+          reviewBackdrop(source, target, selection, { color, mend: mended });
+        },
+      });
+    } catch { showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'); }
+  }, [backdropPreviewRef, backdropReview, closeBackdropReview, mend, receive, reviewBackdrop, showToast]);
+
+  const keepBackdrop = useCallback((color: string | null) => {
+    if (!backdropReview || editIsActive()) return false;
+    try {
+      const { source, bridge, selection, target } = backdropReview;
+      return useEditorStore.getState().replaceLayerBackground(source, bridge, selection, color, target);
+    } catch { return false; }
+  }, [backdropReview, editIsActive]);
+
+  return { backdropReview, closeBackdropReview, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor };
+}
