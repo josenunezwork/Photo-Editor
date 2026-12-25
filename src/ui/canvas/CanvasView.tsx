@@ -3809,7 +3809,7 @@ export function CanvasView() {
         if (document && shapeDragHasExtent(toolOptions.shapeKind, interaction.rect)) {
           paintDraftShape(context, toScreen, outline, {
             fill: !isLine && toolOptions.vectorFillEnabled ? foregroundColor : null,
-            stroke: isLine || toolOptions.vectorStrokeEnabled ? { color: backgroundColor, width: toolOptions.vectorStrokeWidth, heads: draftHeads } : null,
+            stroke: isLine || toolOptions.vectorStrokeEnabled ? { color: isLine ? foregroundColor : backgroundColor, width: toolOptions.vectorStrokeWidth, heads: draftHeads } : null,
           }, { zoom: viewport.zoom, size: document });
           drawSnapLines(context, toScreen, heldPlacementLines(toolOptions.shapeKind, interaction.rect, interaction.snapLines), canvasInk);
         }

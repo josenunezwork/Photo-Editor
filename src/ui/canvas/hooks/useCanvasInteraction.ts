@@ -3904,8 +3904,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: anchors };
   };
 
-  // Fill takes the foreground swatch and stroke the background swatch, captured
-  // once at creation; the layer owns its own colors from then on (Properties edits
+  // Fill takes the foreground swatch and stroke the background swatch, except a line's,
+  // captured once at creation; the layer owns its own colors from then on (Properties edits
   // them). The options bar says exactly this, so nothing here is a hidden rule.
   // The swatches are normalized to #rrggbb here, not trusted: the store validates
   // vector content all-or-nothing and SILENTLY no-ops on a color it cannot parse,
@@ -3939,11 +3939,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     // A line is an open subpath, so a fill alone paints nothing. Turn the stroke on
-    // rather than committing an invisible layer; the guide chip already says the
-    // stroke comes from the background swatch.
+    // rather than committing an invisible layer. Its one paint is the foreground's: in the
+    // background's, white at first, it was lost on a pale photo.
     const stroke = toolOptions.shapeKind === 'line'
       ? {
         ...style.stroke,
+        color: style.fill.color,
         ...(style.stroke.enabled ? {} : { enabled: true, width: Math.max(1, style.stroke.width) }),
         ...(toolOptions.shapeLineHeads === 'none' ? {} : { heads: toolOptions.shapeLineHeads }),
       }
@@ -3973,11 +3974,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const style = vectorStyleFromToolOptions();
 
     // The options row's Fill and Stroke decide, open path or closed. Only a path that would
-    // paint nothing gets a stroke instead: neither is on, or Fill alone meets a straight line.
+    // paint nothing gets a stroke instead: neither is on, or Fill alone meets a straight line,
+    // which then has the one color the row shows, the fill's.
     const rendersSomething = style.stroke.enabled || (penPathFillShows(path) && style.fill.enabled);
     const stroke = rendersSomething
       ? style.stroke
-      : { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) };
+      : { ...style.stroke, ...(style.fill.enabled ? { color: style.fill.color } : {}), enabled: true, width: Math.max(1, style.stroke.width) };
 
     // Refused for want of memory, the drawn path stays on the canvas to be tried again.
     if (!useEditorStore.getState().addPathLayer(path, { fill: style.fill, stroke })) return;
