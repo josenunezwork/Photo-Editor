@@ -96,6 +96,7 @@ export interface NewGroupOptions {
 export interface TextLayerOptions {
   align?: TextContent['align'];
   bold?: boolean;
+  caps?: TextContent['caps'];
   color?: string;
   content?: string;
   fontFamily?: string;
@@ -110,6 +111,8 @@ export interface TextLayerOptions {
   overflow?: TextContent['overflow'];
   /** Styles of single letters and words; read only together with `content`, whose offsets they use. */
   runs?: TextContent['runs'];
+  /** The shadow that keeps the words readable; see `lib/text/readableText`. */
+  readable?: import('@/lib/text/readableText').ReadableText;
   name?: string;
   position?: Point;
 }

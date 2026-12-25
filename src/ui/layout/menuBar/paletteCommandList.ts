@@ -13,7 +13,7 @@ import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 import type { ToolId } from '@/model/EditorValueTypes';
-import type { EditorState } from '@/state/editorStore';
+import { useEditorStore, type EditorState } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { focusCornerRadius } from '@/ui/layout/focusCornerRadius';
@@ -266,7 +266,13 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
 
     paletteCommands.push({
       ...meta,
-      run: () => runEdit(() => applyTextStylePreset(preset.id)),
+      run: () => runEdit(() => {
+        const { document } = useEditorStore.getState();
+        if (!document) { applyTextStylePreset(preset.id); return; }
+        void import('@/state/photoUnderWords').then(({ photoUnderWords }) => {
+          if (useEditorStore.getState().document === document) applyTextStylePreset(preset.id, undefined, photoUnderWords(document, document.activeLayerId, actions?.smallPhotoSource?.()));
+        }, () => undefined);
+      }),
     });
   }
 
