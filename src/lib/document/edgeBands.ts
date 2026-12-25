@@ -16,6 +16,8 @@ const REACHES = 0.01;
 const TALLEST = 0.6;
 /** A band may take this much more of the height than it did; in a wide canvas it would else leave the picture no room. */
 const MOST_HEIGHT = 1.25;
+/** However high the bands are together, the picture beside them keeps this much of its share of the height. */
+const LEAST_BETWEEN = 0.85;
 /** So near to a side, of the width, a part stands on the margin there. */
 const ON_MARGIN = 0.08;
 
@@ -56,9 +58,11 @@ export function edgeBands(items: readonly Item[], isBand: (item: Item) => boolea
   return found;
 }
 
-/** How large a band and what stands on it are drawn: a whole number of pixels high, so its edge is clean. */
-export function bandScale({ height }: EdgeBand, from: FrameSize, to: FrameSize, growth: number): number {
-  const scale = Math.min(growth, to.width / from.width, MOST_HEIGHT * to.height / from.height);
+/** How large one of the `bands` and what stands on it are drawn: a whole number of pixels high, so its edge is clean. */
+export function bandScale({ height }: EdgeBand, bands: readonly EdgeBand[], from: FrameSize, to: FrameSize, growth: number): number {
+  const share = bands.reduce((sum, band) => sum + band.height, 0) / from.height;
+  const most = Math.min(MOST_HEIGHT, (1 - LEAST_BETWEEN * (1 - share)) / share);
+  const scale = Math.min(growth, to.width / from.width, most * to.height / from.height);
   return Math.max(1, Math.round(height * scale)) / height;
 }
 
