@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { hasOpenModalLayer, isInsideOpenGimpshopFocusLayer } from '@/lib/shell/focusLayer';
 import { isTextEntryTarget } from '@/lib/shell/shortcutBoundaries';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { isCanvasToolTarget } from '@/ui/canvas/hooks/useCanvasPointerBoundary';
 import { CANVAS_PRESS_FOCUS } from '@/ui/canvas/hooks/useStraightPaintGesture';
@@ -20,6 +21,22 @@ function onPointerDown(event: PointerEvent): void {
 }
 
 /**
+ * While another photo comes in the whole frame is inert, so whatever had the focus loses it, and a menu or the search that
+ * asked for the photo cannot give it back. Once the photo is there the keyboard is on it, unless something took it.
+ */
+function onPhotoArrived(framesLeft = 60): void {
+  requestAnimationFrame(() => {
+    const workspace = document.getElementById('canvas-workspace');
+    if (document.activeElement !== document.body || !workspace) return;
+    const { busy } = useDocumentTabsStore.getState();
+    if (busy || useEditorStore.getState().hubOpen || hasOpenModalLayer()) return;
+    // The frame opens with the render that follows the change, which on a large photo is not the next one.
+    if (workspace.closest('[inert]')) { if (framesLeft > 0) onPhotoArrived(framesLeft - 1); return; }
+    workspace.focus({ preventScroll: true });
+  });
+}
+
+/**
  * A press on the photo, or on the canvas around it, takes the caret out of a text field elsewhere and keeps its words.
  * Tools that edit the photo claim focus themselves (`claimCanvasKeyboard`); Hand, Zoom and a middle-button pan cancel
  * the browser's own focus move and claim nothing, so this covers them. It listens on the bubble, after the tool:
@@ -28,6 +45,7 @@ function onPointerDown(event: PointerEvent): void {
 export function usePhotoPressFocus(): void {
   useEffect(() => {
     window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
+    const stopWatching = useDocumentTabsStore.subscribe((now, before) => { if (before.busy && !now.busy) onPhotoArrived(); });
+    return () => { window.removeEventListener('pointerdown', onPointerDown); stopWatching(); };
   }, []);
 }
