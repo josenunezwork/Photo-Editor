@@ -171,7 +171,7 @@ const ADJUSTMENT_SEARCH_METADATA = {
     keywords: ['lens', 'barrel', 'pincushion', 'distortion', 'fisheye', 'geometry', 'warp'],
   },
   'lens-correction': {
-    description: 'Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile.',
+    description: 'Fix barrel or pincushion curvature, dark corners, and color fringing. You set each amount by eye.',
     keywords: ['lens', 'correction', 'fix', 'barrel', 'pincushion', 'profile', 'de-fringe', 'defringe', 'purple fringing', 'chromatic aberration', 'vignette', 'fall-off', 'optical centre', 'photography'],
   },
   'polar-coords': {
