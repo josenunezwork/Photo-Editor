@@ -7,6 +7,8 @@
 // flow (unsupported → null, depth/count caps, permission ordering) can be
 // unit-tested in the Node vitest env. Mirrors the eyeDropper.ts idiom.
 
+import { beginOpening } from './openingWait';
+
 /** A file selected via the picker, paired with its re-openable handle. */
 export interface PickedFile {
   file: File;
@@ -205,7 +207,12 @@ export async function pickOpenFiles(
     const picked: PickedFile[] = [];
 
     for (const handle of handles) {
-      picked.push({ file: await handle.getFile(), handle });
+      const opening = beginOpening(handle.name, 'reading');
+      try {
+        picked.push({ file: await opening.race(handle.getFile()), handle });
+      } finally {
+        opening.end();
+      }
     }
 
     return picked;
@@ -362,42 +369,57 @@ export async function scanOpenableFilesInDirectory(
 export async function ensureReadPermission(
   handle: FileSystemHandle,
 ): Promise<boolean> {
-  return ensurePermission(handle, 'read');
+  return await askPermission(handle, 'read') === 'granted';
+}
+
+/** `cancelled`: the person stopped waiting for the browser's question. Nobody refused, so nothing should say so. */
+export type PermissionAnswer = 'granted' | 'refused' | 'cancelled';
+
+/** `ensureReadPermission` for a caller that must tell a refusal from a Cancel. */
+export function askReadPermission(handle: FileSystemHandle): Promise<PermissionAnswer> {
+  return askPermission(handle, 'read');
 }
 
 /** Request write permission for an already user-captured file handle. */
 export async function ensureReadWritePermission(
   handle: FileSystemFileHandle,
 ): Promise<boolean> {
-  return ensurePermission(handle, 'readwrite');
+  return await askPermission(handle, 'readwrite') === 'granted';
 }
 
-async function ensurePermission(
+async function askPermission(
   handle: FileSystemHandle,
   mode: 'read' | 'readwrite',
-): Promise<boolean> {
+): Promise<PermissionAnswer> {
   const query = handle.queryPermission;
 
   if (typeof query !== 'function') {
-    return true;
+    return 'granted';
   }
 
   const descriptor: FileSystemHandlePermissionDescriptor = { mode };
   const current = await query.call(handle, descriptor);
 
   if (current === 'granted') {
-    return true;
+    return 'granted';
   }
 
   const request = handle.requestPermission;
 
   if (typeof request !== 'function') {
-    return false;
+    return 'refused';
   }
 
-  const requested = await request.call(handle, descriptor);
-
-  return requested === 'granted';
+  // The browser's question can stay open for ever, so the app says what it waits for and offers a way out.
+  const opening = beginOpening(handle.name, mode === 'read' ? 'asking-read' : 'asking-write');
+  try {
+    return await opening.race(request.call(handle, descriptor)) === 'granted' ? 'granted' : 'refused';
+  } catch (error) {
+    if (opening.signal.aborted) return 'cancelled';
+    throw error;
+  } finally {
+    opening.end();
+  }
 }
 
 /**

@@ -3,17 +3,13 @@ import type { Document } from '@/model/Document';
 import { useEditorStore, commandPublishedForDocument } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import { LAYER_MASK_REVIEW_COPY as COPY } from '@/ui/dialogs/layerMaskReviewCopy';
-import { useLayerMaskReviewStore, owner, dispatch, current, retireLayerMaskReview, sameEnvironment, maskPostimage, sameTarget, stopWatching, capture, watch, type LayerMaskReview, openingIntent, reviewGeneration, releaseOpening, requestLayerMaskReview, closeLayerMaskReview } from '@/ui/dialogs/layerMaskReviewStore';
+import { useLayerMaskReviewStore, owner, dispatch, current, retireLayerMaskReview, sameEnvironment, maskPostimage, sameTarget, stopWatching, capture, watch, type LayerMaskReview, openingIntent, reviewGeneration, releaseOpening, requestLayerMaskReview } from '@/ui/dialogs/layerMaskReviewStore';
 
 export function admitLayerMaskReviewPresentation(visit: object): boolean {
   const intent = openingIntent;
   if (!intent || intent.visit !== visit || intent.retired) return false;
   intent.drain();
   if (intent.retired || useLayerMaskReviewStore.getState().review?.visit !== visit) return false;
-  if (globalThis.document.visibilityState !== 'visible' || !globalThis.document.hasFocus()) {
-    closeLayerMaskReview(visit);
-    return false;
-  }
   intent.admitted = true;
   return true;
 }
@@ -34,11 +30,11 @@ export function reviewCurrentLayerMask(visit: object): void {
   if (!review || review.visit !== visit || review.phase !== 'retired') return;
   const layer = state.document?.layers.find((entry) => entry.id === review.layerId);
   if (state.document?.id !== review.documentId || state.activeLayerId !== review.layerId || !layer?.hasMask
-    || state.hubOpen || state.zenMode || (review.operation === 'apply' && layerMaskApplyDisabledReason(layer))) {
+    || state.hubOpen || state.zenMode || layerMaskApplyDisabledReason(layer)) {
     useLayerMaskReviewStore.setState({ review: { ...review, message: COPY.unavailable } });
     return;
   }
-  requestLayerMaskReview(review.operation, review.layerId, review.origin);
+  requestLayerMaskReview('apply', review.layerId, review.origin);
 }
 export function confirmLayerMaskReview(visit: object): void {
   const review = useLayerMaskReviewStore.getState().review, claim = owner, before = useEditorStore.getState();
@@ -47,7 +43,7 @@ export function confirmLayerMaskReview(visit: object): void {
   const source = before.document;
   const expectedTarget = before.activeEditTarget?.kind === 'mask' && before.activeEditTarget.layerId === review.layerId
     ? { kind: 'layer' as const, layerId: review.layerId } : before.activeEditTarget;
-  const label = review.operation === 'apply' ? 'Apply layer mask' : 'Delete layer mask';
+  const label = 'Apply layer mask';
   let postDocument: Document | null = null, postHistory: HistoryState | null = null;
   const historyMatches = (history: HistoryState): boolean => {
     const newest = history.undoStack.at(-1), prefix = history.undoStack.slice(0, -1);
@@ -77,8 +73,7 @@ export function confirmLayerMaskReview(visit: object): void {
     if (!dispatch.departed && current(claim, useEditorStore.getState())
       && useLayerMaskReviewStore.getState().review?.visit === visit && owner === claim) {
       dispatched = true;
-      if (review.operation === 'apply') before.applyLayerMask(review.layerId);
-      else before.deleteLayerMask(review.layerId);
+      before.applyLayerMask(review.layerId);
     }
   } catch { threw = true; }
   const after = useEditorStore.getState();

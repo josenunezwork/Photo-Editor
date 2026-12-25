@@ -25,6 +25,8 @@ export type BucketFillRegionOutcome =
   | { readonly kind: 'region'; readonly region: Selection }
   /** Nothing to fill, or the document moved on while the region was computed. */
   | { readonly kind: 'dropped' }
+  /** The photo is still the live one, but its pixels could not be read. */
+  | { readonly kind: 'unread' }
   /** The source cannot be proven unchanged across a wait; the caller must fill in one synchronous step. */
   | { readonly kind: 'unwitnessed' };
 
@@ -50,7 +52,8 @@ export async function computeBucketFillRegion(request: BucketFillRegionRequest):
   const source = layer
     ? await sourceCache.readLayerAsync(compositor, layer)
     : await sourceCache.readCompositeAsync(compositor, document);
-  if (!source || request.isStale()) return { kind: 'dropped' };
+  if (request.isStale()) return { kind: 'dropped' };
+  if (!source) return { kind: 'unread' };
   if (retainedSourceKey(request) !== source.sourceKey) return { kind: 'unwitnessed' };
 
   const sample = request.samplePoint(source.pixels.width, source.pixels.height);

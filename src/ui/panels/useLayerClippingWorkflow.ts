@@ -1,17 +1,19 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import type { Document } from '@/model/Document';
-import type { ActiveEditTarget, LayerResourceBridge } from '@/state/editorStore';
+import type { ActiveEditTarget, EditorState, LayerResourceBridge } from '@/state/editorStore';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, RADIX_FOCUS_GUARD_SELECTOR } from '@/lib/shell/focusLayer';
 import type { ClippingReview } from '@/ui/panels/layer-clipping-lazy/layerClippingReviewModel';
 import type { LayerClippingWorkspaceProps } from '@/ui/panels/layer-clipping-lazy/LayerClippingWorkspace';
 import { LAYER_CLIPPING_WORKFLOW_COPY as COPY } from './layerClippingWorkflowCopy';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import type { ShowNotification } from '@/lib/platform/notifications';
 
 type Context = ReturnType<typeof useEditorStore.getState>;
 type Module = typeof import('@/ui/panels/layer-clipping-lazy/LayerClippingWorkspace');
-export type ClippingPhase = 'loading' | 'ready' | 'applied' | 'unchanged' | 'refused' | 'retired' | 'uncertain';
+export type ClippingPhase = 'loading' | 'ready' | 'unchanged' | 'refused' | 'retired' | 'uncertain';
 interface Owner {
   readonly document: WeakRef<Document>;
   readonly history: WeakRef<HistoryState>;
@@ -124,7 +126,7 @@ function visible(element: HTMLElement): boolean {
 }
 
 /** One use owns a weak native context; the optional module supplies inert projection and exact successor comparison. */
-export function useLayerClippingWorkflow(panelRef: RefObject<HTMLDivElement>) {
+export function useLayerClippingWorkflow(panelRef: RefObject<HTMLDivElement>, notify: ShowNotification | undefined) {
   const [presentation, setPresentation] = useState<Presentation | null>(null);
   const visitRef = useRef<Visit | null>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
@@ -199,6 +201,13 @@ export function useLayerClippingWorkflow(panelRef: RefObject<HTMLDivElement>) {
     frameRef.current?.dispose();
   }, []);
 
+  // The work is seen in Layers: the box goes, and the notice carries Undo.
+  const settle = (visit: Visit, before: EditorState, message: string) => {
+    visit.consumed = true;
+    showDocumentEditSuccess(notify, message, before);
+    close();
+  };
+
   const observe = (visit: Visit, panel: HTMLDivElement) => {
     const dom = panel.ownerDocument;
     const canvas = dom.getElementById('canvas-workspace');
@@ -206,7 +215,7 @@ export function useLayerClippingWorkflow(panelRef: RefObject<HTMLDivElement>) {
     for (let node: HTMLElement | null = panel; node && node !== dom.body; node = node.parentElement) ancestors.push(node);
     const ownSurface = (surface: Element) => Boolean(visit.content?.deref() && surface.contains(visit.content.deref()!))
       || surface.contains(panel);
-    const livePresentation = () => dom.visibilityState === 'visible' && visible(panel)
+    const livePresentation = () => (visit.presented || dom.visibilityState === 'visible') && visible(panel)
       && !PREVIEW_ATTRIBUTES.some((name) => canvas?.getAttribute(name) === 'true')
       && ancestors.every((node) => !node.hasAttribute('inert') && node.getAttribute('data-narrow-panel-sheet') !== 'closed')
       && [...dom.querySelectorAll(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)].every(ownSurface);
@@ -256,14 +265,16 @@ export function useLayerClippingWorkflow(panelRef: RefObject<HTMLDivElement>) {
         || target === visit.opener.deref() || target.matches(RADIX_FOCUS_GUARD_SELECTOR) || visit.content?.deref()?.contains(target))) return;
       retire(visit);
     };
-    const visibility = () => { if (dom.visibilityState !== 'visible') retire(visit); };
-    const leave = () => retire(visit);
+    // Once shown, another window leaves it as it is; the observers above still close it when the photo moves on.
+    const visibility = () => { if (!visit.presented && dom.visibilityState !== 'visible') retire(visit); };
+    const leave = () => { if (!visit.presented) retire(visit); };
+    const gone = () => retire(visit);
     dom.addEventListener('pointerdown', gesture, true);
     dom.addEventListener('keydown', gesture, true);
     dom.addEventListener('focusin', focus, true);
     dom.addEventListener('visibilitychange', visibility);
     dom.defaultView?.addEventListener('blur', leave);
-    dom.defaultView?.addEventListener('pagehide', leave);
+    dom.defaultView?.addEventListener('pagehide', gone);
     visit.dispose = () => {
       unsubscribe(); observer.disconnect();
       dom.removeEventListener('pointerdown', gesture, true);
@@ -271,7 +282,7 @@ export function useLayerClippingWorkflow(panelRef: RefObject<HTMLDivElement>) {
       dom.removeEventListener('focusin', focus, true);
       dom.removeEventListener('visibilitychange', visibility);
       dom.defaultView?.removeEventListener('blur', leave);
-      dom.defaultView?.removeEventListener('pagehide', leave);
+      dom.defaultView?.removeEventListener('pagehide', gone);
       visit.dispose = () => undefined; visit.drain = () => undefined;
     };
     if (!livePresentation()) retire(visit);
@@ -380,7 +391,8 @@ export function useLayerClippingWorkflow(panelRef: RefObject<HTMLDivElement>) {
       && contextMatches(owner, after) && freshHistory(owner, after.history, label);
     const unchanged = !visit.departed && current(owner, after);
     visit.dispatch = null;
-    if (!visit.departed) finish(visit, proven ? 'applied' : unchanged ? 'refused' : 'uncertain', proven ? COPY.applied : unchanged ? COPY.refused : COPY.uncertain);
+    if (proven) settle(visit, before, COPY.applied);
+    else if (!visit.departed) finish(visit, unchanged ? 'refused' : 'uncertain', unchanged ? COPY.refused : COPY.uncertain);
   };
   const refresh = () => {
     const visit = visitRef.current, panel = panelRef.current;

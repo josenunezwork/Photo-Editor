@@ -36,9 +36,22 @@ export interface UnloadSheet {
   readonly cancelId: number;
 }
 
-/** The native warning for an unsaved page. Cancel is the default and the Escape answer. */
-export function unsavedChangesMessage(kind: UnloadKind): UnloadSheet {
+/**
+ * The native warning for an unsaved page. Cancel is the default and the Escape answer. `kept`: a copy of every unsaved
+ * edit has just been stored, so leaving loses nothing and is the default.
+ */
+export function unsavedChangesMessage(kind: UnloadKind, kept = false): UnloadSheet {
   const verb = kind === 'quit' ? 'Quit' : kind === 'close' ? 'Close' : 'Reload';
+  if (kept) {
+    return {
+      type: 'warning',
+      message: `${verb} without saving?`,
+      detail: 'GIMPshop keeps a copy of your unsaved edits on this Mac and offers it the next time you open the app.',
+      buttons: [verb, 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+    };
+  }
   return {
     type: 'warning',
     message: 'You have unsaved changes',
@@ -55,8 +68,8 @@ export function unsavedChangesMessage(kind: UnloadKind): UnloadSheet {
  * awake hold behind `work` may be a run, a waiting schedule or an export, which main cannot tell apart, so the
  * words promise no pause and no resume: an export is cut, not paused.
  */
-export function quitSheet(input: { readonly reason: AliveReason | null; readonly kind: UnloadKind }): UnloadSheet {
-  if (input.reason !== 'work' || input.kind !== 'quit') return unsavedChangesMessage(input.kind);
+export function quitSheet(input: { readonly reason: AliveReason | null; readonly kind: UnloadKind; readonly kept?: boolean }): UnloadSheet {
+  if (input.reason !== 'work' || input.kind !== 'quit') return unsavedChangesMessage(input.kind, input.kept);
   return {
     type: 'warning',
     message: 'Photos are still being worked on',

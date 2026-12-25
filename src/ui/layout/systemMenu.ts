@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { personCommands } from './menuBar/personCommands';
 import { menusAreCovered } from './menusAreCovered';
+import { OPEN_RECENT_FOLDER, systemFileRows } from './systemFileRows';
 import { SYSTEM_MENU_ASKS, SYSTEM_MENU_LAYOUT, SYSTEM_MENU_OMITS } from './systemMenuLayout';
 
 type Row = DesktopMenuCommand | null;
@@ -53,6 +54,8 @@ function editingNow(commands: readonly PaletteCommand[], covered: boolean): Desk
   return { typing, marked: !typing && document.getSelection()?.isCollapsed === false, on };
 }
 
+const OPEN_RECENT = 'editor.file.open-recent';
+
 /** The rows of every system menu, in the layout's order; a command the layout does not name goes last. */
 function systemMenus(commands: readonly PaletteCommand[], covered: boolean): Map<DesktopMenu, Row[]> {
   const menus = new Map<DesktopMenu, Row[]>();
@@ -79,6 +82,21 @@ function systemMenus(commands: readonly PaletteCommand[], covered: boolean): Map
       const seat = seats.get(folder[0] ?? id.slice(id.lastIndexOf('.') + 1));
       if (seat) placed.push({ ...seat, row });
       else last.push(row);
+    }
+    if (menu === 'File') {
+      const own = systemFileRows.get();
+      const all = placed.find(({ row }) => row?.id === OPEN_RECENT);
+      // The whole list stands under the recent work itself, once there is any.
+      if (all?.row && own.some(({ folder }) => folder === OPEN_RECENT_FOLDER)) {
+        const at = seats.get(OPEN_RECENT_FOLDER)!;
+        placed.splice(placed.indexOf(all), 1);
+        for (const row of own) if (row.folder) placed.push({ ...at, row: { id: row.id, label: menuWords(row.label) || 'Untitled', enabled: !covered && row.enabled, folder: row.folder } });
+        placed.push({ ...at, row: { ...all.row, label: 'Show All Recent…', folder: OPEN_RECENT_FOLDER } });
+      }
+      for (const row of own) {
+        const seat = seats.get(row.id.slice(row.id.lastIndexOf('.') + 1));
+        if (seat) placed.push({ ...seat, row: { id: row.id, label: row.label, enabled: !covered && row.enabled } });
+      }
     }
     placed.sort((a, b) => a.at - b.at || a.seat - b.seat);
     for (const { at, row } of placed) groups[at]!.push(row);
@@ -130,6 +148,14 @@ export function startSystemMenu(
   const sendSoon = () => { timer ??= window.setTimeout(send, 40); };
 
   const offCommand = systemMenu.onCommand(({ id }) => {
+    const own = systemFileRows.get().find(row => row.id === id);
+    if (own) {
+      if (!own.enabled || menusAreCovered()) return;
+      const wait = own.needsFullPhoto ? fullResolutionBlockReason(useEditorStore.getState().document?.id) : null;
+      if (wait) readActions()?.showToast(wait, 'info');
+      else own.run();
+      return;
+    }
     const command = personCommands.get().find(candidate => rowId(candidate) === id);
     if (!command?.menuPath || menusAreCovered() || !command.enabled) return;
     const wait = waitsForFullPhoto(command) ? fullResolutionBlockReason(useEditorStore.getState().document?.id) : null;
@@ -137,6 +163,7 @@ export function startSystemMenu(
     void command.run();
   });
   const offCommands = personCommands.subscribe(sendSoon);
+  const offFileRows = systemFileRows.listen(sendSoon);
   // A dialog that opens or closes shows as `inert` or `aria-hidden` on what it covers.
   const covers = new MutationObserver(sendSoon);
   covers.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['inert', 'aria-hidden'] });
@@ -150,6 +177,7 @@ export function startSystemMenu(
     window.clearTimeout(timer);
     offCommand();
     offCommands();
+    offFileRows();
     covers.disconnect();
     document.removeEventListener('focusin', sendEditing);
     document.removeEventListener('focusout', sendSoon);

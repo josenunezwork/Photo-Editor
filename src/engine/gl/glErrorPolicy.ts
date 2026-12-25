@@ -1,4 +1,4 @@
-import { TextureRefusedError } from './textureRefusedError';
+import { noteGraphicsMemoryRefused, TextureRefusedError } from './textureRefusedError';
 
 /**
  * When the engine asks WebGL for errors. `gl.getError()` waits for the GPU
@@ -37,15 +37,22 @@ export function glPerCallErrorChecksEnabled(): boolean {
   return import.meta.env.DEV === true;
 }
 
+/** The one read of the error flag, so every caller's lack of memory is known to {@link noteGraphicsMemoryRefused}. */
+function readGlError(gl: WebGL2RenderingContext): number {
+  const error = gl.getError();
+  if (error !== gl.NO_ERROR && error === gl.OUT_OF_MEMORY) noteGraphicsMemoryRefused();
+  return error;
+}
+
 /** Per-call check: true when the last calls left no error, or when per-call checks are off. */
 export function glCallClean(gl: WebGL2RenderingContext): boolean {
-  return !glPerCallErrorChecksEnabled() || gl.getError() === gl.NO_ERROR;
+  return !glPerCallErrorChecksEnabled() || readGlError(gl) === gl.NO_ERROR;
 }
 
 /** Per-call check that throws like the old inline `assertNoGlError`. */
 export function throwOnGlCallError(gl: WebGL2RenderingContext, stage: string): void {
   if (!glPerCallErrorChecksEnabled()) return;
-  const error = gl.getError();
+  const error = readGlError(gl);
   if (error !== gl.NO_ERROR) throw new Error(stage + ' failed with WebGL error 0x' + error.toString(16) + '.');
 }
 
@@ -57,7 +64,7 @@ function drainGlErrors(gl: WebGL2RenderingContext): number {
   let first: number = heldErrors.get(gl) ?? gl.NO_ERROR;
   heldErrors.delete(gl);
   for (let index = 0; index < MAX_DRAINED_ERRORS; index += 1) {
-    const error = gl.getError();
+    const error = readGlError(gl);
     if (error === gl.NO_ERROR) break;
     if (first === gl.NO_ERROR) first = error;
     // A lost context reports CONTEXT_LOST_WEBGL once and then nothing useful.

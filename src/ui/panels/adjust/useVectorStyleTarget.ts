@@ -260,7 +260,8 @@ export function useVectorStyleTarget(layer: Layer) {
     owner.pending = null;
     // The store's memory guard has already said why it left the document alone. The shape stays chosen, with its drafts dropped.
     if (!threw && after.document === before.document && after.history === before.history
-      && after.documentByteAdmissionWarning !== before.documentByteAdmissionWarning) {
+      && (after.documentByteAdmissionWarning !== before.documentByteAdmissionWarning
+        || after.historyMemoryWarning !== before.historyMemoryWarning)) {
       owner.visit += 1;
       setPresentation({ generation: owner.visit, refusal: '' });
       return;

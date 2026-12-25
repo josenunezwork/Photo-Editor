@@ -203,7 +203,7 @@ left behind. A photo you left at Fit is fitted again to the canvas you return to
 The Navigator is one of three **Pro-only** panels (with Scopes and Project). It lives in the Pro
 right dock under **Adjust and tools** and is **collapsed by default**.
 
-- **Pro:** **Window ▸ Panels ▸ Navigator**, or **Window ▸ Go to Panel ▸ Go to Navigator
+- **Pro:** the **Navigator** glyph at the foot of the dock, or **Window ▸ Go to Panel ▸ Go to Navigator
   Panel** to move focus to it.
 - **Essentials:** the same menu entries read **Window ▸ Panels ▸ Navigator in Pro** and **Window ▸ Go to Panel ▸ Go to
   Navigator in Pro** (registered in Search Commands as **Open Navigator Panel in Pro Workspace**
@@ -531,14 +531,19 @@ operator-only command.
 strip, panels, and status bar, leaving a full-bleed canvas. A hint appears briefly — *Zen mode. Press F
 or Esc to exit.* — and an **Exit Zen Mode** button sits at the top-right. **F** or **Escape** leaves.
 
-**Two Up.** With two or more documents open, **View ▸ Two Up** (**Shift+Y**) puts a second one beside
-the canvas. The second pane is a *Preview*: a small picture of that document as you last left it, not
-a second place to edit. Drag it or use the arrow keys to pan, scroll to zoom, or use its own **Fit** and
-**100%**. **Sync zoom and pan** links the two views, so moving one moves the other at the same
-percentage. With more than two documents open, its name is a menu for choosing another. **Switch** opens that
-document on the canvas in the ordinary way, and the pane then shows the one you left. Drag the
-divider to resize the pane, or double-click it for equal halves. Choose **View ▸ Two Up** again
-(**Single** in Search Commands), press **Shift+Y**, or press the pane's close button to go back to one.
+**Two Up.** With two or more documents open, **View ▸ Two Up** (**Shift+Y**) puts two of them side by
+side. Click the other photo, or its name, to edit it: both photos keep their side, zoom and place, and
+that first click only changes over, it never paints. You edit one at a time; the other shows as you last left
+it. Drag it or use the arrow keys to pan, scroll to zoom, or use its own **Fit** and **100%**. **Sync zoom
+and pan** links the two views, so moving one moves the other at the same percentage. With more than two
+documents open, the arrow beside its name chooses another. Drag the divider to resize the halves, or
+double-click it for equal ones. Choose **View ▸ Two Up** again (**Single** in Search Commands), press
+**Shift+Y**, or press the close button to go back to one.
+
+**Copying a layer to another photo.** Drag it from **Layers**, or with the Move tool from the photo, onto
+the other photo in Two Up or onto another document's tab. Rest on a tab and it opens, so you can choose the
+place. A copy lands where you drop it, with its mask, styles and adjustments, as one step in that photo's
+History; the photo it came from does not change. Text stays text.
 
 **Panels and the performance HUD.** **Window ▸ All Panels** collapses or restores the dock; **View ▸
 Performance HUD** (Pro menu; Search Commands in Essentials) adds a frame-timing readout. Both are checkable view toggles.

@@ -569,7 +569,7 @@ with a reason such as "Make a selection before intersecting layer bounds with it
   [An adjustment keeps the area it was made in](adjustments.md#an-adjustment-keeps-the-area-it-was-made-in).
 - **Cut.** **Cmd/Ctrl+X** cuts the selected pixels of the active unlocked raster layer to the
   clipboard. With no selected pixels on that layer it reports "No selected pixels on the active
-  layer."; with no suitable layer, "Select an unlocked raster layer to cut pixels."
+  layer."; with no suitable layer, "Select an unlocked pixel layer to cut pixels."
 - **Content-Aware Fill** and **Smooth Fill** (Edit menu) both require an unlocked raster
   layer *and* a selection, and both need surrounding pixels outside the selection to sample from.
 - **Image ▸ Crop to Selection** crops the canvas to the selection's bounding rectangle. It asks for

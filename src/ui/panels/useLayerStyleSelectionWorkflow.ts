@@ -3,16 +3,18 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { Document } from '@/model/Document';
 import type { LayerStylePreset } from '@/engine/layerStylePresets';
 import type { LayerStyleSelectionChoice } from '@/lib/layer/layerStyleSelection';
-import type { ActiveEditTarget, LayerResourceBridge } from '@/state/editorStore';
+import type { ActiveEditTarget, EditorState, LayerResourceBridge } from '@/state/editorStore';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import { planPushCommand, type Command, type HistoryState } from '@/state/history';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, RADIX_FOCUS_GUARD_SELECTOR } from '@/lib/shell/focusLayer';
 import type { LayerStyleSelectionReview } from '@/ui/panels/layer-style-selection-lazy/layerStyleSelectionReviewModel';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY as COPY } from './layerStyleSelectionWorkflowCopy';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import type { ShowNotification } from '@/lib/platform/notifications';
 
 type Context = ReturnType<typeof useEditorStore.getState>;
 type Module = typeof import('@/ui/panels/layer-style-selection-lazy/LayerStyleSelectionWorkspace');
-export type LayerStyleSelectionPhase = 'loading' | 'ready' | 'applied' | 'unchanged' | 'refused' | 'retired' | 'uncertain';
+export type LayerStyleSelectionPhase = 'loading' | 'ready' | 'unchanged' | 'refused' | 'retired' | 'uncertain';
 interface Owner {
   readonly document: WeakRef<Document>;
   readonly history: WeakRef<HistoryState>;
@@ -139,7 +141,7 @@ function visible(element: HTMLElement): boolean {
 }
 
 /** One visit owns weak native witnesses; the optional body retains only detached style metadata. */
-export function useLayerStyleSelectionWorkflow(panelRef: RefObject<HTMLDivElement>, filterKey: string) {
+export function useLayerStyleSelectionWorkflow(panelRef: RefObject<HTMLDivElement>, filterKey: string, notify: ShowNotification | undefined) {
   const [presentation, setPresentation] = useState<Presentation | null>(null);
   const visitRef = useRef<Visit | null>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
@@ -227,6 +229,13 @@ export function useLayerStyleSelectionWorkflow(panelRef: RefObject<HTMLDivElemen
     frameRef.current?.dispose();
   }, []);
 
+  // The work is seen in Layers: the box goes, and the notice carries Undo.
+  const settle = (visit: Visit, before: EditorState, message: string) => {
+    visit.consumed = true;
+    showDocumentEditSuccess(notify, message, before);
+    close();
+  };
+
   const observe = (visit: Visit, panel: HTMLDivElement) => {
     const dom = panel.ownerDocument;
     const canvas = dom.getElementById('canvas-workspace');
@@ -234,7 +243,7 @@ export function useLayerStyleSelectionWorkflow(panelRef: RefObject<HTMLDivElemen
     for (let node: HTMLElement | null = panel; node && node !== dom.body; node = node.parentElement) ancestors.push(node);
     const ownSurface = (surface: Element) => Boolean(visit.content?.deref() && surface.contains(visit.content.deref()!))
       || surface.contains(panel);
-    const livePresentation = () => dom.visibilityState === 'visible' && dom.hasFocus() && visible(panel)
+    const livePresentation = () => (visit.presented || dom.visibilityState === 'visible' && dom.hasFocus()) && visible(panel)
       && !PREVIEW_ATTRIBUTES.some((name) => canvas?.getAttribute(name) === 'true')
       && ancestors.every((node) => !node.hasAttribute('inert') && node.getAttribute('data-narrow-panel-sheet') !== 'closed')
       && [...dom.querySelectorAll(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)].every(ownSurface);
@@ -284,14 +293,16 @@ export function useLayerStyleSelectionWorkflow(panelRef: RefObject<HTMLDivElemen
         || target === visit.opener.deref() || target.matches(RADIX_FOCUS_GUARD_SELECTOR) || visit.content?.deref()?.contains(target))) return;
       retire(visit);
     };
-    const visibility = () => { if (dom.visibilityState !== 'visible') retire(visit); };
-    const leave = () => retire(visit);
+    // Once shown, another window leaves it as it is; the observers above still close it when the photo moves on.
+    const visibility = () => { if (!visit.presented && dom.visibilityState !== 'visible') retire(visit); };
+    const leave = () => { if (!visit.presented) retire(visit); };
+    const gone = () => retire(visit);
     dom.addEventListener('pointerdown', gesture, true);
     dom.addEventListener('keydown', gesture, true);
     dom.addEventListener('focusin', focus, true);
     dom.addEventListener('visibilitychange', visibility);
     dom.defaultView?.addEventListener('blur', leave);
-    dom.defaultView?.addEventListener('pagehide', leave);
+    dom.defaultView?.addEventListener('pagehide', gone);
     visit.dispose = () => {
       unsubscribe(); observer.disconnect();
       dom.removeEventListener('pointerdown', gesture, true);
@@ -299,7 +310,7 @@ export function useLayerStyleSelectionWorkflow(panelRef: RefObject<HTMLDivElemen
       dom.removeEventListener('focusin', focus, true);
       dom.removeEventListener('visibilitychange', visibility);
       dom.defaultView?.removeEventListener('blur', leave);
-      dom.defaultView?.removeEventListener('pagehide', leave);
+      dom.defaultView?.removeEventListener('pagehide', gone);
       visit.dispose = () => undefined; visit.drain = () => undefined;
     };
     if (!livePresentation()) retire(visit);
@@ -418,8 +429,8 @@ export function useLayerStyleSelectionWorkflow(panelRef: RefObject<HTMLDivElemen
       && successorContext(after) && freshHistory(owner, after.history, module.LAYER_STYLE_SELECTION_COMMAND_LABEL);
     const unchanged = !visit.departed && current(owner, after);
     visit.dispatch = null;
-    if (!visit.departed) finish(visit, proven ? 'applied' : unchanged ? 'refused' : 'uncertain',
-      proven ? COPY.applied(review.memberIds.length) : unchanged ? COPY.refused : COPY.uncertain);
+    if (proven) settle(visit, before, COPY.applied(review.memberIds.length));
+    else if (!visit.departed) finish(visit, unchanged ? 'refused' : 'uncertain', unchanged ? COPY.refused : COPY.uncertain);
   };
   return { presentation, launcherRef, open, close, bindContent, onPresent, choose, apply };
 }

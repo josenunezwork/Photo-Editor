@@ -10,9 +10,7 @@ export const SAVED_SELECTION_MANAGEMENT_COPY = Object.freeze({
   name: 'New name',
   namePlaceholder: 'Selection name',
   rename: 'Rename',
-  deleteReview: 'Review Delete…',
-  delete: 'Delete This Selection',
-  cancelDelete: 'Keep Selection',
+  delete: 'Delete',
   empty: `No selections are stored for this document yet. Make a selection, then use ${arrowText('Select', 'Save Selection…')}.`,
   renamePreservation: 'Rename preserves the ID, slot, coverage and bounds. Undo restores the previous name.',
   deletePreservation: 'Delete removes this stored entry. Later entries move down one slot, including slots addressed by Automation. Undo restores the entry and its order. The active selection stays unchanged.',
@@ -20,13 +18,6 @@ export const SAVED_SELECTION_MANAGEMENT_COPY = Object.freeze({
   howItWorks: 'How it works',
   slot: (slot: number) => `Slot ${slot.toString()}`,
   option: (slot: number, name: string) => `${slot.toString()} · ${name}`,
-  deleteFactsLabel: 'What Delete changes',
-  deleteFacts: Object.freeze([
-    { label: 'Removes this stored entry', tone: 'danger' },
-    { label: 'Later entries move down one slot, including slots Automation uses', tone: 'warn' },
-    { label: 'Undo restores the entry and its order', tone: 'success' },
-    { label: 'The active selection stays unchanged', tone: 'muted' },
-  ] as const),
   unchanged: SAVED_SELECTION_METADATA_COPY.unchanged,
   unconfirmed: SAVED_SELECTION_METADATA_COPY.unconfirmed,
 });
@@ -41,9 +32,6 @@ export function managementRowSummary(row: { slot: number; name: string; label: s
 }
 export function managementRenamePreview(slot: number, before: string, after: string): string {
   return `Slot ${slot.toString()} · ${arrowText(`“${before}”`, `“${after}”`)}`;
-}
-export function managementDeletePreview(slot: number, name: string): string {
-  return `Delete slot ${slot.toString()} · “${name}”?`;
 }
 export function managementApplied(kind: 'rename' | 'delete', slot: number, before: string, after: string, documentName: string): string {
   return kind === 'rename'

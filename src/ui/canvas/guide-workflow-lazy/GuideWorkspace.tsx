@@ -17,13 +17,12 @@ import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
-import { GUIDE_WORKFLOW_COPY as COPY, guideBoundsText, guideDeleteText, guideCountText, guidePageText, guideRowText } from './guideWorkflowCopy';
+import { GUIDE_WORKFLOW_COPY as COPY, guideBoundsText, guideCountText, guidePageText, guideRowText } from './guideWorkflowCopy';
 import { nudgeGuideCoordinate, type GuideFilter } from './guideWorkflowModel';
 import { useGuideWorkflow } from './useGuideWorkflow';
 
 const BUTTON = 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 const PAGE_BUTTON = BUTTON;
-const DANGER_BUTTON = 'btn btn-solid btn-danger focus-ring-danger mo-press inline-flex min-h-7 items-center justify-center rounded bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover [@media(pointer:coarse)]:min-h-11';
 const ROW = 'focus-ring flex w-full flex-wrap items-center justify-between gap-1 rounded px-3 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent [@media(pointer:coarse)]:min-h-11';
 const ORIENTATIONS = [{ value: 'horizontal', label: COPY.horizontal }, { value: 'vertical', label: COPY.vertical }];
 const FILTERS = [{ value: 'all', label: COPY.all }, { value: 'horizontal', label: COPY.horizontal }, { value: 'vertical', label: COPY.vertical }];
@@ -36,12 +35,10 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
   const focusFieldOnSelectRef = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
-  const deleteRef = useRef<HTMLButtonElement>(null);
-  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const addGuideRef = useRef<HTMLButtonElement>(null);
   const locateRef = useRef<HTMLButtonElement>(null);
   const [newOrientation, setNewOrientation] = useState<GuideOrientation>('horizontal');
-  const previousFocusStateRef = useRef({ deleteReview: false, selected: false, showGuides: props.visit.showGuides });
+  const previousFocusStateRef = useRef({ selected: false, showGuides: props.visit.showGuides });
   const composingRef = useRef(false);
   const descriptionId = useId();
   const fieldId = useId();
@@ -58,22 +55,20 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
   }, [selected]);
   useLayoutEffect(() => {
     const previous = previousFocusStateRef.current;
-    previousFocusStateRef.current = { deleteReview: draft.deleteReview, selected: selected !== null, showGuides };
+    previousFocusStateRef.current = { selected: selected !== null, showGuides };
     // Disabling or unmounting the focused control drops focus to the page; only then put it back somewhere useful.
     const active = document.activeElement;
     const lost = !active || active === document.body || active === surfaceRef.current || !active.isConnected || Boolean(editorRef.current?.contains(active));
     if (!lost) return;
-    if (!previous.deleteReview && draft.deleteReview) cancelDeleteRef.current?.focus();
-    else if (previous.selected && !selected && draft.outcome === COPY.deleted) {
+    if (previous.selected && !selected && draft.outcome === COPY.deleted) {
       (listRef.current?.querySelector<HTMLButtonElement>('button[data-guide-id]:not(:disabled)') ?? addGuideRef.current)?.focus();
-    } else if (previous.deleteReview && !draft.deleteReview && selected) deleteRef.current?.focus();
-    else if (!previous.showGuides && showGuides) {
+    } else if (!previous.showGuides && showGuides) {
       // Show Guides unmounts itself; Locate just became usable, else the first guide row, else the dialog.
       const row = listRef.current?.querySelector<HTMLButtonElement>('button[data-guide-id]:not(:disabled)');
       const target = locateRef.current && !locateRef.current.disabled ? locateRef.current : row ?? surfaceRef.current;
       target?.focus({ preventScroll: true });
     }
-  }, [draft.deleteReview, draft.outcome, selected, showGuides]);
+  }, [draft.outcome, selected, showGuides]);
   const addGuide = (orientation: GuideOrientation) => {
     focusFieldOnSelectRef.current = true;
     workflow.add(orientation);
@@ -98,7 +93,6 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
         }}
         onEscapeKeyDown={(event) => {
           if (props.visit.busy || event.isComposing || event.keyCode === 229 || composingRef.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
-          else if (draft.deleteReview) { event.preventDefault(); workflow.cancelDelete(); }
         }}>
         <div className={DIALOG_HEADER_RICH_CLASS}>
           <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -125,8 +119,8 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
           {inventory.total > 0 || draft.filter !== 'all' ? <>
             <div className="flex items-center gap-2">
               <span className="mr-auto text-[12px] text-secondary">{COPY.add}</span>
-              <button aria-label={COPY.addHorizontal} className={BUTTON} disabled={!editable || draft.deleteReview} onClick={() => addGuide('horizontal')} type="button"><SeparatorHorizontal aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />{COPY.horizontal}</button>
-              <button aria-label={COPY.addVertical} className={BUTTON} disabled={!editable || draft.deleteReview} onClick={() => addGuide('vertical')} type="button"><SeparatorVertical aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />{COPY.vertical}</button>
+              <button aria-label={COPY.addHorizontal} className={BUTTON} disabled={!editable} onClick={() => addGuide('horizontal')} type="button"><SeparatorHorizontal aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />{COPY.horizontal}</button>
+              <button aria-label={COPY.addVertical} className={BUTTON} disabled={!editable} onClick={() => addGuide('vertical')} type="button"><SeparatorVertical aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />{COPY.vertical}</button>
             </div>
             {inventory.total > 1 || draft.filter !== 'all' ? <div className="flex flex-col">
               <ToggleGroup coarse="floor" items={FILTERS} label={COPY.filter} value={draft.filter}
@@ -137,7 +131,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
           {!inventory.valid ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] text-primary" role="status">{inventory.reason === 'unavailable' ? COPY.unavailable : COPY.invalid}</p> : null}
           {inventory.rows.length > 0 ? <div className="max-h-[172px] space-y-0.5 overflow-y-auto rounded-floating bg-control-fill p-1" role="group" aria-label={COPY.title} ref={listRef}>
             {inventory.rows.map((row) => <button key={row.id} data-guide-id={row.id} className={ROW + (selected?.id === row.id ? ' bg-accent-surface-strong font-medium' : '')}
-              aria-pressed={selected?.id === row.id} disabled={!editable || draft.deleteReview} onClick={() => workflow.choose(row)} type="button">
+              aria-pressed={selected?.id === row.id} disabled={!editable} onClick={() => workflow.choose(row)} type="button">
               <span className="numeric">{guideRowText(row)}</span>
             </button>)}
           </div> : null}
@@ -153,7 +147,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             <div className="flex items-center gap-2">
             <label className="shrink-0 text-[12px] text-secondary" htmlFor={fieldId}>{selected.orientation === 'vertical' ? COPY.positionXShort : COPY.positionYShort}</label>
             <input ref={fieldRef} id={fieldId} aria-label={selected.orientation === 'vertical' ? COPY.positionX : COPY.positionY} form="" type="text" inputMode="text" maxLength={64} value={draft.coordinate}
-              disabled={!editable || draft.deleteReview} data-draft-active={dirty ? 'true' : undefined}
+              disabled={!editable} data-draft-active={dirty ? 'true' : undefined}
               aria-invalid={dirty && !workflow.coordinateValid || undefined} aria-describedby={descriptionId}
               className={TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS + ' min-w-0 flex-1'}
               onChange={(event) => workflow.setCoordinate(event.target.value)} onCompositionStart={() => { composingRef.current = true; }}
@@ -162,7 +156,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
                 if (event.nativeEvent.isComposing || event.keyCode === 229 || composingRef.current) return;
                 if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
                   event.preventDefault();
-                  if (!editable || draft.deleteReview) return;
+                  if (!editable) return;
                   const delta = (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1);
                   const next = nudgeGuideCoordinate(draft.coordinate, selected, props.visit, delta);
                   if (next !== null) workflow.setCoordinate(next.toString());
@@ -175,22 +169,15 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             </div>
             {dirty && !workflow.coordinateValid ? <p className="text-[12px] text-primary">{COPY.invalidCoordinate}</p> : null}
             <div className="flex flex-wrap gap-2">
-              <button className={BUTTON} disabled={!editable || !workflow.coordinateValid || draft.deleteReview}
+              <button className={BUTTON} disabled={!editable || !workflow.coordinateValid}
                 onClick={() => { if (!composingRef.current) workflow.move(); }} type="button">{COPY.move}</button>
-              <button ref={deleteRef} aria-label={COPY.deleteLabel} className={BUTTON} disabled={!editable || draft.deleteReview} onClick={workflow.prepareDelete} type="button">{COPY.delete}</button>
-              <button ref={locateRef} aria-label={COPY.locateLabel} className={BUTTON} disabled={!editable || !props.visit.showGuides || draft.deleteReview} onClick={workflow.locate} type="button">{COPY.locate}</button>
+              <button aria-label={COPY.deleteLabel} className={BUTTON} disabled={!editable} onClick={workflow.remove} type="button">{COPY.delete}</button>
+              <button ref={locateRef} aria-label={COPY.locateLabel} className={BUTTON} disabled={!editable || !props.visit.showGuides} onClick={workflow.locate} type="button">{COPY.locate}</button>
             </div>
-            {draft.deleteReview ? <div className="space-y-2 rounded border border-danger bg-danger-surface p-3">
-              <p className="break-all text-[12px] text-primary">{guideDeleteText(selected)}</p>
-              <div className="flex justify-end gap-2">
-                <button ref={cancelDeleteRef} aria-label={COPY.cancelDeleteLabel} className={BUTTON} onClick={workflow.cancelDelete} type="button">{COPY.cancelDelete}</button>
-                <button className={DANGER_BUTTON} disabled={!editable} onClick={workflow.confirmDelete} type="button">{COPY.confirmDelete}</button>
-              </div>
-            </div> : null}
           </div> : inventory.total > 0 ? <p className="text-[12px] text-secondary">{COPY.choose}</p> : null}
           {!props.visit.showGuides ? <div className="space-y-2">
             <p className="text-[12px] text-secondary">{COPY.hidden}</p>
-            <button className={BUTTON} disabled={!editable || draft.deleteReview} onClick={workflow.show} type="button">{COPY.show}</button>
+            <button className={BUTTON} disabled={!editable} onClick={workflow.show} type="button">{COPY.show}</button>
           </div> : null}
           <div aria-live="polite" aria-atomic="true" className="space-y-1 text-[12px] text-secondary">
             {props.message ? <p>{props.message}</p> : null}{draft.outcome ? <p>{draft.outcome}</p> : null}

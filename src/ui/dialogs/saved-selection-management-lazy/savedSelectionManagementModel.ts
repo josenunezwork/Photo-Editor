@@ -19,7 +19,6 @@ export interface ManagementView {
   selectedId: string;
   name: string;
   composing: boolean;
-  deleting: boolean;
   ready: boolean;
   /** Set whenever `ready` is false, but for the moment a change is being made. */
   hold: SavedSelectionHold | null;

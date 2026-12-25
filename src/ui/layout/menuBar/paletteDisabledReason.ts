@@ -77,7 +77,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
   // share its reasons.
   if (title === 'Cut Pixels' || /^Cut Pixels at \d+%$/.test(title)) {
     if (!activeLayer) {
-      return 'Select an unlocked raster layer first';
+      return 'Select an unlocked pixel layer first';
     }
 
     if (activeLayer.type !== 'raster') {
@@ -88,7 +88,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return 'Unlock the active raster layer first';
     }
 
-    return 'Select an unlocked raster layer first';
+    return 'Select an unlocked pixel layer first';
   }
 
   if (title === 'Copy Composite' || /^Copy Composite at \d+%$/.test(title)) {
@@ -112,7 +112,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return 'Unlock the active raster layer before replacing contents';
     }
 
-    return 'Select an unlocked raster layer before replacing contents';
+    return 'Select an unlocked pixel layer before replacing contents';
   }
 
   if (title === 'Merge Down') {
@@ -310,7 +310,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     if (title === 'Match Color to Layer Below' && !hasRasterBelow) {
       return 'No raster layer below to match color from';
     }
-    return 'Select an unlocked raster layer first';
+    return 'Select an unlocked pixel layer first';
   }
 
   if (selectionRequiredPaletteCommands.has(title)) {

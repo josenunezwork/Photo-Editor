@@ -23,6 +23,7 @@ function altModifierWord(platform?: string): 'Option' | 'Alt' {
 }
 
 export const toolOptionsBarCopy = {
+  badges: { label: 'Badges', detail: 'Put a price, a discount or a "New" on the photo' },
   ...paintStrokeCopy,
   /** While Ask's Point or Brush has the canvas, the bar names Ask's mode instead of the tool's. */
   askModeLabel: (mode: 'point' | 'brush') => (mode === 'point' ? 'Ask · Point' : 'Ask · Brush'),

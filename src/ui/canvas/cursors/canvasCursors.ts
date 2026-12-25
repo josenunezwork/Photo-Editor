@@ -249,6 +249,8 @@ const BADGE_CLASSES: Readonly<Record<string, CursorBadge>> = {
   'cursor-select-intersect': 'intersect',
   'cursor-select-constrain': 'constrain',
   'cursor-select-center': 'center',
+  /** The Pen at the open end of a path: a press goes on with it. */
+  'cursor-path-end': 'anchor',
 };
 
 /** What the class cannot say: whose hand it is in, and what the Pen is about to do. */

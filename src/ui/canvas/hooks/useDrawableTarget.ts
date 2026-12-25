@@ -7,7 +7,7 @@ import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
-import { graphicsMemoryNotice } from '@/state/graphicsMemoryNotice';
+import { graphicsMemoryNotice, RedoCopyMissingError } from '@/state/graphicsMemoryNotice';
 
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { warmRegionTileCodec } from '@/ui/canvas/pixelOps/regionTileCodec';
@@ -90,6 +90,15 @@ export function copyForRedo(copy: () => void): boolean {
   } finally {
     copyingForRedo = false;
   }
+}
+
+/** The Redo of an edit that is already made, or one that says why there is none: never a step that only looks redone. */
+export function redoFromCopy(copy: () => void, restore: () => void): () => void {
+  return copyForRedo(copy) ? restore : redoWithoutCopy;
+}
+
+export function redoWithoutCopy(): never {
+  throw new RedoCopyMissingError('Redo has no copy of this edit.');
 }
 
 export function restoreDrawableTarget(bridge: DrawableBackupPort | null | undefined, target: DrawableTarget, backupId: string): void {
