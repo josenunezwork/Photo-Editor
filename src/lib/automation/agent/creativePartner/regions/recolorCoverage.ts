@@ -8,8 +8,9 @@ import { labelComponents, siteBounds } from '@/lib/marketplace/morphology';
  * painted through such a mark they keep the old colour as a sliver or a rim. The old colour itself says where the
  * thing ends. Along the edge every pixel is read against the finish and the backdrop as they look close by, and is
  * painted by the share of its light that comes off the finish: whole on the thing, partly on its soft edge, not at all
- * on the backdrop. Pieces of the thing that touch the mark are taken along. Where the two sides look too alike to tell
- * apart, the mark decides as before.
+ * on the backdrop. Pieces of the thing that touch the mark are taken along, and so is a rim that catches the light: it
+ * may be as pale as the backdrop, but it is brighter than either side. Where the two sides look too alike to tell apart,
+ * the mark decides.
  *
  * Inside the mark, light on the surface (a glint, a window in the glaze) has no colour of its own. Small spots of it
  * fade out of the paint with their brightness, so a dull reflection takes the new colour and a glint stays light; a
@@ -43,6 +44,10 @@ const OWN_STRENGTH = 0.25, OWN_DRIFT = 0.5;
 const PALER_PER_STOP = 0.3;
 /** Squared distance from the backdrop, in its own spreads, from which a pixel past the mark can be the thing when it also lies this many times nearer the finish. */
 const APART = 6, NEARER = 1.5;
+/** A rim that catches the light: this many stops brighter than the backdrop, no wider than this past the outline, and with this much of the finish's strength of colour when its tint is plain. */
+const RIM_STOPS = 0.8, RIM_WIDTH = 5, RIM_STRENGTH = 0.1;
+/** Nearly white, such a rim is sunlit cloth and not a glint when its channels differ: from the first a little, from the second surely. */
+const TINT_FROM = 16, TINT_TO = 32;
 /** The least spread a side is given: two of colour share, one of brightness (in stops). */
 const COLOUR_SPREAD = 0.025, LIGHT_SPREAD = 0.25;
 /** A neutral spot above this share of the mark is a part of its own, not light on the finish. */
@@ -134,8 +139,8 @@ export function markedPaintCoverage(
   }
   const beside = boxCells(boxCells(sums, cols, rows, near, true), cols, rows, near, false);
   const here = new Float64Array(PLANES);
-  /** `share` of the pixel's light comes off the finish, as `sure` as that is; `own` when it is finish, not backdrop; `lit` when it is brighter than both. */
-  const read = { share: 0, sure: 0, own: false, lit: false };
+  /** `share` of the pixel's light comes off the finish, as `sure` as that is; `own` when it is finish, not backdrop; `lit` when it is brighter than both, `rim` when plainly so. */
+  const read = { share: 0, sure: 0, own: false, lit: false, rim: false };
   const readAt = (i: number): void => {
     // Between the four nearest cells, so the edge does not step where one cell ends.
     const gx = Math.max(0, Math.min(cols - 1, (i % w + 0.5) / CELL - 0.5)), gy = Math.max(0, Math.min(rows - 1, (Math.floor(i / w) + 0.5) / CELL - 0.5));
@@ -144,7 +149,7 @@ export function markedPaintCoverage(
     for (let k = 0; k < PLANES; k++) {
       here[k] = (beside[c + k]! * (1 - fx) + beside[c + right + k]! * fx) * (1 - fy) + (beside[c + down + k]! * (1 - fx) + beside[c + down + right + k]! * fx) * fy;
     }
-    read.share = 0; read.sure = 0; read.own = false; read.lit = false;
+    read.share = 0; read.sure = 0; read.own = false; read.lit = false; read.rim = false;
     const mine = here[0]!, other = here[SIDE]!;
     if (other < 4 || mine < 4) return;
     const mean = (k: number, n: number): number => here[k]! / n;
@@ -163,6 +168,8 @@ export function markedPaintCoverage(
     const weaker = Math.min(0, (er * finishRed + eb * finishBlue) / root + PALER_PER_STOP * root * lighter);
     const fromFinish = 2 * (drift * drift + weaker * weaker) / fVar + lighter * lighter / spread(3, mine, LIGHT_SPREAD);
     read.lit = light[i]! > Math.max(mean(3, mine), mean(SIDE + 3, other));
+    read.rim = read.lit && hue[i]! >= 230 && (finishLike(i) || dull[i]! >= TINT_FROM && along(red[i]!, blue[i]!) >= RIM_STRENGTH)
+      && light[i]! > mean(SIDE + 3, other) + RIM_STOPS && fromBackdrop > APART / 2;
     // Inside the mark the finder has said so already; outside it the photo has to be plain.
     read.own = finishLike(i) && (inside[i]! >= 128 ? fromFinish < fromBackdrop : fromBackdrop > APART && NEARER * fromFinish < fromBackdrop);
   };
@@ -208,20 +215,66 @@ export function markedPaintCoverage(
   }
 
   // A piece is as solid as the thing: single pixels and teeth that only look like it are the backdrop's grain.
+  const touching = (i: number): number => {
+    let solid = 0;
+    for (const j of [i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1]) if (steps[j]! >= 0) solid++;
+    return solid;
+  };
   for (let pass = 0; pass < 3; pass++) {
     const loose: number[] = [];
-    for (let i = w; i < size - w; i++) {
-      if (steps[i]! <= 0) continue;
-      let solid = 0;
-      for (const j of [i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1]) if (steps[j]! >= 0) solid++;
-      if (solid < 5) loose.push(i);
-    }
+    for (let i = w; i < size - w; i++) if (steps[i]! > 0 && touching(i) < 5) loose.push(i);
     for (const i of loose) steps[i] = -1;
   }
   const grown = new Uint8Array(size);
   for (let i = 0; i < size; i++) if (steps[i]! > 0) grown[i] = 1;
   const pieces = labelComponents(grown, w, h);
   for (let i = 0; i < size; i++) if (pieces.labels[i]! > 0 && pieces.components[pieces.labels[i]! - 1]!.pixels < CRUMB * reach) steps[i] = -1;
+
+  /** What lies behind an edge pixel, away from the thing: it may lean toward the finish itself (skin beside a red coat), and be as light as a rim. */
+  const behind = { share: 0, light: 0 };
+  const lookBehind = (i: number, near: number, far: number): void => {
+    const x = i % w, y = Math.floor(i / w);
+    let dx = 0, dy = 0;
+    for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) {
+      if (x + u >= 0 && x + u < w && y + v >= 0 && y + v < h && steps[i + v * w + u]! >= 0) { dx -= u; dy -= v; }
+    }
+    const length = Math.hypot(dx, dy);
+    behind.share = length === 0 ? 0 : 1;
+    behind.light = length === 0 ? Infinity : -Infinity;
+    if (length === 0) return;
+    for (const away of [near, far]) {
+      const u = Math.max(0, Math.min(w - 1, x + Math.round(dx / length * away))), v = Math.max(0, Math.min(h - 1, y + Math.round(dy / length * away)));
+      readAt(v * w + u);
+      behind.share = Math.min(behind.share, read.share);
+      behind.light = Math.max(behind.light, light[v * w + u]!);
+    }
+  };
+
+  /** How far a pixel's light lies from what is behind it (0) to the brightest of the thing right beside it (1); 0 as well where the two hardly differ. */
+  const rimShare = (i: number, near: number, far: number, ofThing: (j: number) => boolean): number => {
+    const x = i % w, y = Math.floor(i / w);
+    let brightest = -Infinity;
+    for (let v = Math.max(0, y - 2); v <= Math.min(h - 1, y + 2); v++) for (let u = Math.max(0, x - 2); u <= Math.min(w - 1, x + 2); u++) {
+      if (ofThing(v * w + u)) brightest = Math.max(brightest, light[v * w + u]!);
+    }
+    if (brightest === -Infinity) return 0;
+    lookBehind(i, near, far);
+    const back = 2 ** behind.light;
+    return step(RIM_STOPS / 2, RIM_STOPS, brightest - behind.light) * Math.min(1, Math.max(0, (2 ** light[i]! - back) / Math.max(1e-6, 2 ** brightest - back)));
+  };
+
+  // Past the outline, the rim that catches the light: a ridge along the thing, brighter than what lies right behind it too.
+  queue = [];
+  for (let i = 0; i < size; i++) if (steps[i]! >= 0 && (steps[i - 1]! < 0 || steps[i + 1]! < 0 || steps[i - w]! < 0 || steps[i + w]! < 0)) queue.push(i);
+  for (let d = 1; d <= RIM_WIDTH && queue.length > 0; d++) {
+    queue = spreadFrom(queue, (i) => {
+      if (steps[i] !== -1 || touching(i) < 3) return false;
+      readAt(i);
+      if (!read.rim || rimShare(i, RIM_WIDTH, RIM_WIDTH + 2, (j) => j === i || steps[j]! >= 0) < 0.5) return false;
+      steps[i] = d;
+      return true;
+    });
+  }
 
   // Inside: the finish by hue and strength of colour, read over 3 by 3 pixels so a photo's grain does not show.
   const cover = new Float32Array(size), glints = new Uint8Array(size), shades = new Uint8Array(size), pale = new Uint8Array(size), patches = new Uint8Array(size);
@@ -276,24 +329,7 @@ export function markedPaintCoverage(
     if (inside[i]! > 5 && inside[i]! < 250 || steps[i]! > 0 || x < w - 1 && (steps[i + 1]! >= 0) !== solid || i + w < size && (steps[i + w]! >= 0) !== solid) { band[i] = 1; queue.push(i); }
   }
   for (let d = 1; d < EDGE_BAND; d++) queue = spreadFrom(queue, (i) => { if (band[i]) return false; band[i] = 1; return true; });
-  /** What lies behind an edge pixel, away from the thing, may lean toward the finish itself (skin beside a red coat). */
-  const shareBehind = (i: number): number => {
-    const x = i % w, y = Math.floor(i / w);
-    let dx = 0, dy = 0;
-    for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) {
-      if (x + u >= 0 && x + u < w && y + v >= 0 && y + v < h && steps[i + v * w + u]! >= 0) { dx -= u; dy -= v; }
-    }
-    const length = Math.hypot(dx, dy);
-    if (length === 0) return 0;
-    let least = 1;
-    for (const far of [3, 5]) {
-      const u = Math.max(0, Math.min(w - 1, x + Math.round(dx / length * far))), v = Math.max(0, Math.min(h - 1, y + Math.round(dy / length * far)));
-      readAt(v * w + u);
-      least = Math.min(least, read.share);
-    }
-    return least;
-  };
-  const edge = new Float32Array(size), told = new Float32Array(size);
+  const edge = new Float32Array(size), told = new Float32Array(size), rim = new Uint8Array(size);
   for (let i = 0; i < size; i++) {
     if (!band[i]) { edge[i] = steps[i]! < 0 ? 0 : 1; continue; }
     const marked = steps[i]! > 0 ? 1 : inside[i]! / 255;
@@ -302,15 +338,22 @@ export function markedPaintCoverage(
     // A pixel between the two sides is their mixture and goes by its share; a rim that catches the light is the thing.
     const x = i % w, solid = steps[i]! >= 0;
     const outermost = solid && (x > 0 && steps[i - 1]! < 0 || x < w - 1 && steps[i + 1]! < 0 || i >= w && steps[i - w]! < 0 || i + w < size && steps[i + w]! < 0);
-    const own = read.own && solid && (!outermost || read.lit || read.share > 0.75), sure = read.sure;
+    const own = solid && (read.rim || read.own && (!outermost || read.lit || read.share > 0.75)), sure = read.sure;
     let share = read.share;
+    if (own && read.lit) rim[i] = 1;
+    if (own && read.rim) cover[i] = Math.max(cover[i]!, step(TINT_FROM, TINT_TO, dull[i]!));
     if (!solid && share > 0) {
-      const behind = shareBehind(i);
-      share = Math.max(0, (share - behind) / Math.max(0.05, 1 - behind));
+      lookBehind(i, 3, 5);
+      share = Math.max(0, (share - behind.share) / Math.max(0.05, 1 - behind.share));
     }
     // A little more than the share itself: old colour left in half a pixel shows as a rim, half a pixel more paint does not.
     edge[i] = own ? 1 : marked + sure * (step(0.06, 0.5, share) - marked);
     told[i] = own ? 1 : sure;
+  }
+  // Just outside a rim that catches the light, its light says how much of a pixel is still the rim. A rim ends within a
+  // pixel or two, so the next pixel outward is what lies behind; a glow in the backdrop falls off slowly and stays.
+  for (let i = 0; i < size; i++) {
+    if (band[i] && steps[i] === -1 && touching(i) > 0) edge[i] = Math.max(edge[i]!, hue[i]! / 255 * step(0.06, 0.5, rimShare(i, 1, 3, (j) => rim[j] === 1)));
   }
   const out = new Uint8Array(mark.length);
   for (let y = 0, i = 0; y < h; y++) {
