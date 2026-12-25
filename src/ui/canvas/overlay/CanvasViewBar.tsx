@@ -4,6 +4,7 @@ import { ChevronDown, Columns2, Map as MapIcon, ZoomIn, ZoomOut, type LucideIcon
 import { clsx } from 'clsx';
 
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
+import { openedPhotoOf } from '@/lib/effect/openedPhoto';
 import { ariaKeyShortcut, SHORTCUTS } from '@/lib/shell/keymap';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import { formatZoomPercent, VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN, viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta, ZOOM_PERCENT_MAX, ZOOM_PERCENT_MIN, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
@@ -204,6 +205,8 @@ const CANVAS_VIEW_BAR_COPY = {
   zoomFigure: 'Drag to zoom, click to type, double-click to fit',
   showNavigator: 'Show the navigator',
   hideNavigator: 'Hide the navigator',
+  peekOpenedLabel: `Show the edited photo again (release ${SHORTCUTS.peekBeforeEffects})`,
+  peekOpenedTooltip: `Showing the photo as it was opened. Release ${SHORTCUTS.peekBeforeEffects} to see your edits again.`,
   peekBeforeEffectsLabel: `Show effects again (release ${SHORTCUTS.peekBeforeEffects})`,
   peekBeforeEffectsTooltip: `Showing the photo without effects. Release ${SHORTCUTS.peekBeforeEffects} to see them again.`,
 } as const;
@@ -257,6 +260,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
     zoomOut: () => stepViewportZoom('out'),
   });
   const comparisonActive = compareEffectsEnabled || compareEffectsPeek;
+  const peekAsOpened = useEditorStore((state) => openedPhotoOf(state.document?.id) !== null);
   const atSmallestZoom = hasDocument && zoom <= VIEWPORT_ZOOM_MIN;
   const atLargestZoom = hasDocument && zoom >= VIEWPORT_ZOOM_MAX;
   const zoomOutMeta = {
@@ -369,9 +373,9 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
           disabled={comparisonDisabled}
           icon={Columns2}
           keyShortcut={hasDocument && !compareEffectsPeek ? ariaKeyShortcut(SHORTCUTS.compareEffects) : undefined}
-          label={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsLabel : comparisonHudLabel}
+          label={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY[peekAsOpened ? 'peekOpenedLabel' : 'peekBeforeEffectsLabel'] : comparisonHudLabel}
           onClick={buttons.compare}
-          tooltip={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsTooltip : comparisonHudTooltip}
+          tooltip={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY[peekAsOpened ? 'peekOpenedTooltip' : 'peekBeforeEffectsTooltip'] : comparisonHudTooltip}
         />
       )}
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />

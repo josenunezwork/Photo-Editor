@@ -572,6 +572,20 @@ describe('project layer perspective quad', () => {
     expect(parsed.document.layers[0]?.quad?.corners).toEqual(CORNERS);
   });
 
+  it('keeps locked transparent pixels locked without a version bump', async () => {
+    const layer = { ...createRasterLayer({ id: 'held', name: 'Held', width: 10, height: 5 }), transparencyLocked: true };
+    const parsed = await parseGimpshopProject(projectFile(await createGimpshopArchive({
+      document: createDocument({ name: 'Held project', width: 20, height: 10, layers: [layer] }),
+      encodePixels: async (pixels) => new Uint8Array(pixels.data),
+      readLayerPixels: () => ({ width: 10, height: 5, data: new Uint8Array([1, 2, 3, 255]) }),
+      readMaskPixels: () => null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    })));
+
+    expect(parsed.manifest.version).toBe(2);
+    expect(parsed.document.layers[0]?.transparencyLocked).toBe(true);
+  });
+
   it('omits the field entirely for a layer with no quad', async () => {
     const parsed = await roundTrip(undefined);
 

@@ -14,6 +14,9 @@ const backUpProject = 'Back Up Project';
 export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
   checkConsistency: 'Check Consistency…',
+  shopReady: 'Make Shop-Ready',
+  shopReadyDetail: 'Every product on white, all the same size',
+  shopReadyNeedsPhotos: 'Add photos first',
   checkConsistencyShort: 'Check Consistency',
   duplicatesNeedsPhotos: 'Add photos before looking for duplicates',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
@@ -259,6 +262,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   /** The More menu's first row while filters hide some selected photos: every action below reaches them too. */
   appliesToHidden: (total: number, hidden: number) => `Applies to all ${countText(total)} selected, including ${countText(hidden)} hidden`,
   checkbox: (title: string) => `Select “${title}”`,
+  backToOriginal: 'Back to Original',
   cull: 'Cull Selected',
   export: 'Export Selected…',
   /** The More menu's three group labels. */
@@ -296,8 +300,12 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   groupingNothingToUndo: 'Nothing to undo: these photos were grouped again since.',
   projectNameUndone: 'Earlier project name restored.',
   projectNameNothingToUndo: 'Nothing to undo: this project was renamed again since.',
+  picturesUndone: 'The edits are back.',
+  picturesNothingToUndo: 'Nothing to undo: these photos changed again since.',
   deliveryUndone: 'Choice taken back.',
   deliveryNothingToUndo: 'Nothing to undo: these photos were settled again since.',
+  photosUndone: 'Earlier photos restored.',
+  photosNothingToUndo: 'Nothing to undo: these photos were saved again since.',
   redone: (action: string) => `${action} done again.`,
   redoChanged: 'Nothing redone: something in this step changed since.',
   namesUndone: 'Earlier names restored.',
@@ -319,6 +327,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   results: 'Results',
   resultDetails: 'Details',
   targets: 'Selected Photos',
+  photosRemoved: (count: number) => `${countNoun(count, 'photo')} removed from the project.`,
   resultKinds: { rating: 'Rating', flag: 'Flag', 'clear-product': 'Clear product details', remove: 'Removal', export: 'Export' },
   /** Only the non-zero counts, in this order; all zero reads as "0 changes saved". */
   summary: (changed: number, unchanged: number, unconfirmed: number, missing: number, notAttempted: number, requested: number): string => {

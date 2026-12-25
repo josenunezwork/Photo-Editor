@@ -1,3 +1,4 @@
+import { answerCloseAllWithSaveAll, closeAllMaySaveAll } from '@/lib/shell/saveAllPort';
 import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
 import { hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
@@ -22,7 +23,8 @@ import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { commitSmartObjectContentsTab, openSmartObjectContentsTab } from './smartObjectContentsTab';
-import { frameForPlacedImage, notePlaced, placedSetStep, placementInSet } from './placedSet';
+import { framePlaced, frameForPlacedImage, notePlaced, placedSetStep, placementInSet } from './placedSet';
+import { maskedToSelection } from './pasteInto';
 import { usePlaceFiles } from './usePlaceFiles';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
@@ -90,7 +92,7 @@ import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/
 import { captureOpenPhoto } from './captureOpenPhoto';
 import { fileSavePolicy } from './fileSavePolicy';
 import { useCloseAfterSave } from './useCloseAfterSave';
-import { DOCUMENT_DEPTH_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { DOCUMENT_DEPTH_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, projectSaveChangedOnDiskReason, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import { canAddDocumentTab as hasDocumentTabCapacity, createEmptyDocumentTab, documentTabLimitMessage, documentTabSessionCapacityError, documentTabTitle, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TABS_SESSION_BYTES, nextDocumentTabIdAfterClose, type DocumentTabSession } from '@/lib/document/documentTabs';
 // Only the synchronous file-kind sniffing and naming is static. The GIMPshop
 // and OpenRaster archive readers/writers are ~12 kB gzip of fflate-driven
@@ -160,7 +162,8 @@ import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextReopenSources';
 import type { Size } from '@/model/types';
 import type { SvgForEditor } from './openSvg';
-import { recordSavedRevertFile } from './savedRevertSource';
+import { recordSavedRevertFile, savedRevertFileFor } from './savedRevertSource';
+import { recordOpenedPhoto } from '@/lib/effect/openedPhoto';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
@@ -495,6 +498,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // unsaved (a recovery copy) was read from a file the person never saved.
       const opened = options?.reopenSource;
       recordSavedRevertFile(nextDocument.id, opened && 'file' in opened && !options?.dirty ? opened : null);
+      if (opened?.kind === 'image') recordOpenedPhoto(nextDocument, opened.file);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
       // Kept in memory only, until a checkpoint covers the document (CanvasView prunes there).
@@ -770,7 +774,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // resolution, so scaling the layer back up loses nothing.
       const { frame, replaced, ...covering } = frameForPlacedImage(currentDocument, layer.size, options) ?? {};
       const placement = 'size' in covering ? covering : placed(svg?.size ?? layer.size);
-      const placedLayer: Layer = {
+      const unmasked: Layer = {
         ...layer,
         ...(frame ? { clipToBelow: true } : {}),
         parentId: frame ? frame.parentId : parentId,
@@ -779,6 +783,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         size: { w: Math.max(1, Math.round(placement.size.w)), h: Math.max(1, Math.round(placement.size.h)) },
         offset: placement.offset,
       };
+      const placedLayer = options.into ? maskedToSelection(unmasked, currentDocument, compositor) : unmasked;
       layers.splice(frame ? layers.indexOf(frame) + 1 : insertIndex, 0, placedLayer);
       const deferredPublication: OpenPublicationEffect[] = [];
       if (options.recordRecent !== false) {
@@ -799,9 +804,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           return flushOpenPublicationEffects(deferredPublication);
         }
         commitWitness = commitDocumentChange(
-          options.pasted ? 'Paste image' : step.label,
+          options.into ? 'Paste into selection' : options.pasted ? 'Paste image' : step.label,
           currentDocument,
-          replaceLayers(currentDocument, layers, layer.id),
+          { ...replaceLayers(currentDocument, layers, layer.id), ...(placedLayer.hasMask ? { selection: null } : {}) },
           { consumesFreshCanvas: true, ...step.history },
         );
         notePlaced(options.placedSet, layer.id, frame);
@@ -2644,8 +2649,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         copyRequired,
         storagePressure,
         thumbnail: tab.preview,
+        canSaveAll: !storagePressure && closeAllMaySaveAll(),
         resolve: (action) => {
           setCloseDocumentRequest(null);
+          if (action === 'save-all') answerCloseAllWithSaveAll();
           if (storagePressure && action === 'discard' && !closeCopyDelivered(feedback)) {
             resolve({ action: 'cancel' });
             return;
@@ -3514,6 +3521,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const releaseOtherOwners = await findFileOwners(savingTabId, targetHandle);
         if (writableHandle && fileWrite.lost) {
           return refuse('The opened file changed before the save could start, so nothing was written. Save again, or use Save Project As…');
+        }
+        // Windows of this editor tell each other. Another program, or a folder kept in step with another computer, does not.
+        const lastSeen = writableHandle ? savedRevertFileFor(currentDocument.id)?.file : undefined;
+        const onDisk = lastSeen ? await targetHandle.getFile().catch(() => null) : null;
+        if (lastSeen && onDisk && (onDisk.size !== lastSeen.size || onDisk.lastModified !== lastSeen.lastModified)) {
+          await releaseLostFile(savingTabId, targetHandle);
+          return refuse(projectSaveChangedOnDiskReason(fileName), 'error');
         }
         saveStage = 'create-writable';
         await writeFileHandle(targetHandle, archive);
@@ -4727,7 +4741,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   }, [runAsNewDocumentTab]);
 
   /** Replace the source while retaining the scene and native snapshots for history replay. */
-  const replaceLayerContents = useCallback(async (file: File) => {
+  const replaceLayerContents = useCallback(async function replace(file: File): Promise<void> {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
 
@@ -4789,7 +4803,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const nextSource = await decodeOrExplain(file, () => probePlacedImageSourceSize(file, compositor.caps.maxTextureSize, { keepPixels: true }));
     try {
       assertOwner();
-      await executeReplaceContents({ file, openImageFile: (source, options, kind) => decodeOrExplain(source, () => openImageFile(source, options, kind)), assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast });
+      await executeReplaceContents({ file, openImageFile: (source, options, kind) => decodeOrExplain(source, () => openImageFile(source, options, kind)), assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast,
+        again: () => { replace(file).catch((error: unknown) => { showToast(fileOpenFailure(error, pixelFailureReason(REPLACE_CONTENTS_COPY.failed(file.name)), file.name), 'error'); }); } });
     } finally {
       nextSource.kept?.release();
     }
@@ -4826,8 +4841,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     if (files.length === 1) {
       const openingPhoto = mode === 'open' ? beginHubPhotoOpen(files) : null;
+      const showFrame = mode === 'place' ? framePlaced() : null;
       try {
         await openFileByMode(first, mode, { intoFrame: 'next' });
+        showFrame?.();
       } finally {
         settleHubPhotoOpen(openingPhoto);
       }

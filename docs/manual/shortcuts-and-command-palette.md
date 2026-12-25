@@ -32,7 +32,7 @@ the palette itself, which states the count once: the **All N** chip, and the pag
 
 Three ways, all equivalent:
 
-- **Cmd+K** (macOS) / **Ctrl+K** (Windows, Linux).
+- **Cmd+K** (macOS) / **Ctrl+K** (Windows, Linux). In an open menu it takes the words you typed there along.
 - The launcher in the top bar. On wide windows it is a box labeled **Search Commands**, with the
   shortcut printed on the right. Below the
   `lg` breakpoint it collapses to a magnifier button.
@@ -478,7 +478,7 @@ tool keys, with Ask open too; press **/** or click the box to type to Ask:
 | Save | Cmd/Ctrl+S |
 | Save Project As | Shift+Cmd/Ctrl+S |
 | Export Image | Shift+Cmd/Ctrl+E · Alt+Shift+Cmd/Ctrl+S |
-| Quick Export | Alt+Shift+Cmd/Ctrl+E |
+| Quick Export | Shift+Cmd/Ctrl+' |
 
 ### Edit
 
@@ -493,6 +493,8 @@ tool keys, with Ask open too; press **/** or click the box to type to Ask:
 | Clear selected pixels | Delete |
 | Fill selection or layer with foreground color | Alt+Backspace |
 | Fill selection or layer with background color | Cmd/Ctrl+Backspace |
+| The same two fills, keeping what is transparent | Alt+Shift+Backspace / Shift+Cmd/Ctrl+Backspace |
+| Fill with a color, black, white, gray or what is around | Shift+Backspace |
 | Undo | Cmd/Ctrl+Z · Alt+Cmd+Z on a Mac |
 | Redo | Shift+Cmd/Ctrl+Z |
 | Redo alternate | Ctrl+Y |
@@ -515,6 +517,11 @@ without an image is left alone.
 | Color Balance adjustment | Cmd/Ctrl+B |
 | Invert colors | Cmd/Ctrl+I |
 | Desaturate | Shift+Cmd/Ctrl+U |
+| Black & White adjustment | Alt+Shift+Cmd/Ctrl+B |
+| Auto Levels | Shift+Cmd/Ctrl+L |
+| Auto Contrast | Alt+Shift+Cmd/Ctrl+L |
+| Auto Color | Shift+Cmd/Ctrl+B |
+| Content-Aware Scale | Alt+Shift+Cmd/Ctrl+C |
 | Repeat last filter with the same settings | Cmd/Ctrl+F |
 
 ### Select
@@ -526,6 +533,10 @@ without an image is left alone.
 | Reselect the last selection | Shift+Cmd/Ctrl+D |
 | Invert selection | Shift+Cmd/Ctrl+I |
 | Quick mask | Shift+Q |
+| Feather the selection | Shift+F6 |
+| Refine the edge of the selection | Alt+Cmd/Ctrl+R |
+| Select the bright parts (luminosity) | Alt+Cmd/Ctrl+2 |
+| Select the outline of a shape | Cmd/Ctrl+Enter |
 | Switch an active Marquee between rectangle and ellipse | M |
 | Add to, subtract from or intersect a selection | Shift+drag / Alt+drag / Shift+Alt+drag |
 | Draw a marquee with equal sides, or from its center | Shift+drag / Alt+drag |
@@ -550,7 +561,9 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Action | Shortcut |
 | --- | --- |
 | New layer | Shift+Cmd/Ctrl+N |
+| New layer without the dialog | Alt+Shift+Cmd/Ctrl+N |
 | New layer via copy (duplicates the layer when nothing is selected) | Cmd/Ctrl+J |
+| New layer via cut: moves the selected pixels to their own layer | Shift+Cmd/Ctrl+J |
 | Group selected layers | Cmd/Ctrl+G |
 | Ungroup layer | Shift+Cmd/Ctrl+G |
 | Move layer down | Cmd/Ctrl+[ |
@@ -559,6 +572,9 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Move layer to top | Shift+Cmd/Ctrl+] |
 | Select layer below | Alt+[ |
 | Select layer above | Alt+] |
+| Add the layer below or above to the selected ones | Alt+Shift+[ / Alt+Shift+] |
+| Select the bottom or top layer | Alt+, / Alt+. |
+| Stamp the visible layers into a new one | Alt+Shift+Cmd/Ctrl+E |
 | Create or release clipping mask | Cmd/Ctrl+Alt+G |
 | Merge down | Cmd/Ctrl+E |
 | Move through the layer list without selecting | Cmd/Ctrl+Arrows |
@@ -592,6 +608,10 @@ opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%, and two quick
 | Show or hide rulers | Cmd/Ctrl+R |
 | Show or hide guides | Cmd/Ctrl+; |
 | Show or hide pixel grid | Cmd/Ctrl+' |
+| Snap to guides | Shift+Cmd/Ctrl+; |
+| Show or hide the Layers panel | F7 |
+| Show or hide the Color panel | F6 |
+| Show or hide the outline of the selection | Ctrl+H, on a Mac too |
 | Compare Before and After | Y |
 | Hold to see Before; with a mask targeted, show its overlay | \ |
 | Hold to see Before for the selected adjustment only | Shift+\ |
@@ -659,7 +679,7 @@ counts the rows once:
 
 **Shift** with the letter of the tool in hand goes on to the next tool in the same place in the rail: Brush and
 Pencil, Healing Brush and Clone, Bucket and Gradient. From Move it picks Free Transform, which is the way to it in a
-browser tab that keeps **Cmd/Ctrl+T** for itself. **Shift+S** does nothing.
+browser tab that keeps **Cmd/Ctrl+T** for itself.
 
 Pressing **M** while the Marquee is already active cycles its shape between rectangle and ellipse.
 Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut <key>"*.
@@ -670,7 +690,7 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | --- | --- |
 | Brush size down | [ |
 | Brush size up | ] |
-| Size and hardness of the brush in hand | Right-click |
+| Size, hardness and tips of the brush in hand | Right-click |
 | Resize the brush on the photo; drag up or down for hardness (Control on a Mac too) | Ctrl+Alt+drag |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |

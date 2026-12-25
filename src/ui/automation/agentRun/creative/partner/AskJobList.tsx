@@ -55,11 +55,13 @@ function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
 }
 
 /**
- * The photo is read a moment after its list shows. The order the list opened with holds until it closes: a late reading
- * may only drop a job that would do nothing here, and not even that under the pointer or focus. Another photo shows its own.
+ * The photo is read a moment after its list shows. The order the list opened with holds until it closes, and the order
+ * chosen once the photo was read holds for as long as it is open: an edit must not move the rows a person has learned.
+ * A later reading may only drop a job that would do nothing here, and not even that under the pointer or focus.
  */
 function nextShownFit(shown: AskStarterFit | null, fit: AskStarterFit | null, open: boolean, held: boolean): AskStarterFit | null {
-  if (!open || shown !== null && shown.photoId !== fit?.photoId) return fit;
+  const samePhoto = shown !== null && shown.photoId === fit?.photoId;
+  if (!samePhoto && (!open || shown !== null) || !open && !shown?.read) return fit;
   if (held || shown === null || fit === null) return held ? shown : fit;
   return shown.hide.join() === fit.hide.join() ? shown : { ...shown, hide: fit.hide };
 }
@@ -174,7 +176,7 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
       return <div key={row.id} className="grid gap-1">
         <button type="button" data-ask-job-row={row.id} data-ask-job-action={row.action} data-ask-job-hero={row.hero ? 'true' : undefined}
           aria-expanded={isLooks ? looksOpen : undefined} aria-controls={isLooks && looksOpen ? stripId : undefined}
-          title={row.paid && row.action !== 'open-setup' ? ASK_JOB_LIST_COPY.usesPaid : undefined}
+          title={row.paid ? ASK_JOB_LIST_COPY.usesPaid : undefined}
           className={`focus-ring ask-focus-ring group flex w-full min-w-0 items-center gap-2 rounded px-2 text-left mo-press [--mo-press-scale:0.985] motion-reduce:[--mo-press-scale:1] hover:bg-button-fill ${row.hero ? 'h-[104px] [@media(max-height:820px)]:h-[52px]' : 'h-[52px]'}`}
           onFocus={() => { if (row.previews) onPreview?.(row); }}
           onBlur={() => onPreview?.(null)}
@@ -187,9 +189,7 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
           onClick={() => pick(row, false)}>
           <JobThumbnail row={row} thumbnails={thumbnails} setPhotos={strip} />
           <span className={`min-w-0 flex-1 truncate text-primary ${row.hero ? 'text-[15px] font-medium leading-5 [@media(max-height:820px)]:text-[13px]' : 'text-[13px] leading-5'}`}>{row.name}</span>
-          {row.tag ? row.action === 'open-setup'
-            ? <span data-ask-job-tag="engine" className="shrink-0 text-[11px] leading-4 text-secondary">{row.tag}</span>
-            : <span data-ask-job-tag="paid" data-ask-starter-paid="true" className="shrink-0 rounded-full bg-button-fill px-2 text-[11px] leading-4 text-primary">{row.tag}</span> : null}
+          {row.tag ? <span data-ask-job-tag="paid" data-ask-starter-paid="true" className="shrink-0 rounded-full bg-button-fill px-2 text-[11px] leading-4 text-primary">{row.tag}</span> : null}
           {isLooks ? <ChevronRight aria-hidden="true" size={14} strokeWidth={1.5} absoluteStrokeWidth
             className={`shrink-0 text-secondary transition-transform duration-150 ease-pro motion-reduce:transition-none ${looksOpen ? 'rotate-90' : 'group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5 motion-reduce:transform-none'}`} /> : null}
         </button>

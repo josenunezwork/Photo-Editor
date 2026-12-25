@@ -10,9 +10,9 @@ import type { Selection } from '@/model/Selection';
 import type { Command } from '@/state/history';
 import { hasPendingRasterCommit, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { createSourceLayerPixels } from '@/state/sourceLayerPixels';
-import { cutoutDoubt, type CutoutDoubt, type CutoutMend } from '@/tools/paint/cutoutMend';
+import type { CutoutDoubt, CutoutMend } from '@/tools/paint/cutoutMend';
 
-import { measureShopReady, withoutCornerMarks } from './measureShopReady';
+import { judgeShopReady, shopReadyPhoto } from './measureShopReady';
 import { SHOP_READY_COPY as COPY } from './shopReadyCopy';
 
 /** What made the photo as it is now, for as long as that is the newest step. */
@@ -43,17 +43,16 @@ export function sessionStands(session: ShopReadySession): boolean {
 
 /** The one photo this works on, or why there is none. */
 function photoOf(document: Document): Layer | string {
-  const shown = document.layers.filter((layer) => layer.visible);
-  const [photo] = shown;
-  if (shown.length !== 1 || !photo || photo.type !== 'raster' || photo.text || photo.vector || photo.clipToBelow || photo.quad) return COPY.onePhoto;
-  if (photo.locked) return COPY.locked(photo.name);
-  if (photo.hasMask) return COPY.masked;
-  return photo;
+  const photo = shopReadyPhoto(document);
+  return photo === 'layers' ? COPY.onePhoto : photo === 'masked' ? COPY.masked
+    : photo === 'locked' ? COPY.locked(document.layers.find((layer) => layer.visible)?.name ?? '') : photo;
 }
 
-function install(plan: ShopReadyPlan, coverage: Selection | null, layerId: string): void {
-  const { document, resourceBridge: bridge } = useEditorStore.getState();
-  if (!bridge) throw new Error('The photo is not ready to be changed.');
+type InstallBridge = Pick<LayerResourceBridge, 'createLayer' | 'createMask' | 'deleteMask' | 'disposeLayer' | 'installLayerPixelsChecked'
+  | 'replaceLayerPixelsChecked' | 'uploadMask' | 'uploadMaskTopDown'>;
+
+/** Puts the pixels a plan needs beside the photo's own. All of them, or none and the error. */
+export function installShopReady(plan: ShopReadyPlan, coverage: Selection | null, photo: Layer | undefined, bridge: InstallBridge): void {
   const made: (() => void)[] = [];
   try {
     if (plan.backdrop) {
@@ -63,18 +62,23 @@ function install(plan: ShopReadyPlan, coverage: Selection | null, layerId: strin
     if (plan.shadow) {
       made.push(() => bridge.disposeLayer(plan.shadow!.id));
       bridge.createLayer(plan.shadow);
-      createSourceLayerPixels(() => bridge).renderVectorLayerPixels(plan.shadow);
+      createSourceLayerPixels(() => bridge as LayerResourceBridge).renderVectorLayerPixels(plan.shadow);
     }
-    const photo = document?.layers.find((layer) => layer.id === layerId);
     if (plan.masked && coverage && photo) {
-      made.push(() => bridge.deleteMask(layerId));
+      made.push(() => bridge.deleteMask(photo.id));
       bridge.createMask(photo, 1);
-      (bridge.uploadMaskTopDown ?? bridge.uploadMask)(layerId, coverage.width, coverage.height, coverage.data);
+      (bridge.uploadMaskTopDown ?? bridge.uploadMask)(photo.id, coverage.width, coverage.height, coverage.data);
     }
   } catch (error) {
     for (const undo of made) { try { undo(); } catch { /* The first failure is the one to say. */ } }
     throw error;
   }
+}
+
+function install(plan: ShopReadyPlan, coverage: Selection | null, layerId: string): void {
+  const { document, resourceBridge: bridge } = useEditorStore.getState();
+  if (!bridge) throw new Error('The photo is not ready to be changed.');
+  installShopReady(plan, coverage, document?.layers.find((layer) => layer.id === layerId), bridge);
 }
 
 function remove(plan: ShopReadyPlan, layerId: string): void {
@@ -127,23 +131,22 @@ function takeBack(session: ShopReadySession): boolean {
     return false;
   }
   if (!session.command) return true;
-  // `undoExpectedCommand` would refuse a step that was undone and redone meanwhile.
   undo();
   return topStep() === session.under;
 }
 
-function sessionFrom(document: Document, layer: Layer, found: Selection | null, doubt: CutoutDoubt | null, own: boolean, mend: CutoutMend | null,
-  port: ShopReadyPort): ShopReadySession | null {
+function sessionFrom(document: Document, layer: Layer, cutout: { readonly selection: Selection | null; readonly doubt: CutoutDoubt | null }, own: boolean,
+  mend: CutoutMend | null, port: ShopReadyPort, before?: ShopReadySession): ShopReadySession | null {
   const renderer = port.renderer();
-  const measured = renderer && measureShopReady(document, layer, found, renderer);
-  if (!measured) return null;
-  const { backdrop, hardShade } = measured;
-  // On a floor or a table a wrong edge is easily missed, so a person looks at that cut-out first.
-  const concern = own || doubt ? null : !backdrop?.plain ? 'ground' : hardShade ? 'shade' : null;
-  const sure = measured.facts.cutout !== null && !doubt && !concern;
-  // What lies round a doubtful product may be more of it, so it says nothing about the light.
-  const facts = sure ? measured.facts : { ...measured.facts, light: null };
-  const switches = { straighten: facts.turn !== 0, background: sure, shadow: true, light: true, square: sure };
+  const judged = renderer && judgeShopReady(document, layer, cutout, own, renderer);
+  if (!judged) return null;
+  const { concern, doubt, facts, found, sure } = judged;
+  // What a person switched off stays off. Off because the first cut-out was doubtful is not their word.
+  const was = before?.switches, theirs = before && before.facts.cutout && !before.doubt && !before.concern ? was : undefined;
+  const switches = {
+    straighten: facts.turn !== 0 && (!before || before.facts.turn === 0 || before.switches.straighten),
+    background: sure && (theirs?.background ?? true), shadow: was?.shadow ?? true, light: was?.light ?? true, square: sure && (theirs?.square ?? true),
+  };
   const under = topStep();
   const made = commit(facts, switches);
   return made && { documentId: document.id, under, facts, found, doubt, concern, mend, ...made, switches };
@@ -170,9 +173,7 @@ export async function makeShopReady(show: (view: ShopReadyView | null) => void):
     // Lets the card say so before the photo changes.
     await new Promise((resolve) => { requestAnimationFrame(() => { setTimeout(resolve); }); });
     if (useEditorStore.getState().document !== document) return null;
-    const product = cutout.doubt?.kind === 'parts' && cutout.selection ? withoutCornerMarks(cutout.selection) : null;
-    const session = product ? sessionFrom(document, layer, product, cutoutDoubt(product, false), false, null, port)
-      : sessionFrom(document, layer, cutout.selection, cutout.doubt, own !== null, null, port);
+    const session = sessionFrom(document, layer, cutout, own !== null, null, port);
     if (!session) port.notify(COPY.failed, 'error');
     return session;
   } catch {
@@ -205,7 +206,7 @@ export async function mendShopReady(session: ShopReadySession, publish: (session
     // The panel closes on the photo as it was; the photo changes right after.
     accept: (selection, mend) => queueMicrotask(() => {
       const live = useEditorStore.getState().document, layer = live && photoOf(live);
-      publish(live && layer && typeof layer !== 'string' ? sessionFrom(live, layer, selection, null, true, mend, port) : null);
+      publish(live && layer && typeof layer !== 'string' ? sessionFrom(live, layer, { selection, doubt: null }, true, mend, port, session) : null);
     }),
   });
 }

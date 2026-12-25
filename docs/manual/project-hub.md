@@ -626,7 +626,7 @@ the criteria while keeping sort order. **Sort documents** orders by:
 
 | Sort | Order |
 |---|---|
-| **Added** | Most recently added first (the default) |
+| **Added** | Most recently added first (the default); photos added together keep the order they came in |
 | **Captured** | EXIF capture time, **oldest first** — walk the shoot in order. Documents with no capture time sort last |
 | **Rating** | Highest first; unrated documents last |
 | **Name** | Case-insensitive A→Z |

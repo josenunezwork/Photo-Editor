@@ -71,9 +71,9 @@ export function isRetryableProjectDocumentOutcome(operation: ProjectDocumentBatc
     && (outcome.status === 'skipped' || outcome.status === 'not-attempted'));
 }
 
-/** Ratings, flags or product details that all landed or had nothing to change: one line says it, with nothing to retry. */
+/** Ratings, flags, product details or removals that all landed or had nothing to change: one line says it, with nothing to retry. */
 export function isCleanMarkResult({ operation, outcomes }: Pick<ProjectDocumentBatchResult, 'operation' | 'outcomes'>): boolean {
-  return (operation.kind === 'rating' || operation.kind === 'flag' || operation.kind === 'clear-product') && outcomes.length > 0
+  return (operation.kind === 'rating' || operation.kind === 'flag' || operation.kind === 'clear-product' || operation.kind === 'remove') && outcomes.length > 0
     && outcomes.every(({ status }) => status === 'changed' || status === 'no-op' || status === 'absent');
 }
 

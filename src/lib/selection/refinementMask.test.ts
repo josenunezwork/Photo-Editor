@@ -1,8 +1,9 @@
-import { expect, it } from 'vitest';
-import { createSelectionFromMask } from '@/model/Selection';
+import { describe, expect, it } from 'vitest';
+import { createSelectionFromMask, createSelectionFromNormalizedMask } from '@/model/Selection';
 import { getSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { refineHair } from './hairBand';
 import { refinementMask } from './refinementMask';
 import { edgeRefinementGrid, edgeRefinementMask, edgeRefinementSeed, limitEdgeRefinement, screenRefinementSource } from './edgeRefinementMask';
 
@@ -190,4 +191,24 @@ it.each([[20, 0.2], [50, 0.65]])('Refine Edge at %i px still brings in thin stra
 it('snaps a loose selection onto the subject at 50 px', () => {
   const result = refineEdge(disc(108), disc(120), 50);
   for (let i = 0; i < result.length; i += 1) if (fromCentre(i % SIDE, Math.floor(i / SIDE)) > 110) expect(result[i]!).toBeLessThan(0.05);
+});
+
+describe('refineHair', () => {
+  it('brings out a painted strand, keeps the unpainted edge, and gives the edge back when the paint is taken away', () => {
+    const width = 80, height = 60, data = new Uint8Array(width * height * 4), mask = new Float32Array(width * height);
+    for (let at = 0; at < mask.length; at += 1) {
+      const x = at % width, y = Math.floor(at / width);
+      const hair = x < 30 || (x < 50 && (y === 20 || y === 21 || y === 50 || y === 51));
+      data.set(hair ? [90, 50, 30, 255] : [150, 180, 200, 255], at * 4);
+      mask[at] = x < 30 ? 1 : 0;
+    }
+    const source = createSelectionFromNormalizedMask(width, height, mask, 0), photo = { width, height, data };
+    const over = { points: [40, 14, 40, 28], size: 28, take: false };
+    const refined = refineHair(source, photo, [over]);
+    const at = (x: number, y: number) => refined.data[y * width + x]!;
+    expect([at(40, 20), at(40, 21), at(29, 14)].every((share) => share > 0.9)).toBe(true);
+    expect([at(40, 16), at(40, 25), at(52, 20)].every((share) => share < 0.1)).toBe(true);
+    expect(refined.data.slice(45 * width)).toEqual(source.data.slice(45 * width));
+    expect(refineHair(source, photo, [over, { ...over, size: 60, take: true }]).data).toEqual(source.data);
+  });
 });

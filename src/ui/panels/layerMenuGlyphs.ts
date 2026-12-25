@@ -6,7 +6,7 @@ import { Adjustment, FillAndStroke, Hidden, Reset, ShowOnlyThis, Shown } from '@
 import { CropToCanvas, FillCanvas, FillSelection, FitToSelection, LayerLabel, StampVisible, TransformLayer } from '@/ui/icons/glyphs/extra-slim-layers';
 import { Copy, Paste } from '@/ui/icons/glyphs/file';
 import {
-  AlignLayers, AllLayers, ClipToBelow, DuplicateLayer, GroupLayers, LayerStyle, Locked, MergeDown, MergeVisible, ReleaseClip, RenameLayer, Unlocked,
+  AlignLayers, AllLayers, ClipToBelow, DuplicateLayer, GroupLayers, LayerStyle, Locked, MergeDown, MergeVisible, PutBehind, ReleaseClip, RenameLayer, Unlocked,
 } from '@/ui/icons/glyphs/layer';
 import { ApplyMask, CopyMask, DeleteMask, HideAllMask, HideSelectionMask, InvertMask, Mask, MaskFromSelection, MaskLinked, MaskOff, MaskUnlinked, RevealAllMask, ViewMaskOverlay } from '@/ui/icons/glyphs/mask';
 import { FitToCanvas, FitView, FlipHorizontal, FlipVertical, RotateLeft, RotateRight } from '@/ui/icons/glyphs/place';
@@ -19,7 +19,7 @@ import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
  */
 const GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   rename: RenameLayer, duplicate: DuplicateLayer, 'copy-pixels': Copy, 'merge-down': MergeDown, 'merge-layers': MergeDown,
-  'merge-visible': MergeVisible, 'stamp-visible': StampVisible, 'flatten-image': MergeVisible, delete: Trash2, solo: ShowOnlyThis, 'show-all': AllLayers, group: GroupLayers,
+  'merge-visible': MergeVisible, 'stamp-visible': StampVisible, 'flatten-image': MergeVisible, delete: Trash2, solo: ShowOnlyThis, 'show-all': AllLayers, 'put-behind': PutBehind, group: GroupLayers,
   'fit-layer-view': FitView, 'fit-layer-canvas': FitToCanvas, 'fit-layer-selection': FitToSelection,
   'fill-layer-canvas': FillCanvas, 'fill-layer-selection': FillSelection, 'crop-layer-canvas': CropToCanvas, 'crop-layer-selection': CropToSelection,
   'reset-layer-transform': Reset, 'rotate-layer-90-ccw': RotateLeft, 'rotate-layer-90-cw': RotateRight,

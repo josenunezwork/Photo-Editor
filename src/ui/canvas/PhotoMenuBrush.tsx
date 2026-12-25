@@ -1,15 +1,14 @@
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useEffect } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { clsx } from 'clsx';
 
-import { rememberBrushTip, ROUND_TIP_ID } from '@/lib/recent/recentBrushTips';
+import { brushTipChoices, chooseBrushTip, currentBrushTip, readImportedTips } from '@/lib/shell/brushTipChoices';
 import { HEAL_HARDNESS_MAX, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
 import { toolSliderMeta } from '@/lib/shell/toolOptionControls';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
 import { toolHasFamily, type ToolId } from '@/model/toolRegistry';
 import { useEditorStore } from '@/state/editorStore';
-import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { BrushDabPreview } from '@/ui/layout/BrushStrokePreview';
 import { ScrubValue } from '@/ui/primitives/ScrubValue';
 import { Slider } from '@/ui/primitives/Slider';
@@ -42,32 +41,24 @@ function BrushRow({ ariaLabel, defaultValue, eased = false, kind, label, max, mi
   );
 }
 
-interface TipChoice { readonly id: string; readonly name: string; readonly tip?: BrushTip; readonly hardness?: number }
-
 /** The round brush at its two ends, then the shaped tips: one press at the pointer, and the menu is gone. */
 function TipRow({ tool }: { tool: 'brush' | 'eraser' }) {
   const options = useEditorStore((state) => state.toolOptions);
   const update = useEditorStore((state) => state.updateToolOptions);
   const imported = useEditorStore((state) => state.decodedBrushTips);
-  const tipId = tool === 'eraser' ? options.eraserTipId : options.brushTipId;
-  const choices: TipChoice[] = [
-    { id: 'soft', name: 'Soft Round', hardness: 0 },
-    { id: 'hard', name: 'Hard Round', hardness: 100 },
-    ...[...getStarterBrushTips(), ...Object.values(imported)].map((tip) => ({ id: tip.id, name: tip.name, tip })),
-  ];
-  const current = tipId ?? choices.find((choice) => choice.hardness === options.brushHardness)?.id ?? '';
+  const stored = useEditorStore((state) => state.customBrushTips);
+  // An imported tip is read from storage at its first use; the menu shows them all, so it reads the rest as it opens.
+  useEffect(() => { void readImportedTips(); }, [stored]);
+  const choices = brushTipChoices(stored, imported);
+  const current = currentBrushTip(choices, options, tool);
   return (
     <DropdownMenu.RadioGroup aria-label="Brush tip" className="flex flex-wrap gap-1 px-2 py-1" value={current}>
-      {choices.map(({ hardness, id, name, tip }) => (
+      {choices.map((choice) => { const { hardness, id, name, tip } = choice; return (
         <DropdownMenu.RadioItem aria-label={name} className={clsx('cursor-default rounded p-0.5 outline-none data-[highlighted]:bg-hover', id === current && 'ring-1 ring-accent')} key={id}
-          onSelect={() => {
-            const next = tip ? tip.id : null;
-            rememberBrushTip(next ?? ROUND_TIP_ID);
-            update({ ...(tool === 'eraser' ? { eraserTipId: next } : { brushTipId: next }), ...(hardness === undefined ? {} : { brushHardness: hardness }) });
-          }} textValue={name} title={name} value={id}>
+          onSelect={() => update(chooseBrushTip(choice, tool))} textValue={name} title={name} value={id}>
           <BrushDabPreview angle={0} color={null} diameter={24} edge={30} followsStroke={false} hardness={hardness ?? 100} spacing={10} {...(tip ? { tip } : {})} />
         </DropdownMenu.RadioItem>
-      ))}
+      ); })}
     </DropdownMenu.RadioGroup>
   );
 }

@@ -35,6 +35,7 @@ import {
 import { filterDialogPresets, filterDialogPresetValues, WHOLE_PICTURE_PRESETS, type FilterDialogPreset } from './filterDialogPresets';
 import { whenFilterApplyEnds } from './filterDialogSessionMemory';
 import { FilterDialogValuesContext } from './filterDialogSharedState';
+import { markGrowth } from './filterPatternSize';
 import { createPhotoVeil, type PhotoVeil } from './filterDialogVeil';
 import { isOverCanvas, isPhotoSheetBackdrop } from './photoSheet';
 import { usePhotoSheetPreviewHold } from './usePhotoSheetPreviewHold';
@@ -845,6 +846,7 @@ async function tileSource(
   method: string,
   sampled: NonNullable<ReturnType<NonNullable<CanvasActions['sampleActiveLayerPixels']>>>,
   read: CanvasActions['readActiveLayerPixels'],
+  growth: number,
 ): Promise<TileSource> {
   const { pixels } = sampled;
   const sourceLongEdge = Math.max(sampled.sourceWidth, sampled.sourceHeight);
@@ -856,13 +858,17 @@ async function tileSource(
     // Marks of a set size only read at the photo's own pixels.
     const photo = { height: sampled.sourceHeight, width: sampled.sourceWidth };
     const middle = mostDetailedPoint(pixels, photo, null);
-    const cut = { h: Math.min(TILE.h, photo.height), w: Math.min(TILE.w, photo.width) };
+    const cut = { h: Math.min(Math.round(TILE.h * growth), photo.height), w: Math.min(Math.round(TILE.w * growth), photo.width) };
     const exact = await read({
       ...cut,
       x: Math.round(Math.max(0, Math.min(photo.width - cut.w, middle.x - cut.w / 2))),
       y: Math.round(Math.max(0, Math.min(photo.height - cut.h, middle.y - cut.h / 2))),
     });
-    if (exact) return { frame: exact, longEdge: sourceLongEdge, sourceLongEdge };
+    // Marks that grew with the photo need as much more of it, drawn smaller.
+    if (exact) {
+      const frame = downsamplePreviewRgba({ ...exact, data: new Uint8Array(exact.data) }, Math.round(Math.max(cut.w, cut.h) / growth));
+      return { frame, longEdge: sourceLongEdge / growth, sourceLongEdge };
+    }
   }
   const w = Math.min(TILE.w, pixels.width), h = Math.min(TILE.h, pixels.height);
   const at = mostDetailedPoint(pixels, pixels, null);
@@ -897,6 +903,7 @@ function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, r
   createRef.current = createWorkerHost;
   const canvases = useRef(new Map<string, HTMLCanvasElement>());
   const [drawn, setDrawn] = useState(0);
+  const growth = useEditorStore((state) => markGrowth(state.document));
 
   useEffect(() => {
     if (!ready) return;
@@ -905,13 +912,13 @@ function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, r
     const draw = async () => {
       const sampled = sampleOrNull(actionsRef.current, SAMPLE_EDGE);
       if (!sampled) return;
-      const source = await tileSource(method, sampled, actionsRef.current?.readActiveLayerPixels);
+      const source = await tileSource(method, sampled, actionsRef.current?.readActiveLayerPixels, growth);
       if (stopped) return;
       host = await createRef.current();
       for (const [index, preset] of presets.entries()) {
         if (stopped) break;
         const { frame } = source;
-        const params = scaleFilterPreviewParams(method, filterDialogPresetValues(method, preset, {}), source.sourceLongEdge, source.longEdge);
+        const params = scaleFilterPreviewParams(method, filterDialogPresetValues(method, preset, {}, growth), source.sourceLongEdge, source.longEdge);
         const outcome = await host.run({
           coverage: 'whole', height: frame.height, identity: host.nextIdentity('photo-action-preset', method, 0),
           method: previewWorkerMethod(method, params), params,
@@ -928,12 +935,12 @@ function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, r
     setDrawn(0);
     void draw().catch(() => undefined);
     return () => { stopped = true; host?.dispose(); };
-  }, [method, presets, ready]);
+  }, [growth, method, presets, ready]);
 
   return (
     <div className="grid grid-cols-4 gap-1.5" onPointerLeave={() => onHover(null)} role="group" aria-label="Presets">
       {presets.map((preset, index) => {
-        const own = filterDialogPresetValues(method, preset, values);
+        const own = filterDialogPresetValues(method, preset, values, growth);
         const chosen = Object.keys(own).every((name) => own[name] === values[name]);
         return (
           <button

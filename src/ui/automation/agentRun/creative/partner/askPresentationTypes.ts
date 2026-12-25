@@ -347,6 +347,8 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
   discardedDraft?: Readonly<{ onBringBack: () => void }> | null;
   /** Where Send would take an attached image, from the host's own send decision; null whenever that is not known. */
   sendRoute?: AskReferenceRoute;
+  /** Places an added image as a layer in the open photo, for where no image engine can take it. */
+  onPlaceImage?: (file: File) => Promise<unknown>;
   onReviewCompoundEngine?: (words: string) => void;
   onOpenCompoundUpscale?: (words: string) => void;
   engineNeedsReconnect?: boolean;

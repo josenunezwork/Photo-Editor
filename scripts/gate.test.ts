@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import ts from 'typescript';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
-import { unitGroups, TEST_GROUPS, assertClassified, changedFiles, classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure, listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, unitFailureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus, manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry, retriesAfterFailure, artifactReason, desktopSteps, DESKTOP_INSTALL_HINT, agenticSteps, agenticReason, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests } from './gate.mjs';
+import { unitGroups, TEST_GROUPS, assertClassified, changedFiles, classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure, listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, unitFailureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus, manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry, retriesAfterFailure, artifactImports, artifactReason, desktopSteps, DESKTOP_INSTALL_HINT, agenticImports, agenticSteps, agenticReason, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
 
@@ -25,6 +25,11 @@ function gateFreeEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 const inheritedControl = Object.fromEntries(Object.entries(process.env).filter(([key]) => GATE_CONTROL.test(key)));
 beforeEach(() => { for (const key of Object.keys(process.env)) if (GATE_CONTROL.test(key)) delete process.env[key]; });
 afterAll(() => { Object.assign(process.env, inheritedControl); });
+
+// Reading this repository's sources is 1 s of work but can wait 20 s for the disk on a busy machine. Cases that judge the
+// real tree take it from here and from the constants in their describe: they load with the file, where no limit runs.
+const SCRIPT_REFERENCES = invokedScriptReferences();
+const CATALOGUE_CLI_SELECTION = scriptGroupSelection(['editor-unit', 'offline-pipelines'], listFiles(), ['scripts/catalogue/cli.ts'], null);
 
 const selected = (paths: string[] | null, options = {}) => planGroups(options, paths).filter(group => group.selected).map(group => group.id);
 const unitIds = TEST_GROUPS.map(group => group.id);
@@ -665,7 +670,7 @@ describe('package.json as shared infrastructure', () => {
     expect(manifestChange(pinsBase, withPins, ['pins'], file => sources[file] ?? '')).toBe('package.json script automation:check changed');
     expect(manifestChange(pinsBase, withPins, [], file => sources[file] ?? '')).toBeNull();
     // A test checking displayed command guidance is conservatively treated as a reference.
-    expect(invokedScriptReferences().has('method')).toBe(true);
+    expect(SCRIPT_REFERENCES.has('method')).toBe(true);
     // A script the base reached and the edit detached still changed what runs.
     expect(manifestChange(base, manifest({ verify: 'npm run build' }), [])).toBe('package.json script verify changed');
   });
@@ -685,7 +690,7 @@ describe('package.json as shared infrastructure', () => {
     expect(unitFallback({}, ['package.json', 'package-lock.json'], null)).toContain('package-lock.json');
   });
   it('reads script references from the gate, configs, runners and tests in this repository', () => {
-    const references = invokedScriptReferences();
+    const references = SCRIPT_REFERENCES;
     for (const name of ['test:parallel', 'pins', 'automation:artifacts:check']) expect(references.has(name), name).toBe(true);
     const real = readFileSync('package.json', 'utf8');
     const parsed = JSON.parse(real) as { scripts: Record<string, string> };
@@ -852,7 +857,7 @@ describe('path-scoped script groups', () => {
 
   it('narrows a real catalogue CLI change well below the whole offline corpus', () => {
     const files = listFiles();
-    const result = scriptGroupSelection(['editor-unit', 'offline-pipelines'], files, ['scripts/catalogue/cli.ts'], null);
+    const result = CATALOGUE_CLI_SELECTION;
     const corpus = files.filter(file => /\.test\.tsx?$/.test(file) && classifyUnitTest(file) === 'offline-pipelines');
     expect(result.selected.size).toBeGreaterThan(0);
     expect(result.selected.size).toBeLessThan(corpus.length / 2);
@@ -948,23 +953,27 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
 });
 
 describe('the production build and the checks that read it', () => {
+  const imports = artifactImports();
+  const reason = (changed: string[]) => artifactReason({}, changed, undefined, () => imports);
   it('are needed by anything the build or those checks take in', () => {
     for (const file of ['src/App.tsx', 'src/App.test.tsx', 'src/index.css', 'public/_headers', 'index.html', 'package.json', 'package-lock.json', 'tailwind.config.js', 'postcss.config.js',
       'vite.config.ts', 'tsconfig.app.json', '.env.production', 'native/heal-wasm/heal.wasm', 'scripts/bundle-baseline.json', 'scripts/bundle-growth-allowances.json',
       'scripts/chunk-policy.ts', 'scripts/sw-build.ts', 'scripts/check-bundle-budget.ts', 'scripts/worker-closure-guard.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts', 'scripts/remote-model-artifacts.ts', 'scripts/gate/build.mjs']) {
-      expect(artifactReason({}, ['docs/example.md', file]), file).toBe(`changed: ${file}`);
+      expect(reason(['docs/example.md', file]), file).toBe(`changed: ${file}`);
     }
     expect(artifactReason({ full: true }, [])).toBe('full');
     expect(artifactReason({}, null)).toBe('changed files unknown');
   });
 
   it('are not needed by documents, script tests, pins or scripts nothing in the build imports', () => {
-    expect(artifactReason({}, ['docs/example.md', 'README.md', 'scripts/gate.test.ts', 'tests/e2e/example.spec.ts', 'scripts/check-docs.ts', 'scripts/featureProjects/workingSet/editor-source.json'])).toBeNull();
-    expect(artifactReason({}, [])).toBeNull();
+    expect(reason(['docs/example.md', 'README.md', 'scripts/gate.test.ts', 'tests/e2e/example.spec.ts', 'scripts/check-docs.ts', 'scripts/featureProjects/workingSet/editor-source.json'])).toBeNull();
+    expect(reason([])).toBeNull();
   });
 });
 
 describe('the agentic chunk step', () => {
+  const imports = agenticImports();
+  const stepsFor = (changed: string[]) => agenticSteps({}, changed, undefined, () => imports);
   const askSource = 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx';
 
   it('is selected by any source the build can hold, and by none of what it cannot', () => {
@@ -973,12 +982,12 @@ describe('the agentic chunk step', () => {
       'src/driver/parts/canvas.part.ts', 'package-lock.json', 'scripts/worker-build-gate.ts', askSource, 'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts', 'src/lib/automation/generalImage/types.ts',
       'src/lib/automation/agent/creativePartner/documentUnits.ts', 'src/automationRuntime/generalImage/generalImageMethods.ts',
       'vite.config.ts', 'scripts/chunk-policy.ts', 'scripts/check-chunk-evaluation.ts', 'src/lib/security/cspPolicy.ts', 'scripts/inspect-client-privacy-dist.ts']) {
-      expect(agenticSteps({}, [file]).lines).toEqual([`SELECT agentic: changed: ${file}`]);
+      expect(stepsFor([file]).lines).toEqual([`SELECT agentic: changed: ${file}`]);
     }
     expect(agenticSteps({ full: true }, ['docs/example.md']).lines).toEqual(['SELECT agentic: full']);
     expect(agenticSteps({}, null).lines).toEqual(['SELECT agentic: changed files unknown']);
     for (const file of ['scripts/catalogue/run.ts', 'scripts/gate.mjs', 'scripts/bundle-baseline.json', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
-      expect(agenticSteps({}, [file])).toEqual({ lines: ['SKIP agentic: no changed file reaches the agentic build or its checks'], steps: [] });
+      expect(stepsFor([file])).toEqual({ lines: ['SKIP agentic: no changed file reaches the agentic build or its checks'], steps: [] });
     }
     expect(agenticSteps({ only: 'editor-unit' }, [askSource])).toEqual({ lines: [], steps: [] });
   });
@@ -993,7 +1002,7 @@ describe('the agentic chunk step', () => {
   });
 
   it('builds the agentic artifact in its own folder after the web build, then checks every static cycle and the privacy boundary in it', () => {
-    const { steps } = agenticSteps({}, [askSource]);
+    const { steps } = stepsFor([askSource]);
     expect(steps.map(step => [step.name, step.after])).toEqual([['agentic:build', ['build']], ['agentic:chunk-cycles', ['agentic:build']], ['agentic:privacy-inspection', ['agentic:build']]]);
     expect(steps[1].args).toEqual(['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', '.tmp/gate-agentic']);
     for (const step of steps) expect(step.env).toMatchObject({ VITE_AGENTIC_BUILD: 'true', GIMPSHOP_BUILD_OUT_DIR: '.tmp/gate-agentic' });

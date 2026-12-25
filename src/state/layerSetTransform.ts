@@ -59,15 +59,16 @@ function resetText(layer: Layer, layers: readonly Layer[], map: LayerSetMap, pen
 /**
  * Moves, sizes, turns or mirrors every layer of the set in one History step. Text drawn larger or smaller is set again
  * at its new size and stays sharp; a group's own mask is written where it lands. False when nothing changed.
+ * `only` names what to change when it is not the live set, as for one layer.
  */
-export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: MirrorAxis): boolean {
+export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: MirrorAxis, only?: LayerSetTarget): boolean {
   const owner = useEditorStore.getState();
   if (owner.automationDocumentIsolationActive || owner.automationIsolationQuarantine || owner.studioPublicationTransitionQuarantine) return false;
   // A stroke still being written must land as its own step before its mask or pixels are copied and rewritten.
   flushPendingRasterCommit();
   const state = useEditorStore.getState();
   const before = state.document;
-  const target = liveLayerSetTarget();
+  const target = only ?? liveLayerSetTarget();
   const frame = target && layerSetFrame(target);
   if (!before || !target || !frame) return false;
   if (isTranslation(map) && map.e === 0 && map.f === 0) return false;

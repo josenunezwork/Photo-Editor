@@ -5,6 +5,7 @@ import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
+import { saveAllOpenPhotos } from '@/lib/shell/saveAllPort';
 import type { Layer } from '@/model/Layer';
 import type { EditorState } from '@/state/editorStore';
 import { peekPublishedCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -108,6 +109,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
           : hasOpenedProjectFile ? PROJECT_LINKED_COPY.saveOpenedProjectFile : PROJECT_LINKED_COPY.saveToProjects,
         commandId: 'editor.file.save-project', commandAliasTitle: PROJECT_LINKED_COPY.saveOpenedProjectFile, sideEffect: 'external',
         shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => (actions?.saveCurrentDocument ?? actions?.saveProject)?.() },
+      { commandId: 'editor.file.save-all', humanOnly: true, label: 'Save All', sideEffect: 'external', disabled: !hasDocument, onSelect: () => { void saveAllOpenPhotos(); } },
       ...(!hasOpenedProjectFile ? [{ label: PROJECT_LINKED_COPY.saveProjectFile, humanOnly: true,
         commandAliasTitle: 'Save Project', sideEffect: 'external' as const, disabled: !hasDocument, onSelect: () => actions?.saveProject() }] : []),
       { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveCopy : PROJECT_LINKED_COPY.saveProjectAs, commandId: 'editor.file.save-project-as',

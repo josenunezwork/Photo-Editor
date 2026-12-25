@@ -7,8 +7,8 @@ import {
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); vi.restoreAllMocks(); });
 describe('quick export presets', () => {
-  it('offers the five destinations and adapts sizes to the current photograph', () => {
-    expect(loadQuickExportPresets()).toHaveLength(5);
+  it('offers the six destinations and adapts sizes to the current photograph', () => {
+    expect(loadQuickExportPresets()).toHaveLength(6);
     expect(quickExportScale(QUICK_EXPORT_PRESETS[0]!, 6000, 4000)).toBe(2048 / 6000);
     expect(quickExportScale(QUICK_EXPORT_PRESETS[1]!, 4000, 6000)).toBe(2000 / 6000);
     expect(quickExportScale(QUICK_EXPORT_PRESETS[2]!, 6000, 4000)).toBe(1);

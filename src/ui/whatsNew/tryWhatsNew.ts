@@ -21,7 +21,7 @@ export interface WhatsNewTry {
   /** Puts Ask aside where it stands in the panels' place. */
   readonly showPanels: () => void;
   /** Opens a list of pictures in the options row, once its tool is in hand. */
-  readonly openOptionsList: (list: 'brush-tips' | 'text-styles') => Promise<void>;
+  readonly openOptionsList: (list: 'text-styles') => Promise<void>;
   readonly canRun: (commandId: string) => Promise<boolean>;
   /** Runs a command, or says why it cannot run on this photo. */
   readonly run: (commandId: string) => Promise<boolean>;
@@ -44,16 +44,19 @@ const SECOND_SAMPLE = { url: secondSampleUrl, fileName: 'Hills.jpg' };
 /** Specks that Find Specks rings at its first setting, as fractions of the photo and a radius in its pixels. */
 const DUST = [[0.16, 0.2, 2.4], [0.31, 0.11, 1.8], [0.44, 0.31, 2.8], [0.63, 0.16, 2], [0.9, 0.12, 1.8], [0.12, 0.47, 2.2], [0.86, 0.5, 2.4]] as const;
 
+/** The size at which the finder rings every speck of `DUST`: on the full-size sample it misses some. */
+const DUSTY_WIDTH = 960;
+
 /** The sample as it might come off a dusty table, so that cleaning it shows something. */
 async function dustySampleFile(): Promise<File> {
   const clean = await readSamplePhotoFile();
   const bitmap = await createImageBitmap(clean);
   const canvas = document.createElement('canvas');
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
+  canvas.width = DUSTY_WIDTH;
+  canvas.height = Math.round(DUSTY_WIDTH * bitmap.height / bitmap.width);
   const context = canvas.getContext('2d');
   if (!context) return clean;
-  context.drawImage(bitmap, 0, 0);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   context.fillStyle = context.strokeStyle = 'rgb(74, 52, 42)';
   for (const [x, y, radius] of DUST) {

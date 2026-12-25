@@ -42,6 +42,18 @@ it('replays an ordinary edit without retaining an extra preimage for expected-co
   expect(useEditorStore.getState().document).toBe(after);
 });
 
+it('takes back a step that was undone and redone meanwhile', async () => {
+  const { useEditorStore } = await loadStore();
+  const before = createBlankDocument(4, 4, 'Photo');
+  useEditorStore.getState().setDocument(before);
+  useEditorStore.getState().commitCompletedDocumentResourceCommand('Crop', before, { ...before, width: 2, height: 2 }, () => {}, () => {}, undefined, 1024);
+  const command = useEditorStore.getState().history.undoStack.at(-1)!;
+  useEditorStore.getState().undo();
+  useEditorStore.getState().redo();
+  expect(useEditorStore.getState().undoExpectedCommand(command).code).toBe('undone');
+  expect(useEditorStore.getState().document).toBe(before);
+});
+
 it('exposes a native Undo receipt only at its exact published preimage and cursor', async () => {
   const { useEditorStore, verifiedUndoCommandForDocument } = await loadStore();
   const before = createBlankDocument(4, 4, 'Uncropped');

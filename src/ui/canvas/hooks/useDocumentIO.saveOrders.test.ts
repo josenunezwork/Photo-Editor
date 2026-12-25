@@ -94,7 +94,7 @@ async function run(base: Base, steps: readonly Step[]): Promise<string | null> {
   const handleOn = (disk: Disk, name: string, quiet = false) => ({ kind: 'file', name, disk,
     isSameEntry: async (other: unknown) => { if (!quiet) await at(); return (other as { disk: Disk }).disk === disk; },
     queryPermission: async () => 'granted',
-    getFile: async () => { await at(); return new File([new Uint8Array(disk.bytes)], name); },
+    getFile: async () => { await at(); return new File([new Uint8Array(disk.bytes)], name, { lastModified: 1 }); },
     createWritable: async () => {
       await at();
       let pending: number[] = [];

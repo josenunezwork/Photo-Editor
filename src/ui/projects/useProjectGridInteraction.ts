@@ -43,6 +43,8 @@ interface GridPorts {
   rename: (photos: readonly LibraryDocumentRef[]) => void;
   rate: (photo: LibraryDocumentRef, value: number | null) => void;
   flag: (photo: LibraryDocumentRef, value: 'pick' | 'reject' | null) => void;
+  /** Delete and Backspace: opens the question Remove from Project asks. */
+  remove: (photos: readonly LibraryDocumentRef[]) => void;
 }
 
 /** The grid's content width and the pane's viewport in the grid's own coordinates. */
@@ -666,7 +668,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
     const key = event.key;
     if ((ports.busy && !(isGridReviewKey(key) && ports.savingMarks())) || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ', 'Enter', 'F2', 'i', 'I', '0', '1', '2', '3', '4', '5', 'p', 'P', 'x', 'X', 'u', 'U'].includes(key)) return;
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ', 'Enter', 'F2', 'Delete', 'Backspace', 'i', 'I', '0', '1', '2', '3', '4', '5', 'p', 'P', 'x', 'X', 'u', 'U'].includes(key)) return;
     event.preventDefault(); event.stopPropagation();
     const index = allIndexById.get(photo.id) ?? -1;
     if (key.startsWith('Arrow')) {
@@ -683,6 +685,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     }
     else if (key === 'Enter') ports.open(photo, event.currentTarget);
     else if (key === 'F2') beginRename(photo, ports.selected.has(photo.id) ? ports.selectedPhotos() : [photo]);
+    else if (key === 'Delete' || key === 'Backspace') { if (!event.repeat) ports.remove(ports.selected.has(photo.id) ? ports.selectedPhotos() : [photo]); }
     else if (key === 'i' || key === 'I') { if (!event.repeat) openInfo(photo); }
     else if (/^[0-5]$/u.test(key)) ports.rate(photo, key === '0' ? null : Number(key));
     else {

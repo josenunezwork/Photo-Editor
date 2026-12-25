@@ -34,7 +34,7 @@ warning (see "Opening flat images").
 **File ▸ New Canvas…** opens the **New Canvas** dialog. It contains:
 
 - **Recent**, the last five sizes you made a canvas at, once there are any, kept on this device;
-- five presets (see below). Recent sizes and presets are drawn as pages in their own proportions, and fill in width,
+- eight presets (see below). Recent sizes and presets are drawn as pages in their own proportions, and fill in width,
   height and DPI;
 - **Width** and **Height** fields, with a **Swap width and height** button and, when a document of
   another size is open, **Use Open Document’s Size**;
@@ -52,13 +52,16 @@ The preset buttons set width, height and DPI — fill stays as you left it.
 
 | Preset | Size | DPI |
 | --- | --- | --- |
-| HD | 1920 × 1080 | 72 |
-| Letter | 2550 × 3300 (US Letter) | 300 |
+| Post | 1080 × 1350 | 72 |
 | Square | 2048 × 2048 | 72 |
+| Story | 1080 × 1920 | 72 |
+| Banner | 1500 × 500 | 72 |
+| HD | 1920 × 1080 | 72 |
+| Postcard | 1800 × 1200 | 300 |
+| Letter | 2550 × 3300 (US Letter) | 300 |
 | A4 | 2480 × 3508 | 300 |
-| 4:5 | 1080 × 1350 | 72 |
 
-The first three appear in the Project Hub's Start section, after **Quick Canvas**. **Letter** is
+HD, Letter and Square also appear in the Project Hub's Start section, after **Quick Canvas**. **Letter** is
 **8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. In both workspaces they are in **More ways to start ▸ Blank Canvas**.
 
 ### Quick Canvas and the new-tab button
@@ -168,7 +171,7 @@ open" when none is.
 ### Place as Layer
 
 **File ▸ Place as Layer…** inserts an image above the active layer, centered, in the current
-document. It is disabled without a document. Layered formats (`.gimpshop`, `.ora`, `.psd`) are not
+document, with the transform frame on it; a dropped photo arrives the same way. **Enter** gives back the tool you had. It is disabled without a document. Layered formats (`.gimpshop`, `.ora`, `.psd`) are not
 placed: `“<name>” has its own layers, so it can’t be placed as one. Your photo is unchanged.` The
 notice’s **Open in a Tab** button opens that same file in its own tab.
 
@@ -317,6 +320,9 @@ close several tabs close them one at a time, each with its own question when it 
 **Cancel** on any of them leaves that tab and the rest open. **Duplicate** opens an unsaved copy in a new tab,
 with its own History and no link to the original's file or project. **File ▸ Duplicate Document** does the same for
 the open document. **Show in “&lt;project&gt;”** opens the project at that photo.
+
+**File ▸ Close All Photos** closes every open photo. It asks about the unsaved ones first, one at a time; **Cancel** leaves that
+photo and the rest open.
 
 A dirty tab raises the **Close Photo** dialog: *“&lt;title&gt;” has unsaved changes. They will be
 lost if you close without saving.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
@@ -549,6 +555,7 @@ Open a `.psd` or `.psb` like any other document. Decoding uses the `ag-psd` libr
 | Clipping | full | full | Same-parent clipping runs preserved; invalid runs normalized |
 | Bitmap masks | partial | partial | Mask pixels and enabled state survive; feather, density, vector editability, independent mask transforms do not |
 | Text | partial | partial | Supported character runs import editable with a raster preview; unsupported original semantics retain raster only, or reject import if no preview exists; a bounded plain point-text subset exports editable metadata |
+| Layers scaled, turned or adjusted here | n/a | partial | Written the way they look, as finished pixels; their size, turn and adjustments can no longer be changed on their own in Photoshop |
 | Adjustment layers | partial | none | Eligible non-clipped RGB8 composite Levels import editable; other adjustments use available raster previews or explicit omission warnings |
 | Vector layers | partial | none | Raster previews import as ordinary raster layers |
 | Smart objects | partial | none | Import with the Smart Object marker set and Photoshop's rendered preview as their pixels; the embedded PSB source is not read (see [Smart Objects](layers.md#smart-objects)) |
@@ -701,12 +708,12 @@ A DNG named `.tif` is read as the RAW it is.
 
 ### Quick Export and Quick Export PNG
 
-**File ▸ Quick Export** (`Alt+Shift+Cmd/Ctrl+E`) repeats your last **Export Image** settings (or
+**File ▸ Quick Export** (`Shift+Cmd/Ctrl+'`) repeats your last **Export Image** settings (or
 opens **Export Image** when none are remembered or the remembered scope no longer applies). When the file is smaller than the photo, the notice gives its size.
 The first export starts at the photo's own size; later ones start from your last settings.
 **File ▸ Quick Export PNG** encodes the visible document composite as a lossless PNG at native size
 and downloads it immediately. No dialog, no options.
-If that export wrote several sizes or formats, all of its files are written again.
+If your last export wrote several sizes or formats, **Quick Export** writes all of its files again.
 
 ### Export Image (Shift+Cmd/Ctrl+E)
 
@@ -930,8 +937,8 @@ in another application first.
 **"“`<name>`” holds nothing the editor recognizes as an image, whatever its name says. …"** — The name ends like an image but the
 contents are something else. A saved web page and a video are named as such.
 
-**"“`<name>`” could not be opened. It may be damaged or only partly downloaded. …"** — The file is an image,
-but it could not be decoded.
+**"“`<name>`” is damaged or only partly downloaded, so it could not be opened."** — The file is an image,
+but it could not be decoded. The file is unchanged; try another copy.
 
 **"“`<name>`” is too large to open, even in part. The file is unchanged."** — No layer fits, or the file breaks
 a limit that a copy cannot get around.
