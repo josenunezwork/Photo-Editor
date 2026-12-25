@@ -21,8 +21,8 @@ const SMALLEST_SHARE = 0.1;
 
 /** From this far off, a found gray needs more to be believed than being the largest group. */
 const PLAIN_CAST = 0.12;
-/** Gray in colored light is most of what such a photo shows; sand under a blue sky is not. */
-const PLAIN_CAST_SHARE = 0.6;
+/** Colored light draws every color its way; with more than this on the other side of gray, it is sand under a blue sky. */
+const OPPOSITE_SHARE = 0.1;
 /** Candle light makes a gray no redder than this, and always takes about as much blue away as it adds red. Skin is redder. */
 const REDDEST_LIGHT = 0.2;
 const RED_PER_BLUE = 1.1;
@@ -84,7 +84,11 @@ export function photoNeutral(pixels: ArrayLike<number>, weights: Uint8Array | nu
     if (!sum) break;
     bestU = sumU / sum; bestV = sumV / sum; share = sum / total;
   }
-  if (Math.hypot(bestU, bestV) > PLAIN_CAST && (trueGray > TRUE_GRAY_SHARE * total || share < PLAIN_CAST_SHARE
+  let opposite = 0;
+  for (let row = 0; row < SIDE; row += 1) for (let column = 0; column < SIDE; column += 1) {
+    if ((column - CENTER) * bestU + (row - CENTER) * bestV < 0) opposite += plane[row * SIDE + column]!;
+  }
+  if (Math.hypot(bestU, bestV) > PLAIN_CAST && (trueGray > TRUE_GRAY_SHARE * total || opposite > OPPOSITE_SHARE * total
     || bestU > Math.min(REDDEST_LIGHT, 0.04 + RED_PER_BLUE * Math.max(0, -bestV)))) return UNCAST;
   return share < SMALLEST_SHARE ? UNCAST : [Math.exp(bestU), 1, Math.exp(bestV)];
 }

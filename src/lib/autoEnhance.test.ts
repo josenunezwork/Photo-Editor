@@ -132,6 +132,7 @@ describe('autoWhiteBalanceGains', () => {
   it.each<[string, [[number, number, number], number][]]>([
     ['a beige product beside true grays', [[[214, 190, 160], 900], [[120, 120, 120], 30]]],
     ['a face that fills most of the photo', [[[205, 160, 135], 600], [[60, 80, 130], 300]]],
+    ['sand under a blue sky', [[[120, 170, 220], 550], [[215, 190, 150], 450]]],
   ])('leaves the colors alone of %s', (_name, parts) => {
     const histogram = histogramFromPixels(photo(parts), 256);
     expect(autoWhiteBalanceGains(histogram)).toEqual({ rr: 1, gg: 1, bb: 1 });
