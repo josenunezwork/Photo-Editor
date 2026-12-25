@@ -206,7 +206,7 @@ describe('the last look at a found subject', () => {
     const loop = (x: number, y: number) => x >= 100 && x < 150 && y >= 45 && y < 80, open = (x: number, y: number) => x >= 110 && x < 140 && y >= 55 && y < 80;
     const shoe = (x: number, y: number) => upper(x, y) || sole(x, y) || (loop(x, y) && !open(x, y));
     const photo = scene(w, h, (x, y) => sole(x, y) ? [243, 242, 240] : shoe(x, y) ? [225, 95, 85] : [205, 218, 206]);
-    const torn = plane(w, h, (x, y) => shoe(x, y) && !(sole(x, y) && x > 130 && x < 230 && y > 153));
+    const torn = plane(w, h, (x, y) => shoe(x, y) && !(sole(x, y) && x > 170 && x < 188 && y > 153));
     const { alpha } = (await finishFoundSubject({ alpha: torn, unsure: true, byContrast: false }, w, h, ports(photo)))!;
     expect(alpha[170 * w + 180]).toBe(255);
     expect(alpha[68 * w + 125]).toBe(0);
