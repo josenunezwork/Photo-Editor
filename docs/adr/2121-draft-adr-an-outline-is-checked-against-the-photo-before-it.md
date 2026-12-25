@@ -19,6 +19,10 @@ judged by an average over the whole outline, and the pixels of a kept shadow wer
 - An outline that was far off is held with its mended picture, even when the mend looks right.
 - Six or more pinholes in the product's own colour are its stitches: they are filled, and the render does not open them.
 - Prepare leaves a torn kept shadow out, as Methods already did.
+- A rim no deeper than an edge's own softness (2.5 working pixels), as an outline drawn on a model's coarser grid has, may
+  be mended but never holds a photo. A pixel is a fault only when it reads so itself, not when its neighbours do.
+- A patch in the backdrop's colour stays when it runs on into the product (a highlight, a stripe) or is all that joins two
+  parts of it (a band round a thin ring). It counts against the outline only when it has the backdrop's very colour.
 
 ## Consequences
 

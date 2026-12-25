@@ -1,0 +1,6 @@
+{
+  "lane": "mb-u5-edges-goodoutline",
+  "files": ["src/lib/marketplace/outlineFromPhoto.ts"],
+  "kind": "identity-change",
+  "reason": "The outline mending no longer cuts into or holds an outline that is only a pixel off, and keeps highlights, stripes and thin joins that have the backdrop's colour. A saved Look can so release a photo it held, or keep an edge it cut."
+}
