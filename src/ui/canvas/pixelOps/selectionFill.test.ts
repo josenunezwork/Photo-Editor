@@ -81,6 +81,20 @@ describe('selection fill region', () => {
     expect(p.state.includes(FILL_KNOWN)).toBe(true);
   });
 
+  it('leaves locked transparent pixels clear when it fills from the picture below', () => {
+    const locked = { ...layer, transparencyLocked: true };
+    const part = selection((x, y) => Number(box(x, y, 80, 60, 120, 100)));
+    const below = ({ w, h }: { w: number; h: number }) => ({ data: new Uint8Array(w * h * 4).fill(255), width: w, height: h });
+    const refusal = { skip: { message: 'Locked', tone: 'refused' } } as const;
+    // The layer holds a few pixels in the middle of the selection and nothing else.
+    const p = prepared(prepareSelectionFill(locked, photo((x, y) => (box(x, y, 95, 75, 105, 85) ? 255 : 0)), part, 'texture', below, refusal));
+    expect(p.seen).toBeDefined();
+    const { output } = applySelectionFill(p, flat(p));
+    const at = (x: number, y: number) => [...output.subarray(((y - 60) * 40 + x - 80) * 4, ((y - 60) * 40 + x - 80) * 4 + 4)];
+    expect([at(100, 80), at(82, 62)[3]]).toEqual([[255, 255, 255, 255], 0]);
+    expect(prepareSelectionFill(locked, photo(() => 0), part, 'texture', below, refusal)).toBe(refusal);
+  });
+
   it('takes a selection at the corner of the photo', () => {
     const p = prepared(prepareSelectionFill(layer, photo(), selection((x, y) => Number(box(x, y, 0, 0, 40, 40))), 'texture'));
     expect([p.region.x, p.region.y, p.changed]).toEqual([0, 0, { x: 0, y: 0, w: 40, h: 40 }]);
