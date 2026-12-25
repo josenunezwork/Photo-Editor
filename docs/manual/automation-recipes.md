@@ -1,8 +1,8 @@
 # Recipes, and looks from the command line
 
-A **recipe** is a list of steps in a small text file: crop to a square, add a look, add a headline, export. You run it on
-the open photo, on a pile of files or on a project. Recipes are for people who like to write such a file, or who let a
-script or an AI agent write it.
+A **recipe** is a list of steps in a small text file: crop to a square, add a look, add a headline, export. You run it
+on the open photo, on a pile of files or on a project. Recipes are for people who like to write such a file, or who let
+a script or an AI agent write it.
 
 Most people do not need them:
 
@@ -34,7 +34,8 @@ These come with the app:
 | **Brand Watermark Export** | Your brand name in the corner, then a JPEG for a client |
 | **Proof Sheet Handoff** | A soft look, then a half-size WebP to show around |
 
-**Run Multiple Variants** runs one recipe several times with other words, for example the same poster with three headlines.
+**Run Multiple Variants** runs one recipe several times with other words, for example the same poster with three
+headlines.
 
 ## Project batch automation (queue to Activity)
 
@@ -50,15 +51,15 @@ on a project.
 
 ## Activity
 
-The button with the pulse line at the bottom of the window opens **Activity**: what runs, what waits for you, and what is
-done, for looks, recipes and exports. There you can pause a run after the photo it is on, resume it, stop it, read which
-photos were left out and why, and download the results as a table. Keep the window open while something runs. If you closed
-it, open Activity again and press **Resume**.
+The button with the pulse line at the bottom of the window opens **Activity**: what runs, what waits for you, and what
+is done, for looks, recipes and exports. There you can pause a run after the photo it is on, resume it, stop it, read
+which photos were left out and why, and download the results as a table. Keep the window open while something runs. If
+you closed it, open Activity again and press **Resume**.
 
 ## Write your own recipe
 
-Under **Developer & Agent Integrations**, **Copy JSON** gives you the chosen recipe as a starting point. Paste your version
-under **Import Recipe** and press **Validate and Save**. It is checked first, and mistakes are named.
+Under **Developer & Agent Integrations**, **Copy JSON** gives you the chosen recipe as a starting point. Paste your
+version under **Import Recipe** and press **Validate and Save**. It is checked first, and mistakes are named.
 
 ```json
 {
@@ -89,14 +90,14 @@ under **Import Recipe** and press **Validate and Save**. It is checked first, an
 | `operator-note` | `note`: a reminder for the person, shown while it runs |
 
 `loop` is one of `social-variants`, `product-cleanup`, `thumbnail-cover`, `watermark-branding`, `proofing-handoff`. A
-word in double braces is filled in when the recipe runs. Unknown fields are refused. To check a file without the app, run
-`npm run automation:validate -- --recipe my-recipe.json`. For scripts and AI agents, the same steps are available as
+word in double braces is filled in when the recipe runs. Unknown fields are refused. To check a file without the app,
+run `npm run automation:validate -- --recipe my-recipe.json`. For scripts and AI agents, the same steps are available as
 commands and tools: see [Automation for scripts and agents](../AUTOMATION.md).
 
 ## Use a saved project look from the command line
 
-A look you saved in a project can be run on that project without clicking. The command opens the app in a browser on your
-computer, with the profile folder that holds your projects:
+A look you saved in a project can be run on that project without clicking. The command opens the app in a browser on
+your computer, with the profile folder that holds your projects:
 
 ```sh
 npm run automation:project -- --url http://127.0.0.1:38100 --profile ./my-profile --command run.json --out ./receipt
@@ -126,5 +127,6 @@ For a whole folder without a project, see [Run a saved look on a folder](saved-l
 
 ## Optional General Image Task
 
-Bigger changes, such as removing an object or placing a product in a scene, are made by the **image engine**. How to turn
-it on, what it costs and what it sends is on its own page: [The image engine](general-image-editing.md).
+Bigger changes, such as taking a person out of a busy photo or adding something to it, are made by the **image engine**.
+It uses an online AI service and can cost money. How to turn it on, what it sends and what it cannot do is on its own
+page: [The image engine](general-image-editing.md).
