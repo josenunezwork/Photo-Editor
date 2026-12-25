@@ -16,11 +16,11 @@ const SAMPLE_EDGE = 1024;
 interface Point { readonly x: number; readonly y: number }
 
 /** The subject of a picture that need not be the open one, found on this device as Select Subject finds it; `pressed` says which, where there are several. */
-async function subjectOf(picture: Document, pressed: Point | null, renderer: Compositor, signal: AbortSignal): Promise<{ readonly selection: Selection | null; readonly person: boolean }> {
+async function subjectOf(picture: Document, pressed: Point | null, renderer: Compositor, signal: AbortSignal): Promise<{ readonly selection: Selection | null; readonly face: number }> {
   const { height, width } = picture, edge = Math.max(width, height);
   const source: SubjectBackgroundSource = { identity: picture, width, height, revision: 0, sourceTier: 'S0' };
   const sample = (longest: number) => signal.aborted ? Promise.resolve(null) : renderer.captureCompositeSampleAsync(picture, longest, signal);
-  let found: Selection | null = null, person = false;
+  let found: Selection | null = null, face = 0;
   const finder = createSubjectSelection({
     read: () => signal.aborted ? null : source,
     capture: () => renderer.captureCompositeSample(picture, edge).data,
@@ -32,7 +32,7 @@ async function subjectOf(picture: Document, pressed: Point | null, renderer: Com
     cutout: async (working, rgba) => {
       const { runSubjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
       let refusalReason: SubjectCutoutRefusalReason | null = null;
-      const outcome = await runSubjectCutoutWorker({ width: working.width, height: working.height, rgba, documentId: picture.id, ...(pressed ? { hint: { point: { x: pressed.x / width, y: pressed.y / height } } } : {}) }, signal, (face) => { person = face !== null; }, (reason) => { refusalReason = reason; }, undefined, undefined, true);
+      const outcome = await runSubjectCutoutWorker({ width: working.width, height: working.height, rgba, documentId: picture.id, ...(pressed ? { hint: { point: { x: pressed.x / width, y: pressed.y / height } } } : {}) }, signal, (seen) => { face = seen ? seen.grid.reduce((sum, cell) => sum + cell, 0) / (seen.preprocess.resizedWidth * seen.preprocess.resizedHeight) : 0; }, (reason) => { refusalReason = reason; }, undefined, undefined, true);
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
     fitEdge: async (_source, subject) => {
@@ -44,7 +44,7 @@ async function subjectOf(picture: Document, pressed: Point | null, renderer: Com
     notify: () => undefined,
   });
   try { await finder.select('subject', 'replace', signal); } finally { finder.dispose(); }
-  return { selection: found, person };
+  return { selection: found, face };
 }
 
 /** The part of a subject that was pressed, so somebody standing apart from it stays behind. */
@@ -81,6 +81,15 @@ function reachesSides(part: Float32Array, width: number, height: number, sides: 
   return Number(top) + Number(bottom) + Number(left) + Number(right) >= sides;
 }
 
+/** A person in a long coat covers this many times their face; a small face in a landscape does not make the landscape a person. */
+const PERSON_TO_FACE = 120;
+
+function isPerson(part: Float32Array, face: number): boolean {
+  let area = 0;
+  for (let i = 0; i < part.length; i += 1) if (part[i]! >= 0.5) area += 1;
+  return area <= part.length * face * PERSON_TO_FACE;
+}
+
 /** Share of what the finder marked that must lie in the person for the whole person to stand in front: a face, a sleeve. */
 const PART_OF_PERSON = 0.85;
 
@@ -107,8 +116,8 @@ function colorOf(document: Document, layerId: string, renderer: Compositor): Lin
 export interface ThingUnderPress {
   /** As large as the photo and 0 to 1, or null when nothing stands there. */
   readonly inFront: Float32Array | null;
-  /** The object finder was not asked: it is not on this device, or its download did not come. */
-  readonly finder: 'used' | 'not-here' | 'offline' | 'download-failed';
+  /** Whether the object finder looked. A download helps unless this device cannot run it. */
+  readonly finder: 'used' | 'cannot-run' | 'not-here' | 'offline' | 'download-failed';
 }
 
 export interface FinderDownload { readonly loaded: number; readonly total: number }
@@ -116,10 +125,11 @@ export interface FinderDownload { readonly loaded: number; readonly total: numbe
 /**
  * What stands under a press. It is looked for in the picture without the layer, which may lie over it: first with the
  * object finder where this device has it (or the person has just said yes to its download), then as the photo's subject,
- * then by the colours round the press. Its outline is then read from the photo itself.
+ * then, with `guess`, by what is round the press. Its outline is then read from the photo itself.
  */
 export async function thingUnderPress(
-  document: Document, layerId: string, point: Point, renderer: Compositor, signal: AbortSignal, onDownload?: (progress: FinderDownload) => void,
+  document: Document, layerId: string, point: Point, renderer: Compositor, signal: AbortSignal,
+  { guess = false, onDownload }: { readonly guess?: boolean; readonly onDownload?: (progress: FinderDownload) => void } = {},
 ): Promise<ThingUnderPress> {
   const { height, width } = document;
   const picture: Document = {
@@ -148,19 +158,23 @@ export async function thingUnderPress(
   if (signal.aborted) return none();
   let marked: Float32Array | null = null;
   if (answer.ok) marked = promptMaskTouchesBackground(answer.mask, width, height) ? null : partAt({ data: answer.mask, height, width }, point);
-  else if (answer.reason === 'offline' || answer.reason === 'download-failed') finder = answer.reason;
-  else if (answer.reason === 'not-allowed') finder = 'not-here';
+  // Offline is said only where the browser says so too; a server that does not answer is a failed download.
+  else if (answer.reason === 'offline' || answer.reason === 'download-failed') finder = answer.reason === 'offline' && !navigator.onLine ? 'offline' : 'download-failed';
+  // Cancelled without this press being stopped: the person said Not Now to the question before.
+  else finder = answer.reason === 'not-allowed' || answer.reason === 'cancelled' ? 'not-here' : 'cannot-run';
 
   const whole = await subjectOf(picture, null, renderer, signal);
   if (signal.aborted) return none();
-  const subject = whole.selection && partAt(whole.selection, point);
+  const subject = whole.selection && partAt(whole.selection, point), person = subject && isPerson(subject, whole.face);
   // A press on a face or a sleeve means the person, hair and all; the finder answers it with the face.
-  if (marked) return withEdge(subject && whole.person && shareInside(marked, subject) >= PART_OF_PERSON ? subject : marked);
-  if (subject && (whole.person || !reachesSides(subject, width, height, 3))) return withEdge(subject);
+  if (marked) return withEdge(person && shareInside(marked, subject) >= PART_OF_PERSON ? subject : marked);
+  if (subject && (person || !reachesSides(subject, width, height, 2))) return withEdge(subject);
+  // What is left is a guess that takes a patch of sand or wall as readily as a thing, so the finder is offered before it.
+  if (finder === 'used' || (finder !== 'cannot-run' && !guess)) return none();
   const near = await subjectOf(picture, point, renderer, signal);
   if (signal.aborted) return none();
   const nearby = near.selection && partAt(near.selection, point);
-  if (nearby && (near.person || !reachesSides(nearby, width, height, 3))) return withEdge(nearby);
+  if (nearby && (isPerson(nearby, near.face) || !reachesSides(nearby, width, height, 2))) return withEdge(nearby);
   const { runPointObjectWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
   const quick = await runPointObjectWorker({ ...press, docX: point.x, docY: point.y, documentId: document.id, preferWholeSubject: true, excludePeople: false }, () => read(SAMPLE_EDGE), signal);
   // A rough spot round the press is no thing, and neither is the wall or the floor.

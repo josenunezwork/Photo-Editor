@@ -19,8 +19,6 @@ const REACH = 0.0048;
 const STRIP = 4, HAIR = 4;
 /** Directions looked in from a pixel, turned from one pixel to the next. */
 const RAYS = 4, TURNS = 9;
-/** Work done before the page gets a turn. */
-const ROWS_AT_ONCE = 160;
 
 /** City-block steps to the nearest pixel whose `solid` is `target`, at most `most`. */
 function stepsTo(solid: Uint8Array, target: 0 | 1, width: number, height: number, most: number): Uint8Array {

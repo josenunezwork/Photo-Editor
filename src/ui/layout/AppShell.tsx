@@ -8,6 +8,7 @@ import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { GiveEditSeat } from '@/ui/projects/GiveEditSeat';
 import { SystemMenuSeat } from './SystemMenuSeat';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { usePutBehindFinderAsk } from '@/lib/shell/putBehindRequest';
 import { useAskStageFit } from './useAskStageFit';
 import { useLostFocusReturn } from './useLostFocusReturn';
 import { usePhotoPressFocus } from './usePhotoPressFocus';
@@ -265,6 +266,14 @@ const AskPanel = __AGENT_RUNS__
 const CreativeStudioRoot = retryableSurface(async () => ({
   default: (await import('@/ui/creativeStudio/CreativeStudioRoot')).CreativeStudioRoot,
 }), 'Creative Studio', 'dialog', false);
+const PutBehindFinderAsk = retryableSurface(async () => ({
+  default: (await import('@/ui/PutBehindFinderAsk')).PutBehindFinderAsk,
+}), 'Object finder', 'corner', false);
+
+function PutBehindFinderSeat() {
+  const ask = usePutBehindFinderAsk();
+  return ask ? <Suspense fallback={null}><PutBehindFinderAsk ask={ask} /></Suspense> : null;
+}
 
 // ── 2. Recovery and Isolation Primitives ──────────────────────────────────────
 
@@ -1571,6 +1580,7 @@ export function AppShell() {
               quarantine={effectiveStudioPublicationQuarantine}
               title="Creative Studio Recovery Required"
             />
+            <PutBehindFinderSeat />
             {creativeStudioMounted ? (
               <Suspense fallback={creativeStudioOpen ? <CreativeStudioLoadingSurface onClose={closeCreativeStudioAndRestoreFocus} /> : null}>
                 <CreativeStudioRoot

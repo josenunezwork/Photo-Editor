@@ -133,7 +133,7 @@ A text dragged over any shape snaps with its middle to the middle of the shape.
 | --- | --- | --- |
 | Content | `New text` | any string; newlines preserved |
 | Font | `Inter, system-ui, sans-serif` | any CSS font stack |
-| Size | 48 px | 6 – 400 |
+| Size | 48 px | 6 – 2000 |
 | Line height | 1.25 | 0.5 – 3 |
 | Letter spacing | 0 px | −20 – 80 |
 | Weight | 700 when bold, 400 otherwise | 1 – 1000 |
@@ -204,7 +204,7 @@ Controls, in order:
   example *Unlock the text layer to center it*).
 - **Font** — the full [font browser](#the-font-browser).
 - **X** / **Y** — integer position, clamped to `0 … source size − 1`.
-- **Size** (6–400) and **Line height** (0.5–3, step 0.05).
+- **Size** (6–2000) and **Line height** (0.5–3, step 0.05).
 - **Letter spacing** (−20–80, step 0.5) and **Weight** (1–1000).
 - **Width %** (50–200), with the note *Variable fonts map Weight to wght and Width to wdth.*
 - **Align** — Left / Center / Right / Justify toggle group. Justify spreads each line to both edges
@@ -447,7 +447,7 @@ width*, and *Fit text to canvas*. The Adjust panel's quick-action row carries th
 variants.
 
 Fitting works by measuring the rendered glyph coverage, choosing a font size within the
-6–400 range, then re-centering; it never introduces a scale on the layer. Layer-level
+6–2000 range, then re-centering; it never introduces a scale on the layer. Layer-level
 commands such as **Fit Layer to Canvas** deliberately leave editable type alone and point you
 at these commands instead — the Layers panel says *Use Fit text to canvas for editable text*.
 

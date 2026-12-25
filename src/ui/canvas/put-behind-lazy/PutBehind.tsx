@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { putBehindRefusal, requestPutBehind, type PutBehindRequest } from '@/lib/shell/putBehindRequest';
+import { askForPutBehindFinder, putBehindRefusal, requestPutBehind, usePutBehindFinderAsk, type PutBehindFinderAsk, type PutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -8,12 +8,9 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { PhotoPickSurface, photoPointAt } from '@/ui/panels/adjust/PhotoPickSurface';
 
-import type { FinderAskStage } from './PutBehindFinderAsk';
 import { thingUnderPress } from './thingUnderPress';
 
-const PutBehindFinderAsk = lazy(async () => ({ default: (await import('./PutBehindFinderAsk')).PutBehindFinderAsk }));
-
-/** After Not Now the question stays away until the page is loaded again; the words then say what to do without the finder. */
+/** After Not Now the question stays away until the page is loaded again; a press then takes what the photo's colours suggest. */
 let finderDeclined = false;
 
 const COPY = {
@@ -32,13 +29,12 @@ const COPY = {
 export function PutBehind({ request }: { request: PutBehindRequest }) {
   const actions = useCanvasActions();
   const [hint, setHint] = useState<string>(COPY.press);
-  const [ask, setAsk] = useState<FinderAskStage | null>(null);
-  const asked = useRef({ x: 0, y: 0 });
+  const asking = usePutBehindFinderAsk() !== null;
   const finding = useRef<AbortController | null>(null);
   const possible = useEditorStore((state) => !state.hubOpen && state.document?.id === request.documentId
     && !putBehindRefusal(state.document, findLayerById(state.document.layers, request.layerId) ?? null));
   useEffect(() => { if (!possible) requestPutBehind(null); }, [possible]);
-  useEffect(() => () => finding.current?.abort(), []);
+  useEffect(() => () => { finding.current?.abort(); askForPutBehindFinder(null); }, []);
 
   const close = () => {
     requestPutBehind(null);
@@ -53,18 +49,19 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
     const { signal } = finding.current = new AbortController();
     const canvas = shopReadyPort(), renderer = canvas?.renderer();
     if (!renderer) { setHint(COPY.unreadable); return; }
-    setAsk(null);
+    const ask = (now: Pick<PutBehindFinderAsk, 'stage' | 'progress'>) => askForPutBehindFinder({ ...now, onDownload: () => { void press(point); }, onStop: stopAsking });
+    askForPutBehindFinder(null);
     setHint(COPY.finding);
-    const found = await thingUnderPress(document, request.layerId, point, renderer, signal,
-      (progress) => { if (!signal.aborted) setAsk({ stage: 'downloading', progress }); }).catch(() => 'failed' as const);
+    const found = await thingUnderPress(document, request.layerId, point, renderer, signal, {
+      guess: finderDeclined, onDownload: (progress) => { if (!signal.aborted) ask({ stage: 'downloading', progress }); },
+    }).catch(() => 'failed' as const);
     if (signal.aborted) return;
     canvas?.markDirty();
-    setAsk(null);
+    askForPutBehindFinder(null);
     if (found === 'failed') { setHint(COPY.unreadable); return; }
     if (!found.inFront) {
       setHint(COPY.nothing);
-      asked.current = point;
-      if (found.finder !== 'used' && !finderDeclined) setAsk({ stage: found.finder === 'not-here' ? 'ask' : found.finder });
+      if (found.finder !== 'used' && found.finder !== 'cannot-run' && !finderDeclined) ask({ stage: found.finder === 'not-here' ? 'ask' : found.finder });
       return;
     }
     if (useEditorStore.getState().document !== document) { setHint(COPY.changed); return; }
@@ -72,12 +69,11 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
     close();
     showDocumentEditSuccess(actions?.showToast, COPY.done, before);
   };
-  const stopAsking = () => { finding.current?.abort(); finderDeclined = true; setAsk(null); setHint(COPY.nothing); };
-  return possible ? (<>
+  const stopAsking = () => { finding.current?.abort(); finderDeclined = true; askForPutBehindFinder(null); setHint(COPY.nothing); };
+  return possible ? (
     <PhotoPickSurface
-      description={COPY.description} hint={ask ? null : hint} label={COPY.label} onClose={close}
+      description={COPY.description} hint={asking ? null : hint} label={COPY.label} onClose={close}
       onPointerDown={(event, workspace) => { void press(photoPointAt(workspace, event)); }}
     />
-    {ask ? <Suspense fallback={null}><PutBehindFinderAsk ask={ask} onDownload={() => { void press(asked.current); }} onStop={stopAsking} /></Suspense> : null}
-  </>) : null;
+  ) : null;
 }
