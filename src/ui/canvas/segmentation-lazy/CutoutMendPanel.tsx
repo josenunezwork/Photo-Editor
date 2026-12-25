@@ -395,7 +395,9 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
     };
   }, []);
 
-  const line = notice ?? (doubt && !looked ? cutoutDoubtLine(doubt) : !keepsSomething ? COPY.nothingKept : WHAT_TO_DO[way]);
+  // Two of the doubts ask for a click, which is no help to somebody who has taken a brush.
+  const doubted = doubt && !looked && (way === 'click' || (doubt.kind !== 'parts' && doubt.kind !== 'several')) ? doubt : null;
+  const line = notice ?? (doubted ? cutoutDoubtLine(doubted) : !keepsSomething ? COPY.nothingKept : WHAT_TO_DO[way]);
   const { action } = review;
 
   return (
@@ -437,7 +439,7 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
         ref={panel}
       >
         <h2 className="text-[13px] font-semibold" id="cutout-mend-title">{COPY.title}</h2>
-        <p className={clsx('mt-1 leading-4', doubt && !looked ? 'text-primary' : 'text-secondary')} role="status">
+        <p className={clsx('mt-1 leading-4', doubted ? 'text-primary' : 'text-secondary')} role="status">
           {looking ? <span className="sr-only">{COPY.looking}</span> : line}
         </p>
         <div className="mt-3 flex items-center justify-between gap-2">
