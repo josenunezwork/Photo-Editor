@@ -31,6 +31,7 @@ interface KeptTile {
 interface TileStep { readonly before: KeptTile; readonly after: KeptTile }
 interface Box { x: number; y: number; w: number; h: number }
 interface Rect { x: number; y: number; width: number; height: number }
+interface Grid { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 type TileBridge = LayerResourceBridge & Required<Pick<LayerResourceBridge,
   'captureDrawableTiles' | 'restoreDrawableTilesChecked' | 'installLayerPixelsChecked' | 'readLayerPixelBounds'>>;
 
@@ -46,6 +47,8 @@ export interface VectorTileChange {
   readonly shown: ReadonlyMap<string, KeptTile>;
   /** Holds every pixel of the layer that is not empty. */
   readonly box: Box | null;
+  /** The part of the layer Undo leaves of it; null while the layer has kept its size since then. */
+  readonly start: Grid | null;
   readonly bytes: number;
 }
 
@@ -61,6 +64,11 @@ export interface VectorDrawing {
 export function canChangeVectorTiles(bridge: LayerResourceBridge): bridge is TileBridge {
   return Boolean(bridge.captureDrawableTiles && bridge.restoreDrawableTilesChecked && bridge.installLayerPixelsChecked
     && bridge.readLayerPixelBounds);
+}
+
+/** Whether a shape may be given a larger layer in the step that needs it. */
+export function canGrowVectorLayer(bridge: LayerResourceBridge): boolean {
+  return canChangeVectorTiles(bridge) && Boolean(bridge.regridLayer);
 }
 
 let runScratch = new Uint32Array(0);
@@ -103,6 +111,35 @@ function wholeTile({ tile, inRuns, words }: KeptTile): RawTextureTileSnapshot {
   }
   const { buffer } = pixels;
   return { ...tile, data: step === 2 ? new Uint16Array(buffer) : step === 4 ? new Float32Array(buffer) : new Uint8Array(buffer) };
+}
+
+/** A tile as it lies once its layer is cut or widened to `rect`; one that ended with the layer is filled up with empty pixels. */
+function tileOnRect(kept: KeptTile, rect: Grid): KeptTile {
+  const { tile } = kept;
+  const x = tile.x - rect.x, y = tile.y - rect.y;
+  const width = Math.min(TILE_SIZE, rect.w - x), height = Math.min(TILE_SIZE, rect.h - y);
+  const place = { x, y, width, height, glY: rect.h - (y + height) };
+  if (width === tile.width && height === tile.height) return { ...kept, tile: { ...tile, ...place } };
+  const { data } = wholeTile(kept);
+  const step = data.length / (tile.width * tile.height);
+  const wide = data instanceof Uint16Array ? new Uint16Array(width * height * step)
+    : data instanceof Float32Array ? new Float32Array(width * height * step) : new Uint8Array(width * height * step);
+  // Rows run bottom up, so the new ones come first.
+  for (let row = 0; row < tile.height; row += 1) {
+    wide.set(data.subarray(row * tile.width * step, (row + 1) * tile.width * step), (height - tile.height + row) * width * step);
+  }
+  return keepTile({ ...tile, ...place, data: wide });
+}
+
+/** A change counted from the corner its layer has once it is widened to `rect`. */
+function changeOnRect(change: VectorTileChange, rect: Grid): VectorTileChange {
+  const moved = ({ before, after }: TileStep): TileStep => ({ before: tileOnRect(before, rect), after: tileOnRect(after, rect) });
+  const shown = [...change.shown.values()].map((tile) => tileOnRect(tile, rect));
+  const shift = <T extends Grid>(box: T): T => ({ ...box, x: box.x - rect.x, y: box.y - rect.y });
+  return {
+    ...change, steps: change.steps.map(moved), shown: new Map(shown.map((tile) => [tileKey(tile.tile), tile])),
+    box: change.box && shift(change.box), start: change.start && shift(change.start),
+  };
 }
 
 /** What the layer's own storage holds for each drawn colour. It is asked of the canvas once per colour, never worked out here. */
@@ -172,7 +209,7 @@ function drawnRuns(pixels: Uint32Array, stride: number, rect: Rect, step: number
 }
 
 /** The tiles of one freshly drawn block as the layer will store them. Plain colours are looked up; only the rest is converted whole. */
-function storeDrawn(bridge: TileBridge, layer: Layer, stageId: string, drawn: Uint8ClampedArray, block: Rect, rects: readonly Rect[]): KeptTile[] {
+function storeDrawn(bridge: TileBridge, layer: Layer, stageId: string, drawn: Uint8ClampedArray, block: Rect, rects: readonly Rect[], layerHeight: number): KeptTile[] {
   const pixels = new Uint32Array(drawn.buffer, drawn.byteOffset, drawn.byteLength >>> 2);
   const local = rects.map(rect => ({ ...rect, x: rect.x - block.x, y: rect.y - block.y }));
   if ((storedColours.get(bridge)?.words.size ?? 0) > MAX_STORED_COLOURS) storedColours.delete(bridge);
@@ -184,10 +221,9 @@ function storeDrawn(bridge: TileBridge, layer: Layer, stageId: string, drawn: Ui
   const rest = local.filter((_, index) => !runs[index]);
   const converted = rest.length === 0 ? [] : convertPixels(bridge, layer, stageId,
     new Uint8Array(drawn.buffer, drawn.byteOffset, drawn.byteLength), block.width, block.height, rest);
-  const height = layerSourceSize(layer).h;
   return rects.map((rect, index) => {
     // The canvas counts rows from the bottom, as `rawTileGlY` does for every other tile.
-    const place = { ...rect, glY: height - (rect.y + rect.height) };
+    const place = { ...rect, glY: layerHeight - (rect.y + rect.height) };
     const run = runs[index];
     if (!run) return keepTile({ ...converted.shift()!, ...place });
     const kept = new Uint32Array(run.length / 2 * (1 + step));
@@ -237,54 +273,78 @@ function blocksOf<T extends { x: number; y: number }>(tiles: readonly T[]): T[][
 
 /**
  * Draws `next` beside the layer and works out which tiles change, without touching the layer. `base` is the change this
- * one replaces within a drag, whose Undo pixels it takes over. Null when `admit` refuses: nothing has changed then.
+ * one replaces within a drag, whose Undo pixels it takes over. With `rect` the layer is first widened to it: `next` and
+ * every tile are counted from its corner. Null when `admit` refuses: nothing has changed then.
  */
-export function prepareVectorTileChange({ bridge, drawing, layer, next, base, stageId, admit }: {
+export function prepareVectorTileChange({ bridge, drawing, layer, next, base: earlier, rect, stageId, admit }: {
   bridge: TileBridge;
   drawing: VectorDrawing;
   layer: Layer;
   next: VectorContent;
   base: VectorTileChange | null;
+  rect?: Grid | null;
   stageId: string;
   /** Asked before each block is allocated, with every byte kept so far and what the block needs meanwhile. */
   admit: (keptBytes: number, workingBytes: number) => boolean;
 }): VectorTileChange | null {
-  const size = layerSourceSize(layer);
+  const own = layerSourceSize(layer);
+  const size = rect ? { w: rect.w, h: rect.h } : own;
+  const base = earlier && rect ? changeOnRect(earlier, rect) : earlier;
   const start = new Map(base?.steps.map(step => [tileKey(step.before.tile), step.before]));
   // The layer's own pixels are measured, not derived: an archived shape may have been drawn by an older version.
-  const box = union([base ? base.box : bridge.readLayerPixelBounds(layer), drawing.paintBounds(next)]);
+  const measured = base ? null : bridge.readLayerPixelBounds(layer);
+  const box = union([base ? base.box : measured && rect ? { ...measured, x: measured.x - rect.x, y: measured.y - rect.y } : measured, drawing.paintBounds(next)]);
   const blocks = blocksOf(box ? drawing.tileRects(box, size.w, size.h, TILE_SIZE) : []);
   const shown = new Map<string, KeptTile>();
   const steps: TileStep[] = [];
   const firstSteps: TileStep[] = [];
   let bytes = 0;
-  let working = 0;
-  for (const rects of blocks) {
-    const x = rects[0]!.x, y = rects[0]!.y, last = rects[rects.length - 1]!;
-    const width = last.x + last.width - x, height = last.y + last.height - y;
-    working = Math.max(working, width * height * VECTOR_BLOCK_BYTES_PER_PIXEL);
-    if (!admit(bytes, working)) return null;
-    const drawn = drawing.render(next, width, height, { x, y });
-    const after = storeDrawn(bridge, layer, stageId, drawn, { x, y, width, height }, rects);
-    const live = new Map(base?.shown);
-    const unread = rects.filter(rect => !live.has(tileKey(rect)));
-    if (unread.length > 0) {
-      for (const tile of bridge.captureDrawableTiles(layer.id, 'layer', layer.id, unread, { preferHalfFloat: true })) live.set(tileKey(tile), keepTile(tile));
+  // The widened copy that is read, and then the widened layer beside the old one, each with its mask.
+  const room = rect ? size.w * size.h * (layer.hasMask ? 24 : 16) : 0;
+  let working = room;
+  const wideId = stageId + '-wide';
+  let widened = false;
+  /** The layer's present tiles, for a layer about to grow from a widened copy. */
+  const readLive = (rects: readonly Rect[]) => {
+    if (rect && !widened) {
+      bridge.copyLayer(layer.id, wideId);
+      widened = true;
+      bridge.resampleDrawable(wideId, 'layer', { ...rect }, rect.w, rect.h);
     }
-    for (const tile of after) {
-      const key = tileKey(tile.tile);
-      const now = live.get(key)!;
-      const before = start.get(key) ?? now;
-      // Only what is small in runs is kept past this edit; a gradient or a photo is read back instead.
-      if (tile.inRuns) shown.set(key, tile);
-      const step = { before, after: tile };
-      if (!sameTile(before, tile)) steps.push(step);
-      if (!sameTile(now, tile)) firstSteps.push(before === now ? step : { before: now, after: tile });
+    const id = rect ? wideId : layer.id;
+    return bridge.captureDrawableTiles(id, 'layer', id, rects, { preferHalfFloat: true });
+  };
+  try {
+    for (const rects of blocks) {
+      const x = rects[0]!.x, y = rects[0]!.y, last = rects[rects.length - 1]!;
+      const width = last.x + last.width - x, height = last.y + last.height - y;
+      working = Math.max(working, room + width * height * VECTOR_BLOCK_BYTES_PER_PIXEL);
+      if (!admit(bytes, working)) return null;
+      const drawn = drawing.render(next, width, height, { x, y });
+      const after = storeDrawn(bridge, layer, stageId, drawn, { x, y, width, height }, rects, size.h);
+      const live = new Map(base?.shown);
+      const unread = rects.filter(rect => !live.has(tileKey(rect)));
+      if (unread.length > 0) {
+        for (const tile of readLive(unread)) live.set(tileKey(tile), keepTile(tile));
+      }
+      for (const tile of after) {
+        const key = tileKey(tile.tile);
+        const now = live.get(key)!;
+        const before = start.get(key) ?? now;
+        // Only what is small in runs is kept past this edit; a gradient or a photo is read back instead.
+        if (tile.inRuns) shown.set(key, tile);
+        const step = { before, after: tile };
+        if (!sameTile(before, tile)) steps.push(step);
+        if (!sameTile(now, tile)) firstSteps.push(before === now ? step : { before: now, after: tile });
+      }
+      bytes = tileBytes([...steps, ...firstSteps], shown.values());
     }
-    bytes = tileBytes([...steps, ...firstSteps], shown.values());
+  } finally {
+    if (widened) bridge.disposeBackup(wideId);
   }
   if (blocks.length > 0 && !admit(bytes, working)) return null;
-  return { content: next, steps, firstSteps, shown, box, bytes: tileBytes(steps, shown.values()) };
+  const startAt = base?.start ?? (rect ? { x: -rect.x, y: -rect.y, w: own.w, h: own.h } : null);
+  return { content: next, steps, firstSteps, shown, box, start: startAt, bytes: tileBytes(steps, shown.values()) };
 }
 
 /** Writes one side of the tiles into the layer, a block's worth at a time; on any failure those already written go back. */

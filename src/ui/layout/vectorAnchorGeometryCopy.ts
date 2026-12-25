@@ -1,6 +1,6 @@
 export const VECTOR_ANCHOR_GEOMETRY_COPY = {
   launch: 'Edit Anchor…',
-  tooltip: 'Edit the position of the selected anchor or one of its handles, in layer pixels',
+  tooltip: 'Edit the position of the selected anchor or one of its handles, in photo pixels',
   unavailable: 'Select an unlocked anchor with Direct Selection to edit its position',
   loading: 'Opening anchor controls…',
   failed: 'Could not open. Direct Selection still works.',
@@ -13,7 +13,7 @@ export const VECTOR_ANCHOR_GEOMETRY_COPY = {
   preservation: 'This would also change other parts of the shape or go past the size limits, so nothing was changed.',
   title: 'Edit Anchor',
   bounds: 'Fractions and negative values are allowed, from −1,000,000 to 1,000,000 px.',
-  explanation: 'Positions are measured before the layer’s scale, rotation and perspective. Nothing changes until you choose Apply or press Enter; typing, clicking away, switching point or closing leaves the shape as it is.',
+  explanation: 'Positions are measured on the photo, from its top left corner. Nothing changes until you choose Apply or press Enter; typing, clicking away, switching point or closing leaves the shape as it is.',
   target: 'Point to edit',
   anchor: 'Anchor',
   incoming: 'Incoming Handle',

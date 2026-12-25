@@ -1,12 +1,15 @@
 import { isRecord } from '@/lib/guards';
+import { tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { layerFrameShift, vectorContentShifted } from '@/lib/vector/shapeSourcePlan';
 import { anchorAt, isReasonablePoint, moveVectorAnchor, moveVectorHandle, type VectorAnchorRef, type VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import { updateLayer, type Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { layerSourceSize, type Layer } from '@/model/Layer';
 import { validateVectorContent, type VectorContent } from '@/model/VectorContent';
 import { planPushCommand, type Command, type HistoryState } from '@/state/history';
 import { setDocumentForLayerMutation } from '@/state/layerStateHelpers';
 import type { useEditorStore } from '@/state/editorStore';
 
+/** `x` and `y` are typed in photo pixels. */
 export interface VectorGeometryDraft {
   readonly kind: VectorHandleKind;
   readonly x: string;
@@ -68,7 +71,12 @@ export function exactGeometrySuccessor(before: Document, after: Document, layerI
     if (!next) return false;
     if (layer.id !== layerId) return exactGeometryFields(layer, next);
     targetCount += 1;
-    return sameExcept(layer, next, ['vector']) && exactGeometryFields(content, next.vector);
+    // A layer that grew for the edit holds the same points, counted from its new corner.
+    const grew = !exactGeometryFields(layerSourceSize(layer), layerSourceSize(next));
+    return grew
+      ? sameExcept(layer, next, ['vector', 'offset', 'size', 'sourceSize', 'quad', 'effects'])
+        && exactGeometryFields(vectorContentShifted(content, layerFrameShift(layer, next)), next.vector)
+      : sameExcept(layer, next, ['vector']) && exactGeometryFields(content, next.vector);
   });
   return matches && targetCount === 1;
 }
@@ -76,16 +84,21 @@ export function exactGeometrySuccessor(before: Document, after: Document, layerI
 export function prepareGeometryEdit(state: ReturnType<typeof useEditorStore.getState>, layer: Layer, ref: VectorAnchorRef, draft: VectorGeometryDraft):
   | { status: 'ready'; content: VectorContent }
   | { status: 'unchanged' | 'invalid' | 'preservation' } {
-  const x = parseGeometryCoordinate(draft.x);
-  const y = parseGeometryCoordinate(draft.y);
-  if (x === null || y === null) return { status: 'invalid' };
+  const spot = { x: parseGeometryCoordinate(draft.x), y: parseGeometryCoordinate(draft.y) };
+  if (spot.x === null || spot.y === null) return { status: 'invalid' };
   const document = state.document;
   if (!document) return { status: 'preservation' };
   const source = layer.vector;
   const anchor = source && anchorAt(source, ref);
   const point = draft.kind === 'anchor' ? anchor : anchor?.[draft.kind];
   if (!source || !anchor || !point) return { status: 'preservation' };
-  if (point.x === x && point.y === y) return { status: 'unchanged' };
+  const shown = trySourceToDocumentPoint(layer, point);
+  if (shown?.x === spot.x && shown.y === spot.y) return { status: 'unchanged' };
+  const landed = tryDocumentToSourcePoint(layer, { x: spot.x, y: spot.y });
+  if (!landed) return { status: 'preservation' };
+  // An axis that was left alone keeps its stored number, whatever the way there and back rounds.
+  const kept = (value: number, stored: number) => Math.abs(value - stored) < 1e-9 ? stored : value;
+  const x = kept(landed.x, point.x), y = kept(landed.y, point.y);
   const candidate = draft.kind === 'anchor'
     ? moveVectorAnchor(source, ref, { x, y })
     : moveVectorHandle(source, ref, draft.kind, { x, y }, !draft.aligned);
