@@ -901,6 +901,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/effect/effectHistoryCopy.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/library/libraryDbLazyReads.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/effect/untouchedEffect.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/effect/patternSize.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/model/AdjustmentArea.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerDuplicateRequest.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/lutEffect.ts' },
