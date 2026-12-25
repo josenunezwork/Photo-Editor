@@ -74,9 +74,21 @@ function bestShifts(cost: Float32Array, count: number, shifts: number): Int32Arr
   return out;
 }
 
+/** Cells the grid is carried on past the photo where the product runs off it, so that its line closes out there. */
+const BEYOND = 5;
+
+/** `seed` with its outermost cells repeated around it, and nothing beyond those. */
+function carriedOn(seed: Uint8Array, w: number, h: number): Uint8Array {
+  const W = w + BEYOND * 2, H = h + BEYOND * 2, out = new Uint8Array(W * H);
+  for (let y = 1; y < H - 1; y += 1) for (let x = 1; x < W - 1; x += 1) out[y * W + x] = seed[Math.max(0, Math.min(h - 1, y - BEYOND)) * w + Math.max(0, Math.min(w - 1, x - BEYOND))]!;
+  return out;
+}
+
 /** `seed` (0 or 255, on a grid of `w` by `h`) at `photo`'s size, 0 to 255, its outline on the photo's edges; `halfEdge` is lower where only faint ones are to be had. */
-export function fitSubjectOutline(seed: Uint8Array, w: number, h: number, { width, height, data }: Photo, halfEdge = HALF_EDGE): Uint8Array {
-  const field = Float32Array.from(seed, v => v / 255), sx = width / w, sy = height / h, cell = Math.max(sx, sy);
+export function fitSubjectOutline(seed: Uint8Array, gridWidth: number, gridHeight: number, { width, height, data }: Photo, halfEdge = HALF_EDGE): Uint8Array {
+  const sx = width / gridWidth, sy = height / gridHeight;
+  const runsOff = seed.some((v, i) => v > 0 && (i < gridWidth || i >= seed.length - gridWidth || i % gridWidth === 0 || i % gridWidth === gridWidth - 1)), beyond = runsOff ? BEYOND : 0;
+  const w = gridWidth + beyond * 2, h = gridHeight + beyond * 2, field = Float32Array.from(runsOff ? carriedOn(seed, gridWidth, gridHeight) : seed, v => v / 255), cell = Math.max(sx, sy);
   for (let round = 0; round < 2; round += 1) {
     const from = field.slice();
     for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
@@ -95,7 +107,7 @@ export function fitSubjectOutline(seed: Uint8Array, w: number, h: number, { widt
   };
   const crossings: number[][] = Array.from({ length: height * 4 }, () => []);
   for (const line of contours(field, w, h)) {
-    for (let k = 0; k < line.length; k += 2) { line[k] = (line[k]! + 0.5) * sx - 0.5; line[k + 1] = (line[k + 1]! + 0.5) * sy - 0.5; }
+    for (let k = 0; k < line.length; k += 2) { line[k] = (line[k]! - beyond + 0.5) * sx - 0.5; line[k + 1] = (line[k + 1]! - beyond + 0.5) * sy - 0.5; }
     const at = evenly(line, STEP), count = at.length / 2, normal = new Float64Array(count * 2), cost = new Float32Array(count * shifts), profile = new Float32Array((shifts + 4) * 3 * count);
     const wide = Math.max(2, Math.round(cell / STEP));
     for (let k = 0; k < count; k += 1) {

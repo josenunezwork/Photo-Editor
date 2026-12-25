@@ -1,5 +1,6 @@
 import { findSubjectAcrossSurfaces } from './subjectAcrossSurfaces';
 import { findSubjectByOutline, joinOutlined } from './subjectByOutline';
+import { completePerson } from './subjectPerson';
 import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
 import { fitSubjectOutline } from './subjectOutline';
 
@@ -12,6 +13,8 @@ export interface FoundSubject {
   readonly unsure: boolean;
   /** Found by contrast alone, the last resort, whose outline may run through the product. */
   readonly byContrast?: boolean;
+  /** A face was seen in it. It comes here only when the finder is not sure. */
+  readonly person?: boolean;
 }
 
 export interface SubjectFinishPorts {
@@ -46,15 +49,16 @@ function holdsTableLine(mask: Uint8Array, width: number, height: number): boolea
   return true;
 }
 
-/** Whether the product in `seed` holds a real piece that `mask` lacks, and nearly all that `mask` has; or, where `mask` holds a table's line, nearly all of the product is in it. */
-function betters(mask: Uint8Array, width: number, height: number, seed: Uint8Array, w: number, h: number, sure: boolean): boolean {
+/** 'better' when the product in `seed` holds a real piece that `mask` lacks, and nearly all that `mask` has, or `mask` holds a table's line beside it; 'doubt' when that is so but not plain enough to overrule a sure answer. */
+function compare(mask: Uint8Array, width: number, height: number, seed: Uint8Array, w: number, h: number, sure: boolean): 'better' | 'doubt' | null {
   let area = 0, missing = 0, extra = 0;
   for (let i = 0; i < w * h; i += 1) {
     const x = i % w, on = mask[Math.floor(((i - x) / w + 0.5) * height / h) * width + Math.floor((x + 0.5) * width / w)]! >= 128;
     if (seed[i]) { area += 1; if (!on) missing += 1; } else if (on) extra += 1;
   }
-  if (missing >= area * (sure ? SURE_ADDS : OUTLINE_ADDS) && extra <= area * (sure ? SURE_DROPS : OUTLINE_DROPS)) return true;
-  return missing <= area * LINE_LACKS && holdsTableLine(mask, width, height);
+  if (missing >= area * (sure ? SURE_ADDS : OUTLINE_ADDS) && extra <= area * (sure ? SURE_DROPS : OUTLINE_DROPS)) return 'better';
+  if (missing <= area * LINE_LACKS && holdsTableLine(mask, width, height)) return 'better';
+  return missing >= area * OUTLINE_ADDS && extra <= area * OUTLINE_DROPS ? 'doubt' : null;
 }
 
 /**
@@ -74,6 +78,19 @@ export async function finishFoundSubject(
     const outlined = fitSubjectOutline(seed, w, h, small, halfEdge);
     return small.width === width && small.height === height ? outlined : refine(outlined, { width: small.width, height: small.height });
   };
+  if (found?.person) {
+    const person = completePerson(found.alpha, width, height, small);
+    const anew = person && await atFullSize(person.seed, person.width, person.height);
+    if (person && anew?.length === width * height) {
+      // Hair and the rest of the edge stay as the finder drew them.
+      const alpha = found.alpha.slice();
+      for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+        const how = person.changed[Math.floor((y + 0.5) * person.height / height) * person.width + Math.floor((x + 0.5) * person.width / width)];
+        if (how) alpha[y * width + x] = how === 2 ? 255 : anew[y * width + x]!;
+      }
+      return { alpha, unsure: true };
+    }
+  }
   if (!found || found.byContrast) {
     const whole = findSubjectAcrossSurfaces(small);
     if (whole && (!found || whole.completes(found.alpha, width, height))) {
@@ -84,12 +101,14 @@ export async function finishFoundSubject(
   // White on white: neither colour nor contrast tells the product there, its faint sharp outline does. Always said to be worth a look.
   if (result === found) {
     const outline = findSubjectByOutline(small);
-    if (outline && (!found || betters(found.alpha, width, height, outline.seed, outline.width, outline.height, !found.unsure))) {
+    const than = outline && (found ? compare(found.alpha, width, height, outline.seed, outline.width, outline.height, !found.unsure) : 'better');
+    if (found && than === 'doubt') result = { ...found, unsure: true };
+    if (outline && than === 'better') {
       const alpha = await atFullSize(outline.seed, outline.width, outline.height, FAINT_EDGE);
       if (alpha?.length === width * height) result = { alpha: found?.byContrast === false && !holdsTableLine(found.alpha, width, height) ? joinOutlined(found.alpha, alpha, width, height) : alpha, unsure: true };
     }
   }
-  if (!result) return null;
+  if (!result || (found?.person && result === found)) return result;
   const { width: w, height: h } = small;
   let mask = result.alpha;
   if (w !== width || h !== height) {
