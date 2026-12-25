@@ -61,8 +61,8 @@ something is read wrongly, please open an issue in the project on GitHub.
 
 ## Is my picture easy to read?
 
-The **Contrast** line in the **Color** panel tells you whether text in the front color can be read on the back color, see
-[Color](color-management.md#the-color-panel). When you export for a website, write a description of the picture there; the
+**Contrast**, under **More** in the **Color** panel, tells you whether text in the front color can be read on the back color,
+see [Color](color-management.md#the-color-panel). When you export for a website, write a description of the picture there; the
 file itself carries none.
 
 ## If something does not work

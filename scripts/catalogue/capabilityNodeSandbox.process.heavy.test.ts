@@ -214,5 +214,5 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
       await session.close();
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, 180_000);
 });

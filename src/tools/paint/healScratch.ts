@@ -41,6 +41,12 @@ const WIDER = 3;
 const FURTHEST = 1.25;
 /** Levels by which something beside the line may differ from what lies outside the ring. Scratches reach 4, rails and spoons 22. */
 const MORE = 10;
+/**
+ * A thing that the line is part of ends at an edge: this share of its tone goes within this share of the ring's radius.
+ * The shade beside a fold is as deep, but it fades: at most half of it goes there.
+ */
+const AT_ONCE = 0.6;
+const EDGE_REACH = 0.16;
 /** Ground whose levels lie further apart than this is not calm, and more of it standing out than this is a pattern or an edge. */
 const CALM = 5;
 const MOST_SPECKS = 0.08;
@@ -262,14 +268,18 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
 
   /**
    * Whether what lies beside the line differs from what lies outside the ring all along the way: then the line is the
-   * shine on a rail or the seam of a strap, and the stroke was meant for the whole of it.
+   * shine on a rail or the seam of a strap, and the stroke was meant for the whole of it. A shade that fades out is a
+   * fold's, and the fold is the line.
    */
   function isPartOfMore(): boolean {
     // Still off the surroundings' tone as far as a line may reach.
     if (Math.max(off[left - 1 + wide]!, off[right + 1 + wide]!) > Math.max(tone, MORE)) return true;
-    for (let u = -half * 2; u <= half * 2; u += 1) {
-      if (u >= left - SOFT_EDGE * 2 && u <= right + SOFT_EDGE * 2) continue;
-      for (let c = 0; c < 3; c += 1) {
+    const step = Math.max(4, Math.round(half * EDGE_REACH));
+    const sides = [[-half * 2 - step, left - SOFT_EDGE * 2 - 1], [right + SOFT_EDGE * 2 + 1, half * 2 + step]] as const;
+    for (let c = 0; c < 3; c += 1) for (const [from, to] of sides) {
+      /** The tone of each column beside the line: 0 outside the ring, so what reaches past the ring ends there at once. */
+      const beside: number[] = [];
+      for (let u = from; u <= to; u += 1) {
         const values: number[] = [];
         for (let row = first; row <= last; row += 1) {
           const t = at[row]! + u;
@@ -281,8 +291,10 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
           const beyond = value > Math.max(a, b) ? value - Math.max(a, b) : value < Math.min(a, b) ? value - Math.min(a, b) : 0;
           if (!Number.isNaN(value) && !Number.isNaN(a + b)) values.push(beyond);
         }
-        if (values.length > (last - first) * 0.5 && Math.abs(middleOf(values)) > MORE) return true;
+        beside.push(values.length > (last - first) * 0.5 ? middleOf(values) : 0);
       }
+      const most = Math.max(0, ...beside.map(Math.abs));
+      if (most > MORE && beside.some((value, index) => Math.abs(value - (beside[index + step] ?? value)) > most * AT_ONCE)) return true;
     }
     return false;
   }

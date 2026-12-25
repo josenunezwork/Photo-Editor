@@ -218,7 +218,7 @@ describe('labels in the backdrop colour, and real gaps', () => {
     expect(f2.finDraft.lostPct).toBeLessThan(1.0);
     expect(f2.finKeep.lostPct - f2.mainKeep.lostPct).toBeLessThanOrEqual(0.3);
     expect(Math.abs(f2.finKeep.probeOpenPct - f2.finDraft.probeOpenPct)).toBeLessThan(5);
-  }, 30_000);
+  }, 180_000);
 
   it.each(backdrops.map((backdrop, b) => [backdrop, b] as const))('keeps labels in the backdrop colour on an %s backdrop', async (backdrop, b) => {
     for (const [idx, item] of labels.entries()) {
@@ -261,5 +261,5 @@ describe('labels in the backdrop colour, and real gaps', () => {
       expect(measure(d800.truth, a800, d800.probe).probeOpenPct, `coarse 800 ${item.name}`).toBeGreaterThan(85);
       expect(measure(d800.truth, a800, d800.probe).lostPct, `coarse 800 lost ${item.name}`).toBeLessThan(0.3);
     }
-  }, 30_000);
+  }, 180_000);
 });

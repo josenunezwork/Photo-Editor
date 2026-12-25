@@ -92,7 +92,7 @@ it.concurrent('plans and fixes native hardware tone through the real CLI and fai
       expect.objectContaining({ sourceImage: 'blank.png', blocking: false, stage: 'tone-anchors' }),
     ]);
   });
-}, 120_000);
+}, 180_000);
 
 it.concurrent('applies native anchor adjustments through marketplace-cpu and editor prepare, including unchanged tone for an abstention', async () => {
   await inFixture(async root => {

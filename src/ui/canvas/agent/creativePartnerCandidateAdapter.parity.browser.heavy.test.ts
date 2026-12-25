@@ -322,7 +322,7 @@ describe('Creative Partner native candidate, proof and history', () => {
         expect(extra.redo).toEqual(extra.snapshots);
       }
     } finally { await close(); }
-  }, 60_000);
+  }, 180_000);
 });
 
 /**

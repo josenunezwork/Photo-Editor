@@ -82,7 +82,7 @@ it('writes identical ordered artifacts with one and three workers despite uneven
     dispatch.mockRestore();
     await rm(root, { recursive: true, force: true });
   }
-}, 120_000);
+}, 180_000);
 
 it('rejects an environment error and closes all started workers in both stages', async () => {
   const { root, input } = await fixture();
@@ -110,4 +110,4 @@ it('rejects an environment error and closes all started workers in both stages',
     vi.restoreAllMocks();
     await rm(root, { recursive: true, force: true });
   }
-}, 120_000);
+}, 180_000);

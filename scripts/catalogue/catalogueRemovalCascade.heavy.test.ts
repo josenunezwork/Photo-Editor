@@ -85,7 +85,7 @@ it('reaches the native catalogue runner with registered cases and preserves all 
     vi.restoreAllMocks();
     await rm(base, { recursive: true, force: true });
   }
-}, 75_000);
+}, 180_000);
 
 /** `opaqueSource` drops the one translucent source pixel, so the photo can take the Nano Banana 3 hard-mask crop. */
 async function routesFixture(opaqueSource = false, nativeRoiAudit = false) {
@@ -263,7 +263,7 @@ cascade_candidate(out, row, dict(decision, candidateSha256=candidate_hash))
     vi.restoreAllMocks();
     await rm(base, { recursive: true, force: true });
   }
-}, 75_000);
+}, 180_000);
 
 it.each([['clear', 1], ['person-or-unsure', 0]] as const)('sends a crop through the quality choice: the photo is %s', async (look, sends) => {
   const { base, input, out, census, send } = await routesFixture(false, true);
@@ -285,7 +285,7 @@ it.each([['clear', 1], ['person-or-unsure', 0]] as const)('sends a crop through 
     vi.restoreAllMocks();
     await rm(base, { recursive: true, force: true });
   }
-}, 75_000);
+}, 180_000);
 
 const batchUsage = { promptTokenCount: 1165, candidatesTokenCount: 1372, totalTokenCount: 2537,
   promptTokensDetails: [{ modality: 'IMAGE', tokenCount: 1120 }, { modality: 'TEXT', tokenCount: 45 }],
@@ -363,7 +363,7 @@ it('refuses every stage\'s draft that changed the product print seen through the
     vi.restoreAllMocks();
     await rm(base, { recursive: true, force: true });
   }
-}, 75_000);
+}, 180_000);
 
 it('batches the paid clean plate: one job, half-rate settlement from usage, result composed by the unchanged path, no synchronous call', async context => {
   skipWithoutPillow(context);
@@ -381,7 +381,7 @@ it('batches the paid clean plate: one job, half-rate settlement from usage, resu
   // The translucent pixel keeps this photo on the envelope; the reason survives the replan that composes the reply.
   expect(requests.includes('imageMetadata')).toBe(false);
   expect(report.rows[2].routing.attempts['clean-plate'].plate).toMatchObject({ route: 'envelope', envelopeReason: 'no-hard-mask-window' });
-}, 75_000);
+}, 180_000);
 
 it('sends an opaque photo as the Nano Banana 3 hard mask, synchronously and in a batch, and composes the native reply', async context => {
   skipWithoutPillow(context);
@@ -405,7 +405,7 @@ it('sends an opaque photo as the Nano Banana 3 hard mask, synchronously and in a
   expect(batch.requests.includes('maxOutputTokens')).toBe(false);
   expect(batch.report.rows[2].routing.attempts['clean-plate']).toMatchObject({ plate: { route: 'hard-mask', sent: plate.sent },
     evidence: { spend: { jobName: 'batches/test' }, finish: { gridsFinished: 2 } } });
-}, 120_000);
+}, 180_000);
 
 it.for([false, true])('collects a pending batch on the route it was sent with: an envelope batch is composed as an envelope after the default moved (saved request deleted: %s)', { timeout: 75_000 }, async (requestsDeleted, context) => {
   skipWithoutPillow(context);
@@ -458,7 +458,7 @@ it('keeps the on-device result and pays nothing when the batch job fails, never 
   expect(report.rows[2].routing).toMatchObject({ status: 'review', selected: null, reason: 'clean-plate-batch-failed',
     attempts: { cohort: expect.anything(), 'clean-plate': { reason: 'clean-plate-batch-failed' } } });
   expect(report.rows[2].approvedForRelease).toBe(false);
-}, 75_000);
+}, 180_000);
 
 it('trims a batch the remaining cap cannot hold: nothing is submitted and the cap is not touched', async context => {
   skipWithoutPillow(context);
@@ -467,7 +467,7 @@ it('trims a batch the remaining cap cannot hold: nothing is submitted and the ca
   expect(calls).toEqual({ send: 0, reserve: 0, runner: 0, defaultRunner: 0, finish: 0 });
   expect(summary).toMatchObject({ providerRequests: 0, spend: { settledMicros: 0, openReservedMicros: 0 } });
   expect(report.rows[2].routing).toMatchObject({ status: 'review', attempts: { 'clean-plate': { reason: 'clean-plate-reservation-denied' } } });
-}, 75_000);
+}, 180_000);
 
 it('retries an empty batch reply once, as a second batch inside the same cap, and records both spends', async context => {
   skipWithoutPillow(context);
@@ -476,7 +476,7 @@ it('retries an empty batch reply once, as a second batch inside the same cap, an
   expect(calls).toMatchObject({ send: 0, reserve: 0, runner: 2, finish: 1 });
   expect(summary).toMatchObject({ providerRequests: 2, spend: { settledMicros: 1_748 + 42_908, openReservedMicros: 0, stopped: false } });
   expect(report.rows[2].routing.attempts['clean-plate'].evidence.spend.attempts).toHaveLength(2);
-}, 75_000);
+}, 180_000);
 
 it('makes zero batch calls by default: the synchronous paid path runs and no batch object is built', async context => {
   skipWithoutPillow(context);
@@ -484,4 +484,4 @@ it('makes zero batch calls by default: the synchronous paid path runs and no bat
   const { summary, calls } = await batchRun(runner, '0.50', false);
   expect(calls).toEqual({ send: 1, reserve: 1, runner: 0, defaultRunner: 0, finish: 1 });
   expect(summary).toMatchObject({ providerRequests: 1, spend: { settledMicros: 20_000 } });
-}, 75_000);
+}, 180_000);

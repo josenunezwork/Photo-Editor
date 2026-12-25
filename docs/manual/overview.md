@@ -30,12 +30,14 @@ there.
 | Where | What you find there |
 | --- | --- |
 | Top row | The menus. A small picture of your photo: click it to export, or drag it out to a folder or an email. **Ask**. The **Essentials** and **Pro** switch. **Search commands** |
-| Second row | The settings of the tool in your hand. The ones used less wait behind **⋯** |
+| Second row | The settings of the tool in your hand. The ones used less wait behind **More** |
 | Left edge | The tools, and below them the two colors you paint with |
 | Tabs above the photo | One for each open photo, up to 24. A dot means it has changes you have not saved. **Projects**, at their left, goes to your library |
 | Bottom right of the photo | A bell with the last messages, a small map of the photo, zoom, **Fit**, **100%**, before and after, and guides |
 | Right edge | The panels: **Layers**, **Adjust**, **History** and **Color**, and more in Pro. Drag the line beside them to make them wider |
 | Bottom row | Left: whether the photo is saved. Middle: what the tool does next; the **?** beside it shows everything else it can do. Right: the size of the photo and the zoom |
+
+**Buttons without words.** Rest the pointer on one to read its name and its key. This manual calls buttons by those names.
 
 **Tools that share a button.** A small corner on a tool means others are behind it. Hold the button, or right-click it,
 to see them with their keys.

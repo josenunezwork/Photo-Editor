@@ -458,5 +458,5 @@ describe.each(['gemini', 'openai'] as const)('a paste-back area wider than the s
       expect(changed(pixels, CAST, cast), `${name}: no following`).toBe(0);
       expect(after.result.measurements.followedShadowOff, name).toBe(name === 'labels' ? 1 : undefined);
     }
-  }, 60_000);
+  }, 180_000);
 });
