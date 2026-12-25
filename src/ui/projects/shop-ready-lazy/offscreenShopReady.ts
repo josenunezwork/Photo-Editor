@@ -12,6 +12,7 @@ import { bumpRevision, remapImportedDocumentIds, type Document } from '@/model/D
 import type { Selection } from '@/model/Selection';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { cutoutDoubt } from '@/tools/paint/cutoutMend';
+import { opensAsLayers } from '@/ui/canvas/hooks/documentOpenSteps';
 import { capturePhotoAtSave, type PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
 import { judgeShopReady, shopReadyPhoto } from '@/ui/canvas/shop-ready-lazy/measureShopReady';
 import { lookAgain, type FoundCutout } from '@/ui/canvas/shop-ready-lazy/secondLook';
@@ -125,6 +126,7 @@ export function createOffscreenShopReady() {
       const read = await readLinkedFile(ref.source, { prompt: true, stillWanted: () => !signal.aborted });
       signal.throwIfAborted();
       if (!read.ok) throw new HeldBack(COPY.reasons.file);
+      if (await opensAsLayers(read.file, maxTextureSize)) throw new HeldBack(ref.layerCount > 1 ? COPY.reasons.layers : COPY.reasons.layered);
       const fileDigest = await sha256Blob(read.file);
       const { document: opened } = await decodeToDocument(read.file, renderer.resources, (id, image) => renderer.uploadImageToLayer(id, image),
         { maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true });

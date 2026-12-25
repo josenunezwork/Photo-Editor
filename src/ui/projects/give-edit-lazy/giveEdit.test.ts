@@ -18,6 +18,9 @@ vi.mock('./offscreenGiveEdit', () => ({ opensOffscreen: () => true, createOffscr
 vi.mock('@/lib/library/linkedSource', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/library/linkedSource')>(),
   readLinkedFile: async () => ({ ok: true, file: new File([linkedBytes], 'c.jpg') }) }));
 
+vi.mock('@/lib/image/tiffLayers', () => ({
+  readTiffPhotoshopLayersFromFile: async () => ({ parsed: { document: makeSingleLayerDocument(), layerAssets: {}, maskAssets: {} } }) }));
+
 // The real Library and the real save; only the canvas a photo is drawn on and the folder on disk are stood in for.
 const editor = useEditorStore.getState(), library = useLibraryStore.getState(), tabs = useDocumentTabsStore.getState();
 const thumbnail = 'data:image/png;base64,YQ==';
@@ -113,6 +116,14 @@ it('takes a photo linked to a file back to it, and Redo gives the edit again whi
   linkedBytes = 'another picture';
   expect(await again!.kept!.redo()).toBeNull();
   expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'folder']);
+});
+
+it('leaves a linked file with layers as it is, which read like a photo would lose them', async () => {
+  linkedBytes = 'II*\0';
+  const row = (await loadProjectStrict('p'))!;
+  await saveProject({ ...row, documents: [photo('a'), photo('b'), photo('c', { kind: 'folder', grantId: 'f'.repeat(32), path: 'c.tif' })] });
+  expect((await give(['b', 'c'])).refused).toEqual([{ title: 'c.jpg', reason: COPY.layered }]);
+  expect(await heads()).toEqual(['tiles-a', 'given-1', 'folder']);
 });
 
 it('leaves a photo alone in Undo that was saved again since', async () => {
