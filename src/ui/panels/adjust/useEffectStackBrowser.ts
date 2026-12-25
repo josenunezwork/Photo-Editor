@@ -59,15 +59,19 @@ export function useEffectStackBrowser(context: BrowserContext) {
   queryRef.current = query;
   const [activeResultId, setActiveResultId] = useState<string | null>(null);
   const [message, setMessageState] = useState('');
+  /** A finished or canceled drag: the list already shows it, so it is only read out. */
+  const [outcome, setOutcome] = useState('');
   const dragCompletionRef = useRef<DragCompletion | null>(null);
   const setMessage = useCallback((value: string) => {
     dragCompletionRef.current = null;
-    setMessageState(value);
+    const routine = value === ADJUSTMENT_LIST_COPY.dragCanceled;
+    setMessageState(routine ? '' : value);
+    setOutcome(routine ? value : '');
   }, []);
   const retireDragCompletion = useCallback(() => {
     if (!dragCompletionRef.current) return;
     dragCompletionRef.current = null;
-    setMessageState('');
+    setOutcome('');
   }, []);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const focusEpoch = useRef(0);
@@ -362,7 +366,8 @@ export function useEffectStackBrowser(context: BrowserContext) {
           document: new WeakRef(after.document), command: new WeakRef(command),
           layerId: owner.layerId, replacementEpoch: after.documentReplacementEpoch,
         };
-        setMessageState(effectDragCompletedText(label, target.index + 1, expected.length));
+        setMessageState('');
+        setOutcome(effectDragCompletedText(label, target.index + 1, expected.length));
       } else {
         undo.retire();
         setMessage(!dispatched ? ADJUSTMENT_LIST_COPY.dragUnavailable
@@ -568,5 +573,5 @@ export function useEffectStackBrowser(context: BrowserContext) {
     }
   };
 
-  return { browsing: activeResultId !== null || filtering, activeResultId: activeResult?.node.id ?? null, activeAnnouncement: activeResult ? effectStackResultText(activeResult.label, activeResult.index + 1, context.layer?.effects.length ?? 0) : '', admit, applyReviewedRamp, applyReviewedColor, backToStack, changeQuery, filtering, message, mutate, onSearchKeyDown, query, reorder, reportDrag: setMessage, rows, searchRef, select, undo, undoEffect };
+  return { browsing: activeResultId !== null || filtering, activeResultId: activeResult?.node.id ?? null, activeAnnouncement: activeResult ? effectStackResultText(activeResult.label, activeResult.index + 1, context.layer?.effects.length ?? 0) : '', admit, applyReviewedRamp, applyReviewedColor, backToStack, changeQuery, filtering, message, outcome, mutate, onSearchKeyDown, query, reorder, reportDrag: setMessage, rows, searchRef, select, undo, undoEffect };
 }

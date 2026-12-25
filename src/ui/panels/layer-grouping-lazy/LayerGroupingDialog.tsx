@@ -7,7 +7,7 @@ import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIA
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
-import type { GroupingPhase } from '@/ui/panels/useLayerGroupingWorkflow';
+import type { LayerReviewPhase } from '@/ui/panels/useLayerReview';
 import { LAYER_GROUPING_REVIEW_COPY as COPY } from './layerGroupingReviewCopy';
 import type { GroupingReview } from './layerGroupingReviewModel';
 
@@ -15,9 +15,9 @@ export { buildGroupingReview, groupingSuccessorMatches } from './layerGroupingRe
 
 export interface LayerGroupingDialogProps {
   readonly review: GroupingReview;
-  readonly reviewToken: object;
+  readonly reviewToken: number;
   readonly documentName: string;
-  readonly phase: GroupingPhase;
+  readonly phase: LayerReviewPhase;
   readonly message: string;
   readonly bindContent: (node: HTMLElement | null) => void;
   readonly onPresent: () => boolean;

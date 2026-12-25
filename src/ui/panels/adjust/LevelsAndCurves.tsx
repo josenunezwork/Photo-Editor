@@ -623,6 +623,14 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   const input = useCurveInput(nodeId);
   const [picking, setPicking] = useState(false);
   const pickerAvailable = Boolean(input.sample && input.layer);
+  const pickTone = useRef<SVGCircleElement | null>(null);
+  // Written straight to the mark: it follows the pointer over the photo, and drawing the whole editor for that would lag.
+  const showPickTone = (at: { x: number; y: number } | null) => {
+    const mark = pickTone.current;
+    if (!mark) return;
+    mark.setAttribute('display', at ? 'inline' : 'none');
+    if (at) { mark.setAttribute('cx', String(at.x * width)); mark.setAttribute('cy', String((1 - at.y) * height)); }
+  };
   const pickerUnavailableLabel = `${CURVE_EDIT_COPY.picker} · ${CURVE_EDIT_COPY.pickerUnavailable}`;
   const pickerButton = useRef<HTMLButtonElement | null>(null);
   const editing = useCurvePointEditing(curves, createGesture);
@@ -830,6 +838,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         </g>
         {selectedPoint ? <path d={`M${selectedPoint.x * width} ${(1 - selectedPoint.y) * height}V${height}M${selectedPoint.x * width} ${(1 - selectedPoint.y) * height}H0`}
           className="tone-line" data-curve-guides="true" fill="none" pointerEvents="none" stroke="var(--graph-guide)" strokeDasharray="2 3" /> : null}
+        {picking ? <circle className="pointer-events-none" data-curve-pick-tone="true" display="none" fill="none" r="6" ref={pickTone} stroke={graphStroke} strokeWidth="2" /> : null}
         {drawnPoints.map((point, index) => {
           // normalizedPoints always assigns an id; retain a defensive fallback
           // for older in-memory drafts while rendering.
@@ -883,7 +892,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
       </div>
       {picking && input.sample && input.layer ? <CurvePhotoPicker curves={curves} editing={editing}
         layer={input.layer} sample={input.sample} linear={input.layer.effects.find(node => node.id === nodeId)?.params.space === 'linear'}
-        onClose={() => { setPicking(false); pickerButton.current?.focus(); }} /> : null}
+        onTone={showPickTone} onClose={() => { setPicking(false); pickerButton.current?.focus(); }} /> : null}
       {/* One row whether or not a point is picked, so picking one moves nothing. */}
       <div className="flex h-7 items-center gap-1 [@media(pointer:coarse)]:h-11">
         {selectedPoint ? <>

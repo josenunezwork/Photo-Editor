@@ -752,6 +752,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.select.sam2': { tier: 'manual-only', rationale: 'A person pairs a local Mac service, supplies prompts, reviews an exact candidate, and explicitly accepts an ordinary selection.' },
   'editor.select.subject': { tier: 'reviewed-local', rationale: 'A person reviews and explicitly accepts an exact on-device candidate, and CR7 can then scope one reviewed non-destructive adjustment to it; providers never receive or choose spatial mask coverage.' },
   'editor.select.toggle-quick-mask': { tier: 'reviewed-local', rationale: "A human canvas paint-routing mode; the harness performs no paint gestures, so the toggle only changes what a person's brush does." },
+  'editor.tool-options.arrow': { tier: 'reviewed-local', rationale: 'Arms the Line tool with an arrowhead; the person draws the arrow, and the harness has no tool-options verb.' },
   'editor.tool-options.crop.square': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },
   'editor.tool-options.crop.4-3': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },
   'editor.tool-options.crop.4-5': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },

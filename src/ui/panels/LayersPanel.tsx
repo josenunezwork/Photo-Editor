@@ -115,7 +115,7 @@ import { FirstLayerInvite, NewAdjustmentLayerButton } from './LayerAdjustmentMen
 import { LayerRowActions, LayerRowMask, ROW_ACTION_PX, ROW_TILE_CLASS, ROW_TILE_TARGET_CLASS, type LayerRowHandlers } from './LayerRowParts';
 import { LayerContextMenuLabel, layerMenuGlyphsFor, loadLayerMenuGlyphs, type LayerMenuGlyph } from './LayerContextMenuLabel';
 import { LayerInfoMark } from './LayerInfoMark';
-import { LayerWorkflowFallback, PanelButton } from './LayerPanelParts';
+import { LayerReviewFallback, LayerWorkflowFallback, PanelButton } from './LayerPanelParts';
 import { LAYER_TOOL_REFUSABLE_CLASS, LayerToolButton, LayerToolDivider, LayerToolsMenu } from './LayerToolButtons';
 import { layerFindHiddenHeight, layerToolsHeight } from './layerPanelHeights';
 import { LayerOpacityControl } from './LayerOpacityControl';
@@ -3040,87 +3040,37 @@ export function LayersPanel() {
               { disabled: !document, disabledReason: layerStackCopyMeta.tooltip, icon: Copy, label: 'Copy Summary', onSelect: () => { void copyLayerStackSummary(); } },
             ]} />
           </div>
-          {photographicMergeWorkflow.presentation && !PhotographicMergeWorkspace ? (
-            <LayerWorkflowFallback
-              bindContent={photographicMergeWorkflow.bindContent}
-              closeLabel={LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.close}
-              loadFailed={photographicMergeWorkflow.presentation.loadFailed}
-              message={photographicMergeWorkflow.presentation.loadFailed
-                ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.loadFailed
-                : photographicMergeWorkflow.presentation.message || LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.loading}
-              onClose={photographicMergeWorkflow.close}
-            />
-          ) : null}
+          <LayerReviewFallback copy={LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY} review={photographicMergeWorkflow} />
           {PhotographicMergeWorkspace && photographicMergeWorkflow.presentation?.review ? (
             <PhotographicMergeWorkspace bindContent={photographicMergeWorkflow.bindContent} documentName={photographicMergeWorkflow.presentation.documentName}
-              key={photographicMergeWorkflow.presentation.id}
+              key={photographicMergeWorkflow.presentation.token}
               message={photographicMergeWorkflow.presentation.message} onApply={photographicMergeWorkflow.apply} onClose={photographicMergeWorkflow.close}
               onPresent={photographicMergeWorkflow.onPresent} onRefresh={photographicMergeWorkflow.refresh}
               phase={photographicMergeWorkflow.presentation.phase} review={photographicMergeWorkflow.presentation.review} />
           ) : null}
-          {namingWorkflow.presentation && !NamingWorkspace ? (
-            <LayerWorkflowFallback
-              bindContent={namingWorkflow.bindContent}
-              closeLabel={LAYER_NAMING_WORKFLOW_COPY.close}
-              loadFailed={namingWorkflow.presentation.loadFailed}
-              message={namingWorkflow.presentation.loadFailed
-                ? LAYER_NAMING_WORKFLOW_COPY.loadFailed
-                : namingWorkflow.presentation.message || LAYER_NAMING_WORKFLOW_COPY.loading}
-              onClose={namingWorkflow.close}
-            />
-          ) : null}
+          <LayerReviewFallback copy={LAYER_NAMING_WORKFLOW_COPY} review={namingWorkflow} />
           {NamingWorkspace && namingWorkflow.presentation?.review ? (
             <NamingWorkspace bindContent={namingWorkflow.bindContent} documentName={namingWorkflow.presentation.documentName}
               message={namingWorkflow.presentation.message} onApply={namingWorkflow.apply} onClose={namingWorkflow.close}
               onPresent={namingWorkflow.onPresent} phase={namingWorkflow.presentation.phase} review={namingWorkflow.presentation.review} />
           ) : null}
-          {alignmentWorkflow.presentation && !AlignmentWorkspace ? (
-            <LayerWorkflowFallback
-              bindContent={alignmentWorkflow.bindContent}
-              closeLabel={LAYER_ALIGNMENT_WORKFLOW_COPY.close}
-              loadFailed={alignmentWorkflow.presentation.loadFailed}
-              message={alignmentWorkflow.presentation.loadFailed
-                ? LAYER_ALIGNMENT_WORKFLOW_COPY.loadFailed
-                : alignmentWorkflow.presentation.message || LAYER_ALIGNMENT_WORKFLOW_COPY.loading}
-              onClose={alignmentWorkflow.close}
-            />
-          ) : null}
+          <LayerReviewFallback copy={LAYER_ALIGNMENT_WORKFLOW_COPY} review={alignmentWorkflow} />
           {AlignmentWorkspace && alignmentWorkflow.presentation?.review ? (
             <AlignmentWorkspace bindContent={alignmentWorkflow.bindContent} documentName={alignmentWorkflow.presentation.documentName}
               message={alignmentWorkflow.presentation.message} onApply={alignmentWorkflow.apply} onClose={alignmentWorkflow.close}
               onPresent={alignmentWorkflow.onPresent} phase={alignmentWorkflow.presentation.phase} review={alignmentWorkflow.presentation.review} />
           ) : null}
-          {styleSelectionWorkflow.presentation && !StyleSelectionWorkspace ? (
-            <LayerWorkflowFallback
-              bindContent={styleSelectionWorkflow.bindContent}
-              closeLabel={LAYER_STYLE_SELECTION_WORKFLOW_COPY.close}
-              loadFailed={styleSelectionWorkflow.presentation.loadFailed}
-              message={styleSelectionWorkflow.presentation.loadFailed
-                ? LAYER_STYLE_SELECTION_WORKFLOW_COPY.loadFailed
-                : styleSelectionWorkflow.presentation.message || LAYER_STYLE_SELECTION_WORKFLOW_COPY.loading}
-              onClose={styleSelectionWorkflow.close}
-            />
-          ) : null}
+          <LayerReviewFallback copy={LAYER_STYLE_SELECTION_WORKFLOW_COPY} review={styleSelectionWorkflow} />
           {StyleSelectionWorkspace && styleSelectionWorkflow.presentation?.review ? (
             <StyleSelectionWorkspace bindContent={styleSelectionWorkflow.bindContent} documentName={styleSelectionWorkflow.presentation.documentName}
               message={styleSelectionWorkflow.presentation.message} onApply={styleSelectionWorkflow.apply} onChoose={styleSelectionWorkflow.choose}
               onClose={styleSelectionWorkflow.close} onPresent={styleSelectionWorkflow.onPresent}
               phase={styleSelectionWorkflow.presentation.phase} review={styleSelectionWorkflow.presentation.review} />
           ) : null}
-          {clippingWorkflow.presentation && !ClippingWorkspace ? (
-            <LayerWorkflowFallback
-              bindContent={clippingWorkflow.bindContent}
-              closeLabel={LAYER_CLIPPING_WORKFLOW_COPY.close}
-              loadFailed={clippingWorkflow.presentation.loadFailed}
-              message={clippingWorkflow.presentation.loadFailed
-                ? LAYER_CLIPPING_WORKFLOW_COPY.loadFailed
-                : clippingWorkflow.presentation.message || LAYER_CLIPPING_WORKFLOW_COPY.loading}
-              onClose={clippingWorkflow.close}
-            />
-          ) : null}
+          <LayerReviewFallback copy={LAYER_CLIPPING_WORKFLOW_COPY} review={clippingWorkflow} />
           {ClippingWorkspace && clippingWorkflow.presentation?.review ? (
-            <ClippingWorkspace bindContent={clippingWorkflow.bindContent} documentName={clippingWorkflow.presentation.documentName}
-              documentNameShortened={clippingWorkflow.presentation.documentNameShortened}
+            <ClippingWorkspace bindContent={clippingWorkflow.bindContent} documentName={clippingWorkflow.documentName}
+              documentNameShortened={clippingWorkflow.documentNameShortened}
               message={clippingWorkflow.presentation.message} onApply={clippingWorkflow.apply} onChoose={clippingWorkflow.choose}
               onClose={clippingWorkflow.close} onPresent={clippingWorkflow.onPresent} onRefresh={clippingWorkflow.refresh}
               phase={clippingWorkflow.presentation.phase} review={clippingWorkflow.presentation.review} />
@@ -3194,17 +3144,7 @@ export function LayersPanel() {
           </span>
         </div>
       </div>
-      {groupingWorkflow.presentation && !GroupingDialog ? (
-        <LayerWorkflowFallback
-          bindContent={groupingWorkflow.bindContent}
-          closeLabel={LAYER_GROUPING_WORKFLOW_COPY.close}
-          loadFailed={groupingWorkflow.presentation.loadFailed}
-          message={groupingWorkflow.presentation.loadFailed
-            ? LAYER_GROUPING_WORKFLOW_COPY.loadFailed
-            : groupingWorkflow.presentation.message || LAYER_GROUPING_WORKFLOW_COPY.loading}
-          onClose={groupingWorkflow.close}
-        />
-      ) : null}
+      <LayerReviewFallback copy={LAYER_GROUPING_WORKFLOW_COPY} review={groupingWorkflow} />
       {GroupingDialog && groupingWorkflow.presentation?.review ? (
         <GroupingDialog bindContent={groupingWorkflow.bindContent} documentName={groupingWorkflow.presentation.documentName}
           message={groupingWorkflow.presentation.message} onApply={groupingWorkflow.apply} onClose={groupingWorkflow.close}

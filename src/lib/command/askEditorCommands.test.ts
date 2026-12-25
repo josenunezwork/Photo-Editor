@@ -249,3 +249,18 @@ it.each([['add my logo in the corner', 'editor.file.place-as-layer'], ['put our 
   ['export for a marketplace', 'editor.file.export-as'], ['save it for Etsy', 'editor.file.export-as']])('names the one command that does “%s”', (words, id) => {
   expect(askEditorCommands(commands, words).map(command => command.id)).toEqual([id]);
 });
+
+describe('an arrow on the photo', () => {
+  const arrow: PaletteCommand = { id: 'tool-options:arrow', title: 'Draw Arrow', group: 'Tool Options',
+    keywords: 'arrow add arrow pointer arrowhead line callout point at shape', enabled: true, run: () => {} };
+  const offered = (words: string) => askEditorCommands([...commands, arrow], words).map(command => command.id);
+
+  it.each(['draw an arrow to the handle', 'add an arrow', 'Please draw an arrow to the handle', 'put a red arrow pointing at the lid',
+    'draw a big red arrow to the handle and the lid', 'can you point an arrow at the lock?', 'draw arrow'])('offers the editor’s own arrow for “%s”', words => {
+    expect(offered(words)).toEqual([arrow.id]);
+  });
+
+  it.each(['remove the arrow', 'make the arrow bigger', 'draw an arrow to the handle and brighten the photo'])('does not offer it for “%s”', words => {
+    expect(offered(words)).not.toContain(arrow.id);
+  });
+});

@@ -34,6 +34,8 @@ export const ADJUSTMENT_LIST_COPY = {
   strengthHelp: 'Restore strength to 100% and keep settings and LUT references',
   fullResetHelp: 'Restore settings and strength to defaults; this also clears any LUT reference',
   disabledHelp: 'Changes are kept while this adjustment is hidden. Show it to see the result.',
+  /** Beside the title of a hidden adjustment. */
+  hiddenNow: 'Hidden',
   selectedTargetUnavailable: 'Select an adjustment on this layer first.',
   selectedOperationUnavailable: 'This adjustment is not available in this version. You can hide it, but not show it.',
   selectedToggleUnconfirmed: 'Could not confirm the change. Check the adjustments before trying again.',
