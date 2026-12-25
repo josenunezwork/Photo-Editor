@@ -49,8 +49,8 @@ import {
 import {
   decodeRecoveryPixelResourceAsync,
   encodeRecoveryPixelResourceAsync,
-  getRecoveryResourcePoolSize,
 } from '@/lib/platform/recoveryResourceClient';
+import { getRecoveryResourcePoolSize } from '@/lib/platform/recoveryResourcePoolSize';
 import {
   DEFAULT_TILE_SIZE,
   IndexedDbTileStore,
