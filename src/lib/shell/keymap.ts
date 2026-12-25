@@ -35,6 +35,7 @@ import {
   documentHistoryShortcut,
   editorKeymapAllowedInHub,
   historyChordSurvivesPopover,
+  isCommandPaletteChord,
   isCommandPaletteShortcut,
   isDocumentNavigationBoundary,
   isGridNavigationBoundary,
@@ -43,6 +44,7 @@ import {
   isStandardEditableTarget,
   shouldIgnoreGlobalEditorKeymapEvent,
 } from './shortcutBoundaries';
+import { leaveMenuForSearch } from './searchFromMenu';
 
 // The global editor keymap: one window listener and its ordered dispatch, plus the tool, layer
 // and brush key helpers it calls. The strings it publishes live in `shortcutLabels.ts`, a
@@ -160,7 +162,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         actions?.showToast?.(HUB_KEEP_WAIT, 'info');
         return true;
       };
-      if (isCommandPaletteShortcut(event)) {
+      if (isCommandPaletteShortcut(event) || (isCommandPaletteChord(event) && leaveMenuForSearch(event))) {
         if (refusedDuringKeep()) return;
         dialogs.toggleCommandPalette();
         event.preventDefault();
