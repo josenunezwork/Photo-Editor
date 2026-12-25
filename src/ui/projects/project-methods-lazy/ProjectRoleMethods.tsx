@@ -821,7 +821,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       {trial ? <div className="grid w-fit max-w-full gap-1 text-[12px]" data-run-trial="">
         {inspectButton(trial.photoId, [trial.photoId], loadRecipe, <span className="grid grid-cols-2 gap-2">{([['before', trialThumbs?.before], ['after', trialThumbs?.after]] as const).map(([side, src]) =>
           <span className="grid gap-1" key={side}>
-            <span className="grid h-72 w-72 max-w-full place-items-center overflow-hidden rounded bg-control-fill">{src
+            <span className="h-72 w-72 max-w-full overflow-hidden rounded bg-control-fill">{src
               ? <img alt={side === 'before' ? COPY.rowBefore(title(trial.photoId)) : COPY.rowAfter(title(trial.photoId))} className="h-full w-full object-contain" src={src} />
               : null}</span>
             <span aria-hidden="true" className="text-secondary">{COPY[side]}</span>

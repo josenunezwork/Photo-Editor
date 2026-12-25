@@ -10,7 +10,7 @@ import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { commandWroteMask, maskOriginOf } from '@/state/maskOrigins';
-import { readHistoryRecipeMintTransitionV1 } from './historyRecipeMintWitness';
+import { historyRecordedWitnessV1, readHistoryRecipeMintTransitionV1, readHistoryRecordedPayloadV1 } from './historyRecipeMintWitness';
 
 export type LookAreaLayerRule = 'harmless' | 'must-be-default' | 'checked';
 
@@ -136,8 +136,11 @@ export function adjustmentAreaOriginV1(document: Document, layer: Layer, area: A
   return OTHER_AREA;
 }
 
-/** `entries` is the applied History that led to `document`; `nodeId` names one look on the layer. */
-export function lookAreaV1(document: Document, layerId: string, entries: readonly Command[], nodeId?: string): LookAreaV1 {
+/**
+ * `entries` is the applied History that led to `document`; `nodeId` names one look on the layer. A recording repeats its
+ * crops, so with `throughCrops` an area made before one is still that area; without it a crop has cut it.
+ */
+export function lookAreaV1(document: Document, layerId: string, entries: readonly Command[], nodeId?: string, throughCrops = false): LookAreaV1 {
   const byId = new Map(document.layers.map((layer) => [layer.id, layer]));
   const layer = byId.get(layerId);
   if (!layer) {
@@ -164,12 +167,18 @@ export function lookAreaV1(document: Document, layerId: string, entries: readonl
   const { inverted, density, feather, offset } = layer.maskProperties ?? {};
   if (inverted || (density ?? 1) !== 1 || feather || offset?.x || offset?.y) return OTHER_AREA;
 
+  let { width, height } = document;
   for (let entryIndex = entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
     const entry = entries[entryIndex]!;
+    const recorded = throughCrops ? readHistoryRecordedPayloadV1(historyRecordedWitnessV1(entry), entry)?.payload : undefined;
+    if (recorded?.kind === 'crop' && recorded.width === width && recorded.height === height) {
+      ({ width, height } = recorded.of);
+      continue;
+    }
     const origin = maskOriginOf(entry);
     if (origin?.layerId === layerId) {
       const { before, fromSelection } = origin;
-      return before.width === document.width && before.height === document.height && maskStayedPut(layer, before)
+      return before.width === width && before.height === height && maskStayedPut(layer, before)
         ? { kind: 'area', entryIndex, before, fromSelection } : OTHER_AREA;
     }
     if (commandWroteMask(entry, layerId)) return OTHER_AREA;
