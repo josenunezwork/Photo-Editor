@@ -108,7 +108,8 @@ export interface HealSession {
   /** A Shift-click line takes both ends on press and ignores later movement. */
   straightSegment?: boolean;
   options: ToolOptionsState;
-  refusal?: { message: string; action?: ToastAction };
+  /** `offLayer`: the brush only lay beside the layer, which needs no word when the rest of the stroke healed. */
+  refusal?: { message: string; action?: ToastAction; offLayer?: boolean };
   retirePending?: () => void;
   cancel: () => void;
 }
