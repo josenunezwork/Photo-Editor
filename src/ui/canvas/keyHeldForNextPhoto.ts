@@ -11,7 +11,8 @@ import { useEditorStore } from '@/state/editorStore';
  * safe to do late: a tool letter, the view, brush and color keys, Select All, and a pasted picture, whose files must be read
  * while its event lives and which takes the place of what waited. Undo and Redo wait too, as often as they were pressed, for the one photo that was in front at the press and for no other.
  */
-const HELD_KEY_MS = 3000;
+const HELD_KEY_MS = 8000;
+const CHANGE_NOTED_MS = 200;
 /** Zoom to fit, 100%, closer and farther. */
 const ZOOM_KEYS = '01=+-';
 /** Swap and default colors, full screen, Before and After and Two Up, brush size and hardness. */
@@ -29,7 +30,8 @@ export function isPasteChord(event: Event): boolean {
 
 /** A photo change has begun. The new photo is in place a moment before the change is over, so the old one is noted here. */
 export function notePhotoLeaving(): void {
-  held = null;
+  // The tabs are held a moment before this runs, and a key pressed in between belongs to this change.
+  if (held !== null && performance.now() - held.at > CHANGE_NOTED_MS) held = null;
   leavingPhotoId = useEditorStore.getState().document?.id ?? null;
 }
 
