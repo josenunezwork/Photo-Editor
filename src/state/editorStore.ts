@@ -7781,7 +7781,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const previousLayer = findLayerById((options?.undoDocument ?? document).layers, layerId);
       if (!previousLayer?.vector) return;
       const bridge = get().resourceBridge;
-      const growth = !bridge || canGrowVectorLayer(bridge) ? growShapeLayer(layer, next, document, bridge?.maxTextureSize ?? Infinity, 0, options?.undoDocument !== undefined) : null;
+      const growth = !bridge || canGrowVectorLayer(bridge) ? growShapeLayer(layer, next, document, bridge?.maxTextureSize ?? Infinity) : null;
       const drawn = growth?.layer.vector ?? next;
       let source: ReturnType<typeof vectorSourceHistory.prepare>;
       try {

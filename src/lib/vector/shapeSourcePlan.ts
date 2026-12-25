@@ -91,10 +91,10 @@ export interface ShapeLayerGrowth {
 
 /**
  * Room for `next` where it, or its effects `reach` past it, paint past its layer; null when they do not, or when there is no room to give.
- * With `ahead` a side that moves gets an eighth of the layer more where it fits: widening a large layer is the slowest
- * step of a drag, and a drag that goes on would soon need it again.
+ * A layer of 1024 pixels or more gets an eighth of its length extra on every side where that fits: widening it is the
+ * slowest step of a drag, and a drag that goes on would soon need it again.
  */
-export function growShapeLayer(layer: Layer, next: VectorContent, document: Pick<Document, 'width' | 'height'>, maxTextureSize: number, reach = 0, ahead = false): ShapeLayerGrowth | null {
+export function growShapeLayer(layer: Layer, next: VectorContent, document: Pick<Document, 'width' | 'height'>, maxTextureSize: number, reach = 0): ShapeLayerGrowth | null {
   const { w, h } = layerSourceSize(layer);
   const own: RectShape = { x: 0, y: 0, w, h };
   const paint = paintBox(next, reach);
@@ -104,12 +104,8 @@ export function growShapeLayer(layer: Layer, next: VectorContent, document: Pick
   const onPhoto = canvas && overlap(paint, canvas);
   // As large as the photo round the layer: what a shape had when every one was as large as the photo.
   const around = overlap(paint, { x: (w - document.width) / 2, y: (h - document.height) / 2, w: document.width, h: document.height });
-  const spare = ahead ? Math.floor(Math.max(w, h) / 8 / STEP) * STEP : 0;
-  const roomy = spare > 0 ? {
-    x: paint.x < 0 ? paint.x - spare : paint.x, y: paint.y < 0 ? paint.y - spare : paint.y,
-    w: paint.w + (paint.x < 0 ? spare : 0) + (paint.x + paint.w > w ? spare : 0),
-    h: paint.h + (paint.y < 0 ? spare : 0) + (paint.y + paint.h > h ? spare : 0),
-  } : null;
+  const spare = Math.floor(Math.max(w, h) / 8 / STEP) * STEP;
+  const roomy = spare > 0 ? { x: paint.x - spare, y: paint.y - spare, w: paint.w + 2 * spare, h: paint.h + 2 * spare } : null;
   for (const [reach, most] of [[roomy, photo], [paint, photo], [onPhoto, 2 * photo], [around, 4 * photo]] as const) {
     if (!reach) continue;
     const need = unionRect(own, reach);
