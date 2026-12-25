@@ -107,9 +107,18 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     setClampNote('');
     setFrameSet(false);
   };
+  // The standing hint is spoken once: a box that ends, or a photo that has just been cropped, does not repeat it.
+  const [hintDue, setHintDue] = useState(true);
+  const photoSize = `${documentSize.width}x${documentSize.height}`;
+  const [hintedSize, setHintedSize] = useState(photoSize);
+  if (photoSize !== hintedSize) {
+    setHintedSize(photoSize);
+    setHintDue(false);
+  }
   const [wasIdle, setWasIdle] = useState(idle);
   if (idle !== wasIdle) {
     setWasIdle(idle);
+    if (idle) setHintDue(false);
     if (idle) {
       clearAutoMessage();
       setClampNote('');
@@ -197,8 +206,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   // What happened, or the step under way, shows beside the bar. The standing hint is only spoken: the status bar shows one.
   const note = idle ? '' : problem || clampNote || (drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing : autoMessage || (frameSet ? cropActionStripCopy.frameSet : ''));
   const offering = offerHorizon && note !== '' && note === autoMessage;
-  const status = idle ? cropActionStripCopy.idle
-    : note + (offering ? ' ' + cropActionStripCopy.autoOffer : '') || (lockedRatio ? cropActionStripCopy.locked(lockedRatio) + ' · ' : '') + cropActionStripCopy.liveHint;
+  const standing = idle ? cropActionStripCopy.idle : (lockedRatio ? cropActionStripCopy.locked(lockedRatio) + ' · ' : '') + cropActionStripCopy.liveHint;
+  const status = note ? note + (offering ? ' ' + cropActionStripCopy.autoOffer : '') : hintDue ? standing : '';
   const noteTone = problem ? 'text-ai-error-raised' : 'text-secondary';
 
   return (
