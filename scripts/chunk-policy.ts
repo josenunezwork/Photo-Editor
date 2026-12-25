@@ -203,6 +203,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
   // The top bar holds the seat; the picture in it arrives after the photo.
+  'menu-rare-paste-adjustments': [
+    'src/lib/effect/copiedAdjustments.ts',
+    'src/ui/canvas/photoVersionPictures.ts',
+    'src/ui/dialogs/PasteAdjustmentsDialog.tsx',
+    'src/ui/dialogs/pasteAdjustments.ts',
+    'src/ui/dialogs/pasteAdjustmentsCopy.ts',
+  ],
   'menu-rare-drag-out': [
     'src/ui/canvas/hooks/dragOutFile.ts',
     'src/ui/layout/PhotoDragOut.tsx',
@@ -234,6 +241,11 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/savedSelectionReturn.ts',
   ],
   'menu-rare-shortcuts': ['src/ui/dialogs/ShortcutsDialog.tsx'],
+  'menu-rare-photo-layout': [
+    'src/lib/layer/photoLayouts.ts',
+    'src/ui/dialogs/PhotoLayoutDialog.tsx',
+    'src/ui/dialogs/photoLayoutCopy.ts',
+  ],
   'menu-rare-match-color': [
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
     'src/ui/canvas/pixelOps/matchColorRun.ts',
@@ -330,7 +342,9 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/displayPyramid.ts',
   'src/engine/gl/draftDownsample.ts',
   'src/engine/gl/separableResample.ts',
+  'src/engine/layerRim.ts',
   'src/engine/placedLayerCopies.ts',
+  'src/engine/rimPainter.ts',
   'src/engine/shaders/ops/edgeSafeDetail.ts',
   'src/lib/layer/placedCopySize.ts',
 ] as const);
@@ -458,6 +472,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/layer/layerTransform.ts',
   'src/lib/layer/layerUngroup.ts',
   'src/lib/layer/layerWorkflowFilters.ts',
+  'src/lib/layer/photoFrame.ts',
   'src/lib/library/imageCollectionSchema.ts',
   'src/lib/library/imageCollectionTransactions.ts',
   'src/lib/library/libraryDb.ts',
@@ -568,6 +583,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/libraryStore.ts',
   'src/state/memoryLimitNotice.ts',
   'src/state/memoryRefusalNotices.ts',
+  'src/state/parkedTabCommands.ts',
   'src/state/savedSelectionHistory.ts',
   'src/state/selectionMemoryBilling.ts',
   'src/state/slices/annotationSlice.ts',
@@ -582,6 +598,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/layerStyleSelectionSlice.ts',
   'src/state/slices/layerStyleSlice.ts',
   'src/state/slices/layerThumbnailSlice.ts',
+  'src/state/slices/photoFrameSlice.ts',
   'src/state/slices/presetSlices.ts',
   'src/state/slices/quickMaskSlice.ts',
   'src/state/slices/recentFilesSlice.ts',

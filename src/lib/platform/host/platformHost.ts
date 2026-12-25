@@ -123,8 +123,14 @@ export interface PlatformModelsSection {
 export interface PlatformFilesSection {
   readonly dragOut: Call<'files.dragOut'>;
   readonly takeOpened: Call<'files.takeOpened'>;
-  /** Shows in Finder a file this session saved to Downloads, by file name; anything else is `not-found`. */
+  /** Shows in Finder a file this session saved to Downloads or opened from Finder, by file name; anything else is `not-found`. */
   readonly reveal: Call<'files.reveal'>;
+  /** Opens again, by name, a file once opened from Finder; it arrives as any opened file does. */
+  readonly reopen: Call<'files.reopen'>;
+  /** Tells the shell which names Recents lists; it forgets the others and answers which it can open again. */
+  readonly keepOpened: Call<'files.keepOpened'>;
+  /** The system's Share menu for a finished picture (a person's choice only). */
+  readonly share: Call<'files.share'>;
   onOpened(listener: (opened: DesktopEventTable['files.opened']) => void): Unsubscribe;
 }
 

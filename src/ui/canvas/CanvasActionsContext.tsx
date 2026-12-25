@@ -4,6 +4,7 @@ import type { AskSetFullSizeApplyRequest } from '@/ui/canvas/agent/partner/askSe
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
 import type { CollectionIndividualSourceRequest, OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
 import type { CollectionLearningSourceRequest, OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
+import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { RefinementKind } from '@/lib/selection/refinementMask';
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
 import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
@@ -39,10 +40,12 @@ import type { DocumentTabTransitionObserver } from '@/lib/document/documentTabTr
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import type { LayerPhotographicMergeActions } from '@/lib/layer/layerPhotographicMergeContract';
+import type { ReadbackPixels } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
 import type { MaskFill, NewDocumentFill } from '@/model/EditorValueTypes';
-import type { TextContent } from '@/model/Layer';
+import type { PhotoLayoutRequest } from '@/state/slices/photoFrameSlice';
+import type { Layer, TextContent } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
@@ -121,6 +124,20 @@ export interface NewDocumentRequest {
   height: number;
   dpi: number;
   fill: NewDocumentFill;
+}
+
+/** File ▸ New from Photos: a new canvas with a frame for each photo, and the photos in them. */
+export interface NewPhotoLayoutRequest {
+  readonly width: number;
+  readonly height: number;
+  readonly layout: PhotoLayoutRequest;
+  readonly files: readonly File[];
+}
+
+export interface PhotoLayoutActions {
+  readonly create: (request: NewPhotoLayoutRequest) => Promise<void>;
+  /** A small copy of one layer's own picture, `edge` pixels on its longer side, as a data URL. */
+  readonly readPicture: (layer: Layer, edge: number) => Promise<string | null>;
 }
 
 /** Human-authored export content; intentionally absent from AutomationCanvasActions. */
@@ -205,6 +222,8 @@ export interface OpenImageFileOptions {
   pasted?: boolean;
   /** Place only: the share of the photo's width and height the layer may fill. All of it when left out. */
   placeWithin?: number;
+  /** Place only, and only for a person's own pick, drop or paste: the id of the frame to fill, or `next` for the next empty one. */
+  intoFrame?: string;
   /** @internal The caller already owns automationExecutionGate. */
   executionGateAlreadyOwned?: boolean;
   /** @internal Opaque, one-use local Recents association for this exact open. */
@@ -281,6 +300,10 @@ export interface CanvasActions extends AutomationCanvasActions {
   applyOpenText?: () => void;
   /** The photo as the canvas shows it now, at screen resolution and in the same turn. Null when it cannot draw. */
   copyShownPhoto?: () => HTMLCanvasElement | null;
+  /** Small pictures of one open photo, in any tab, as each of `versions` would look. */
+  drawPhotoVersions?: (versions: readonly Document[], longEdge: number) => Promise<readonly ReadbackPixels[] | null>;
+  /** Draws the tab pictures again of photos that changed without being on screen. */
+  refreshTabPictures?: (tabIds: readonly string[]) => Promise<void>;
   previewAskSetLook?: (document: Document, look: KeptAskLook, mode: AskSetMode) => Promise<AskSetPreview>;
   captureAskSetReference?: (document: Document) => Promise<AskSetReferenceStatistics>;
   sampleAskSetDocument?: (document: Document, maxEdge?: number) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array }>;
@@ -311,6 +334,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Opens the existing human document setup dialog; creates nothing by itself. */
   openNewDocumentSetup?: () => void;
   placeFilePicker: () => void;
+  /** Human-only, absent from AutomationCanvasActions. */
+  photoLayouts?: PhotoLayoutActions;
   /** Swap the active raster layer's pixels while keeping its transform, mask, styles, and stacking. */
   replaceContentsFilePicker: () => void;
   /** Open a Smart Object's pixels as their own document tab. */
@@ -337,6 +362,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   openFileByMode: (file: File, mode: 'open' | 'place', options?: OpenImageFileOptions, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   /** Open every supported file in the list into its own document tab, stopping at the residency cap. */
   openFileList: (files: File[], options?: OpenFileListOptions, handles?: readonly (FileSystemFileHandle | null)[]) => Promise<void>;
+  /** Reopens a file Recents lists, as the hub does; it asks for the file when nothing remembers where it was. */
+  openRecentEntry?: (entry: RecentFileEntry) => Promise<void>;
   /** Import a folder of supported images (File System Access), falling back to the multi-file picker. */
   openFolderPicker: () => Promise<void>;
   /** Hydrate an already-constructed document (resources uploaded by the caller) into a new tab. */

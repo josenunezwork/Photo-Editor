@@ -9,6 +9,7 @@ import { cloneLayerForest, expandedLayerTreeIds, insertionIndexAboveActive, laye
 import { LAYER_CARRY_COPY } from '@/ui/canvas/layerCarryCopy';
 import { acquireDocumentResourceVisit, pageInactiveDocument } from './documentTabPaging';
 import { updateMovedLayerOffsets } from './gestureGeometry';
+import { frameForPlacedImage } from './placedSet';
 
 interface CopiedLayers {
   readonly after: Document;
@@ -77,9 +78,20 @@ export function documentWithLayersFrom(source: Document, rootIds: readonly strin
   return { after, textures: resourcePairs.map(({ sourceId, target: { id } }) => ({ sourceId, target: byId.get(id)! })) };
 }
 
+/** The copy in the empty frame it was dropped on, filling it; as it was when that frame has gone. */
+function inFrame({ after, textures }: CopiedLayers, frameId: string): CopiedLayers {
+  const [{ sourceId, target }] = textures as [CopiedLayers['textures'][number]];
+  const seat = frameForPlacedImage(after, target.size, { intoFrame: frameId });
+  if (!seat || seat.frame.id !== frameId || seat.replaced) return { after, textures };
+  const photo: Layer = { ...target, clipToBelow: true, offset: seat.offset, parentId: seat.frame.parentId, size: seat.size };
+  const layers = after.layers.filter((layer) => layer.id !== target.id);
+  layers.splice(layers.indexOf(seat.frame) + 1, 0, photo);
+  return { after: replaceLayers(after, layers, photo.id), textures: [{ sourceId, target: photo }] };
+}
+
 /** Copies layers of a photo that is no longer the open one into the open one, as one step. Returns why it could not, or null. */
-export async function copyLayersIntoOpenPhoto({ renderer, source, rootIds, targetId, shift, mayCopy }: {
-  renderer: Compositor; source: Document; rootIds: readonly string[]; targetId: string; shift: { x: number; y: number }; mayCopy: () => boolean;
+export async function copyLayersIntoOpenPhoto({ intoFrame, renderer, source, rootIds, targetId, shift, mayCopy }: {
+  renderer: Compositor; source: Document; rootIds: readonly string[]; targetId: string; shift: { x: number; y: number }; intoFrame?: string; mayCopy: () => boolean;
 }): Promise<string | null> {
   const release = await acquireDocumentResourceVisit(renderer);
   let loadedHere = false;
@@ -97,7 +109,7 @@ export async function copyLayersIntoOpenPhoto({ renderer, source, rootIds, targe
     try { copied = documentWithLayersFrom(source, rootIds, target, shift); }
     // What a photo may hold of 3D LUTs and embedded files has a limit, and the limit names itself.
     catch (error) { return error instanceof Error ? error.message : LAYER_CARRY_COPY.failed; }
-    const { after, textures } = copied;
+    const { after, textures } = intoFrame ? inFrame(copied, intoFrame) : copied;
     const admission = admitDocumentByteGrowth({ beforeDocument: target, afterDocument: after, historyBytes: history.estimatedMemoryBytes, history });
     if (!admission.admitted) return admission.refusal.message;
     const made: string[] = [];

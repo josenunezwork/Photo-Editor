@@ -21,6 +21,8 @@ export interface LayerCopyRequest {
   readonly targetTabId: string;
   readonly rootIds: readonly string[];
   readonly shift: { readonly x: number; readonly y: number };
+  /** The empty photo frame it was dropped on, which the one photo in `rootIds` fills. */
+  readonly intoFrame?: string;
 }
 
 export interface LayerCarryActions {

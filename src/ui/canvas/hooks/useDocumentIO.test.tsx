@@ -621,6 +621,7 @@ describe('useDocumentIO', () => {
       const step = placedSetStep(set);
       useEditorStore.getState().commitDocumentChange(step.label, before, replaceLayers(before, [...before.layers, layer], layer.id), step.history);
       set.layerIds.push(layer.id);
+      set.looseIds.push(layer.id);
     }
     settlePlacedSet(set);
     const count = () => useEditorStore.getState().document!.layers.length - start.layers.length;

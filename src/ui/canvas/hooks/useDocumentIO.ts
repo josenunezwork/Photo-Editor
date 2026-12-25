@@ -2,6 +2,7 @@ import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAsse
 import { hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { emptyPhotoFrames } from '@/lib/layer/photoFrame';
 import { withoutRepeatedDepthNote } from '@/lib/image/depthNoteOnce';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
@@ -14,7 +15,7 @@ import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
-import { cellPlacement, centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
+import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
@@ -23,7 +24,8 @@ import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { createSmartObjectContents, writeSmartObjectContents } from './smartObjectContents';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
-import { beginPlacedSet, placedSetStep, settlePlacedSet } from './placedSet';
+import { frameForPlacedImage, notePlaced, placedSetStep, placementInSet } from './placedSet';
+import { usePlaceFiles } from './usePlaceFiles';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
@@ -42,6 +44,7 @@ import {
   type RecoveryCheckpointWitness,
 } from '@/lib/platform/lazySessionRecovery';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { openFileAgain } from '@/lib/platform/openedFilesAgain';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy, type RecoveryHoldReason } from '@/lib/platform/recoveryHold';
 import { beginOpening, OpeningCancelled } from '@/lib/platform/openingWait';
@@ -177,7 +180,7 @@ import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import type { LayerCopyRequest } from '@/ui/canvas/layerCarry';
 import type { CanvasInteraction, CloneSession, InlineTextEditState, LiquifySession, MoveSession, StrokeSession } from './interactionTypes';
 import type { BatchOpenFileOptions, DocumentIOActions, DocumentIOPorts, DocumentTabFailureFeedback, FilePickerMode, LifecycleOpenOptions, LoadedProjectLayer, OpenProjectRuntimeOptions, OpenPublicationEffect, RepairOpenOptions } from './documentIoContracts';
-import { LayeredPlaceRefusal, UnsupportedOpenFile, decodeOrExplain, explainedFailure, fileOpenFailure, joinNotes, openFailureReason, placeBatchStoppedMessage, readOpenedImageNotes, refuseCameraRaw, sizeRefusal } from './documentOpenFailure';
+import { LayeredPlaceRefusal, UnsupportedOpenFile, decodeOrExplain, explainedFailure, fileOpenFailure, joinNotes, openFailureReason, readOpenedImageNotes, refuseCameraRaw, sizeRefusal } from './documentOpenFailure';
 import { cancelledOpenings, deferOpenPublication, flushOpenPublicationEffects, raceReleasing, readEditorLayeredTiff, refuseCancelledOpening, waitForDocumentIdle } from './documentOpenSteps';
 export type { DocumentIOActions, DocumentIOPorts, FilePickerMode } from './documentIoContracts';
 
@@ -681,8 +684,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const { viewport, canvasSize } = useEditorStore.getState();
       const placed = (image: Size) => options.pasted
         ? pastePlacement({ document: currentDocument, image, viewport, canvasSize, copied: svg ? null : lastCopiedRegion() })
-        : options.placedSet ? cellPlacement(image, options.placedSet.cells[options.placedSet.index]!)
-          : centredPlacement(currentDocument, image, undefined, options.placeWithin);
+        : placementInSet(options.placedSet, image) ?? centredPlacement(currentDocument, image, undefined, options.placeWithin);
       if (svg?.kind === 'shapes') {
         const { placeSvgLayer } = await import('./openSvg');
         if (options.placing?.signal.aborted) throw new OpeningCancelled();
@@ -765,15 +767,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // Like Photoshop's Place, an image larger than the canvas is scaled to fit
       // inside it. Only the display size changes: the source pixels stay at full
       // resolution, so scaling the layer back up loses nothing.
-      const placement = placed(svg?.size ?? layer.size);
-      layers.splice(insertIndex, 0, {
+      const { frame, replaced, ...covering } = frameForPlacedImage(currentDocument, layer.size, options) ?? {};
+      const placement = 'size' in covering ? covering : placed(svg?.size ?? layer.size);
+      const placedLayer: Layer = {
         ...layer,
-        parentId,
+        ...(frame ? { clipToBelow: true } : {}),
+        parentId: frame ? frame.parentId : parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
         sourceSize: layerSourceSize(layer),
         size: { w: Math.max(1, Math.round(placement.size.w)), h: Math.max(1, Math.round(placement.size.h)) },
         offset: placement.offset,
-      });
+      };
+      layers.splice(frame ? layers.indexOf(frame) + 1 : insertIndex, 0, placedLayer);
       const deferredPublication: OpenPublicationEffect[] = [];
       if (options.recordRecent !== false) {
         deferredPublication.push(() => { rememberRecentFile(file.name, 'image'); });
@@ -788,13 +793,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       let commitWitness: ReturnType<typeof commitDocumentChange>;
       const step = placedSetStep(options.placedSet);
       try {
+        if (replaced) {
+          useEditorStore.getState().replaceFramedPhoto(replaced.id, placedLayer, 'Replace photo');
+          return flushOpenPublicationEffects(deferredPublication);
+        }
         commitWitness = commitDocumentChange(
           options.pasted ? 'Paste image' : step.label,
           currentDocument,
           replaceLayers(currentDocument, layers, layer.id),
           { consumesFreshCanvas: true, ...step.history },
         );
-        options.placedSet?.layerIds.push(layer.id);
+        notePlaced(options.placedSet, layer.id, frame);
       } catch (error) {
         compositor.disposeLayerResource(layer.id);
         throw error;
@@ -2512,7 +2521,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   }, [changePhoto]);
 
   // The other photo comes to the front first, as with any drop into another window; its History gets the one step.
-  const copyLayersToPhoto = useCallback(async ({ sourceTabId, targetTabId, rootIds, shift }: LayerCopyRequest): Promise<void> => {
+  const copyLayersToPhoto = useCallback(async ({ sourceTabId, targetTabId, ...copy }: LayerCopyRequest): Promise<void> => {
     const isOpen = () => activeDocumentTabIdRef.current === targetTabId;
     if (!isOpen()) await switchDocumentTab(targetTabId);
     const renderer = compositorRef.current;
@@ -2523,7 +2532,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     let refusal: string | null;
     try {
       await awaitPendingFullResolutionUpgrade(target.id);
-      refusal = await (await import('./copyLayersBetweenPhotos')).copyLayersIntoOpenPhoto({ renderer, source, rootIds, targetId: target.id, shift,
+      refusal = await (await import('./copyLayersBetweenPhotos')).copyLayersIntoOpenPhoto({ renderer, source, ...copy, targetId: target.id,
         mayCopy: () => isOpen() && !tabTransitionRef.current && !sourceDocumentEditIsActive() && deferHeavyWorkRef.current.size === 0 });
     } catch { refusal = (await import('@/ui/canvas/layerCarryCopy')).LAYER_CARRY_COPY.failed; }
     if (refusal) showToast(refusal, 'error');
@@ -4441,7 +4450,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const handle = asset?.handle ?? recentLibraryHandle(entry, projects);
     // A desktop folder photo has no handle: it is read from its folder grant.
     const source = handle ? { kind: 'handle' as const, handle } : recentLibraryLink(entry, projects);
-    if (!source) return openFilePicker();
+    if (!source) {
+      // The Mac app reads a file Finder gave it again by itself.
+      if (!await openFileAgain(entry.name)) await openFilePicker();
+      return;
+    }
     try {
       const { readLinkedFileToOpen } = await import('@/lib/library/linkedFileToOpen');
       const read = await readLinkedFileToOpen(source, entry.name);
@@ -4457,6 +4470,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
   }, [openFilePicker, openFileByMode, showToast]);
 
+  const placeFiles = usePlaceFiles(openFileByMode, showToast);
+
   // Handle a canvas drop. `handlePromises` are started synchronously in the drop
   // event (DataTransferItems are neutered once it returns) and carried through
   // opaque per-open tokens for lossless reopen. A single dropped file preserves the
@@ -4467,11 +4482,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
     openInTab = false,
+    intoFrame?: string,
   ): Promise<void> => {
     const intent = openInTab ? 'open' : imageImportIntent(useEditorStore.getState());
     // Read with the intent, before any await: the route belongs to where the
     // person dropped, not to where the hub is once the handles resolve.
     const hubOpenAtDrop = useEditorStore.getState().hubOpen;
+    const fillsFrames = intent === 'place' && emptyPhotoFrames(useEditorStore.getState().document).length > 0;
     const scanOptions = dropFolderScanOptions(hubOpenAtDrop);
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
     const hasDirectory = dropHandles.some((handle) => handle?.kind === 'directory');
@@ -4526,9 +4543,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           && !isPhotoshopFileCandidate(file)
           ? 'place'
           : 'open',
-        { goToOpenTab: true },
+        { goToOpenTab: true, intoFrame: intoFrame ?? 'next' },
         handle ?? undefined,
       );
+      return;
+    }
+
+    // An open layout is waiting for them.
+    if (fillsFrames && !hasDirectory && openable.every(({ file }) => isSupportedImageFile(file) && !isPhotoshopFileCandidate(file))) {
+      await placeFiles(openable.map(({ file }) => file), unsupported);
       return;
     }
 
@@ -4580,7 +4603,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return;
     }
     await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle), tabFailures);
-  }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
+  }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, placeFiles, showToast]);
 
   // The photo goes up before the handles resolve: that await is the first delay a drop has.
   // `openInTab` is the drop's modifier: one photo dropped on an open photo opens in its own tab instead of as a layer.
@@ -4588,10 +4611,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
     openInTab = false,
+    intoFrame?: string,
   ): Promise<void> => {
     const openingPhoto = beginHubPhotoOpen(files);
     try {
-      await routeCanvasDrop(files, handlePromises, openInTab);
+      await routeCanvasDrop(files, handlePromises, openInTab, intoFrame);
     } finally {
       settleHubPhotoOpen(openingPhoto);
     }
@@ -4891,7 +4915,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (files.length === 1) {
       const openingPhoto = mode === 'open' ? beginHubPhotoOpen(files) : null;
       try {
-        await openFileByMode(first, mode);
+        await openFileByMode(first, mode, { intoFrame: 'next' });
       } finally {
         settleHubPhotoOpen(openingPhoto);
       }
@@ -4899,44 +4923,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
     // With no document to place into, several files open as tabs, as File > Open would.
     if (mode === 'place' && useEditorStore.getState().document) {
-      // Place as Layer with several files places each into the document that
-      // was active when they were picked, side by side in one History step, and
-      // never opens a tab. Refused and failed files share one notice at the end.
-      const start = useEditorStore.getState().document!;
-      const targetId = start.id;
-      // A photo still loading its full pixels refuses edits: say so once, not per file.
-      const blocked = fullResolutionBlockReason(targetId);
-      if (blocked) {
-        showToast(blocked, 'info');
-        return;
-      }
-      const failures = refused;
-      const placedSet = openable.length > 1 ? beginPlacedSet(start, openable.length) : undefined;
-      let index = 0;
-      let cancelled = false;
-      for (; index < openable.length && !cancelled; index += 1) {
-        if (useEditorStore.getState().document?.id !== targetId) break;
-        const file = openable[index]!;
-        if (placedSet) placedSet.index = index;
-        await openFileByMode(file, 'place', {
-          placedSet,
-          onCancelled: () => { cancelled = true; },
-          onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
-        });
-      }
-      if (placedSet) settlePlacedSet(placedSet);
-      const unplaced = cancelled ? [] : openable.slice(index).map((file) => file.name);
-      const notice = [
-        ...(failures.length > 0 ? [openBatchFailureMessage(failures)] : []),
-        ...(unplaced.length > 0 ? [placeBatchStoppedMessage(unplaced)] : []),
-      ].join(' ');
-      if (notice) showToast(notice, 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+      await placeFiles(openable, refused);
       return;
     }
     // A multi-file pick reports every refused or failed file in one notice
     // after the last tab opens.
     await openFileList(openable, {}, [], refused);
-  }, [isOpenableFile, openFileByMode, openFileList, replaceLayerContents, showToast]);
+  }, [isOpenableFile, openFileByMode, openFileList, placeFiles, replaceLayerContents, showToast]);
 
   projectPhotoOpenersRef.current = closeDocumentTab && switchDocumentTab ? {
     closeDocumentTab, openFileByMode, openLibrarySnapshotInTab, showToast, switchDocumentTab,
@@ -4952,6 +4945,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     openFolderPicker,
     openLibrarySnapshotInTab,
     openPickedFiles,
+    placeFiles,
     openRecentEntry,
     replaceLayerContents,
     withTransientLibrarySnapshotDocument,

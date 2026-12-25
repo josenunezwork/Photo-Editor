@@ -27,10 +27,10 @@ const GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'mask-white': RevealAllMask, 'mask-black': HideAllMask, 'mask-selection': MaskFromSelection, 'mask-selection-inverted': HideSelectionMask, 'mask-toggle': MaskOff, 'mask-invert': InvertMask,
   'mask-select-replace': ToSelection, 'mask-copy': CopyMask, 'mask-paste': Paste, 'mask-feather': Feather, 'mask-refine': RefineEdge,
   'mask-alone': Mask, 'mask-overlay': ViewMaskOverlay, 'mask-apply': ApplyMask, 'mask-delete': DeleteMask,
-  'style-add-soft-shadow': LayerStyle, 'style-add-stroke': FillAndStroke, 'style-copy': Copy, 'style-paste': Paste,
+  'style-add-soft-shadow': LayerStyle, 'style-add-stroke': FillAndStroke, 'style-copy': Copy, 'style-paste': Paste, 'adjustments-copy': Copy, 'adjustments-paste': Paste,
 };
 const SUBMENU_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
-  'Adjustment Scope': Adjustment, Transform: TransformLayer, 'Align & Snap': AlignLayers, Selection, Text: EditText, Vector: Shapes,
+  'Adjustment Scope': Adjustment, Adjustments: Adjustment, Transform: TransformLayer, 'Align & Snap': AlignLayers, Selection, Text: EditText, Vector: Shapes,
   'Copy as Code': CopyAsCode, Groups: GroupLayers, Masks: Mask, 'Layer Styles': LayerStyle,
 };
 
