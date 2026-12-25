@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { seedFileFrom, type SeedFile } from '../drive/lib';
 
-const photoFolder = (env: NodeJS.ProcessEnv = process.env): string => env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
+export const photoFolder = (env: NodeJS.ProcessEnv = process.env): string => env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 
 /** `alpine-lake` opens as "Alpine lake.jpg", the way a person would have named it. */
 export async function readPhoto(name: string, title = `${name[0]!.toUpperCase()}${name.slice(1).replaceAll('-', ' ')}`): Promise<SeedFile> {
