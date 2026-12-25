@@ -307,6 +307,22 @@ describe('spotHeal', () => {
     expect(findSpotUnderBrush(disc(15, 3), { x: 80, y: 80 }, 9, () => true)).toBeNull();
   });
 
+  it('takes in the halo of a soft spot on speckled ground, also with a ring that lies inside it', () => {
+    const speckle = (x: number, y: number) => ((x * 7919 + y * 104729 + x * y * 31) % 41) - 20;
+    const soft = (halo: number) => image(240, 240, (x, y) => {
+      const fade = Math.max(0, 1 - Math.hypot(x + 0.5 - 120, y + 0.5 - 120) / 40);
+      const value = 170 + speckle(x, y);
+      return [value, value - halo * fade, value - halo * fade, 255];
+    });
+    for (const ring of [15, 24]) {
+      const spot = findSpotUnderBrush(soft(110), { x: 122, y: 119 }, ring, () => true)!;
+      expect(spot.radius).toBeGreaterThan(32);
+      expect(spot.radius).toBeLessThan(52);
+      expect(spot.coverageAt(120, 90)).toBe(1);
+    }
+    expect(findSpotUnderBrush(soft(0), { x: 122, y: 119 }, 24, () => true)).toBeNull();
+  });
+
   describe('healing edge capacity', () => {
     it.each([
       [{ x: 16.75, y: 500 }, 25],
