@@ -272,6 +272,7 @@ export function cursorGlyph(cursorClass: string, { tool, pen = null, precise = f
     if (cursorClass === 'cursor-move') return badged(POINT_ARROW, 'anchor');
   }
   if (tool === 'move' && cursorClass === 'cursor-move') return MOVE_LAYER;
+  if (cursorClass === 'cursor-copy') return badged(MOVE_LAYER, 'add');
   if (precise && (cursorClass === 'cursor-picker-tool' || cursorClass === 'cursor-brush-precise')) return PRECISE;
   const held = precise ? PRECISE : heldGlyph(tool);
   if (cursorClass === 'cursor-crosshair') {

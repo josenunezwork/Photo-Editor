@@ -18,6 +18,7 @@ import {
   moveLayerSetOneStep,
   moveLayerSetToSiblingBoundary,
   normalizeSelectedLayerIds,
+  normalizeLayerOperationIds,
   operationLayerIdsForRequestedLayer,
   parentForNewLayer,
   removeLayerForest,
@@ -265,13 +266,15 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         return;
       }
 
-      const rootIds = operationLayerIdsForRequestedLayer(
-        before,
-        beforeState.selectedLayerIds,
-        active.id,
-        'structural',
-        includeSelection,
-      );
+      const rootIds = options.moved
+        ? normalizeLayerOperationIds(before, options.moved.layerIds, 'structural')
+        : operationLayerIdsForRequestedLayer(
+          before,
+          beforeState.selectedLayerIds,
+          active.id,
+          'structural',
+          includeSelection,
+        );
       const { clones, idMap, resourcePairs } = cloneLayerForest(
         before,
         rootIds,
@@ -307,7 +310,8 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       runDocumentCommand(
         layerCountHistoryLabel('Duplicate', rootIds.length),
         (document) => {
-          return replaceLayers(document, layersWithClones, activeCloneId ?? document.activeLayerId);
+          const withCopies = replaceLayers(document, layersWithClones, activeCloneId ?? document.activeLayerId);
+          return options.moved ? options.moved.place(withCopies, idMap) : withCopies;
         },
         () => {
           const bridge = get().resourceBridge;

@@ -10,21 +10,26 @@ const LENDS_TO_MOVE: ReadonlySet<ToolId> = new Set<ToolId>([
   'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify',
 ]);
 
+let lent: ToolId | null = null;
+
+/** Whether Move is in hand only for as long as Command holds it there. */
+export const moveIsLent = (): boolean => lent !== null;
+
 /**
  * Command held while pressing on the photo moves the layer, or the selected pixels, and the tool in hand comes back on
- * release. The tool changes at the press, not at the key: Cmd+Z must not flash Move, and with the Brush the press used
+ * release. With Option as well it copies; off the Mac that chord sizes the brush. The tool changes at the press, not at the key: Cmd+Z must not flash Move, and with the Brush the press used
  * to leave a stroke. Returns the function that stops listening.
  */
 export function listenForHeldCommandMove(): () => void {
-  let lent: ToolId | null = null;
   let spaceHeld = false;
   const onKeyDown = (event: KeyboardEvent) => { if (event.code === 'Space') spaceHeld = true; };
   // A Mac sends no keyup for Space let go under Command, so the end of Command ends it too.
   const onKeyUp = (event: KeyboardEvent) => { if (event.code === 'Space' || event.key === 'Meta') spaceHeld = false; };
   const onPointerDown = (event: PointerEvent) => {
     const { activeTool, quickMaskActive, document, setActiveTool } = useEditorStore.getState();
-    const command = shortcutPlatform() === 'mac' ? event.metaKey && !event.ctrlKey : event.ctrlKey;
-    if (lent || !document || !command || event.altKey || event.button !== 0 || event.pointerType === 'touch' || spaceHeld
+    const mac = shortcutPlatform() === 'mac';
+    const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey;
+    if (lent || !document || !command || (event.altKey && !mac) || event.button !== 0 || event.pointerType === 'touch' || spaceHeld
       || quickMaskActive || !LENDS_TO_MOVE.has(activeTool) || hasLiveCanvasDraft()
       || !(event.target instanceof Element) || !event.target.closest('#canvas-workspace')
       || event.target.closest('button, input, [role="dialog"], [role="menu"], [role="toolbar"]')) return;

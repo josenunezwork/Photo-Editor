@@ -58,6 +58,7 @@ import {
 } from '@/lib/shell/guides';
 import { hasLiveCanvasDraft, noteCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, takeBackCanvasDraft, type RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
+import { moveIsLent } from '@/lib/shell/heldCommandMove';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { colorName } from '@/lib/shell/colorName';
 import { arrowNudge, editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
@@ -312,7 +313,8 @@ import { useStrokeCatchUp, type SmoothedStroke } from './useStrokeCatchUp';
 import { steppedDraft, takeBackDraftPoint, type SteppedDraft } from './canvasDraftSteps';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { moveDistanceText } from '@/ui/canvas/photoReadoutText';
-import { alignMoveDrag } from './moveAlignment';
+import { alignMoveDrag, moveDragSnaps } from './moveAlignment';
+import { keepMoveCopy, showMoveCopy, shownMoveCopy } from './moveCopy';
 import { layerCarriedTo, transformSnapScene, transformStep, type TransformSnapScene } from './transformDrag';
 import { paintPickerLoupe, patchCovers, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
@@ -5548,10 +5550,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'move') {
+      const commandPressed = event.metaKey || event.ctrlKey;
       const editTarget = useEditorStore.getState().activeEditTarget;
       const { target: layer, lockedOnTop } = editTarget?.kind === 'mask' ? { target: activeLayerOf(document), lockedOnTop: null }
         : selectedPixels.holds(document, docPoint) ? { target: activeLayerOf(document), lockedOnTop: null }
-          : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds, viewport.zoom);
+          : movePressAt(document, docPoint,
+            // Command picks the layer under the pointer while Auto-select is off; lent to another tool, Move takes the active layer.
+            toolOptions.moveAutoSelect === 'off' && commandPressed && !moveIsLent() ? 'layer' : toolOptions.moveAutoSelect,
+            useEditorStore.getState().selectedLayerIds, viewport.zoom);
 
       if (!layer) {
         if (lockedOnTop) {
@@ -5587,6 +5593,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         start: docPoint,
         offset: layer.offset,
         offsets: moveTargetOffsets(document, layer, editTarget?.kind === 'mask' ? layer.id : undefined, selection),
+        copies: event.altKey && editTarget?.kind !== 'mask',
+        commandPressed,
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -6127,6 +6135,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
+      if (move.copies && !move.copy && !showMoveCopy(move, moveRef)) {
+        moveRef.current = null;
+        return;
+      }
+      const snaps = moveDragSnaps(move, event);
       let dx = docPoint.x - move.start.x;
       let dy = docPoint.y - move.start.y;
       let lockHorizontalPosition = false;
@@ -6153,7 +6166,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       let guideHit: RectGuideSnap | null = null;
       // Snap the box the person sees: a group's layers together, a
       // free-transformed layer by its quad, a rotated layer by its turned box.
-      const startBounds = showGuides && snapToGuides && !event.altKey ? moveTargetVisibleBounds(move.before, move.offsets) : null;
+      const startBounds = showGuides && snapToGuides && snaps ? moveTargetVisibleBounds(move.before, move.offsets) : null;
 
       if (startBounds) {
         const box = { ...startBounds, x: startBounds.x + rawOffset.x - move.offset.x, y: startBounds.y + rawOffset.y - move.offset.y };
@@ -6179,7 +6192,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         guides: startBounds ? move.before.guides : [],
         lockX: lockHorizontalPosition,
         lockY: lockVerticalPosition,
-        snaps: snapToGuides && !event.altKey && !maskTarget,
+        snaps: snapToGuides && snaps && !maskTarget,
         zoom: viewport.zoom,
       });
       // Another layer's line may have won an axis from its guide: mark only the guides still held.
@@ -6207,12 +6220,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         gaps: aligned.gaps,
         text: moveDistanceText(delta, aligned.lines.filter((line) => line.canvasCenter).length === 2),
         // A carried outline says where it is beside the pointer, and two readouts would lie on each other.
-        pointer: selectedPixels.carryOutline(move, delta) ? { x: NaN, y: NaN } : docPoint,
+        pointer: !move.copies && selectedPixels.carryOutline(move, delta) ? { x: NaN, y: NaN } : docPoint,
       };
 
       schedulePreviewDocument(
         move.before,
-        updateMovedLayerOffsets(
+        move.copy ? shownMoveCopy(move, move.copy, delta) : updateMovedLayerOffsets(
           move.before,
           move.offsets,
           nextOffset.x - move.offset.x,
@@ -6220,7 +6233,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           useEditorStore.getState().activeEditTarget?.kind === 'mask' ? move.layerId : undefined,
         ),
       );
-      trackPhotoFrameSwap(move, docPoint);
+      if (!move.copies) trackPhotoFrameSwap(move, docPoint);
       event.preventDefault();
       return;
     }
@@ -6794,6 +6807,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         restoreDragStartDocument(move.before);
         if (cancelled) move.carry?.end();
         else move.carry?.drop(event.clientX, event.clientY);
+      } else if (move.copy) {
+        if (restoreDragStartDocument(move.before)) keepMoveCopy(move);
       } else if (after && after !== move.before) {
         const ownedAfter = claimDragPreviewForCommit(move.before);
         if (ownedAfter) {

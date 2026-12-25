@@ -23,6 +23,11 @@ function guideHolds(box: ContentBox, guides: readonly Guide[], axis: 'x' | 'y'):
     && [start, start + size / 2, start + size].some((edge) => Math.abs(edge - guide.position) <= 0.5));
 }
 
+/** Whether the keys held let a Move drag snap. Option held at the press makes a copy, so there it is Command or Control alone that lets go. */
+export function moveDragSnaps(move: MoveSession, keys: { readonly altKey: boolean; readonly ctrlKey: boolean; readonly metaKey: boolean }): boolean {
+  return !(keys.altKey && !move.copies) && (move.commandPressed || !(keys.ctrlKey || keys.metaKey));
+}
+
 /**
  * Pulls the drag onto the nearest canvas or layer line, or an even space, unless a ruler guide
  * holds that axis and is at least as near. `raw` is the offset under the
@@ -33,8 +38,10 @@ export function alignMoveDrag(
 ): { offset: LocalPoint; lines: SnapLine[]; gaps: SnapGap[] } {
   const start = snaps ? moveTargetVisibleBounds(move.before, move.offsets) : null;
   if (!start) return { offset: guided, lines: [], gaps: [] };
-  const lines = move.snapLines ??= moveSnapLines(move.before, move.offsets);
-  const boxes = move.snapBoxes ??= stillLayerBoxes(move.before, (id) => Boolean(move.offsets[id]));
+  // A copy lines up with the layer it was taken from too.
+  const still = move.copies ? {} : move.offsets;
+  const lines = move.snapLines ??= moveSnapLines(move.before, still);
+  const boxes = move.snapBoxes ??= stillLayerBoxes(move.before, (id) => Boolean(still[id]));
   const at = (offset: LocalPoint): ContentBox => ({ ...start, x: start.x + offset.x - move.offset.x, y: start.y + offset.y - move.offset.y });
   const settle = (axis: 'x' | 'y', locked: boolean) => {
     if (locked) return guided[axis];
