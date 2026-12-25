@@ -1,4 +1,4 @@
-# Draft ADR: a Look asks the object model before it holds a plain photo for old background
+# ADR 2124 — Draft ADR: a Look asks the object model before it holds a plain photo for old background
 
 Status: proposed, 25 December 2026, decided by the fixsuggest lane on the instruction that Suggest a Look must not turn
 down plain product photos. Amends "Classical admission takes priority" in
