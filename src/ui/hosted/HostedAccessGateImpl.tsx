@@ -685,9 +685,9 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       try {
         await clearLocalAuthSession(client);
       } finally {
-        setBillingNoticeText(syncCleanupComplete
-          ? 'Hosted account deleted. Saved Library projects stay in this browser; erasing the local workspace clears session data but keeps them, so delete them from the Library if you want them gone.'
-          : `Hosted account deleted, but this browser could not clear every Cloud backup setting. Close other ${APP_SHORT_NAME} tabs and retry local workspace erase before sharing the device.`);
+        // Shown on the sign-in page, which covers the editor: it may name nothing that needs the editor open.
+        setBillingNoticeText('Your account is deleted. Your projects are still in this browser; sign in to open or delete them.'
+          + (syncCleanupComplete ? '' : ' Some Cloud backup settings could not be cleared here; without the account they do nothing.'));
       }
       return true;
     } catch (error) {
