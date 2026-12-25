@@ -49,6 +49,8 @@ function pictureParams(type: AdjustmentOpType, span: number): Params | undefined
     case 'chromatic-aberration': return { amount: share(0.018) };
     case 'ripple':
     case 'waves': return { amplitude: share(0.016), wavelength: share(0.14) };
+    // At its own depth the light and dark sides cancel out when the copy is shrunk, and the picture is plain gray.
+    case 'emboss': return { depth: 10, elevation: 90 };
     // Its sizes are never scaled to the copy, so these are the picture's own pixels.
     case 'glitch': return { blockSize: 14, rgbShift: 4 };
     default: return undefined;

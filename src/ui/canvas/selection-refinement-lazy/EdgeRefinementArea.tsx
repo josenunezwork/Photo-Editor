@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { SquareDashedMousePointer } from 'lucide-react';
+import { Brush, SquareDashedMousePointer } from 'lucide-react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
+import type { HairStroke } from '@/lib/selection/hairBand';
 import type { SelectionBounds } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
@@ -28,6 +29,9 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
   const overlay = useRef<HTMLDivElement>(null);
   const armButton = useRef<HTMLButtonElement>(null);
   const start = useRef<Point | null>(null);
+  /** The strokes come back when the brush is put down only to look at the whole edge. */
+  const strokes = useRef<{ readonly of: unknown; readonly kept: readonly HairStroke[] }>({ of: null, kept: [] });
+  if (view.hair) strokes.current = { of: view.source, kept: view.hair };
   const width = view.width ?? 1;
   const height = view.height ?? 1;
 
@@ -61,7 +65,7 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
       <div className="flex items-center justify-between gap-2">
         <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.edgeArea}</span>
         <span className="numeric text-[11px] text-muted">
-          {area ? dimensionText(area.w, area.h) : COPY.entireEdge}
+          {view.hair ? COPY.hairPainted : area ? dimensionText(area.w, area.h) : COPY.entireEdge}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -73,6 +77,7 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
           className={MARK_AREA_BUTTON_CLASS}
           onClick={() => {
             if (drawing) { complete(null); return; }
+            if (view.hair) workflow.setHair(view.token, null);
             const seed = view.bounds ?? { x: 0, y: 0, w: width, h: height };
             const w = Math.max(1, Math.round(seed.w / 3)), h = Math.max(1, Math.round(seed.h / 3));
             setDraft(view.area ?? { x: Math.round(seed.x + (seed.w - w) / 2), y: Math.round(seed.y + (seed.h - h) / 2), w, h });
@@ -85,6 +90,21 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
             strokeWidth={2}
           />
           <span>{COPY.markArea}</span>
+        </button>
+        <button
+          type="button"
+          disabled={!view.ready}
+          aria-pressed={!!view.hair}
+          className={MARK_AREA_BUTTON_CLASS}
+          onClick={() => {
+            start.current = null;
+            setDrawing(false);
+            setDraft(null);
+            workflow.setHair(view.token, view.hair ? null : strokes.current.of === view.source ? strokes.current.kept : []);
+          }}
+        >
+          <Brush aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${view.hair ? 'text-accent' : 'text-secondary'}`} strokeWidth={2} />
+          <span>{COPY.hairBrush}</span>
         </button>
         {view.area && (
           <button
