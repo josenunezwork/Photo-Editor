@@ -65,7 +65,10 @@ export function ProjectShopReadyDialog({ notify, onClose, project, refIds }: Pro
       onClose();
     } catch { notify?.(COPY.undoFailed, 'error'); }
   };
-  const cancel = () => { setCancelling(true); run.current?.abort(); };
+  const cancel = () => {
+    if (cancelling) return;
+    setCancelling(true); run.current?.abort();
+  };
 
   return <Dialog open icon={ShopReady} title={COPY.title} subtitle={COPY.subtitle(start.project.name.trim(), total)} dismissable={outcome !== null} showCloseButton={outcome !== null}
     onOpenChange={(open) => { if (!open && outcome) onClose(); }} surfaceWidthClass="w-[min(920px,calc(100vw-2rem))]"
@@ -75,7 +78,7 @@ export function ProjectShopReadyDialog({ notify, onClose, project, refIds }: Pro
       {outcome ? <div className="flex gap-2">
         {change ? <button type="button" className={TINTED} data-project-shop-ready-undo="true" onClick={() => { void undo(); }}>{COPY.undo}</button> : null}
         <button type="button" className={PRIMARY} ref={focusOnce} onClick={onClose}>{COPY.done}</button>
-      </div> : <button type="button" className={GHOST} disabled={cancelling} data-project-shop-ready-cancel="true" onClick={cancel}>{COPY.cancel}</button>}
+      </div> : <button type="button" className={GHOST} aria-disabled={cancelling} data-project-shop-ready-cancel="true" onClick={cancel}>{COPY.cancel}</button>}
     </div>}>
     <div className="grid gap-5" data-project-shop-ready={outcome ? 'done' : 'running'}>
       {outcome ? <div className="grid gap-1">
