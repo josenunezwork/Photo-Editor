@@ -1,5 +1,5 @@
 import type { TextContent } from '@/model/Layer';
-import { measureTextEditingLayout } from './textFrame';
+import { measureTextEditingLayout, textFrameBox } from './textFrame';
 
 /** The height a box needs for all of its words at its width, or null when it cannot be measured. */
 export function wordsHeightInBox(text: TextContent): number | null {
@@ -18,4 +18,13 @@ export function textBoxGrownToWords(before: TextContent, after: TextContent, roo
   if (boxHeight === undefined || !after.boxWidth || after.overflow === 'auto-fit' || (after.content.length <= before.content.length && after.fontSize <= before.fontSize)) return after;
   const needed = Math.min(wordsHeightInBox(after) ?? 0, Math.floor(roomBelow - after.y));
   return needed > boxHeight ? { ...after, boxHeight: needed } : after;
+}
+
+/** Fewer letters than this to a line is a column, not a paragraph. */
+const LEAST_EMS = 4;
+
+/** A long text pasted at a point ran off the photo in one line. It becomes a paragraph as wide as the room there; typed lines never wrap by themselves. */
+export function pastedTextWrapped(text: TextContent, room: number | undefined): TextContent {
+  if (room === undefined || room < text.fontSize * LEAST_EMS || text.boxWidth !== undefined || text.align !== 'left') return text;
+  try { return textFrameBox(text, measureTextEditingLayout(text)).w > room ? { ...text, boxWidth: Math.floor(room) } : text; } catch { return text; }
 }

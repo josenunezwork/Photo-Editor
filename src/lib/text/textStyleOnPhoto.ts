@@ -27,7 +27,7 @@ const WRITTEN_FOR_PX = 1000;
 /** For a photo that cannot be read just now. */
 const UNJUDGED_STRENGTH = 50;
 /** Room left between the words and the edge of the photo, as a share of its short side. */
-const EDGE_SHARE = 0.04;
+export const TEXT_EDGE_SHARE = 0.04;
 
 function frameOf(text: TextContent) {
   try { return textFrameBox(text, measureTextEditingLayout(text)); } catch { return null; }
@@ -87,7 +87,7 @@ function scaledLettering(text: TextContent, scale: number): TextContent {
 /** Words too wide for the photo get smaller, and words that would hang over its edge move in. */
 function textOnPhoto(text: TextContent, photo: PhotoForTextStyle, origin: Point): TextContent {
   if (text.boxWidth !== undefined) return text;
-  const edge = Math.round(Math.min(photo.width, photo.height) * EDGE_SHARE);
+  const edge = Math.round(Math.min(photo.width, photo.height) * TEXT_EDGE_SHARE);
   let placed = text;
   let frame = frameOf(placed);
   const room = photo.width - edge * 2;
@@ -114,12 +114,13 @@ interface JudgedWord extends TextInkVerdict { readonly start: number; readonly e
 /** Each word on the ground under its own letters: the room above and below a line is not what they are read on. */
 function judgeWords(text: TextContent, photo: PhotoForTextStyle, place: (rect: TextInkRect) => TextInkRect, light: string, dark: string): JudgedWord[] {
   if (!photo.judge) return [];
-  const gap = text.fontSize >= Math.min(photo.width, photo.height) * LARGE_LETTERS ? LARGE_LETTERS_GAP : SMALL_LETTERS_GAP;
+  const large = Math.min(photo.width, photo.height) * LARGE_LETTERS;
   const words: JudgedWord[] = [];
   try {
     const layout = measureTextEditingLayout(text);
     layout.editingLines.slice(0, layout.maxLines).forEach((line, index) => {
       const letters = line.ascent + line.descent;
+      const gap = Math.max(...line.fragments.map(({ style }) => style.fontSize)) >= large ? LARGE_LETTERS_GAP : SMALL_LETTERS_GAP;
       for (const match of line.text.matchAll(/\S+/gu)) {
         const start = line.start + match.index;
         const end = start + match[0].length;

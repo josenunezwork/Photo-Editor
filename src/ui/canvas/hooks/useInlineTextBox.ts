@@ -11,7 +11,7 @@ import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { readableTextOf, sameReadableText, type ReadableText } from '@/lib/text/readableText';
 import { textBoxGrownToWords } from '@/lib/text/textBoxGrowth';
-import { textInStyle, textStylePatchForPhoto, type PhotoForTextStyle, type TextInStyle } from '@/lib/text/textStyleOnPhoto';
+import { TEXT_EDGE_SHARE, textInStyle, textStylePatchForPhoto, type PhotoForTextStyle, type TextInStyle } from '@/lib/text/textStyleOnPhoto';
 import { textStyleInUse, textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
 import { TEXT_STYLE_PRESETS, type TextStylePatch, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { createTextDraftSession, dressTextDraft, redoTextDraft, resizeTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
@@ -279,7 +279,8 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     if (styled) Object.assign(text, styled.text);
     const readable = styled?.readable ?? null;
     layer.text = text;
-    sessionRef.current = createTextDraftSession(text, { start: 0, end: text.content.length, direction: 'forward' }, readable, style);
+    sessionRef.current = { ...createTextDraftSession(text, { start: 0, end: text.content.length, direction: 'forward' }, readable, style),
+      pasteWidth: document.width - text.x - Math.round(Math.min(document.width, document.height) * TEXT_EDGE_SHARE) };
     setEdit({ bounds: { x: text.x, y: text.y, w: text.boxWidth ?? 160, h: text.boxHeight ?? text.fontSize * text.lineHeight },
       baseContent: text.content, baseRevision: document.revision, currentText: text, documentId: document.id,
       expectedDocument: document, draft: text.content, layerId: layer.id, original: text.content, readable, splices: [], newLayer: layer });
