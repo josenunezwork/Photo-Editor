@@ -141,7 +141,6 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     if (!photoBorrowed) ownDocumentId.current = state.document?.id ?? null;
     return ownDocumentId.current;
   });
-  const hubOpen = useEditorStore(state => state.hubOpen);
   const attachDocumentId = documentId === undefined ? openDocumentId : documentId;
   // With an area marked the visible question asks about that area. The field's name stays the one sentence below.
   const areaQuestion = useAskAreaComposerQuestion(Boolean(areaControls));
