@@ -4,11 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
-import { PHOTO_NOISE_FILTER, WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
+import { PHOTO_NOISE_FILTER, WHOLE_LAYER_FILTERS, workerFilterSpec } from './wholeLayerFilterRegistry';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
 import {
   WholeLayerFilterWorkerHost,
 } from './wholeLayerFilterWorkerHost';
+import { NEWER_KERNELS } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterJobIdentity,
   WholeLayerFilterWorkerResponse,
@@ -695,7 +696,7 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
               },
             ).data
           : applyWholeLayerFilter(
-              WHOLE_LAYER_FILTERS[c.method],
+              workerFilterSpec(NEWER_KERNELS[c.method] ?? c.method)!,
               { width: c.width, height: c.height, data: src.slice() },
               c.params,
             ).data;

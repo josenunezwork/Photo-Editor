@@ -28,7 +28,6 @@ import {
   isTooFineForPreview,
   leastPreviewEdge,
   paintPreviewPixels,
-  previewWorkerMethod,
   scaleFilterPreviewParams,
   type PreviewFrame,
 } from './filterDialogPreviewParams';
@@ -432,7 +431,7 @@ export function FilterPreviewHost({
           : await host.run({
           coverage,
           identity,
-          method: previewWorkerMethod(nextJob.method, scaledParams),
+          method: nextJob.method,
           params: scaledParams,
           width: source.width,
           height: source.height,
@@ -921,7 +920,7 @@ function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, r
         const params = scaleFilterPreviewParams(method, filterDialogPresetValues(method, preset, {}, growth), source.sourceLongEdge, source.longEdge);
         const outcome = await host.run({
           coverage: 'whole', height: frame.height, identity: host.nextIdentity('photo-action-preset', method, 0),
-          method: previewWorkerMethod(method, params), params,
+          method, params,
           pixels: new Uint8ClampedArray(frame.data), width: frame.width,
         });
         if (stopped) break;

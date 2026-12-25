@@ -1,7 +1,6 @@
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { ensureLinearEncodeBytesSteps, linearToSrgbByteFast } from '@/lib/bilinearResample';
 import { srgbToLinearChannel } from '@/lib/color/color';
-import { RETINEX_PREVIEW_METHOD } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol';
 import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFilterResolvedParams';
 
 interface SpatialParamScaleRule {
@@ -15,8 +14,6 @@ interface FilterPreviewScaleSpec {
   /** Mirrors the worker's working-resolution cap when the filter declares one. */
   readonly workingEdge?: number;
   readonly params: readonly SpatialParamScaleRule[];
-  /** For a filter whose sizes are fixed in its kernel: the name under which it reads the preview's share of the photo. */
-  readonly shareName?: string;
 }
 
 /**
@@ -50,7 +47,7 @@ const PREVIEW_SCALE_SPECS: Readonly<Record<string, FilterPreviewScaleSpec>> = Ob
     params: [{ name: 'iterations', integer: true, min: 1, max: 30 }],
   },
   stippleImage: {
-    // Only the dots' places come from its 360 px copy; they are drawn at their own size on the full photo.
+    // The dots' places go by the picture's size; they are drawn at their own.
     params: [{ name: 'dotRadius', integer: false, min: 0.5, max: 12 }],
   },
   oilPaintImage: {
@@ -72,7 +69,6 @@ const PREVIEW_SCALE_SPECS: Readonly<Record<string, FilterPreviewScaleSpec>> = Ob
   },
   // A step between two preview pixels is the step of several photo pixels, so the same strength would look steeper.
   generateNormalMap: { params: [{ name: 'strength', integer: false, min: 0.001, max: 10 }] },
-  retinexImage: { params: [], shareName: 'previewShare' },
   crosshatchImage: {
     params: [
       { name: 'spacing', integer: true, min: 2, max: 60 },
@@ -110,7 +106,6 @@ export function scaleFilterPreviewParams(
 
   const ratio = previewLongEdge / effectiveSourceEdge;
   const scaled: Record<string, boolean | number | string> = { ...resolved };
-  if (spec.shareName) scaled[spec.shareName] = ratio;
   for (const rule of spec.params) {
     const current = resolved[rule.name];
     if (typeof current !== 'number' || !Number.isFinite(current)) continue;
@@ -119,11 +114,6 @@ export function scaleFilterPreviewParams(
     scaled[rule.name] = rule.integer ? Math.round(clamped) : Number(clamped.toFixed(3));
   }
   return scaled;
-}
-
-/** The worker's method for a preview with these scaled settings; its own one where the kernel must know the reduction. */
-export function previewWorkerMethod(method: string, scaled: EditorCommandParameters): string {
-  return method === 'retinexImage' && scaled.previewShare !== undefined ? RETINEX_PREVIEW_METHOD : method;
 }
 
 /**

@@ -341,7 +341,7 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | Image ▸ Repair & Detail ▸ Local Contrast… *(also found as Adaptive Equalize (CLAHE))* | Contrast-Limited Adaptive Histogram Equalization (Zuiderveld 1994), applied to luma so hue and saturation do not shift | contrast limit 2.5, 8 × 8 tiles |
 | Image ▸ Repair & Detail ▸ Equalize | Global per-channel histogram equalization via the cumulative histogram; transparent pixels are excluded and left untouched | none |
 | Image ▸ Repair & Detail ▸ Dehaze… | Dark Channel Prior haze removal (He, Sun & Tang 2009) | patch radius 7, haze retention 0.95, smoothing radius 12 |
-| Image ▸ Repair & Detail ▸ Even Out Lighting… *(also found as Retinex (MSRCR))* | Multi-Scale Retinex with Color Restoration (Jobson et al. 1997) plus a simplest-color-balance tail clip; lifts shadow detail and neutralizes casts | scales 15/80/250, alpha 125, beta 46, clip 1 |
+| Image ▸ Repair & Detail ▸ Even Out Lighting… *(also found as Retinex (MSRCR))* | Reads the light on the photo as a smooth surface over its brightness and takes most of it out, so shaded parts and dark corners come up to the lit ones. Colors, white and black stay; a dark thing on a lighter ground stays dark | Strength 46, Color 125 (the photo's own), Contrast 1 |
 | Image ▸ Repair & Detail ▸ Denoise… *(also found as Denoise (Non-Local Means))* | Patch-similarity denoising (Buades et al. 2005) on the full-size pixels. Its strength follows the noise measured in the photo, and color noise is cleaned harder than lightness, so a photo without noise hardly changes | patch radius 2, search radius 5, Strength 32 (as much as was measured) |
 | Image ▸ Repair & Detail ▸ Flatten Noise… *(also found as Total Variation Denoise)* | ROF variational denoising via Chambolle's projection; flattens noise while keeping edges, giving a faintly cartoon finish | strength 14, 40 passes |
 | Image ▸ Repair & Detail ▸ Remove Specks… *(also found as Median Filter)* | Classic order-statistic rank filter; removes salt-and-pepper / impulse noise and dust that averaging denoisers smear | radius 1 (3 × 3 window) |
@@ -355,9 +355,9 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | Image ▸ Artistic ▸ Painterly… *(also found as Painterly (Anisotropic Kuwahara))* | Anisotropic Kuwahara (Kyprianidis et al. 2009): elliptical, structure-tensor-oriented sectors, so brush strokes bend around contours | radius 6, tensor radius 2, anisotropy 2 |
 | Image ▸ Artistic ▸ Ink Sketch… *(also found as Ink Sketch (XDoG))* | eXtended difference-of-Gaussians with a soft `tanh` threshold; hand-drawn ink / charcoal line art | sigma 1.2, k 1.6, sharpen 18, epsilon 0.5, phi 12 |
 | Image ▸ Artistic ▸ Crosshatch Sketch… | Tonal pen-and-ink crosshatching; darkness is built from the density of overlaid hatch sets at engraving angles | spacing 5 px, line width 1.2 px |
-| Image ▸ Artistic ▸ Stipple… *(also found as Stipple (Weighted Voronoi))* | Weighted Voronoi stippling (Secord 2002) with Lloyd relaxation; dots render onto white "paper" | internal working edge 360 px, density 5%, dot size 1.4 px, 6 passes |
+| Image ▸ Artistic ▸ Stipple… *(also found as Stipple (Weighted Voronoi))* | Black dots on white "paper", up to some 200,000 of them, close where the photo is dark. Error diffusion places them, and the passes spread them evenly | density 12%, 3 passes, dot size 1 px for each 1000 px of the photo |
 | Image ▸ Artistic ▸ CMYK Halftone… | Four process-ink dot screens at the classic offset angles (C 15°, M 75°, Y 0°, K 45°), composited subtractively on white. **A look, not a separation** — the result is RGB and the app has no CMYK output. | cell size 6 px |
-| Image ▸ Artistic ▸ Low Poly… | Bowyer–Watson Delaunay triangulation of a jittered grid plus edge points, each triangle flat-filled from its centroid | cell size 40, jitter 0.5, 1 edge point per cell, seed 1 |
+| Image ▸ Artistic ▸ Low Poly… | Bowyer–Watson Delaunay triangulation of points that lie close where there is detail and far apart on plain walls, and that follow outlines; each triangle takes the mean color of its middle | cell size 31 on large photos, jitter 50%, 1 edge point, seed 1 |
 | Image ▸ Artistic ▸ Cell Mosaic… *(also found as Superpixel Mosaic)* | SLIC superpixels (Achanta et al. 2012) recolored by region average — a stained-glass abstraction | cell size 28 px, compactness 12, 10 passes |
 | Image ▸ Artistic ▸ Pixel Sort… | Glitch-art luminance-span sorting; mid-tones melt into streaks while bright/dark structure anchors | horizontal, luma band 60–200, ascending |
 | Image ▸ Artistic ▸ Pixel Art… | Box-downscale to a small grid, median-cut adaptive palette, nearest-neighbor upscale | 128-cell long edge, 24 colors |
@@ -408,8 +408,7 @@ Two things follow from this, and both are deliberate:
   resampled result byte-exactly, so a soft-edged layer keeps its soft edge.
 - **The effect gets coarser on very large layers.** The fixed radii are in *working* pixels, so a
   6 px Kuwahara radius at a 1200 px working edge covers proportionally more of a 6000 px layer than
-  6 px would. Stipple behaves the same way through its own internal 360 px working edge. This is the
-  price of a bounded runtime, not a bug.
+  6 px would. This is the price of a bounded runtime, not a bug.
 
 Every other photo action runs at full resolution.
 
@@ -423,7 +422,8 @@ holds clear pixels. The other photo actions depend on the whole photo, so they h
 
 **Denoise** runs at full resolution too. Fine lightness noise on strong texture, such as leather or
 weave, is kept rather than risk the texture. A saved recipe's Denoise step keeps its earlier result,
-made on a 1024 px copy.
+made on a 1024 px copy. **Even Out Lighting**, **Stipple** and **Low Poly** steps in a recipe, and commands that name
+their settings, keep their earlier results too (Retinex, 6,000 dots at most, one grid over the whole photo).
 
 ## Choosing between similar-sounding entries
 
