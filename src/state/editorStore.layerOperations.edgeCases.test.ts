@@ -407,6 +407,23 @@ describe('layer model & store defects exposed by behaviour tests', () => {
     expect(liveBackups.size).toBe(0);
   });
 
+  it('gives a photo that was replaced in its frame back on Undo, with its pixels and mask', () => {
+    const copied = new Map<string, string>();
+    const bridge = makeBridge({ copyLayer: vi.fn((id: string, backup: string) => { copied.set(backup, id); }), copyMask: vi.fn((id: string, backup: string) => { copied.set(backup, id); }) });
+    state().setResourceBridge(bridge);
+    const old = { ...createRasterLayer({ id: 'old', name: 'Old', width: 10, height: 10 }), hasMask: true };
+    state().setDocument(createDocument({ name: 'Frame', width: 20, height: 20, layers: [old], activeLayerId: old.id }));
+
+    state().replaceFramedPhoto(old.id, { ...createRasterLayer({ id: 'new', name: 'New', width: 20, height: 20 }), clipToBelow: true }, 'Replace photo');
+    expect(doc().layers.map((layer) => layer.id)).toEqual(['new']);
+    expect(bridge.disposeLayer).toHaveBeenCalledWith(old.id);
+
+    state().undo();
+    expect(doc().layers).toEqual([old]);
+    const [backup, id, maskBackup] = vi.mocked(bridge.replaceLayer).mock.lastCall!;
+    expect([copied.get(backup), id, copied.get(maskBackup!)]).toEqual([old.id, old.id, old.id]);
+  });
+
   // Defect: src/state/slices/layerMaskSlice.ts:268-277,329-338 — deleteLayerMask and applyLayerMask leak
   // captured GPU backup textures when a subsequent bridge call throws during command execution.
   it.each(['deleteMask', 'applyMask'] as const)(

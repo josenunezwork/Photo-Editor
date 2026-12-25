@@ -1,4 +1,4 @@
-import type { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, type layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentSizedTo } from '@/lib/layer/layerContentGeometry';
 import { layerDocumentCorners, layerHasLockedAncestry, tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { growShapeLayer } from '@/lib/vector/shapeSourcePlan';
@@ -9,6 +9,7 @@ import type { Point, Size } from '@/model/types';
 import type { VectorContent, VectorPath } from '@/model/VectorContent';
 
 import { useEditorStore } from './editorStore';
+import { isPlainPhotoFrame } from './slices/photoFrameSlice';
 import { detectUniformTextCornerScale } from './textStateHelpers';
 import { canGrowVectorLayer } from './vectorTileChange';
 
@@ -75,6 +76,7 @@ export function sizeLayer(layerId: string, size: Size): void {
   const layer = findLayerById(store.document?.layers, layerId);
   if (store.document && layer && !layerHasLockedAncestry(store.document, layer) && (layer.text || layer.vector) && size.w >= 1 && size.h >= 1) {
     const next = layerContentSizedTo(layer, size);
+    if (isPlainPhotoFrame(layer) && store.resizePhotoFrame(layerId, layerContentBounds(next), 'Resize layer')) return;
     const text = next === layer ? null : detectUniformTextCornerScale(layer, layerDocumentCorners(layer) as Corners, layerDocumentCorners(next) as Corners);
     if (text && Math.abs(text.scale - 1) > 1e-6 && store.scaleTextLayerUniformly(layerId, text.scale, text.nextOffset)) return;
     if (redrawScaledShape(layer, next, 'Resize layer')) return;

@@ -1,9 +1,11 @@
 import type { MutableRefObject } from 'react';
 
+import { withPhotoFrames } from '@/lib/layer/photoFrame';
 import type { Document as PhotoDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
 import { carryLayers, pointsAtOtherPhoto } from '@/ui/canvas/layerCarry';
+import { pointAtPhotoFrame } from '@/ui/canvas/photoFrameTarget';
 import type { MoveSession } from './interactionTypes';
 
 interface MoveGesture {
@@ -31,11 +33,12 @@ export function carryMoveToOtherPhoto(
   }
   if (!move.carry) {
     move.marks = undefined;
+    pointAtPhotoFrame(null);
     guideSnapMarksRef.current = null;
     schedulePreviewDocument(move.before, move.before);
     move.carry = carryLayers({
       by: 'pointer', photo: move.before, held: move.start,
-      rootIds: operationLayerIdsForRequestedLayer(move.before, selectedLayerIds, move.layerId, 'structural'),
+      rootIds: withPhotoFrames(move.before.layers, operationLayerIdsForRequestedLayer(move.before, selectedLayerIds, move.layerId, 'structural')),
       release: () => {
         if (moveRef.current !== move) return;
         moveRef.current = null;

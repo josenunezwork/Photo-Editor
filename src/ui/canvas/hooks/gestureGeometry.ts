@@ -13,6 +13,7 @@
 import { layerClearlyVisibleAt, layerContentBounds, layerContentCorners, layerHasPaint, layerShowsAt, paintContainsDocumentPoint, shapeContainsDocumentPoint, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import { layerWithMappedAreas, translationMap } from '@/lib/layer/layerSetTransform';
+import { photoFrameHolding, withPhotoFrames } from '@/lib/layer/photoFrame';
 import { layerSnapLines, type SnapLine } from '@/lib/layer/layerSnapLines';
 import {
   documentToSourcePoint,
@@ -247,7 +248,7 @@ export function moveTargetOffsets(
   if (movesMaskAlone(target, maskTargetId)) {
     return layerHasLockedAncestry(document, target) ? {} : { [target.id]: { ...target.offset } };
   }
-  const roots = moveSelectionIds(target, selectedLayerIds) ?? [target.id];
+  const roots = withPhotoFrames(document.layers, moveSelectionIds(target, selectedLayerIds) ?? [target.id]);
   // A move that would carry a locked layer carries nothing, so it is refused
   // whole: never a partial move, and never a locked layer dragged along.
   if (roots.some((rootId) => {
@@ -277,10 +278,13 @@ export function moveHistoryLabel(
 ): string {
   if (!target) return verb + ' layer';
   if (movesMaskAlone(target, maskTargetId)) return verb + ' mask';
-  const own = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
+  const own = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set(withPhotoFrames(document.layers, [target.id]));
   if (Object.keys(offsets).some((id) => !own.has(id))) return verb + ' layers';
+  if (photoFrameHolding(document.layers, target)) return verb + ' frame';
   return target.type === 'group' ? verb + ' group' : verb + ' layer';
 }
+/** False for what is seen through a photo frame only: the frame's own box stands for it. */
+const hasOwnBox = (document: EditorDocument, layer: Layer): boolean => (photoFrameHolding(document.layers, layer) ?? layer) === layer;
 /**
  * The box a Move drag snaps by: the union of the visible pixel layers it
  * carries, each by the box the person sees (a quad's corners, a rotated
@@ -288,7 +292,7 @@ export function moveHistoryLabel(
  * the drag carries no pixel layer.
  */
 export function moveTargetVisibleBounds(document: EditorDocument, offsets: Record<string, LocalPoint>): GuideRect | null {
-  const moved = document.layers.filter((layer) => layer.type === 'raster' && offsets[layer.id]);
+  const moved = document.layers.filter((layer) => layer.type === 'raster' && offsets[layer.id] && hasOwnBox(document, layer));
   const shown = moved.filter((layer) => layer.visible);
   return unionBox((shown.length > 0 ? shown : moved).map(layerContentBounds));
 }
@@ -297,7 +301,7 @@ export function stillLayerBoxes(document: EditorDocument, moves: (layerId: strin
   return stillLayers(document, moves).map(layerContentBounds);
 }
 function stillLayers(document: EditorDocument, moves: (layerId: string) => boolean): Layer[] {
-  return document.layers.filter((layer) => layer.type === 'raster' && !moves(layer.id) && layerHasVisibleAncestry(document, layer));
+  return document.layers.filter((layer) => layer.type === 'raster' && !moves(layer.id) && hasOwnBox(document, layer) && layerHasVisibleAncestry(document, layer));
 }
 /** What a drag can line up with. Words dragged alone find the middle of a shape with their own middle. */
 export function snapLinesPast(document: EditorDocument, moves: (layerId: string) => boolean): { readonly boxes: ContentBox[]; readonly lines: SnapLine[] } {
@@ -316,9 +320,10 @@ export function moveSnapLines(document: EditorDocument, offsets: Record<string, 
  */
 export function moveOutlines(document: EditorDocument, layerIds: readonly string[]): LocalPoint[][] {
   return layerIds.flatMap((id) => {
-    const target = document.layers.find((layer) => layer.id === id);
+    const named = document.layers.find((layer) => layer.id === id);
+    const target = photoFrameHolding(document.layers, named) ?? named;
     if (!target || target.type === 'adjustment') return [];
-    const ids = target.type === 'group' ? getLayerAndDescendantIds(document, id) : new Set([id]);
+    const ids = target.type === 'group' ? getLayerAndDescendantIds(document, id) : new Set([target.id]);
     const shown = document.layers.filter((layer) => ids.has(layer.id) && layer.type === 'raster' && layerHasVisibleAncestry(document, layer));
     const box = unionBox(shown.map(layerContentBounds));
     if (!box || (box.x <= 0 && box.y <= 0 && box.x + box.w >= document.width && box.y + box.h >= document.height)) return [];
