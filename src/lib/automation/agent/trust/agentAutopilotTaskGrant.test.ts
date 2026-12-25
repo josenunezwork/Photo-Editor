@@ -66,8 +66,8 @@ describe('Agent Autopilot task grants', () => {
 
   it('refuses the model an exact-call proof under every rung but task', () => {
     /*
-     * OAS M4 decision 10 (ADR 0088 § Closed grammar as amended): `each-mutation`
-     * joined `marked-region` and `checked-local` here. Under all three a person
+     * `each-mutation` stands beside
+     * `marked-region` and `checked-local` here. Under all three a person
      * witnesses an exact preview before the mutation, so the model's per-call
      * proof is refused outright rather than narrowed — and a refusal costs the
      * grant nothing, which is why the budget is asserted unspent beside it.
@@ -144,8 +144,8 @@ describe('Agent Autopilot task grants', () => {
      * the code. The refusal now lives at the two sites that actually spend, so
      * no path to them can be the path that gets through.
      *
-     * The budget assertion beside each refusal is the half that matters: ADR
-     * 0088 invariant 2 says a pause consumes no turn and no request, so a
+     * The budget assertion beside each refusal is the half that matters:
+     * a pause consumes no turn and no request, so a
      * refusal here must leave the grant exactly where it found it. Every
      * counter is read once before and once after all six refusals.
      */
