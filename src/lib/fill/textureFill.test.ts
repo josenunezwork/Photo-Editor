@@ -203,8 +203,10 @@ describe('a selection on plain ground', () => {
     expect(out[(257 * 400 + 180) * 4]).toBe(40);
   });
 
-  it('is left to the ordinary fill when a line runs on behind it', () => {
-    const line = picture(400, 400, (x, y) => (dark(x, y, 0, 176, 400, 184) ? [40, 60, 50] : [250, 250, 250]));
-    expect(keepToPlainSurround(line, state)).toBeNull();
+  it('is left to the ordinary fill when a line runs on behind it, unless the line itself is what goes', () => {
+    const line = (covered: boolean) => picture(400, 400, (x, y) => (
+      covered && dark(x, y, 120, 120, 240, 240) ? [170, 40, 50] : dark(x, y, 0, 176, 400, 184) ? [40, 60, 50] : [250, 250, 250]));
+    expect(keepToPlainSurround(line(true), state)).toBeNull();
+    expect(keepToPlainSurround(line(false), state)).not.toBeNull();
   });
 });
