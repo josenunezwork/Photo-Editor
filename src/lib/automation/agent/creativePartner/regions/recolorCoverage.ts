@@ -275,7 +275,7 @@ export function markedPaintCoverage(
     const x = i % w, solid = steps[i]! >= 0;
     const outermost = solid && (x > 0 && steps[i - 1]! < 0 || x < w - 1 && steps[i + 1]! < 0 || i >= w && steps[i - w]! < 0 || i + w < size && steps[i + w]! < 0);
     const own = read.own && solid && (!outermost || read.lit || read.share > 0.75);
-    edge[i] = own ? 1 : marked + read.sure * (step(0.1, 0.6, read.share) - marked);
+    edge[i] = own ? 1 : marked + read.sure * (step(0.06, 0.5, read.share) - marked);
     told[i] = own ? 1 : read.sure;
   }
   const out = new Uint8Array(mark.length);
@@ -289,8 +289,8 @@ export function markedPaintCoverage(
         // the two sides cannot be told apart the mark stays as sharp as it is.
         const l = x > 0 ? 1 : 0, r = x < w - 1 ? 1 : 0, raw = edge[i]!;
         const around = (edge[i - up - l]! + edge[i - up]! + edge[i - up + r]! + edge[i - l]! + 2 * raw + edge[i + r]! + edge[i + down - l]! + edge[i + down]! + edge[i + down + r]!) / 10;
-        const to = Math.min(1, raw === 1 ? 1.5 * around : around);
-        paint = Math.min(paint, raw + told[i]! * (to - raw) * (to > raw ? step(0.3, 0.7, to) : 1));
+        const to = around > raw ? raw + (around - raw) * step(0.3, 0.7, around) : Math.min(raw, 1.6 * around);
+        paint = Math.min(paint, raw + told[i]! * (to - raw));
       }
       const p = (box.y + y) * width + box.x + x;
       if (data[p * 4 + 3] !== 0) out[p] = Math.round(255 * paint);
