@@ -3332,7 +3332,7 @@ export function MenuBar() {
           : target.scale === 1 ? undefined : Math.max(target.width, target.height);
         saveLastExportPreset({ id: 'last-used', name: 'Last used', format: target.format,
           quality: target.quality ?? submission.quality, background: target.background, metadataPolicy: target.metadataPolicy ?? 'strip-location',
-          fileName: target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
+          fileName: target.askedFileName ?? target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
           scope, bitDepth: target.bitDepth,
           ...(scope !== 'document' ? { scopedScale: target.scale } : {}),
           size: quickExportSizeForTarget({ ...target, repeatLongEdge }) },
