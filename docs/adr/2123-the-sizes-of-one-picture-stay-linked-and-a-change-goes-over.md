@@ -1,4 +1,4 @@
-# ADR draft — The sizes of one picture stay linked, and a change goes over at one press
+# ADR 2123 — The sizes of one picture stay linked, and a change goes over at one press
 
 Status: proposed, 25 December 2026, decided by the linkedsizes lane on the owner's instruction that a poster changes once
 and every size follows.
