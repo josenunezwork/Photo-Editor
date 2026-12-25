@@ -14,20 +14,20 @@ export interface ExportBatchControls {
 }
 
 /** A single-file export keeps the flat label it has always had. */
-export const EXPORT_BATCH_ENCODING_LABEL = 'Encoding…';
+export const EXPORT_BATCH_ENCODING_LABEL = 'Exporting…';
 
 /** Stops encoding before the next download request. */
 export const EXPORT_BATCH_STOP_LABEL = 'Stop';
 export const EXPORT_BATCH_STOPPING_LABEL = 'Stopping…';
-export const EXPORT_BATCH_STOP_WAIT_REASON = 'Stopping the encoder';
+export const EXPORT_BATCH_STOP_WAIT_REASON = 'Stopping the export';
 export const EXPORT_BATCH_STOP_REQUESTED_STATUS = 'Stopping export. Already requested downloads are kept.';
 
-export const EXPORT_BATCH_STOP_TOOLTIP = 'Stop encoding before the next download';
+export const EXPORT_BATCH_STOP_TOOLTIP = 'Stop before the next download';
 export const EXPORT_BATCH_CANCEL_TOOLTIP = 'Close without exporting';
 
 /**
  * The submit button while a run is in flight. A queue names the file it is on,
- * counting from one; a single file keeps `Encoding…`.
+ * counting from one; a single file keeps `Exporting…`.
  */
 export function exportBatchEncodingLabel(currentIndex: number, total: number): string {
   if (total <= 1) {
@@ -37,7 +37,7 @@ export function exportBatchEncodingLabel(currentIndex: number, total: number): s
   // Original queue position stays independent of request counts when a file is omitted.
   const current = Math.min(Math.max(currentIndex, 0) + 1, total);
 
-  return 'Encoding ' + current.toString() + ' of ' + total.toString() + '…';
+  return 'Exporting ' + current.toString() + ' of ' + total.toString() + '…';
 }
 
 /** The count a stopped or failed batch leads with. A standalone sentence, so it takes a period. */

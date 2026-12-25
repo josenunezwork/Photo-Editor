@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
+import type { LayerResourceBridge } from '@/state/layerResourceBridge';
+import { commitCleanedSpecks } from '@/ui/canvas/find-specks-lazy/commitCleanedSpecks';
 import { createCompatibleRegionTileDiffCommandParts } from './regionTileHistory';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from './healStroke';
 
@@ -158,5 +160,51 @@ describe('healing dab scheduling', () => {
     dabs.settleSync();
     expect(trace).toEqual(['rollback']);
     expect(tasks).toEqual([]);
+  });
+
+  it('changes only the pixels under a cleaned speck, down to the stored value, and puts all back when History refuses', () => {
+    const w = 70, h = 66;
+    // Values between two bytes: an 8-bit upload would round every one of them.
+    const layer = Float32Array.from({ length: w * h * 4 }, (_, i) => (i % 4 === 3 ? 1 : (100.3 + (i % 7)) / 255));
+    const original = layer.slice();
+    type Box = { x: number; y: number; width: number; height: number };
+    const eachRow = ({ x, y, width, height }: Box, visit: (from: number, to: number) => void) => {
+      for (let row = 0; row < height; row += 1) visit(((y + height - 1 - row) * w + x) * 4, row * width * 4);
+    };
+    const capture = (rects: readonly Box[]) => rects.map((rect): RawTextureTileSnapshot => {
+      const data = new Float32Array(rect.width * rect.height * 4);
+      eachRow(rect, (from, to) => data.set(layer.subarray(from, from + rect.width * 4), to));
+      return { ...rect, glY: h - rect.y - rect.height, role: 'resource-color', storage: 'rgba16f-float32', data };
+    });
+    const bridge = {
+      captureDrawableTiles: (_id: string, _kind: string, _source: string, rects: readonly Box[]) => capture(rects),
+      restoreDrawableTilesChecked: (_id: string, _kind: string, desired: readonly RawTextureTileSnapshot[]) => {
+        for (const part of desired) eachRow(part, (to, from) => layer.set((part.data as Float32Array).subarray(from, from + part.width * 4), to));
+      },
+      applyImageRegion: (_id: string, _kind: string, _source: string, _w: number, _h: number, rect: { x: number; y: number; w: number; h: number }, bytes: Uint8Array) => {
+        bytes.forEach((value, i) => { layer[((rect.y + Math.floor(i / 4 / rect.w)) * w + rect.x) * 4 + (i % (rect.w * 4))] = value / 255; });
+        return true;
+      },
+    } as unknown as LayerResourceBridge;
+    const read = (rect: { x: number; y: number; w: number; h: number }) => ({
+      width: rect.w, height: rect.h,
+      data: Uint8Array.from({ length: rect.w * rect.h * 4 }, (_, i) => Math.round(layer[((rect.y + Math.floor(i / 4 / rect.w)) * w + rect.x) * 4 + (i % (rect.w * 4))]! * 255)),
+    });
+    // Across a tile border, with one corner of the box outside the mask.
+    const rect = { x: 62, y: 62, w: 4, h: 3 };
+    const mask = Uint8Array.from({ length: 12 }, (_, i) => (i === 0 ? 0 : 1));
+    const before = read(rect).data;
+    const after = before.map((value, i) => (mask[i >> 2] && i % 4 < 3 ? 20 : value));
+    const run = (accepted: boolean) => commitCleanedSpecks([{ plan: { surround: rect, rect, mask }, before, after }],
+      { bridge, layerId: 'photo', size: { w, h }, read, commit: () => accepted });
+
+    expect(() => run(false)).toThrow();
+    expect(layer).toEqual(original);
+    run(true);
+    const changed = new Set<number>();
+    layer.forEach((value, i) => { if (value !== original[i]) changed.add(i >> 2); });
+    expect(changed.size).toBe(11);
+    expect(changed.has(rect.y * w + rect.x)).toBe(false);
+    expect(read(rect).data).toEqual(after);
   });
 });

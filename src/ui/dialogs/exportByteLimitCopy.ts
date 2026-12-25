@@ -11,10 +11,10 @@ export const EXPORT_BYTE_LIMIT_COPY = {
   invalid: 'Enter a positive whole number. If the limit is too large, choose a smaller number or unit.',
   composing: 'Finish entering the maximum size before exporting.',
   unlimited: 'No maximum file size.',
-  presets: 'Delivery presets store this choice.',
-  hint: 'Each selected file is checked against this maximum after its final encoding and before its download; an oversized file stops the queue, and quality and dimensions are never changed for you.',
-  memory: 'This is a delivery limit. The full file is encoded first, so it does not limit memory use.',
-  unknown: 'Preview size is unknown for the current settings. The final encoded file will still be checked.',
+  presets: 'Saved presets keep this limit.',
+  hint: 'Each file is checked before it downloads. One that is too large stops the export; its quality and size are never changed for you.',
+  memory: 'The limit does not make an export lighter on this device.',
+  unknown: 'The size of this file is not known yet. It is still checked before it downloads.',
 } as const;
 
 export function exportByteLimitSummary(maxBytes: number | undefined): string {
