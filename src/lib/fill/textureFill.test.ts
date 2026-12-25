@@ -152,6 +152,23 @@ describe('full-size texture fill', () => {
     expect(low).toBeGreaterThan(205);
   });
 
+  it('carries a faint edge between wall and floor straight through the hole', () => {
+    const random = mulberry32(5);
+    const image = picture(500, 400, (x, y) => {
+      const n = (random() - 0.5) * 8;
+      const [r, g, b] = x >= 190 && x < 310 && y >= 100 && y < 325 ? [170, 40, 50] : y >= 240 ? [196, 190, 180] : [222, 218, 210];
+      return [r! + n, g! + n, b! + n];
+    });
+    const out = fillTexture(image, hole(500, 400, 180, 88, 320, 336))!;
+    const mean = (y0: number, y1: number, c: number) => {
+      let sum = 0;
+      for (let y = y0; y < y1; y += 1) for (let x = 210; x < 290; x += 1) sum += out[(y * 500 + x) * 4 + c]!;
+      return sum / (y1 - y0) / 80;
+    };
+    const off = [Math.abs(mean(195, 230, 0) - 222), Math.abs(mean(250, 285, 0) - 196)];
+    expect(Math.max(...off)).toBeLessThan(2);
+  });
+
   it('Find Specks takes the dust off a grainy wall and leaves the stitches and the print alone', () => {
     const random = mulberry32(11);
     const dust = [[120, 90], [430, 150], [300, 420]] as const;
