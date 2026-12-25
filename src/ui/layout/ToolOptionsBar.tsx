@@ -8,7 +8,6 @@ import { createContext, Fragment, Suspense, useCallback, useContext, useEffect, 
 import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeftRight, Bold, Check, ChevronDown, Copy, Italic, Plus, RotateCcw, Upload } from 'lucide-react';
 import { NewLayer } from '@/ui/icons/glyphs/layer';
-import { ReadableText as ReadableTextGlyph } from '@/ui/icons/glyphs/text';
 import { FindSpecks } from '@/ui/icons/glyphs/extra-slim-options';
 import { openFindSpecks } from '@/ui/canvas/findSpecksState';
 import { Trash2 } from '@/ui/icons/startupIcons';
@@ -36,9 +35,7 @@ import { decodeBrushTipPngFile, decodeStoredBrushTip } from '@/lib/shell/brushTi
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
-import { readableTextOf, type ReadableText as ReadableTextState } from '@/lib/text/readableText';
-import { alignmentInPlace, textStylePatchForPhoto, type PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
-import { textStyleInUse, textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
+import { textStylePatchMatchesToolOptions, textStylePatchToToolOptions } from '@/lib/text/textStylePicker';
 import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/statusHints';
 import { QUICK_MASK_REFUSED_TOOL_IDS, QUICK_MASK_PAINT_HINT, maskHintState, toolTooltipMeta } from '@/lib/shell/statusHintText';
 import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
@@ -119,7 +116,6 @@ import { useCanvasActions, useInlineTextScope, useInlineTextStyle } from '@/ui/c
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
-import { READABLE_TEXT_COPY, useReadableText } from '@/ui/panels/useReadableText';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { ColorSwatch, ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
@@ -130,7 +126,6 @@ import { toolIcons } from './Toolbar';
 import { BrushDabPreview, BrushStrokePreview } from './BrushStrokePreview';
 import { loadRecentBrushTips, recentTipsFirst, rememberBrushTip, ROUND_TIP_ID } from '@/lib/recent/recentBrushTips';
 import { retryableSurface } from './LazySurfaceBoundary';
-import { TextStyleMenu } from './TextStyleMenu';
 import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
@@ -142,9 +137,6 @@ import { MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignRefer
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
-
-/** Resting on a font shows it on all of the words; a draft's own selection is the draft's to know. */
-const WHOLE_TEXT = { range: null } as const;
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Option Vocabularies             — Criteria, aspect ratios, and angle conversions feed the complete tool-control catalog.
@@ -387,15 +379,28 @@ export function ToolOptionsBar() {
     }
 
   };
-  const applyTextToolStylePreset = (preset: TextStylePreset, photo: PhotoForTextStyle) => {
-    if (actions?.wearInlineTextStyle?.(preset, photo)) { actions.focusInlineText?.(); return; }
-    if (selectedTextLayer) inlineTextDraftAdmission(actions).runEdit(() => applyTextStylePreset(preset.id, undefined, photo));
-    const worn = selectedTextLayer && findLayerById(useEditorStore.getState().document?.layers, selectedTextLayer.id)?.text;
-    const patch = textStylePatchForPhoto(preset, photo);
-    // New text starts with the size and ink these words got on this photo.
-    const lettering = worn ? { ...patch, color: worn.color, fontSize: worn.fontSize, letterSpacing: worn.letterSpacing } : patch;
-    updateToolOptions(textStylePatchToToolOptions(lettering));
-    setForegroundColor(lettering.color);
+  const applyTextToolStylePreset = (presetId: string) => {
+    const preset = TEXT_STYLE_PRESETS.find((entry) => entry.id === presetId) ?? customTextStylePresets.find((entry) => entry.id === presetId);
+
+    if (!preset) {
+      return;
+    }
+
+    actions?.updateInlineTextStyle?.({
+      align: preset.patch.align,
+      bold: preset.patch.bold,
+      color: preset.patch.color,
+      fontFamily: preset.patch.fontFamily,
+      fontSize: preset.patch.fontSize,
+      fontWeight: preset.patch.bold ? 700 : 400,
+      italic: preset.patch.italic,
+      letterSpacing: preset.patch.letterSpacing,
+      lineHeight: preset.patch.lineHeight,
+    });
+    if (selectedTextLayer) inlineTextDraftAdmission(actions).runEdit(() => applyTextStylePreset(preset.id));
+    updateToolOptions(textStylePatchToToolOptions(preset.patch));
+    setForegroundColor(preset.patch.color);
+    actions?.focusInlineText?.();
   };
   const textToolStylePresets = [...TEXT_STYLE_PRESETS, ...customTextStylePresets];
   // A committed text layer selected under the Text tool, with no canvas draft open: every type setting in
@@ -433,10 +438,9 @@ export function ToolOptionsBar() {
         textLineHeight: editedText.lineHeight,
       }
     : options;
-  // Letters that differ are a style's own only where it gives the later lines a smaller size.
-  const textStyleWorn = textStyleInUse(textStyleIsMixed ? textToolStylePresets.filter((preset) => preset.ready?.quietLines) : textToolStylePresets,
-    textStyleIsMixed && editedText ? { ...displayedTextOptions, textBold: editedText.bold, textFontSize: editedText.fontSize, textItalic: editedText.italic } : displayedTextOptions, displayedTextColor);
-  const readable = inlineTextStyle ? inlineTextScope?.readable ?? null : selectedTextLayer ? readableTextOf(selectedTextLayer.styles) : null;
+  const activeTextToolStyleId = textToolStylePresets.find((preset) => (
+    !textStyleIsMixed && textStylePatchMatchesToolOptions(preset.patch, displayedTextOptions, displayedTextColor)
+  ))?.id ?? 'manual';
 
   // Groups named in TOOL_OPTIONS_OVERFLOW_ORDER are wrapped as they render, so
   // the bar knows which can leave for More and still holds their nodes when
@@ -1158,10 +1162,11 @@ export function ToolOptionsBar() {
           layerId: selectedTextLayer?.id,
           onAlignChange: (textAlign) => {
             actions?.updateInlineTextStyle?.({ align: textAlign });
-            if (selectedText) applyToSelectedTextLayer(alignmentInPlace(selectedText, textAlign));
+            applyToSelectedTextLayer({ align: textAlign });
             updateToolOptions({ textAlign });
             actions?.focusInlineText?.();
           },
+          onApplyStylePreset: applyTextToolStylePreset,
           onBoldChange: (textBold) => {
             actions?.updateInlineTextStyle?.({ bold: textBold, fontWeight: textBold ? 700 : 400 });
             applyToSelectedTextLayer({ bold: textBold });
@@ -1214,10 +1219,8 @@ export function ToolOptionsBar() {
             applyToSelectedTextLayer({ fontWeight });
             actions?.focusInlineText?.();
           },
-          readableControl: inlineTextStyle || selectedTextLayer
-            ? <ReadableTextOption draft={inlineTextStyle !== null} layerId={inlineTextScope?.layerId ?? selectedTextLayer?.id} readable={readable} text={inlineTextStyle ?? selectedTextLayer?.text} /> : null,
-          styleMenu: <TextStyleMenu active={textStyleWorn} custom={customTextStylePresets} document={document} layer={selectedTextLayer}
-            onPick={applyTextToolStylePreset} words={options.textContent} />,
+          selectedStylePresetId: activeTextToolStyleId,
+          stylePresets: textToolStylePresets,
         }) : null}
 
       {activeTool === 'picker' ? (
@@ -2020,6 +2023,7 @@ function textToolControls({
   lineHeight,
   mixed,
   onAlignChange,
+  onApplyStylePreset,
   onBoldChange,
   onColorChange,
   onContentChange,
@@ -2034,8 +2038,8 @@ function textToolControls({
   onLineHeightScrub,
   onReturnFocus,
   onWeightChange,
-  readableControl,
-  styleMenu,
+  selectedStylePresetId,
+  stylePresets,
   weight,
   weights,
 }: {
@@ -2055,6 +2059,7 @@ function textToolControls({
   /** Fields in which the letters these controls change differ from each other. */
   mixed: { readonly [K in 'bold' | 'color' | 'fontFamily' | 'fontSize' | 'italic' | 'letterSpacing']: boolean };
   onAlignChange: (align: TextContent['align']) => void;
+  onApplyStylePreset: (presetId: string) => void;
   onBoldChange: (bold: boolean) => void;
   onColorChange: (color: string) => void;
   onContentChange: (content: string) => void;
@@ -2070,9 +2075,8 @@ function textToolControls({
   /** A bar text field (size, font search) hands focus back to an open draft on Enter or Escape. */
   onReturnFocus: () => void;
   onWeightChange: (weight: number) => void;
-  /** Null while there are no words for it to act on. */
-  readableControl: ReactNode;
-  styleMenu: ReactNode;
+  selectedStylePresetId: string;
+  stylePresets: TextStylePreset[];
   /** Null when the letters differ. */
   weight: number | null;
   /** The font's own weights; empty when it has none beyond Bold, and then there is no Weight control. */
@@ -2085,13 +2089,24 @@ function textToolControls({
   ];
   const boldMeta = textStyleToggleMeta('bold', bold);
   const italicMeta = textStyleToggleMeta('italic', italic);
+  const builtInStyleOptions = stylePresets
+    .filter((preset) => TEXT_STYLE_PRESETS.some((builtIn) => builtIn.id === preset.id))
+    .map((preset) => ({ value: preset.id, label: preset.label }));
+  const customStyleOptions = stylePresets
+    .filter((preset) => !TEXT_STYLE_PRESETS.some((builtIn) => builtIn.id === preset.id))
+    .map((preset) => ({ value: preset.id, label: preset.label }));
+  const styleGroups = [
+    { label: 'Current', options: [{ value: 'manual', label: 'None' }] },
+    { label: 'Built-in', options: builtInStyleOptions },
+    ...(customStyleOptions.length > 0 ? [{ label: 'Custom', options: customStyleOptions }] : []),
+  ];
+
   return (
     <div className="flex items-center gap-2" onKeyDown={(event) => {
       // The color picker's fields bubble here through its portal; taking focus would close it before it can cancel.
       if ((event.key === 'Enter' || event.key === 'Escape') && event.target instanceof HTMLInputElement
         && !event.target.closest('[data-color-picker]')) onReturnFocus();
     }}>
-      {group('text-style-preset', styleMenu)}
       {group('text-font',
         <div className="flex w-[150px] items-center gap-2">
           <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Font</span>
@@ -2100,7 +2115,6 @@ function textToolControls({
               align="start"
               mixed={mixed.fontFamily}
               onChange={onFontFamilyChange}
-              previewOnText={WHOLE_TEXT}
               triggerClassName="w-full"
               value={fontFamily}
             />
@@ -2176,7 +2190,23 @@ function textToolControls({
         step={0.5}
         value={letterSpacing}
       />, letterSpacing !== 0 || mixed.letterSpacing)}
-      {readableControl ? group('text-readable', readableControl) : null}
+      {group('text-style-preset',
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Style</span>
+          <div className="max-w-[122px]">
+            <Select
+              groups={styleGroups}
+              label="Type style preset"
+              onChange={(presetId) => {
+                if (presetId !== 'manual') {
+                  onApplyStylePreset(presetId);
+                }
+              }}
+              value={selectedStylePresetId}
+            />
+          </div>
+        </div>,
+      )}
       {group('text-placeholder', <div className="flex items-center gap-2">
         <span aria-hidden="true" className="shrink-0 text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{textPlacementCopy.newTextDefaults}</span>
         <input
@@ -2771,32 +2801,6 @@ function SliderField({
  */
 function compactClampNotice(field: string, typed: number, committed: number, unit?: string): string {
   return clampNoticeText(field, typed, committed, unit);
-}
-
-function ReadableTextOption({ draft, layerId, readable, text }: { draft: boolean; layerId: string | undefined; readable: ReadableTextState | null; text: TextContent | null | undefined }) {
-  const actions = useCanvasActions();
-  const { end, setStrength, toggle } = useReadableText({ actions, draft, layerId, readable, runEdit: (edit) => inlineTextDraftAdmission(actions).runEdit(edit), text });
-  return (
-    <div className="flex items-center gap-2">
-      <Tooltip content={READABLE_TEXT_COPY.hint}>
-        <button aria-label={READABLE_TEXT_COPY.label} aria-pressed={readable !== null} className={BUTTON_ICON_TOGGLE}
-          onClick={() => { toggle(); actions?.focusInlineText?.(); }} type="button">
-          <ReadableTextGlyph aria-hidden="true" className="h-4 w-4" />
-        </button>
-      </Tooltip>
-      {readable ? <CompactNumber
-        ariaLabel={READABLE_TEXT_COPY.strengthLabel}
-        fieldUnit="%"
-        label={READABLE_TEXT_COPY.strength}
-        layerScrub={{ end, tick: setStrength }}
-        max={100}
-        min={0}
-        onValue={(value) => { setStrength(value); end(); }}
-        tooltip={readable.strength === 0 ? READABLE_TEXT_COPY.notNeeded : READABLE_TEXT_COPY.strengthLabel}
-        value={readable.strength}
-      /> : null}
-    </div>
-  );
 }
 
 function CompactNumber({

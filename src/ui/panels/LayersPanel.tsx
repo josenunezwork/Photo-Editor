@@ -2777,7 +2777,7 @@ export function LayersPanel() {
           because React batches it away before the region ever sees the empty
           value.
         */}
-        <div aria-atomic="true" aria-live="polite" className="sr-only">
+        <div aria-atomic="true" aria-live="polite" data-layers-panel-told="true" className="sr-only">
           {visibilityAnnouncement.text + (visibilityAnnouncement.seq % 2 === 1 ? '\u200B' : '')}
         </div>
         {layers.length === 0 || !document ? (

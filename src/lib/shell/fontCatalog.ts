@@ -1,8 +1,6 @@
 import { countNoun } from './copyFormat';
 
 export const FONT_CATALOG_GROUP_ORDER = [
-  'favorite',
-  'recent',
   'brand',
   'current',
   'recommended',
@@ -10,15 +8,10 @@ export const FONT_CATALOG_GROUP_ORDER = [
   'serif',
   'monospace',
   'display',
-  'handwriting',
   'local',
-  'scripts',
-  'symbols',
 ] as const;
 
 export type FontCatalogGroupId = (typeof FONT_CATALOG_GROUP_ORDER)[number];
-/** The groups a font belongs to by its drawing. */
-type FontKind = Extract<FontCatalogGroupId, 'recommended' | 'sans-serif' | 'serif' | 'monospace' | 'display' | 'handwriting'>;
 export type FontCatalogSource = 'brand' | 'current' | 'fallback' | 'local';
 
 export interface LocalFontFaceMetadata {
@@ -67,8 +60,6 @@ export type LocalFontDiscoveryResult =
   | { status: 'unsupported'; faces: []; message: string };
 
 const FONT_CATALOG_GROUP_LABELS: Record<FontCatalogGroupId, string> = {
-  favorite: 'Favorites',
-  recent: 'Recent',
   brand: 'Brand kits',
   current: 'Current document',
   recommended: 'Recommended',
@@ -76,10 +67,7 @@ const FONT_CATALOG_GROUP_LABELS: Record<FontCatalogGroupId, string> = {
   serif: 'Serif',
   monospace: 'Monospace',
   display: 'Display',
-  handwriting: 'Handwriting',
-  local: 'More installed fonts',
-  scripts: 'Other scripts',
-  symbols: 'Symbols',
+  local: 'Installed fonts',
 };
 
 function fallbackEntry(
@@ -87,7 +75,7 @@ function fallbackEntry(
   family: string,
   value: string,
   label: string,
-  group: FontKind,
+  group: Exclude<FontCatalogGroupId, 'brand' | 'current' | 'local'>,
   keywords: readonly string[] = [],
 ): FontCatalogEntry {
   return {
@@ -230,57 +218,7 @@ export const FALLBACK_FONT_CATALOG: readonly FontCatalogEntry[] = [
     'display',
     ['headline', 'poster', 'heavy'],
   ),
-  fallbackEntry(
-    'condensed',
-    'Arial Narrow',
-    '"Arial Narrow", "Avenir Next Condensed", "Roboto Condensed", sans-serif',
-    'Condensed',
-    'display',
-    ['narrow', 'size', 'measure'],
-  ),
-  fallbackEntry(
-    'handwriting',
-    'Bradley Hand',
-    '"Bradley Hand", "Segoe Print", Noteworthy, "Comic Sans MS", cursive',
-    'Handwriting',
-    'handwriting',
-    ['note', 'script', 'pen'],
-  ),
 ];
-
-/** The kind of an installed font, from its name: the list of installed fonts says nothing else. First match wins. */
-const INSTALLED_FONT_KINDS: readonly (readonly [FontCatalogGroupId, RegExp])[] = [
-  ['symbols', /\b(wingdings|webdings|symbols?|dingbats|ornaments|emoji|icons?|marlett|braille|stix|math)\b/],
-  ['scripts', /^noto (sans|serif|naskh|nastaliq|kufi) (?!display|mono\b)|\b(arabic|hebrew|devanagari|bangla|bengali|gujarati|gurmukhi|kannada|malayalam|oriya|odia|sinhala|tamil|telugu|thai|lao|khmer|myanmar|armenian|georgian|ethiopic|tibetan|hiragino|heiti|songti|kaiti|pingfang|gothic neo|myungjo|mincho|meiryo|yahei|jhenghei|simsun|simhei|malgun|sangam mn|yu gothic|cjk|geeza pro|al bayan|al nile|baghdad|damascus|farah|kefa|mshtakan|plantagenet cherokee|euphemia|sathu|silom|krungthep|ayuthaya|kohinoor)\b/],
-  ['monospace', /\b(mono|code|console|consolas|courier|menlo|monaco|andale|fixed|terminal|inconsolata|hack)\b|monospace/],
-  ['handwriting', /\b(hand|handwriting|script|print|brush|chalk\w*|marker|noteworthy|comic|snell|zapfino|savoye|signpainter|pacifico|caveat|sacramento|satisfy|dancing|kristen|mistral|vivaldi|chancery|apple chancery|trattatello|cursive|calligraphy|signature|ink free|gabriola)\b/],
-  ['display', /\b(impact|black|condensed|narrow|poster|display|stencil|copperplate|papyrus|phosphate|bebas|anton|oswald|rosewood|cooper|broadway|playbill|headline|party|luminari|herculanum|skia|din|haettenschweiler|bauhaus|ultra)\b/],
-  ['serif', /(?<!sans )\bserif\b|\b(times|georgia|garamond|baskerville|palatino|didot|bodoni|cambria|antiqua|caslon|century|charter|cochin|hoefler|iowan|athelas|rockwell|superclarendon|clarendon|slab|new york|minion|merriweather|playfair|lora|perpetua|constantia|bookman|book|big caslon|marion|seravek serif|american typewriter|sitka|goudy|centaur|elephant)\b/],
-  ['sans-serif', /\b(sans|arial|helvetica|verdana|geneva|tahoma|trebuchet|avenir|futura|gill|optima|lucida|calibri|segoe|roboto|open sans|lato|montserrat|poppins|inter|raleway|nunito|ubuntu|sf|san francisco|candara|corbel|franklin|univers|frutiger|myriad|gotham|proxima|seravek|charcoal|grotesk|grotesque|gothic|rubik|manrope|aptos|bahnschrift|chicago)\b/],
-];
-
-function installedFontGroup(family: string): FontCatalogGroupId {
-  const name = normalizedFamilyKey(family);
-  return INSTALLED_FONT_KINDS.find(([, pattern]) => pattern.test(name))?.[0] ?? 'local';
-}
-
-/**
- * The font that can stand in for one this device does not have: the closest name (Helvetica for Helvetica Neue LT),
- * else the first of the same kind. `isThere` keeps it from offering another one that is missing.
- */
-export function nearestFont(missing: string, entries: readonly FontCatalogEntry[], isThere: (entry: FontCatalogEntry) => boolean): FontCatalogEntry | null {
-  const words = normalizedFamilyKey(primaryFontFamily(missing)).split(' ');
-  const kind = installedFontGroup(primaryFontFamily(missing));
-  let best: { entry: FontCatalogEntry; score: number } | null = null;
-  for (const entry of entries) {
-    if (entry.group === 'brand' || entry.group === 'current') continue;
-    const name = normalizedFamilyKey(entry.family).split(' ');
-    const shared = words.findIndex((word, at) => word !== name[at]);
-    const score = (shared < 0 ? words.length : shared) * 4 + (entry.group === kind ? 2 : 0) + (entry.group === 'recommended' ? 1 : 0);
-    if (score > (best?.score ?? 0) && isThere(entry)) best = { entry, score };
-  }
-  return best?.entry ?? null;
-}
 
 function normalizedSearchText(value: string): string {
   return value
@@ -470,7 +408,7 @@ function localEntry(aggregate: LocalFamilyAggregate): FontCatalogEntry {
     availableLocally: true,
     faceCount: aggregate.faceCount,
     family: aggregate.family,
-    group: installedFontGroup(aggregate.family),
+    group: 'local',
     id: 'local:' + normalizedFamilyKey(aggregate.family),
     keywords: uniqueStrings([...aggregate.aliases, ...aggregate.styles, 'installed', 'system', 'local']),
     label: aggregate.family,
@@ -554,16 +492,6 @@ export function buildFontCatalog(
   });
   const used = new Set(brand.map((entry) => entry.value));
   return [...brand, ...entries.filter((entry) => !used.has(entry.value))];
-}
-
-/** Fonts for the shelves at the top of the list. They stay in their own group as well, so each row needs its own id. */
-export function shelvedFonts(shelf: 'favorite' | 'recent', values: readonly string[], entries: readonly FontCatalogEntry[]): FontCatalogEntry[] {
-  return values.map((value): FontCatalogEntry => {
-    const listed = entries.find((entry) => entry.value === value);
-    const family = primaryFontFamily(value);
-    return { ...(listed ?? { availableLocally: false, faceCount: 0, family, keywords: [], label: family, source: 'current' as const, styles: [], value }),
-      group: shelf, id: shelf + ':' + value };
-  });
 }
 
 export function filterFontCatalog(entries: readonly FontCatalogEntry[], query: string): FontCatalogEntry[] {
@@ -661,7 +589,7 @@ export function localFontAccessCapability(
 
   return {
     status: 'available',
-    message: 'Fonts on this device show only when you ask.',
+    message: 'Installed fonts are private until you choose Load Installed Fonts.',
   };
 }
 

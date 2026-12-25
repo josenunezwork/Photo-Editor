@@ -1,9 +1,7 @@
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
-import { readableTextOf, sameReadableText, type ReadableText } from '@/lib/text/readableText';
 import { updateLayer, type Document } from '@/model/Document';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import { activeLayerOf, createId, createLayerStyle, findLayerById, type Layer, type LayerStyle, type LayerStyleType } from '@/model/Layer';
-import { layerWithReadableText } from '@/state/textStyleLayer';
 import { reorderLayerStyle, resetLayerStyleParamsValue, setLayerStylesEnabledValue } from '@/state/effectStateHelpers';
 
 export interface LayerStyleSliceState {
@@ -39,8 +37,6 @@ export interface LayerStyleSlice {
     options?: LayerStyleCommitOptions,
   ) => void;
   resetLayerStyleParams: (layerId: string, styleId: string) => void;
-  /** Gives a text layer the shadow or ground that keeps it readable, changes its strength, or with null takes it away. */
-  setReadableText: (layerId: string, readable: ReadableText | null, options?: LayerStyleCommitOptions) => void;
   deleteLayerStyle: (styleId: string) => void;
 }
 
@@ -178,13 +174,6 @@ export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports:
           styles: current.styles.map((style) => (style.id === styleId ? { ...style, enabled: !style.enabled } : style)),
         }));
       });
-    },
-    setReadableText: (layerId, readable, options) => {
-      const layer = findLayerById(get().document?.layers, layerId);
-      if (!layer?.text || layer.locked || sameReadableText(readableTextOf(layer.styles), readable)) return;
-      commitDocumentChange(readable ? 'Readable text' : 'Remove readable text',
-        (document) => updateLayer(document, layerId, (current) => layerWithReadableText(current, readable)),
-        undefined, undefined, undefined, undefined, options);
     },
     setLayerStylesEnabled: (layerId, enabled) => {
       commitDocumentChange(

@@ -21,7 +21,7 @@ export interface WhatsNewTry {
   /** Puts Ask aside where it stands in the panels' place. */
   readonly showPanels: () => void;
   /** Opens a list of pictures in the options row, once its tool is in hand. */
-  readonly openOptionsList: (list: 'brush-tips' | 'text-styles') => Promise<void>;
+  readonly openOptionsList: (list: 'brush-tips') => Promise<void>;
   readonly canRun: (commandId: string) => Promise<boolean>;
   /** Runs a command, or says why it cannot run on this photo. */
   readonly run: (commandId: string) => Promise<boolean>;

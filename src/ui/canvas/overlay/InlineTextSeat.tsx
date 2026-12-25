@@ -76,8 +76,7 @@ export function InlineTextSeat({
                 onLayoutChange={inlineTextBox.changeLayout}
                 onScale={inlineTextBox.resizeText}
                 openedAt={inlineTextEdit.openedAt}
-                readable={inlineTextBox.previewed ? inlineTextBox.previewed.readable : inlineTextEdit.readable}
-                text={inlineTextBox.previewed?.text ?? inlineTextEdit.currentText}
+                text={inlineTextEdit.currentText}
                 value={inlineTextEdit.draft}
                 viewport={viewport}
               />
