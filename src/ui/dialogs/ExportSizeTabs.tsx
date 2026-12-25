@@ -3,12 +3,13 @@ import { Plus, X } from 'lucide-react';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { TooltipIconButton } from '@/ui/primitives';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { QUIET_LINK_CLASS } from './exportPreviewStatus';
 import type { ExportQueueAction, ExportQueueRow } from './exportWorkspaceModel';
 
 /** Puts one more size into the same export. */
-export function AddSizeButton({ count, disabled, onAdd }: { count: number; disabled: boolean; onAdd: () => void }) {
-  return <button className={QUIET_LINK_CLASS + ' inline-flex items-center gap-1'} disabled={disabled} onClick={onAdd} type="button">
+export function AddSizeButton({ busy, count, onAdd }: { busy: boolean; count: number; onAdd: () => void }) {
+  return <button className={QUIET_LINK_CLASS + ' inline-flex items-center gap-1'} {...busyRefusal(busy, onAdd)} type="button">
     <Plus aria-hidden="true" className="h-3 w-3" />{count === 1 ? 'Add a Second Size' : 'Add Another Size'}
   </button>;
 }

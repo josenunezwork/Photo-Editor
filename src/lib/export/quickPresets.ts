@@ -13,9 +13,9 @@ export type QuickExportSize =
 export const PRINT_PPI = 300;
 /** Inches, short side first. */
 export const EXPORT_PAPERS = {
-  '4x6': { name: '4 × 6 in (10 × 15 cm)', sides: [4, 6] },
-  '5x7': { name: '5 × 7 in (13 × 18 cm)', sides: [5, 7] },
-  '8x10': { name: '8 × 10 in (20 × 25 cm)', sides: [8, 10] },
+  'photo-4-6': { name: '4 × 6 in (10 × 15 cm)', sides: [4, 6] },
+  'photo-5-7': { name: '5 × 7 in (13 × 18 cm)', sides: [5, 7] },
+  'photo-8-10': { name: '8 × 10 in (20 × 25 cm)', sides: [8, 10] },
   letter: { name: 'Letter', sides: [8.5, 11] },
   a4: { name: 'A4', sides: [210 / 25.4, 297 / 25.4] },
   a3: { name: 'A3', sides: [297 / 25.4, 420 / 25.4] },

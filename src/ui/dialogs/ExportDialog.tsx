@@ -414,16 +414,20 @@ export function ExportDialog({
     const files = repeatedExportFiles(preset, (value) => quickPresetWorkspaceScale(value, width, height));
     setFormatSet({ primary: preset.format, companions: files.map((file) => file.format)
       .filter((format, index, all): format is ExportCompanionFormat => supportsExportFormatSet(format) && format !== preset.format && all.indexOf(format) === index) });
+    // A change of format forgets the copies, unless a preset made it.
+    if (preset.format !== exportFormat) presetFormatApplyRef.current = { primary: preset.format, visit };
     onFormatChange(preset.format);
     onQualityChange(preset.wantedQuality ?? preset.quality);
-    onBackgroundChange(preset.background);
+    // A JPEG was written on white; its PNG copy keeps the transparent ground that was chosen.
+    onBackgroundChange(files.some((file) => file.background === 'transparent') ? 'transparent' : preset.background);
     setMetadataPolicy(preset.metadataPolicy);
     setSquareSize(preset.size.kind === 'square' ? preset.size.pixels : undefined);
     setPrint(preset.ppi === undefined ? null : { ppi: preset.ppi, paper: preset.paper });
     // A name typed during this visit stays; the opening one starts afresh.
     if (preset.sourceName === documentName && preset.fileName && (!nameTyped || openingSettingsPending)) onFileNameChange(preset.fileName);
     const repeatLongEdge = scope === 'document' && preset.size.kind === 'long-edge' ? preset.size.pixels : undefined;
-    setQueue(seedExportQueue(files.length > 1 ? repeatedExportSizes(files).map((file) => ({ scale: file.scale, suffix: file.suffix,
+    const sizes = repeatedExportSizes(files);
+    setQueue(seedExportQueue(files.length > 1 ? sizes.map((file) => ({ scale: file.scale, suffix: sizes.length > 1 ? file.suffix : '',
       repeatLongEdge: scope === 'document' && (file.size.kind === 'long-edge' || file.size.kind === 'square') ? file.size.pixels : undefined }))
       : [{ scale, suffix: '', repeatLongEdge }]));
     setExportScope(scope);
@@ -625,7 +629,7 @@ export function ExportDialog({
   const limitAskedScale = queue.items.length !== 1 ? undefined : limitNote !== null ? limitNotice?.askedScale
     : print?.paper && scopedSourceWidth && scopedSourceHeight && activeTarget.scale === clampExportScale(paperScale(scopedSourceWidth, scopedSourceHeight, print.paper)) ? 1 : undefined;
   const quickPresetDiffers = (preset: QuickExportPreset) => {
-    const files = preset.files ?? [preset];
+    const files = preset.files ? repeatedExportFiles(preset, (value) => quickPresetWorkspaceScale(value, documentWidth ?? 1, documentHeight ?? 1)) : [preset];
     return metadataPolicy !== preset.metadataPolicy || print?.ppi !== preset.ppi || (preset.paper !== undefined && print?.paper !== preset.paper) || exportScope !== (preset.scope ?? 'document')
       || selectedDownloadTargets.length !== files.length
       || files.some((file, index) => {
@@ -1653,7 +1657,8 @@ export function ExportDialog({
         batch = stopped >= 0 && ownsRun() && !controller.signal.aborted && isExportRefusalReason(admitted.files[sending[stopped]!]!.reason)
           ? sending.slice(stopped + 1) : [];
       }
-      rememberExportRun(admitted, review.summary.documentName, review.expectation.replacementEpoch, { askedScale: limitAskedScale, wantedQuality, print });
+      rememberExportRun(admitted, review.summary.documentName, review.expectation.replacementEpoch, { askedScale: limitAskedScale, wantedQuality, print,
+        repeated: activeQuickPresetId === 'last-used' ? lastPreset?.files : undefined });
       if (!ownsRun()) return;
 
       const storageFullFile = admitted.files.find(
@@ -2316,7 +2321,7 @@ export function ExportDialog({
                 <div className="[&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0">
                   {queue.items.length > 1 && !deepColor ? <ExportSizeTabs activeId={queue.activeId} disabled={exporting} onEdit={queuePanel.onEdit} rows={queueRows} /> : null}
                   <ExportQueuePanel {...queuePanel} simple sizeAction={deepColor || queue.items.length >= MAX_EXPORT_QUEUE_ITEMS ? null
-                    : <AddSizeButton count={queue.items.length} disabled={exporting || sourceLongEdge === 0} onAdd={() => {
+                    : <AddSizeButton count={queue.items.length} busy={exporting || sourceLongEdge === 0} onAdd={() => {
                       setLimitNotice(null);
                       setQueue((current) => addSmallerExportSize(squareSize !== undefined && current.items.length === 1
                         ? { ...current, items: current.items.map((item) => ({ ...item, repeatLongEdge: squareSize })) } : current, sourceLongEdge, squareSize !== undefined));

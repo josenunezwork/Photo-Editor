@@ -60,7 +60,7 @@ describe('Quick Export', () => {
   });
   it('writes the paper size again, for the pixels of the new photo', async () => {
     useEditorStore.getState().setDocument(createBlankDocument(6000, 4000, 'Photo'));
-    saveLastExportPreset({ ...QUICK_EXPORT_PRESETS.find(({ id }) => id === 'print')!, paper: '4x6' });
+    saveLastExportPreset({ ...QUICK_EXPORT_PRESETS.find(({ id }) => id === 'print')!, paper: 'photo-4-6' });
     const actions = actionsFor();
     await runQuickExport(actions, vi.fn());
     expect(actions.exportCompositeWithMetadata).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scale: .3, ppi: 300 }));
