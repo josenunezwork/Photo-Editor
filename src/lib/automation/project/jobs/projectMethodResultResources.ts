@@ -1,5 +1,6 @@
 import { prepareProjectMethodNativePixels, type ProjectMethodNativePixels } from './projectMethodNativePixels';
 import type { Compositor } from '@/engine/Compositor';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -29,7 +30,7 @@ export function projectMethodResultDocument(before: Document, layout: ResultLayo
   const { width, height, source, hasShadow } = layout;
   const background = createRasterLayer({ name: COPY.background, width, height });
   const offset = transform ? { x: transform.translateX, y: transform.translateY } : { x: 0, y: 0 };
-  const subject = createRasterLayer({ name: COPY.subject, width: source.width, height: source.height, offset, hasMask: true });
+  const subject = createRasterLayer({ name: COPY.subject, width: source.width, height: source.height, offset, hasMask: true, aiMade: aiMadeIn(before) });
   if (effects) subject.effects = structuredClone([...effects]);
   if (transform) subject.size = { w: source.width * transform.scale, h: source.height * transform.scale };
   const outputShadow = layout.shadow === 'add' || hasShadow && layout.shadowOnOutput === true;

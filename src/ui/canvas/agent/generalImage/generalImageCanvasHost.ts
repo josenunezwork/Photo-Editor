@@ -82,6 +82,7 @@ import type {
 } from '@/lib/automation/generalImage/types';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import { createAdjustmentNode, hasOp } from '@/engine/ops/registry';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
@@ -1448,7 +1449,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     },
     deferCanonicalRegion,
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
-    publish: async ({ binding, pixels, name, form, upscaleKeep, frameKeep, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, onUndo, signal }: Parameters<GeneralImageCanvasPort['publish']>[0],
+    publish: async ({ binding, pixels, name, form, aiMade, upscaleKeep, frameKeep, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, onUndo, signal }: Parameters<GeneralImageCanvasPort['publish']>[0],
       mutation?: Parameters<GeneralImageCanvasPort['publish']>[1]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
@@ -2057,6 +2058,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           width: layerWidth,
           height: layerHeight,
           offset: layerOffset,
+          // A whole new picture stands for the layers it hides, so it goes on saying what they said.
+          aiMade: (programPublication ? programPublication.baseAiMade : aiMade) ? 'part'
+            : publishedForm === 'replacement' ? aiMadeIn(target) : undefined,
         });
         const maskedToneNode = maskedTone && mapCreativeAssignmentTreatmentV1(
           { kind: 'exposure', exposureMilliEv: maskedTone.exposureMilliEv }, `${rasterLayer.id}-exposure`,
@@ -2180,6 +2184,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                   width: raster.width, height: raster.height,
                   offset: { x: x + programOffset.x, y: y + programOffset.y },
                   ...(erase ? { blendMode: 'erase' as const } : {}),
+                  ...(item.aiMade ? { aiMade: 'all' as const } : {}),
                 }),
                 pixels: raster.data, mask: null,
               });

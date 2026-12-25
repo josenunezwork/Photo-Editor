@@ -8,7 +8,9 @@ import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AlertCircle, ChevronDown, Download, X } from 'lucide-react';
 import { clsx } from 'clsx';
+import { useStore } from 'zustand';
 
+import { aiMadeInExport, aiMarkChoice, exportAiMark } from '@/lib/export/aiMark';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/storageFullCopy';
@@ -73,6 +75,7 @@ import { ExportPresetPanel } from './ExportPresetPanel';
 import { ExportRunManifest } from './ExportRunManifest';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { ExportAiMark } from './ExportAiMark';
 import { ExportByteLimitPanel } from './ExportByteLimitPanel';
 import { ExportFormatSetPanel } from './ExportFormatSetPanel';
 import {
@@ -487,8 +490,11 @@ export function ExportDialog({
     onQualityChange(quality);
   };
 
+  const shownDocument = review?.expectation.document.deref();
+  const aiMade = shownDocument && aiMadeInExport(shownDocument, exportScope);
+  const aiMarkOn = useStore(aiMarkChoice, ({ on }) => on);
   const fileChoices: ExportFileChoices = {
-    background: exportBackground, bitDepth: deepColor ? 16 : 8, metadataPolicy, scope: exportScope, quality: exportQuality,
+    aiMade: aiMarkOn ? aiMade : undefined, background: exportBackground, bitDepth: deepColor ? 16 : 8, metadataPolicy, scope: exportScope, quality: exportQuality,
     squareSize: deepColor ? undefined : squareSize, metadata: metadataPolicy === 'strip-all' ? EMPTY_EXPORT_METADATA : exportMetadata,
   };
   const previewFile = exportFileSettings(fileChoices, activeTarget, exportFormat);
@@ -500,7 +506,7 @@ export function ExportDialog({
   // transparency with white, and Compare Formats shows it beside a PNG that keeps it.
   const comparisonBinding = JSON.stringify([
     squareSize, metadataPolicy, review?.generation ?? null, activeTarget.scale, exportScope, exportBackground,
-    exportMetadata.author ?? '', exportMetadata.copyright ?? '', exportMetadata.description ?? '',
+    exportMetadata.author ?? '', exportMetadata.copyright ?? '', exportMetadata.description ?? '', fileChoices.aiMade ?? '',
   ]);
   const comparisonEncodingKey = JSON.stringify([comparisonBinding, exportFormat, backgroundForFormat, exportQuality, deepColor, previewOptionsKey]);
   const metadataFormatLabel = exportDeliveryFormatLabel(exportFormat);
@@ -778,7 +784,8 @@ export function ExportDialog({
   };
   const canEncodeChoices = sourceCurrent && !deepColor && Boolean(readExportPreviewPixels) && estimateEligibility.eligible && typeof Worker !== 'undefined';
   const choiceOptions = (format: ExportFormat, choices: ExportFileChoices, scale = activeTarget.scale) => exportChoiceOptions(format, choices, scale, documentDpi ?? undefined);
-  const presetFileOptions = (preset: QuickExportPreset) => exportPresetOptions(preset, { width: documentWidth, height: documentHeight }, exportMetadata, documentDpi ?? undefined);
+  const presetFileOptions = (preset: QuickExportPreset) => exportPresetOptions(preset, {
+    aiMade: shownDocument && exportAiMark(shownDocument), width: documentWidth, height: documentHeight }, exportMetadata, documentDpi ?? undefined);
   const fitScale = squareSize === undefined ? Math.max(0, ...queue.items.filter((item) => item.included).map((item) => item.scale)) || activeTarget.scale : activeTarget.scale;
   const fitOptions = (percent: number) => choiceOptions(exportFormat, { ...fileChoices, quality: percent / 100,
     squareSize: fileChoices.squareSize === undefined ? undefined : Math.max(fileChoices.squareSize, ...queue.items.map((item) => item.repeatLongEdge ?? 0)) }, fitScale);
@@ -1864,7 +1871,6 @@ export function ExportDialog({
   const footerReason = sizeGuard.notice ?? (exporting || partialBatch || primaryDisabledReason === sourceReason
     || primaryDisabledReason === displayedQueueError ? null : primaryDisabledReason);
   // A remembered scope that fell back is said in both forms; only the full form shows the scope choice.
-  const shownDocument = review?.expectation.document.deref();
   const formNotice = scopeFallbackNotice ?? (shownDocument && exportScope === 'document' && everyLayerHidden(shownDocument) ? EXPORT_FLOW_COPY.everyLayerHidden : null);
   const scopeNotice = formNotice ? (
     <div
@@ -2356,6 +2362,7 @@ export function ExportDialog({
                   others={byteLimitOthers}
                   draft={byteLimitDraft} error={byteLimit.error} fit={sizeFit.fit} maxBytes={byteLimit.maxBytes} onDraftChange={setByteLimitDraft}
                   onFit={sizeFit.follow} percent={usesQuality ? Math.round(exportQuality * 100) : null} />
+                {aiMade ? <ExportAiMark aiMade={aiMade} disabled={exporting} format={exportFormat} /> : null}
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-hairline pt-2">
                   <button
                     aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}

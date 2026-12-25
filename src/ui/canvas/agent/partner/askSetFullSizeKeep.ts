@@ -18,6 +18,7 @@ import {
 import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
 import { hasSetGeometry, withoutSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type DocumentMutationOptions } from '@/state/editorStore';
@@ -369,6 +370,7 @@ export async function applyAskSetFullSizeToActiveDocument(
     name: request.backgroundFill.transparent ? 'Cutout' : `${request.backgroundFill.label} Background`,
     width,
     height,
+    aiMade: aiMadeIn(before),
   });
   const masked = stageAskSetToneMasks(renderer, resized, regions, width, height);
   const topLayer = adjustmentLayer ?? masked.layers.at(-1) ?? rasterLayer;

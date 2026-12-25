@@ -1,3 +1,4 @@
+import { exportAiMark } from '@/lib/export/aiMark';
 import type { Document } from '@/model/Document';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { COPY } from './marketplaceBatchCopy';
@@ -27,5 +28,6 @@ export function openDocumentItem(
       // The composite is already sRGB. Encoding it would introduce a profile that file intake refuses.
       return { kind: 'pixels', width: pixels.width, height: pixels.height, rgba: pixels.data };
     },
+    aiMark: () => exportAiMark(source),
   };
 }
