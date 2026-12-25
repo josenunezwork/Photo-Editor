@@ -187,6 +187,7 @@ import {
 import { commitLayerSetMap } from '@/state/layerSetTransform';
 import { redrawScaledShape } from '@/state/sharpLayerScale';
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, cropTurnAngle, drawnCropRect, horizonAngle, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from '@/tools/cropGeometry';
@@ -2140,7 +2141,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const source = sourcePixels && documentShift
       ? documentPixelsOnLayer(target.layer, targetRect, documentShift, sourcePixels, sourceRect) : sourcePixels;
     if (!original || !source) {
-      showToast('Healing could not read this area. Try again.', 'error');
+      showToast(pixelFailureReason('Healing could not read this area. Try again.'), 'error');
       return false;
     }
     if (!spotHealSourceRegionIsOpaque(source)) {
@@ -2255,7 +2256,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     } catch (error) {
       if (error instanceof BoundedRegionPixelOpIntegrityError) throw error;
       showToast(committed ? 'Could not confirm healing here. Check the photo and History before trying again.'
-        : 'Healing could not be applied here. This part of the layer is unchanged. Try again.', 'error');
+        : pixelFailureReason('Healing could not be applied here. This part of the layer is unchanged. Try again.'), 'error');
       return false;
     }
   }, [cancelHealStroke, cloneAlignedOffsetRef, compositorRef, dirtyRef, getDrawableTarget, healStrokeRef, queueHealRefusal, showToast]);
@@ -2753,7 +2754,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
         if (outcome.kind === 'unread') {
-          showToast(PIXEL_EDIT_FAILURE_COPY.unreadable, 'error');
+          showToast(pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable), 'error');
           return;
         }
         if (outcome.kind === 'unwitnessed') {
@@ -2836,7 +2837,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     preview: (selection) => { previewSelectionOverlay?.(selection, selection !== null); },
     failed: () => {
       const noLayer = !toolOptions.quickSelectSampleMerged && !pickerSampleLayer(useEditorStore.getState().document);
-      showToast(noLayer ? WAND_NO_PIXEL_LAYER_HINT : QUICK_SELECT_FAILED, noLayer ? 'info' : 'error');
+      showToast(noLayer ? WAND_NO_PIXEL_LAYER_HINT : pixelFailureReason(QUICK_SELECT_FAILED, 'other'), noLayer ? 'info' : 'error');
     },
   };
   const quickSelect = useQuickSelectGesture(activeTool === 'quickSelect', quickSelectPortsRef);
@@ -3233,7 +3234,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           ? sourceCache.readCompositeSync(compositor, currentDocument)
           : sourceCache.readLayerSync(compositor, layer);
         if (!source) {
-          showToast(PIXEL_EDIT_FAILURE_COPY.unreadable, 'error');
+          showToast(pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable, 'other'), 'error');
           return;
         }
         const selection = computeExactWandSelectionFromSource(
@@ -3305,7 +3306,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             return;
           }
           if (!source) {
-            showToast(PIXEL_EDIT_FAILURE_COPY.unreadable, 'error');
+            showToast(pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable, 'other'), 'error');
             return;
           }
           if (

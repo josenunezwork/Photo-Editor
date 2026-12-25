@@ -33,7 +33,7 @@ import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasP
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import { redoFromCopy } from './hooks/useDrawableTarget';
 import { installGraphicsRefusalNet } from './graphicsRefusalNet';
-import { graphicsNoticeIsNew } from '@/state/graphicsMemoryNotice';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
@@ -260,6 +260,7 @@ import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shel
 import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import {
   conditionNotificationPolicy,
+  recoveryFailedPolicy,
   recoveryStorageFullPolicy,
   notificationsAfterClear,
   retireNotificationCondition,
@@ -4352,7 +4353,7 @@ export function CanvasView() {
       return;
     }
 
-    if (graphicsNoticeIsNew(historyMemoryWarning.id)) showToast(historyMemoryWarning.message, 'info');
+    showToast(historyMemoryWarning.message, 'info');
     dismissHistoryMemoryWarning();
   }, [dismissHistoryMemoryWarning, historyMemoryWarning, showToast]);
 
@@ -4433,7 +4434,8 @@ export function CanvasView() {
         },
       };
       showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName, entry.requiredBytes), 'error', action,
-        undefined, entry.code === 'quota' ? recoveryStorageFullPolicy(documentId) : conditionNotificationPolicy(documentId, 'autosave-protection'));
+        undefined, entry.code === 'quota' ? recoveryStorageFullPolicy(documentId)
+          : entry.code === 'failed' ? recoveryFailedPolicy(documentId) : conditionNotificationPolicy(documentId, 'autosave-protection'));
     }
   }, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);
 
@@ -5822,7 +5824,7 @@ export function CanvasView() {
     const layer = activeRasterLayer(currentDocument);
 
     if (!compositor || !currentDocument || !resourceBridge || !layer) {
-      showToast('Select an unlocked raster layer to cut pixels.', 'refused');
+      showToast('Select an unlocked pixel layer to cut pixels.', 'refused');
       return;
     }
     const blocked = fullResolutionBlockReason(currentDocument.id);
@@ -5868,7 +5870,7 @@ export function CanvasView() {
         onSettled(commitCompletedResourceCommand('Cut pixels', () => {}, () => {}));
       }
     } catch {
-      showToast(EDITOR_ERROR.cut, 'error');
+      showToast(pixelFailureReason(EDITOR_ERROR.cut), 'error');
     }
   }, [commitCompletedResourceCommand, showToast]);
 
@@ -6200,7 +6202,7 @@ export function CanvasView() {
           const whole = compositor.readLayerPixelsSrgb(liveLayer);
           if (!whole || whole.width !== layerSize.w || whole.height !== layerSize.h) {
             resourceBridge.disposeBackup(backupId);
-            noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
+            noOpReason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable);
             showToast(noOpReason, 'error');
             return;
           }
@@ -6255,7 +6257,7 @@ export function CanvasView() {
       'texture',
       'Content-aware fill',
       {
-        noLayer: 'Select an unlocked raster layer to fill.',
+        noLayer: 'Select an unlocked pixel layer to fill.',
         noSelection: 'Make a selection to use Content-Aware Fill.',
         success: 'Content-aware fill applied',
       }, options,
@@ -6283,7 +6285,7 @@ export function CanvasView() {
       'smooth',
       'Smooth fill',
       {
-        noLayer: 'Select an unlocked raster layer to fill.',
+        noLayer: 'Select an unlocked pixel layer to fill.',
         noSelection: 'Make a selection to use Smooth Fill.',
         success: 'Smooth fill applied',
       },
@@ -6301,8 +6303,8 @@ export function CanvasView() {
     }
     if (!compositor || !document || !layer || !bridge || !bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked
       || !bridge.applyImageRegion || !document.selection) {
-      showToast('Select an unlocked raster layer and make a selection around the eye first.', 'info');
-      return canvasActionNoOp('Select an unlocked raster layer and make a selection around the eye first.', document?.revision ?? null);
+      showToast('Select an unlocked pixel layer and make a selection around the eye first.', 'info');
+      return canvasActionNoOp('Select an unlocked pixel layer and make a selection around the eye first.', document?.revision ?? null);
     }
     if (!layerHasVisibleAncestry(document, layer)) {
       showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
@@ -6321,8 +6323,9 @@ export function CanvasView() {
     // 8-bit buffer is created or later re-uploaded.
     const original = compositor.readLayerRegionPixelsSrgb(readable, plan.rect);
     if (!original) {
-      showToast(PIXEL_EDIT_FAILURE_COPY.unreadable, 'error');
-      return canvasActionNoOp(PIXEL_EDIT_FAILURE_COPY.unreadable, document.revision);
+      const reason = pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable);
+      showToast(reason, 'error');
+      return canvasActionNoOp(reason, document.revision);
     }
     const expected = { ...original, data: removeRedEyeRegion(original, plan.coverage) };
     let changed = false;
@@ -6372,7 +6375,7 @@ export function CanvasView() {
       // quarantine it as an integrity failure.
       if (error instanceof BoundedRegionPixelOpIntegrityError) throw error;
       // Only an error before the commit was rolled back and checked.
-      const reason = committed ? PIXEL_EDIT_FAILURE_COPY.unconfirmed : PIXEL_EDIT_FAILURE_COPY.failed;
+      const reason = committed ? PIXEL_EDIT_FAILURE_COPY.unconfirmed : pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.failed);
       showToast(reason, 'error');
       return canvasActionNoOp(reason, document.revision);
     }
@@ -6567,7 +6570,7 @@ export function CanvasView() {
       return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
     }
     if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
-      const reason = 'Select an unlocked raster layer to match.';
+      const reason = 'Select an unlocked pixel layer to match.';
       showToast(reason, 'refused');
       return canvasActionNoOp(reason, revisionBefore);
     }
@@ -6706,7 +6709,7 @@ export function CanvasView() {
         const loaded = useEditorStore.getState();
         if (loaded.document !== beforeDocument || loaded.history !== initial.history || loaded.resourceBridge !== bridge
           || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
-          showToast(geometryEditDocumentChangedMessage, 'error');
+          showToast(geometryEditDocumentChangedMessage, 'refused');
           return;
         }
         reportLostMasks(settled, 'noticed', showToast);
@@ -6717,7 +6720,7 @@ export function CanvasView() {
         }
         if (planResult.kind === 'no-op') return;
         if (planResult.kind === 'refused') {
-          showToast(geometryEditUnrepresentableMessage, 'error');
+          showToast(geometryEditUnrepresentableMessage, 'refused');
           return;
         }
         planned = planResult;
@@ -6727,7 +6730,7 @@ export function CanvasView() {
           || [...work.beforePlan, ...work.afterPlan].reduce((pixels, entry) => pixels + entry.width * entry.height * (Number(entry.source) + Number(entry.mask)), 0) > 1_000_000) {
           if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize
             || work.afterPlan.some(entry => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
-            showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'error');
+            showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'refused');
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
@@ -6744,7 +6747,7 @@ export function CanvasView() {
         }
         accounting = resourceModule.estimateDocumentGeometryResourceByteAccounting(work, renderPrecision, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
       } catch {
-        showToast(geometryEditResourceLimitMessage, 'error');
+        showToast(pixelFailureReason(geometryEditResourceLimitMessage), 'refused');
         return;
       }
       return await transactionModule.executeCheckedGeometry({
@@ -7130,9 +7133,9 @@ export function CanvasView() {
         return;
       }
       if (current() && !useEditorStore.getState().addContactShadow(source, target, shadow)) {
-        showToast(CONTACT_SHADOW_COPY.unavailable, 'error');
+        showToast(pixelFailureReason(CONTACT_SHADOW_COPY.unavailable), 'error');
       }
-    } catch { showToast(CONTACT_SHADOW_COPY.unavailable, 'error'); }
+    } catch { showToast(pixelFailureReason(CONTACT_SHADOW_COPY.unavailable), 'error'); }
   }, [guideWorkflowEditIsActive, showToast]);
 
   const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true) => {
@@ -7433,7 +7436,7 @@ export function CanvasView() {
     const state = useEditorStore.getState();
     const live = state.document;
     if (!live || live !== circleItRegion?.document || live.width !== selection.width || live.height !== selection.height) {
-      showToast('The document changed. Draw or review a fresh region.', 'info');
+      showToast('The photo changed. Draw the area again.', 'info');
       return false;
     }
     const mode = state.toolOptions.selectionMode;
@@ -9000,7 +9003,7 @@ export function CanvasView() {
           captureSource={captureLocalSegmentationSource}
           initialKind={localSegmentationSelection}
           onClose={() => { localSegmentationCaptureSequenceRef.current += 1; setLocalSegmentationSelection(null); }}
-          onPreparationFailure={() => showToast('This photo could not be read for the selection. Try again, or use the manual selection tools.', 'error')}
+          onPreparationFailure={() => showToast(pixelFailureReason('This photo could not be read for the selection. Try again, or use the manual selection tools.', 'other'), 'error')}
           publishAcceptedSelection={(expected: import('@/lib/automation/spatial/localSegmentation').LocalSegmentationSourceBinding, coverage, label, next) => {
               const state = useEditorStore.getState();
               const live = state.document;
@@ -9020,7 +9023,7 @@ export function CanvasView() {
                 );
               } catch (error) {
                 if (error instanceof Error && error.message === 'A document tab is still loading; wait before changing the editor document.') {
-                  showToast('A document tab is still loading. Wait before using this reviewed selection.', 'info');
+                  showToast('Another photo is still opening. Wait a moment, then use this selection.', 'info');
                 } else {
                   showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'error');
                 }
@@ -9085,19 +9088,19 @@ export function CanvasView() {
                 state.replaceLayerBackground(binding.document, binding.resourceBridge, binding.selection, null, binding.target, BACKGROUND_REPLACEMENT_COPY.removeHistory);
               } catch (error) {
                 if (error instanceof Error && error.message === 'A document tab is still loading; wait before changing the editor document.') {
-                  showToast('A document tab is still loading. Wait before turning this reviewed selection into a mask.', 'info');
+                  showToast('Another photo is still opening. Wait a moment, then add the mask.', 'info');
                   return;
                 }
-                showToast('The layer mask could not be added. Check Layers, then try again.', 'error');
+                showToast(pixelFailureReason('The layer mask could not be added. Check Layers, then try again.'), 'error');
                 return;
               }
               const published = useEditorStore.getState().document;
               if (published?.layers.some((layer) => layer.id === binding.target.layer.id && layer.hasMask)) {
                 setRemoveBackgroundReview(null);
-                showDocumentEditSuccess(showToast, 'Added a reversible background-removal mask from the reviewed Subject selection.', state);
+                showDocumentEditSuccess(showToast, 'Hid the background with a layer mask.', state);
               } else {
                 setRemoveBackgroundReview(null);
-                showToast('The layer mask could not be added. Check Layers, then try again.', 'error');
+                showToast(pixelFailureReason('The layer mask could not be added. Check Layers, then try again.'), 'error');
               }
             }}
             type="button"

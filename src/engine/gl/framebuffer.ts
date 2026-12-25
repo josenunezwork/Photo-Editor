@@ -1,6 +1,6 @@
 import { discardStaleGlErrors } from './glErrorPolicy';
 import { assertValidTextureDimensions, Texture, type TextureOptions } from './texture';
-import { TextureRefusedError } from './textureRefusedError';
+import { incompleteTargetError } from './textureRefusedError';
 
 export class Framebuffer {
   private readonly gl: WebGL2RenderingContext;
@@ -98,7 +98,7 @@ export class Framebuffer {
       // Its texture has no memory: the graphics card refused it. The throw says so; the error itself, left waiting,
       // would be blamed on whoever asks next.
       discardStaleGlErrors(this.gl);
-      throw new TextureRefusedError(`Framebuffer incomplete: 0x${status.toString(16)}`);
+      throw incompleteTargetError(this.gl, `Framebuffer incomplete: 0x${status.toString(16)}`);
     }
   }
 }

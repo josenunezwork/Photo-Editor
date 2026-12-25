@@ -91,6 +91,7 @@ import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type LayerAnchor } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview, useLiveLayerOpacity } from '@/state/effectPreviewDocument';
 import { isolateLayerVisibilityInDocument, parentForNewLayer } from '@/state/layerStateHelpers';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
@@ -2527,7 +2528,7 @@ export function LayersPanel() {
       if (result === 'empty') {
         actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
       } else if (result !== 'applied' && result !== 'superseded') {
-        actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+        actions?.showToast(pixelFailureReason(MENU_BAR_SELECTION_COPY.maskUnavailable, 'other'), 'error');
       }
     };
     if (action === 'mask-select-replace') void maskState.selectFromActiveLayerMask(undefined, undefined, layer.id).then(reportMaskSelectionResult);
@@ -2668,7 +2669,7 @@ export function LayersPanel() {
           if (result === 'empty') {
             actions?.showToast(MENU_BAR_SELECTION_COPY.alphaEmpty, 'info');
           } else if (result !== 'applied' && result !== 'superseded') {
-            actions?.showToast(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error');
+            actions?.showToast(pixelFailureReason(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'other'), 'error');
           }
         });
         return;
@@ -2683,7 +2684,7 @@ export function LayersPanel() {
           if (result === 'empty') {
             actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
           } else if (result !== 'applied' && result !== 'superseded') {
-            actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+            actions?.showToast(pixelFailureReason(MENU_BAR_SELECTION_COPY.maskUnavailable, 'other'), 'error');
           }
         });
         return;

@@ -333,7 +333,7 @@ Closing the last tab returns you to the Project Hub with an empty tab ready.
 
 Tab operations fail closed rather than half-finishing. You may see:
 
-- `Another document tab is still loading.`
+- `Another photo is still opening.`
 - `Finish the edit on the canvas before changing document tabs.`
 - `Finish or cancel the active edit before changing document tabs.`
 - `The editor could not switch tabs. Your current work is still open. Try switching again.`
@@ -930,7 +930,7 @@ the load; they are never patched over.
 **"Up to 24 documents can stay open at once. Save and close a tab before opening another." /
 "N files not opened. Up to 24 documents can stay open at once…"** — The tab cap. Close something.
 
-**"Another document tab is still loading." / "Finish the active raster edit before changing document
+**"Another photo is still opening." / "Finish the active raster edit before changing document
 tabs." / "Finish or cancel the active edit before changing document tabs."** — A tab operation is
 fenced behind in-flight work. Finish or cancel the stroke, transform, or text edit first.
 

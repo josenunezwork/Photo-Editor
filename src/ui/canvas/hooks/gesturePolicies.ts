@@ -107,6 +107,7 @@ export function showCloneSourceToast(showToast: ShowNotification, documentId: st
   showToast(message, 'info', action, undefined, {
     ...operationNotificationPolicy(documentId, 'info'),
     replaceKey: 'clone-source',
+    untilNextEdit: true,
   });
 }
 

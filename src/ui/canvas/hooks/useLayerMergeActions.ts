@@ -35,6 +35,7 @@ import { createRasterLayer, isDefaultBlendIf } from '@/model/Layer';
 import { layerCanBeClippingBase } from '@/model/LayerClipping';
 import type { RectShape } from '@/model/Selection';
 import { commandPublishedForWitness, hasLiveRasterGesture, normalizeLayerOperationIds, rollBackLiveRasterGesture, useEditorStore, type CompletedDocumentResourceCommandOptions, type DocumentCommitWitness } from '@/state/editorStore';
+import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { MultiLayerMergeWorkerHost } from '@/ui/canvas/pixelOps/multiLayerMergeWorkerHost';
@@ -257,7 +258,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           readPixelOnlyDocumentOutput('flatten', readTarget, (target) => compositor.readCompositePixelsSrgb(target)),
         );
       } catch {
-        showToast(EDITOR_ERROR.merge, 'error');
+        showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
         return;
       }
       commitWithPixels(pixels);
@@ -302,7 +303,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           return;
         }
         if (!pixels) {
-          showToast(EDITOR_ERROR.merge, 'error');
+          showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
           return;
         }
         if (hasLiveRasterGesture()) {
@@ -319,7 +320,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
         commitWithPixels(pixels);
       } catch {
         if (!closedRef.current) {
-          showToast(EDITOR_ERROR.merge, 'error');
+          showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
         }
       } finally {
         unsubscribe();
@@ -452,7 +453,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     const lower = lowerIndex >= 0 ? currentDocument.layers[lowerIndex] ?? null : null;
 
     if (!active || !lower || active.type === 'group' || lower.type === 'group') {
-      showToast('Merge Down is available for raster or adjustment layers above a non-group layer.', 'refused');
+      showToast('Merge Down needs a pixel or adjustment layer, with a layer below it that is not a group.', 'refused');
       return;
     }
 
@@ -674,7 +675,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
         { workerHostRef, injectedWorkerHostRef, closedRef, mergeActiveRef });
     } catch {
       if (!closedRef.current) {
-        showToast(EDITOR_ERROR.merge, 'error');
+        showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
       }
     }
   }, [commitCompletedDocumentResourceCommand, compositorRef, deferHeavyWork, showToast]);

@@ -408,7 +408,7 @@ describe('CreativeStudioRoot', () => {
     await user.click(screen.getByRole('button', { name: 'Create Editable Document' }));
     await waitFor(() => expect(actions.publishCreativeStudioSelection).toHaveBeenCalledOnce());
     expect(onPublished).toHaveBeenCalledOnce();
-    expect(actions.showToast).toHaveBeenCalledWith('Creative Studio created a new local, unsaved editable document.', 'success');
+    expect(actions.showToast).toHaveBeenCalledWith('Opened as a new photo. It is not saved yet.', 'success');
   });
 
   it('keeps publication unavailable before approval', async () => {

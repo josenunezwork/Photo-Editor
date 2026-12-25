@@ -1610,7 +1610,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   ): Promise<boolean> => {
     if (options.preserveFailedPublication && !options.transitionToken) return false;
     if (tabOperationBusyRef.current) {
-      showToast('Another document tab is still loading.', 'info');
+      showToast('Another photo is still opening.', 'info');
       if (options.failureFeedback) options.failureFeedback.reported = true;
       return false;
     }
@@ -1624,7 +1624,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // The Web Lock may have queued behind automation. Re-check the local
       // fences only after it is acquired, before taking a source snapshot.
       if (tabOperationBusyRef.current) {
-        showToast('Another document tab is still loading.', 'info');
+        showToast('Another photo is still opening.', 'info');
         if (options.failureFeedback) options.failureFeedback.reported = true;
         return false;
       }
@@ -2351,7 +2351,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       if (!targetTab) {
         outcome = { disposition: 'refused', code: 'missing' };
-        showToast('That document tab is no longer open.', 'error');
+        showToast('That photo is no longer open.', 'refused');
         return;
       }
 
@@ -4295,12 +4295,14 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
       // Say so when subfolders sat past the scan depth, also when that is why
       // nothing opened.
-      if (skippedDirectoriesAtMaxDepth > 0) {
-        showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
-      }
-      if (unreadableDirectories > 0) {
-        showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
-      }
+      // The walk stops at its cap without enumerating what is past it, so a folder larger than the bound opens quietly
+      // short. One folder gets one notice, before the tabs appear.
+      const leftOut = [
+        ...(folderScanWasTruncated(entries.length) ? [folderScanLimitNotice('tabs')] : []),
+        ...(skippedDirectoriesAtMaxDepth > 0 ? [folderScanDepthNotice(skippedDirectoriesAtMaxDepth, DIRECTORY_SCAN_MAX_DEPTH)] : []),
+        ...(unreadableDirectories > 0 ? [folderScanUnreadableSubfoldersNotice(unreadableDirectories)] : []),
+      ];
+      if (leftOut.length > 0) showToast(leftOut.join(' '), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
 
       const unreadableFailures: OpenBatchFailure[] = unreadableFiles.map((entry) => ({
         name: entry.name,
@@ -4314,13 +4316,6 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           showToast(EMPTY_FOLDER_MESSAGE, 'info');
         }
         return;
-      }
-
-      // The walk stops at its cap without enumerating what is past it, so a
-      // folder larger than the bound opens quietly short. Say which files these
-      // are before the tabs appear.
-      if (folderScanWasTruncated(entries.length)) {
-        showToast(folderScanLimitNotice('tabs'), 'info');
       }
 
       await openFileList(entries.map((entry) => entry.file), {}, entries.map((entry) => entry.handle), unreadableFailures);
@@ -4543,15 +4538,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     const routesToProject = hubDropRoutesToProject(hubOpenAtDrop, openable.map((entry) => entry.file.name));
-    if (scanTruncated) {
-      showToast(folderScanLimitNotice(hubOpenAtDrop ? 'ingest' : 'tabs', scanOptions.maxFiles), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
-    }
-    if (skippedDirectoriesAtMaxDepth > 0) {
-      showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
-    }
-    if (unreadableDirectories > 0) {
-      showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
-    }
+    const leftOut = [
+      ...(scanTruncated ? [folderScanLimitNotice(hubOpenAtDrop ? 'ingest' : 'tabs', scanOptions.maxFiles)] : []),
+      ...(skippedDirectoriesAtMaxDepth > 0 ? [folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth)] : []),
+      ...(unreadableDirectories > 0 ? [folderScanUnreadableSubfoldersNotice(unreadableDirectories)] : []),
+    ];
+    if (leftOut.length > 0) showToast(leftOut.join(' '), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
 
     const unreadableBatchFailures: OpenBatchFailure[] = unreadableFiles.map((entry) => ({
       name: entry.name,
