@@ -52,9 +52,6 @@
   "docs/adr/0110-pro-dock-layer-room.md": [
     "path tests/e2e/ux14-layer-reveal.editor-canary.spec.ts"
   ],
-  "docs/adr/0173-branch-local-plans-and-retain-the-best-checked-draft.md": [
-    "path src/lib/automation/generalImage/multiPlanPolicy.ts"
-  ],
   "docs/adr/0174-local-finishing-preserves-photo-details.md": [
     "path scripts/generalImageWorker/pythonToolCatalog.ts"
   ],

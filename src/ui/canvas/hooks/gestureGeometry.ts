@@ -235,6 +235,28 @@ export function movePressAt(
 export function moveSelectionIds(target: Layer, selectedLayerIds: readonly string[] | undefined): readonly string[] | undefined {
   return selectedLayerIds && selectedLayerIds.length > 1 && selectedLayerIds.includes(target.id) ? selectedLayerIds : undefined;
 }
+/**
+ * The photo under everything, when it fills the canvas and something that can be moved lies on it. A drag that finds it
+ * unpicked leaves it in place: such a drag has mostly missed a mark, and what hides a part of the photo would stay behind.
+ */
+export function photoUnderTheRest(document: EditorDocument, layer: Layer): boolean {
+  if (layer.type !== 'raster' || layer.text || layer.vector) return false;
+  const shown = document.layers.filter((other) => layerHasVisibleAncestry(document, other) && (other.type === 'raster' || other.hasMask));
+  const box = layerContentBounds(layer);
+  return shown.find(({ type }) => type === 'raster')?.id === layer.id
+    && shown.some((other) => other.id !== layer.id && !layerHasLockedAncestry(document, other))
+    && box.x <= 1 && box.y <= 1 && box.x + box.w >= document.width - 1 && box.y + box.h >= document.height - 1;
+}
+/** The one a click means when several layers are picked, found as if none were. A drag from there still moves them all. */
+export function clickedOneOfSeveral(
+  document: EditorDocument,
+  point: LocalPoint,
+  mode: 'off' | 'layer' | 'group',
+  selectedLayerIds: readonly string[],
+  zoom: number,
+): Layer | null {
+  return selectedLayerIds.length > 1 ? movePressAt({ ...document, activeLayerId: null }, point, mode, [], zoom).target : null;
+}
 /** Whether a move carries only this layer's mask: the mask is being edited, and is not linked to its layer. */
 function movesMaskAlone(target: Layer, maskTargetId: string | undefined): boolean {
   return target.id === maskTargetId && target.hasMask && !target.maskLinked;
